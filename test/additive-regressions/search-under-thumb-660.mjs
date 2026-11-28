@@ -70,3 +70,30 @@ test('outside query changes reach the open bar; every scope feeds no-results; th
   for (const tag of ['faces', 'picture', 'details']) assert.match(activity, new RegExp(`"atlas-bottom-search-${tag}"`));
   assert.match(activity, /entryActions = if \(declutterFolder != null\) emptyList\(\)/);
 });
+
+test('every screen whose search can open in the bar hands Whole library to the host', () => {
+  for (const file of ['featurealbums/AtlasAlbumsScreen.kt', 'featurepeopleui/PeopleHomeScreen.kt', 'PersonPageRoute.kt',
+    'PersonPageScreen.kt', 'featurestories/AtlasStoriesScreen.kt', 'featurealbums/HideAlbumsScreen.kt',
+    'featuresearch/face/FaceSearchResultsScreen.kt']) {
+    assert.match(read(`app/src/main/java/nl/atlas/gallery/${file}`), /onScopeChange = \{/, file);
+  }
+  const stories = read('app/src/main/java/nl/atlas/gallery/featurestories/AtlasStoriesScreen.kt');
+  assert.match(stories, /scope == AtlasSearchScope\.LIBRARY && onSearchWholeLibrary != null\) \{\s*searchText = ""/);
+  assert.match(activity, /onSearchWholeLibrary = \{\s*storiesOpen = false\s*overviewQuery = ""/);
+});
+
+test('Details opens the Search tab\'s filters; the bar reads field, scopes, Close, list', () => {
+  assert.match(activity, /searchFiltersRequested = true/);
+  assert.match(activity, /openFiltersRequested = searchFiltersRequested/);
+  assert.match(search, /semantics \{ traversalIndex = -3f \}\.testTag\("atlas-scoped-search-field"\)/);
+  assert.match(search, /semantics \{ isTraversalGroup = true; traversalIndex = -1f \}/);
+  assert.match(search, /semantics \{ traversalIndex = -0\.5f \}\.testTag\("atlas-search-close"\)/);
+});
+
+test('the recovery matrix captures are declared', () => {
+  for (const state of ['stories-no-results', 'stories-whole-library', 'suite-faces', 'suite-picture', 'suite-details',
+    'album-selection', 'recovery-loading', 'recovery-error', 'recovery-permission', 'recovery-granted',
+    'expanding', 'expanded']) {
+    assert.match(declared, new RegExp(`^l7-660-${state}-light$`, 'm'));
+  }
+});

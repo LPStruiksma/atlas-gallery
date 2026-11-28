@@ -364,7 +364,7 @@ fun AtlasSearch(
  * BRAND-L7 (#660): the bar's layout above the slab. Suggestions and history
  * stack upward from the field, so they stay above the keyboard and near the
  * thumb; the field row sits at the bottom, next to the slab. TalkBack starts
- * at the field (it opens focused), then the scope chips, then the rest.
+ * at the field (it opens focused), then the scope chips, Close, then the rest.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -431,7 +431,7 @@ private fun AtlasBottomSearchContents(
             }
         }
         if (showScopeChips) FlowRow(
-            Modifier.fillMaxWidth().semantics { traversalIndex = -1f },
+            Modifier.fillMaxWidth().semantics { isTraversalGroup = true; traversalIndex = -1f },
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FilterChip(
@@ -447,8 +447,11 @@ private fun AtlasBottomSearchContents(
                 modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-search-scope-library")
             )
         }
+        // TalkBack: field, This screen, Whole library, Close, then the list
+        // (FIND-5's order). The row is not a group, so its two children sort
+        // among the bar's own nodes.
         Row(
-            Modifier.fillMaxWidth().semantics { traversalIndex = -2f },
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             OutlinedTextField(
@@ -459,10 +462,12 @@ private fun AtlasBottomSearchContents(
                 leadingIcon = { Icon(Icons.Filled.Search, null) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-                modifier = Modifier.weight(1f).focusRequester(focus).testTag("atlas-scoped-search-field")
+                modifier = Modifier.weight(1f).focusRequester(focus)
+                    .semantics { traversalIndex = -3f }.testTag("atlas-scoped-search-field")
             )
             // A full 48 dp target (IconButton alone is 40 dp in Material 3).
-            IconButton(onClick = onClose, modifier = Modifier.size(48.dp).testTag("atlas-search-close")) {
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)
+                .semantics { traversalIndex = -0.5f }.testTag("atlas-search-close")) {
                 Icon(Icons.Filled.Close, contentDescription = "Close search")
             }
         }

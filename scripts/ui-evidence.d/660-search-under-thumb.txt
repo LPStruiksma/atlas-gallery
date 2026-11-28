@@ -29,3 +29,18 @@ l7-660-keyboard-font200-dark
 l7-660-no-results-font200-light
 l7-660-no-results-font200-dark
 l7-660-reduced-motion
+# Recovery matrix (PR #1154 strategy route), SearchUnderThumbMatrixJourneyTest.kt:
+# Stories handoff, suite entries, album selection kept, Albums recovery states
+# with the bar open, and the normal growth caught mid-way (animations on).
+l7-660-stories-no-results-light
+l7-660-stories-whole-library-light
+l7-660-suite-faces-light
+l7-660-suite-picture-light
+l7-660-suite-details-light
+l7-660-album-selection-light
+l7-660-recovery-loading-light
+l7-660-recovery-error-light
+l7-660-recovery-permission-light
+l7-660-recovery-granted-light
+l7-660-expanding-light
+l7-660-expanded-light

@@ -3750,6 +3750,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // can see). The selection bar only hides it: selection is made on the
     // filtered results, and the bar comes back with its query afterwards.
     val bottomSearch = remember { AtlasBottomSearchState() }
+    // BRAND-L7 (#660): the bar's Details entry asks the Search tab to open its filters.
+    var searchFiltersRequested by remember { mutableStateOf(false) }
     val bottomSearchRoute = "$overviewRoute:$searchGrant:$settingsOpen:$statusOpen:$declutterFolder:" +
         "$hideAlbumsOpen:$hiddenPeopleOpen:$needsSplittingOpen:$hiddenNeedsSplittingOpen:" +
         "${faceStep != null}:${similarStep != null}"
@@ -3773,7 +3775,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             },
             AtlasBottomSearchState.EntryAction("Details", Icons.Filled.Tune,
                 "atlas-bottom-search-details") {
-                // Same handoff as Whole library: the Search tab owns the filters.
+                // Same handoff as Whole library; the Search tab opens its filters.
+                searchFiltersRequested = true
                 personFilter = null
                 album = null
                 albumVolume = null
@@ -4554,6 +4557,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             currentCatalogRevision = storyTokens?.catalogRevision,
                             onBack = { storiesOpen = false },
                             playback = storyPlayback,
+                            // #824 B5: Stories leaves for the blank Search tab.
+                            onSearchWholeLibrary = {
+                                storiesOpen = false
+                                overviewQuery = ""
+                                searchTabStartNs = android.os.SystemClock.elapsedRealtimeNanos()
+                                tab = 3
+                            },
                             onOpenMedia = { uri ->
                                 // Re-check the live Android grant and publication at
                                 // click time, not only the last composed frame.
@@ -4663,6 +4673,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onScopeChange = { overviewScope = it },
                             textTool = {
                                 LocalSearchControls(
+                            openFiltersRequested = searchFiltersRequested,
+                            onFiltersRequestHandled = { searchFiltersRequested = false },
                             // #654: no title bar above Search (#644), so the field
                             // keeps a little air under the status bar.
                             modifier = Modifier.padding(top = 12.dp).imePadding(),

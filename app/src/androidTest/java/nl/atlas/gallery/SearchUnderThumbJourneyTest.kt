@@ -107,7 +107,7 @@ class SearchUnderThumbReducedMotionJourneyTest {
         try {
             compose.onNodeWithTag("atlas-nav-search").performTouchInput { click() }
             compose.mainClock.advanceTimeByFrame()
-            val bar = compose.onNodeWithTag("atlas-bottom-search").fetchSemanticsNode().boundsInRoot
+            val bar = compose.onNodeWithTag("atlas-bottom-search-frame").fetchSemanticsNode().boundsInRoot
             assertTrue("bar full width on the first frame: $bar vs slab $slab", bar.width >= slab.width - 1f)
         } finally {
             compose.mainClock.autoAdvance = true
@@ -148,7 +148,7 @@ abstract class SearchUnderThumbJourney(private val dark: Boolean) {
         compose.awaitScreenStill("l7-660-keyboard-$mode")
         saveUiEvidence("l7-660-keyboard-$mode.png")
 
-        // Results: exactly the seven "beach" pictures, above the bar.
+        // Results: exactly the three "beach" pictures, above the bar.
         compose.typeText(hasTestTag("atlas-scoped-search-field"), "beach")
         compose.onNodeWithTag("atlas-scoped-search-field").performImeAction()
         compose.awaitThat("exactly the beach pictures") { tileCount() == BEACH }

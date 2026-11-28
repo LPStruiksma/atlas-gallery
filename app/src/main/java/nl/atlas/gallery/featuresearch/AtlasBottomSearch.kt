@@ -7,6 +7,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -141,9 +142,11 @@ fun AtlasBottomSearchPanel(
     modifier: Modifier = Modifier,
     edge: Dp = 12.dp
 ) {
+    // The frame is as wide as the growth so far, pinned to the sphere's end.
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomEnd) {
     AnimatedVisibility(
         visible = state.open,
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier.testTag("atlas-bottom-search-frame"),
         enter = expandHorizontally(tween(ATLAS_BOTTOM_SEARCH_GROW_MS), expandFrom = Alignment.End) +
             fadeIn(tween(ATLAS_BOTTOM_SEARCH_GROW_MS)),
         exit = shrinkHorizontally(tween(ATLAS_BOTTOM_SEARCH_GROW_MS), shrinkTowards = Alignment.End) +
@@ -163,5 +166,6 @@ fun AtlasBottomSearchPanel(
         ) {
             state.ActiveContent()
         }
+    }
     }
 }
