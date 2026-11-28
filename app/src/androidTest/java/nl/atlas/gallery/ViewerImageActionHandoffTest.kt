@@ -38,6 +38,7 @@ class ViewerImageActionHandoffTest {
     private val provider = ViewerImageActionHandoff.ResolverProvider(resolver)
     private lateinit var uri: Uri
     private lateinit var item: MediaRecord
+    private var deleted = false
 
     @Before fun insertSyntheticStill() {
         uri = requireNotNull(resolver.insert(
@@ -66,8 +67,10 @@ class ViewerImageActionHandoffTest {
         )
     }
 
+    // API 35 throws SecurityException ("no access") on deleting a row that is
+    // already gone, so delete only what this test still owns.
     @After fun deleteSyntheticStill() {
-        resolver.delete(uri, null, null)
+        if (!deleted) resolver.delete(uri, null, null)
     }
 
     private fun select(action: Action): ViewerImageActionHandoff.Selection {
@@ -171,6 +174,7 @@ class ViewerImageActionHandoffTest {
         val wallpaper = select(Action.WALLPAPER)
         val clipboard = select(Action.CLIPBOARD)
         assertEquals(1, resolver.delete(uri, null, null))
+        deleted = true
         var calls = 0
         assertEquals(Outcome.UNREADABLE, ViewerImageActionHandoff.launchWallpaper(
             wallpaper, ViewerAccess.LIBRARY, item, provider
