@@ -306,6 +306,7 @@ fun FaceSearchResultsScreen(
     Column(Modifier.fillMaxSize().testTag("atlas-face-results")) {
         Header("Search by face", "Matches found on this device, best first")
         AtlasSearch(query = searchText, onQueryChange = { searchText = it },
+            noResults = visibleRecords?.isEmpty() == true,
             onScopeChange = { next ->
                 if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
             })

@@ -137,6 +137,10 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
 import nl.atlas.gallery.featuredesign.AtlasPillEdge
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.ImageSearch
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.runtime.SideEffect
 import nl.atlas.gallery.featuresearch.AtlasBottomSearchPanel
 import nl.atlas.gallery.featuresearch.AtlasBottomSearchState
 import nl.atlas.gallery.featuresearch.LocalAtlasBottomSearch
@@ -3741,12 +3745,45 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
 
     // BRAND-L7 (#660): the sphere opens the current screen's search above the
-    // slab. Any route change, Settings or the selection bar closes it; the
-    // route resets its own query (overviewRoute above).
+    // slab. A route change, a grant change or Settings dismisses it as its
+    // own Close would (the query is cleared, so no filter is left that nobody
+    // can see). The selection bar only hides it: selection is made on the
+    // filtered results, and the bar comes back with its query afterwards.
     val bottomSearch = remember { AtlasBottomSearchState() }
-    val bottomSearchRoute = "$overviewRoute:$settingsOpen:$statusOpen:$declutterFolder:" +
-        "${batchSelection != null}"
-    LaunchedEffect(bottomSearchRoute) { bottomSearch.close() }
+    val bottomSearchRoute = "$overviewRoute:$searchGrant:$settingsOpen:$statusOpen:$declutterFolder:" +
+        "$hideAlbumsOpen:$hiddenPeopleOpen:$needsSplittingOpen:$hiddenNeedsSplittingOpen:" +
+        "${faceStep != null}:${similarStep != null}"
+    LaunchedEffect(bottomSearchRoute) { bottomSearch.dismissForRoute() }
+    // The full suite's entry points in every bar (#175), handed off to the
+    // existing flows: Search by face, Find similar, and the Search tab's filters.
+    // Not in Declutter: leaving it must go through its staged-choice confirmation.
+    SideEffect {
+        bottomSearch.entryActions = if (declutterFolder != null) emptyList() else listOf(
+            AtlasBottomSearchState.EntryAction("Faces", Icons.Filled.Face,
+                "atlas-bottom-search-faces") {
+                faceSession.clear()
+                faceOrigin = null
+                faceStep = FaceSearchStep.ChooseReference
+            },
+            AtlasBottomSearchState.EntryAction("With a picture", Icons.Filled.ImageSearch,
+                "atlas-bottom-search-picture") {
+                similarSession.clear()
+                similarOrigin = null
+                similarStep = FindSimilarStep.ChooseReference
+            },
+            AtlasBottomSearchState.EntryAction("Details", Icons.Filled.Tune,
+                "atlas-bottom-search-details") {
+                // Same handoff as Whole library: the Search tab owns the filters.
+                personFilter = null
+                album = null
+                albumVolume = null
+                albumReturnToAlbums = false
+                overviewQuery = ""
+                searchTabStartNs = android.os.SystemClock.elapsedRealtimeNanos()
+                tab = 3
+            }
+        )
+    }
     CompositionLocalProvider(LocalSearchHistory provides searchHistory,
         LocalAtlasBottomSearch provides bottomSearch) {
     Box(Modifier.fillMaxSize()) {

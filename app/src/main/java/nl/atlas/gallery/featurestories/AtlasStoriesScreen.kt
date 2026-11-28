@@ -302,7 +302,10 @@ fun AtlasStoriesScreen(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f).padding(start = 8.dp))
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
-                historyScope = SearchHistoryScope.STORIES)
+                historyScope = SearchHistoryScope.STORIES,
+                noResults = cards.isEmpty() &&
+                    currentStoryCardsOrEmpty(deck, currentGrantEpoch, currentCatalogRevision).isNotEmpty(),
+                noResultsNoun = "stories")
         }
         if (cards.isEmpty() &&
             playback.awaitingDeck(deck, currentGrantEpoch, currentCatalogRevision)) {

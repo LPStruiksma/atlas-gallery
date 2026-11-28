@@ -42,7 +42,19 @@ class AtlasBottomSearchState {
     class Entry {
         internal var content by mutableStateOf<(@Composable () -> Unit)?>(null)
         internal var onDismiss: () -> Unit = {}
+        internal var onClearQuery: () -> Unit = {}
     }
+
+    /** One entry into the full suite (#175) that the host hands off to: faces, a picture, details. */
+    class EntryAction(
+        val label: String,
+        val icon: androidx.compose.ui.graphics.vector.ImageVector,
+        val tag: String,
+        val onClick: () -> Unit
+    )
+
+    /** Set by the host; shown in every bar under the screen's own history and tools. */
+    var entryActions: List<EntryAction> by mutableStateOf(emptyList())
 
     private val entries = mutableStateListOf<Entry>()
     private var active by mutableStateOf<Entry?>(null)
@@ -72,7 +84,18 @@ class AtlasBottomSearchState {
         entry?.onDismiss?.invoke()
     }
 
-    /** The host closes the bar on a route change; the route resets its own query. */
+    /**
+     * The host's route, grant or Settings change: the bar closes and its query
+     * is cleared, so no filter is left that nobody can see. Unlike [dismiss]
+     * it never touches scope, which the new route owns.
+     */
+    fun dismissForRoute() {
+        val entry = active ?: return
+        close()
+        entry.onClearQuery()
+    }
+
+    /** Hides the bar without touching the screen's query (the caller resets it or it stays visible). */
     fun close() {
         open = false
         active = null
@@ -91,8 +114,10 @@ class AtlasBottomSearchState {
 
     internal fun unregister(entry: Entry) {
         entries.remove(entry)
-        // A route change disposes the screen's search: never leave an orphan bar.
-        if (active === entry) close()
+        // The open bar keeps drawing [active] even if its header leaves
+        // composition (the selection top bar replaces it): its query state
+        // belongs to the screen, so the bar comes back with the selection
+        // gone. The host dismisses it on every route change instead.
     }
 
     @Composable

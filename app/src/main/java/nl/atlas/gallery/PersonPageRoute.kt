@@ -444,6 +444,7 @@ internal fun NativePersonAlbumRoute(
         searchAction = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PERSON,
+                noResults = visibleMedia?.isEmpty() == true,
                 onScopeChange = { next ->
                     if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 })

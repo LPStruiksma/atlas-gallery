@@ -234,6 +234,8 @@ fun PeopleHomeScreen(
                 }
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                     historyScope = SearchHistoryScope.PEOPLE,
+                    noResults = filteredTiles.isEmpty() && tiles.isNotEmpty(),
+                    noResultsNoun = "people",
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                     })

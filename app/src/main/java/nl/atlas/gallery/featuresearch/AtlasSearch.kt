@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -104,7 +105,9 @@ fun AtlasSearch(
      * BRAND-L7 (#660): the screen found nothing for the current query. The
      * bar above the slab then says so and offers the Whole library handoff.
      */
-    noResults: Boolean = false
+    noResults: Boolean = false,
+    /** What the screen lists, for the no-results sentence ("pictures", "people", "albums"). */
+    noResultsNoun: String = "pictures"
 ) {
     val history = LocalSearchHistory.current.takeIf { historyScope != null }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -254,12 +257,26 @@ fun AtlasSearch(
         }
         val bottomContents: @Composable () -> Unit = {
             // The field keeps its own value while the bar is open, so typing
-            // never waits a frame for the screen's query to come back.
+            // never waits a frame for the screen's query to come back. Values
+            // it sent are acknowledged as they return; any other value is an
+            // outside change (a grant or route reset) and replaces the field.
             var field by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
+            val sent = remember { ArrayDeque<String>() }
+            val send: (String) -> Unit = { text ->
+                sent.addLast(text)
+                while (sent.size > 32) sent.removeFirst()
+                onQueryChange(text)
+            }
+            LaunchedEffect(query) {
+                when (val acked = bottomSearchAcknowledge(sent, query, field.text)) {
+                    null -> Unit
+                    else -> field = TextFieldValue(acked, TextRange(acked.length))
+                }
+            }
             val setQuery: (String) -> Unit = { text ->
                 val bounded = boundSearchQueryInput(text)
                 field = TextFieldValue(bounded, TextRange(bounded.length))
-                onQueryChange(bounded)
+                send(bounded)
             }
             val focus = remember { FocusRequester() }
             LaunchedEffect(Unit) {
@@ -271,9 +288,11 @@ fun AtlasSearch(
                 field = field,
                 onFieldChange = { value ->
                     val bounded = boundSearchQueryInput(value.text)
+                    val changed = bounded != field.text
                     field = if (bounded == value.text) value
                         else TextFieldValue(bounded, TextRange(bounded.length))
-                    onQueryChange(bounded)
+                    // Cursor or composition moves alone do not change the query.
+                    if (changed) send(bounded)
                 },
                 onSearch = {
                     val text = field.text
@@ -288,6 +307,7 @@ fun AtlasSearch(
                 onScope = selectScope,
                 onClose = closeBar,
                 noResults = noResults && field.text.isNotBlank(),
+                noResultsNoun = noResultsNoun,
                 tools = {
                     textTool?.invoke()
                     faceTool?.invoke()
@@ -313,6 +333,7 @@ fun AtlasSearch(
         SideEffect {
             bottomEntry.content = bottomContents
             bottomEntry.onDismiss = close
+            bottomEntry.onClearQuery = { onQueryChange("") }
             // One search at a time: the anchored popup gives way to the bar.
             if (bottomActive && expanded) expanded = false
         }
@@ -356,6 +377,7 @@ private fun AtlasBottomSearchContents(
     onScope: (AtlasSearchScope) -> Unit,
     onClose: () -> Unit,
     noResults: Boolean,
+    noResultsNoun: String,
     tools: @Composable () -> Unit
 ) {
     Column(
@@ -377,7 +399,7 @@ private fun AtlasBottomSearchContents(
             if (noResults) {
                 val shown = field.text.trim()
                 Column(Modifier.padding(horizontal = 8.dp).testTag("atlas-bottom-search-no-results")) {
-                    Text("No pictures match \u2018$shown\u2019 on this screen.",
+                    Text("No $noResultsNoun match \u2018$shown\u2019 on this screen.",
                         style = MaterialTheme.typography.bodyLarge)
                     Text("Try fewer words, or search your whole library.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -389,6 +411,23 @@ private fun AtlasBottomSearchContents(
                 }
             }
             tools()
+            // Faces, a picture and details: the full suite's entry points (#175),
+            // which the host hands off to its existing flows.
+            LocalAtlasBottomSearch.current?.entryActions?.takeIf { it.isNotEmpty() }?.let { actions ->
+                FlowRow(
+                    Modifier.fillMaxWidth().testTag("atlas-bottom-search-entries"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    actions.forEach { action ->
+                        AssistChip(
+                            onClick = action.onClick,
+                            label = { Text(action.label) },
+                            leadingIcon = { Icon(action.icon, null) },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag(action.tag)
+                        )
+                    }
+                }
+            }
         }
         if (showScopeChips) FlowRow(
             Modifier.fillMaxWidth().semantics { traversalIndex = -1f },
@@ -430,3 +469,19 @@ private fun AtlasBottomSearchContents(
 
 /** BRAND-L7: the history and suggestion list scrolls inside the bar beyond this height. */
 internal const val ATLAS_BOTTOM_SEARCH_LIST_MAX_DP = 240
+
+/**
+ * BRAND-L7: matches a query that came back from the screen against the values
+ * the bar sent. Returns null when [query] is an acknowledgement (ours, now or
+ * a frame late), or the value to show when it is an outside change.
+ */
+internal fun bottomSearchAcknowledge(sent: ArrayDeque<String>, query: String, fieldText: String): String? {
+    val index = sent.lastIndexOf(query)
+    if (index >= 0) {
+        repeat(index + 1) { sent.removeFirst() }
+        return null
+    }
+    if (query == fieldText) return null
+    sent.clear()
+    return query
+}
