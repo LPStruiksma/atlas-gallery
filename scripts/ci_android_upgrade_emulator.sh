@@ -128,6 +128,68 @@ if [[ "$SHARD_COUNT" -gt 1 && "${ATLAS_SYNTHETIC_MISMATCH:-0}" == "1" ]]; then
   echo "::error::The signer-mismatch lane must run unsharded"; exit 1
 fi
 
+
+# --- #1074 / #1076 NON-MERGE diagnostic (Launcher3 ANR in the dedicated upgrade lane) ---
+# Active only with ATLAS_DIAG=1, which this script accepts only for ATLAS_PHASES=upgrade on a
+# hosted emulator. Passive evidence only: nothing here changes a proof, an assertion or an exit
+# status of the stages. ATLAS_DIAG_ORDER=control runs #417 then U2 (the normal order);
+# treatment runs U2 then #417. Output goes to ui-evidence/diag and is never acceptance evidence.
+DIAG="${ATLAS_DIAG:-0}"
+DIAG_ORDER="${ATLAS_DIAG_ORDER:-control}"
+DIAG_DIR="ui-evidence/diag"
+diag_mark() { :; }
+diag_snapshot() { :; }
+if [[ "$DIAG" == "1" ]]; then
+  [[ "${ATLAS_PHASES:-all}" == "upgrade" && "${GITHUB_ACTIONS:-}" == "true" &&
+    ( "$DIAG_ORDER" == "control" || "$DIAG_ORDER" == "treatment" ) ]] || {
+    echo "::error::ATLAS_DIAG needs ATLAS_PHASES=upgrade, a hosted runner and ATLAS_DIAG_ORDER=control|treatment"; exit 1
+  }
+  mkdir -p "$DIAG_DIR"
+  echo "NOT ACCEPTANCE EVIDENCE: #1074 Launcher3 ANR diagnostic, order=$DIAG_ORDER" > "$DIAG_DIR/NOT-ACCEPTANCE.txt"
+  diag_mark() {
+    printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" "$*" >> "$DIAG_DIR/marks.txt"
+    adb shell log -t ATLAS_DIAG "$*" >/dev/null 2>&1 || true
+  }
+  diag_snapshot() {
+    local tag="$1" out="$DIAG_DIR/snap-$1.txt"
+    {
+      echo "== $tag $(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)"
+      echo "-- focus"; timeout 30 adb shell dumpsys window 2>&1 | tr -d '\r' | grep -E 'mCurrentFocus|mFocusedApp|mInputMethod|isn.t responding|Not Responding' | head -n 20
+      echo "-- activity top"; timeout 30 adb shell dumpsys activity activities 2>&1 | tr -d '\r' | grep -E 'topResumedActivity|mResumedActivity|ResumedActivity|mFocusedApp' | head -n 20
+      echo "-- anr dir"; timeout 30 adb shell 'ls -l /data/anr 2>&1' | head -n 20
+      echo "-- exit-info launcher3"; timeout 30 adb shell dumpsys activity exit-info com.android.launcher3 2>&1 | head -n 40
+      echo "-- exit-info app"; timeout 30 adb shell dumpsys activity exit-info nl.atlas.gallery 2>&1 | head -n 40
+      echo "-- launcher3 process"; timeout 30 adb shell 'ps -A -o PID,STAT,RSS,NAME 2>&1 | grep -E "launcher3|quickstep|system_server|atlas"' | head -n 10
+      echo "-- meminfo"; timeout 30 adb shell 'head -n 8 /proc/meminfo; cat /proc/pressure/memory /proc/pressure/cpu /proc/pressure/io 2>&1' | head -n 20
+      echo "-- loadavg"; timeout 30 adb shell cat /proc/loadavg 2>&1
+    } > "$out" 2>&1 || true
+    # Copy any traces the platform wrote, bounded; shell may not be allowed to read them.
+    timeout 30 adb pull /data/anr "$DIAG_DIR/anr-$tag" >/dev/null 2>&1 || true
+  }
+  diag_facts() {
+    {
+      echo "order=$DIAG_ORDER head=$(git rev-parse HEAD) base=$(git -C upgrade-baseline rev-parse HEAD)"
+      for f in "$BASE" "$NEW" "$TEST"; do sha256sum "$f"; done
+      for f in "$NEW" "$TEST"; do
+        echo "dex-content-digest $f: $(unzip -p "$f" 'classes*.dex' | sha256sum)"
+      done
+      echo "host: nproc=$(nproc) $(free -m | sed -n 2p)"
+      echo "emulator: $(emulator -version 2>/dev/null | head -n 1)"
+      adb shell getprop ro.build.fingerprint | tr -d '\r'
+      adb shell getprop ro.product.cpu.abi | tr -d '\r'
+      adb shell getprop ro.boot.qemu.avd_name | tr -d '\r'
+      adb shell getprop sys.boot_completed | tr -d '\r'
+      adb shell dumpsys package com.android.launcher3 | grep -E 'versionName|versionCode' | head -n 3
+      adb shell dumpsys package com.google.android.apps.nexuslauncher 2>/dev/null | grep -E 'versionName' | head -n 1
+      adb shell 'head -n 3 /proc/meminfo; nproc' | tr -d '\r'
+    } > "$DIAG_DIR/facts.txt" 2>&1 || true
+  }
+  # Host-retained, never cleared by the stages' own `adb logcat -c`.
+  adb logcat -G 16M || true
+  ( adb logcat -b all -v threadtime -v UTC > "$DIAG_DIR/logcat-all.txt" 2>&1 ) &
+  diag_mark "diag start order=$DIAG_ORDER"
+fi
+
 # Two independently built APKs on the SAME runner use its debug signing key.
 # Passing this is NOT evidence that the key matches a Galaxy S24+ installation.
 if [[ "$run_upgrade" == "1" ]]; then
@@ -518,24 +580,31 @@ lapis_cold_start_splash_986() {
   # system ANR window is present. This keeps Quickstep transitions out of consecutive launches.
   await_launcher_idle_925() {
     local previous= focus= stable=0 deadline=$((SECONDS + 15))
+    diag_mark "idle-start theme=${theme:-?} launch=${launch:-0}"
+    diag_snapshot "pre-home-${theme:-x}-${launch:-0}"
     adb shell input keyevent KEYCODE_HOME
+    diag_mark "home-sent"
     while (( SECONDS < deadline )); do
       # `dumpsys window windows` carries no focus lines on API 35; plain `dumpsys window` does
       # (same source as SystemWindows.kt).
       focus="$(adb shell dumpsys window | tr -d '\r' | sed 's/^[[:space:]]*//' |
         grep -E '^(mCurrentFocus|mFocusedApp)=' | sort -u | head -2 || true)"
       if grep -Eqi "isn't responding|Application Not Responding|Application Error" <<<"$focus"; then
+        diag_mark "anr-observed focus=$(tr '\n' ' ' <<<"$focus")"
+        diag_snapshot "anr-${theme:-x}-${launch:-0}"
         echo "::error::U2 splash found a system ANR: $focus"; return 1
       fi
       if grep -Eq 'com[.]android[.](launcher3|quickstep)' <<<"$focus" && [[ "$focus" == "$previous" ]]; then
         stable=$((stable + 1))
-        (( stable >= 2 )) && return 0
+        if (( stable >= 2 )); then diag_mark "idle-ok theme=${theme:-?} launch=${launch:-0}"; return 0; fi
       else
         stable=0
       fi
       previous="$focus"
       sleep 0.5
     done
+    diag_mark "idle-timeout focus=$(tr '\n' ' ' <<<"$focus")"
+    diag_snapshot "idle-timeout-${theme:-x}-${launch:-0}"
     echo "::error::U2 splash Launcher did not become idle: $focus"
     return 1
   }
@@ -655,6 +724,23 @@ PY
 
 if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
   "$run_paired" == "1" ]]; then
+  if [[ "$DIAG" == "1" ]]; then
+    # Order-swap control/treatment: both stages always run, statuses are kept, then the lane
+    # stops. Remaining proofs (PERF-A1A, #31, #620, #43) are out of scope for this diagnostic.
+    diag_facts
+    s417=0; su2=0
+    if [[ "$DIAG_ORDER" == "treatment" ]]; then
+      diag_mark "stage U2 begin"; lapis_cold_start_splash_986 || su2=$?; diag_mark "stage U2 end status=$su2"
+      diag_mark "stage 417 begin"; strictmode_baseline_417 || s417=$?; diag_mark "stage 417 end status=$s417"
+    else
+      diag_mark "stage 417 begin"; strictmode_baseline_417 || s417=$?; diag_mark "stage 417 end status=$s417"
+      diag_mark "stage U2 begin"; lapis_cold_start_splash_986 || su2=$?; diag_mark "stage U2 end status=$su2"
+    fi
+    diag_snapshot "final"
+    sleep 2
+    echo "DIAG RESULT order=$DIAG_ORDER status_417=$s417 status_U2=$su2 (not acceptance)" | tee "$DIAG_DIR/result.txt"
+    exit $(( s417 != 0 || su2 != 0 ))
+  fi
   strictmode_baseline_417
   lapis_cold_start_splash_986
 fi
