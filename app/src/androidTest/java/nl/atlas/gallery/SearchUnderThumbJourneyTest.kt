@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -232,7 +233,10 @@ abstract class SearchUnderThumbJourney(private val dark: Boolean) {
 
         // An album route: its own search in the bar; Whole library replaces
         // the album route with the Search tab, blank.
-        compose.tap(hasTestTag("atlas-album-card")) { compose.exists(hasTestTag("atlas-header-back")) }
+        // Two synthetic folders, so two album cards: open the first.
+        compose.waitForNode(hasTestTag("atlas-album-card"))
+        compose.onAllNodes(hasTestTag("atlas-album-card")).onFirst().performClick()
+        compose.waitForNode(hasTestTag("atlas-header-back"))
         openBar(compose)
         compose.typeText(hasTestTag("atlas-scoped-search-field"), "beach")
         compose.awaitScreenStill("l7-660-album-$mode")
