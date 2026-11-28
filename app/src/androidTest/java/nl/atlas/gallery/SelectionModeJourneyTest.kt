@@ -231,7 +231,8 @@ class SelectionModeJourneyTest {
             .config[SemanticsActions.CustomActions]
         compose.runOnIdle { actions.first { it.label == ORIGINAL_PROPORTIONS_ACTION }.action() }
         fun tile(id: Long) = "atlas-ratio-media-$id-photo"
-        waitFor(hasTestTag(tile(ids[0])))
+        // ORIGINAL opens centred on the timeline's focal photo, so ids[0] may be off screen.
+        waitFor(hasTestTag("atlas-ratio-gallery"))
         compose.waitForIdle()
         // BRAND-L8 (#661): ORIGINAL shows one photo per row. The drag below needs
         // four photos on screen, so it runs one day stop down, on LARGE rows
@@ -355,6 +356,8 @@ class SelectionModeJourneyTest {
     private fun awaitLargeDayRows(tile: (Long) -> String, ids: List<Long>) {
         waitFor(hasTestTag("atlas-ratio-gallery") and SemanticsMatcher.expectValue(
             SemanticsProperties.StateDescription, "Large rows, real shape"))
+        compose.waitForIdle()
+        compose.onNodeWithTag("atlas-ratio-gallery").performScrollToNode(hasTestTag(tile(ids[0])))
         compose.waitUntil(30_000L) {
             val tops = (0..3).map { i ->
                 compose.onAllNodes(hasTestTag(tile(ids[i]))).fetchSemanticsNodes()

@@ -270,7 +270,12 @@ private fun checkVisibleTiles(compose: ComposeTestRule, seen: MutableSet<Int>) {
     }
     val maxRowPx = gallery.layoutInfo.density.run { 240f * density }
     val gapPx = gallery.layoutInfo.density.run { RATIO_GAP_DP * density }
-    val visible = nodes.filter { it.boundsInRoot.isFullyInside(galleryBounds) }
+    // boundsInRoot is clipped to the list, so a tile partly scrolled off still
+    // looks "inside"; only a tile drawn at its full laid-out height is visible.
+    val visible = nodes.filter {
+        it.boundsInRoot.isFullyInside(galleryBounds) &&
+            it.boundsInRoot.height >= it.size.height - 1f
+    }
     assertTrue("no fully visible fixture tiles", visible.isNotEmpty())
     for (node in visible) {
         val step = stepOf(node)
@@ -304,7 +309,9 @@ private fun checkVisibleTiles(compose: ComposeTestRule, seen: MutableSet<Int>) {
     val isLastRowOfAlbum = { top: Int -> top == rows.lastKey() }
     for ((top, cells) in rows) {
         if (isLastRowOfAlbum(top)) continue
-        val all = nodes.filter { it.boundsInRoot.top.toInt() == top }
+        val all = visible.filter { it.boundsInRoot.top.toInt() == top }
+        // BRAND-L8 (#661): a capped ORIGINAL portrait is centred narrower on purpose.
+        if (all.size == 1 && all.single().boundsInRoot.left > galleryBounds.left + 0.5f) continue
         val used = all.sumOf { it.size.width } + gapPx * (all.size - 1)
         assertEquals("row at $top must span the width", galleryBounds.width, used, 1.5f)
     }
