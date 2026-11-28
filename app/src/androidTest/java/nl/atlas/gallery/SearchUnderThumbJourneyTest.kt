@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.compose.ui.unit.dp
@@ -172,7 +173,9 @@ abstract class SearchUnderThumbJourney(private val dark: Boolean) {
         assertEquals(BEACH, tileCount())
 
         // Real system Back 1 with the keyboard up: only the keyboard goes.
-        compose.tap(hasTestTag("atlas-scoped-search-field"))
+        // Focusing raises the keyboard, which lifts the field mid-tap: a
+        // semantics click, not a pointer tap that checks the node held still.
+        compose.onNodeWithTag("atlas-scoped-search-field").performClick()
         compose.awaitKeyboardShown()
         systemBack()
         compose.awaitThat("Back 1 hid the keyboard only") {
@@ -224,8 +227,7 @@ abstract class SearchUnderThumbJourney(private val dark: Boolean) {
         compose.waitForNode(hasText("No albums match", substring = true))
         compose.awaitScreenStill("l7-660-collections-$mode")
         saveUiEvidence("l7-660-collections-$mode.png")
-        systemBack() // keyboard down
-        systemBack() // bar closed
+        systemBack() // typeText already hid the keyboard: this Back closes the bar
         compose.awaitThat("Collections bar closed") { !compose.exists(hasTestTag("atlas-bottom-search")) }
 
         // An album route: its own search in the bar; Whole library replaces
