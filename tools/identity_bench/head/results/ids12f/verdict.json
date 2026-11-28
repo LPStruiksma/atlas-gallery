@@ -33,7 +33,7 @@
     {
       "candidate_wins": 40,
       "expected_votes": 40,
-      "fraction": 1,
+      "fraction": 1.0,
       "gate": "new_hair_hairline",
       "incomplete": [],
       "per_judge_wins": {
