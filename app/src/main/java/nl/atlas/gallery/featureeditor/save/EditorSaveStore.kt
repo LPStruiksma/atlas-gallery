@@ -9,170 +9,269 @@ import java.security.MessageDigest
 import java.util.Properties
 
 /**
- * EDIT-3 (#633): app-private, no-backup record of Atlas edits. Pure `java.io`, no Android types,
- * so the journal rules are unit-tested (`EditorSaveStoreTest`).
- *
- * One directory per edited MediaStore URI (named by the SHA-256 of the URI string):
- * - `meta.properties`: kind, URI, SHA-256 of the original and of the last saved bytes, state.
- * - `original.bin` (Save only): the photo's bytes from before the first Atlas Save. Revert writes
- *   exactly these bytes back. A later Save of an unchanged Atlas edit keeps this file, so Revert
- *   always returns to the true original, never to an earlier edit.
- * - `recipe.json`: the recipe of the last Save, so reopening restores non-destructive editing.
- * - `pending.bin` / `pending-recipe.json`: the fully encoded next version, written **before**
- *   MediaStore is touched. While `state=writing`, recovery can always finish the write.
- *
- * Save as copy records only the recipe, the source URI and both hashes: the source photo stays
- * in MediaStore and is the copy's base.
+ * Metadata is the single atomic commit point. Recipes and recipe bases are immutable,
+ * content-addressed blobs; promotion never consumes the pending recipe. Revert bytes
+ * are independent of recipe-base bytes (notably when a copy is edited in place).
+ * An unresolved or corrupt journal is never replaced by a new transaction.
  */
-internal class EditorSaveStore(private val root: File) {
+internal class EditorSaveStore(private val root: File, private val beforeCommitMeta: () -> Unit = {}) {
     enum class Kind { IN_PLACE, COPY }
-    enum class State { COMMITTED, WRITING, REVERTING }
+    enum class State { COMMITTED, WRITING, REVERTING, COPY_PENDING }
 
     data class Entry(
         val kind: Kind,
         val uri: String,
         val state: State,
-        /** SHA-256 of `original.bin` (Save) or of the source photo when the copy was made. */
         val originalSha: String,
-        /** SHA-256 of what Atlas last wrote to [uri]; empty before the first commit. */
         val savedSha: String,
-        /** SHA-256 of `pending.bin` while [state] is [State.WRITING]. */
         val pendingSha: String = "",
-        /** Copy only: the photo the copy was made from. */
         val sourceUri: String? = null,
+        val identity: String = "",
+        val baseSha: String = "",
+        val baseMime: String = "",
+        val recipeSha: String = "",
+        val nextBaseSha: String = "",
+        val nextBaseMime: String = "",
+        val nextRecipeSha: String = "",
+        val previousKind: Kind? = null,
+        val beforeWriteSha: String = "",
+        val requestId: String = "",
+        val copyName: String = "",
+        val pendingName: String = "",
+        val resultFormat: String = "",
+        val resultClip: String = "",
+        val resultHdr: String = "",
+        val resultXmpCarried: Boolean = false,
     )
 
     fun dir(uri: String): File = File(root, sha256(uri.toByteArray(Charsets.UTF_8)))
-    fun originalFile(uri: String): File = File(dir(uri), ORIGINAL)
-    fun pendingFile(uri: String): File = File(dir(uri), PENDING)
+    fun originalFile(uri: String): File = File(dir(uri), "original.bin")
+    fun pendingFile(uri: String): File = File(dir(uri), "pending.bin")
+    private fun blob(uri: String, kind: String, sha: String): File {
+        require(sha.matches(Regex("[0-9a-f]{64}"))) { "Invalid journal digest" }
+        return File(dir(uri), "$kind-$sha")
+    }
+    private fun putBlob(uri: String, kind: String, bytes: ByteArray): String {
+        val sha = sha256(bytes)
+        val f = blob(uri, kind, sha)
+        if (!f.isFile || sha256(f.readBytes()) != sha) atomicWrite(f, bytes)
+        return sha
+    }
+    private fun verified(file: File, sha: String): ByteArray =
+        file.readBytes().also { check(sha256(it) == sha) { "Damaged editor journal" } }
 
+    fun originalBytes(e: Entry): ByteArray = verified(originalFile(e.uri), e.originalSha)
+    fun pendingBytes(e: Entry): ByteArray = verified(pendingFile(e.uri), e.pendingSha)
+    fun baseFile(uri: String): File? {
+        val e = entry(uri) ?: return null
+        if (e.baseSha.isEmpty()) return null
+        return blob(uri, "base", e.baseSha).also { verified(it, e.baseSha) }
+    }
     fun entry(uri: String): Entry? {
-        val meta = File(dir(uri), META)
-        if (!meta.isFile) return null
+        val meta = File(dir(uri), "meta.properties")
+        if (!meta.exists()) return null
         val p = Properties().apply { meta.inputStream().use { load(it) } }
-        val stored = p.getProperty("uri") ?: return null
-        if (stored != uri) return null // hash collision guard
-        return runCatching {
-            Entry(
-                kind = Kind.valueOf(p.getProperty("kind")),
-                uri = stored,
-                state = State.valueOf(p.getProperty("state")),
-                originalSha = p.getProperty("originalSha"),
-                savedSha = p.getProperty("savedSha", ""),
-                pendingSha = p.getProperty("pendingSha", ""),
-                sourceUri = p.getProperty("sourceUri"),
-            )
+        check(p.getProperty("uri") == uri) { "Invalid journal URI" }
+        fun get(key: String) = p.getProperty(key, "")
+        return Entry(
+            Kind.valueOf(get("kind")), uri, State.valueOf(get("state")),
+            get("originalSha"), get("savedSha"), get("pendingSha"),
+            get("sourceUri").ifEmpty { null }, get("identity"), get("baseSha"),
+            get("baseMime"), get("recipeSha"), get("nextBaseSha"), get("nextBaseMime"),
+            get("nextRecipeSha"), get("previousKind").takeIf { it.isNotEmpty() }?.let { Kind.valueOf(it) },
+            get("beforeWriteSha"), get("requestId"), get("copyName"), get("pendingName"),
+            get("resultFormat"), get("resultClip"), get("resultHdr"), get("resultXmpCarried") == "true",
+        )
+    }
+
+    // A corrupt record stays on disk; it is never interpreted as an absent record on direct access.
+    fun entries(): List<Entry> = root.listFiles().orEmpty().mapNotNull { d ->
+        runCatching {
+            if (!d.name.matches(Regex("[0-9a-f]{64}"))) return@runCatching null
+            val meta = File(d, "meta.properties")
+            if (!meta.isFile) return@runCatching null
+            val uri = Properties().apply { meta.inputStream().use { load(it) } }.getProperty("uri")
+            uri?.let(::entry)
         }.getOrNull()
     }
 
-    fun entries(): List<Entry> = root.listFiles().orEmpty().mapNotNull { d ->
-        val meta = File(d, META)
-        if (!meta.isFile) return@mapNotNull null
-        val uri = Properties().apply { meta.inputStream().use { load(it) } }.getProperty("uri")
-        uri?.let(::entry)
-    }
-
-    /** The committed recipe for [uri], or null. */
     fun recipe(uri: String): EditRecipe? {
-        val f = File(dir(uri), RECIPE)
-        if (!f.isFile) return null
-        return runCatching { RecipeJson.decode(f.readText()) }.getOrNull()
+        val e = entry(uri) ?: return null
+        if (e.recipeSha.isEmpty()) return null
+        return RecipeJson.decode(verified(blob(uri, "recipe", e.recipeSha), e.recipeSha).toString(Charsets.UTF_8))
     }
 
-    /**
-     * Step 1 of Save: keep the original and journal the next version. [current] is what the
-     * MediaStore item holds now. When it is exactly what Atlas last saved, the stored original is
-     * kept. Otherwise (first Save, or the photo changed outside Atlas since) [current] becomes the
-     * original and any older record is discarded, because its recipe no longer describes it.
-     */
-    fun prepareInPlace(uri: String, current: ByteArray, pending: ByteArray, recipe: EditRecipe): Entry {
+    fun prepareInPlace(
+        uri: String, current: ByteArray, pending: ByteArray, recipe: EditRecipe,
+        recipeBase: ByteArray? = null, baseMime: String = "image/jpeg", identity: String = "",
+    ): Entry {
         val currentSha = sha256(current)
         val existing = entry(uri)
-        val keepOriginal = existing != null && existing.kind == Kind.IN_PLACE &&
-            existing.state == State.COMMITTED && existing.savedSha == currentSha &&
-            originalFile(uri).isFile && sha256(originalFile(uri).readBytes()) == existing.originalSha
-        if (!keepOriginal) {
-            clear(uri)
-            dir(uri).mkdirs()
+        check(existing == null || existing.state == State.COMMITTED) { "Unresolved editor transaction" }
+        check(existing == null || existing.identity == identity) { "MediaStore identity changed" }
+        val unchanged = existing?.savedSha == currentSha
+        val keepOriginal = unchanged && existing?.kind == Kind.IN_PLACE
+        val originalSha = if (keepOriginal) {
+            originalBytes(existing!!)
+            existing!!.originalSha
+        } else {
+            // Do not discard a previous record on an outside edit. Explicit resolution is required.
+            check(existing == null || unchanged) { "Media changed outside Atlas" }
             atomicWrite(originalFile(uri), current)
+            currentSha
         }
-        val base = if (keepOriginal) existing!! else
-            Entry(Kind.IN_PLACE, uri, State.COMMITTED, originalSha = currentSha, savedSha = "")
+        val actualBase = recipeBase ?: if (unchanged) {
+            baseFile(uri)?.readBytes() ?: current
+        } else current
+        val nextBase = putBlob(uri, "base", actualBase)
+        val nextRecipe = putBlob(uri, "recipe", RecipeJson.encode(recipe).toByteArray(Charsets.UTF_8))
         atomicWrite(pendingFile(uri), pending)
-        atomicWrite(File(dir(uri), PENDING_RECIPE), RecipeJson.encode(recipe).toByteArray(Charsets.UTF_8))
-        val writing = base.copy(state = State.WRITING, pendingSha = sha256(pending))
+        val old = existing ?: Entry(Kind.IN_PLACE, uri, State.COMMITTED, originalSha, "", identity = identity)
+        val writing = old.copy(
+            kind = Kind.IN_PLACE, state = State.WRITING, originalSha = originalSha,
+            pendingSha = sha256(pending), beforeWriteSha = currentSha, nextBaseSha = nextBase,
+            nextBaseMime = baseMime, nextRecipeSha = nextRecipe, previousKind = existing?.kind,
+        )
         writeMeta(writing)
         return writing
     }
 
-    /** Step 3 of Save, after MediaStore holds exactly `pending.bin`. */
-    fun commitInPlace(uri: String) {
-        val e = checkNotNull(entry(uri)) { "No save in progress" }
-        check(e.state == State.WRITING)
-        val d = dir(uri)
-        Files.move(File(d, PENDING_RECIPE).toPath(), File(d, RECIPE).toPath(),
-            StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        writeMeta(e.copy(state = State.COMMITTED, savedSha = e.pendingSha, pendingSha = ""))
-        pendingFile(uri).delete()
+    fun verifyNext(e: Entry) {
+        pendingBytes(e)
+        verified(blob(e.uri, "base", e.nextBaseSha), e.nextBaseSha)
+        RecipeJson.decode(verified(blob(e.uri, "recipe", e.nextRecipeSha), e.nextRecipeSha).toString(Charsets.UTF_8))
     }
 
-    /** The Save never reached MediaStore: return to the previous committed state (or nothing). */
+    fun commitInPlace(uri: String) {
+        val e = checkNotNull(entry(uri))
+        if (e.state == State.COMMITTED) return
+        check(e.state == State.WRITING)
+        originalBytes(e)
+        commit(e)
+    }
+
+    private fun commit(e: Entry) {
+        verifyNext(e)
+        beforeCommitMeta()
+        writeMeta(e.copy(state = State.COMMITTED, savedSha = e.pendingSha, pendingSha = "",
+            baseSha = e.nextBaseSha, baseMime = e.nextBaseMime, recipeSha = e.nextRecipeSha,
+            nextBaseSha = "", nextBaseMime = "", nextRecipeSha = "", beforeWriteSha = "", previousKind = null))
+        pendingFile(e.uri).delete()
+    }
+
     fun abortPending(uri: String) {
         val e = entry(uri) ?: return
         if (e.state != State.WRITING) return
-        if (e.savedSha.isEmpty()) { clear(uri); return }
-        writeMeta(e.copy(state = State.COMMITTED, pendingSha = ""))
+        if (e.previousKind == null) { clear(uri); return }
+        writeMeta(e.copy(kind = e.previousKind, state = State.COMMITTED, pendingSha = "",
+            nextBaseSha = "", nextBaseMime = "", nextRecipeSha = "", previousKind = null, beforeWriteSha = ""))
         pendingFile(uri).delete()
-        File(dir(uri), PENDING_RECIPE).delete()
     }
 
-    fun markReverting(uri: String) {
+    fun markReverting(uri: String, beforeWriteSha: String = checkNotNull(entry(uri)).savedSha) {
         val e = checkNotNull(entry(uri))
-        check(e.kind == Kind.IN_PLACE)
-        writeMeta(e.copy(state = State.REVERTING))
+        check(e.kind == Kind.IN_PLACE && e.state == State.COMMITTED)
+        originalBytes(e)
+        writeMeta(e.copy(state = State.REVERTING, beforeWriteSha = beforeWriteSha))
     }
 
-    fun recordCopy(uri: String, sourceUri: String, sourceSha: String, savedSha: String, recipe: EditRecipe) {
-        clear(uri)
-        dir(uri).mkdirs()
-        atomicWrite(File(dir(uri), RECIPE), RecipeJson.encode(recipe).toByteArray(Charsets.UTF_8))
-        writeMeta(Entry(Kind.COPY, uri, State.COMMITTED, originalSha = sourceSha, savedSha = savedSha,
-            sourceUri = sourceUri))
+    fun abortRevert(uri: String) {
+        val e = checkNotNull(entry(uri))
+        check(e.state == State.REVERTING)
+        writeMeta(e.copy(state = State.COMMITTED, beforeWriteSha = ""))
+    }
+
+    fun prepareCopy(
+        uri: String, sourceUri: String, requestId: String, identity: String, copyName: String,
+        recipeBase: ByteArray, baseMime: String, pending: ByteArray, recipe: EditRecipe,
+        pendingName: String = "", resultFormat: String = "", resultClip: String = "",
+        resultHdr: String = "", resultXmpCarried: Boolean = false,
+    ) {
+        check(entry(uri) == null && copyAttempt(requestId) == null)
+        val base = putBlob(uri, "base", recipeBase)
+        val recipeSha = putBlob(uri, "recipe", RecipeJson.encode(recipe).toByteArray(Charsets.UTF_8))
+        atomicWrite(pendingFile(uri), pending)
+        writeMeta(Entry(Kind.COPY, uri, State.COPY_PENDING, "", "", sha256(pending),
+            sourceUri, identity, nextBaseSha = base, nextBaseMime = baseMime,
+            nextRecipeSha = recipeSha, requestId = requestId, copyName = copyName, pendingName = pendingName,
+            resultFormat = resultFormat, resultClip = resultClip, resultHdr = resultHdr, resultXmpCarried = resultXmpCarried))
+        ensureCopyIndex(checkNotNull(entry(uri)))
+    }
+
+    fun commitCopy(uri: String) {
+        val e = checkNotNull(entry(uri))
+        if (e.state == State.COMMITTED) return
+        check(e.state == State.COPY_PENDING)
+        commit(e)
+    }
+
+    private fun requestFile(requestId: String): File =
+        File(root, "copy-request-" + sha256(requestId.toByteArray(Charsets.UTF_8)))
+
+    fun copyAttempt(requestId: String): Entry? {
+        val index = requestFile(requestId)
+        if (index.exists()) {
+            val e = checkNotNull(entry(index.readText())) { "Copy receipt missing; refusing duplicate" }
+            check(e.requestId == requestId) { "Invalid copy receipt" }
+            return e
+        }
+        // Crash before index publication: the record can be found, but nothing was published yet.
+        val matches = entries().filter { it.requestId == requestId }
+        check(matches.size <= 1) { "Ambiguous copy request" }
+        return matches.singleOrNull()
+    }
+
+    fun ensureCopyIndex(e: Entry) {
+        check(e.requestId.isNotBlank())
+        val index = requestFile(e.requestId)
+        if (index.exists()) check(index.readText() == e.uri) { "Copy request already bound" }
+        else atomicWrite(index, e.uri.toByteArray(Charsets.UTF_8))
+    }
+
+    fun discardUnpublishedCopy(e: Entry) {
+        check(e.state == State.COPY_PENDING)
+        // The caller has verified and deleted the exact unpublished row.
+        val index = requestFile(e.requestId)
+        if (index.exists()) {
+            check(index.readText() == e.uri)
+            check(index.delete()) { "Cannot release copy request" }
+        }
+        clear(e.uri)
     }
 
     fun clear(uri: String) {
-        dir(uri).deleteRecursively()
+        val active = dir(uri)
+        if (!active.exists()) return
+        val removed = File(root, ".discard-" + java.util.UUID.randomUUID())
+        Files.move(active.toPath(), removed.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        removed.deleteRecursively()
     }
 
     private fun writeMeta(e: Entry) {
         val p = Properties()
-        p.setProperty("kind", e.kind.name)
-        p.setProperty("uri", e.uri)
-        p.setProperty("state", e.state.name)
-        p.setProperty("originalSha", e.originalSha)
-        p.setProperty("savedSha", e.savedSha)
-        p.setProperty("pendingSha", e.pendingSha)
-        e.sourceUri?.let { p.setProperty("sourceUri", it) }
+        mapOf("kind" to e.kind.name, "uri" to e.uri, "state" to e.state.name,
+            "originalSha" to e.originalSha, "savedSha" to e.savedSha, "pendingSha" to e.pendingSha,
+            "sourceUri" to e.sourceUri.orEmpty(), "identity" to e.identity, "baseSha" to e.baseSha,
+            "baseMime" to e.baseMime, "recipeSha" to e.recipeSha, "nextBaseSha" to e.nextBaseSha,
+            "nextBaseMime" to e.nextBaseMime, "nextRecipeSha" to e.nextRecipeSha,
+            "previousKind" to e.previousKind?.name.orEmpty(), "beforeWriteSha" to e.beforeWriteSha,
+            "requestId" to e.requestId, "copyName" to e.copyName, "pendingName" to e.pendingName,
+            "resultFormat" to e.resultFormat, "resultClip" to e.resultClip, "resultHdr" to e.resultHdr,
+            "resultXmpCarried" to e.resultXmpCarried.toString()
+        ).forEach { (k, v) -> p.setProperty(k, v) }
         val out = java.io.ByteArrayOutputStream()
         p.store(out, null)
-        atomicWrite(File(dir(e.uri), META), out.toByteArray())
+        atomicWrite(File(dir(e.uri), "meta.properties"), out.toByteArray())
     }
 
     private fun atomicWrite(target: File, bytes: ByteArray) {
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, target.name + ".tmp")
         tmp.outputStream().use { out -> out.write(bytes); out.fd.sync() }
-        Files.move(tmp.toPath(), target.toPath(),
-            StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
 
     companion object {
-        private const val META = "meta.properties"
-        private const val ORIGINAL = "original.bin"
-        private const val PENDING = "pending.bin"
-        private const val RECIPE = "recipe.json"
-        private const val PENDING_RECIPE = "pending-recipe.json"
-
         fun sha256(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     }

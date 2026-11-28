@@ -198,7 +198,7 @@ class EditorSaverAndroidTest {
         val uri = insert("$stem.jpg", "image/jpeg", jpegBytes(src))
         val before = bytes(uri)
         val recipe = EditRecipe(64, 48, listOf(EditOperation.Crop("c1", NormRect(0.0, 0.0, 0.5, 1.0))))
-        val r = saver().save(uri, render(src, recipe), recipe, SaveMode.COPY) as EditorSaveResult.Saved
+        val r = saver().save(uri, render(src, recipe), recipe, SaveMode.COPY, copyRequestId = UUID.randomUUID().toString()) as EditorSaveResult.Saved
         created += r.uri
         assertNotEquals(uri, r.uri)
         assertEquals(SaveMode.COPY, r.mode)
@@ -212,12 +212,12 @@ class EditorSaverAndroidTest {
 
         val reopened = saver().reopen(r.uri)!!
         assertEquals(recipe, reopened.recipe)
-        assertEquals(uri, reopened.baseUri)
-        assertNull(reopened.originalFile)
+        assertNull(reopened.baseUri)
+        assertArrayEquals(before, reopened.originalFile!!.readBytes())
         assertEquals("Revert applies to Save, not copies", RevertResult.NothingToRevert, saver().revert(r.uri))
         assertNull("the source itself was never saved over", saver().reopen(uri))
 
-        val second = saver().save(uri, render(src, recipe), recipe, SaveMode.COPY) as EditorSaveResult.Saved
+        val second = saver().save(uri, render(src, recipe), recipe, SaveMode.COPY, copyRequestId = UUID.randomUUID().toString()) as EditorSaveResult.Saved
         created += second.uri
         assertEquals("${stem}_edited_2.jpg", column(second.uri, MediaStore.Images.Media.DISPLAY_NAME))
     }
@@ -235,7 +235,7 @@ class EditorSaverAndroidTest {
         assertEquals(EditorSaveResult.CopyRequired("image/heic", AiEditImageFormat.JPEG), refused)
         assertArrayEquals(before, bytes(uri))
 
-        val copy = saver().save(uri, image, recipe, SaveMode.COPY) as EditorSaveResult.Saved
+        val copy = saver().save(uri, image, recipe, SaveMode.COPY, copyRequestId = UUID.randomUUID().toString()) as EditorSaveResult.Saved
         created += copy.uri
         assertEquals(AiEditImageFormat.JPEG, copy.format)
         assertEquals("${stem}_edited.jpg", column(copy.uri, MediaStore.Images.Media.DISPLAY_NAME))
@@ -323,7 +323,7 @@ class EditorSaverAndroidTest {
         assertEquals(48, decode(uri).width)
 
         val col = colour(64, 48)
-        val dropped = saver().save(uri, render(src, col), col, SaveMode.COPY) as EditorSaveResult.Saved
+        val dropped = saver().save(uri, render(src, col), col, SaveMode.COPY, copyRequestId = UUID.randomUUID().toString()) as EditorSaveResult.Saved
         created += dropped.uri
         assertEquals(ClipOutcome.DROPPED_EDITED, dropped.clip)
         val copyBytes = bytes(dropped.uri)
@@ -350,20 +350,149 @@ class EditorSaverAndroidTest {
         assertNull(saver().reopen(uri))
     }
 
-    @Test fun recoveryFinishesAPartialInPlaceWriteFromTheJournal() = runBlocking {
+    @Test fun recoveryPreservesPartialWriteUntilExplicitResolution() = runBlocking {
         val src = card(64, 48)
         val uri = insert("crash-" + UUID.randomUUID() + ".jpg", "image/jpeg", jpegBytes(src))
         val before = bytes(uri)
         val recipe = rotate(64, 48)
         val next = jpegBytes(card(48, 64), xmpBody = null)
-        // Simulate process death halfway through the MediaStore write.
-        store.prepareInPlace(uri.toString(), before, next, recipe)
+        store.prepareInPlace(uri.toString(), before, next, recipe, before, "image/jpeg", saver().mediaIdentity(uri))
         resolver.openOutputStream(uri, "wt")!!.use { it.write(next, 0, next.size / 2) }
-        saver().recover()
-        assertArrayEquals("journal rolled the write forward", next, bytes(uri))
+        val partial = bytes(uri)
+        val conflict = saver().recover().single()
+        assertArrayEquals(partial, bytes(uri))
+        assertEquals(EditorSaveStore.State.WRITING, store.entry(uri.toString())!!.state)
+        assertEquals(RecoveryResolution.Resolved, saver().resolveInterruptedWrite(uri, conflict.observedSha!!))
+        assertArrayEquals(next, bytes(uri))
         assertEquals(recipe, saver().reopen(uri)!!.recipe)
         assertEquals(RevertResult.Reverted, saver().revert(uri))
         assertArrayEquals(before, bytes(uri))
+    }
+
+    @Test fun interruptedMetadataCommitAllowsSecondSaveAndByteIdenticalRevert() = runBlocking {
+        val src = card(64, 48)
+        val uri = insert("meta-crash-" + UUID.randomUUID() + ".jpg", "image/jpeg", jpegBytes(src))
+        val before = bytes(uri)
+        val recipe = rotate(64, 48)
+        val dyingStore = EditorSaveStore(storeRoot) { error("synthetic death before metadata commit") }
+        val crashing = EditorSaver(context, dyingStore)
+        assertTrue(runCatching { crashing.save(uri, render(src, recipe), recipe, SaveMode.IN_PLACE) }.isFailure)
+        assertEquals(EditorSaveStore.State.WRITING, store.entry(uri.toString())!!.state)
+        assertTrue(saver().recover().isEmpty())
+        assertEquals(recipe, saver().reopen(uri)!!.recipe)
+        val second = recipe.copy(operations = recipe.operations + EditOperation.Rotate90("r2", 1))
+        saver().save(uri, render(src, second), second, SaveMode.IN_PLACE)
+        assertEquals(second, saver().reopen(uri)!!.recipe)
+        assertEquals(RevertResult.Reverted, saver().revert(uri))
+        assertArrayEquals(before, bytes(uri))
+    }
+
+    @Test fun deniedReadAndExternalEditRetainJournalWithoutOverwriting() = runBlocking {
+        val uri = insert("outside-" + UUID.randomUUID() + ".jpg", "image/jpeg", jpegBytes(card(64, 48)))
+        val before = bytes(uri)
+        val next = jpegBytes(card(48, 64))
+        val recipe = rotate(64, 48)
+        store.prepareInPlace(uri.toString(), before, next, recipe, before, "image/jpeg", saver().mediaIdentity(uri))
+        val denied = EditorSaver(context, store, beforeRead = { throw SecurityException("synthetic read denied") })
+        assertNull(denied.recover().single().observedSha)
+        assertArrayEquals(before, store.originalFile(uri.toString()).readBytes())
+        val external = jpegBytes(card(32, 24))
+        resolver.openOutputStream(uri, "wt")!!.use { it.write(external) }
+        val conflict = saver().recover().single()
+        assertArrayEquals(external, bytes(uri))
+        assertTrue(runCatching { saver().save(uri, render(card(64, 48), recipe), recipe, SaveMode.IN_PLACE) }.isFailure)
+        // The confirmation is stale after another external write.
+        resolver.openOutputStream(uri, "wt")!!.use { it.write(before) }
+        assertEquals(RecoveryResolution.ChangedAgain, saver().resolveInterruptedWrite(uri, conflict.observedSha!!))
+        assertArrayEquals(before, bytes(uri))
+        assertTrue(saver().recover().isEmpty())
+    }
+
+    @Test fun corruptPendingAndInterruptedRevertAreNeverBlindlyWritten() = runBlocking {
+        val src = card(64, 48)
+        val uri = insert("corrupt-" + UUID.randomUUID() + ".jpg", "image/jpeg", jpegBytes(src))
+        val before = bytes(uri)
+        val recipe = rotate(64, 48)
+        val next = jpegBytes(card(48, 64))
+        store.prepareInPlace(uri.toString(), before, next, recipe, before, "image/jpeg", saver().mediaIdentity(uri))
+        store.pendingFile(uri.toString()).writeBytes(byteArrayOf(1, 2, 3))
+        assertEquals(1, saver().recover().size)
+        assertArrayEquals(before, bytes(uri))
+        assertArrayEquals(before, store.originalFile(uri.toString()).readBytes())
+
+        // Simulate a separate healthy journal, then a partially completed revert.
+        val uri2 = insert("revert-" + UUID.randomUUID() + ".jpg", "image/jpeg", before)
+        saver().save(uri2, render(src, recipe), recipe, SaveMode.IN_PLACE)
+        val saved = bytes(uri2)
+        store.markReverting(uri2.toString(), EditorSaveStore.sha256(saved))
+        resolver.openOutputStream(uri2, "wt")!!.use { it.write(before, 0, before.size / 2) }
+        val partial = bytes(uri2)
+        val conflict = saver().recover().single { it.uri == uri2 }
+        assertArrayEquals(partial, bytes(uri2))
+        assertEquals(RecoveryResolution.Resolved, saver().resolveInterruptedWrite(uri2, conflict.observedSha!!))
+        assertArrayEquals(before, bytes(uri2))
+        assertNull(store.entry(uri2.toString()))
+    }
+
+    @Test fun copyAfterReopenKeepsRecipeBaseAndCopyInPlaceRevertsToCopyBytes() = runBlocking {
+        val src = card(64, 48)
+        val uri = insert("lineage-" + UUID.randomUUID() + ".jpg", "image/jpeg", jpegBytes(src))
+        val before = bytes(uri)
+        val r1 = rotate(64, 48)
+        saver().save(uri, render(src, r1), r1, SaveMode.IN_PLACE)
+        val base = saver().reopen(uri)!!.originalFile!!.readBytes()
+        assertArrayEquals(before, base)
+        val copy = saver().save(uri, render(decode(base), r1), r1, SaveMode.COPY,
+            copyRequestId = UUID.randomUUID().toString()) as EditorSaveResult.Saved
+        created += copy.uri
+        val copyBytes = bytes(copy.uri)
+        val reopened = saver().reopen(copy.uri)!!
+        assertEquals(r1, reopened.recipe)
+        assertArrayEquals(before, reopened.originalFile!!.readBytes())
+        val r2 = r1.copy(operations = r1.operations + EditOperation.Rotate90("r2", 1))
+        saver().save(copy.uri, render(decode(reopened.originalFile!!.readBytes()), r2), r2, SaveMode.IN_PLACE)
+        assertEquals(r2, saver().reopen(copy.uri)!!.recipe)
+        assertArrayEquals(before, saver().reopen(copy.uri)!!.originalFile!!.readBytes())
+        assertEquals(RevertResult.Reverted, saver().revert(copy.uri))
+        assertArrayEquals(copyBytes, bytes(copy.uri))
+    }
+
+    @Test fun undoColourEditRecoversMotionClipFromRecipeBase() = runBlocking {
+        val src = card(64, 48)
+        val clip = fakeClip(128)
+        val uri = insert("undo-motion-" + UUID.randomUUID() + ".jpg", "image/jpeg", jpegBytes(src, clip = clip))
+        val col = colour(64, 48)
+        saver().save(uri, render(src, col), col, SaveMode.IN_PLACE)
+        assertEquals(JpegMetadata.Motion.None, JpegMetadata.motion(bytes(uri)))
+        val base = saver().reopen(uri)!!.originalFile!!.readBytes()
+        val geo = rotate(64, 48)
+        val saved = saver().save(uri, render(decode(base), geo), geo, SaveMode.IN_PLACE) as EditorSaveResult.Saved
+        assertEquals(ClipOutcome.KEPT, saved.clip)
+        assertArrayEquals(clip, bytes(uri).takeLast(clip.size).toByteArray())
+    }
+
+    @Test fun publishedCopyRetryUsesSameRowAndRecipeAfterLostResponse() = runBlocking {
+        val src = card(64, 48)
+        val uri = insert("copy-retry-" + UUID.randomUUID() + ".jpg", "image/jpeg", jpegBytes(src))
+        val recipe = rotate(64, 48)
+        val request = UUID.randomUUID().toString()
+        var published: Uri? = null
+        val crashing = EditorSaver(context, store, afterCopyPublish = {
+            published = it
+            created += it
+            error("synthetic death after publish")
+        })
+        assertTrue(runCatching {
+            crashing.save(uri, render(src, recipe), recipe, SaveMode.COPY, copyRequestId = request)
+        }.isFailure)
+        val copy = checkNotNull(published)
+        assertEquals("0", column(copy, MediaStore.Images.Media.IS_PENDING))
+        assertEquals(EditorSaveStore.State.COPY_PENDING, store.entry(copy.toString())!!.state)
+        val result = saver().save(uri, render(src, recipe), recipe, SaveMode.COPY,
+            copyRequestId = request) as EditorSaveResult.Saved
+        assertEquals(copy, result.uri)
+        assertEquals(recipe, saver().reopen(copy)!!.recipe)
+        assertEquals(EditorSaveStore.State.COMMITTED, store.entry(copy.toString())!!.state)
     }
 
     @Test fun aPhotoOwnedByAnotherAppAsksForAndroidsWriteConsent() = runBlocking {

@@ -65,17 +65,38 @@ class JpegMetadataTest {
     @Test fun sanitizeKeepsDescriptiveFieldsAndDropsOldLayout() {
         val source = JpegMetadata.packet(
             "<rdf:Description rdf:about=\"\" xmlns:hdrgm=\"http://ns.adobe.com/hdr-gain-map/1.0/\"" +
-                " xmlns:GCamera=\"http://ns.google.com/photos/1.0/camera/\" hdrgm:Version=\"1.0\"" +
+                " xmlns:Container=\"http://ns.google.com/photos/1.0/container/\" xmlns:Item=\"http://ns.google.com/photos/1.0/container/item/\" xmlns:GCamera=\"http://ns.google.com/photos/1.0/camera/\" hdrgm:Version=\"1.0\"" +
                 " GCamera:MotionPhoto=\"1\" GCamera:MotionPhotoVersion=\"1\" GCamera:MicroVideoOffset=\"99\"" +
                 " GCamera:SpecialTypeID=\"keep-me\"><Container:Directory><rdf:Seq><rdf:li>" +
                 "<Container:Item Item:Semantic=\"GainMap\" Item:Length=\"10\"/></rdf:li></rdf:Seq>" +
                 "</Container:Directory><hdrgm:GainMapMax>2</hdrgm:GainMapMax></rdf:Description>" + descriptive)
-        val clean = JpegMetadata.sanitizeForCarry(source)
+        val clean = JpegMetadata.sanitizeForCarry(source)!!
         for (gone in listOf("hdrgm:Version", "MotionPhoto=", "MicroVideoOffset", "Container:Directory",
             "Item:Length", "GainMapMax")) assertFalse(gone, clean.contains(gone))
         for (kept in listOf("Synthetic title", "xmp:Rating=\"4\"", "GCamera:SpecialTypeID=\"keep-me\""))
             assertTrue(kept, clean.contains(kept))
         assertTrue(JpegMetadata.descriptions(clean)!!.contains("Synthetic title"))
+    }
+
+    @Test fun inheritedNamespacesAndAlternateLayoutPrefixesSurviveOnlyAsDescriptiveXml() {
+        val source = """<x:xmpmeta xmlns:x="adobe:ns:meta/" xmlns:d="http://purl.org/dc/elements/1.1/">
+            <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:g="http://ns.adobe.com/hdr-gain-map/1.0/" xmlns:c="http://ns.google.com/photos/1.0/camera/" xmlns:co="http://ns.google.com/photos/1.0/container/">
+            <r:Description r:about="" g:Version="1" c:MicroVideoOffset="99"><d:title>Title</d:title><co:Directory/><g:GainMapMax>3</g:GainMapMax></r:Description></r:RDF></x:xmpmeta>"""
+        val clean = JpegMetadata.sanitizeForCarry(source)!!
+        val body = JpegMetadata.descriptions(clean)!!
+        val rebuilt = JpegMetadata.packet(body)
+        val merged = JpegMetadata.appendDescriptions(JpegMetadata.packet(descriptive), body)!!
+        for (packet in listOf(rebuilt, merged)) {
+            val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+            val doc = factory.newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(packet)))
+            assertEquals("Title", doc.getElementsByTagNameNS("http://purl.org/dc/elements/1.1/", "title")
+                .item(doc.getElementsByTagNameNS("http://purl.org/dc/elements/1.1/", "title").length - 1).textContent)
+            assertEquals(0, doc.getElementsByTagNameNS("http://ns.adobe.com/hdr-gain-map/1.0/", "GainMapMax").length)
+            assertEquals(0, doc.getElementsByTagNameNS("http://ns.google.com/photos/1.0/container/", "Directory").length)
+            assertFalse(packet.contains("MicroVideoOffset"))
+        }
+        assertNull(JpegMetadata.sanitizeForCarry("<!DOCTYPE x [<!ENTITY e SYSTEM 'file:///unreadable'>]><x>&e;</x>"))
+        assertNull(JpegMetadata.sanitizeForCarry("<x:unbound/>"))
     }
 
     @Test fun recognisesGoogleMotionPhotoAndVerifiesTheClipOffset() {

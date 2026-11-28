@@ -140,3 +140,5 @@ The AI Edit UI and permission-gated user consent flow are separate AIE units:
 no AI edit action is added to permanent gallery chrome in AIE-4. Android
 MediaStore + a private SQLite DB cannot form a single cross-provider atomic
 transaction; the durable journal ensures recovery of interrupted pending rows.
+
+The future EDIT-5 adapter to the [shared native save path](../editor/SAVE.md) must keep this AI-specific metadata/privacy policy, use one durable request ID per explicit Copy intent (including restart/retry), and handle unresolved journal conflicts without silent overwrite. Native editor recipe bases are independent from Revert bytes; this does not change the existing AI-specific implementation in this unit.
