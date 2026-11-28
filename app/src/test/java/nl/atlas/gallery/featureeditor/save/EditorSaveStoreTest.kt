@@ -48,12 +48,12 @@ class EditorSaveStoreTest {
         assertEquals(EditorSaveStore.sha256(edit2), s.entry(uri)!!.savedSha)
     }
 
-    @Test fun aPhotoChangedOutsideAtlasStartsANewRecord() {
+    @Test fun aPhotoChangedOutsideAtlasPreservesTheExistingRecord() {
         val s = store()
         s.prepareInPlace(uri, original, edit1, recipe1); s.commitInPlace(uri)
         val outside = "CHANGED-BY-ANOTHER-APP".toByteArray()
-        s.prepareInPlace(uri, outside, edit2, recipe2); s.commitInPlace(uri)
-        assertArrayEquals(outside, s.originalFile(uri).readBytes())
+        assertTrue(runCatching { s.prepareInPlace(uri, outside, edit2, recipe2) }.isFailure)
+        assertArrayEquals(original, s.originalFile(uri).readBytes())
     }
 
     @Test fun abortReturnsToThePreviousStateOrToNothing() {
@@ -83,12 +83,53 @@ class EditorSaveStoreTest {
     @Test fun copyRecordsRecipeAndSourceWithoutOriginalBytes() {
         val s = store()
         val copy = "content://media/external/images/media/43"
-        s.recordCopy(copy, uri, EditorSaveStore.sha256(original), EditorSaveStore.sha256(edit1), recipe1)
+        s.prepareCopy(copy, uri, "id", "identity", "copy.jpg", original, "image/jpeg", edit1, recipe1)
+        s.commitCopy(copy)
         val e = s.entry(copy)!!
         assertEquals(EditorSaveStore.Kind.COPY, e.kind)
         assertEquals(uri, e.sourceUri)
         assertEquals(recipe1, s.recipe(copy))
         assertFalse(s.originalFile(copy).exists())
+    }
+
+    @Test fun unresolvedTransactionCannotReplaceOriginalAndCommitIsIdempotent() {
+        val s = store()
+        s.prepareInPlace(uri, original, edit1, recipe1)
+        assertTrue(runCatching { s.prepareInPlace(uri, edit1, edit2, recipe2) }.isFailure)
+        // Fail at the former recipe-promotion/metadata crash boundary.
+        val dying = EditorSaveStore(tmp.root) { error("synthetic process death") }
+        assertTrue(runCatching { dying.commitInPlace(uri) }.isFailure)
+        assertEquals(EditorSaveStore.State.WRITING, store().entry(uri)!!.state)
+        assertNull(store().recipe(uri))
+        store().commitInPlace(uri)
+        store().commitInPlace(uri)
+        assertEquals(recipe1, store().recipe(uri))
+        store().prepareInPlace(uri, edit1, edit2, recipe2)
+        store().commitInPlace(uri)
+        assertArrayEquals(original, store().originalFile(uri).readBytes())
+        assertEquals(recipe2, store().recipe(uri))
+    }
+
+    @Test fun copyLineageIsSeparateFromRevertBytes() {
+        val s = store()
+        val copy = "content://media/external/images/media/43"
+        s.prepareCopy(copy, uri, "id", "identity", "copy.jpg", original, "image/jpeg", edit1, recipe1)
+        s.commitCopy(copy)
+        assertArrayEquals(original, s.baseFile(copy)!!.readBytes())
+        s.prepareInPlace(copy, edit1, edit2, recipe2, original, "image/jpeg", "identity")
+        s.commitInPlace(copy)
+        assertArrayEquals(edit1, s.originalFile(copy).readBytes())
+        assertArrayEquals(original, s.baseFile(copy)!!.readBytes())
+        assertEquals(recipe2, s.recipe(copy))
+    }
+
+    @Test fun damagedPendingCannotCommit() {
+        val s = store()
+        s.prepareInPlace(uri, original, edit1, recipe1)
+        s.pendingFile(uri).writeBytes(edit2)
+        assertTrue(runCatching { store().commitInPlace(uri) }.isFailure)
+        assertEquals(EditorSaveStore.State.WRITING, store().entry(uri)!!.state)
+        assertArrayEquals(original, store().originalFile(uri).readBytes())
     }
 
     @Test fun policyNamesCopiesAndNeverChangesFormatInPlace() {

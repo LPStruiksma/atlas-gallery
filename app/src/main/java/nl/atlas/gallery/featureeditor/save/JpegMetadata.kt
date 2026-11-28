@@ -1,6 +1,18 @@
 package nl.atlas.gallery.featureeditor.save
 
 import java.io.ByteArrayOutputStream
+import java.io.StringReader
+import java.io.StringWriter
+import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.transform.OutputKeys
+import javax.xml.transform.TransformerFactory
+import javax.xml.transform.dom.DOMSource
+import javax.xml.transform.stream.StreamResult
+import org.w3c.dom.Document
+import org.w3c.dom.Element
+import org.w3c.dom.Node
+import org.xml.sax.InputSource
+import org.xml.sax.SAXException
 
 /**
  * EDIT-3 (#633): byte-level JPEG metadata steps of the editor save path. Pure JVM, no Android
@@ -58,6 +70,7 @@ internal object JpegMetadata {
      * segment: growing it there would shift the offsets MPF uses to find an Ultra HDR gainmap.
      */
     fun replaceXmp(image: ByteArray, packet: String): ByteArray? {
+        if (!validPacket(packet)) return null
         val all = segments(image)
         val index = all.indexOfFirst {
             it.marker == 0xE1 && it.end - it.payloadStart >= xmpNamespace.size &&
@@ -83,6 +96,7 @@ internal object JpegMetadata {
     /** Inserts [packet] as a new XMP segment after the leading APP0/APP1 block. */
     fun insertXmp(image: ByteArray, packet: String): ByteArray? {
         check(readXmp(image) == null) { "JPEG already carries XMP" }
+        if (!validPacket(packet)) return null
         val payload = xmpNamespace + packet.toByteArray(Charsets.UTF_8)
         if (payload.size > MAX_SEGMENT_PAYLOAD) return null
         val all = segments(image)
@@ -99,27 +113,92 @@ internal object JpegMetadata {
 
     // ---------------------------------------------------------------- XMP carry-over
 
-    private val layoutAttribute = Regex(
-        "\\s+(?:hdrgm:\\w+|GCamera:(?:MotionPhoto\\w*|MicroVideo\\w*)|xmpNote:HasExtendedXMP)" +
-            "\\s*=\\s*(\"[^\"]*\"|'[^']*')")
-    private val layoutElement = Regex(
-        "<(hdrgm|Container):(\\w+)\\b[^>]*?/>|<(hdrgm|Container):(\\w+)\\b[^>]*>.*?</\\3:\\4>|" +
-            "<GCamera:(MotionPhoto\\w*|MicroVideo\\w*)\\b[^>]*>.*?</GCamera:\\5>",
-        RegexOption.DOT_MATCHES_ALL)
+    private const val RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    private const val XMLNS = "http://www.w3.org/2000/xmlns/"
+    private const val HDR = "http://ns.adobe.com/hdr-gain-map/1.0/"
+    private const val CAMERA = "http://ns.google.com/photos/1.0/camera/"
+    private const val CONTAINER = "http://ns.google.com/photos/1.0/container/"
+    private const val ITEM = "http://ns.google.com/photos/1.0/container/item/"
+    private const val NOTE = "http://ns.adobe.com/xmp/note/"
 
-    /**
-     * The source packet without anything that describes the old file layout: Ultra HDR gainmap
-     * metadata, the GContainer directory, motion-photo flags and offsets, and the extended-XMP
-     * pointer. Titles, ratings, keywords, people/region tags and other descriptive fields stay.
-     */
-    fun sanitizeForCarry(packet: String): String =
-        layoutElement.replace(layoutAttribute.replace(packet, ""), "")
+    // String input (not a byte stream) makes the XML grammar's case-sensitive DOCTYPE token
+    // unambiguous. Reject every DTD, disable expansion, and prohibit any external resolution.
+    // Avoid parser-specific features that are absent on Android's JAXP implementation.
+    private fun parse(packet: String): Document? = runCatching {
+        require(!packet.contains("<!DOCTYPE") && !packet.contains("<!ENTITY"))
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+            isExpandEntityReferences = false
+        }
+        val builder = factory.newDocumentBuilder()
+        builder.setEntityResolver { _, _ -> throw SAXException("External XML entities forbidden") }
+        val doc = builder.parse(InputSource(StringReader(packet)))
+        check(doc.doctype == null)
+        doc
+    }.getOrNull()
 
-    private val rdfBody = Regex("<rdf:RDF\\b[^>]*>(.*)</rdf:RDF>", RegexOption.DOT_MATCHES_ALL)
+    private fun rdf(doc: Document): Element? {
+        val list = doc.getElementsByTagNameNS(RDF, "RDF")
+        return if (list.length == 1) list.item(0) as? Element else null
+    }
 
-    /** The `rdf:Description` content of a packet, for merging into another packet. */
-    fun descriptions(packet: String): String? =
-        rdfBody.find(packet)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+    fun validPacket(packet: String): Boolean = parse(packet)?.let { rdf(it) != null } == true
+
+    private fun xml(node: Node): String = StringWriter().also { out ->
+        TransformerFactory.newInstance().newTransformer().apply {
+            setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "yes")
+            setOutputProperty(OutputKeys.INDENT, "no")
+        }.transform(DOMSource(node), StreamResult(out))
+    }.toString()
+
+    private fun elements(parent: Node): List<Element> =
+        (0 until parent.childNodes.length).mapNotNull { parent.childNodes.item(it) as? Element }
+
+    private fun layout(node: Node): Boolean = when (node.namespaceURI) {
+        HDR, CONTAINER, ITEM -> true
+        CAMERA -> node.localName.startsWith("MotionPhoto") || node.localName.startsWith("MicroVideo")
+        NOTE -> node.localName == "HasExtendedXMP"
+        else -> false
+    }
+
+    private fun stripLayout(element: Element) {
+        val attrs = element.attributes
+        for (i in attrs.length - 1 downTo 0) {
+            val attr = attrs.item(i)
+            if (layout(attr)) element.removeAttributeNode(attr as org.w3c.dom.Attr)
+        }
+        for (child in elements(element)) {
+            if (layout(child)) element.removeChild(child) else stripLayout(child)
+        }
+    }
+
+    /** Null for malformed/unsafe XML; no malformed packet is reported as carried. */
+    fun sanitizeForCarry(packet: String): String? = runCatching {
+        val doc = parse(packet) ?: return null
+        val root = rdf(doc) ?: return null
+        stripLayout(root)
+        xml(doc).takeIf(::validPacket)
+    }.getOrNull()
+
+    /** Clone RDF children with their inherited namespace bindings before detaching them. */
+    fun descriptions(sourcePacket: String): String? = runCatching {
+        val doc = parse(sourcePacket) ?: return null
+        val root = rdf(doc) ?: return null
+        elements(root).joinToString("") { element ->
+            val clone = element.cloneNode(true) as Element
+            var ancestor: Node? = element.parentNode
+            while (ancestor is Element) {
+                val attrs = ancestor.attributes
+                for (i in 0 until attrs.length) {
+                    val attr = attrs.item(i)
+                    if (attr.namespaceURI == XMLNS && !clone.hasAttributeNS(XMLNS, attr.localName))
+                        clone.setAttributeNS(XMLNS, attr.nodeName, attr.nodeValue)
+                }
+                ancestor = ancestor.parentNode
+            }
+            xml(clone)
+        }.takeIf { it.isNotBlank() && validPacket(packet(it)) }
+    }.getOrNull()
 
     /** A minimal packet holding [body] (already-formed `rdf:Description` elements). */
     fun packet(body: String): String = buildString {
@@ -130,12 +209,15 @@ internal object JpegMetadata {
         append("</rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>")
     }
 
-    /** [target] with [body] appended inside its `rdf:RDF`, or null when it has none. */
-    fun appendDescriptions(target: String, body: String): String? {
-        val close = target.lastIndexOf("</rdf:RDF>")
-        if (close < 0) return null
-        return target.substring(0, close) + body + target.substring(close)
-    }
+    /** Append well-formed detached RDF children to the encoder packet. */
+    fun appendDescriptions(target: String, body: String): String? = runCatching {
+        val targetDoc = parse(target) ?: return null
+        val targetRdf = rdf(targetDoc) ?: return null
+        val sourceDoc = parse(packet(body)) ?: return null
+        val sourceRdf = rdf(sourceDoc) ?: return null
+        for (child in elements(sourceRdf)) targetRdf.appendChild(targetDoc.importNode(child, true))
+        xml(targetDoc).takeIf(::validPacket)
+    }.getOrNull()
 
     // ---------------------------------------------------------------- Motion photos
 
@@ -146,47 +228,43 @@ internal object JpegMetadata {
         data class Unsupported(val reason: String) : Motion()
     }
 
-    private val motionFlag = Regex(
-        "GCamera:MotionPhoto\\s*=\\s*[\"']1[\"']|<GCamera:MotionPhoto>\\s*1\\s*<")
-    private val microVideoFlag = Regex(
-        "GCamera:MicroVideo\\s*=\\s*[\"']1[\"']|<GCamera:MicroVideo>\\s*1\\s*<")
-    private val microVideoOffset = Regex(
-        "GCamera:MicroVideoOffset\\s*=\\s*[\"'](\\d+)[\"']|<GCamera:MicroVideoOffset>\\s*(\\d+)\\s*<")
-    private val timestamp = Regex(
-        "GCamera:MotionPhotoPresentationTimestampUs\\s*=\\s*[\"'](-?\\d+)[\"']|" +
-            "<GCamera:MotionPhotoPresentationTimestampUs>\\s*(-?\\d+)\\s*<")
-    private val containerItem = Regex("<Container:Item\\b[^>]*>", RegexOption.DOT_MATCHES_ALL)
-    private fun attr(tag: String, name: String): String? =
-        Regex("$name\\s*=\\s*[\"']([^\"']*)[\"']").find(tag)?.groupValues?.get(1)
+    private fun property(doc: Document, namespace: String, name: String): String? {
+        val all = doc.getElementsByTagName("*")
+        for (i in 0 until all.length) {
+            val el = all.item(i) as Element
+            if (el.hasAttributeNS(namespace, name)) return el.getAttributeNS(namespace, name)
+            if (el.namespaceURI == namespace && el.localName == name) return el.textContent.trim()
+        }
+        return null
+    }
 
-    /** What kind of motion photo [image] is, judged from its XMP and verified against its bytes. */
+    /** Motion layout is identified by expanded names, not producer-chosen prefixes. */
     fun motion(image: ByteArray): Motion {
         val xmp = readXmp(image)
-        if (xmp != null && motionFlag.containsMatchIn(xmp)) {
-            val items = containerItem.findAll(xmp).map { it.value }.toList()
-            val video = items.lastOrNull { attr(it, "Item:Semantic") == "MotionPhoto" }
+        val doc = xmp?.let(::parse)
+        if (doc != null && property(doc, CAMERA, "MotionPhoto") == "1") {
+            val items = doc.getElementsByTagNameNS(CONTAINER, "Item")
+            val video = (0 until items.length).map { items.item(it) as Element }.lastOrNull()
                 ?: return Motion.Unsupported("motion flag without a container item")
-            if (items.last() != video) return Motion.Unsupported("motion clip is not the last item")
-            val padding = attr(video, "Item:Padding")?.toIntOrNull() ?: 0
+            if (video.getAttributeNS(ITEM, "Semantic") != "MotionPhoto")
+                return Motion.Unsupported("motion clip is not the last item")
+            val padding = video.getAttributeNS(ITEM, "Padding").toIntOrNull() ?: 0
             if (padding != 0) return Motion.Unsupported("padded motion clip")
-            val length = attr(video, "Item:Length")?.toIntOrNull()
+            val length = video.getAttributeNS(ITEM, "Length").toIntOrNull()
                 ?: return Motion.Unsupported("motion clip without a length")
-            return clipAt(image, length, ts(xmp))
+            return clipAt(image, length, property(doc, CAMERA, "MotionPhotoPresentationTimestampUs")?.toLongOrNull() ?: -1L)
         }
-        if (xmp != null && microVideoFlag.containsMatchIn(xmp)) {
-            val m = microVideoOffset.find(xmp) ?: return Motion.Unsupported("micro video without offset")
-            val length = (m.groupValues[1].ifEmpty { m.groupValues[2] }).toIntOrNull()
-                ?: return Motion.Unsupported("bad micro video offset")
-            return clipAt(image, length, ts(xmp))
+        if (doc != null && property(doc, CAMERA, "MicroVideo") == "1") {
+            val length = property(doc, CAMERA, "MicroVideoOffset")?.toIntOrNull()
+                ?: return Motion.Unsupported("micro video without offset")
+            return clipAt(image, length, property(doc, CAMERA, "MotionPhotoPresentationTimestampUs")?.toLongOrNull() ?: -1L)
         }
+        if (xmp != null && doc == null && (xmp.contains("MotionPhoto") || xmp.contains("MicroVideo")))
+            return Motion.Unsupported("invalid motion XMP")
         if (indexOf(image, "MotionPhoto_Data".toByteArray(Charsets.US_ASCII)) >= 0)
             return Motion.Unsupported("Samsung motion trailer")
         return Motion.None
     }
-
-    private fun ts(xmp: String): Long = timestamp.find(xmp)?.let {
-        (it.groupValues[1].ifEmpty { it.groupValues[2] }).toLongOrNull()
-    } ?: -1L
 
     private fun clipAt(image: ByteArray, length: Int, timestampUs: Long): Motion {
         if (length <= 8 || length >= image.size) return Motion.Unsupported("clip length out of range")
@@ -224,23 +302,33 @@ internal object JpegMetadata {
      * a directory this code does not recognise, so the caller drops the clip instead of writing
      * two directories.
      */
-    fun addMotionToPacket(target: String, length: Int, timestampUs: Long): String? {
-        val dir = target.indexOf("<Container:Directory")
-        if (dir < 0) {
-            if (target.contains(":Directory")) return null
+    fun addMotionToPacket(target: String, length: Int, timestampUs: Long): String? = runCatching {
+        val doc = parse(target) ?: return null
+        val root = rdf(doc) ?: return null
+        val directories = doc.getElementsByTagNameNS(CONTAINER, "Directory")
+        if (directories.length == 0)
             return appendDescriptions(target, motionDescription(length, timestampUs, withDirectory = true))
-        }
-        val seqClose = target.indexOf("</rdf:Seq>", dir)
-        if (seqClose < 0) return null
-        val withItem = target.substring(0, seqClose) + motionItem(length) + target.substring(seqClose)
-        val needsItemNs = !withItem.contains("xmlns:Item=")
-        val description = motionDescription(length, timestampUs, withDirectory = false).let {
-            if (needsItemNs) it.replace(" xmlns:GCamera=",
-                " xmlns:Item=\"http://ns.google.com/photos/1.0/container/item/\" xmlns:GCamera=")
-            else it
-        }
-        return appendDescriptions(withItem, description)
-    }
+        if (directories.length != 1) return null
+        val dir = directories.item(0) as Element
+        val seq = elements(dir).singleOrNull { it.namespaceURI == RDF && it.localName == "Seq" }
+            ?: return null
+        val li = doc.createElementNS(RDF, "rdf:li")
+        li.setAttributeNS(XMLNS, "xmlns:rdf", RDF)
+        li.setAttributeNS(RDF, "rdf:parseType", "Resource")
+        val item = doc.createElementNS(CONTAINER, "Container:Item")
+        item.setAttributeNS(XMLNS, "xmlns:Container", CONTAINER)
+        item.setAttributeNS(XMLNS, "xmlns:Item", ITEM)
+        item.setAttributeNS(ITEM, "Item:Mime", "video/mp4")
+        item.setAttributeNS(ITEM, "Item:Semantic", "MotionPhoto")
+        item.setAttributeNS(ITEM, "Item:Length", length.toString())
+        item.setAttributeNS(ITEM, "Item:Padding", "0")
+        li.appendChild(item)
+        seq.appendChild(li)
+        val extra = rdf(parse(packet(motionDescription(length, timestampUs, withDirectory = false))) ?: return null)
+            ?: return null
+        for (child in elements(extra)) root.appendChild(doc.importNode(child, true))
+        xml(doc).takeIf(::validPacket)
+    }.getOrNull()
 
     // ---------------------------------------------------------------- bytes
 
