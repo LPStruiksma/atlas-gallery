@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featuregrid
 
 import nl.atlas.gallery.waitForNode
+import nl.atlas.gallery.redrawResumedWindows
 import nl.atlas.gallery.S24DisplayRule
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -294,7 +295,9 @@ private fun checkVisibleTiles(compose: ComposeTestRule, seen: MutableSet<Int>) {
         try {
             compose.waitUntil(30_000L) {
                 val pixels = compose.onAllNodes(fixtureTile)[index].captureToImage().toPixelMap()
-                tileIsOneColour(pixels)
+                // #570: after "Failed to find ColorBuffer" an idle window keeps
+                // showing the pre-scroll frame; ask it to draw again and re-check.
+                tileIsOneColour(pixels).also { if (!it) redrawResumedWindows() }
             }
         } catch (timeout: ComposeTimeoutException) {
             try {
