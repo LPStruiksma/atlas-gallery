@@ -112,7 +112,9 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
     @Test fun mainScreenSystemBarIconsMatchSystemTheme() {
         waitFor(hasTestTag("atlas-nav-photos"))
         listOf("photos", "search").forEach { tab ->
-            compose.onNodeWithTag("atlas-nav-$tab").performClick()
+            // BRAND-L7 (#660): the sphere opens the screen's own search first.
+            if (tab == "search") compose.openGlobalSearch()
+            else compose.onNodeWithTag("atlas-nav-$tab").performClick()
             settle()
             compose.activityRule.scenario.onActivity { activity ->
                 val controller = WindowCompat.getInsetsController(
@@ -360,6 +362,8 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         if (tab == "people") {
             compose.openPeopleSection()
             waitFor(hasTestTag("atlas-people-home"))
+        } else if (tab == "search") {
+            compose.openGlobalSearch()
         } else {
             compose.onNodeWithTag("atlas-nav-$tab").performClick()
         }

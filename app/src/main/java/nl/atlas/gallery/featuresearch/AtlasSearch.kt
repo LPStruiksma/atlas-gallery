@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
@@ -460,7 +461,8 @@ private fun AtlasBottomSearchContents(
                 keyboardActions = KeyboardActions(onSearch = { onSearch() }),
                 modifier = Modifier.weight(1f).focusRequester(focus).testTag("atlas-scoped-search-field")
             )
-            IconButton(onClick = onClose, modifier = Modifier.testTag("atlas-search-close")) {
+            // A full 48 dp target (IconButton alone is 40 dp in Material 3).
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp).testTag("atlas-search-close")) {
                 Icon(Icons.Filled.Close, contentDescription = "Close search")
             }
         }

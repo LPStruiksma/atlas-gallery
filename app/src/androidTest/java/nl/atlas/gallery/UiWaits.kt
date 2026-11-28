@@ -10,6 +10,8 @@ import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.printToString
+import nl.atlas.gallery.testkit.awaitKeyboardShown
+import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 
@@ -121,8 +123,13 @@ fun ComposeTestRule.openGlobalSearch() {
             exists(androidx.compose.ui.test.hasTestTag("atlas-bottom-search"))
     }
     if (!exists(androidx.compose.ui.test.hasTestTag("atlas-search-field"))) {
+        // The bar opens with the keyboard, which lifts it: tap once it holds still.
+        awaitKeyboardShown()
+        awaitScreenStill("the search bar open")
         tap(androidx.compose.ui.test.hasTestTag("atlas-search-scope-library")) {
             exists(androidx.compose.ui.test.hasTestTag("atlas-search-field"))
         }
+        // The bar and its keyboard leave; later taps on the slab need it settled.
+        awaitScreenStill("the Search tab open")
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.KeyboardRule
@@ -269,7 +270,8 @@ private val tileMatcher = SemanticsMatcher("media tile") { node ->
 
 /** Every bar control is a 48 dp target. */
 private fun assertTargets(compose: ComposeTestRule) {
-    val min = 48f * InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density - 1f
+    // The rule's density, which follows the S24 display override.
+    val min = with(compose.density) { 48.dp.toPx() } - 1f
     for (tag in listOf("atlas-search-scope-screen", "atlas-search-scope-library", "atlas-search-close",
         "atlas-bottom-search-faces", "atlas-bottom-search-picture", "atlas-bottom-search-details")) {
         val node = compose.onNodeWithTag(tag).fetchSemanticsNode()
