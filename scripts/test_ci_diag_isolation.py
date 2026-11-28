@@ -23,6 +23,13 @@ class DiagIsolation(unittest.TestCase):
         # the diagnostic exit happens before the UI evidence gate
         self.assertLess(S.index("DIAG RESULT"), S.index("ci_ui_evidence.sh verify"))
 
+    def test_no_heavy_snapshot_before_home_or_inside_idle_budget(self):
+        body = S.split("await_launcher_idle_925() {", 1)[1].split("\n  }\n", 1)[0]
+        self.assertNotIn('diag_snapshot "pre-home', body)
+        # snapshots only after an ANR or timeout
+        for m in re.finditer(r'diag_snapshot "([a-z-]+)', body):
+            self.assertIn(m.group(1), ("anr-", "idle-timeout-"))
+
     def test_ui_gate_and_anr_exit_untouched(self):
         self.assertIn('echo "::error::U2 splash found a system ANR: $focus"; return 1', S)
 

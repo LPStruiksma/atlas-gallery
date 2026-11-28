@@ -581,7 +581,6 @@ lapis_cold_start_splash_986() {
   await_launcher_idle_925() {
     local previous= focus= stable=0 deadline=$((SECONDS + 15))
     diag_mark "idle-start theme=${theme:-?} launch=${launch:-0}"
-    diag_snapshot "pre-home-${theme:-x}-${launch:-0}"
     adb shell input keyevent KEYCODE_HOME
     diag_mark "home-sent"
     while (( SECONDS < deadline )); do
