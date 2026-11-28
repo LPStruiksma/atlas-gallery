@@ -88,7 +88,7 @@ class StrictModeBaselineTest {
         openPeople("people-first-open")
 
         // 4. Search tab, first entry, then the first typed query.
-        openTab("search-first-open", "atlas-nav-search", "atlas-search-field", "atlas-search-expand")
+        openSearch("search-first-open")
         if (present("atlas-search-expand") && !present("atlas-search-field")) {
             compose.onNodeWithTag("atlas-search-expand").performClick()
             compose.waitForNode(hasTestTag("atlas-search-field"))
@@ -105,7 +105,7 @@ class StrictModeBaselineTest {
             openTab("photos-reentry", "atlas-nav-photos", "atlas-timeline-grid", "atlas-feature-grid")
             openViewer("viewer-reopen")
             openPeople("people-reentry")
-            openTab("search-reentry", "atlas-nav-search", "atlas-search-field", "atlas-search-expand")
+            openSearch("search-reentry")
         }
         StrictModeBaseline.phase = "after-flows"
         report()
@@ -135,6 +135,15 @@ class StrictModeBaselineTest {
         begin(phase)
         compose.openPeopleSection()
         compose.waitForNode(hasTestTag("atlas-people-home"))
+        settledPhase()
+        end(phase)
+    }
+
+    /** BRAND-L7 (#660): the sphere opens the screen's own search; Whole library opens Search. */
+    private fun openSearch(phase: String) {
+        compose.waitForNode(hasTestTag("atlas-nav-search"))
+        begin(phase)
+        compose.openGlobalSearch()
         settledPhase()
         end(phase)
     }

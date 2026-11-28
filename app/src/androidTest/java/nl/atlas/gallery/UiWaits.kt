@@ -108,3 +108,21 @@ fun ComposeTestRule.openPeopleSection(timeoutMillis: Long = 60_000L) {
         exists(people and androidx.compose.ui.test.isSelected())
     }
 }
+
+/**
+ * BRAND-L7 (#660): opens the global Search tab. The slab's search sphere first
+ * grows into the current screen's own search above the slab; its Whole
+ * library chip is the handoff to the Search tab (cleared query, as FIND-5).
+ * A screen without its own search (the Search tab itself) goes straight there.
+ */
+fun ComposeTestRule.openGlobalSearch() {
+    tap(androidx.compose.ui.test.hasTestTag("atlas-nav-search")) {
+        exists(androidx.compose.ui.test.hasTestTag("atlas-search-field")) ||
+            exists(androidx.compose.ui.test.hasTestTag("atlas-bottom-search"))
+    }
+    if (!exists(androidx.compose.ui.test.hasTestTag("atlas-search-field"))) {
+        tap(androidx.compose.ui.test.hasTestTag("atlas-search-scope-library")) {
+            exists(androidx.compose.ui.test.hasTestTag("atlas-search-field"))
+        }
+    }
+}

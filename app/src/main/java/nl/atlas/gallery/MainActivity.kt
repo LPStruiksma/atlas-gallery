@@ -136,6 +136,10 @@ import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
+import nl.atlas.gallery.featuredesign.AtlasPillEdge
+import nl.atlas.gallery.featuresearch.AtlasBottomSearchPanel
+import nl.atlas.gallery.featuresearch.AtlasBottomSearchState
+import nl.atlas.gallery.featuresearch.LocalAtlasBottomSearch
 import nl.atlas.gallery.featuredesign.AtlasCollectionsSection
 import nl.atlas.gallery.featuredesign.AtlasCollectionsSections
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
@@ -3736,7 +3740,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         hiddenNeedsSplittingOpen = false
     }
 
-    CompositionLocalProvider(LocalSearchHistory provides searchHistory) {
+    // BRAND-L7 (#660): the sphere opens the current screen's search above the
+    // slab. Any route change, Settings or the selection bar closes it; the
+    // route resets its own query (overviewRoute above).
+    val bottomSearch = remember { AtlasBottomSearchState() }
+    val bottomSearchRoute = "$overviewRoute:$settingsOpen:$statusOpen:$declutterFolder:" +
+        "${batchSelection != null}"
+    LaunchedEffect(bottomSearchRoute) { bottomSearch.close() }
+    CompositionLocalProvider(LocalSearchHistory provides searchHistory,
+        LocalAtlasBottomSearch provides bottomSearch) {
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = DeepBg,
@@ -3800,8 +3812,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         }
                     ) else emptyList())
                 )
-            } else {
+            } else Column(if (bottomSearch.open) Modifier.imePadding() else Modifier) {
+                // BRAND-L7: the bar sits right above the slab, which rides on the keyboard.
+                AtlasBottomSearchPanel(bottomSearch, edge = AtlasPillEdge)
                 AtlasGalleryNavigation(
+                searchOpen = bottomSearch.open,
                 selected = when (tab) {
                     1 -> AtlasDestination.ALBUMS
                     2 -> AtlasDestination.PEOPLE
@@ -3813,6 +3828,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     val entryNs = android.os.SystemClock.elapsedRealtimeNanos()
                     UsageRecorder.count(UsageAction.A15)
                     if (destination == AtlasDestination.PEOPLE) peopleTabStartNs = entryNs
+                    // BRAND-L7 (#660): the sphere grows into this screen's own search;
+                    // only a screen without one (global Search) still opens the tab.
+                    if (destination == AtlasDestination.SEARCH && bottomSearch.requestOpen()) {
+                        return@AtlasGalleryNavigation
+                    }
                     if (destination == AtlasDestination.SEARCH) searchTabStartNs = entryNs
                     // A slab tap always opens that place's unfiltered entry point;
                     // Collections opens on its Albums section (BRAND-L4).
@@ -3986,6 +4006,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             query = overviewQuery,
                             onQueryChange = { overviewQuery = it },
                             selectedScope = overviewScope,
+                            noResults = scopedActive && !scopedPending && visible.isEmpty(),
                             historyScope = when {
                                 personFilter != null -> SearchHistoryScope.PERSON
                                 album != null -> SearchHistoryScope.ALBUM

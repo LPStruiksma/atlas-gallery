@@ -290,7 +290,7 @@ class PeoplePrototypeJourneyTest {
         compose.waitForNode(hasTestTag("atlas-native-person-album"), WAIT_MS, useUnmergedTree = true)
 
         // 5. Search by the name finds exactly those photos.
-        compose.tap(hasTestTag("atlas-nav-search"))
+        compose.openGlobalSearch()
         compose.typeText(hasTestTag("atlas-search-field"), NAME.take(4))
         compose.waitForNode(hasTestTag("atlas-search-person-suggestion"), WAIT_MS, useUnmergedTree = true)
         compose.tap(firstOf(hasTestTag("atlas-search-person-suggestion")))

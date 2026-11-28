@@ -1,0 +1,58 @@
+// BRAND-L7 (#660, Quiet Frame v3 Structure 4): source contract for the search
+// bar under the thumb. Fails on main, where the sphere only opens the Search tab.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (path) => readFileSync(path, 'utf8');
+const bottom = read('app/src/main/java/nl/atlas/gallery/featuresearch/AtlasBottomSearch.kt');
+const search = read('app/src/main/java/nl/atlas/gallery/featuresearch/AtlasSearch.kt');
+const design = read('app/src/main/java/nl/atlas/gallery/featuredesign/AtlasGalleryDesign.kt');
+const activity = read('app/src/main/java/nl/atlas/gallery/MainActivity.kt');
+const declared = read('scripts/ui-evidence.d/660-search-under-thumb.txt');
+
+test('the sphere opens the current screen\'s own AtlasSearch, else the Search tab', () => {
+  assert.match(activity, /destination == AtlasDestination\.SEARCH && bottomSearch\.requestOpen\(\)/);
+  assert.match(bottom, /val entry = entries\.lastOrNull\(\) \?: return false/);
+  // Only anchored searches register; the inline global Search never does.
+  assert.match(search, /LocalAtlasBottomSearch\.current\.takeIf \{ !persistentInline && !initialExpanded \}/);
+});
+
+test('the bar sits right above the slab, which rides on the keyboard; the sphere leaves the slab', () => {
+  assert.match(activity, /Column\(if \(bottomSearch\.open\) Modifier\.imePadding\(\) else Modifier\) \{\s*\/\/[^\n]*\n\s*AtlasBottomSearchPanel\(bottomSearch/);
+  assert.match(activity, /searchOpen = bottomSearch\.open/);
+  assert.match(design, /if \(!searchOpen\) AtlasSearchSphere\(/);
+});
+
+test('opens focused with the keyboard and grows from the sphere in 200 ms', () => {
+  assert.match(search, /focus\.requestFocus\(\)/);
+  assert.match(search, /keyboard\?\.show\(\)/);
+  assert.match(bottom, /const val ATLAS_BOTTOM_SEARCH_GROW_MS = 200/);
+  assert.match(bottom, /expandHorizontally\(tween\(ATLAS_BOTTOM_SEARCH_GROW_MS\), expandFrom = Alignment\.End\)/);
+});
+
+test('Back after the keyboard closes the bar as FIND-5 does; route changes close it', () => {
+  assert.match(bottom, /BackHandler\(enabled = state\.open\) \{ state\.dismiss\(\) \}/);
+  assert.match(bottom, /entry\?\.onDismiss\?\.invoke\(\)/);
+  assert.match(search, /bottomEntry\.onDismiss = close/);
+  assert.match(activity, /LaunchedEffect\(bottomSearchRoute\) \{ bottomSearch\.close\(\) \}/);
+});
+
+test('Whole library keeps main\'s handoff and the no-results state offers it', () => {
+  // The header handoff is unchanged: clear person/album/query, open tab 3.
+  assert.match(activity, /requested == AtlasSearchScope\.LIBRARY[\s\S]*?overviewQuery = ""[\s\S]*?tab = 3/);
+  assert.match(activity, /noResults = scopedActive && !scopedPending && visible\.isEmpty\(\)/);
+  assert.match(search, /No pictures match/);
+  assert.match(search, /onClick = \{ onScope\(AtlasSearchScope\.LIBRARY\) \}/);
+});
+
+test('every brief state is declared as S24+ evidence', () => {
+  for (const mode of ['light', 'dark']) {
+    for (const state of ['collapsed', 'keyboard', 'results', 'back2', 'history', 'no-results', 'back1',
+      'whole-library']) {
+      assert.match(declared, new RegExp(`^l7-660-${state}-${mode}$`, 'm'));
+    }
+  }
+  assert.match(declared, /^l7-660-keyboard-font200-dark$/m);
+  assert.match(declared, /^l7-660-reduced-motion$/m);
+});

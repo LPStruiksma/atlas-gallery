@@ -358,7 +358,9 @@ fun navigationSelection(destination: AtlasDestination): AtlasDestination =
 fun AtlasGalleryNavigation(
     selected: AtlasDestination,
     onSelect: (AtlasDestination) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** BRAND-L7 (#660): the sphere has grown into the search bar above the slab. */
+    searchOpen: Boolean = false
 ) {
     val current = navigationSelection(selected)
     Box(
@@ -391,7 +393,8 @@ fun AtlasGalleryNavigation(
                         onClick = { onSelect(destination) }
                     )
                 }
-                AtlasSearchSphere(
+                // BRAND-L7: the sphere becomes the bar, so it leaves the slab.
+                if (!searchOpen) AtlasSearchSphere(
                     selected = current == AtlasDestination.SEARCH,
                     onClick = { onSelect(AtlasDestination.SEARCH) }
                 )

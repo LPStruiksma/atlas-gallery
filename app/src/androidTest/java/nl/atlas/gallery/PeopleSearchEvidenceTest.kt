@@ -146,7 +146,7 @@ class PeopleSearchAppEvidenceTest {
         compose.onNodeWithTag("atlas-header-back").performClick()
         waitFor(compose, hasTestTag("atlas-people-home"))
 
-        compose.onNodeWithTag("atlas-nav-search").performClick()
+        compose.openGlobalSearch()
         waitFor(compose, hasTestTag("atlas-search-field"))
         assertNoText(compose, "Exact local search")
         // #644: at rest only the field (one ⋮), recents and suggestions.

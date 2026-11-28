@@ -235,10 +235,9 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         compose.waitForNode(hasTestTag("atlas-timeline-grid"))
         compose.onNodeWithTag("atlas-nav-photos").assertIsSelected()
 
-        // The search sphere opens the existing search.
-        compose.tap(hasTestTag("atlas-nav-search")) {
-            compose.exists(hasTestTag("atlas-search-field"))
-        }
+        // The search sphere opens Pictures' own search above the slab
+        // (BRAND-L7 #660); Whole library hands off to the existing Search tab.
+        compose.openGlobalSearch()
         compose.onNodeWithTag("atlas-nav-search").assertIsSelected()
         compose.onNodeWithTag("atlas-nav-photos").assertIsNotSelected()
         compose.onNodeWithTag("atlas-nav-albums").assertIsNotSelected()

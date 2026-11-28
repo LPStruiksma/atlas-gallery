@@ -1,0 +1,21 @@
+# BRAND-L7 #660 search bar under the thumb, S24+ 1080x2340, synthetic media only.
+# SearchUnderThumbLight/DarkJourneyTest: real MainActivity; the slab sphere grows
+# into Pictures' own search above the slab, focused with the fixed test keyboard.
+l7-660-collapsed-light
+l7-660-keyboard-light
+l7-660-results-light
+l7-660-back2-light
+l7-660-history-light
+l7-660-no-results-light
+l7-660-back1-light
+l7-660-whole-library-light
+l7-660-collapsed-dark
+l7-660-keyboard-dark
+l7-660-results-dark
+l7-660-back2-dark
+l7-660-history-dark
+l7-660-no-results-dark
+l7-660-back1-dark
+l7-660-whole-library-dark
+l7-660-keyboard-font200-dark
+l7-660-reduced-motion

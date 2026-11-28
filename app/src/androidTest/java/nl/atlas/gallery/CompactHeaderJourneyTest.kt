@@ -118,7 +118,7 @@ class CompactHeaderJourneyTest {
         waitFor(hasTestTag("atlas-header-more"))
 
         // #644: Search is one field with its own ⋮ and no title bar (Samsung).
-        compose.onNodeWithTag("atlas-nav-search").performClick()
+        compose.openGlobalSearch()
         waitFor(hasTestTag("atlas-search-field"))
         compose.onNodeWithTag("atlas-header").assertDoesNotExist()
         openPopup("atlas-search-overflow", "atlas-library-status")
