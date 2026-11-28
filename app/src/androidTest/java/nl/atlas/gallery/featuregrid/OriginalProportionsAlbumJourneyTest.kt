@@ -120,6 +120,7 @@ class OriginalProportionsAlbumJourneyTest {
             compose.onNodeWithTag("atlas-ratio-gallery").performScrollToNode(
                 hasContentDescription("IMG_HEADER_FIXTURE_$step", substring = true))
             compose.waitForIdle()
+            alignTileTop(compose, step)
             checkVisibleTiles(compose, seen)
         }
         // #652: rows scroll under the floating tab pill. A last-row tile behind
@@ -276,7 +277,9 @@ private fun checkVisibleTiles(compose: ComposeTestRule, seen: MutableSet<Int>) {
         it.boundsInRoot.isFullyInside(galleryBounds) &&
             it.boundsInRoot.height >= it.size.height - 1f
     }
-    assertTrue("no fully visible fixture tiles", visible.isNotEmpty())
+    // BRAND-L8 (#661): one tall ORIGINAL photo can fill the viewport and sit
+    // clipped at an edge; the per-shape loop aligns each one, and the caller
+    // asserts every shape was checked.
     for (node in visible) {
         val step = stepOf(node)
         val (w, h) = ALBUM_SIZES[step - 1]
@@ -315,6 +318,27 @@ private fun checkVisibleTiles(compose: ComposeTestRule, seen: MutableSet<Int>) {
         val used = all.sumOf { it.size.width } + gapPx * (all.size - 1)
         assertEquals("row at $top must span the width", galleryBounds.width, used, 1.5f)
     }
+}
+
+/**
+ * BRAND-L8 (#661): performScrollToNode only brings a tile partly into view; a
+ * tall ORIGINAL photo may stay clipped at an edge. Scroll its top to the list top.
+ */
+private fun alignTileTop(compose: ComposeTestRule, step: Int) {
+    val node = compose.onAllNodes(fixtureTile and
+        hasContentDescription("IMG_HEADER_FIXTURE_$step.", substring = true))
+        .fetchSemanticsNodes().firstOrNull() ?: return
+    val gallery = compose.onNodeWithTag("atlas-ratio-gallery").fetchSemanticsNode()
+    val listTop = gallery.boundsInRoot.top
+    val b = node.boundsInRoot
+    val h = node.size.height
+    // boundsInRoot is clipped: a tile cut at the top has its real top above the list.
+    val top = if (b.height < h - 1f && b.top <= listTop + 0.5f) b.bottom - h else b.top
+    val delta = top - listTop
+    if (abs(delta) <= 0.5f) return
+    val scrollBy = gallery.config.getOrNull(SemanticsActions.ScrollBy) ?: return
+    compose.runOnIdle { scrollBy.action?.invoke(0f, delta) }
+    compose.waitForIdle()
 }
 
 /** #556: preserve the timed-out rendered pixels and their exact chrome/scroll geometry. */
