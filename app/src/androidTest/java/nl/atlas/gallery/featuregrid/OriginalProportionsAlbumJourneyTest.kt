@@ -293,12 +293,21 @@ private fun checkVisibleTiles(compose: ComposeTestRule, seen: MutableSet<Int>) {
                 size.width.toDouble() / size.height, real * 0.02)
         }
         val index = nodes.indexOf(node)
+        var lastRedraw = android.os.SystemClock.uptimeMillis()
         try {
             compose.waitUntil(30_000L) {
                 val pixels = compose.onAllNodes(fixtureTile)[index].captureToImage().toPixelMap()
                 // #570: after "Failed to find ColorBuffer" an idle window keeps
                 // showing the pre-scroll frame; ask it to draw again and re-check.
-                tileIsOneColour(pixels).also { if (!it) redrawResumedWindows() }
+                // At most once every 2 s: a redraw on every poll floods the
+                // emulator GPU and stalled the launcher for later tests.
+                tileIsOneColour(pixels).also {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (!it && now - lastRedraw >= 2_000L) {
+                        lastRedraw = now
+                        redrawResumedWindows()
+                    }
+                }
             }
         } catch (timeout: ComposeTimeoutException) {
             try {
