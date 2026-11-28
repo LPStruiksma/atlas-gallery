@@ -299,11 +299,11 @@ private fun checkVisibleTiles(compose: ComposeTestRule, seen: MutableSet<Int>) {
                 val pixels = compose.onAllNodes(fixtureTile)[index].captureToImage().toPixelMap()
                 // #570: after "Failed to find ColorBuffer" an idle window keeps
                 // showing the pre-scroll frame; ask it to draw again and re-check.
-                // At most once every 2 s: a redraw on every poll floods the
+                // At most twice a second: a redraw on every poll floods the
                 // emulator GPU and stalled the launcher for later tests.
                 tileIsOneColour(pixels).also {
                     val now = android.os.SystemClock.uptimeMillis()
-                    if (!it && now - lastRedraw >= 2_000L) {
+                    if (!it && now - lastRedraw >= 500L) {
                         lastRedraw = now
                         redrawResumedWindows()
                     }
@@ -351,6 +351,10 @@ private fun alignTileTop(compose: ComposeTestRule, step: Int) {
     if (abs(delta) <= 0.5f) return
     val scrollBy = gallery.config.getOrNull(SemanticsActions.ScrollBy) ?: return
     compose.runOnIdle { scrollBy.action?.invoke(0f, delta) }
+    compose.waitForIdle()
+    // #570: fixture 7 kept the pre-scroll frame on screen after this
+    // semantics scroll whenever no redraw followed; draw the window once now.
+    redrawResumedWindows()
     compose.waitForIdle()
 }
 
