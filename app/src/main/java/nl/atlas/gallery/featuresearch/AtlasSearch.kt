@@ -414,14 +414,17 @@ private fun AtlasBottomSearchContents(
             tools()
             // Faces, a picture and details: the full suite's entry points (#175),
             // which the host hands off to its existing flows.
-            LocalAtlasBottomSearch.current?.entryActions?.takeIf { it.isNotEmpty() }?.let { actions ->
+            val host = LocalAtlasBottomSearch.current
+            host?.entryActions?.takeIf { it.isNotEmpty() }?.let { actions ->
                 FlowRow(
                     Modifier.fillMaxWidth().testTag("atlas-bottom-search-entries"),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     actions.forEach { action ->
                         AssistChip(
-                            onClick = action.onClick,
+                            // Leaving for another flow closes the bar and clears
+                            // this screen's query first: no filter is left behind.
+                            onClick = { host.dismissForRoute(); action.onClick() },
                             label = { Text(action.label) },
                             leadingIcon = { Icon(action.icon, null) },
                             modifier = Modifier.heightIn(min = 48.dp).testTag(action.tag)

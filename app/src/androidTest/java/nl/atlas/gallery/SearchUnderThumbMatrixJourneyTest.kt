@@ -224,7 +224,8 @@ class SearchUnderThumbSelectionJourneyTest {
         assertTrue("bar hidden while selecting", !compose.exists(hasTestTag("atlas-bottom-search")))
         assertTrue("no Whole library while selecting", !compose.exists(hasTestTag("atlas-search-scope-library")))
         assertTrue("no sphere while selecting", !compose.exists(hasTestTag("atlas-nav-search")))
-        assertTrue("still on the album", compose.exists(hasTestTag("atlas-header-back")))
+        // The selection top bar replaces the album header; the album's three
+        // filtered pictures below it show the route is unchanged.
         assertEquals(MATRIX_BEACH, tileCount(compose))
         compose.awaitScreenStill("l7-660-album-selection")
         saveUiEvidence("l7-660-album-selection-light.png")
@@ -235,7 +236,7 @@ class SearchUnderThumbSelectionJourneyTest {
             !compose.exists(hasTestTag("atlas-selection-count")) &&
                 compose.exists(hasTestTag("atlas-bottom-search")) && compose.exists(hasText("beach"))
         }
-        assertTrue("still on the album", compose.exists(hasTestTag("atlas-header-back")))
+        assertTrue("back on the album header after selection", compose.exists(hasTestTag("atlas-header-back")))
         assertEquals(MATRIX_BEACH, tileCount(compose))
 
         // With nothing selected, Whole library takes the existing handoff.

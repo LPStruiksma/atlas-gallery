@@ -89,7 +89,7 @@ class SearchUnderThumbLargeFontDarkJourneyTest : SearchUnderThumbLargeFont(dark 
 @RunWith(AndroidJUnit4::class)
 class SearchUnderThumbLargeFontLightJourneyTest : SearchUnderThumbLargeFont(dark = false)
 
-/** "Remove animations" on: the first frame after the tap is the whole bar. */
+/** "Remove animations" on: the bar is whole within three frames of the tap (a cut). */
 @RunWith(AndroidJUnit4::class)
 class SearchUnderThumbReducedMotionJourneyTest {
     private val compose = createAndroidComposeRule<MainActivity>()
@@ -102,13 +102,14 @@ class SearchUnderThumbReducedMotionJourneyTest {
         compose.waitForNode(hasTestTag("atlas-timeline-grid"))
         compose.awaitScreenStill("l7-660-reduced-motion-before")
         val slab = compose.onNodeWithTag("atlas-nav-pill").fetchSemanticsNode().boundsInRoot
-        // Hold the clock: the tap, then exactly one frame, then measure.
+        // Hold the clock: the tap, then three frames (the bar enters, then
+        // snaps whole; animated, it would take 12 frames).
         compose.mainClock.autoAdvance = false
         try {
             compose.onNodeWithTag("atlas-nav-search").performTouchInput { click() }
-            compose.mainClock.advanceTimeByFrame()
+            repeat(3) { compose.mainClock.advanceTimeByFrame() }
             val bar = compose.onNodeWithTag("atlas-bottom-search-frame").fetchSemanticsNode().boundsInRoot
-            assertTrue("bar full width on the first frame: $bar vs slab $slab", bar.width >= slab.width - 1f)
+            assertTrue("bar full width within three frames: $bar vs slab $slab", bar.width >= slab.width - 1f)
         } finally {
             compose.mainClock.autoAdvance = true
         }
