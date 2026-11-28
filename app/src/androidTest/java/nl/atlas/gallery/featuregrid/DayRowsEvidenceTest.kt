@@ -1,0 +1,321 @@
+package nl.atlas.gallery.featuregrid
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.net.Uri
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Log
+import android.view.FrameMetrics
+import android.view.Window
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.Density
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.AtlasEvidenceHarness
+import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.S24DisplayRule
+import nl.atlas.gallery.benchmark.BenchmarkReport
+import nl.atlas.gallery.displayAspectRatioOrNull
+import nl.atlas.gallery.saveUiEvidence
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Collections
+
+/**
+ * BRAND-L8 (#661) rendered proof on the S24+ frame with invented, locally
+ * drawn images (never real photos): the three real-shape day stops in light
+ * and dark, panoramas, tall portraits and videos mixed in, day headings at
+ * 100 % and 200 % font, selection, the held sphere, a pinch between day stops
+ * that keeps the pinched photo, and fling frame times on a 150k library.
+ * Month and year squares are unchanged; their proof is MonthYearOverviewEvidenceTest.
+ */
+@RunWith(AndroidJUnit4::class)
+class DayRowsEvidenceTest {
+    private val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(compose)
+
+    // The sheet's day sample (tools/design/lapis_screens.py DAY_RATIOS): a 4.2
+    // panorama, 0.45 and 0.56 portraits, squares and landscapes.
+    private val ratios = floatArrayOf(1.5f, 0.75f, 1.0f, 4.2f, 0.56f, 1.33f, 1.78f, 0.8f,
+        1.5f, 0.45f, 1.0f, 1.33f, 2.4f, 0.75f, 1.5f, 1.0f)
+
+    /**
+     * Each image is a hue with a 4 px white frame and a diagonal: a crop would
+     * cut the frame, a letterbox would show bars beside it. Nine a day.
+     */
+    private fun fixtures(count: Int, distinct: Int = minOf(count, ratios.size * 4)): List<MediaRecord> {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = File(context.cacheDir, "atlas-l8-661").apply { mkdirs() }
+        val frame = Paint().apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 8f }
+        val sizes = (0 until distinct).map { i ->
+            val ratio = ratios[i % ratios.size]
+            val w = if (ratio >= 1f) 240 else (240 * ratio).toInt()
+            val h = if (ratio >= 1f) (240 / ratio).toInt() else 240
+            val image = File(dir, "l8-$i-${w}x$h.png")
+            if (!image.exists()) {
+                val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                canvas.drawColor(Color.HSVToColor(floatArrayOf((i * 37f) % 360f, .5f, .75f)))
+                canvas.drawRect(4f, 4f, w - 4f, h - 4f, frame)
+                canvas.drawLine(0f, 0f, w.toFloat(), h.toFloat(), frame)
+                FileOutputStream(image).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                bitmap.recycle()
+            }
+            Triple(image, w, h)
+        }
+        return (0 until count).map { i ->
+            val (file, w, h) = sizes[i % sizes.size]
+            val uri = if (sizes.size == count) Uri.fromFile(file).toString()
+                else Uri.fromFile(file).buildUpon().fragment("$i").build().toString()
+            MediaRecord(i.toLong(), uri, "Day $i", "DCIM/ATLAS-TEST/", 1_000L + i,
+                1_700_000_000_000L - (i / 9) * 86_400_000L, isVideo = i % 9 == 6,
+                providerVersion = SYNTHETIC_PROVIDER_VERSION, generationModified = 1L,
+                widthPixels = w, heightPixels = h)
+        }
+    }
+
+    private var stop by mutableStateOf(GalleryZoomStop.LARGE)
+    private var dark by mutableStateOf(false)
+    private var fontScale by mutableStateOf(1f)
+    private var selected by mutableStateOf<Set<String>?>(null)
+
+    private fun show(items: List<MediaRecord>, sphere: Boolean = false) {
+        compose.setContent {
+            AtlasEvidenceHarness(dark = dark) {
+                val base = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale)) {
+                    AtlasRatioGallery(
+                        items = items,
+                        aspectRatioOf = { it.displayAspectRatioOrNull() },
+                        onOpen = {},
+                        modifier = Modifier.fillMaxSize(),
+                        state = rememberLazyListState(),
+                        catalogueEpoch = 661L,
+                        onCompactGridRequested = {},
+                        selectedMediaUris = selected,
+                        onSelectionChange = { selected = it },
+                        onMediaToggle = { media ->
+                            selected = selected?.let { if (media.uri in it) it - media.uri else it + media.uri }
+                        },
+                        dayStop = stop,
+                        onDayStopChange = { stop = it },
+                        dateMillisOf = { it.takenAtMillis },
+                        fastScrollAlwaysShown = sphere
+                    )
+                }
+            }
+        }
+    }
+
+    private val tile = SemanticsMatcher("day tile") {
+        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("atlas-ratio-media-") == true
+    }
+
+    private fun awaitStop(expected: GalleryZoomStop) {
+        compose.waitUntil(30_000L) {
+            compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
+                dayStopDescription(expected))).fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodes(tile).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+    }
+
+    /** Every composed tile has its photo's shape (whole pixels aside) and fits the screen. */
+    private fun assertRealShapes(items: List<MediaRecord>, label: String): Int {
+        val width = compose.onNodeWithTag("atlas-ratio-gallery").fetchSemanticsNode().size.width
+        val nodes = compose.onAllNodes(tile).fetchSemanticsNodes()
+        for (node in nodes) {
+            val id = node.config[SemanticsProperties.TestTag].removePrefix("atlas-ratio-media-")
+                .substringBefore('-').toInt()
+            val ratio = checkNotNull(items[id].displayAspectRatioOrNull())
+            val size = node.size
+            assertTrue("$label tile $id within the screen", size.width <= width)
+            assertEquals("$label tile $id keeps its ${"%.2f".format(ratio)} shape", ratio.toDouble(),
+                size.width.toDouble() / size.height, ratio * 0.02 + 2.0 / size.height)
+        }
+        return nodes.size
+    }
+
+    @Test fun dayStopsShowWholePhotosAtTheirRealShape() {
+        val items = fixtures(144)
+        show(items)
+        for (theme in listOf(false, true)) {
+            dark = theme
+            for (each in listOf(GalleryZoomStop.ORIGINAL, GalleryZoomStop.LARGE, GalleryZoomStop.MEDIUM)) {
+                stop = each
+                awaitStop(each)
+                val shown = assertRealShapes(items, "$each")
+                assertTrue("$each shows photos", shown > 0)
+                saveUiEvidence("brand-l8-${each.name.lowercase()}-${if (theme) "dark" else "light"}.png")
+            }
+        }
+        // Panorama (item 3) and the tall 0.45 portrait (item 9) at ORIGINAL: full width / centred.
+        dark = false
+        stop = GalleryZoomStop.ORIGINAL
+        awaitStop(GalleryZoomStop.ORIGINAL)
+        val gallery = compose.onNodeWithTag("atlas-ratio-gallery")
+        gallery.performScrollToNodeTagged("atlas-ratio-media-9-photo")
+        val root = gallery.fetchSemanticsNode().boundsInRoot
+        val tall = compose.onNodeWithTag("atlas-ratio-media-9-photo").fetchSemanticsNode().boundsInRoot
+        assertTrue("tall portrait is narrower than the screen", tall.width < root.width * 0.9f)
+        assertEquals("tall portrait is centred", tall.left - root.left, root.right - tall.right, 3f)
+        saveUiEvidence("brand-l8-original-tall-portrait.png")
+        stop = GalleryZoomStop.LARGE
+        awaitStop(GalleryZoomStop.LARGE)
+        gallery.performScrollToNodeTagged("atlas-ratio-media-3-photo")
+        val pano = compose.onNodeWithTag("atlas-ratio-media-3-photo").fetchSemanticsNode().boundsInRoot
+        assertEquals("panorama takes one full row", root.width, pano.width, 3f)
+        saveUiEvidence("brand-l8-large-panorama.png")
+    }
+
+    @Test fun headingsSelectionAndSphereAtLargeFontAndBothThemes() {
+        val items = fixtures(144)
+        show(items, sphere = true)
+        selected = setOf(items[1].uri, items[4].uri, items[10].uri)
+        for ((theme, scale) in listOf(false to 1f, true to 2f)) {
+            dark = theme
+            fontScale = scale
+            stop = GalleryZoomStop.LARGE
+            awaitStop(GalleryZoomStop.LARGE)
+            val heading = compose.onAllNodes(SemanticsMatcher("heading") {
+                it.config.getOrNull(SemanticsProperties.TestTag) == "atlas-day-heading"
+            }).fetchSemanticsNodes()
+            assertTrue("day headings are drawn", heading.isNotEmpty())
+            compose.onNodeWithTag("atlas-ratio-media-1-photo")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+            compose.onNodeWithTag("atlas-ratio-media-2-photo")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, false))
+            saveUiEvidence("brand-l8-large-selection-${if (theme) "dark-200" else "light-100"}.png")
+        }
+    }
+
+    @Test fun pinchBetweenDayStopsKeepsThePinchedPhoto() {
+        val items = fixtures(144)
+        show(items)
+        stop = GalleryZoomStop.MEDIUM
+        awaitStop(GalleryZoomStop.MEDIUM)
+        val gallery = compose.onNodeWithTag("atlas-ratio-gallery")
+        val root = gallery.fetchSemanticsNode().boundsInRoot
+        // The photo under the middle of the screen, a third of the way down.
+        val midX = root.center.x
+        val target = compose.onAllNodes(tile).fetchSemanticsNodes()
+            .filter { it.boundsInRoot.top > root.top + root.height * 0.3f &&
+                midX in it.boundsInRoot.left..it.boundsInRoot.right }
+            .minBy { it.boundsInRoot.top }
+        val targetTag = target.config[SemanticsProperties.TestTag]
+        val focus = Offset(midX, target.boundsInRoot.center.y) - root.topLeft
+        saveUiEvidence("brand-l8-pinch-1-medium.png")
+        // One stop out: a 1.5x spread (GalleryZoomGesture).
+        gallery.performTouchInput {
+            pinch(start0 = focus - Offset(100f, 0f), end0 = focus - Offset(150f, 0f),
+                start1 = focus + Offset(100f, 0f), end1 = focus + Offset(150f, 0f),
+                durationMillis = 400L)
+        }
+        awaitStop(GalleryZoomStop.LARGE)
+        compose.waitUntil(10_000L) {
+            compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, targetTag))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        val after = compose.onNodeWithTag(targetTag).fetchSemanticsNode().boundsInRoot
+        assertTrue("the pinched photo stays under the fingers ($focus, now $after)",
+            focus.y + root.top in after.top - 2f..after.bottom + 2f)
+        saveUiEvidence("brand-l8-pinch-2-large.png")
+    }
+
+    private class FrameRecorder(private val window: Window) {
+        private val thread = HandlerThread("frame-metrics-661").apply { start() }
+        private val samples = Collections.synchronizedList(ArrayList<Double>())
+        private val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+            samples += metrics.getMetric(FrameMetrics.TOTAL_DURATION) / 1_000_000.0
+        }
+
+        fun start() { samples.clear(); window.addOnFrameMetricsAvailableListener(listener, Handler(thread.looper)) }
+
+        fun stop(): DoubleArray {
+            // Frames already delivered are kept; a late last callback is dropped.
+            window.removeOnFrameMetricsAvailableListener(listener)
+            return synchronized(samples) { samples.toDoubleArray() }
+        }
+
+        fun quit() = thread.quitSafely()
+    }
+
+    /**
+     * #119 target: fling jank < 1 % on a 150k library. Measured with the
+     * platform's FrameMetrics, one JSON line on logcat `ATLAS_SCALE`. The
+     * emulator is not the S24+, so this reports and does not gate.
+     */
+    @Test fun flingFrameTimesOn150kLibrary() {
+        val items = fixtures(150_000, distinct = 64)
+        show(items)
+        val recorder = FrameRecorder(compose.activity.window)
+        val report = JSONObject().put("unit", "661-day-rows-fling").put("schema", 1)
+            .put("inputs", "150000 synthetic records, 64 distinct images, 1080x2340")
+            .put("emulator", BenchmarkReport.isEmulator())
+        try {
+            for (each in listOf(GalleryZoomStop.ORIGINAL, GalleryZoomStop.LARGE, GalleryZoomStop.MEDIUM)) {
+                stop = each
+                compose.waitUntil(120_000L) {
+                    compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
+                        dayStopDescription(each))).fetchSemanticsNodes().isNotEmpty() &&
+                        compose.onAllNodes(tile).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.waitForIdle()
+                val gallery = compose.onNodeWithTag("atlas-ratio-gallery")
+                recorder.start()
+                repeat(4) {
+                    gallery.performTouchInput { swipeUp() }
+                    compose.waitForIdle()
+                }
+                val ms = recorder.stop()
+                report.put(each.name.lowercase(), JSONObject()
+                    .put("frames", ms.size)
+                    .put("median_ms", BenchmarkReport.round1(BenchmarkReport.percentile(ms, 50.0)))
+                    .put("p90_ms", BenchmarkReport.round1(BenchmarkReport.percentile(ms, 90.0)))
+                    .put("p99_ms", BenchmarkReport.round1(BenchmarkReport.percentile(ms, 99.0)))
+                    .put("jank_pct", if (ms.isEmpty()) -1.0 else
+                        BenchmarkReport.round1(100.0 * ms.count { it > 16.7 } / ms.size)))
+                assertTrue("$each frames were recorded", ms.isNotEmpty())
+            }
+        } finally {
+            recorder.quit()
+        }
+        println("${BenchmarkReport.TAG} 661-day-rows json $report")
+        Log.i(BenchmarkReport.TAG, "661-day-rows json $report")
+    }
+
+    private fun androidx.compose.ui.test.SemanticsNodeInteraction.performScrollToNodeTagged(tag: String) {
+        performScrollToNode(androidx.compose.ui.test.hasTestTag(tag))
+        compose.waitForIdle()
+    }
+}
