@@ -119,7 +119,8 @@ class OriginalProportionsAlbumJourneyTest {
         for (step in ALBUM_SIZES.indices.map { it + 1 }) {
             if (step in seen) continue
             compose.onNodeWithTag("atlas-ratio-gallery").performScrollToNode(
-                hasContentDescription("IMG_HEADER_FIXTURE_$step", substring = true))
+                // "_1." not "_1": a bare prefix also matches 10, 11 and 12.
+                hasContentDescription("IMG_HEADER_FIXTURE_$step.", substring = true))
             compose.waitForIdle()
             alignTileTop(compose, step)
             checkVisibleTiles(compose, seen)
