@@ -1,8 +1,8 @@
-# IDS-12G — candidate verdict: FAIL (hosted replay pending)
+# IDS-12G — verified benchmark verdict: FAIL
 
-Frozen rubric IDS-12A@096f0796, 20 synthetic pairs; no new inference. This expected report is derived from the committed IDS-12F evaluator report and deterministic decoding of both fixed judge records. It is **not yet a hosted evaluator execution** and must not be used as an admission receipt.
+Frozen rubric IDS-12A@096f0796, 20 synthetic pairs; no new inference. The committed report was reproduced by [hosted exact-head Python CI](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46145559508/job/140980720595) on `697cad7d5478077526a215367ace16df7445ef37`: all 132 tests passed, both assembled files matched, and the unchanged evaluator emitted the committed FAIL with exit 1. This verifies the evidence calculation, not new inference or admission. Subsequent heads must replay the same inputs.
 
-| Gate | Expected result | Evidence |
+| Gate | Result | Evidence |
 | --- | --- | --- |
 | Cohort | PASS | 20 planned, 20 declared, no reported cohort/row problems |
 | Whole-head and pose | FAIL | 9/20 (45%); requires 18/20 |
@@ -30,4 +30,4 @@ test "$rc" -eq 1
 python3 -c 'import json,sys; assert json.load(open(sys.argv[1])) == json.load(open(sys.argv[2]))' "$d/verdict.json" /tmp/ids12g-verdict.json
 ```
 
-The expected verdict file is a candidate until all these checks pass. Preserve original raw files and frozen rows. No local test or Python evaluator execution in the assembling ChatGPT turn.
+The above checks passed on the linked head. The evidence-only documentation update must also pass the hosted replay on its own exact head before merge. Preserve original raw files and frozen rows. No local tests or evaluator execution by ChatGPT.
