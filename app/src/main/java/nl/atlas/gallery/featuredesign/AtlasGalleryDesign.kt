@@ -301,6 +301,21 @@ fun AtlasDarkRoute(content: @Composable () -> Unit) {
     }
 }
 
+/**
+ * EDIT-4 (#634): a full-screen layer with its own theme over a route (Atlas Editor over the
+ * dark viewer). Bar icons follow [dark] while it is shown and return to the surrounding
+ * theme's when it leaves.
+ */
+@Composable
+fun AtlasBarIconsWhile(dark: Boolean) {
+    val outerDark = LocalAtlasDark.current
+    val view = LocalView.current
+    DisposableEffect(view, dark, outerDark) {
+        setSystemBarIcons(view, dark)
+        onDispose { setSystemBarIcons(view, outerDark) }
+    }
+}
+
 @Suppress("DEPRECATION") // Bar colours only matter below Android 15 (edge-to-edge).
 private fun setSystemBarIcons(view: android.view.View, dark: Boolean) {
     if (view.isInEditMode) return

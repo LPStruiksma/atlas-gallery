@@ -1,0 +1,36 @@
+# EDIT-4 (#634): Atlas Editor shell, every design-preflight state, synthetic gradient photo.
+# Light and dark at 100% font; edited and discard dialog at 200% font and in landscape.
+edit4-light-opening
+edit4-light-idle
+edit4-light-edited
+edit4-light-compare-held
+edit4-light-save-menu
+edit4-light-discard-dialog
+edit4-light-saving
+edit4-light-save-failed
+edit4-light-copy-offered
+edit4-light-revert
+edit4-light-revert-dialog
+edit4-light-unavailable
+edit4-light-decode-failed
+edit4-dark-opening
+edit4-dark-idle
+edit4-dark-edited
+edit4-dark-compare-held
+edit4-dark-save-menu
+edit4-dark-discard-dialog
+edit4-dark-saving
+edit4-dark-save-failed
+edit4-dark-copy-offered
+edit4-dark-revert
+edit4-dark-revert-dialog
+edit4-dark-unavailable
+edit4-dark-decode-failed
+edit4-light-font200-edited
+edit4-light-font200-discard-dialog
+edit4-dark-font200-edited
+edit4-dark-font200-discard-dialog
+edit4-light-landscape-edited
+edit4-light-landscape-discard-dialog
+edit4-dark-landscape-edited
+edit4-dark-landscape-discard-dialog
