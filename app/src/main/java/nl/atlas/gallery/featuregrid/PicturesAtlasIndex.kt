@@ -11,21 +11,31 @@ import kotlin.math.floor
  * access epoch. The caller must supply its live grant check; an index is
  * never authorization. The result is a media index, NOT a LazyGrid slot.
  */
+internal class AtlasCatalogueStamp(private val source: List<MediaRecord>, private val epoch: Long) {
+    fun isCurrent(current: List<MediaRecord>, currentEpoch: Long, authorized: Boolean): Boolean =
+        authorized && epoch == currentEpoch && source === current
+}
+
 internal class AtlasJumpTarget(
-    private val source: List<MediaRecord>,
-    private val epoch: Long,
+    private val stamp: AtlasCatalogueStamp,
     private val index: Int,
     private val record: MediaRecord
 ) {
     fun resolve(current: List<MediaRecord>, currentEpoch: Long, authorized: Boolean): Int? =
         index.takeIf {
-            authorized && epoch == currentEpoch && source === current &&
+            stamp.isCurrent(current, currentEpoch, authorized) &&
                 current.getOrNull(index) === record
         }
 }
 
 internal data class AtlasMonth(val month: Int, val photoCount: Int, val target: AtlasJumpTarget?)
-internal data class AtlasMonths(val year: Int, val currentMonth: Int, val months: List<AtlasMonth>)
+internal class AtlasMonths(
+    val year: Int, val currentMonth: Int, val months: List<AtlasMonth>,
+    private val stamp: AtlasCatalogueStamp
+) {
+    fun isCurrent(current: List<MediaRecord>, epoch: Long, authorized: Boolean): Boolean =
+        stamp.isCurrent(current, epoch, authorized)
+}
 
 /**
  * The caller runs this off Main over its current ordered Pictures catalogue.
@@ -40,6 +50,7 @@ internal fun buildAtlasMonths(
     zone: ZoneId,
     checkpoint: () -> Unit = {}
 ): AtlasMonths {
+    val stamp = AtlasCatalogueStamp(source, epoch)
     val counts = IntArray(12)
     val targets = arrayOfNulls<AtlasJumpTarget>(12)
     source.forEachIndexed { index, record ->
@@ -49,13 +60,13 @@ internal fun buildAtlasMonths(
             if (date.year == now.year) {
                 val slot = date.monthValue - 1
                 counts[slot]++
-                if (targets[slot] == null) targets[slot] = AtlasJumpTarget(source, epoch, index, record)
+                if (targets[slot] == null) targets[slot] = AtlasJumpTarget(stamp, index, record)
             }
         }
     }
     checkpoint()
     return AtlasMonths(now.year, now.monthValue,
-        List(12) { AtlasMonth(it + 1, counts[it], targets[it]) })
+        List(12) { AtlasMonth(it + 1, counts[it], targets[it]) }, stamp)
 }
 
 /** Only coordinates actually supplied by a local metadata reader are admitted. */
@@ -94,12 +105,16 @@ internal data class AtlasPlace(
     val photoCount: Int,
     val target: AtlasJumpTarget
 )
-internal data class AtlasPlaces(
+internal class AtlasPlaces(
     val photoCount: Int,
     /** Includes inaccessible/redacted/unsupported metadata, not just missing GPS. */
     val unlocatedPhotoCount: Int,
-    val places: List<AtlasPlace>
-)
+    val places: List<AtlasPlace>,
+    private val stamp: AtlasCatalogueStamp
+) {
+    fun isCurrent(current: List<MediaRecord>, epoch: Long, authorized: Boolean): Boolean =
+        stamp.isCurrent(current, epoch, authorized)
+}
 
 private class PlaceAccumulator(val target: AtlasJumpTarget, var count: Int = 0)
 
@@ -116,6 +131,7 @@ internal fun buildAtlasPlaces(
     locationOf: (MediaRecord) -> AtlasCoordinate?,
     checkpoint: () -> Unit = {}
 ): AtlasPlaces {
+    val stamp = AtlasCatalogueStamp(source, epoch)
     val counts = HashMap<AtlasPlaceCell, PlaceAccumulator>()
     var total = 0
     var unlocated = 0
@@ -123,10 +139,10 @@ internal fun buildAtlasPlaces(
         checkpoint()
         if (!record.isVideo) {
             total++
-            val cell = locationOf(record)?.let(AtlasPlaceCell::from)
+            val cell = locationOf(record)?.let { AtlasPlaceCell.from(it) }
             if (cell == null) unlocated++
             else counts.getOrPut(cell) {
-                PlaceAccumulator(AtlasJumpTarget(source, epoch, index, record))
+                PlaceAccumulator(AtlasJumpTarget(stamp, index, record))
             }.count++
         }
     }
@@ -136,5 +152,5 @@ internal fun buildAtlasPlaces(
     }.sortedWith(compareByDescending<AtlasPlace> { it.photoCount }
         .thenBy { it.cell.latitudeBand }.thenBy { it.cell.longitudeBand })
     checkpoint()
-    return AtlasPlaces(total, unlocated, places)
+    return AtlasPlaces(total, unlocated, places, stamp)
 }
