@@ -112,6 +112,7 @@ class AtlasEditorShellEvidenceTest {
             Case("revert-dialog", clean.copy(canRevertFile = true).askRevert(), "atlas-editor-revert-dialog"),
             Case("unavailable", EditorShellState().failedToOpen(EditorOpen.Unavailable), "atlas-editor-unavailable"),
             Case("decode-failed", EditorShellState().failedToOpen(EditorOpen.DecodeFailed), "atlas-editor-decode-failed"),
+            Case("interrupted", EditorShellState().failedToOpen(EditorOpen.Interrupted("synthetic-digest")), "atlas-editor-finish-save"),
         )
         for (theme in listOf(false, true)) for (case in cases) {
             compose.runOnIdle { dark = theme; fontScale = 1f; state = case.state }

@@ -27,8 +27,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import android.widget.Toast
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featureeditor.save.RecoveryResolution
+import java.io.File
 import nl.atlas.gallery.featuredesign.AtlasBarIconsWhile
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featureeditor.engine.EditOperation
@@ -84,6 +89,7 @@ internal fun AtlasEditorHost(
     val scope = rememberCoroutineScope()
     val saver = remember { EditorSaver(appContext) }
     val loader = remember { EditorPhotoLoader(appContext, saver) }
+    val copyIntents = remember { EditorCopyIntents(File(appContext.noBackupFilesDir, "editor-copy-intents")) }
     val photoUri = remember(uri) { Uri.parse(uri) }
     val latestExit by rememberUpdatedState(onExit)
     val latestLibrary by rememberUpdatedState(onLibraryChanged)
@@ -96,6 +102,7 @@ internal fun AtlasEditorHost(
     var firstOpen by remember { mutableStateOf(true) }
     var pendingSave by remember { mutableStateOf<EditorSaveMode?>(null) }
     var pendingRevert by remember { mutableStateOf(false) }
+    var pendingResolve by remember { mutableStateOf(false) }
 
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current.density
@@ -105,6 +112,11 @@ internal fun AtlasEditorHost(
 
     LaunchedEffect(photoUri, openEpoch) {
         state = state.reopening()
+        // A Save as copy that finished while the app was gone: report it, never copy twice.
+        if (loader.resumeCopy(photoUri, copyIntents) is CopyResume.Published) {
+            latestLibrary()
+            Toast.makeText(context, "Saved as copy", Toast.LENGTH_SHORT).show()
+        }
         when (val result = loader.open(photoUri, proxyLongEdge)) {
             is OpenResult.Opened -> {
                 photo = result.photo
@@ -134,24 +146,29 @@ internal fun AtlasEditorHost(
         }
     }
 
-    lateinit var runSave: (EditorSaveMode) -> Unit
+    lateinit var runSave: (EditorSaveMode, Boolean) -> Unit
     lateinit var runRevert: () -> Unit
+    lateinit var runResolve: () -> Unit
 
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         val saveMode = pendingSave
         val revert = pendingRevert
+        val resolve = pendingResolve
         pendingSave = null
         pendingRevert = false
+        pendingResolve = false
         val granted = result.resultCode == Activity.RESULT_OK
         when {
-            saveMode != null && granted -> { state = state.saveDismissed(); runSave(saveMode) }
+            resolve && granted -> runResolve()
+            resolve -> (state.open as? EditorOpen.Interrupted)?.let { state = state.copy(open = it.copy(resolving = false)) }
+            saveMode != null && granted -> { state = state.saveDismissed(); runSave(saveMode, true) }
             saveMode != null -> state = state.saveFailed(saveMode) // consent declined is a failure
             revert && granted -> { state = state.saveDismissed(); runRevert() }
             revert -> state = state.revertFailed()
         }
     }
 
-    runSave = save@{ mode ->
+    runSave = save@{ mode, retry ->
         val p = photo ?: return@save
         val next = state.startSave(mode)
         if (next.save !is EditorSave.Saving) return@save
@@ -159,12 +176,17 @@ internal fun AtlasEditorHost(
         val recipe = next.history!!.committed
         scope.launch {
             try {
+                // One request ID per Save as copy intent, the same one on Retry (SAVE.md).
+                val requestId = if (mode == EditorSaveMode.COPY)
+                    withContext(Dispatchers.IO) { copyIntents.begin(uri, recipe, retry) } else null
                 val image = loader.export(p, recipe)
                 val result = saver.save(
                     photoUri, image, recipe,
                     if (mode == EditorSaveMode.IN_PLACE) SaveMode.IN_PLACE else SaveMode.COPY,
                     onRefresh = { latestLibrary() },
+                    copyRequestId = requestId,
                 )
+                if (result is EditorSaveResult.Saved && requestId != null) copyIntents.clear(uri)
                 when (result) {
                     is EditorSaveResult.Saved -> latestExit(
                         if (mode == EditorSaveMode.IN_PLACE) EditorExit.SavedInPlace(uri)
@@ -209,7 +231,41 @@ internal fun AtlasEditorHost(
         }
     }
 
+    runResolve = resolve@{
+        val sha = (state.open as? EditorOpen.Interrupted)?.observedSha ?: return@resolve
+        state = state.resolvingInterrupted()
+        scope.launch {
+            try {
+                // Only ever after the user chose Finish saving, against the digest recover() showed.
+                when (val r = saver.resolveInterruptedWrite(photoUri, sha)) {
+                    RecoveryResolution.Resolved -> {
+                        latestChanged(uri)
+                        latestLibrary()
+                        openEpoch++
+                    }
+                    is RecoveryResolution.NeedsWriteConsent -> {
+                        pendingResolve = true
+                        consent.launch(IntentSenderRequest.Builder(r.request).build())
+                    }
+                    // The photo changed again: look again, and ask again with the new state.
+                    RecoveryResolution.ChangedAgain -> openEpoch++
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("AtlasEditor", "resolve failed: ${e.javaClass.simpleName}")
+                openEpoch++
+            }
+        }
+    }
+
+    /** A Save as copy that failed and is not retried is an abandoned intent. */
+    fun abandonCopy() {
+        if ((state.save as? EditorSave.Failed)?.mode == EditorSaveMode.COPY) copyIntents.clear(uri)
+    }
+
     fun back() {
+        abandonCopy()
         val (next, close) = state.back()
         state = next
         if (close) latestExit(EditorExit.Cancelled)
@@ -223,9 +279,9 @@ internal fun AtlasEditorHost(
             override fun undo() { state = state.undo() }
             override fun redo() { state = state.redo() }
             override fun revert() { state = state.askRevert() }
-            override fun save() = runSave(EditorSaveMode.IN_PLACE)
+            override fun save() = runSave(EditorSaveMode.IN_PLACE, false)
             override fun saveMenu(open: Boolean) { state = state.openSaveMenu(open) }
-            override fun saveCopy() { state = state.saveDismissed(); runSave(EditorSaveMode.COPY) }
+            override fun saveCopy() { state = state.saveDismissed(); runSave(EditorSaveMode.COPY, false) }
             override fun compare(on: Boolean) { state = state.compare(on) }
             override fun retryOpen() { openEpoch++ }
             override fun keepEditing() { state = state.dismissDialog() }
@@ -233,9 +289,10 @@ internal fun AtlasEditorHost(
             override fun confirmRevert() = runRevert()
             override fun retrySave() {
                 val mode = (state.save as? EditorSave.Failed)?.mode ?: EditorSaveMode.IN_PLACE
-                state = state.saveDismissed(); runSave(mode)
+                state = state.saveDismissed(); runSave(mode, true)
             }
-            override fun dismissSave() { state = state.saveDismissed() }
+            override fun dismissSave() { abandonCopy(); state = state.saveDismissed() }
+            override fun finishInterrupted() = runResolve()
             override fun retryRevert() { state = state.saveDismissed().askRevert() }
         }
     }

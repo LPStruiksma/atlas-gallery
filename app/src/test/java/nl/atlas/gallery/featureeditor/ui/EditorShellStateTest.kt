@@ -124,4 +124,42 @@ class EditorShellStateTest {
         assertEquals(500 to 500, EditorPhotoLoader.uprightSize(500, 500, 250, 250))
         assertEquals(10 to 20, EditorPhotoLoader.uprightSize(0, 0, 10, 20))
     }
+
+    @Test fun interruptedSaveWaitsForTheUsersChoice() {
+        val s = EditorShellState().failedToOpen(EditorOpen.Interrupted("abc"))
+        assertFalse(s.canSave)
+        assertTrue((s.open as EditorOpen.Interrupted).canFinish)
+        val resolving = s.resolvingInterrupted()
+        assertTrue(resolving.isBusy)
+        assertFalse((resolving.open as EditorOpen.Interrupted).canFinish)
+        assertFalse("Back never leaves a write in flight", resolving.back().second)
+        assertTrue("Leave as is closes", s.back().second)
+        // Without a digest to check against there is nothing safe to finish.
+        val unread = EditorShellState().failedToOpen(EditorOpen.Interrupted(null))
+        assertSame(unread, unread.resolvingInterrupted())
+    }
+
+    @Test fun copyIntentKeepsItsIdForRetryAndGetsANewOneForANewIntent() {
+        val dir = java.nio.file.Files.createTempDirectory("copy-intents").toFile()
+        try {
+            val intents = EditorCopyIntents(dir)
+            val uri = "content://media/external/images/media/42"
+            val edited = recipe.copy(operations = listOf(exposure))
+            val first = intents.begin(uri, edited, retry = false)
+            assertEquals(first, intents.begin(uri, edited, retry = true))
+            assertEquals(edited, intents.pending(uri)!!.recipe)
+            // A retry of a different recipe is a new intent.
+            val other = intents.begin(uri, recipe, retry = true)
+            assertFalse(other == first)
+            // A fresh Save as copy tap is a new intent too.
+            assertFalse(intents.begin(uri, recipe, retry = false) == other)
+            // Survives a new instance (process death).
+            val reloaded = EditorCopyIntents(dir).pending(uri)!!
+            intents.clear(uri)
+            assertEquals(null, intents.pending(uri))
+            assertEquals(recipe, reloaded.recipe)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

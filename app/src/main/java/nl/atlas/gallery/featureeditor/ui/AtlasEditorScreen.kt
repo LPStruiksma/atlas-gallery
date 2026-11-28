@@ -90,6 +90,7 @@ internal interface EditorActions {
     fun retrySave() {}
     fun dismissSave() {}
     fun retryRevert() {}
+    fun finishInterrupted() {}
 }
 
 /** Held this long without moving, a touch on the photo shows the original (Samsung's compare). */
@@ -123,6 +124,7 @@ internal fun AtlasEditorScreen(
                     EditorOpen.Ready -> if (preview != null) EditorPreview(state, preview, actions, onFirstPixel)
                     EditorOpen.Unavailable -> OpenProblem("Photo unavailable", actions, "atlas-editor-unavailable")
                     EditorOpen.DecodeFailed -> OpenProblem("Couldn't open photo", actions, "atlas-editor-decode-failed")
+                    is EditorOpen.Interrupted -> InterruptedSave(state.open as EditorOpen.Interrupted, actions)
                 }
                 if (state.showCompare) CompareButton(state.comparing, actions, Modifier.align(Alignment.BottomStart).padding(16.dp))
                 if (state.isBusy) BusyScrim(if (state.save == EditorSave.Reverting) "Reverting…" else "Saving…")
@@ -296,6 +298,43 @@ private fun OpenProblem(title: String, actions: EditorActions, tag: String) {
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         Spacer(Modifier.height(12.dp))
         FlowRowActions(actions)
+    }
+}
+
+/**
+ * EDIT-3 could not settle an interrupted Save on its own. Nothing is written until the user
+ * chooses Finish saving; Leave as is closes the editor and keeps the photo as it is now.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InterruptedSave(open: EditorOpen.Interrupted, actions: EditorActions) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp).testTag("atlas-editor-interrupted"),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Last save didn't finish", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Spacer(Modifier.height(8.dp))
+        Text(
+            if (open.observedSha != null) "Finish writing your edit to this photo, or leave the photo as it is now."
+            else "This photo can't be read right now.",
+            style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        FlowRow(horizontalArrangement = Arrangement.Center) {
+            if (open.observedSha != null) {
+                TextButton(onClick = actions::finishInterrupted, enabled = open.canFinish,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-editor-finish-save")) { Text("Finish saving") }
+                TextButton(onClick = actions::cancel, enabled = !open.resolving,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-editor-leave-as-is")) { Text("Leave as is") }
+            } else {
+                TextButton(onClick = actions::retryOpen, modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-editor-retry-open")) {
+                    Text("Try again")
+                }
+                TextButton(onClick = actions::cancel, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+            }
+        }
     }
 }
 

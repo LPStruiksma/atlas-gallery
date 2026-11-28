@@ -22,9 +22,16 @@ Top bar: Cancel · Undo · Redo · Revert (only with an unchanged Atlas Save, i.
 | Save failed | **Couldn't save photo** · Try again / Cancel | recipe kept; a declined write consent counts as a failure |
 | HEIF and similar | **Save as copy?** · Save as copy / Cancel | EDIT-3 `CopyRequired`; never transcoded in place |
 | Revert | **Revert to original?** · Cancel / Revert | EDIT-3 byte-identical restore |
+| Interrupted Save (EDIT-3 `recover()` conflict) | **Last save didn't finish** · Finish saving / Leave as is | nothing is written until the user picks Finish saving; then `resolveInterruptedWrite(uri, observedSha)`, with write consent if needed; a changed photo is looked at again. Without a readable digest: Try again / Cancel |
 | Unavailable / decode error | **Photo unavailable** / **Couldn't open photo** · Try again / Cancel | no neighbour photo substituted |
 
 All states are plain data in `EditorShellState` (JVM test `EditorShellStateTest`) and rendered by the stateless `AtlasEditorScreen` (evidence test `AtlasEditorShellEvidenceTest`, manifest `scripts/ui-evidence.d/634-editor-shell.txt`).
+
+## Save as copy requests
+
+Each explicit Save as copy (the menu item or the HEIF offer) gets a new `copyRequestId`; Try again reuses it. It is stored with its recipe in `noBackupFilesDir/editor-copy-intents/` (`EditorCopyIntents`), so after process death the next open of that photo calls `resumeCopy` and reports a copy that was already published instead of making a second one. The record is dropped once the copy is confirmed, or when the user cancels the failed copy.
+
+**Known limit (EDIT-3 contract):** a photo Atlas saved before and that another app changed since cannot be saved again (Save and Save as copy both fail closed in `EditorSaver`, to avoid attaching an old recipe to new pixels). The shell shows "Couldn't save photo"; resolving that needs an EDIT-3 decision.
 
 ## Pixels
 

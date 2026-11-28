@@ -55,6 +55,12 @@ internal sealed interface OpenResult {
     data class Failed(val reason: EditorOpen) : OpenResult
 }
 
+/** What reopening an interrupted Save as copy found (EDIT-3 `resumeCopy`). */
+internal sealed interface CopyResume {
+    data object None : CopyResume
+    data class Published(val copyUri: Uri) : CopyResume
+}
+
 /**
  * Opens, renders and exports for the shell. Decoding uses [ImageDecoder], which applies the EXIF
  * orientation to the pixels, so the recipe's source is always the upright picture and EDIT-3
@@ -68,6 +74,12 @@ internal class EditorPhotoLoader(
     suspend fun open(uri: Uri, proxyLongEdge: Int): OpenResult = withContext(Dispatchers.IO) {
         Trace.beginSection("editor_open_decode")
         try {
+            // EDIT-3: settle interrupted saves first. A conflict on this photo is the user's call,
+            // never an automatic write (docs/editor/SAVE.md, recovery).
+            val conflicts = runCatching { saver.recover() }.getOrDefault(emptyList())
+            conflicts.firstOrNull { it.uri == uri }?.let {
+                return@withContext OpenResult.Failed(EditorOpen.Interrupted(it.observedSha))
+            }
             // Reopen only an in-place Atlas Save whose file is unchanged; anything else edits the
             // photo as it is now (a reopened copy simply edits the copy).
             val reopened = runCatching { saver.reopen(uri) }.getOrNull()?.takeIf { it.originalFile != null }
@@ -92,6 +104,22 @@ internal class EditorPhotoLoader(
             OpenResult.Failed(EditorOpen.DecodeFailed)
         } finally {
             Trace.endSection()
+        }
+    }
+
+    /**
+     * A Save as copy recorded in [intents] for [uri] that may have finished while the app was
+     * gone: ask EDIT-3 for the committed copy without re-rendering. A request that never reached
+     * EDIT-3's journal has no copy, so the record is dropped; an unsettled one is kept for later.
+     */
+    suspend fun resumeCopy(uri: Uri, intents: EditorCopyIntents): CopyResume = withContext(Dispatchers.IO) {
+        val intent = intents.pending(uri.toString()) ?: return@withContext CopyResume.None
+        try {
+            val saved = saver.resumeCopy(uri, intent.recipe, intent.requestId)
+            intents.clear(uri.toString())
+            if (saved != null) CopyResume.Published(saved.uri) else CopyResume.None
+        } catch (_: Exception) {
+            CopyResume.None
         }
     }
 

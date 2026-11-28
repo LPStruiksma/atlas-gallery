@@ -22,7 +22,8 @@ internal data class EditorShellState(
     val saveMenuOpen: Boolean = false,
 ) {
     val isDirty: Boolean get() = history?.isDirty == true
-    val isBusy: Boolean get() = save is EditorSave.Saving || save == EditorSave.Reverting
+    val isBusy: Boolean get() = save is EditorSave.Saving || save == EditorSave.Reverting ||
+        (open as? EditorOpen.Interrupted)?.resolving == true
     val canUndo: Boolean get() = !isBusy && history?.canUndo == true
     val canRedo: Boolean get() = !isBusy && history?.canRedo == true
     val canSave: Boolean get() = open == EditorOpen.Ready && isDirty && !isBusy
@@ -37,6 +38,12 @@ internal data class EditorShellState(
     )
 
     fun failedToOpen(reason: EditorOpen) = copy(open = reason, history = null, save = EditorSave.Idle)
+
+    /** The user chose to finish the interrupted write. */
+    fun resolvingInterrupted(): EditorShellState {
+        val o = open as? EditorOpen.Interrupted ?: return this
+        return if (!o.canFinish) this else copy(open = o.copy(resolving = true))
+    }
 
     fun reopening() = copy(open = EditorOpen.Opening, dialog = EditorDialog.None, saveMenuOpen = false)
 
@@ -96,6 +103,14 @@ internal sealed interface EditorOpen {
     data object Unavailable : EditorOpen
     /** The file could not be decoded: "Couldn't open photo". */
     data object DecodeFailed : EditorOpen
+    /**
+     * An earlier Atlas Save of this photo was interrupted and EDIT-3 could not settle it on its own
+     * (`EditorSaver.recover` conflict). The user chooses: finish writing the edit (only with an
+     * [observedSha] to check against) or leave the photo as it is. [resolving] while the write runs.
+     */
+    data class Interrupted(val observedSha: String?, val resolving: Boolean = false) : EditorOpen {
+        val canFinish: Boolean get() = observedSha != null && !resolving
+    }
 }
 
 internal sealed interface EditorSave {

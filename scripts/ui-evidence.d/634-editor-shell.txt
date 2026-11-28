@@ -13,6 +13,7 @@ edit4-light-revert
 edit4-light-revert-dialog
 edit4-light-unavailable
 edit4-light-decode-failed
+edit4-light-interrupted
 edit4-dark-opening
 edit4-dark-idle
 edit4-dark-edited
@@ -26,6 +27,7 @@ edit4-dark-revert
 edit4-dark-revert-dialog
 edit4-dark-unavailable
 edit4-dark-decode-failed
+edit4-dark-interrupted
 edit4-light-font200-edited
 edit4-light-font200-discard-dialog
 edit4-dark-font200-edited
