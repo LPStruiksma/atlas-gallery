@@ -25,6 +25,10 @@ class PicturesAtlasIndexTest {
             photo(6, "2026-12-31T23:30:00Z")
         )
         val result = buildAtlasMonths(records, 7L, now, zone)
+        assertTrue(result.isCurrent(records, 7L, true))
+        assertFalse(result.isCurrent(records.toList(), 7L, true))
+        assertFalse(result.isCurrent(records, 8L, true))
+        assertFalse(result.isCurrent(records, 7L, false))
         assertEquals(2026, result.year)
         assertEquals(8, result.currentMonth)
         assertEquals((1..12).toList(), result.months.map { it.month })
@@ -51,6 +55,10 @@ class PicturesAtlasIndexTest {
             AtlasCoordinate(0.0, 0.0), AtlasCoordinate(10.01, 20.01)
         )
         val result = buildAtlasPlaces(records, 12L, { coords[it.id.toInt()] })
+        assertTrue(result.isCurrent(records, 12L, true))
+        assertFalse(result.isCurrent(records, 13L, true))
+        assertFalse(result.isCurrent(records.toList(), 12L, true))
+        assertFalse(result.isCurrent(records, 12L, false))
         assertEquals(7, result.photoCount)
         assertEquals(3, result.unlocatedPhotoCount)
         assertEquals(listOf(2, 1, 1), result.places.map { it.photoCount })
@@ -88,6 +96,13 @@ class PicturesAtlasIndexTest {
         } catch (_: CancellationException) {
             assertEquals(3, reads)
         }
+    }
+
+    @Test fun changedRecordAtSameIndexRejectsOldTarget() {
+        val source = mutableListOf(photo(1, "2026-08-01T10:00:00Z"))
+        val target = requireNotNull(buildAtlasMonths(source, 1L, now, zone).months[7].target)
+        source[0] = photo(2, "2026-08-01T10:00:00Z")
+        assertNull(target.resolve(source, 1L, true))
     }
 
     @Test fun sourceIdentityDoesNotTraverseOrCompareLargeCatalogue() {
