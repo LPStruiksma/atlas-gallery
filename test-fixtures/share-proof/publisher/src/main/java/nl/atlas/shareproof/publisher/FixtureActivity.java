@@ -55,9 +55,11 @@ public final class FixtureActivity extends Activity {
             File output = new File(getFilesDir(), nonce + "-" + invocation + ".json");
             if (output.exists()) throw new IllegalStateException("duplicate output");
             Intent response = new Intent();
-            if ("grant".equals(phase)) {
+            if ("grant".equals(phase) || "send".equals(phase)) {
                 if (count != 0) throw new IllegalStateException("duplicate grant");
-                atomic(new File(getFilesDir(), "synthetic-payload"), FixtureProvider.PAYLOAD);
+                File payload = new File(getFilesDir(), "synthetic-payload");
+                if ("grant".equals(phase)) atomic(payload, FixtureProvider.PAYLOAD);
+                else if (!payload.isFile()) throw new IllegalStateException("missing committed fixture");
                 if (!getPreferences(MODE_PRIVATE).edit().putInt("grant-" + nonce, 1).commit())
                     throw new IllegalStateException("grant count commit");
                 count = 1;
@@ -74,7 +76,14 @@ public final class FixtureActivity extends Activity {
                     .put("verifiedCallerPackage", caller).put("outcome", "ok")
                     .put("grantIssuedCount", count);
             atomic(output, record.toString().getBytes(StandardCharsets.UTF_8));
-            setResult(RESULT_OK, response);
+            if ("send".equals(phase)) {
+                // A new explicit Activity launch, not an Activity result grant.
+                response.setComponent(new android.content.ComponentName(RECIPIENT, RECIPIENT + ".RecipientActivity"));
+                response.setType(FixtureProvider.MIME);
+                response.putExtra("caseNonce", nonce).putExtra("invocationId", invocation).putExtra("phase", phase);
+                startActivity(response);
+                setResult(RESULT_OK);
+            } else setResult(RESULT_OK, response);
         } catch (Exception failure) {
             setResult(RESULT_CANCELED);
         } finally { finish(); }

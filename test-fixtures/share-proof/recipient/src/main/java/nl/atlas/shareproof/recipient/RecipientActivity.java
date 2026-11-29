@@ -50,7 +50,7 @@ public final class RecipientActivity extends Activity {
                 || !command.getExtras().keySet().equals(new java.util.HashSet<>(java.util.Arrays.asList("caseNonce", "invocationId", "phase")))
                 || command.getData() != null || command.getClipData() != null
                 || (command.getFlags() & GRANT_FLAGS) != 0 || awaiting) return false;
-        if (initial ? !"grant".equals(p) : !n.equals(nonce)
+        if (initial ? !("grant".equals(p) || "send".equals(p)) : !n.equals(nonce)
                 || !new java.util.HashSet<>(java.util.Arrays.asList("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder")).contains(p)) return false;
         if (!seen.add(i)) return false;
         nonce = n; invocation = i; phase = p;
@@ -59,8 +59,29 @@ public final class RecipientActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (state != null || !command(getIntent(), true)) { finish(); return; }
+        if (state != null) { finish(); return; }
         ownerTask = getTaskId();
+        Intent launch = getIntent();
+        if (Intent.ACTION_SEND.equals(launch.getAction())) {
+            // The explicit-delivery case is independent of the result-grant owner.
+            String n = launch.getStringExtra("caseNonce");
+            String i = launch.getStringExtra("invocationId");
+            if (!id(n) || !id(i) || !"send".equals(launch.getStringExtra("phase"))
+                    || launch.getExtras() == null
+                    || !launch.getExtras().keySet().equals(new HashSet<>(java.util.Arrays.asList("caseNonce", "invocationId", "phase")))
+                    || launch.getData() != null || !"application/octet-stream".equals(launch.getType())
+                    || launch.getClipData() == null || launch.getClipData().getItemCount() != 1
+                    || !EXPECTED.equals(launch.getClipData().getItemAt(0).getUri())
+                    || (launch.getFlags() & GRANT_FLAGS) != Intent.FLAG_GRANT_READ_URI_PERMISSION) {
+                finish(); return;
+            }
+            nonce = n; invocation = i; phase = "send";
+            retained = launch.getClipData().getItemAt(0).getUri();
+            read();
+            return;
+        }
+        if (!command(launch, true)) { finish(); return; }
+        if ("send".equals(phase)) { requestPublisher(); return; }
         receiver = new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {
                 if (!COMMAND.equals(intent.getAction()) || !command(intent, false) || retained == null) return;
@@ -159,6 +180,11 @@ public final class RecipientActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != REQUEST || !awaiting) return;
         awaiting = false;
+        if ("send".equals(phase)) {
+            // Requester is never the delivery recipient and never publishes a read record.
+            finish();
+            return;
+        }
         if (resultCode != RESULT_OK || data == null) { failure("PublisherRejected"); return; }
         if ("grant".equals(phase)) {
             if (!Intent.ACTION_SEND.equals(data.getAction()) || data.getClipData() == null

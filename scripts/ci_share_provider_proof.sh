@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# #1125 staged proof: capability probe followed by terminal grant-owner control.
+# #1125 staged proof: capability, terminal owner control, then independent explicit delivery.
 set -euo pipefail
 mkdir -p share-proof-evidence
 python3 - <<'PY'
@@ -35,7 +35,7 @@ BASE = pathlib.Path("test-fixtures/share-proof")
 EVIDENCE = pathlib.Path("share-proof-evidence/probe.json")
 PAYLOAD = b"atlas-share-proof-v1\n"
 NONCE = uuid.uuid4().hex
-receipt = {"schemaVersion": 1, "scope": "fixture-capability-and-terminal-owner-control",
+receipt = {"schemaVersion": 1, "scope": "fixture-capability-terminal-and-explicit-send",
            "completeHarness": False, "api": API, "head": HEAD,
            "pr": int(os.environ["PR_NUMBER"]), "observations": []}
 installed = []
@@ -431,7 +431,19 @@ try:
     # The command writes its receipt before finishing the holder; cleanup below verifies removal.
     cleaned, _ = command("finish-holder")
     same_owner(first, cleaned)
-    receipt["outcome"] = "terminal-probe-pass"
+    receipt["terminalProbe"] = "terminal-probe-pass"
+    # End the previous case before a fresh nonce and a distinct explicit delivery.
+    poll(lambda: no_grant() and holder_record not in shell("dumpsys", "activity", "activities"),
+         "recipient-grant-owner-lost", "terminal holder or grant remained before send case", 15)
+    NONCE = uuid.uuid4().hex
+    sent, sender = command("send", publisher=True, initial=True)
+    need(sent["activityInstanceId"] != first["activityInstanceId"],
+         "recipient-grant-owner-lost", "explicit send reused original owner")
+    grant(sent)
+    receipt["explicitSend"] = {"outcome": "explicit-send-pass", "newCase": True,
+                               "readOnlyOwnedGrant": True, "distinctActivityInstance": True,
+                               "grantCount": sender["grantIssuedCount"]}
+    receipt["outcome"] = "explicit-send-probe-pass"
 except Failed as e:
     receipt["outcome"] = "failed"
     receipt["failure"] = str(e)
@@ -448,7 +460,7 @@ finally:
             receipt["failure"] = "provider-phase-runner-unsupported: synthetic cleanup failed"
     EVIDENCE.write_text(json.dumps(receipt, indent=2) + "\n")
 print("share-provider capability probe:", receipt["outcome"])
-if receipt["outcome"] != "terminal-probe-pass":
+if receipt["outcome"] != "explicit-send-probe-pass":
     print("share-provider process diagnostics:", json.dumps({
         key: receipt.get(key) for key in ("lastProcessObservation", "lastPostKillProcessObservation",
                                           "postKillTeardownSamples", "postKillAbsenceObserved")
