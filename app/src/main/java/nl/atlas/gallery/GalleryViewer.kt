@@ -270,6 +270,10 @@ private fun GalleryViewerSnapshot(
     var controlledScrollDepth by remember { mutableIntStateOf(0) }
     var currentZoom by remember { mutableFloatStateOf(1f) }
     val latestZoom by rememberUpdatedState(currentZoom)
+    val bodyProbe = LocalViewerBodyRecompositionProbe.current
+    // Test-only legacy arm restores the old composition subscription on the same head.
+    val rawZoomForProbe = if (bodyProbe?.observeRawZoom == true) currentZoom else null
+    if (bodyProbe != null) SideEffect { bodyProbe.onComposed(rawZoomForProbe) }
     // One cancelable explicit selection channel, with a source flag so a
     // thumbnail tap eases only the strip; scrub/edge selections stay instant.
     // A new immutable album snapshot resets it.
@@ -1911,6 +1915,14 @@ internal val ViewerPhotoPreviewMemoryHitKey = SemanticsPropertyKey<Boolean>("Atl
  */
 internal val ViewerZoomPoseKey = SemanticsPropertyKey<ViewerZoomPosition>("AtlasViewerZoomPose")
 internal val LocalViewerZoomPoseProbe = staticCompositionLocalOf { false }
+
+/** PERF-VIEW-5: opt-in emulator instrumentation; no observer in the real viewer. */
+internal class ViewerBodyRecompositionProbe(
+    val observeRawZoom: Boolean,
+    val onComposed: (Float?) -> Unit
+)
+internal val LocalViewerBodyRecompositionProbe =
+    staticCompositionLocalOf<ViewerBodyRecompositionProbe?> { null }
 
 /** Pause when leaving the foreground; never auto-resume on a later event. */
 internal fun viewerVideoMustPause(event: Lifecycle.Event): Boolean =
