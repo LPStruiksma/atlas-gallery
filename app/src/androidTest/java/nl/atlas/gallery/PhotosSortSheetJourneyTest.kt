@@ -137,7 +137,12 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
     @Test fun folderSortSheetFromInsights() {
         val prefs = compose.activity.getSharedPreferences("atlas_media_sort", android.content.Context.MODE_PRIVATE)
         val old = prefs.all.filterKeys { it.startsWith("folder.") }
+        val untouched = prefs.all.filterKeys { it.startsWith("pictures.") || it.startsWith("album.") }
         try {
+            val reset = prefs.edit()
+            old.keys.forEach { reset.remove(it) }
+            check(reset.commit())
+            compose.activityRule.scenario.recreate()
             compose.tap(hasTestTag("atlas-header-more"))
             compose.waitForNode(hasTestTag("atlas-library-status"))
             compose.tap(hasTestTag("atlas-library-status"))
@@ -150,9 +155,13 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
                 compose.tap(hasTestTag("atlas-insights-all-folders"))
                 compose.onNodeWithTag("atlas-insights-list").performScrollToNode(folder)
             }
+            compose.onNode(folder and androidx.compose.ui.test.hasContentDescription("opens largest files first", substring = true)).assertExists()
             compose.tap(folder)
             compose.waitForNode(hasTestTag("atlas-folder-sort"))
             compose.tap(hasTestTag("atlas-folder-sort"))
+            compose.waitForNode(hasTestTag("atlas-media-sort-size"))
+            compose.onNodeWithTag("atlas-media-sort-size").assertIsSelected()
+            compose.onNodeWithTag("atlas-media-sort-direction-descending").assertIsSelected()
             compose.waitForNode(hasTestTag("atlas-media-sort-file_name"))
             compose.tap(hasTestTag("atlas-media-sort-file_name"))
             closed()
@@ -163,6 +172,44 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
             saveUiEvidence("sort1-177-folder-name-$mode.png")
             back()
             closed()
+            back()
+            compose.waitForNode(hasTestTag("atlas-insights-list"))
+            compose.onNodeWithTag("atlas-insights-list").performScrollToNode(folder)
+            compose.onNode(folder and androidx.compose.ui.test.hasContentDescription("opens with saved sort", substring = true)).assertExists()
+            compose.tap(folder)
+            compose.waitForNode(hasTestTag("atlas-folder-sort"))
+            compose.tap(hasTestTag("atlas-folder-sort"))
+            compose.waitForNode(hasTestTag("atlas-media-sort-file_name"))
+            compose.onNodeWithTag("atlas-media-sort-file_name").assertIsSelected()
+            back()
+            closed()
+            back()
+            compose.waitForNode(hasTestTag("atlas-insights-list"))
+            val type = hasTestTag("atlas-insights-row") and
+                androidx.compose.ui.test.hasContentDescription("opens largest files first", substring = true) and
+                androidx.compose.ui.test.hasContentDescription("PNG", substring = true, ignoreCase = true)
+            // The folder label changed; type rows still advertise the default.
+            compose.onNodeWithTag("atlas-insights-list").performScrollToNode(type)
+            compose.tap(type)
+            compose.waitForNode(hasTestTag("atlas-insights-sort"))
+            compose.tap(hasTestTag("atlas-insights-sort"))
+            compose.waitForNode(hasTestTag("atlas-media-sort-size"))
+            compose.onNodeWithTag("atlas-media-sort-size").assertIsSelected()
+            compose.tap(hasTestTag("atlas-media-sort-file_name"))
+            closed()
+            back()
+            compose.waitForNode(hasTestTag("atlas-insights-list"))
+            compose.onNodeWithTag("atlas-insights-list").performScrollToNode(type)
+            compose.tap(type)
+            compose.waitForNode(hasTestTag("atlas-insights-sort"))
+            compose.tap(hasTestTag("atlas-insights-sort"))
+            compose.waitForNode(hasTestTag("atlas-media-sort-size"))
+            compose.onNodeWithTag("atlas-media-sort-size").assertIsSelected()
+            back()
+            closed()
+            org.junit.Assert.assertEquals("FILE_NAME", prefs.getString("folder.key", null))
+            org.junit.Assert.assertEquals(untouched, prefs.all.filterKeys { it.startsWith("pictures.") || it.startsWith("album.") })
+            org.junit.Assert.assertTrue(prefs.all.keys.none { it.startsWith("insights.") })
         } finally {
             val editor = prefs.edit()
             prefs.all.keys.filter { it.startsWith("folder.") }.forEach { editor.remove(it) }

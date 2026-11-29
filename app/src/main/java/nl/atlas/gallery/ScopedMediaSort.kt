@@ -14,31 +14,40 @@ import nl.atlas.gallery.featuregrid.TimelineSort
 /** Only a fixed screen kind is persisted; never store media URIs, folder paths or person IDs. */
 internal class ScopedMediaSortState(
     val scope: String,
-    private val preferences: SharedPreferences
+    private val preferences: SharedPreferences?,
+    defaultSort: MediaSort = MediaSort.default
 ) {
     var sort by mutableStateOf(MediaSort(
         MediaSortKey.entries.firstOrNull {
-            it.name == preferences.getString("$scope.key", null)
-        } ?: MediaSort.default.key,
+            it.name == preferences?.getString("$scope.key", null)
+        } ?: defaultSort.key,
         SortDirection.entries.firstOrNull {
-            it.name == preferences.getString("$scope.direction", null)
-        } ?: MediaSort.default.direction
+            it.name == preferences?.getString("$scope.direction", null)
+        } ?: defaultSort.direction
     ))
         private set
-    var seed by mutableLongStateOf(preferences.getLong("$scope.seed", 12345L))
+    var seed by mutableLongStateOf(preferences?.getLong("$scope.seed", 12345L) ?: 12345L)
         private set
 
     fun choose(value: MediaSort) {
         sort = value
-        preferences.edit().putString("$scope.key", value.key.name)
-            .putString("$scope.direction", value.direction.name).apply()
+        preferences?.edit()?.putString("$scope.key", value.key.name)
+            ?.putString("$scope.direction", value.direction.name)?.apply()
     }
 
     fun shuffle() {
         seed++
-        preferences.edit().putLong("$scope.seed", seed).apply()
+        preferences?.edit()?.putLong("$scope.seed", seed)?.apply()
     }
 }
+
+internal val insightsInitialSort = MediaSort(MediaSortKey.SIZE, SortDirection.DESCENDING)
+
+// Type/year routes have a visit-local sort, never a saved preference. Route changes
+// (including exit) discard it, while viewer navigation within a route retains it.
+@Composable
+internal fun rememberTransientInsightsSort(album: String?, volume: String?): ScopedMediaSortState =
+    remember(album, volume) { ScopedMediaSortState("insights", null, insightsInitialSort) }
 
 @Composable
 internal fun rememberScopedMediaSort(scope: String): ScopedMediaSortState {
@@ -46,7 +55,10 @@ internal fun rememberScopedMediaSort(scope: String): ScopedMediaSortState {
     val preferences = remember(context) {
         context.getSharedPreferences("atlas_media_sort", Context.MODE_PRIVATE)
     }
-    return remember(preferences, scope) { ScopedMediaSortState(scope, preferences) }
+    return remember(preferences, scope) {
+        ScopedMediaSortState(scope, preferences,
+            if (scope == "folder") insightsInitialSort else MediaSort.default)
+    }
 }
 
 /** Input is already authorized and route-filtered. Never reuse an obsolete sorted snapshot. */

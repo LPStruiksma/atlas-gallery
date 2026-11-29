@@ -9,7 +9,16 @@ const scoped = source('ScopedMediaSort.kt');
 // First SORT-1 slice: all existing album/folder and person detail hosts,
 // including the older reviewed-person route, must own a scoped sort entry.
 // Results and Stories/Trash are deliberately left to the next ordered slices.
-assert.match(main, /rememberScopedMediaSort\(if \(albumReturnToAlbums\) "album" else "folder"\)/);
+assert.match(main, /val folderDetailSort = rememberScopedMediaSort\("folder"\)/);
+assert.match(main, /val normalAlbumSort = rememberScopedMediaSort\("album"\)/);
+assert.match(main, /albumVolume == INSIGHTS_ROUTE_VOLUME -> transientInsightsSort/);
+assert.match(main, /rememberTransientInsightsSort\(album, albumVolume\)/);
+assert.match(main, /folderOpensLargestFirst = folderDetailSort\.sort == insightsInitialSort/);
+const insightsOpen = main.slice(main.indexOf("fun openInsightsRow("), main.indexOf("// This later, general BackHandler"));
+assert.doesNotMatch(insightsOpen, /insightsSortBefore|\bsort\s*=|updatePicturesSort/);
+assert.match(scoped, /if \(scope == "folder"\) insightsInitialSort else MediaSort.default/);
+assert.match(scoped, /ScopedMediaSortState\("insights", null, insightsInitialSort\)/);
+assert.match(source("featureinsights/LibraryInsightsScreen.kt"), /Open with saved sort/);
 assert.match(main, /rememberAsyncRoutedAlbumSelection\(media, albumRoute\)/);
 assert.match(main, /rememberScopedSortedMedia\(albumSelection\?\.selected, albumDetailSort\)/);
 assert.match(main, /ScopedMediaSortAction\(albumDetailSort\)/);

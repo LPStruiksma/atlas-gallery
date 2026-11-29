@@ -81,7 +81,8 @@ fun LibraryInsightsScreen(
     possibleDuplicateBytes: Long? = null,
     onReviewDuplicates: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
-    locale: Locale = Locale.getDefault()
+    locale: Locale = Locale.getDefault(),
+    folderOpensLargestFirst: Boolean = true
 ) {
     var allFolders by rememberSaveable { mutableStateOf(false) }
     val shown = when (state) {
@@ -116,7 +117,7 @@ fun LibraryInsightsScreen(
                     val folders = if (allFolders) shown.folders else shown.folders.take(INSIGHTS_TOP_FOLDERS)
                     val largest = shown.folders.first().bytes
                     items(folders, key = { "folder:" + it.scope.encode() }) {
-                        InsightsRowItem(it, largest, onOpenRow, locale)
+                        InsightsRowItem(it, largest, onOpenRow, locale, folderOpensLargestFirst)
                     }
                     if (shown.folders.size > INSIGHTS_TOP_FOLDERS) item(key = "all-folders") {
                         AllFoldersRow(allFolders, shown.folders.size, locale) {
@@ -183,20 +184,23 @@ private fun LazyListScope.section(
 
 @Composable
 private fun InsightsRowItem(
-    row: InsightsRow, largest: Long, onOpen: (InsightsRow) -> Unit, locale: Locale
+    row: InsightsRow, largest: Long, onOpen: (InsightsRow) -> Unit, locale: Locale,
+    opensLargestFirst: Boolean = true
 ) {
     val count = countText(row.count, "item", "items", locale)
     val size = cleanupSize(row.bytes, locale)
     val spoken = "${row.fullPath?.trimEnd('/') ?: row.label}, ${spokenSize(size)}, $count"
+    val action = if (opensLargestFirst) "Open largest files first" else "Open with saved sort"
+    val spokenAction = if (opensLargestFirst) "opens largest files first" else "opens with saved sort"
     Column(
         Modifier.fillMaxWidth().heightIn(min = 72.dp)
             .testTag("atlas-insights-row")
-            .clickable(onClickLabel = "Open largest files first") { onOpen(row) }
+            .clickable(onClickLabel = action) { onOpen(row) }
             // One TalkBack stop per row: the spoken form replaces the visual pieces.
             .clearAndSetSemantics {
-                contentDescription = "$spoken, opens largest files first"
+                contentDescription = "$spoken, $spokenAction"
                 role = Role.Button
-                onClick(label = "Open largest files first") { onOpen(row); true }
+                onClick(label = action) { onOpen(row); true }
             }
             .padding(vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)

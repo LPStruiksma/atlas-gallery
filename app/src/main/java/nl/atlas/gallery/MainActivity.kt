@@ -1388,7 +1388,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var insightsOpen by rememberSaveable { mutableStateOf(false) }
     // A row's grid was opened from Insights: Back returns there, scroll position kept.
     var insightsReturn by rememberSaveable { mutableStateOf(false) }
-    var insightsSortBefore by rememberSaveable { mutableStateOf<String?>(null) }
     val insightsListState = rememberLazyListState()
     BackHandler(enabled = insightsOpen && !statusOpen) { insightsOpen = false }
     BackHandler(enabled = settingsOpen && !statusOpen && !insightsOpen) { settingsOpen = false }
@@ -1528,7 +1527,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             .putString("pictures.direction", chosen.direction.name).apply()
     }
     var randomSeed by rememberSaveable { mutableLongStateOf(12345L) }
-    val albumDetailSort = rememberScopedMediaSort(if (albumReturnToAlbums) "album" else "folder")
+    val normalAlbumSort = rememberScopedMediaSort("album")
+    val folderDetailSort = rememberScopedMediaSort("folder")
+    val transientInsightsSort = rememberTransientInsightsSort(album, albumVolume)
+    val albumDetailSort = when {
+        albumVolume == INSIGHTS_ROUTE_VOLUME -> transientInsightsSort
+        albumReturnToAlbums -> normalAlbumSort
+        else -> folderDetailSort
+    }
     val reviewedPersonSort = rememberScopedMediaSort("reviewed-person")
     val activeTimelineSort = if (albumRoute != null) albumDetailSort.sort else sort
     val activeTimelineSeed = if (albumRoute != null) albumDetailSort.seed else randomSeed
@@ -3119,10 +3125,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             insightsOpen = true
         }
     }
-    // A row opens the existing grid scoped to exactly what the row counted, largest first.
+    // A row opens the exact counted scope. Folder uses its saved choice (size
+    // descending by default); type/year use visit-local size descending.
     fun openInsightsRow(row: InsightsRow) {
-        if (insightsSortBefore == null) insightsSortBefore = "${sort.key.name}|${sort.direction.name}"
-        sort = MediaSort(MediaSortKey.SIZE, SortDirection.DESCENDING)
         when (val scope = row.scope) {
             is InsightsScope.Folder -> {
                 album = scope.relativePath
@@ -3139,18 +3144,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         settingsOpen = false
         tab = 0
     }
-    // The size order a row asks for is for that grid only: restore on any exit.
     LaunchedEffect(album) {
-        if (album == null) {
-            insightsReturn = false
-            insightsSortBefore?.let { saved ->
-                val parts = saved.split('|')
-                val key = MediaSortKey.entries.firstOrNull { it.name == parts.getOrNull(0) }
-                val direction = SortDirection.entries.firstOrNull { it.name == parts.getOrNull(1) }
-                if (key != null && direction != null) sort = MediaSort(key, direction)
-                insightsSortBefore = null
-            }
-        }
+        if (album == null) insightsReturn = false
     }
     // This later, general BackHandler takes precedence over the earlier
     // Settings handler. Close the visible Settings (or Diagnostics) route
@@ -4081,6 +4076,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     updating = holder.source !== media || busy)
                             },
                             listState = insightsListState,
+                            folderOpensLargestFirst = folderDetailSort.sort == insightsInitialSort,
                             onRetry = { insightsRetry++ },
                             onOpenRow = { row ->
                                 openInsightsRow(row)
