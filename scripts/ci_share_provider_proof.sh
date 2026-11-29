@@ -394,6 +394,31 @@ try:
     reread, _ = command("reread")
     same_owner(first, reread)
     need(grant(reread) == snapshot, "provider-phase-grant-lost", "grant changed after reread")
+    # Real ordered broadcast rejection, not a timeout or absence-only assertion.
+    rejection = {}
+    def rejected_command(label, nonce, inv, phase, extra=()):
+        before = {pkg: files(pkg) for pkg in (P, R)}
+        need(before == expected, "duplicate-extra-result", "pre-command ledger")
+        reply = shell("am", "broadcast", "-a", R + ".COMMAND", "-p", R,
+                      "--es", "caseNonce", nonce, "--es", "invocationId", inv,
+                      "--es", "phase", phase, *extra)
+        need(re.findall(r"(?m)^Broadcast completed: result=(-?\d+)\s*$", reply) == ["41"],
+             "command-rejection-failed", label + " no explicit recipient rejection")
+        need(all(files(pkg) == before[pkg] for pkg in (P, R)),
+             "command-rejection-failed", label + " record side effect")
+        recipient_actor(reread, recipient_uid, "recipient-rejected-command")
+        need(grant(reread) == snapshot, "provider-phase-grant-lost", label + " grant changed")
+        rejection[label] = "recipient-command-rejected"
+    rejected_command("unknownPhase", NONCE, uuid.uuid4().hex, "invalid")
+    rejected_command("wrongCase", uuid.uuid4().hex, uuid.uuid4().hex, "reread")
+    rejected_command("malformedInvocation", NONCE, "invalid", "reread")
+    rejected_command("extraArgument", NONCE, uuid.uuid4().hex, "reread",
+                     ("--es", "unexpected", "fixed"))
+    rejected_command("replayedInvocation", NONCE, reread["invocationId"], "reread")
+    after_rejection, _ = command("reread")
+    same_owner(first, after_rejection)
+    need(grant(after_rejection) == snapshot, "provider-phase-grant-lost", "post-rejection grant changed")
+    receipt["recipientCommandRejection"] = rejection
     def eligible(site):
         need(process(P, publisher_uid, site + "-publisher", old) == old
              and process(R, recipient_uid, site + "-recipient", first["pid"]) == first["pid"],

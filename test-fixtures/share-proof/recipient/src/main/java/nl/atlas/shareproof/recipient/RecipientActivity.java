@@ -29,6 +29,7 @@ public final class RecipientActivity extends Activity {
     private static final Uri EXPECTED = Uri.parse("content://nl.atlas.shareproof.publisher.proof/probe");
     private static final String COMMAND = "nl.atlas.shareproof.recipient.COMMAND";
     private static final int REQUEST = 17;
+    private static final int COMMAND_REJECTED = 41;
     private static final int GRANT_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION
             | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
             | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION;
@@ -86,7 +87,19 @@ public final class RecipientActivity extends Activity {
         if ("send".equals(phase)) { requestPublisher(); return; }
         receiver = new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {
-                if (!COMMAND.equals(intent.getAction()) || !command(intent, false) || retained == null) return;
+                // The fixture command protocol uses ordered shell broadcasts.
+                if (!isOrderedBroadcast()) return;
+                boolean accepted = false;
+                try {
+                    accepted = retained != null && COMMAND.equals(intent.getAction())
+                            && command(intent, false);
+                } catch (RuntimeException malformed) {
+                    // Invalid extras cannot crash or replace the owner.
+                }
+                if (!accepted) {
+                    setResultCode(COMMAND_REJECTED);
+                    return;
+                }
                 switch (phase) {
                     case "holder":
                         if (ownerFinished || holder != null) { failure("InvalidPhase"); return; }
