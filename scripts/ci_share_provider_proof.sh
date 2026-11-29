@@ -28,6 +28,9 @@ R = "nl.atlas.shareproof.recipient"
 A = P + ".proof"
 URI = "content://" + A + "/probe"
 AUTH = "nl.atlas.gallery.share"
+PRODUCT = "nl.atlas.gallery"
+PRODUCT_PROVIDER = PRODUCT + ".featureshare.ShareDerivativeProvider"
+PRODUCT_CONTROL = PRODUCT + ".featureshare.ShareProofControlActivity"
 API = int(os.environ["ATLAS_EMULATOR_API"])
 HEAD = os.environ["EXPECTED_HEAD"]
 NS = "{http://schemas.android.com/apk/res/android}"
@@ -79,6 +82,108 @@ def manifest(apk):
         fail("provider-detection-invalid", "APK manifest unreadable")
     need(root.tag == "manifest", "provider-detection-invalid", "manifest root")
     return root
+
+def component_name(root, node):
+    name = node.get(NS + "name", "")
+    pkg = root.get("package", PRODUCT)
+    if name.startswith("."):
+        return pkg + name
+    return name if "." in name else pkg + "." + name
+
+def registration(root, source=False):
+    # Source manifests may use the documented applicationId placeholder.
+    # Built manifests must contain the actual resolved authorities.
+    providers = []
+    for node in root.findall("./application/provider"):
+        authorities = node.get(NS + "authorities", "")
+        if source:
+            authorities = authorities.replace("$" + "{applicationId}", PRODUCT)
+        if not source:
+            need(authorities and "@" not in authorities and "$" not in authorities
+                 and all(a and a == a.strip() for a in authorities.split(";")),
+                 "provider-detection-invalid", "unresolved manifest authority")
+        matches = authorities.split(";").count(AUTH)
+        need(matches <= 1, "provider-detection-invalid", "duplicate authority in provider")
+        if matches:
+            providers.append(node)
+    need(len(providers) <= 1, "provider-detection-invalid", "ambiguous product authority")
+    return providers[0] if providers else None
+
+def registration_controls():
+    # Synthetic XML only: exercise the exact detector, never a source filename heuristic.
+    def sample(authorities):
+        root = ET.Element("manifest", {"package": PRODUCT})
+        app = ET.SubElement(root, "application")
+        for authority in authorities:
+            ET.SubElement(app, "provider", {NS+"authorities": authority,
+                                             NS+"name": PRODUCT_PROVIDER})
+        return root
+    need(registration(sample([PRODUCT + ".diagnostics"])) is None
+         and registration(sample([AUTH + ".other"])) is None
+         and registration(sample([AUTH])) is not None
+         and registration(sample([PRODUCT + ".diagnostics;" + AUTH])) is not None
+         and registration(sample(["$" + "{applicationId}.share"]), source=True) is not None,
+         "provider-detection-invalid", "registration positive/absence control")
+    query_only = sample([])
+    ET.SubElement(ET.SubElement(query_only, "queries"), "provider", {NS+"authorities": AUTH})
+    need(registration(query_only) is None, "provider-detection-invalid", "query is not a registration")
+    for invalid in ([AUTH, AUTH], [AUTH + ";" + AUTH], ["$" + "{applicationId}.share"], ["@string/authority"], [""]):
+        try:
+            registration(sample(invalid))
+        except Failed as error:
+            need(str(error).startswith("provider-detection-invalid:"),
+                 "provider-detection-invalid", "registration negative control wrong failure")
+        else:
+            fail("provider-detection-invalid", "registration negative control accepted")
+    receipt["registrationControls"] = "passed"
+
+def select_product_variant(normal_manifest):
+    # Only the actual debug APK registration selects product mode; the fixture
+    # capability and controls have already run. No product APK is installed yet.
+    args = ["gradle", "--init-script", str(pathlib.Path.cwd() / "scripts/ci/central-mirror.init.gradle"),
+            ":app:assembleShareProof", "--no-daemon", "--stacktrace"]
+    try:
+        # Gradle's complete output stays in the hosted CI job log.
+        subprocess.run(args, check=True, timeout=600)
+    except (OSError, subprocess.SubprocessError) as error:
+        fail("provider-phases-missing", "shareProof build failed: " + str(error))
+    apks = list(pathlib.Path("app/build/outputs/apk/shareProof").glob("*.apk"))
+    need(len(apks) == 1, "provider-phases-missing", "shareProof APK missing or ambiguous")
+    root = manifest(apks[0])
+    provider = registration(root)
+    need(root.get("package") == PRODUCT and provider is not None
+         and component_name(root, provider) == PRODUCT_PROVIDER
+         and provider.get(NS+"exported") == "false"
+         and provider.get(NS+"grantUriPermissions") == "false"
+         and provider.get(NS+"process") is None
+         and root.get(NS+"sharedUserId") is None,
+         "provider-phases-missing", "shareProof provider/package contract")
+    app = root.find("application")
+    need(app is not None and app.get(NS+"debuggable") == "true"
+         and app.get(NS+"process") is None,
+         "provider-phases-missing", "shareProof debug main-process contract")
+    controls = [node for node in app.findall("activity")
+                if component_name(root, node) == PRODUCT_CONTROL]
+    need(len(controls) == 1 and controls[0].get(NS+"exported") == "true"
+         and controls[0].get(NS+"process") is None,
+         "provider-phases-missing", "explicit product control missing or ambiguous")
+    permission = controls[0].get(NS+"permission")
+    declarations = [node for node in root.findall("permission")
+                    if node.get(NS+"name") == permission]
+    need(permission and len(declarations) == 1
+         and declarations[0].get(NS+"protectionLevel") == "signature",
+         "provider-phases-missing", "product control signature permission missing")
+    need(not any(component_name(normal_manifest, node) == PRODUCT_CONTROL
+                 for node in normal_manifest.findall(".//activity"))
+         and not any(node.get(NS+"name") == permission
+                     for tag in ("permission", "uses-permission")
+                     for node in normal_manifest.findall(tag)),
+         "provider-phases-missing", "product control leaked into normal debug manifest")
+    receipt["productSelection"] = {"variant": "shareProof", "providerRegistered": True,
+                                   "explicitControl": PRODUCT_CONTROL,
+                                   "signaturePermissionDeclared": True,
+                                   "normalDebugManifestControlAbsent": True}
+    return apks[0]
 
 def packages():
     result = {}
@@ -400,17 +505,27 @@ try:
     receipt["image"] = shell("getprop", "ro.build.fingerprint")
     receipt["bootId"] = shell("cat", "/proc/sys/kernel/random/boot_id")
     app_manifest = manifest(pathlib.Path("app/build/outputs/apk/debug/app-debug.apk"))
-    authorities = [node.get(NS + "authorities") for node in app_manifest.findall(".//provider")]
-    need(all(a and not a.startswith("@") and "$" not in a for a in authorities),
-         "provider-detection-invalid", "unresolved manifest authority")
-    product = sum(AUTH in a.split(";") for a in authorities)
-    need(product <= 1, "provider-detection-invalid", "ambiguous product authority")
-    # Stage 1 may never pass if production provider is registered.
-    need(product == 0, "provider-phases-missing", "product provider registered; stage 1 is insufficient")
+    registration_controls()
+    need(app_manifest.get("package") == PRODUCT, "provider-detection-invalid", "unexpected debug APK package")
+    product = registration(app_manifest)
+    source_product = []
     for path in pathlib.Path("app/src").rglob("AndroidManifest.xml"):
-        if AUTH in path.read_text():
-            fail("provider-detection-invalid", "source authority inconsistent with debug APK")
-    receipt["providerRegistration"] = "verified-absent"
+        try:
+            source = ET.parse(path).getroot()
+        except (OSError, ET.ParseError) as error:
+            fail("provider-detection-invalid", "source manifest unreadable: " + str(error))
+        if registration(source, source=True) is not None:
+            source_product.append(path)
+    need(bool(source_product) == (product is not None),
+         "provider-detection-invalid", "source authority inconsistent with debug APK")
+    if product is not None:
+        need(component_name(app_manifest, product) == PRODUCT_PROVIDER,
+             "provider-detection-invalid", "unexpected registered product provider")
+    need(not any(component_name(app_manifest, node) == PRODUCT_CONTROL
+                 for node in app_manifest.findall(".//activity")),
+         "provider-phases-missing", "product control present in normal debug manifest")
+    receipt["providerRegistration"] = "verified-present" if product is not None else "verified-absent"
+    receipt["scope"] = "fixture-only" if product is None else "fixture-prerequisite-and-product-required"
     need(not any(pkg in packages() for pkg in (P, R)),
          "provider-phase-runner-unsupported", "fixture package already installed")
     for module, pkg in (("publisher", P), ("recipient", R)):
@@ -911,6 +1026,11 @@ try:
         "queryReadDenied": True, "observedMethods": [row[0] for row in calls],
         "observedBinderUids": [row[2] for row in calls], "mime": cold["mime"],
         "sameBoot": True}
+    if product is not None:
+        select_product_variant(app_manifest)
+        # Selection is not execution or isolation evidence. Never allow a
+        # fixture-only receipt to stand in for registered product phases.
+        fail("provider-phases-missing", "product variant selected; product runtime and artifact isolation not implemented")
     receipt["outcome"] = "record-integrity-probe-pass"
 except Failed as e:
     receipt["outcome"] = "failed"
