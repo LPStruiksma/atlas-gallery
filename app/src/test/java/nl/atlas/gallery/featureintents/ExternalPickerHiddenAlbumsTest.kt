@@ -17,7 +17,7 @@ class ExternalPickerHiddenAlbumsTest {
         val otherVolume = record(2, "Pictures/Hidden/", "1234-abcd")
         val public = record(1, "Pictures/Public/")
         val hidden = setOf(AlbumBucketKey(secret.volumeName, secret.relativePath))
-        val filter = PickMediaFilter.fromMimeTypes(listOf("image/*"))
+        val filter = PickMediaFilter.IMAGES
         val offered = pickerOfferedMedia(listOf(public, secret, otherVolume), filter, hidden)
         assertEquals(listOf(otherVolume.uri, public.uri), offered.map { it.uri })
         val albums = buildAlbumSummaries(offered, AlbumSort.RECENT, volumeOf = { it.volumeName })

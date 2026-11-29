@@ -29,6 +29,8 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import nl.atlas.gallery.MainActivity
 import nl.atlas.gallery.S24DisplayRule
+import nl.atlas.gallery.featurealbums.AlbumBucketKey
+import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
@@ -119,6 +121,48 @@ class ExternalPickerJourneyTest(private val dark: Boolean) {
         compose.tap(hasTestTag(ExternalPickerTags.DONE))
         assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
         assertSameItem(media.first, scenario.result.resultData!!.data)
+    }
+
+    @Test fun hiddenAlbumIsAbsentFromBothTabsAndLosesItsSelection() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = HiddenAlbums.preferences(context)
+        val before = HiddenAlbums.read(store)
+        val bucket = AlbumBucketKey("external_primary", "Pictures/${PickerMedia.ALBUM}/")
+        val visible = media.visiblePhoto()
+        try {
+            HiddenAlbums.write(store, before + bucket)
+            media.launch(Intent.ACTION_GET_CONTENT, "image/*", multiple = true).use { scenario ->
+                compose.awaitPicker("Choose photos")
+                compose.awaitThat("visible control and no hidden photos") {
+                    compose.exists(hasTestTag(media.tileTag(visible))) &&
+                        !compose.exists(hasTestTag(media.tileTag(media.first))) &&
+                        !compose.exists(hasTestTag(media.tileTag(media.second)))
+                }
+                compose.tap(hasTestTag(ExternalPickerTags.TAB_ALBUMS))
+                compose.awaitThat("visible album but no hidden album") {
+                    compose.exists(hasContentDescription(PickerMedia.VISIBLE_ALBUM, substring = true)) &&
+                        !compose.exists(hasContentDescription(PickerMedia.ALBUM, substring = true))
+                }
+                HiddenAlbums.write(store, before - bucket)
+                compose.tap(hasTestTag(ExternalPickerTags.TAB_PICTURES))
+                compose.tapTile(media.first)
+                compose.onNodeWithTag(ExternalPickerTags.DONE).assertTextEquals("Done (1)")
+                HiddenAlbums.write(store, before + bucket)
+                compose.awaitThat("newly hidden choice dropped") {
+                    compose.exists(hasTestTag(media.tileTag(visible))) &&
+                        !compose.exists(hasTestTag(media.tileTag(media.first))) &&
+                        compose.exists(hasTestTag(ExternalPickerTags.DONE) and hasText("Done"))
+                }
+                compose.onNodeWithTag(ExternalPickerTags.DONE).assertIsNotEnabled()
+                compose.tapTile(visible)
+                compose.tap(hasTestTag(ExternalPickerTags.DONE))
+                assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
+                assertSameItem(visible, scenario.result.resultData!!.data)
+                assertEquals(1, scenario.result.resultData!!.clipData!!.itemCount)
+            }
+        } finally {
+            HiddenAlbums.write(store, before)
+        }
     }
 
     @Test fun cancelAndBackReturnNothing() {
@@ -274,6 +318,7 @@ private const val FRAMES = 40
 internal class PickerMedia {
     companion object {
         const val ALBUM = "ATLAS-573-Picker"
+        const val VISIBLE_ALBUM = "ATLAS-1236-Visible"
     }
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -342,17 +387,20 @@ internal class PickerMedia {
     fun jpeg(): Uri = image("ATLAS_573_PICK_3.jpg", AndroidColor.rgb(64, 140, 92),
         System.currentTimeMillis() - 30_000L, Bitmap.CompressFormat.JPEG, "image/jpeg")
 
+    fun visiblePhoto(): Uri = image("ATLAS_1236_VISIBLE.png", AndroidColor.BLUE,
+        System.currentTimeMillis() + 1_000L, Bitmap.CompressFormat.PNG, "image/png", VISIBLE_ALBUM)
+
     private fun png(name: String, colour: Int, takenAt: Long) {
         image(name, colour, takenAt, Bitmap.CompressFormat.PNG, "image/png")
     }
 
-    private fun image(name: String, colour: Int, takenAt: Long, format: Bitmap.CompressFormat, mime: String): Uri {
+    private fun image(name: String, colour: Int, takenAt: Long, format: Bitmap.CompressFormat, mime: String, album: String = ALBUM): Uri {
         val resolver = context.contentResolver
         val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, name)
                 put(MediaStore.Images.Media.MIME_TYPE, mime)
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$ALBUM/")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$album/")
                 put(MediaStore.Images.Media.DATE_TAKEN, takenAt)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             })).also { created += it }
