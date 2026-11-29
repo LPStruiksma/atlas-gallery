@@ -110,8 +110,26 @@ The full suite (~48 min) is not part of every push or every label. The flow, fro
 2. Review reads the code on the build-green head. Findings go back to Dev with no emulator run spent.
 3. When the code verdict is "CLEAN pending CI", Review adds the label `emulator:run` (Dev may add it on request). `review-emulator-trigger.yml` then dispatches `build-apk.yml` once on the PR branch with `run_ui_tests=true`, and removes the label. It refuses a draft and a head that moved after the label was added; both leave no run and need the label again.
 4. A new head needs `emulator:run` again. Adding it twice on one head starts one run at a time: the second dispatch cancels the first.
-5. Review's receipt names the exact head and the green `emulator-ui` run on it. A red run goes back to Dev (known flakes per `docs/agents/known-flakes.md` in AutoDev); without a green `emulator-ui` run on the exact head there is no CLEAN receipt, so no merge. The merge join itself still treats a skipped check as passing, so this rule lives in the Review receipt.
+5. Review's receipt names the exact head and the green `emulator-ui` run on it. A red run goes back to Dev (known flakes per `docs/agents/known-flakes.md` in AutoDev); without a green `emulator-ui` run on the exact head there is no CLEAN receipt, so no merge (except for a subsequent PR meeting the owner-authorized rule 7). The merge join itself still treats a skipped check as passing, so this rule lives in the Review receipt.
 6. UI pull requests still need their rendered evidence from that run. To check only the evidence classes while reviewing, use the stress lane below on a throwaway branch (about 8 minutes). It never replaces the full run on the PR head.
+
+
+7. **Prospective JVM-only exemption (owner-authorized policy).** This is a change to the Review-side promotion gate, not a change to GitHub required checks or the merge join. It takes effect only after Lukas explicitly approves and merges the policy PR, following independent Review under the preceding live rule 5. A candidate cannot apply this exemption to its own review or use it to authorize itself.
+
+   For a subsequent code PR, Review may omit dispatch of `emulator:run` only if **all** of the following hold on the exact candidate head:
+
+   - The unit explicitly says `UI: no`. The diff and its affected call sites/dependencies positively establish that the changed production behavior runs on a plain JVM and is isolated from Android runtime and instrumented behavior (for example, an unwired, dormant pure-Kotlin algorithm with synthetic inputs). Absence of UI files or presence of JVM tests alone is not evidence of isolation; Android stubs/mocks cannot establish device behavior.
+   - The diff does not change `androidTest`, Android resources or manifests, Gradle/build configuration, Compose/UI code, navigation or DI wiring, Android framework calls, MediaStore/ContentResolver or other providers, permissions, activity/process lifecycle, Android persistence/storage, device I/O, or emulator/CI workflows, scripts or evidence. Runtime-facing changes remain under rule 5 even when labelled `UI: no`.
+   - Review identifies the affected logic and call sites (including why it is not reachable from an Android/instrumented path), names the JVM regression tests exercising the change, and verifies green exact-head Android build and JVM tests and every other required check. If isolation, coverage or check applicability is unclear, rule 5 applies.
+
+   Before dispatch, Review records the exact head and eligibility evidence. In the final receipt use `Emulator: exempt (JVM-only, rule 7)` with the supporting paths, tests and exact-head CI links. A skipped emulator check by itself is not proof of eligibility. If an emulator run has already been dispatched for the head, rule 5 still governs its outcome; neither this exemption nor a skipped check can erase a failed or pending run. Required checks, the known-flake policy, independent Review, the trusted merge join and all other promotion gates remain unchanged.
+
+   Example: the unwired pure-JVM head-mask composition logic and synthetic tests in [#1098](https://github.com/LPStruiksma/atlas-gallery/pull/1098) illustrate the kind of dormant algorithm that can qualify on a future head, provided Review proves isolation for the **whole** diff (including transport, lineage and any runtime-facing dependencies). By contrast, a `UI: no` change to the GalleryRepository MediaStore observer or ContentResolver handling ([#1043](https://github.com/LPStruiksma/atlas-gallery/issues/1043)) affects device behavior and requires the full emulator run.
+
+   **Existing red evidence:** [#1098's routed failure](https://github.com/LPStruiksma/atlas-gallery/pull/1098#issuecomment-7229583357) stays with Dev under the live rule 5 and known-flake policy. This policy does not release that PR or any red head. Dev must diagnose and correct the failures (or use an already-authorized known-flake disposition). A genuinely corrected or independently authorized new eligible head must receive fresh Review and green required CI; any new use of rule 7 needs the owner-authorized live policy and the eligibility evidence above. Do not manufacture a new head merely to hide red evidence.
+
+   **Docs-only PRs:** the automatic Android build/JVM workflow path filters omit documentation. Do not claim these checks ran or apply the JVM-code exemption to a docs-only change. Record the actual applicable exact-head checks and follow rule 5, using the existing label-triggered workflow dispatch for emulator evidence if required; any inability to obtain required evidence remains a gate, not a waiver. The rule-7 policy PR itself remains under the preceding live rule 5 and requires Lukas's merge because it changes the effective Review/promotion policy.
+
 
 ## Stress a test
 
@@ -124,6 +142,8 @@ One sample per 25-minute suite cannot tell a 30% flake from a fix. To repeat a t
 ```
 
 Each line runs as its own instrumentation run, on both shards (two independent emulators), and prints `STRESS <target> run i/n: PASS` or `FAIL` with the failure and the kit's log lines. About 8 minutes for 10 runs of one class. The full suite is skipped on such a head, and the static job fails while the file exists, so it cannot reach main: never open a PR from that branch. Call a flake fixed only after a stress run on the fix head.
+
+For cross-branch failure triage, run `python3 scripts/emulator_flake_census.py` (last three UTC days), or pass `SINCE_ISO` and optional `--until` to reproduce a fixed window. `--json` emits machine-readable counts and `--test Class.method` adds matching run/job links. Counts are per distinct shard job from the latest run attempt; missing logs are reported separately and cause a nonzero exit, not an infrastructure-failure classification. The script uses public GitHub REST endpoints without credentials; anonymous API limits or unavailable logs can prevent a complete census. Run the offline regression with `python3 -m unittest discover -s scripts -p 'test_emulator_flake_census.py'`.
 
 ## When an emulator test fails
 
