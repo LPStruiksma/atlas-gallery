@@ -43,6 +43,7 @@ OUT_DIR = REPO / "docs/design/saved-1"
 ARTIFACT = "saved-1-search-albums.png"
 MANIFEST = OUT_DIR / "manifest.json"
 UNIT = "https://github.com/LPStruiksma/atlas-gallery/issues/779"
+CORRECTION_UNIT = "https://github.com/LPStruiksma/atlas-gallery/issues/946"
 VERIFIED = "2026-11-21"
 MIN_TARGET_PX = 135  # 48 dp at 2.8125 px/dp
 
@@ -52,6 +53,10 @@ EMPTY_UNSORTED_NOTE = ("Unsorted lists photos that are in no album you manage. A
                        "folder still counts as unsorted.")
 EMPTY_SEARCH = "No photos match yet."
 EMPTY_SEARCH_NOTE = "New photos that fit this saved search appear here."
+
+
+# 200% Save sheet summary: plain words, explicit "Not:" marker kept, must fit the two-line limit.
+B_SUMMARY_200 = "Mountains, 2026, Not: Screenshots. 184 photos."
 
 
 def album_line(n):
@@ -257,7 +262,7 @@ class Gen:
             s.text((x, y), "Save as album", "section")
             y += s.line_h("section") + px(4)
             if big:
-                y = s.wrap(x, y, "Mountains, 2026, not Screenshots. 184 photos match today.", w, "secondary", fill=s.t["ink2"],
+                y = s.wrap(x, y, B_SUMMARY_200, w, "secondary", fill=s.t["ink2"],
                            max_lines=2) + px(8)
             else:
                 s.text((x, y), "Saved search. It stays up to date.", "secondary", fill=s.t["ink2"])
@@ -773,8 +778,16 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=str(OUT_DIR))
     ap.add_argument("--finalize", action="store_true", help="write the PNG and manifest.json to --out")
     ap.add_argument("--check", action="store_true", help="verify the committed PNG against manifest.json")
+    ap.add_argument("--record-validation", metavar="JSON",
+                    help="merge a JSON validation ledger (commands and real results) into manifest.json; no re-render")
     args = ap.parse_args(argv)
     out = Path(args.out)
+    if args.record_validation:
+        man = json.loads((out / "manifest.json").read_text())
+        man["validation"] = json.loads(Path(args.record_validation).read_text())
+        (out / "manifest.json").write_text(json.dumps(man, indent=2, ensure_ascii=False) + "\n")
+        print(f"recorded validation in {out / 'manifest.json'}")
+        return 0
     if args.check:
         return check(out)
     src = find_fonts(args.font_dir, REPO, args.allow_fallback_font)
@@ -790,6 +803,8 @@ def main(argv=None) -> int:
     if args.finalize:
         man = {
             "unit": UNIT,
+            "correction_unit": CORRECTION_UNIT,
+            "correction": "SAVED-1 evidence correction (#946): day-zoom rows, plain labels, empty Unsorted; frames C3, D3, D4, F3 added",
             "artifact": ARTIFACT,
             "generator": "tools/design/saved1_board.py",
             "check": "python3 tools/design/saved1_board.py --check ; python3 -m unittest discover -s tools/design/tests",

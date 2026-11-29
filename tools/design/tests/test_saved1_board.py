@@ -138,6 +138,35 @@ class Board(unittest.TestCase):
         self.assertIn("D4 light", codes)
         self.assertIn("D4 dark", codes)
 
+    def test_200_percent_summary_keeps_not_marker_and_fits_two_lines(self):
+        self.assertIn("Not: Screenshots", S.B_SUMMARY_200)
+        self.assertNotIn(" · ", S.B_SUMMARY_200)
+        from lapis_kit import find_fonts
+        g = S.Gen(Fonts(find_fonts(None, S.REPO, True)))  # repo Funnel files when present, else fallback
+        for theme in ("light", "dark"):
+            s = g.scr(theme, 2.0)
+            f = s.font("secondary")
+            width, lines, cur = DEVICE_W - px(32), 1, ""
+            for word in S.B_SUMMARY_200.split():
+                trial = (cur + " " + word).strip()
+                if cur and s.d.textlength(trial, font=f) > width:
+                    lines, cur = lines + 1, word
+                else:
+                    cur = trial
+            self.assertLessEqual(lines, 2, theme)
+            g.b_dup(theme, 2.0)  # builds without raising: the sheet fits above the keyboard
+
+    def test_committed_manifest_records_correction_and_validation(self):
+        import json
+        man = json.loads((S.OUT_DIR / "manifest.json").read_text())
+        self.assertTrue(man["correction_unit"].endswith("/issues/946"))
+        self.assertEqual(man["unit"], S.UNIT)
+        cmds = {v["command"] for v in man["validation"]}
+        for needed in ("finalize", "check", "unittest", "repeat-render"):
+            self.assertTrue(any(needed in c or needed == c for c in cmds) or needed in {v["id"] for v in man["validation"]}, needed)
+        for v in man["validation"]:
+            self.assertTrue(v["result"])
+
     def test_frame_size_constants(self):
         self.assertEqual((DEVICE_W, DEVICE_H), (1080, 2340))
 
