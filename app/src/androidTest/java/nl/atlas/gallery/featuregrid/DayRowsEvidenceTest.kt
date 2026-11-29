@@ -3,7 +3,8 @@ package nl.atlas.gallery.featuregrid
 import androidx.compose.ui.test.hasTestTag
 import kotlin.math.abs
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.test.captureToImage
+import nl.atlas.gallery.testkit.captureWhole
+import nl.atlas.gallery.testkit.awaitScreenStill
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -170,13 +171,13 @@ class DayRowsEvidenceTest {
                     b.top >= list.top - 0.5f && b.bottom <= list.bottom + 0.5f &&
                     b.height >= nodes[i].size.height - 1f
                 if (!inside) return@all true
-                val px = compose.onAllNodes(tile)[i].captureToImage().toPixelMap()
+                val px = compose.onAllNodes(tile)[i].captureWhole().toPixelMap()
                 val c = px[px.width * 3 / 4, px.height / 4]
                 val grey = abs(c.red - c.green) < 0.06f && abs(c.green - c.blue) < 0.06f
                 !(grey && (c.red > 0.9f || c.red < 0.12f))
             }
         }
-        compose.waitForIdle()
+        compose.awaitScreenStill(name)
         saveUiEvidence(name)
     }
 
