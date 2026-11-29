@@ -100,6 +100,49 @@ class StoriesJourneyTest {
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
     }
 
+    @Test fun hiddenAlbumMomentsDisappearAndRemainingMomentsOpen() {
+        waitFor(hasTestTag("atlas-nav-albums"))
+        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.onNodeWithTag("atlas-header-more").performClick()
+        waitFor(hasTestTag("atlas-albums-menu-hide"))
+        compose.onNodeWithTag("atlas-albums-menu-hide").performClick()
+        val hiddenAlbum = hasContentDescription("ATLAS-Stories-Hidden", substring = true)
+        waitFor(hiddenAlbum)
+        compose.onNode(hiddenAlbum).performClick()
+        compose.onNodeWithTag("atlas-back").performClick()
+        compose.onNodeWithTag("atlas-header-more").performClick()
+        waitFor(hasTestTag("atlas-albums-menu-stories"))
+        compose.onNodeWithTag("atlas-albums-menu-stories").performClick()
+        waitFor(hasTestTag("atlas-story-on_this_day"))
+        compose.onNodeWithTag("atlas-story-on_this_day").performClick()
+        waitFor(hasTestTag("atlas-story-player"))
+        compose.onNodeWithTag("atlas-story-pause").performClick()
+        for (index in 1..3) {
+            waitFor(hasContentDescription("Moment $index of 3"))
+            compose.onNodeWithTag("atlas-story-open-gallery").performClick()
+            waitFor(hasTestTag("atlas-photo-counter"))
+            compose.onNodeWithTag("atlas-back").performClick()
+            waitFor(hasTestTag("atlas-story-player"))
+            if (index < 3) compose.onNodeWithTag("atlas-story-next").performClick()
+        }
+        // Unhide through the real menu; the same publication must replan.
+        compose.onNodeWithTag("atlas-back").performClick()
+        waitFor(hasTestTag("atlas-stories-grid"))
+        compose.onNodeWithTag("atlas-back").performClick()
+        compose.onNodeWithTag("atlas-header-more").performClick()
+        waitFor(hasTestTag("atlas-albums-menu-hide"))
+        compose.onNodeWithTag("atlas-albums-menu-hide").performClick()
+        waitFor(hiddenAlbum)
+        compose.onNode(hiddenAlbum).performClick()
+        compose.onNodeWithTag("atlas-back").performClick()
+        compose.onNodeWithTag("atlas-header-more").performClick()
+        waitFor(hasTestTag("atlas-albums-menu-stories"))
+        compose.onNodeWithTag("atlas-albums-menu-stories").performClick()
+        waitFor(hasTestTag("atlas-story-on_this_day"))
+        compose.onNodeWithTag("atlas-story-on_this_day").performClick()
+        waitFor(hasContentDescription("Moment 1 of 4"))
+    }
+
     private fun waitFor(matcher: SemanticsMatcher) = compose.waitForNode(matcher)
 }
 
@@ -117,11 +160,15 @@ private class SyntheticStoryFixtures : TestRule {
                     instrumentation.uiAutomation.grantRuntimePermission(target.packageName, it)
                 }
                 clearGalleryInventoryCacheForTest(target)
+                val preferences = target.getSharedPreferences("atlas_album_order", android.content.Context.MODE_PRIVATE)
+                val previousHidden = preferences.getString("hidden", null)
+                preferences.edit().remove("hidden").commit()
                 try {
                     insertAll(target)
                     base.evaluate()
                 } finally {
                     inserted.forEach { runCatching { target.contentResolver.delete(it, null, null) } }
+                    preferences.edit().putString("hidden", previousHidden).commit()
                 }
             }
         }
@@ -138,7 +185,8 @@ private class SyntheticStoryFixtures : TestRule {
                 put(MediaStore.Images.Media.DISPLAY_NAME,
                     "IMG_${day.format(stamp)}_10000${step}.png")
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ATLAS-Stories-Fixture/")
+                put(MediaStore.Images.Media.RELATIVE_PATH,
+                    if (step == 4L) "Pictures/ATLAS-Stories-Hidden/" else "Pictures/ATLAS-Stories-Fixture/")
                 put(MediaStore.Images.Media.DATE_TAKEN, taken)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
