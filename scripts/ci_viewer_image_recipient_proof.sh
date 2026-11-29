@@ -4,7 +4,9 @@ set -euo pipefail
 [[ -n "$PROOF_HEAD" && "$PROOF_HEAD" == "$(git rev-parse HEAD)" ]]
 [[ "$PROOF_API" =~ ^(29|33|35)$ ]]
 [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == "$PROOF_API" ]]
-[[ -n "$RUNNER_TEMP" && -n "$GITHUB_ACTIONS" ]]
+[[ -n "$RUNNER_TEMP" && "$GITHUB_ACTIONS" == true ]]
+[[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
+[[ "$(adb devices | awk '$2 == "device" {print $1}')" =~ ^emulator-[0-9]+$ ]]
 work="$(mktemp -d "$RUNNER_TEMP/atlas1160.XXXXXXXX")"
 evidence="$PWD/viewer-recipient-evidence"
 mkdir -p "$evidence"
@@ -112,7 +114,7 @@ def require(value, reason):
         raise SystemExit("::error::recipient proof " + mode + ": " + reason)
 terminal = [x.removeprefix("INSTRUMENTATION_STATUS: proofTerminal=") for x in lines
             if x.startswith("INSTRUMENTATION_STATUS: proofTerminal=")]
-if len(terminal) == 1 and re.fullmatch(re.escape(run+"|"+head+"|"+mode+"|FAIL|")+r"[A-Za-z0-9-]+", terminal[0]):
+if len(terminal) == 1 and re.fullmatch(re.escape(run+"|"+head+"|"+mode+"|FAIL|")+r"[A-Za-z0-9_-]+", terminal[0]):
     with open(output, "a") as out:
         out.write("TERMINAL|" + terminal[0] + "\n")
     raise SystemExit("::error::recipient proof " + mode + " failed at " + terminal[0].split("|")[-1])
