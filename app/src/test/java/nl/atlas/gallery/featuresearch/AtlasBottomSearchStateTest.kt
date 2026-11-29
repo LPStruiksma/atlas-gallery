@@ -67,4 +67,30 @@ class AtlasBottomSearchStateTest {
         state.dismissForRoute()
         assertEquals(1, secondCalls.cleared)
     }
+
+    @Test fun theHeaderComingBackAfterSelectionTakesOverTheOpenBar() {
+        val state = AtlasBottomSearchState()
+        val (before, beforeCalls) = registered(state)
+        state.requestOpen()
+        state.unregister(before) // selection starts: the header leaves
+        val (after, afterCalls) = registered(state) // selection ends: a new header search
+        assertTrue("the bar draws the returned header's search", state.isActive(after))
+        assertTrue(state.open)
+        // A route change clears both, so the earlier one's query is not left applied.
+        state.dismissForRoute()
+        assertEquals(1, afterCalls.cleared)
+        assertEquals(1, beforeCalls.cleared)
+        assertFalse(state.isActive(before))
+    }
+
+    @Test fun aClosedBarIsNotTakenOverByANewScreen() {
+        val state = AtlasBottomSearchState()
+        val (first, _) = registered(state)
+        state.requestOpen()
+        state.dismiss()
+        state.unregister(first)
+        val (second, _) = registered(state)
+        assertFalse(state.isActive(second))
+        assertFalse(state.open)
+    }
 }

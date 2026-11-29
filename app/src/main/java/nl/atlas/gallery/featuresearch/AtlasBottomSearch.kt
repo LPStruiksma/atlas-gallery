@@ -1,6 +1,9 @@
 package nl.atlas.gallery.featuresearch
 
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -17,10 +20,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -78,11 +83,20 @@ class AtlasBottomSearchState {
         return true
     }
 
+    /**
+     * Entries the open bar drew before their header left composition (the
+     * selection bar replaced it). Their screens' queries are cleared with the
+     * bar's, so none is left applied out of sight.
+     */
+    private val replaced = mutableListOf<Entry>()
+
     /** Close and Back: the screen's search closes as FIND-5 (its query is cleared). */
     fun dismiss() {
         val entry = active
+        val earlier = replaced.toList()
         close()
         entry?.onDismiss?.invoke()
+        earlier.forEach { it.onClearQuery() }
     }
 
     /**
@@ -92,14 +106,17 @@ class AtlasBottomSearchState {
      */
     fun dismissForRoute() {
         val entry = active ?: return
+        val earlier = replaced.toList()
         close()
         entry.onClearQuery()
+        earlier.forEach { it.onClearQuery() }
     }
 
     /** Hides the bar without touching the screen's query (the caller resets it or it stays visible). */
     fun close() {
         open = false
         active = null
+        replaced.clear()
     }
 
     internal fun isActive(entry: Entry): Boolean = open && active === entry
@@ -111,14 +128,21 @@ class AtlasBottomSearchState {
     internal fun register(entry: Entry) {
         entries.remove(entry)
         entries.add(entry)
+        // The open bar's header came back (selection ended) as a new search:
+        // the bar now draws that one, which holds the screen's current query.
+        val current = active
+        if (open && current != null && current !== entry && current !in entries) {
+            replaced += current
+            active = entry
+        }
     }
 
     internal fun unregister(entry: Entry) {
         entries.remove(entry)
-        // The open bar keeps drawing [active] even if its header leaves
-        // composition (the selection top bar replaces it): its query state
-        // belongs to the screen, so the bar comes back with the selection
-        // gone. The host dismisses it on every route change instead.
+        // The open bar keeps [active] even if its header leaves composition
+        // (the selection top bar replaces it): its query belongs to the
+        // screen. When the header returns, [register] hands the bar to it.
+        // The host dismisses the bar on every route change.
     }
 
     @Composable
@@ -133,7 +157,7 @@ val LocalAtlasBottomSearch = staticCompositionLocalOf<AtlasBottomSearchState?> {
 /**
  * BRAND-L7: the bar itself, drawn by the host right above the slab. It grows
  * leftwards from the sphere ([ATLAS_BOTTOM_SEARCH_GROW_MS]); with "remove
- * animations" on, Compose's motion scale makes it a cut. Back closes it after
+ * animations" on (animator scale 0) it is a cut. Back closes it after
  * the keyboard's own Back (two-step Back, FIND-5).
  */
 @Composable
@@ -142,15 +166,23 @@ fun AtlasBottomSearchPanel(
     modifier: Modifier = Modifier,
     edge: Dp = 12.dp
 ) {
+    // "Remove animations" (animator scale 0) makes the bar a cut. Read on
+    // each open, so a change in Settings applies to the next one.
+    val resolver = LocalContext.current.contentResolver
+    val reduceMotion = remember(state.open) {
+        Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
     // The frame is as wide as the growth so far, pinned to the sphere's end.
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomEnd) {
     AnimatedVisibility(
         visible = state.open,
         modifier = Modifier.testTag("atlas-bottom-search-frame"),
-        enter = expandHorizontally(tween(ATLAS_BOTTOM_SEARCH_GROW_MS), expandFrom = Alignment.End) +
-            fadeIn(tween(ATLAS_BOTTOM_SEARCH_GROW_MS)),
-        exit = shrinkHorizontally(tween(ATLAS_BOTTOM_SEARCH_GROW_MS), shrinkTowards = Alignment.End) +
-            fadeOut(tween(ATLAS_BOTTOM_SEARCH_GROW_MS))
+        enter = if (reduceMotion) EnterTransition.None else
+            expandHorizontally(tween(ATLAS_BOTTOM_SEARCH_GROW_MS), expandFrom = Alignment.End) +
+                fadeIn(tween(ATLAS_BOTTOM_SEARCH_GROW_MS)),
+        exit = if (reduceMotion) ExitTransition.None else
+            shrinkHorizontally(tween(ATLAS_BOTTOM_SEARCH_GROW_MS), shrinkTowards = Alignment.End) +
+                fadeOut(tween(ATLAS_BOTTOM_SEARCH_GROW_MS))
     ) {
         // Added when the bar opens, so it outranks every earlier route handler.
         BackHandler(enabled = state.open) { state.dismiss() }
