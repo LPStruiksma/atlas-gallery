@@ -80,7 +80,7 @@ jobs:
           retention-days: 7
   viewer-recipient-proof:
     name: viewer-recipient-proof
-    if: always() && github.event.label.name == 'emulator:run'
+    if: always() && github.event.label.name == 'emulator:run' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
     needs: recipient-matrix
     runs-on: ubuntu-24.04
     timeout-minutes: 5
