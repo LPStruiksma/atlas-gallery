@@ -122,14 +122,32 @@ class ViewerImageRecipientProofTest {
         return value.toInt()
     }
 
+    private fun activityDump(): String = metadata("dumpsys activity -a activities")
+
     private fun records(): Set<String> {
         val pattern = Regex("ActivityRecord\\{([0-9a-fA-F]+)\\s+u\\d+\\s+" +
             Regex.escape(pkg) + "/(?:\\.RecipientActivity|" +
             Regex.escape("$pkg.RecipientActivity") + ")(?:\\s|\\})")
         // Raw dumps are never retained or emitted. Only opaque record IDs.
-        val dump = metadata("dumpsys activity activities")
+        val dump = activityDump()
         need(dump.contains("ActivityRecord") && dump.contains(context.packageName), "activity-metadata")
         return pattern.findAll(dump).map { it.groupValues[1] }.toSet()
+    }
+
+    private fun resumedRecord(p: String): String? {
+        val pattern = Regex("(?:mResumedActivity|topResumedActivity|ResumedActivity)\\s*[:=]\\s*ActivityRecord\\{([0-9a-fA-F]+)\\s+u\\d+\\s+" +
+            Regex.escape(p) + "/")
+        return pattern.findAll(activityDump()).map { it.groupValues[1] }.toSet().singleOrNull()
+    }
+
+    private fun recordGone(id: String): Boolean {
+        // Full verbose activity/task dump, including any pending lifecycle
+        // records, not just the visible task stack. Reject even a stale
+        // reference to the exact former ActivityRecord.
+        val dump = activityDump()
+        need(dump.contains("ActivityRecord") && dump.contains(context.packageName), "teardown-metadata")
+        val stillNamed = Regex("ActivityRecord\\{" + Regex.escape(id) + "(?:\\s|\\})").containsMatchIn(dump)
+        return !stillNamed && records().isEmpty() && resumedRecord(context.packageName) != null
     }
 
     private fun focused(): AccessibilityNodeInfo? {
@@ -227,7 +245,9 @@ class ViewerImageRecipientProofTest {
             uidOf(context.packageName) == Process.myUid(), "uid")
         need(f[6].toIntOrNull() == pidOf(pkg) && f[6].toIntOrNull() != Process.myPid() &&
             pidOf(context.packageName) == Process.myPid(), "pid")
-        need(f[7] == Build.VERSION.SDK_INT.toString() && f[8] == expected, "recipient-result")
+        need(f[7] == Build.VERSION.SDK_INT.toString(), "receipt-api")
+        if (f[8].matches(Regex("FAIL_[A-Z_]+"))) need(false, f[8])
+        need(f[8] == expected, "recipient-result")
         need(f[9] == (if (positive) "image/png" else "-"), "mime")
         need(f[10] == flags.toString(), "flags")
         need(f[11] == (if (positive) row.length.toString() else "0"), "length")
@@ -266,7 +286,8 @@ class ViewerImageRecipientProofTest {
             if (root.packageName?.toString() == pkg) return@await "resolver-auto"
             if (!system(root)) return@await null
             val once = nodes(root, "Just once").singleOrNull()?.takeIf { it.isEnabled }
-            val permanent = nodes(root, "Always").singleOrNull()?.takeIf { it.isEnabled }
+            val permanent = nodes(root, "Always").singleOrNull()
+            if (always && permanent != null && !permanent.isEnabled) return@await null
             if (always && permanent != null) {
                 tap(permanent); "resolver-always"
             } else if (once != null) {
@@ -294,14 +315,14 @@ class ViewerImageRecipientProofTest {
                 ViewerImageActionHandoff.Outcome.STARTED_UNCONFIRMED, "helper-outcome")
         }
         val route = route(always, mustDirect)
-        val record = await("B-record") { records().singleOrNull() }
+        val record = await("B-record") { resumedRecord(pkg)?.takeIf { records() == setOf(it) } }
         val instance = receipt(nonce, "B", "attached", selected,
             "read,sibling-denied,write-denied,persist-denied,no-broad", true, route = route,
             flags = Intent.FLAG_GRANT_READ_URI_PERMISSION, record = record)
-        need(records() == setOf(record), "B-record-binding")
+        need(records() == setOf(record) && resumedRecord(pkg) == record, "B-record-binding")
         finish()
         phase = "B-teardown"
-        await("B-record-removed") { true.takeIf { records().isEmpty() } }
+        await("B-record-removed") { true.takeIf { recordGone(record) } }
         ownRead(selected)
         control(s, nonce, "B", "revoked", selected, sibling)
         receipt(nonce, "B", "revoked", selected, "destroyed,selected-denied,no-broad",
@@ -333,7 +354,7 @@ class ViewerImageRecipientProofTest {
         phase = "C-clear"
         s.onActivity {
             need(it.hasWindowFocus(), "clear-focus")
-            it.getSystemService(ClipboardManager::class.java).clearPrimaryClip()
+            requireNotNull(it.getSystemService(ClipboardManager::class.java)).clearPrimaryClip()
         }
         ownRead(selected)
         control(s, nonce, "C", "revoked", selected, sibling)
@@ -358,8 +379,10 @@ class ViewerImageRecipientProofTest {
                     atlas()
                     try { return body(s, nonce, selected, sibling) }
                     finally {
-                        if (mode == "C" && focused()?.packageName?.toString() == context.packageName) {
-                            s.onActivity { it.getSystemService(ClipboardManager::class.java).clearPrimaryClip() }
+                        if (mode == "C") {
+                            if (focused()?.packageName?.toString() == pkg) finish()
+                            atlas()
+                            s.onActivity { requireNotNull(it.getSystemService(ClipboardManager::class.java)).clearPrimaryClip() }
                         }
                     }
                 }
@@ -394,9 +417,11 @@ class ViewerImageRecipientProofTest {
                 else -> need(false, "mode")
             }
             inst.sendStatus(0, Bundle().apply { putString("proofTerminal", "$run|$head|$mode|PASS") })
-        } catch (_: Throwable) {
-            inst.sendStatus(0, Bundle().apply { putString("proofTerminal", "$run|$head|$mode|FAIL|$phase") })
-            throw AssertionError("recipient-proof failed at $phase")
+        } catch (error: Throwable) {
+            val reason = (error as? AssertionError)?.message?.substringAfter("reason=", "")
+                ?.takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) } ?: "unclassified"
+            inst.sendStatus(0, Bundle().apply { putString("proofTerminal", "$run|$head|$mode|FAIL|$phase-$reason") })
+            throw AssertionError("recipient-proof failed at $phase-$reason")
         }
     }
 }
