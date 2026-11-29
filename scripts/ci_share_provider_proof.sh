@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# #1125 staged proof: capability, terminal owner control, explicit delivery and direct denial controls.
+# #1125 staged proof: capability, terminal owner control, explicit delivery, direct denial and record-integrity controls.
 set -euo pipefail
 mkdir -p share-proof-evidence
 python3 - <<'PY'
@@ -35,7 +35,7 @@ BASE = pathlib.Path("test-fixtures/share-proof")
 EVIDENCE = pathlib.Path("share-proof-evidence/probe.json")
 PAYLOAD = b"atlas-share-proof-v1\n"
 NONCE = uuid.uuid4().hex
-receipt = {"schemaVersion": 1, "scope": "fixture-capability-terminal-send-and-direct-denials",
+receipt = {"schemaVersion": 1, "scope": "fixture-capability-terminal-send-denials-and-record-integrity",
            "completeHarness": False, "api": API, "head": HEAD,
            "pr": int(os.environ["PR_NUMBER"]), "observations": []}
 installed = []
@@ -177,14 +177,18 @@ def pairs(items):
             fail("malformed-result", "duplicate key")
         result[k] = v
     return result
-def record(pkg, inv, phase, schema, name):
+def record(pkg, inv, phase, schema, name, seconds=30):
     def ready():
         actual = files(pkg)
         need(actual <= expected[pkg] | {name}, "duplicate-extra-result", "unexpected record")
         need(expected[pkg] <= actual, "stale-result", "prior record disappeared")
         return name in actual
-    poll(ready, "missing-result", "invocation timed out")
+    poll(ready, "missing-result", "invocation timed out", seconds)
     data = shell("run-as", pkg, "cat", "files/" + name)
+    value = parse_record(data, inv, phase, schema)
+    expected[pkg].add(name)
+    return value
+def parse_record(data, inv, phase, schema):
     try:
         value = json.loads(data, object_pairs_hook=pairs)
     except (ValueError, TypeError):
@@ -198,8 +202,30 @@ def record(pkg, inv, phase, schema, name):
          and value["schemaVersion"] == schema and type(value["api"]) is int and value["api"] == API
          and value["caseNonce"] == NONCE and value["invocationId"] == inv and value["phase"] == phase,
          "malformed-result", "schema or invocation/phase/API mismatch")
-    expected[pkg].add(name)
+    # Reject type confusion independently of phase-specific success predicates.
+    if schema == 1:
+        need(type(value["publisherUid"]) is int and value["publisherUid"] > 0
+             and type(value["publisherPid"]) is int and value["publisherPid"] > 0
+             and type(value["grantIssuedCount"]) is int and value["grantIssuedCount"] >= 0
+             and (value["verifiedCallerPackage"] is None or isinstance(value["verifiedCallerPackage"], str))
+             and isinstance(value["outcome"], str) and bool(value["outcome"]),
+             "malformed-result", "publisher field types")
+    else:
+        need(type(value["uid"]) is int and value["uid"] > 0
+             and type(value["pid"]) is int and value["pid"] > 0
+             and type(value["taskId"]) is int and value["taskId"] >= 0
+             and isinstance(value["activityInstanceId"], str) and bool(value["activityInstanceId"])
+             and (value["mime"] is None or isinstance(value["mime"], str))
+             and (value["length"] is None or (type(value["length"]) is int and value["length"] >= 0))
+             and (value["sha256"] is None or (isinstance(value["sha256"], str)
+                                             and re.fullmatch(r"[a-f0-9]{64}", value["sha256"])))
+             and (value["exceptionClass"] is None or isinstance(value["exceptionClass"], str))
+             and type(value["released"]) is bool and type(value["ownerFinished"]) is bool,
+             "malformed-result", "recipient field types")
     return value
+def recipient_actor(rr, wanted_uid, site):
+    need(rr["uid"] == wanted_uid and process(R, wanted_uid, site, rr["pid"]) == rr["pid"],
+         "actor-mismatch", "recipient UID/PID")
 def command(phase, publisher=False, initial=False):
     inv = uuid.uuid4().hex
     rn = slot(R, inv)
@@ -219,8 +245,7 @@ def command(phase, publisher=False, initial=False):
          and isinstance(rr["activityInstanceId"], str) and rr["activityInstanceId"]
          and rr["released"] is True and rr["ownerFinished"] is (phase in ("finish-owner", "deny", "finish-holder")),
          "malformed-result", "recipient field types")
-    need(rr["uid"] == recipient_uid and process(R, recipient_uid, "command-" + phase + "-recipient-record", rr["pid"]) == rr["pid"],
-         "actor-mismatch", "recipient UID/PID")
+    recipient_actor(rr, recipient_uid, "command-" + phase + "-recipient-record")
     if phase == "deny":
         need(rr["exceptionClass"] == "SecurityException" and rr["length"] is None
              and rr["sha256"] is None, "provider-phase-grant-lost", "actual terminal read did not deny")
@@ -449,7 +474,55 @@ try:
                                 "otherTokenQueryRead": True, "unknownQueryRead": True,
                                 "traversalQueryRead": True, "malformedPathQueryRead": True,
                                 "exactGrantWrite": True}
-    receipt["outcome"] = "direct-denials-probe-pass"
+    # Exercise the actual record collector against private files from the completed
+    # case. Do not write, delete, or forge device records; perturb only host expectations.
+    receipt["directDenialsProbe"] = "direct-denials-probe-pass"
+    integrity = {}
+    def reject_control(label, code, action):
+        try:
+            action()
+        except Failed as error:
+            need(str(error).split(":", 1)[0] == code,
+                 "record-control-failed", label + " wrong failure code")
+        else:
+            fail("record-control-failed", label + " unexpectedly accepted")
+        integrity[label] = code
+
+    inv = sent["invocationId"]
+    name = NONCE + "-" + inv + ".json"
+    reject_control("staleExistingSlot", "stale-result", lambda: slot(R, inv))
+    absent_inv = uuid.uuid4().hex
+    absent_name = slot(R, absent_inv)
+    reject_control("missingWithoutLaunch", "missing-result",
+                   lambda: record(R, absent_inv, "send", 2, absent_name, seconds=1))
+    # A real existing file made unexpected in the collector's host ledger.
+    # No record is removed from the device and the ledger is restored even on failure.
+    expected[R].remove(name)
+    try:
+        reject_control("unexpectedExtraFile", "duplicate-extra-result",
+                       lambda: record(R, absent_inv, "send", 2, absent_name, seconds=1))
+    finally:
+        expected[R].add(name)
+    raw = shell("run-as", R, "cat", "files/" + name)
+    reject_control("wrongPhase", "malformed-result", lambda: parse_record(raw, inv, "status", 2))
+    reject_control("wrongInvocation", "malformed-result",
+                   lambda: parse_record(raw, absent_inv, "send", 2))
+    reject_control("malformedJson", "malformed-result", lambda: parse_record("{", inv, "send", 2))
+    reject_control("duplicateJsonKey", "malformed-result",
+                   lambda: parse_record('{"api":1,"api":2}', inv, "send", 2))
+    bad = dict(sent, released=1)
+    reject_control("wrongFieldType", "malformed-result",
+                   lambda: parse_record(json.dumps(bad), inv, "send", 2))
+    reject_control("wrongActorUid", "actor-mismatch",
+                   lambda: recipient_actor(sent, publisher_uid, "record-control-actor"))
+    # Same actual record must still be valid for the correct identity after controls.
+    need(parse_record(raw, inv, "send", 2) == sent,
+         "record-control-failed", "positive record changed")
+    recipient_actor(sent, recipient_uid, "record-control-positive")
+    need(files(P) == expected[P] and files(R) == expected[R],
+         "duplicate-extra-result", "record ledger changed during controls")
+    receipt["recordIntegrity"] = integrity
+    receipt["outcome"] = "record-integrity-probe-pass"
 except Failed as e:
     receipt["outcome"] = "failed"
     receipt["failure"] = str(e)
@@ -466,7 +539,7 @@ finally:
             receipt["failure"] = "provider-phase-runner-unsupported: synthetic cleanup failed"
     EVIDENCE.write_text(json.dumps(receipt, indent=2) + "\n")
 print("share-provider capability probe:", receipt["outcome"])
-if receipt["outcome"] != "direct-denials-probe-pass":
+if receipt["outcome"] != "record-integrity-probe-pass":
     print("share-provider process diagnostics:", json.dumps({
         key: receipt.get(key) for key in ("lastProcessObservation", "lastPostKillProcessObservation",
                                           "postKillTeardownSamples", "postKillAbsenceObserved")
