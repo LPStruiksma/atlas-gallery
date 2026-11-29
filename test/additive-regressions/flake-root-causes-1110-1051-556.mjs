@@ -2,7 +2,8 @@
 // album proportions tile cut by the scroll edge (#556).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +44,7 @@ test('the launcher record keeps every command\'s full output, stderr and exit st
 });
 
 // The predicate is run for real, on lines copied from hosted run logs (job 137345187407).
-const predicate = shell.slice(shell.indexOf('perf_a1_reporter_stall() {'),
+const predicate = shell.slice(shell.indexOf('perf_a1_read_fatal_events() {'),
   shell.indexOf('# PERF-A1A #546: run only on shard 0'));
 const diag = (pid, choreo, metric, extra = {}) => {
   const f = { eligible_draws: 1, cached_draws: 1, choreo_cb: choreo, metric_cb: metric, ledger: 1,
@@ -54,9 +55,9 @@ const diag = (pid, choreo, metric, extra = {}) => {
 const stallCapture = (pid, rows = [[41, 10], [311, 10], [1151, 10], [3851, 10]], extra = {}) =>
   [`event=cached_draw pid=${pid}`, `event=refreshed pid=${pid} grant=1`,
     ...rows.map(([c, m]) => diag(pid, c, m, extra))].join('\n');
-const stall = (capture, pid, livePid, fatal = '') => {
-  const r = spawnSync('bash', ['-c', predicate + '\nperf_a1_reporter_stall "$1" "$2" "$3" "$4"',
-    'bash', capture, pid, livePid, fatal], { encoding: 'utf8' });
+const stall = (capture, pid, livePid, fatal = '', eventsRead = 'ok') => {
+  const r = spawnSync('bash', ['-c', predicate + '\nperf_a1_reporter_stall "$1" "$2" "$3" "$4" "$5"',
+    'bash', capture, pid, livePid, fatal, eventsRead], { encoding: 'utf8' });
   return { ok: r.status === 0, out: r.stdout.trim() };
 };
 
@@ -88,13 +89,53 @@ test('PERF-A1A: every other no-match state stays a hard failure', () => {
   }
 });
 
+// The real read function and the real predicate, with a stub adb on PATH.
+const readThenDecide = (adbBody, pid = '24665') => {
+  const dir = mkdtempSync(join(tmpdir(), 'perf-a1-'));
+  mkdirSync(join(dir, 'bin'));
+  writeFileSync(join(dir, 'bin', 'adb'), '#!/bin/bash\n' + adbBody + '\n', { mode: 0o755 });
+  const r = spawnSync('bash', ['-euo', 'pipefail', '-c', predicate + `
+perf_a1_read_fatal_events "$2" nl.atlas.gallery "$3"
+perf_a1_reporter_stall "$1" "$2" "$2" "$PERF_A1_FATAL_EVENTS" "$PERF_A1_EVENTS_READ"`,
+    'bash', stallCapture(pid), pid, join(dir, 'record.txt')],
+    { encoding: 'utf8', env: { ...process.env, PATH: join(dir, 'bin') + ':' + process.env.PATH } });
+  return { ok: r.status === 0, out: r.stdout.trim(), record: readFileSync(join(dir, 'record.txt'), 'utf8') };
+};
+
+test('PERF-A1A: a failed crash/ANR read never allows the retry, and the record keeps its error', () => {
+  const failed = readThenDecide('echo "error: device offline" >&2; exit 1');
+  assert.equal(failed.ok, false);
+  assert.equal(failed.out, 'reason=crash_anr_read_failed status=exit_1');
+  assert.match(failed.record, /error: device offline\n===== exit=1/);
+
+  const empty = readThenDecide('exit 0');
+  assert.deepEqual([empty.ok, empty.out], [false, 'reason=crash_anr_read_failed status=empty_output']);
+
+  const clean = readThenDecide('echo "11-29 22:00:00.000 1 2 I am_proc_start: [0,24665,10123,nl.atlas.gallery,activity]"');
+  assert.equal(clean.ok, true);
+  assert.match(clean.record, /am_proc_start: \[0,24665,10123,nl\.atlas\.gallery,activity\]\n===== exit=0/, 'whole read kept, not only matches');
+
+  const anr = readThenDecide('echo "11-29 22:00:01.000 1 2 I am_anr  : [0,24665,nl.atlas.gallery,1,Input dispatching timed out]"');
+  assert.deepEqual([anr.ok, anr.out], [false, 'reason=crash_or_anr_recorded']);
+  const crash = readThenDecide('echo "11-29 22:00:01.000 1 2 I am_crash: [0,24665,nl.atlas.gallery,1,java.lang.IllegalStateException,x,F.kt,1]"');
+  assert.deepEqual([crash.ok, crash.out], [false, 'reason=crash_or_anr_recorded']);
+  const otherPid = readThenDecide('echo "11-29 22:00:01.000 1 2 I am_anr  : [0,111,nl.atlas.gallery,1,Input]"');
+  assert.equal(otherPid.ok, true, 'an older ANR of another process is not this launch');
+
+  assert.deepEqual(stall(stallCapture('24665'), '24665', '24665', ''), { ok: true, out: 'reason=frame_reporter_stalled metric_cb=10 choreo_cb=41..3851' });
+  const unread = spawnSync('bash', ['-c', predicate + '\nperf_a1_reporter_stall "$1" 24665 24665 ""', 'bash', stallCapture('24665')], { encoding: 'utf8' });
+  assert.equal(unread.stdout.trim(), 'reason=crash_anr_read_failed status=unread', 'no read status means no exception');
+});
+
 test('PERF-A1A: the retry is bounded, recorded in full, and never a latency', () => {
   assert.match(shell, /unreported_frames=0 max_unreported_frames=2/);
-  assert.match(shell, /if stall_reason="\$\(perf_a1_reporter_stall "\$capture" "\$pid" "\$live_pid" "\$fatal_events"\)" &&\s+\(\( unreported_frames < max_unreported_frames \)\)/);
+  assert.match(shell, /if stall_reason="\$\(perf_a1_reporter_stall "\$capture" "\$pid" "\$live_pid" "\$fatal_events" "\$PERF_A1_EVENTS_READ"\)" &&\s+\(\( unreported_frames < max_unreported_frames \)\)/);
   assert.doesNotMatch(shell, /"\$draw_seen" == "1" && "\$match_seen" == "0" \]\] &&/, 'two markers alone never excuse a sample');
   const record = shell.indexOf('attempt_file="ui-evidence/diag-1051-perf-a1-attempt-');
   assert.ok(record > 0 && record < shell.indexOf('if stall_reason='), 'the full attempt record is written before the decision');
-  assert.match(shell, /printf '%s\\n' "\$capture"\n\s+echo "===== crash\/ANR events for pid \$pid"/);
+  assert.match(shell, /printf '%s\\n' "\$capture"\n\s+\} >"\$attempt_file" \|\| true\n\s+perf_a1_read_fatal_events "\$pid" "\$pkg" "\$attempt_file"/);
+  const loop = shell.slice(shell.indexOf('run_perf_a1_cached_frame() ('));
+  assert.doesNotMatch(loop.slice(loop.indexOf('attempt_file=')), /logcat -b events[^\n]*2>\/dev\/null/, 'no silent events read in the decision');
   // Still five exact-match samples, each in its own process, and a third miss is red.
   assert.match(shell, /"\$\{#times\[@\]\}" == "5" && "\$\{#pids\[@\]\}" == "\$\(\( 5 \+ invalid_attempts \+ unreported_frames \)\)"/);
   assert.match(shell, /::error::PERF-A1A has no attributable completed cached grid frame/);

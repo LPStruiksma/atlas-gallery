@@ -694,10 +694,34 @@ if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi
 # snapshots, metrics still arriving, an evicted or dropped frame, an invalid
 # completion, a dead or replaced process, a crash or ANR record) is not this
 # and stays a hard failure.
-#   perf_a1_reporter_stall <capture> <pid> <live pid> <crash/ANR events for pid>
+#   perf_a1_reporter_stall <capture> <pid> <live pid> <crash/ANR events for pid> <events read: ok|status>
+# perf_a1_read_fatal_events <pid> <package> <record file> reads Android's events
+# buffer once, appends the whole output with stderr and exit status to the
+# record, and sets PERF_A1_EVENTS_READ (ok, or why not) and
+# PERF_A1_FATAL_EVENTS (am_anr/am_crash lines for that PID).
+perf_a1_read_fatal_events() {
+  local pid="$1" pkg="$2" file="$3" out status=0
+  out="$(timeout 30 adb logcat -b events -d -v threadtime 2>&1)" || status=$?
+  {
+    echo "===== events buffer (full): adb logcat -b events -d -v threadtime"
+    printf '%s\n' "$out"
+    echo "===== exit=$status"
+  } >>"$file" || true
+  PERF_A1_FATAL_EVENTS=""
+  if (( status != 0 )); then
+    PERF_A1_EVENTS_READ="exit_$status"
+  elif [[ -z "$out" ]]; then
+    PERF_A1_EVENTS_READ="empty_output"
+  else
+    PERF_A1_EVENTS_READ="ok"
+    PERF_A1_FATAL_EVENTS="$(grep -E "am_(anr|crash)[^[]*\\[[0-9]+,$pid,$pkg," <<<"$out" || true)"
+  fi
+}
 perf_a1_reporter_stall() {
-  local capture="$1" pid="$2" live_pid="$3" fatal_events="$4"
+  local capture="$1" pid="$2" live_pid="$3" fatal_events="$4" events_read="${5:-unread}"
   [[ "$pid" =~ ^[0-9]+$ && "$live_pid" == "$pid" ]] || { echo "reason=process_dead_or_replaced"; return 1; }
+  # A failed or empty events read proves nothing about crashes: no exception.
+  [[ "$events_read" == "ok" ]] || { echo "reason=crash_anr_read_failed status=$events_read"; return 1; }
   [[ -z "$fatal_events" ]] || { echo "reason=crash_or_anr_recorded"; return 1; }
   grep -Fxq "event=cached_draw pid=$pid" <<<"$capture" || { echo "reason=no_cached_draw"; return 1; }
   ! grep -Fxq "event=vsync_match pid=$pid" <<<"$capture" || { echo "reason=frame_was_matched"; return 1; }
@@ -859,23 +883,23 @@ run_perf_a1_cached_frame() (
       # witness line, the live PID, and Android's crash/ANR events for it.
       local attempt_file="ui-evidence/diag-1051-perf-a1-attempt-${#pids[@]}-pid${pid}.txt"
       local live_pid fatal_events stall_reason
-      live_pid="$(adb shell pidof "$pkg" 2>/dev/null | tr -d '\r' || true)"
-      fatal_events="$(timeout 30 adb logcat -b events -d -v threadtime 2>/dev/null |
-        grep -E "am_(anr|crash)[^[]*\\[[0-9]+,$pid,$pkg," || true)"
+      local pid_status=0
+      live_pid="$(adb shell pidof "$pkg" 2>&1 | tr -d '\r')" || pid_status=$?
       mkdir -p ui-evidence
       {
-        echo "===== PERF-A1A attempt ${#pids[@]} sample_index=$i pid=$pid live_pid=$live_pid head=$head"
+        echo "===== PERF-A1A attempt ${#pids[@]} sample_index=$i pid=$pid head=$head"
+        echo "===== pidof $pkg: output='$live_pid' exit=$pid_status"
         echo "===== full ATLAS_PERF_A1 capture"
         printf '%s\n' "$capture"
-        echo "===== crash/ANR events for pid $pid"
-        printf '%s\n' "$fatal_events"
       } >"$attempt_file" || true
+      perf_a1_read_fatal_events "$pid" "$pkg" "$attempt_file"
+      fatal_events="$PERF_A1_FATAL_EVENTS"
       diag_full_1110 "$attempt_file" "main log, this process" adb logcat -d -v threadtime --pid="$pid"
       diag_full_1110 "$attempt_file" "ATLAS exit-info" adb shell dumpsys activity exit-info "$pkg"
       # EXCERPT: the four diagnostic snapshots; full record in $attempt_file.
       echo "ATLAS_PERF_A1 attempt_record file=$attempt_file (full capture; the lines below are an excerpt)"
       printf '%s\n' "$capture" | grep "^event=frame_diag pid=$pid " | tail -4 || true
-      if stall_reason="$(perf_a1_reporter_stall "$capture" "$pid" "$live_pid" "$fatal_events")" &&
+      if stall_reason="$(perf_a1_reporter_stall "$capture" "$pid" "$live_pid" "$fatal_events" "$PERF_A1_EVENTS_READ")" &&
          (( unreported_frames < max_unreported_frames )); then
         unreported_frames=$(( unreported_frames + 1 ))
         reseed=1
