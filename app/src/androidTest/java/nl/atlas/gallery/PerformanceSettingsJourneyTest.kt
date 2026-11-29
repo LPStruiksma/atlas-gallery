@@ -184,9 +184,27 @@ class PerformanceSettingsJourneyTest {
                 val layout = layouts.single()
                 assertEquals("$tag font scale", scale, layout.layoutInput.density.fontScale, 0.01f)
                 val overflowMessage = "$tag text overflow: $expected"
+                // Compose's paragraph allocation can be wider than the measured
+                // text node even when every actual line fits (observed #605:
+                // 900px paragraph, 239px node, 237.30078px line). Check the
+                // actual measured line extents, not the paragraph width flag.
+                val complete = layout.layoutInput.text.text == expected &&
+                    completeTextFits(
+                        layout.size.width, layout.size.height, expected.length,
+                        layout.didOverflowHeight,
+                        (0 until layout.lineCount).map { line ->
+                            LineGeometry(
+                                layout.getLineLeft(line), layout.getLineRight(line),
+                                layout.getLineTop(line), layout.getLineBottom(line),
+                                layout.getLineStart(line),
+                                layout.getLineEnd(line, visibleEnd = false),
+                                layout.isLineEllipsized(line)
+                            )
+                        }
+                    )
                 // Collect geometry only on failure, in the assertion message so
                 // connected-test JUnit XML retains it even if PNG pulling fails.
-                val diagnostic = if (layout.hasVisualOverflow) {
+                val diagnostic = if (!complete) {
                     runCatching {
                         buildString {
                             append("theme=$theme state=$state requestedFontScale=$scale")
@@ -198,12 +216,15 @@ class PerformanceSettingsJourneyTest {
                             append(" didOverflowHeight=${layout.didOverflowHeight}")
                             append(" multiParagraphWidth=${layout.multiParagraph.width}")
                             append(" multiParagraphHeight=${layout.multiParagraph.height}")
+                            append(" inputMatches=${layout.layoutInput.text.text == expected}")
                             append(" lineCount=${layout.lineCount}")
                             for (line in 0 until layout.lineCount) {
                                 append(" line[$line]=(left=${layout.getLineLeft(line)}")
                                 append(", right=${layout.getLineRight(line)}")
                                 append(", top=${layout.getLineTop(line)}")
                                 append(", bottom=${layout.getLineBottom(line)}")
+                                append(", start=${layout.getLineStart(line)}")
+                                append(", end=${layout.getLineEnd(line, visibleEnd = false)}")
                                 append(", ellipsized=${layout.isLineEllipsized(line)})")
                             }
                         }
@@ -211,12 +232,64 @@ class PerformanceSettingsJourneyTest {
                 } else ""
                 assertTrue(
                     if (diagnostic.isEmpty()) overflowMessage else "$overflowMessage; $diagnostic",
-                    !layout.hasVisualOverflow
+                    complete
                 )
             }
             val name = if (metric == "native_heap_mib") "native-heap" else "process-pss"
             saveUiEvidence("perf-0-$name-$theme-$state$suffix.png")
         }
+    }
+
+    private data class LineGeometry(
+        val left: Float, val right: Float, val top: Float, val bottom: Float,
+        val start: Int, val end: Int, val ellipsized: Boolean
+    )
+
+    // No blanket rounding allowance: line coordinates are in the same pixel
+    // coordinate space as TextLayoutResult.size. Require contiguous full input
+    // coverage as well as geometry, so omitted lines cannot silently pass.
+    private fun completeTextFits(
+        width: Int, height: Int, textLength: Int, overflowHeight: Boolean,
+        lines: List<LineGeometry>
+    ): Boolean {
+        if (width <= 0 || height <= 0 || textLength <= 0 || overflowHeight ||
+            lines.isEmpty()) return false
+        var next = 0
+        for (line in lines) {
+            if (!line.left.isFinite() || !line.right.isFinite() ||
+                !line.top.isFinite() || !line.bottom.isFinite() ||
+                line.left < 0f || line.right < line.left || line.right > width ||
+                line.top < 0f || line.bottom <= line.top || line.bottom > height ||
+                line.ellipsized || line.start != next || line.end <= line.start ||
+                line.end > textLength) return false
+            next = line.end
+        }
+        return next == textLength
+    }
+
+    @Test fun measuredTextCoverageRejectsClippingAndOmission() {
+        // Reproduce the diagnostic geometry: allocated paragraph width 900,
+        // measured node width 239, line right 237.30078. The width flag alone
+        // was true despite the actual line fitting.
+        val fitting = LineGeometry(0f, 237.30078f, 0f, 62f, 0, 11, false)
+        fun fits(vararg lines: LineGeometry, heightOverflow: Boolean = false) =
+            completeTextFits(239, 124, 11, heightOverflow, lines.toList())
+        assertTrue(completeTextFits(239, 62, 11, false, listOf(fitting)))
+        assertTrue(fits(fitting.copy(end = 5),
+            fitting.copy(top = 62f, bottom = 124f, start = 5)))
+        assertTrue("right clipping", !fits(fitting.copy(right = 239.01f)))
+        assertTrue("left clipping", !fits(fitting.copy(left = -0.01f)))
+        assertTrue("bottom clipping", !fits(fitting.copy(bottom = 124.01f)))
+        assertTrue("top clipping", !fits(fitting.copy(top = -0.01f)))
+        assertTrue("height overflow", !fits(fitting, heightOverflow = true))
+        assertTrue("ellipsis", !fits(fitting.copy(ellipsized = true)))
+        assertTrue("omitted text", !fits(fitting.copy(end = 10)))
+        assertTrue("gap in coverage", !fits(fitting.copy(end = 5),
+            fitting.copy(top = 62f, bottom = 124f, start = 6)))
+        assertTrue("missing geometry", !fits())
+        assertTrue("invalid geometry", !fits(fitting.copy(right = Float.NaN)))
+        assertTrue("reversed geometry", !fits(fitting.copy(left = 238f)))
+        assertTrue("empty line coverage", !fits(fitting.copy(end = 0)))
     }
 
     private fun openReport() {
