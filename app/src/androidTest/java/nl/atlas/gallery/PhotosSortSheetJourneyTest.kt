@@ -45,7 +45,14 @@ class PhotosSortDarkJourneyTest : PhotosSortSheetJourneyTest(dark = true)
 
 abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
     private val compose = createAndroidComposeRule<MainActivity>()
-    private val fixtures = SyntheticHeaderFixtures(sizes = listOf(120 to 90, 260 to 200, 80 to 60, 300 to 240, 180 to 140, 400 to 320))
+    private val fixtures = SyntheticHeaderFixtures(
+        sizes = listOf(120 to 90, 260 to 200, 80 to 60, 300 to 240, 180 to 140, 400 to 320),
+        // Only two names share the subset token; keep the reviewed-person names unchanged.
+        nameOf = { step, _ ->
+            val suffix = if (step == 1 || step == 5) "_SORTSUBSET" else ""
+            "IMG_HEADER_FIXTURE_${step}${suffix}.png"
+        }
+    )
     private val insightsWitnesses = InsightsSortWitnessRule()
     private val mode = if (dark) "dark" else "light"
 
@@ -209,25 +216,46 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
             compose.awaitWindowSettled()
             compose.waitForNode(hasTestTag("atlas-folder-sort"))
             assertFixtureOrder(items.sortedBy { it.second }.map { it.first })
-            // A multi-result query keeps the saved order, and the viewer and Back keep it too.
-            compose.tap(hasTestTag("atlas-search-expand"))
-            compose.waitForNode(hasTestTag("atlas-scoped-search-field"))
+            // Search a genuine subset in the saved file-name order. Viewer Back closes
+            // the anchored search on main; the full sorted folder must be restored.
             val nameOrder = items.sortedBy { it.second }.map { it.first }
-            compose.typeText(hasTestTag("atlas-scoped-search-field"), "IMG_HEADER_FIXTURE")
-            assertFixtureOrder(nameOrder)
-            compose.tap(tile(nameOrder[0]))
-            compose.waitForNode(hasTestTag("atlas-photo-counter") and hasText("1 of ${nameOrder.size}"))
+            val subset = items.filter { "SORTSUBSET" in it.second }
+            val subsetOrder = subset.sortedBy { it.second }.map { it.first }
+            check(subset.size == 2 && subset.size < items.size)
+            check(subsetOrder != subset.sortedByDescending { it.third }.map { it.first }) {
+                "Subset must distinguish file name ascending from size descending"
+            }
+            fun openFolderSearch() {
+                compose.tap(hasTestTag("atlas-search-expand"))
+                compose.waitForNode(hasTestTag("atlas-scoped-search-field"))
+            }
+            fun assertFolderAfterViewer() {
+                compose.waitForNode(hasTestTag("atlas-folder-sort"))
+                compose.awaitThat("viewer Back closes scoped search") {
+                    !compose.exists(hasTestTag("atlas-scoped-search-field"))
+                }
+                compose.waitForNode(androidx.compose.ui.test.hasContentDescription("Sort: File name"))
+                org.junit.Assert.assertEquals("FILE_NAME", prefs.getString("folder.key", null))
+                org.junit.Assert.assertEquals("ASCENDING", prefs.getString("folder.direction", null))
+                assertFixtureOrder(nameOrder)
+            }
+            openFolderSearch()
+            compose.typeText(hasTestTag("atlas-scoped-search-field"), "SORTSUBSET")
+            assertFixtureOrder(subsetOrder)
+            compose.tap(tile(subsetOrder.first()))
+            compose.waitForNode(hasTestTag("atlas-photo-counter") and hasText("1 of ${subsetOrder.size}"))
             back()
-            compose.waitForNode(hasTestTag("atlas-scoped-search-field"))
-            assertFixtureOrder(nameOrder)
+            assertFolderAfterViewer()
+            openFolderSearch()
             compose.onNodeWithTag("atlas-scoped-search-field").performTextClearance()
-            val single = items.first()
+            val single = items.first { it.first !in subsetOrder }
             compose.typeText(hasTestTag("atlas-scoped-search-field"), single.second)
-            compose.waitForNode(hasTestTag("atlas-timeline-media-${single.first}") or hasTestTag("atlas-grid-media-${single.first}-photo"))
-            compose.tap(hasTestTag("atlas-timeline-media-${single.first}") or hasTestTag("atlas-grid-media-${single.first}-photo"))
+            assertFixtureOrder(listOf(single.first))
+            compose.tap(tile(single.first))
             compose.waitForNode(hasTestTag("atlas-photo-counter") and hasText("1 of 1"))
             back()
-            compose.waitForNode(hasTestTag("atlas-scoped-search-field"))
+            assertFolderAfterViewer()
+            openFolderSearch()
             compose.onNodeWithTag("atlas-scoped-search-field").performTextClearance()
             compose.typeText(hasTestTag("atlas-scoped-search-field"), "no-such-sort-fixture")
             compose.waitForNode(hasTestTag("atlas-feature-grid-empty") or hasText("No results", substring = true))
