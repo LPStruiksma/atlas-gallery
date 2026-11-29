@@ -17,7 +17,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -25,9 +27,11 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.testkit.assertFullyVisible
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -39,7 +43,8 @@ import org.junit.runner.RunWith
  * PERF-0 (#121, design brief revision 2): Settings → Advanced → Performance in
  * the brief's state matrix, at the S24+ size. The report reads the aggregates
  * passed in, so every capture is deterministic: synthetic numbers only, no
- * media, no People data. Light and dark × populated and no data, plus 200% font.
+ * media, no People data. Light and dark × populated and no data, at both
+ * normal and 200% font for the native heap and PSS rows (#605).
  */
 @RunWith(AndroidJUnit4::class)
 class PerformanceSettingsJourneyTest {
@@ -99,10 +104,8 @@ class PerformanceSettingsJourneyTest {
                     assertTrue("$tag below the first viewport ($bottom > $viewportBottom)",
                         bottom <= viewportBottom + 1f)
                 }
-                // Added native/PSS values remain reachable without sacrificing PERF-0 rows.
-                overviewTags.drop(6).forEach { tag ->
-                    compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
-                }
+                // Separate full-viewport captures keep each new row readable.
+                captureMemoryRows(theme, state, populated, 1f)
                 if (!populated) {
                     assertEquals(8 + PerformanceReport.INSTRUMENTED_ACTIONS,
                         compose.onAllNodesWithText(PerformanceReport.NO_DATA)
@@ -119,20 +122,72 @@ class PerformanceSettingsJourneyTest {
             }
         }
 
-        // 200% font: labels stay whole and values wrap under them; the overview may scroll.
-        compose.runOnIdle {
-            dark = false; fontScale = 2f; data = syntheticAggregates(); generation++
+        // 200% font: preserve the original overview capture and prove the two
+        // new rows separately in all four theme/state combinations.
+        for (populated in listOf(true, false)) {
+            for (isDark in listOf(false, true)) {
+                compose.runOnIdle {
+                    dark = isDark; fontScale = 2f
+                    data = if (populated) syntheticAggregates() else PerformanceAggregates()
+                    generation++
+                }
+                openReport()
+                if (populated && !isDark) {
+                    scrollToTop("atlas-settings-performance")
+                    val rootRight = compose.onRoot().fetchSemanticsNode().boundsInRoot.right
+                    overviewTags.forEach { tag ->
+                        compose.onNodeWithTag(tag).performScrollTo()
+                        val bounds = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+                        assertTrue("$tag clipped at 200%: $bounds", bounds.right <= rootRight + 1f)
+                    }
+                    scrollToTop("atlas-settings-performance")
+                    saveUiEvidence("perf-0-overview-light-populated-font200.png")
+                }
+                val theme = if (isDark) "dark" else "light"
+                val state = if (populated) "populated" else "empty"
+                captureMemoryRows(theme, state, populated, 2f)
+            }
         }
-        openReport()
-        scrollToTop("atlas-settings-performance")
-        val rootRight = compose.onRoot().fetchSemanticsNode().boundsInRoot.right
-        overviewTags.forEach { tag ->
-            compose.onNodeWithTag(tag).performScrollTo()
-            val bounds = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
-            assertTrue("$tag clipped at 200%: $bounds", bounds.right <= rootRight + 1f)
+    }
+
+    private fun captureMemoryRows(theme: String, state: String, populated: Boolean, scale: Float) {
+        val suffix = if (scale == 2f) "-font200" else ""
+        val rows = listOf(
+            Triple("native_heap_mib", "Native heap",
+                "p50 140.0 MiB · p95 160.0 MiB · max 160.0 MiB · 3 samples"),
+            Triple("process_pss_mib", "Process PSS",
+                "p50 620.0 MiB · p95 700.0 MiB · max 700.0 MiB · 3 samples")
+        )
+        for ((metric, label, populatedValue) in rows) {
+            val tag = "atlas-perf-$metric"
+            scrollToTop(tag)
+            val row = compose.onNodeWithTag(tag).assertFullyVisible().fetchSemanticsNode()
+            val viewport = compose.onNodeWithTag("atlas-settings-screen")
+                .fetchSemanticsNode().boundsInRoot
+            val bounds = row.boundsInRoot
+            assertTrue("$tag outside safe Settings viewport: $bounds vs $viewport",
+                bounds.left >= viewport.left - 1f && bounds.top >= viewport.top - 1f &&
+                    bounds.right <= viewport.right + 1f && bounds.bottom <= viewport.bottom + 1f)
+            // The tag alone cannot prove that the two text children are intact.
+            // Scope the exact synthetic value to this row (empty values repeat).
+            for (expected in listOf(label, if (populated) populatedValue else PerformanceReport.NO_DATA)) {
+                val child = compose.onNode(
+                    hasText(expected) and hasAnyAncestor(hasTestTag(tag)),
+                    useUnmergedTree = true
+                ).assertFullyVisible().fetchSemanticsNode()
+                val childBounds = child.boundsInRoot
+                assertTrue("$tag text outside row: $childBounds vs $bounds",
+                    childBounds.left >= bounds.left - 1f && childBounds.top >= bounds.top - 1f &&
+                        childBounds.right <= bounds.right + 1f && childBounds.bottom <= bounds.bottom + 1f)
+                val layouts = mutableListOf<TextLayoutResult>()
+                child.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                val layout = layouts.single()
+                assertEquals("$tag font scale", scale, layout.layoutInput.density.fontScale, 0.01f)
+                assertTrue("$tag text overflow: $expected", !layout.hasVisualOverflow)
+            }
+            val name = if (metric == "native_heap_mib") "native-heap" else "process-pss"
+            saveUiEvidence("perf-0-$name-$theme-$state$suffix.png")
         }
-        scrollToTop("atlas-settings-performance")
-        saveUiEvidence("perf-0-overview-light-populated-font200.png")
     }
 
     private fun openReport() {

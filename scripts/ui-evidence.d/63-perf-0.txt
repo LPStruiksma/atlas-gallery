@@ -8,3 +8,21 @@ perf-0-actions-dark-populated
 perf-0-actions-light-empty
 perf-0-actions-dark-empty
 perf-0-overview-light-populated-font200
+
+# PERF-MEM-NATIVE (#605): complete synthetic memory rows, one viewport per row.
+perf-0-native-heap-light-populated
+perf-0-process-pss-light-populated
+perf-0-native-heap-dark-populated
+perf-0-process-pss-dark-populated
+perf-0-native-heap-light-empty
+perf-0-process-pss-light-empty
+perf-0-native-heap-dark-empty
+perf-0-process-pss-dark-empty
+perf-0-native-heap-light-populated-font200
+perf-0-process-pss-light-populated-font200
+perf-0-native-heap-dark-populated-font200
+perf-0-process-pss-dark-populated-font200
+perf-0-native-heap-light-empty-font200
+perf-0-process-pss-light-empty-font200
+perf-0-native-heap-dark-empty-font200
+perf-0-process-pss-dark-empty-font200
