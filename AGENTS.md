@@ -7,12 +7,12 @@ Every seat, any model (ChatGPT, Codex, Claude), however it was started:
 3. This file grants nothing. If it drifts from autodev, autodev wins.
 
 Owner standing rules in brief:
-- **Raw diagnostics.** Every failure keeps its full record (stop reason, error text, trace, state) where seats read it without Lukas, private repos included. Omit only credentials, cookies, tokens and his private data; no allow-list, truncation or summary instead.
-- **Checks earn their keep.** A check blocks only on positive evidence of the harm it names. Remove or loosen one that fails with nothing wrong.
+- **Raw diagnostics.** Every failure keeps its full record (stop reason, error text, trace, state) where seats read it without Lukas, private repos included. Omit only what is itself a credential, cookie, token, session URL or private or tenant-restricted data, judged by content; no allow-list, truncation or summary replaces the record. A size-bound copy is marked and points to it.
+- **Checks earn their keep.** A check blocks only on positive evidence of the harm it names (safety, privacy, secrets, authority, spend and irreversible actions may fail closed). Remove or loosen one that fails with nothing wrong.
 - **Minimal owner gates.** Only the gates in autodev `AGENTS.md` need Lukas. Never ask him what an emulator, browser, public data or a seat run can answer; an owner check parks its own unit only.
 - **No ceremony.** A small unprotected fix merges on green CI and the merge join, without asking.
 - **Private data** never enters GitHub; secrets go nowhere.
-- **Review** blocks dropped diagnostics, and never blocks for absent sanitizing, a new gate or an owner test no rule names.
+- **Review** blocks a change that loses the full diagnostic record, and never blocks for absent sanitizing of non-sensitive detail, a new gate or an owner test no rule names.
 - **For Lukas:** tappable full-URL links; anything he must paste in its own code block.
 
 This repository:
