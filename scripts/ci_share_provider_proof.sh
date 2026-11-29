@@ -246,7 +246,11 @@ def command(phase, publisher=False, initial=False):
          and rr["released"] is True and rr["ownerFinished"] is (phase in ("finish-owner", "deny", "finish-holder")),
          "malformed-result", "recipient field types")
     recipient_actor(rr, recipient_uid, "command-" + phase + "-recipient-record")
-    if phase == "deny":
+    if phase.startswith("publisher-reject-"):
+        need(rr["exceptionClass"] == "PublisherCommandRejected"
+             and all(rr[k] is None for k in ("mime", "length", "sha256")),
+             "command-rejection-failed", "publisher did not explicitly reject")
+    elif phase == "deny":
         need(rr["exceptionClass"] == "SecurityException" and rr["length"] is None
              and rr["sha256"] is None, "provider-phase-grant-lost", "actual terminal read did not deny")
     elif phase not in ("status", "holder", "finish-owner", "finish-holder"):
@@ -419,6 +423,27 @@ try:
     same_owner(first, after_rejection)
     need(grant(after_rejection) == snapshot, "provider-phase-grant-lost", "post-rejection grant changed")
     receipt["recipientCommandRejection"] = rejection
+    # The real authorized recipient invokes the publisher with intentionally invalid
+    # fixed commands; each must return an explicit rejection without new records/grants.
+    publisher_rejections = {}
+    for phase in ("publisher-reject-phase", "publisher-reject-extra",
+                  "publisher-reject-invocation", "publisher-reject-replay",
+                  "publisher-reject-second-grant"):
+        rejected, _ = command(phase)
+        same_owner(first, rejected)
+        need(grant(rejected) == snapshot, "provider-phase-grant-lost", "publisher rejection changed grant")
+        need(process(P, publisher_uid, "publisher-rejection-live", old) == old,
+             "actor-mismatch", "publisher process changed during rejection")
+        publisher_rejections[phase] = "publisher-command-rejected"
+    # A status-only join rechecks the persisted count after attempted replay/regrant.
+    checked, count = command("status", publisher=True)
+    same_owner(first, checked)
+    need(count["grantIssuedCount"] == 1 and count["publisherPid"] == old
+         and grant(checked) == snapshot, "provider-phase-grant-lost", "publisher rejection changed count or grant")
+    confirmed, _ = command("reread")
+    same_owner(first, confirmed)
+    need(grant(confirmed) == snapshot, "provider-phase-grant-lost", "publisher rejection changed positive read")
+    receipt["publisherCommandRejection"] = publisher_rejections
     def eligible(site):
         need(process(P, publisher_uid, site + "-publisher", old) == old
              and process(R, recipient_uid, site + "-recipient", first["pid"]) == first["pid"],

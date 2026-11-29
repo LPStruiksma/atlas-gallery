@@ -30,6 +30,8 @@ public final class RecipientActivity extends Activity {
     private static final String COMMAND = "nl.atlas.shareproof.recipient.COMMAND";
     private static final int REQUEST = 17;
     private static final int COMMAND_REJECTED = 41;
+    private static final int PUBLISHER_REJECTED = 42;
+    private String grantInvocation;
     private static final int GRANT_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION
             | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
             | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION;
@@ -52,7 +54,9 @@ public final class RecipientActivity extends Activity {
                 || command.getData() != null || command.getClipData() != null
                 || (command.getFlags() & GRANT_FLAGS) != 0 || awaiting) return false;
         if (initial ? !("grant".equals(p) || "send".equals(p)) : !n.equals(nonce)
-                || !new java.util.HashSet<>(java.util.Arrays.asList("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder")).contains(p)) return false;
+                || !new java.util.HashSet<>(java.util.Arrays.asList("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder",
+                        "publisher-reject-phase", "publisher-reject-extra", "publisher-reject-invocation",
+                        "publisher-reject-replay", "publisher-reject-second-grant")).contains(p)) return false;
         if (!seen.add(i)) return false;
         nonce = n; invocation = i; phase = p;
         return true;
@@ -127,7 +131,7 @@ public final class RecipientActivity extends Activity {
                         break;
                     default:
                         if (ownerFinished || holder != null) { failure("InvalidPhase"); return; }
-                        if ("status".equals(phase)) requestPublisher(); else read();
+                        if ("status".equals(phase) || phase.startsWith("publisher-reject-")) requestPublisher(); else read();
                 }
             }
         };
@@ -230,7 +234,20 @@ public final class RecipientActivity extends Activity {
     private void requestPublisher() {
         awaiting = true;
         Intent request = new Intent().setComponent(new ComponentName(PUBLISHER, PUBLISHER + ".FixtureActivity"));
-        request.putExtra("caseNonce", nonce).putExtra("invocationId", invocation).putExtra("phase", phase);
+        String publisherPhase = phase;
+        String publisherInvocation = invocation;
+        if ("grant".equals(phase)) grantInvocation = invocation;
+        switch (phase) {
+            case "publisher-reject-phase": publisherPhase = "invalid"; break;
+            case "publisher-reject-extra":
+                publisherPhase = "status"; request.putExtra("unexpected", "fixed"); break;
+            case "publisher-reject-invocation":
+                publisherPhase = "status"; publisherInvocation = "invalid"; break;
+            case "publisher-reject-replay":
+                publisherPhase = "grant"; publisherInvocation = grantInvocation; break;
+            case "publisher-reject-second-grant": publisherPhase = "grant"; break;
+        }
+        request.putExtra("caseNonce", nonce).putExtra("invocationId", publisherInvocation).putExtra("phase", publisherPhase);
         startActivityForResult(request, REQUEST);
     }
 
@@ -241,6 +258,11 @@ public final class RecipientActivity extends Activity {
         if ("send".equals(phase)) {
             // Requester is never the delivery recipient and never publishes a read record.
             finish();
+            return;
+        }
+        if (phase.startsWith("publisher-reject-")) {
+            if (resultCode == PUBLISHER_REJECTED && data == null) failure("PublisherCommandRejected");
+            else failure("UnexpectedPublisherOutcome");
             return;
         }
         if (resultCode != RESULT_OK || data == null) { failure("PublisherRejected"); return; }

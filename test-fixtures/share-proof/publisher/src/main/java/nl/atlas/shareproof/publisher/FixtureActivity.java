@@ -16,6 +16,7 @@ import java.util.Set;
 import org.json.JSONObject;
 
 public final class FixtureActivity extends Activity {
+    private static final int COMMAND_REJECTED = 42;
     private static final String RECIPIENT = "nl.atlas.shareproof.recipient";
     private static boolean id(String s) { return s != null && s.matches("[a-f0-9]{32}"); }
 
@@ -48,15 +49,18 @@ public final class FixtureActivity extends Activity {
         if (!valid || !RECIPIENT.equals(caller)
                 || getPackageManager().checkSignatures(getPackageName(), caller)
                         != PackageManager.SIGNATURE_MATCH) {
-            setResult(RESULT_CANCELED); finish(); return;
+            setResult(COMMAND_REJECTED); finish(); return;
         }
         try {
             int count = getPreferences(MODE_PRIVATE).getInt("grant-" + nonce, 0);
             File output = new File(getFilesDir(), nonce + "-" + invocation + ".json");
-            if (output.exists()) throw new IllegalStateException("duplicate output");
+            if (output.exists() || (("grant".equals(phase) || "send".equals(phase)) && count != 0)
+                    || (!"grant".equals(phase) && !"send".equals(phase)
+                            && (!"status".equals(phase) || count != 1))) {
+                setResult(COMMAND_REJECTED); return;
+            }
             Intent response = new Intent();
             if ("grant".equals(phase) || "send".equals(phase)) {
-                if (count != 0) throw new IllegalStateException("duplicate grant");
                 File payload = new File(getFilesDir(), "synthetic-payload");
                 if ("grant".equals(phase)) atomic(payload, FixtureProvider.PAYLOAD);
                 else if (!payload.isFile()) throw new IllegalStateException("missing committed fixture");
@@ -66,8 +70,6 @@ public final class FixtureActivity extends Activity {
                 response.setAction(Intent.ACTION_SEND);
                 response.setClipData(ClipData.newRawUri("synthetic", FixtureProvider.PROBE));
                 response.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } else if (!"status".equals(phase) || count != 1) {
-                throw new IllegalStateException("invalid phase");
             }
             JSONObject record = new JSONObject();
             record.put("schemaVersion", 1).put("caseNonce", nonce).put("invocationId", invocation)
