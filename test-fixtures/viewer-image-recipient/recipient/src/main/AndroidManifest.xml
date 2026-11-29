@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Disposable fixture only, never included in the gallery APK. -->
+    <queries><package android:name="nl.atlas.gallery" /></queries>
     <application android:label="ATLAS recipient proof" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".RecipientActivity" android:exported="true" android:launchMode="standard">
