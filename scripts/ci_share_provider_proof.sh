@@ -272,6 +272,11 @@ def command(phase, publisher=False, initial=False):
         need(rr["exceptionClass"] == "SecurityException"
              and all(rr[k] is None for k in ("mime", "length", "sha256")),
              "provider-phase-grant-lost", "uncommitted query/read did not both deny")
+    elif phase == "cold-ungranted":
+        need(rr["exceptionClass"] == "SecurityException" and rr["length"] is None
+             and rr["sha256"] is None
+             and rr["mime"] == (None if API == 35 else "application/octet-stream"),
+             "mime-witness-invalid", "cold ungranted MIME or actual query/read denial")
     elif phase in ("deny", "revoked-deny"):
         need(rr["exceptionClass"] == "SecurityException" and rr["length"] is None
              and rr["sha256"] is None, "provider-phase-grant-lost", "actual terminal read did not deny")
@@ -789,6 +794,57 @@ try:
     need(files(P) == expected[P] and files(R) == expected[R],
          "duplicate-extra-result", "record ledger changed during controls")
     receipt["recordIntegrity"] = integrity
+    # Fresh fixture installation only AFTER the capability and other lifecycle
+    # controls. Reset the host ledgers only after both synthetic packages are gone.
+    # This is not a lifecycle kill or a substitute for the earlier grant/death proof.
+    while installed:
+        pkg = installed[-1]
+        need("Success" in adb("uninstall", pkg, timeout=60),
+             "provider-phase-runner-unsupported", "cold control fixture cleanup")
+        installed.pop()
+    need(not any(pkg in packages() for pkg in (P, R)),
+         "provider-phase-runner-unsupported", "cold control fixtures remained installed")
+    expected = {P: set(), R: set()}
+    for module, pkg in (("publisher", P), ("recipient", R)):
+        apk = BASE / module / "build/outputs/apk/debug" / (module + "-debug.apk")
+        need("Success" in adb("install", str(apk), timeout=120),
+             "provider-phase-runner-unsupported", "cold control fixture reinstall")
+        installed.append(pkg)
+    publisher_uid, recipient_uid = uid(P), uid(R)
+    need(publisher_uid != recipient_uid, "actor-mismatch", "cold control same UID")
+    need(files(P) == set() and files(R) == set() and no_grant(),
+         "mime-witness-invalid", "cold control retained records or grants")
+    # run-as accesses private neutral evidence only and does not start either app.
+    need("files" not in shell("run-as", P, "ls", "-1").splitlines()
+         or "mime-witness" not in shell("run-as", P, "ls", "-1", "files").splitlines(),
+         "mime-witness-invalid", "cold control prior MIME witness")
+    need(process(P, publisher_uid, "cold-mime-before-publisher") is None
+         and process(R, recipient_uid, "cold-mime-before-recipient") is None,
+         "mime-witness-invalid", "cold control process already live")
+    NONCE = uuid.uuid4().hex
+    cold, _ = command("cold-ungranted", initial=True)
+    cold_pid = process(P, publisher_uid, "cold-mime-after-publisher")
+    need(cold_pid is not None and no_grant() and not expected[P],
+         "mime-witness-invalid", "cold control publisher missing or grant/action present")
+    calls = mime_records()
+    if API in (29, 33):
+        need(calls == [("full", "live", 1000, cold_pid)],
+             "mime-witness-invalid", "cold ungranted legacy SYSTEM_UID mediation absent")
+    else:
+        need(API == 35 and [row[:2] for row in calls] ==
+             [("anonymous", "live"), ("anonymous", "other")]
+             and all(row[3] == cold_pid for row in calls),
+             "mime-witness-invalid", "cold anonymous live/unknown mediation absent")
+    need(shell("cat", "/proc/sys/kernel/random/boot_id") == receipt["bootId"],
+         "provider-phase-runner-unsupported", "boot changed in cold control")
+    receipt["coldUngrantedMime"] = {
+        "freshFixtureInstall": True, "bothProcessesAbsentBeforeLaunch": True,
+        "recipientUid": recipient_uid, "recipientPid": cold["pid"],
+        "publisherUid": publisher_uid, "publisherPid": cold_pid,
+        "grantAbsentBeforeAndAfter": True, "publisherActionAbsent": True,
+        "queryReadDenied": True, "observedMethods": [row[0] for row in calls],
+        "observedBinderUids": [row[2] for row in calls], "mime": cold["mime"],
+        "sameBoot": True}
     receipt["outcome"] = "record-integrity-probe-pass"
 except Failed as e:
     receipt["outcome"] = "failed"

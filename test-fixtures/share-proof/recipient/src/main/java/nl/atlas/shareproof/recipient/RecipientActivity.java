@@ -53,7 +53,7 @@ public final class RecipientActivity extends Activity {
                 || !command.getExtras().keySet().equals(new java.util.HashSet<>(java.util.Arrays.asList("caseNonce", "invocationId", "phase")))
                 || command.getData() != null || command.getClipData() != null
                 || (command.getFlags() & GRANT_FLAGS) != 0 || awaiting) return false;
-        if (initial ? !("grant".equals(p) || "send".equals(p) || "revoke-grant".equals(p) || "stage-uncommitted".equals(p)) : !n.equals(nonce)
+        if (initial ? !("grant".equals(p) || "send".equals(p) || "revoke-grant".equals(p) || "stage-uncommitted".equals(p) || "cold-ungranted".equals(p)) : !n.equals(nonce)
                 || !new java.util.HashSet<>(java.util.Arrays.asList("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder",
                         "publisher-reject-phase", "publisher-reject-extra", "publisher-reject-invocation",
                         "publisher-reject-replay", "publisher-reject-second-grant", "caller-control",
@@ -98,6 +98,7 @@ public final class RecipientActivity extends Activity {
         }
         if (!command(launch, true)) { finish(); return; }
         if ("send".equals(phase)) { requestPublisher(); return; }
+        if ("cold-ungranted".equals(phase)) { coldUngranted(); return; }
         receiver = new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {
                 // The fixture command protocol uses ordered shell broadcasts.
@@ -235,6 +236,27 @@ public final class RecipientActivity extends Activity {
                 // Acquiring even an unused writable descriptor is a failure.
             }
         });
+    }
+
+    // Independent fresh-install control. No publisher Activity, grant or URI extra.
+    // The first resolver operation in this recipient process is the fixed MIME call.
+    private void coldUngranted() {
+        String mime = null;
+        String error = "SecurityException";
+        try {
+            mime = getContentResolver().getType(EXPECTED);
+            if (Build.VERSION.SDK_INT >= 35) {
+                String unknown = getContentResolver().getType(
+                        Uri.parse("content://nl.atlas.shareproof.publisher.proof/unknown"));
+                if (mime != null || unknown != null) error = "UnexpectedAnonymousMime";
+            } else if (!"application/octet-stream".equals(mime)) {
+                error = "UnexpectedLegacyMime";
+            }
+        } catch (Exception e) { error = "UnexpectedMimeOutcome"; }
+        // Both actual access denials are required even if MIME unexpectedly succeeds.
+        try { queryDenied(EXPECTED); } catch (Exception e) { error = "UnexpectedQueryOutcome"; }
+        try { readDenied(EXPECTED); } catch (Exception e) { error = "UnexpectedReadOutcome"; }
+        publish(mime, null, null, error, true);
     }
 
     // Only the original fixed URI in process memory; no URI passes to the holder.
