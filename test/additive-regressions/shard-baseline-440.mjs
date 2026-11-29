@@ -41,7 +41,7 @@ test('a test that leaves nothing behind costs no accessibility window reads (#87
   const anr = listener.slice(listener.indexOf('if (first.anrDialog)'));
   assert.match(anr.slice(0, 300), /withInteractiveWindows \{ clearSystemAnrDialogs\(/,
     'interactive windows only to answer a dialog that was found');
-  assert.match(listener, /startsWith\("mInputShown=true"\)/, 'the keyboard flag that caught the window-list miss');
+  assert.match(listener, /mInputShown=/, 'the bounded independent fallback flag');
   assert.match(listener, /"dumpsys window displays"/);
   const focus = listener.slice(listener.indexOf('internal data class Focus('));
   assert.doesNotMatch(focus, /Regex\(/, 'no Regex in Focus: an unescaped } failed to load on Android (run 44897203737)');
@@ -90,4 +90,19 @@ test('the rules page says how to read a red shard', () => {
   for (const word of ['ATLAS_BASELINE', 'ATLAS_DIAG', 'IME unavailable on this emulator']) {
     assert.ok(rules.includes(word), `the rules page explains ${word}`);
   }
+});
+
+test('API35 visibility is tri-state, display scoped and shares the focus snapshot', () => {
+  assert.match(listener, /enum class ImeState \{ SHOWN, HIDDEN, UNKNOWN \}/);
+  assert.match(listener, /Build\.VERSION\.SDK_INT == 35/);
+  assert.match(listener, /parseWindowSnapshot\(/);
+  assert.match(listener, /type=ime/);
+  assert.match(listener, /mCurTokenDisplayId=/);
+  assert.match(listener, /fallbackReads/);
+  assert.match(listener, /unknownReads/);
+  assert.match(listener, /keyboardState\(\) == ImeState\.HIDDEN/);
+  assert.doesNotMatch(listener, /!DeviceBaseline\.keyboardShown\(\)/);
+  assert.match(selfTest, /fun parserFixtures\(/);
+  assert.match(selfTest, /com\.android\.settings/);
+  assert.match(selfTest, /independentIme\(/);
 });
