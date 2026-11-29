@@ -230,9 +230,8 @@ class ViewerQuickScaleTest {
         println("ZOOM-1 quick-scale pointer path: 10000 events, allocated $bytes bytes " +
             "beyond an empty run ($full total, $empty empty; sink $sink)")
         assertTrue(sink > 0f)
-        // One object per event would be >= 160 000 bytes. The bound sits at half
-        // that, so runtime noise (JIT, deoptimisation, TLAB accounting on a busy CI
-        // runner) never fails it while a per-event allocation always does.
-        assertTrue("allocated $bytes bytes over 10k events: a per-event object", bytes < 80_000)
+        // One object per event would be >= 160 000 bytes. CI (run 46292144790) caught a
+        // boxed Float from takeIf that local C2 escape analysis hid; ART has none.
+        assertTrue("allocated $bytes bytes over 10k events: a per-event object", bytes < 4_096)
     }
 }

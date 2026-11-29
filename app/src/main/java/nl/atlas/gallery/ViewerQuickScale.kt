@@ -166,7 +166,7 @@ internal class ViewerQuickScaleTracker(
 
     /** Start scaling from [startScale] with the finger at [y]: no jump at the claim. */
     fun begin(startScale: Float, y: Float) {
-        anchorScale = startScale.takeIf { it.isFinite() && it > 0f } ?: 1f
+        anchorScale = if (startScale.isFinite() && startScale > 0f) startScale else 1f
         anchorY = y
     }
 
@@ -196,7 +196,8 @@ internal class ViewerQuickScaleTracker(
 
 /** `start * 2^(-dyPx / (240 dp))`: up (negative dy) zooms in. Non-finite input keeps [start]. */
 internal fun viewerQuickScaleFor(start: Float, dyPx: Float, pxPerDp: Float): Float {
-    val safeStart = start.takeIf { it.isFinite() && it > 0f } ?: 1f
+    // No takeIf: it boxes the Float, and ART (no escape analysis) would allocate per event.
+    val safeStart = if (start.isFinite() && start > 0f) start else 1f
     if (!dyPx.isFinite() || !pxPerDp.isFinite() || pxPerDp <= 0f) return safeStart
     val dyDp = dyPx / pxPerDp
     return safeStart * 2f.pow(-dyDp / ViewerQuickScale.DP_PER_DOUBLING)
