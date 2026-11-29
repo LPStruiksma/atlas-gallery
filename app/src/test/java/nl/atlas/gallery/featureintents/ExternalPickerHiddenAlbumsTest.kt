@@ -15,17 +15,17 @@ class ExternalPickerHiddenAlbumsTest {
     @Test fun bothTabsAndSelectionExcludeOnlyTheHiddenVolumeAndFolder() {
         val secret = record(3, "Pictures/Hidden/")
         val otherVolume = record(2, "Pictures/Hidden/", "1234-abcd")
-        val public = record(1, "Pictures/Public/")
+        val visible = record(1, "Pictures/Public/")
         val hidden = setOf(AlbumBucketKey(secret.volumeName, secret.relativePath))
         val filter = PickMediaFilter.IMAGES
-        val offered = pickerOfferedMedia(listOf(public, secret, otherVolume), filter, hidden)
-        assertEquals(listOf(otherVolume.uri, public.uri), offered.map { it.uri })
+        val offered = pickerOfferedMedia(listOf(visible, secret, otherVolume), filter, hidden)
+        assertEquals(listOf(otherVolume.uri, visible.uri), offered.map { it.uri })
         val albums = buildAlbumSummaries(offered, AlbumSort.RECENT, volumeOf = { it.volumeName })
         assertEquals(setOf(
             AlbumBucketKey(otherVolume.volumeName, otherVolume.relativePath),
-            AlbumBucketKey(public.volumeName, public.relativePath)
+            AlbumBucketKey(visible.volumeName, visible.relativePath)
         ), albums.map { AlbumBucketKey(it.volumeName, it.relativePath) }.toSet())
-        assertEquals(listOf(public.uri), PickSelection.stillOffered(
-            listOf(secret.uri, public.uri), offered.mapTo(HashSet()) { it.uri }))
+        assertEquals(listOf(visible.uri), PickSelection.stillOffered(
+            listOf(secret.uri, visible.uri), offered.mapTo(HashSet()) { it.uri }))
     }
 }

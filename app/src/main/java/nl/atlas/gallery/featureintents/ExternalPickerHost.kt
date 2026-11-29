@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -171,7 +172,7 @@ internal fun ExternalPickerHost(
     val source = inventory.items
     val hiddenSnapshot = hidden
     // Revoke the old offer immediately, even while a replacement is computing.
-    val result by produceState<PickerOffer?>(null, source, filter, hiddenSnapshot) {
+    val result by produceState<PickerOffer?>(null, PickerSourceKey(source), filter, hiddenSnapshot) {
         value = withContext(Dispatchers.Default) {
             val job = coroutineContext
             PickerOffer(source, filter, hiddenSnapshot,
@@ -253,33 +254,40 @@ internal fun ExternalPickerHost(
         onCancel = { onFinish(null) },
         onDone = ::done
     ) {
-        val items = offered
-        when {
-            items == null || (items.isEmpty() && (busy || inventory.fromCache)) ->
-                AtlasGalleryLoading(bottomInset = 0.dp)
-            items.isEmpty() -> PickerEmpty(filter)
-            pick.albumsTab && pick.albumRoute == null -> PickerAlbums(items) { pick.albumRoute = it }
-            else -> {
-                val route = pick.albumRoute
-                PickerGrid(
-                    items = items,
-                    route = route,
-                    epoch = inventory.epoch,
-                    chosen = pick.chosen,
-                    allowMultiple = request.allowMultiple,
-                    onToggle = ::toggle,
-                    onReplace = { newSet, shown ->
-                        pick.error = null
-                        pick.chosen = PickSelection.replaced(pick.chosen, newSet, shown, request.allowMultiple)
-                    },
-                    onAlbumBack = { pick.albumRoute = null }
-                )
+        key(hiddenSnapshot) {
+            val items = offered
+            when {
+                items == null || (items.isEmpty() && (busy || inventory.fromCache)) ->
+                    AtlasGalleryLoading(bottomInset = 0.dp)
+                items.isEmpty() -> PickerEmpty(filter)
+                pick.albumsTab && pick.albumRoute == null -> PickerAlbums(items) { pick.albumRoute = it }
+                else -> {
+                    val route = pick.albumRoute
+                    PickerGrid(
+                        items = items,
+                        route = route,
+                        epoch = inventory.epoch,
+                        chosen = pick.chosen,
+                        allowMultiple = request.allowMultiple,
+                        onToggle = ::toggle,
+                        onReplace = { newSet, shown ->
+                            pick.error = null
+                            pick.chosen = PickSelection.replaced(pick.chosen, newSet, shown, request.allowMultiple)
+                        },
+                        onAlbumBack = { pick.albumRoute = null }
+                    )
+                }
             }
         }
     }
 }
 
-private data class PickerOffer(
+private class PickerSourceKey(private val source: List<MediaRecord>) {
+    override fun equals(other: Any?): Boolean = other is PickerSourceKey && other.source === source
+    override fun hashCode(): Int = System.identityHashCode(source)
+}
+
+private class PickerOffer(
     val source: List<MediaRecord>,
     val filter: PickMediaFilter,
     val hidden: Set<AlbumBucketKey>,
