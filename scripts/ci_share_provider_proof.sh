@@ -148,11 +148,12 @@ def process(pkg, wanted_uid, site, expected_pid=None):
         return None
     # Only the post-kill absence poll may observe an old-PID same-UID
     # non-package teardown row as still present, never as absence.
-    if (site == "post-kill-wait-absent" and pkg == P and expected_pid is not None
+    if (site in ("post-kill-wait-absent", "cancel-post-kill-wait-absent") and pkg == P and expected_pid is not None
             and len(rows) == 1 and rows[0][0] == wanted_uid and rows[0][1] == expected_pid
             and rows[0][2] != pkg and not rows[0][2].startswith(pkg + ":")):
         observation["stage"] = "old-pid-teardown-present"
-        receipt["postKillTeardownSamples"] += 1
+        receipt["postKillTeardownSamples" if site == "post-kill-wait-absent"
+                else "cancelPostKillTeardownSamples"] += 1
         return rows[0][1]
     need(len(rows) == 1 and rows[0][0] == wanted_uid and rows[0][2] == pkg,
          "provider-phase-runner-unsupported", "not a unique main process")
@@ -250,7 +251,7 @@ def command(phase, publisher=False, initial=False):
         need(rr["exceptionClass"] == "PublisherCommandRejected"
              and all(rr[k] is None for k in ("mime", "length", "sha256")),
              "command-rejection-failed", "publisher did not explicitly reject")
-    elif phase in ("stage-uncommitted", "cancel-uncommitted"):
+    elif phase in ("stage-uncommitted", "cancel-uncommitted", "canceled-post-kill"):
         need(rr["exceptionClass"] == "SecurityException"
              and all(rr[k] is None for k in ("mime", "length", "sha256")),
              "provider-phase-grant-lost", "uncommitted query/read did not both deny")
@@ -271,9 +272,10 @@ def command(phase, publisher=False, initial=False):
              and pp["verifiedCallerPackage"] == R
              and pp["outcome"] == ({"caller-control": "caller-rejected", "revoke": "revoked",
                                     "stage-uncommitted": "staged-uncommitted",
-                                    "cancel-uncommitted": "canceled-uncommitted"}.get(phase, "ok"))
+                                    "cancel-uncommitted": "canceled-uncommitted",
+                                    "canceled-post-kill": "canceled-reconstructed"}.get(phase, "ok"))
              and type(pp["grantIssuedCount"]) is int and pp["grantIssuedCount"] ==
-                 (0 if phase in ("stage-uncommitted", "cancel-uncommitted") else 1),
+                 (0 if phase in ("stage-uncommitted", "cancel-uncommitted", "canceled-post-kill") else 1),
              "actor-mismatch", "publisher identity/status/grant count")
     receipt["observations"].append({"recipient": rr, "publisher": pp})
     return rr, pp
@@ -596,6 +598,39 @@ try:
          "provider-phase-grant-lost", "cancel changed publisher or granted access")
     need(poll(canceled_owner, "recipient-grant-owner-lost", "cancel owner not resumed without grant", 15)
          == stage_owner, "recipient-grant-owner-lost", "cancel changed ActivityRecord")
+    # Reconstruct the canceled state only after actual background process death.
+    cancel_old = cancel_pub["publisherPid"]
+    def cancel_eligible():
+        need(process(P, publisher_uid, "cancel-pre-kill-publisher", cancel_old) == cancel_old
+             and process(R, recipient_uid, "cancel-pre-kill-recipient", staged["pid"]) == staged["pid"],
+             "provider-phase-runner-unsupported", "canceled case identity changed before kill")
+        state = readiness(cancel_old)
+        return state if state["killEligible"] and canceled_owner() == stage_owner else None
+    poll(cancel_eligible, "publisher-not-background", "canceled publisher not eligible", 20)
+    cancel_witness = cancel_eligible()
+    need(cancel_witness is not None and
+         process(P, publisher_uid, "cancel-pre-kill-final-publisher", cancel_old) == cancel_old
+         and process(R, recipient_uid, "cancel-pre-kill-final-recipient", staged["pid"]) == staged["pid"],
+         "provider-phase-runner-unsupported", "canceled kill readiness changed")
+    receipt["cancelPostKillTeardownSamples"] = 0
+    receipt["cancelPostKillAbsenceObserved"] = False
+    shell("am", "kill", P)  # one external kill for this independent zero-grant case
+    poll(lambda: process(P, publisher_uid, "cancel-post-kill-wait-absent", cancel_old) is None,
+         "provider-phase-runner-unsupported", "canceled publisher PID did not disappear", 15)
+    receipt["cancelPostKillAbsenceObserved"] = True
+    need(process(R, recipient_uid, "cancel-post-kill-recipient", staged["pid"]) == staged["pid"]
+         and canceled_owner() == stage_owner,
+         "recipient-grant-owner-lost", "canceled recipient changed after publisher death")
+    reconstructed, reconstructed_pub = command("canceled-post-kill", publisher=True)
+    same_owner(staged, reconstructed)
+    need(reconstructed_pub["publisherPid"] != cancel_old and no_grant()
+         and shell("cat", "/proc/sys/kernel/random/boot_id") == receipt["bootId"],
+         "provider-phase-runner-unsupported", "canceled state not reconstructed in new same-boot publisher")
+    need(poll(canceled_owner, "recipient-grant-owner-lost", "reconstructed owner not resumed", 15)
+         == stage_owner, "recipient-grant-owner-lost", "reconstructed case changed ActivityRecord")
+    receipt["canceledReconstruction"] = {**cancel_witness, "oldPublisherPid": cancel_old,
+        "newPublisherPid": reconstructed_pub["publisherPid"], "grantCount": 0,
+        "queryReadDenied": True, "sameOwner": True, "sameBoot": True}
     cancel_finished, _ = command("finish-canceled")
     same_owner(staged, cancel_finished)
     poll(lambda: no_grant() and stage_owner not in shell("dumpsys", "activity", "activities"),

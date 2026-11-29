@@ -57,9 +57,9 @@ public final class RecipientActivity extends Activity {
                 || !new java.util.HashSet<>(java.util.Arrays.asList("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder",
                         "publisher-reject-phase", "publisher-reject-extra", "publisher-reject-invocation",
                         "publisher-reject-replay", "publisher-reject-second-grant", "caller-control",
-                        "revoke", "revoked-deny", "finish-revoked", "cancel-uncommitted", "finish-canceled")).contains(p)) return false;
-        if (!initial && cancelCase != ("cancel-uncommitted".equals(p) || "finish-canceled".equals(p))) return false;
-        if (!initial && cancelCase && (canceled != "finish-canceled".equals(p))) return false;
+                        "revoke", "revoked-deny", "finish-revoked", "cancel-uncommitted", "canceled-post-kill", "finish-canceled")).contains(p)) return false;
+        if (!initial && cancelCase != ("cancel-uncommitted".equals(p) || "canceled-post-kill".equals(p) || "finish-canceled".equals(p))) return false;
+        if (!initial && cancelCase && (canceled != !"cancel-uncommitted".equals(p))) return false;
         if (!initial && ("revoke".equals(p) || "revoked-deny".equals(p) || "finish-revoked".equals(p))
                 && !revokeCase) return false;
         if (!seen.add(i)) return false;
@@ -140,7 +140,7 @@ public final class RecipientActivity extends Activity {
                         break;
                     default:
                         if (ownerFinished || holder != null) { failure("InvalidPhase"); return; }
-                        if ("cancel-uncommitted".equals(phase)) {
+                        if ("cancel-uncommitted".equals(phase) || "canceled-post-kill".equals(phase)) {
                             requestPublisher();
                         } else if ("finish-canceled".equals(phase)) {
                             publish(null, null, null, null, true);
@@ -286,9 +286,10 @@ public final class RecipientActivity extends Activity {
             else failure("UnexpectedPublisherOutcome");
             return;
         }
-        if ("stage-uncommitted".equals(phase) || "cancel-uncommitted".equals(phase)) {
+        if ("stage-uncommitted".equals(phase) || "cancel-uncommitted".equals(phase) || "canceled-post-kill".equals(phase)) {
             boolean stage = "stage-uncommitted".equals(phase);
-            if (stage ? resultCode != RESULT_OK || data == null || data.getData() != null
+            boolean emptySuccess = stage || "canceled-post-kill".equals(phase);
+            if (emptySuccess ? resultCode != RESULT_OK || data == null || data.getData() != null
                     || data.getClipData() != null || (data.getFlags() & GRANT_FLAGS) != 0
                     : resultCode != RESULT_CANCELED || data != null) {
                 failure("UnexpectedPublisherOutcome"); return;
