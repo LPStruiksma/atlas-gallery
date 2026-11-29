@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.app.UiModeManager
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.DisplayMetrics
@@ -37,8 +38,8 @@ const val DIAG_LOG_TAG = "ATLAS_DIAG"
  * - For each failing test it logs one `ATLAS_DIAG <test> <describeDevice()>` line.
  * - At the end it logs how often each test class left drift behind.
  *
- * A test that leaves nothing behind costs two shell reads (`dumpsys
- * input_method`, `dumpsys window displays`) and in-process settings reads.
+ * On API 35 display 0, the normal path uses one window-displays snapshot
+ * for focus and explicit IME source visibility. A contextual fallback is bounded.
  * The listener never touches the accessibility window list on that path: in
  * the #870 A/B the earlier listener, which asked UiAutomation for interactive
  * windows and their node trees before every test, came with teardown failures
@@ -54,6 +55,7 @@ class AtlasRunListener : RunListener() {
     private var checkMillis = 0L
 
     override fun testRunStarted(description: Description?) = guarded("testRunStarted") {
+        DeviceBaseline.resetImeCounters()
         baseline = DeviceBaseline.baseline()
         Log.i(BASELINE_LOG_TAG, "baseline ${baseline?.describe()}")
     }
@@ -82,7 +84,7 @@ class AtlasRunListener : RunListener() {
             val owner = previousTest.substringBefore('#')
             driftByClass[owner] = (driftByClass[owner] ?: 0) + 1
         }
-        val drift = settleAndCompare(base, first)
+        val drift = settleAndCompare(base, if (first.anrDialog) DeviceBaseline.now() else first)
         if (drift.isNotEmpty()) {
             Log.w(BASELINE_LOG_TAG, "drift ${drift.joinToString(", ") { it.what }} " +
                 "left by $previousTest")
@@ -104,6 +106,7 @@ class AtlasRunListener : RunListener() {
 
     override fun testRunFinished(result: Result?) = guarded("testRunFinished") {
         Log.i(BASELINE_LOG_TAG, "checked $checkedTests test(s) in $checkMillis ms")
+        Log.i(BASELINE_LOG_TAG, "IME fallback reads=${DeviceBaseline.fallbackReads}, unknown reads=${DeviceBaseline.unknownReads}")
         if (driftByClass.isEmpty()) {
             Log.i(BASELINE_LOG_TAG, "summary no drift")
         } else {
@@ -120,10 +123,15 @@ class AtlasRunListener : RunListener() {
      */
     private fun settleAndCompare(base: DeviceBaseline, first: DeviceBaseline): List<Drift> {
         val until = SystemClock.uptimeMillis() + SETTLE_MS
-        var drift = base.compare(first)
+        var current = first
+        var drift = base.compare(current)
         while (drift.isNotEmpty() && SystemClock.uptimeMillis() < until) {
             SystemClock.sleep(POLL_MS)
-            drift = base.compare(DeviceBaseline.now())
+            current = DeviceBaseline.now()
+            drift = base.compare(current)
+        }
+        if (current.keyboard == ImeState.UNKNOWN) {
+            Log.w(BASELINE_LOG_TAG, "IME visibility unknown before next test; no inferred keyboard drift")
         }
         return drift
     }
@@ -132,17 +140,24 @@ class AtlasRunListener : RunListener() {
         val kinds = drift.map { it.kind }.toSet()
         // The keyboard goes first: a display reset with the keyboard up can
         // leave LatinIME unavailable for the rest of the shard (#437).
-        if (DriftKind.Keyboard in kinds) {
+        if (DriftKind.Keyboard in kinds && DeviceBaseline.keyboardState() == ImeState.SHOWN) {
             back()
-            if (!waitFor { !DeviceBaseline.keyboardShown() }) {
-                Log.w(BASELINE_LOG_TAG, "restore keyboard still up after Back")
+        }
+        if (DriftKind.Keyboard in kinds || DriftKind.TopApp in kinds || DriftKind.Display in kinds) {
+            if (!waitFor { DeviceBaseline.keyboardState() == ImeState.HIDDEN }) {
+                Log.w(BASELINE_LOG_TAG, "restore incomplete: keyboard hidden not established; no top-app or display reset")
+                return
             }
         }
         if (DriftKind.TopApp in kinds) {
-            val top = DeviceBaseline.focus().topPackage
-            if (top != null && !top.startsWith(ATLAS_PACKAGE)) {
+            // External Settings search can need more than one Back to return to
+            // the launcher. Each action needs fresh positive external focus.
+            repeat(3) {
+                val top = DeviceBaseline.focus().topPackage
+                if (top == null || top == base.topPackage || top.startsWith(ATLAS_PACKAGE)) return@repeat
+                if (DeviceBaseline.keyboardState() != ImeState.HIDDEN) return@repeat
                 back()
-                waitFor { DeviceBaseline.focus().topPackage == base.topPackage }
+                waitFor(timeoutMs = 500L) { DeviceBaseline.focus().topPackage != top }
             }
         }
         if (DriftKind.Animator in kinds) {
@@ -154,13 +169,21 @@ class AtlasRunListener : RunListener() {
             waitFor { DeviceBaseline.nightMode() == base.nightMode }
         }
         if (DriftKind.Display in kinds) {
+            if (!waitFor { DeviceBaseline.keyboardState() == ImeState.HIDDEN }) {
+                Log.w(BASELINE_LOG_TAG, "restore incomplete: keyboard hidden not established before display reset")
+                return
+            }
             testShell(base.sizeOverride?.let { "wm size $it" } ?: "wm size reset")
             testShell(base.densityOverride?.let { "wm density $it" } ?: "wm density reset")
             waitFor { DeviceBaseline.display() == base.display }
         }
-        val left = base.compare(DeviceBaseline.now())
+        val finalState = DeviceBaseline.now()
+        val left = base.compare(finalState).map { it.what }.toMutableList()
+        if (finalState.keyboard == ImeState.UNKNOWN) left.add("keyboard visibility unknown")
+        if (base.topPackage != null && finalState.topPackage == null) left.add("top app unknown")
+        if (base.display != null && finalState.display == null) left.add("display unknown")
         if (left.isNotEmpty()) {
-            Log.w(BASELINE_LOG_TAG, "restore incomplete: ${left.joinToString(", ") { it.what }}")
+            Log.w(BASELINE_LOG_TAG, "restore incomplete: ${left.joinToString(", ")}")
         }
     }
 
@@ -226,6 +249,72 @@ class AtlasRunListener : RunListener() {
     }
 }
 
+
+internal enum class ImeState { SHOWN, HIDDEN, UNKNOWN }
+
+internal data class WindowSnapshot(
+    val focus: Focus,
+    val focusLine: String?,
+    val contextValid: Boolean,
+    val state: ImeState,
+    val fallbackEligible: Boolean
+)
+
+private fun explicitIme(value: String?) = when (value) {
+    "true" -> ImeState.SHOWN
+    "false" -> ImeState.HIDDEN
+    else -> ImeState.UNKNOWN
+}
+
+/** API35 fixture: display block, exact type token, explicit agreeing visibility.
+ * Ignore records on other displays; a second active focus is ambiguous. */
+internal fun parseWindowSnapshot(raw: String): WindowSnapshot {
+    val lines = raw.lines().map { it.trim() }
+    val sections = lines.withIndex().filter { it.value.startsWith("Display: mDisplayId=") }
+    val zero = sections.filter { it.value.substringAfter("mDisplayId=").substringBefore(' ') == "0" }
+    val unknown = WindowSnapshot(Focus.parse(null), null, false, ImeState.UNKNOWN, false)
+    if (!lines.firstOrNull().orEmpty().startsWith("WINDOW MANAGER DISPLAY CONTENTS") ||
+        zero.size != 1) return unknown
+    val index = zero.single().index
+    val end = sections.firstOrNull { it.index > index }?.index ?: lines.size
+    val scoped = lines.subList(index + 1, end)
+    val focusLine = scoped.filter { it.startsWith("mCurrentFocus=") }.singleOrNull()
+    val focus = Focus.parse(focusLine)
+    val otherActive = lines.withIndex().any {
+        (it.index < index || it.index >= end) &&
+            it.value.startsWith("mCurrentFocus=") && it.value != "mCurrentFocus=null"
+    }
+    val valid = focus.topPackage != null && !focus.anrDialog && !otherActive
+    val sources = scoped.filter { line ->
+        (line.startsWith("InsetsSource ") || line.startsWith("mSource=InsetsSource ")) &&
+            line.split(' ').contains("type=ime")
+    }
+    val states = sources.map { line ->
+        explicitIme(line.split(' ').filter { it.startsWith("visible=") }
+            .singleOrNull()?.substringAfter('='))
+    }
+    val agreed = states.distinct().singleOrNull() ?: ImeState.UNKNOWN
+    return WindowSnapshot(focus, focusLine, valid,
+        if (valid) agreed else ImeState.UNKNOWN,
+        valid && sources.isEmpty())
+}
+
+internal fun contextualFallback(before: WindowSnapshot, input: String, after: WindowSnapshot): ImeState {
+    if (!before.contextValid || !after.contextValid || before.focusLine != after.focusLine) return ImeState.UNKNOWN
+    val lines = input.lines().map { it.trim() }
+    if (lines.filter { it.startsWith("mCurTokenDisplayId=") }.singleOrNull() != "mCurTokenDisplayId=0")
+        return ImeState.UNKNOWN
+    val client = lines.filter { it.startsWith("mFocusedWindowClient=") }.singleOrNull()
+    if (client == null || !client.startsWith("mFocusedWindowClient=ClientState{") ||
+        !client.contains(" mSelfReportedDisplayId=0}")) return ImeState.UNKNOWN
+    val value = explicitIme(lines.filter { it.startsWith("mInputShown=") }.singleOrNull()?.substringAfter('='))
+    if (after.state != ImeState.UNKNOWN && after.state != value) return ImeState.UNKNOWN
+    if (before.state != ImeState.UNKNOWN && before.state != value) return ImeState.UNKNOWN
+    // A changed/malformed source on the second bracket is not a valid fallback.
+    if (after.state == ImeState.UNKNOWN && !after.fallbackEligible) return ImeState.UNKNOWN
+    return value
+}
+
 internal enum class DriftKind { Keyboard, Display, Animator, Night, TopApp }
 
 internal data class Drift(val kind: DriftKind, val what: String)
@@ -240,7 +329,7 @@ internal data class DisplayState(val width: Int, val height: Int, val densityDpi
  * for the one-time `wm size`/`wm density` overrides at the start of the run.
  */
 internal data class DeviceBaseline(
-    val keyboardShown: Boolean,
+    val keyboard: ImeState,
     val display: DisplayState?,
     val sizeOverride: String?,
     val densityOverride: String?,
@@ -250,13 +339,13 @@ internal data class DeviceBaseline(
     /** A system "isn't responding" dialog has focus. Answered, never compared. */
     val anrDialog: Boolean = false
 ) {
-    fun describe() = "keyboard ${if (keyboardShown) "shown" else "hidden"}, display $display " +
+    fun describe() = "keyboard ${keyboard.name.lowercase()}, display $display " +
         "(override size ${sizeOverride ?: "none"}, density ${densityOverride ?: "none"}), " +
         "animator scale ${animatorScale ?: "default"}, night ${nightMode}, top ${topPackage ?: "?"}"
 
     /** What [now] has that differs from this baseline. The keyboard baseline is always hidden. */
     fun compare(now: DeviceBaseline): List<Drift> = buildList {
-        if (now.keyboardShown) add(Drift(DriftKind.Keyboard, "keyboard shown"))
+        if (now.keyboard == ImeState.SHOWN) add(Drift(DriftKind.Keyboard, "keyboard shown"))
         if (display != null && now.display != null && now.display != display) {
             add(Drift(DriftKind.Display, "display ${now.display} (baseline $display)"))
         }
@@ -280,12 +369,13 @@ internal data class DeviceBaseline(
         fun now(): DeviceBaseline = read(withOverrides = false)
 
         /** The baseline for a run: the state now, the keyboard counted as hidden. */
-        fun baseline(): DeviceBaseline = read(withOverrides = true).copy(keyboardShown = false)
+        fun baseline(): DeviceBaseline = read(withOverrides = true).copy(keyboard = ImeState.HIDDEN)
 
         private fun read(withOverrides: Boolean): DeviceBaseline {
-            val focus = focus()
+            val snapshot = windowSnapshot()
+            val focus = snapshot.focus
             return DeviceBaseline(
-                keyboardShown = keyboardShown(),
+                keyboard = observeIme(snapshot),
                 display = display(),
                 sizeOverride = if (withOverrides) override("wm size", "Override size: ") else null,
                 densityOverride = if (withOverrides) override("wm density", "Override density: ") else null,
@@ -297,39 +387,41 @@ internal data class DeviceBaseline(
             )
         }
 
-        /**
-         * Whether the system shows a keyboard now: the input method service's
-         * own `mInputShown` flag. In the first proof run (#440, run 44478342596)
-         * the accessibility window list said no keyboard while `mInputShown=true`
-         * and the keyboard was still on screen, so the flag is the signal
-         * that catches a leak; the window list is not read at all (#870).
-         */
-        fun keyboardShown(): Boolean = runCatching {
-            testShell("dumpsys input_method").lineSequence()
-                .any { it.trim().startsWith("mInputShown=true") }
-        }.getOrDefault(false)
+        var fallbackReads = 0
+            private set
+        var unknownReads = 0
+            private set
 
-        /**
-         * The focused window as window manager reports it, from one
-         * `dumpsys window displays` (the full `dumpsys window` when that has
-         * no focus line). No accessibility call, no node trees.
-         */
-        fun focus(): Focus {
-            val line = focusLine(focusCommand) ?: focusLine("dumpsys window")?.also {
-                if (focusCommand != "dumpsys window") {
-                    focusCommand = "dumpsys window"
-                    Log.i(BASELINE_LOG_TAG, "focus read falls back to the full dumpsys window")
-                }
-            }
-            return Focus.parse(line)
+        fun resetImeCounters() {
+            fallbackReads = 0
+            unknownReads = 0
         }
 
-        private var focusCommand = "dumpsys window displays"
+        private fun windowSnapshot(): WindowSnapshot = parseWindowSnapshot(
+            runCatching { testShell("dumpsys window displays") }.getOrDefault("")
+        )
 
-        private fun focusLine(command: String): String? = runCatching {
-            testShell(command).lineSequence().map { it.trim() }
-                .firstOrNull { it.startsWith("mCurrentFocus=") }
-        }.getOrNull()
+        fun focus(): Focus = windowSnapshot().focus
+
+        fun keyboardState(): ImeState = observeIme(windowSnapshot())
+
+        private fun observeIme(snapshot: WindowSnapshot): ImeState {
+            val state = when {
+                Build.VERSION.SDK_INT == 35 && snapshot.state != ImeState.UNKNOWN -> snapshot.state
+                !snapshot.contextValid || (Build.VERSION.SDK_INT == 35 && !snapshot.fallbackEligible) ->
+                    ImeState.UNKNOWN
+                else -> {
+                    // One fresh input-method read; bracket it with the same
+                    // explicit display/focus identity, never use a cached flag.
+                    fallbackReads++
+                    val input = runCatching { testShell("dumpsys -t 1 input_method") }.getOrDefault("")
+                    val after = windowSnapshot()
+                    contextualFallback(snapshot, input, after)
+                }
+            }
+            if (state == ImeState.UNKNOWN) unknownReads++
+            return state
+        }
 
         fun nightMode(): Int =
             (context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).nightMode
