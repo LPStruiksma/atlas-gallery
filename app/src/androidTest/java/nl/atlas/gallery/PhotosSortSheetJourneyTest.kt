@@ -3,14 +3,19 @@ package nl.atlas.gallery
 import android.accessibilityservice.AccessibilityService
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.testkit.DisplayPrefsRule
+import nl.atlas.gallery.testkit.awaitWindowSettled
+import nl.atlas.gallery.testkit.typeText
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
@@ -41,7 +46,7 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
     private val mode = if (dark) "dark" else "light"
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(PhotosSortNightModeRule(dark)).around(fixtures).around(compose)
+        .around(PhotosSortNightModeRule(dark)).around(fixtures).around(ReviewedSortFixtureRule()).around(compose)
 
     @Test fun everySortChoiceIsAccessibleSelectedAndClosesToPhotos() {
         compose.waitForNode(hasTestTag("atlas-photos-sort"))
@@ -144,6 +149,7 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
             old.keys.forEach { reset.remove(it) }
             check(reset.commit())
             compose.activityRule.scenario.recreate()
+            compose.awaitWindowSettled()
             compose.tap(hasTestTag("atlas-header-more"))
             compose.waitForNode(hasTestTag("atlas-library-status"))
             compose.tap(hasTestTag("atlas-library-status"))
@@ -222,6 +228,58 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
         } finally {
             val editor = prefs.edit()
             prefs.all.keys.filter { it.startsWith("folder.") }.forEach { editor.remove(it) }
+            old.forEach { (key, value) ->
+                when (value) {
+                    is String -> editor.putString(key, value)
+                    is Long -> editor.putLong(key, value)
+                }
+            }
+            check(editor.commit())
+        }
+    }
+
+    @Test fun reviewedPersonSortKeepsScopedOrderAndQuery() {
+        val prefs = compose.activity.getSharedPreferences("atlas_media_sort", android.content.Context.MODE_PRIVATE)
+        val old = prefs.all.filterKeys { it.startsWith("reviewed-person.") }
+        val untouched = prefs.all.filterKeys { it.startsWith("pictures.") || it.startsWith("person.") }
+        try {
+            compose.tap(hasTestTag("atlas-nav-search"))
+            compose.waitForNode(hasTestTag("atlas-search-field"))
+            compose.typeText(hasTestTag("atlas-search-field"), REVIEWED_SORT_NAME)
+            compose.tap(hasTestTag("atlas-search-person-$REVIEWED_SORT_ID"))
+            compose.waitForNode(hasTestTag("atlas-reviewed-person-sort"))
+            val items = fixtureOrder().filter { it.second in REVIEWED_SORT_FILES }
+            check(items.size == REVIEWED_SORT_FILES.size)
+            compose.tap(hasTestTag("atlas-reviewed-person-sort"))
+            compose.waitForNode(hasTestTag("atlas-media-sort-file_name"))
+            compose.tap(hasTestTag("atlas-media-sort-file_name"))
+            closed()
+            compose.tap(hasTestTag("atlas-reviewed-person-sort"))
+            compose.waitForNode(hasTestTag("atlas-media-sort-direction-ascending"))
+            compose.tap(hasTestTag("atlas-media-sort-direction-ascending"))
+            closed()
+            val expected = items.sortedBy { it.second }.map { it.first }
+            assertFixtureOrder(expected)
+            compose.tap(hasTestTag("atlas-reviewed-person-sort"))
+            compose.waitForNode(hasTestTag("atlas-media-sort-file_name"))
+            compose.onNodeWithTag("atlas-media-sort-file_name").assertIsSelected()
+            compose.awaitScreenStill("sort1-177-reviewed-person-name-$mode")
+            saveUiEvidence("sort1-177-reviewed-person-name-$mode.png")
+            back()
+            closed()
+            compose.tap(hasTestTag("atlas-search-expand"))
+            compose.waitForNode(hasTestTag("atlas-scoped-search-field"))
+            compose.typeText(hasTestTag("atlas-scoped-search-field"), REVIEWED_SORT_FILES.first())
+            compose.waitForNode(hasTestTag("atlas-person-album-count") and hasText("1 linked", substring = true))
+            val only = items.single { it.second == REVIEWED_SORT_FILES.first() }.first
+            compose.tap(hasTestTag("atlas-grid-media-$only-photo"))
+            compose.waitForNode(hasTestTag("atlas-photo-counter") and hasText("1 of 1"))
+            back()
+            compose.waitForNode(hasTestTag("atlas-person-album-count") and hasText("1 linked", substring = true))
+            org.junit.Assert.assertEquals(untouched, prefs.all.filterKeys { it.startsWith("pictures.") || it.startsWith("person.") })
+        } finally {
+            val editor = prefs.edit()
+            prefs.all.keys.filter { it.startsWith("reviewed-person.") }.forEach { editor.remove(it) }
             old.forEach { (key, value) ->
                 when (value) {
                     is String -> editor.putString(key, value)
@@ -340,6 +398,107 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
     }
 
     private fun MediaSortKey.tag() = "atlas-media-sort-${name.lowercase()}"
+}
+
+private const val REVIEWED_SORT_ID = 887177L
+private const val REVIEWED_SORT_NAME = "Synthetic Sort Person"
+private val REVIEWED_SORT_FILES = listOf("IMG_HEADER_FIXTURE_2.png", "IMG_HEADER_FIXTURE_4.png", "IMG_HEADER_FIXTURE_6.png")
+
+/** Add only synthetic reviewed rows before the Activity reads its roster; remove only those rows. */
+private class ReviewedSortFixtureRule : TestRule {
+    override fun apply(base: Statement, description: Description): Statement = object : Statement() {
+        override fun evaluate() {
+            if (description.methodName != "reviewedPersonSortKeepsScopedOrderAndQuery") {
+                base.evaluate()
+                return
+            }
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            PeopleRepository(context).use { people ->
+                check(people.people().none { it.id == REVIEWED_SORT_ID })
+                val db = people.writableDatabase
+                val inserted = mutableListOf<Long>()
+                try {
+                    REVIEWED_SORT_FILES.forEachIndexed { index, name ->
+                        val faceId = REVIEWED_SORT_ID * 10 + index
+                        db.insertOrThrow("assignments", null, android.content.ContentValues().apply {
+                            put("face_id", faceId)
+                            put("person_id", REVIEWED_SORT_ID)
+                            put("person_name", REVIEWED_SORT_NAME)
+                            put("image_path", "/storage/emulated/0/Pictures/ATLAS-Header-Fixture/$name")
+                        })
+                        inserted += faceId
+                    }
+                    base.evaluate()
+                } finally {
+                    inserted.forEach {
+                        db.delete("assignments", "face_id = ? AND person_id = ?", arrayOf(it.toString(), REVIEWED_SORT_ID.toString()))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Real system 200% font, shared scoped sheet, with restoration by the test kit. */
+@RunWith(AndroidJUnit4::class)
+class ScopedSortLargeFontJourneyTest {
+    private val compose = createAndroidComposeRule<MainActivity>()
+    private val fixtures = SyntheticHeaderFixtures()
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
+        .around(DisplayPrefsRule(dark = false, fontScale = 2f)).around(fixtures).around(compose)
+
+    @Test fun directionAndShuffleRemainReachableAt200Percent() {
+        val prefs = compose.activity.getSharedPreferences("atlas_media_sort", android.content.Context.MODE_PRIVATE)
+        val old = prefs.all.filterKeys { it.startsWith("album.") }
+        try {
+            compose.awaitWindowSettled()
+            assertTrue(compose.activity.resources.configuration.fontScale >= 1.99f)
+            compose.tap(hasTestTag("atlas-nav-albums"))
+            compose.tap(hasTestTag("atlas-album-card") and hasText("ATLAS-Header-Fixture", substring = true))
+            compose.waitForNode(hasTestTag("atlas-header-title") and hasText("ATLAS-Header-Fixture", substring = true))
+            val opener = hasTestTag("atlas-album-sort")
+            fun open() {
+                compose.tap(opener)
+                compose.waitForNode(hasTestTag("atlas-media-sort-size"))
+            }
+            fun close() = compose.awaitThat("sheet closes") { !compose.exists(hasTestTag("atlas-photos-sort-sheet")) }
+            open()
+            compose.tap(hasTestTag("atlas-media-sort-size"))
+            close()
+            for (direction in listOf("ascending", "descending")) {
+                open()
+                val tag = "atlas-media-sort-direction-$direction"
+                compose.waitForNode(hasTestTag(tag))
+                compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+                compose.awaitScreenStill("sort1-177-font200-$direction")
+                saveUiEvidence("sort1-177-font200-$direction.png")
+                compose.tap(hasTestTag(tag))
+                close()
+            }
+            open()
+            compose.tap(hasTestTag("atlas-media-sort-random"))
+            close()
+            open()
+            compose.waitForNode(hasTestTag("atlas-photos-reshuffle"))
+            compose.onNodeWithTag("atlas-photos-reshuffle").performScrollTo().assertIsDisplayed()
+            compose.awaitScreenStill("sort1-177-font200-shuffle")
+            saveUiEvidence("sort1-177-font200-shuffle.png")
+            val before = prefs.getLong("album.seed", 12345L)
+            compose.tap(hasTestTag("atlas-photos-reshuffle"))
+            close()
+            compose.awaitThat("album seed advances") { prefs.getLong("album.seed", 12345L) == before + 1 }
+        } finally {
+            val editor = prefs.edit()
+            prefs.all.keys.filter { it.startsWith("album.") }.forEach { editor.remove(it) }
+            old.forEach { (key, value) ->
+                when (value) {
+                    is String -> editor.putString(key, value)
+                    is Long -> editor.putLong(key, value)
+                }
+            }
+            check(editor.commit())
+        }
+    }
 }
 
 /** Changes the emulator theme before launching MainActivity and restores it. */
