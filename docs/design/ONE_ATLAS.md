@@ -1,6 +1,6 @@
 # One Atlas · holistic UX audit and direction
 
-**Status: proposed, waiting for Lukas's go-ahead on the board.** Nothing here binds a Dev or Review seat until he approves it; after that this page sits beside [`QUIET_FRAME.md`](QUIET_FRAME.md) (look) as the rulebook for **structure, naming and shared patterns**.
+**Status: approved by Lukas on 2026-11-29 20:59Z** (decision card "Approve the One Atlas direction so I can file the build units?", answer "Yes, file the units", [project thread](https://claude.ai/code/project/chan_019fpwdUqfs3YPXgjhfPFHRe?thread=cmsg_019fpwdUqfs3YPXgjhfPFHReVfDTMhvyni6WJmPLiFpski)). This page sits beside [`QUIET_FRAME.md`](QUIET_FRAME.md) (look) as the rulebook for **structure, naming and shared patterns**. The three open choices in section 5 are not decided by that approval.
 
 - Board with mockups: [One Atlas: design direction](https://claude.ai/artifact/DwphdNmE1oJejQEzUJdg1X)
 - Owner words (2026-11-29 20:46Z): "a lot of app components currently read as a sort of stack of individual components that have grown over time. For example, the settings screen is very unordered and a little bit chaotic. And I want to move towards something where it looks like it's been intentionally designed and intentionally made that way. And that is something I want to do across the entire app."
@@ -88,7 +88,7 @@ See the vocabulary table in section 3. Worst cases: five names for the face scan
 | "Foreground · works on battery" | Full sentences, no middle dots |
 | "No photo was changed." | Say what happened and the next step, once |
 
-## 4. Units (file only after the board is approved)
+## 4. Units
 
 Each UI unit goes through Atlas Strategy's design preflight with a brief and state screenshots. Existing issues are amended, not duplicated.
 
