@@ -84,14 +84,14 @@ abstract class HiddenItemsJourney(private val dark: Boolean) {
             compose.awaitThat("hidden items leave Photos") {
                 compose.onAllNodes(hasTestTag("atlas-timeline-media-${ids[0]}")).fetchSemanticsNodes().isEmpty() &&
                     compose.onAllNodes(hasTestTag("atlas-timeline-media-${ids[1]}")).fetchSemanticsNodes().isEmpty()
-        }
-        awaitNode(hasTestTag("atlas-hidden-result-undo"))
-        awaitNode(hasTestTag("atlas-timeline-media-${ids[2]}"))
-        compose.waitForIdle()
-        saveUiEvidence("hidden-585-after-hide-$theme.png")
-        fixtures.assertUnchanged()
-        // Check the identities, not just the number of stored keys.
-        assertEquals(ids.take(2).toSet(), storedIds())
+            }
+            awaitNode(hasTestTag("atlas-hidden-result-undo"))
+            awaitNode(hasTestTag("atlas-timeline-media-${ids[2]}"))
+            compose.waitForIdle()
+            saveUiEvidence("hidden-585-after-hide-$theme.png")
+            fixtures.assertUnchanged()
+            // Check the identities, not just the number of stored keys.
+            assertEquals(ids.take(2).toSet(), storedIds())
         }
 
         // Destroy the first Activity and launch a new one (not just rotation).
@@ -119,57 +119,57 @@ abstract class HiddenItemsJourney(private val dark: Boolean) {
             awaitNode(hasTestTag("atlas-hidden-grid"))
             compose.awaitThat("two hidden tiles") {
                 compose.onAllNodes(hasTestTag("atlas-hidden-tile")).fetchSemanticsNodes().size == 2
-        }
-        val hiddenPhoto = hasTestTag("atlas-hidden-tile") and hasContentDescription("Hidden photo")
-        val hiddenVideo = hasTestTag("atlas-hidden-tile") and hasContentDescription("Hidden video")
-        awaitNode(hiddenPhoto)
-        awaitNode(hiddenVideo)
-        compose.waitForIdle()
-        saveUiEvidence("hidden-585-filled-$theme.png")
+            }
+            val hiddenPhoto = hasTestTag("atlas-hidden-tile") and hasContentDescription("Hidden photo")
+            val hiddenVideo = hasTestTag("atlas-hidden-tile") and hasContentDescription("Hidden video")
+            awaitNode(hiddenPhoto)
+            awaitNode(hiddenVideo)
+            compose.waitForIdle()
+            saveUiEvidence("hidden-585-filled-$theme.png")
 
-        // 3. Long-press a tile, Unhide: the collection empties, Photos shows them again.
-        compose.onNode(hiddenPhoto).performTouchInput { longClick() }
-        awaitNode(hasTestTag("atlas-hidden-unhide"))
-        compose.tap(hiddenVideo)
-        compose.tap(hasTestTag("atlas-hidden-unhide"))
-        awaitNode(hasTestTag("atlas-hidden-empty"))
-        compose.waitForIdle()
-        saveUiEvidence("hidden-585-empty-$theme.png")
-        compose.tap(hasTestTag("atlas-hidden-back"))
-        compose.tap(hasTestTag("atlas-nav-photos"))
-        awaitNode(hasTestTag("atlas-timeline-media-${ids[0]}"))
-        awaitNode(hasTestTag("atlas-timeline-media-${ids[1]}"))
-        assertEquals(emptySet<Long>(), storedIds())
+            // 3. Long-press a tile, Unhide: the collection empties, Photos shows them again.
+            compose.onNode(hiddenPhoto).performTouchInput { longClick() }
+            awaitNode(hasTestTag("atlas-hidden-unhide"))
+            compose.tap(hiddenVideo)
+            compose.tap(hasTestTag("atlas-hidden-unhide"))
+            awaitNode(hasTestTag("atlas-hidden-empty"))
+            compose.waitForIdle()
+            saveUiEvidence("hidden-585-empty-$theme.png")
+            compose.tap(hasTestTag("atlas-hidden-back"))
+            compose.tap(hasTestTag("atlas-nav-photos"))
+            awaitNode(hasTestTag("atlas-timeline-media-${ids[0]}"))
+            awaitNode(hasTestTag("atlas-timeline-media-${ids[1]}"))
+            assertEquals(emptySet<Long>(), storedIds())
 
-        // 4. Viewer More → Hide hides the open item and moves on to a neighbour.
-        compose.onNodeWithTag("atlas-timeline-grid")
-            .performScrollToNode(hasTestTag("atlas-timeline-media-${ids[2]}"))
-        compose.onNodeWithTag("atlas-timeline-media-${ids[2]}").performClick()
-        awaitNode(hasTestTag("atlas-viewer-more"))
-        compose.tap(hasTestTag("atlas-viewer-more"))
-        awaitNode(hasTestTag("atlas-viewer-hide"))
-        compose.waitForIdle()
-        saveUiEvidence("hidden-585-viewer-more-$theme.png")
-        compose.tap(hasTestTag("atlas-viewer-hide"))
-        compose.awaitThat("viewer item is hidden") {
-            storedIds() == setOf(ids[2])
-        }
-        // The result and its Undo are visible in the full-screen viewer itself.
-        awaitNode(hasTestTag("atlas-hidden-result-undo"))
-        compose.waitForIdle()
-        saveUiEvidence("hidden-585-viewer-undo-$theme.png")
-        // 5. Undo is real: tapping it restores the item durably and in Photos.
-        compose.tap(hasTestTag("atlas-hidden-result-undo"))
-        compose.awaitThat("Undo restored the viewer item") {
-            storedIds() == emptySet<Long>()
-        }
-        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        awaitNode(hasTestTag("atlas-timeline-grid"))
-        compose.awaitThat("undone item is back in Photos") {
-            compose.exists(hasTestTag("atlas-timeline-media-${ids[2]}"))
-        }
-        compose.onAllNodesWithTag("atlas-timeline-media-${ids[3]}").assertCountEquals(1)
-        fixtures.assertUnchanged()
+            // 4. Viewer More → Hide hides the open item and moves on to a neighbour.
+            compose.onNodeWithTag("atlas-timeline-grid")
+                .performScrollToNode(hasTestTag("atlas-timeline-media-${ids[2]}"))
+            compose.tap(hasTestTag("atlas-timeline-media-${ids[2]}"))
+            awaitNode(hasTestTag("atlas-viewer-more"))
+            compose.tap(hasTestTag("atlas-viewer-more"))
+            awaitNode(hasTestTag("atlas-viewer-hide"))
+            compose.waitForIdle()
+            saveUiEvidence("hidden-585-viewer-more-$theme.png")
+            compose.tap(hasTestTag("atlas-viewer-hide"))
+            compose.awaitThat("viewer item is hidden") {
+                storedIds() == setOf(ids[2])
+            }
+            // The result and its Undo are visible in the full-screen viewer itself.
+            awaitNode(hasTestTag("atlas-hidden-result-undo"))
+            compose.waitForIdle()
+            saveUiEvidence("hidden-585-viewer-undo-$theme.png")
+            // 5. Undo is real: tapping it restores the item durably and in Photos.
+            compose.tap(hasTestTag("atlas-hidden-result-undo"))
+            compose.awaitThat("Undo restored the viewer item") {
+                storedIds() == emptySet<Long>()
+            }
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            awaitNode(hasTestTag("atlas-timeline-grid"))
+            compose.awaitThat("undone item is back in Photos") {
+                compose.exists(hasTestTag("atlas-timeline-media-${ids[2]}"))
+            }
+            compose.onAllNodesWithTag("atlas-timeline-media-${ids[3]}").assertCountEquals(1)
+            fixtures.assertUnchanged()
         }
 
         // A second fresh launch also proves that Unhide and Undo persist.
