@@ -17,6 +17,10 @@ import org.json.JSONObject;
 
 public final class FixtureActivity extends Activity {
     private static final int COMMAND_REJECTED = 42;
+    private static final int CALLER_REJECTED = 43;
+    private static final int SELF_CALL = 18;
+    private String controlNonce, controlInvocation;
+    private boolean callerControlPending;
     private static final String RECIPIENT = "nl.atlas.shareproof.recipient";
     private static boolean id(String s) { return s != null && s.matches("[a-f0-9]{32}"); }
 
@@ -30,6 +34,28 @@ public final class FixtureActivity extends Activity {
             if (dest.exists()) throw new IllegalStateException("duplicate output");
             Files.move(tmp.toPath(), dest.toPath(), StandardCopyOption.ATOMIC_MOVE);
         } finally { tmp.delete(); }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != SELF_CALL || !callerControlPending) return;
+        callerControlPending = false;
+        try {
+            if (resultCode != CALLER_REJECTED || data != null
+                    || getPreferences(MODE_PRIVATE).getInt("grant-" + controlNonce, 0) != 1)
+                throw new IllegalStateException("unexpected caller outcome");
+            JSONObject record = new JSONObject();
+            record.put("schemaVersion", 1).put("caseNonce", controlNonce).put("invocationId", controlInvocation)
+                    .put("phase", "caller-control").put("api", Build.VERSION.SDK_INT)
+                    .put("publisherUid", Process.myUid()).put("publisherPid", Process.myPid())
+                    .put("verifiedCallerPackage", RECIPIENT).put("outcome", "caller-rejected")
+                    .put("grantIssuedCount", 1);
+            atomic(new File(getFilesDir(), controlNonce + "-" + controlInvocation + ".json"),
+                    record.toString().getBytes(StandardCharsets.UTF_8));
+            setResult(RESULT_OK, new Intent());
+        } catch (Exception failure) {
+            setResult(RESULT_CANCELED);
+        } finally { finish(); }
     }
 
     @Override protected void onCreate(Bundle state) {
@@ -46,10 +72,41 @@ public final class FixtureActivity extends Activity {
                         | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                         | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
                         | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)) == 0;
-        if (!valid || !RECIPIENT.equals(caller)
+        if (!valid) {
+            setResult(COMMAND_REJECTED); finish(); return;
+        }
+        if (!RECIPIENT.equals(caller)
                 || getPackageManager().checkSignatures(getPackageName(), caller)
                         != PackageManager.SIGNATURE_MATCH) {
-            setResult(COMMAND_REJECTED); finish(); return;
+            // The dedicated witness is emitted only for an observed same-signature
+            // self caller, not for null/unknown caller identity.
+            boolean self = getPackageName().equals(caller)
+                    && getPackageManager().checkSignatures(getPackageName(), caller)
+                            == PackageManager.SIGNATURE_MATCH;
+            setResult(self ? CALLER_REJECTED : COMMAND_REJECTED);
+            finish(); return;
+        }
+        // Only the authorized recipient can request this fixed negative control.
+        // The nested Activity is the same signature-gated component, but its
+        // actual calling package is the publisher, not the recipient.
+        if ("caller-control".equals(phase)) {
+            try {
+                if (getPreferences(MODE_PRIVATE).getInt("grant-" + nonce, 0) != 1
+                        || new File(getFilesDir(), nonce + "-" + invocation + ".json").exists()) {
+                    setResult(COMMAND_REJECTED); finish(); return;
+                }
+                controlNonce = nonce;
+                controlInvocation = invocation;
+                callerControlPending = true;
+                Intent nested = new Intent(this, FixtureActivity.class)
+                        .putExtra("caseNonce", nonce)
+                        .putExtra("invocationId", java.util.UUID.randomUUID().toString().replace("-", ""))
+                        .putExtra("phase", "status");
+                startActivityForResult(nested, SELF_CALL);
+            } catch (Exception failure) {
+                setResult(RESULT_CANCELED); finish();
+            }
+            return;
         }
         try {
             int count = getPreferences(MODE_PRIVATE).getInt("grant-" + nonce, 0);

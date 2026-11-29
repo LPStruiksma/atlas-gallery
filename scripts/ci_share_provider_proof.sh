@@ -253,7 +253,7 @@ def command(phase, publisher=False, initial=False):
     elif phase == "deny":
         need(rr["exceptionClass"] == "SecurityException" and rr["length"] is None
              and rr["sha256"] is None, "provider-phase-grant-lost", "actual terminal read did not deny")
-    elif phase not in ("status", "holder", "finish-owner", "finish-holder"):
+    elif phase not in ("status", "caller-control", "holder", "finish-owner", "finish-holder"):
         need(rr["exceptionClass"] is None and rr["mime"] == "application/octet-stream"
              and type(rr["length"]) is int and rr["length"] == len(PAYLOAD)
              and rr["sha256"] == hashlib.sha256(PAYLOAD).hexdigest(),
@@ -264,7 +264,8 @@ def command(phase, publisher=False, initial=False):
     if publisher:
         need(type(pp["publisherUid"]) is int and type(pp["publisherPid"]) is int
              and pp["publisherUid"] == publisher_uid and process(P, publisher_uid, "command-" + phase + "-publisher-record", pp["publisherPid"]) == pp["publisherPid"]
-             and pp["verifiedCallerPackage"] == R and pp["outcome"] == "ok"
+             and pp["verifiedCallerPackage"] == R
+             and pp["outcome"] == ("caller-rejected" if phase == "caller-control" else "ok")
              and type(pp["grantIssuedCount"]) is int and pp["grantIssuedCount"] == 1,
              "actor-mismatch", "publisher identity/status/grant count")
     receipt["observations"].append({"recipient": rr, "publisher": pp})
@@ -444,6 +445,22 @@ try:
     same_owner(first, confirmed)
     need(grant(confirmed) == snapshot, "provider-phase-grant-lost", "publisher rejection changed positive read")
     receipt["publisherCommandRejection"] = publisher_rejections
+    # The authorized recipient requests a fixed nested self-call. The same-signed
+    # publisher is not the authorized calling package. The outer joined record
+    # is allowed only after explicit caller rejection; any inner record fails the ledger.
+    caller_check, caller_pub = command("caller-control", publisher=True)
+    same_owner(first, caller_check)
+    need(caller_pub["publisherPid"] == old and grant(caller_check) == snapshot,
+         "command-rejection-failed", "wrong caller changed publisher or grant")
+    caller_status, caller_count = command("status", publisher=True)
+    same_owner(first, caller_status)
+    need(caller_count["publisherPid"] == old and caller_count["grantIssuedCount"] == 1
+         and grant(caller_status) == snapshot, "command-rejection-failed", "wrong caller changed count or grant")
+    caller_read, _ = command("reread")
+    same_owner(first, caller_read)
+    need(grant(caller_read) == snapshot, "command-rejection-failed", "wrong caller changed positive read")
+    receipt["publisherCallerRejection"] = {"sameSignatureWrongPackage": "caller-rejected",
+                                           "grantUnchanged": True, "grantCount": 1}
     def eligible(site):
         need(process(P, publisher_uid, site + "-publisher", old) == old
              and process(R, recipient_uid, site + "-recipient", first["pid"]) == first["pid"],

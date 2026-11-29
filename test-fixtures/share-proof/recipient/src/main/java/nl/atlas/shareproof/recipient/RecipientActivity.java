@@ -56,7 +56,7 @@ public final class RecipientActivity extends Activity {
         if (initial ? !("grant".equals(p) || "send".equals(p)) : !n.equals(nonce)
                 || !new java.util.HashSet<>(java.util.Arrays.asList("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder",
                         "publisher-reject-phase", "publisher-reject-extra", "publisher-reject-invocation",
-                        "publisher-reject-replay", "publisher-reject-second-grant")).contains(p)) return false;
+                        "publisher-reject-replay", "publisher-reject-second-grant", "caller-control")).contains(p)) return false;
         if (!seen.add(i)) return false;
         nonce = n; invocation = i; phase = p;
         return true;
@@ -131,7 +131,7 @@ public final class RecipientActivity extends Activity {
                         break;
                     default:
                         if (ownerFinished || holder != null) { failure("InvalidPhase"); return; }
-                        if ("status".equals(phase) || phase.startsWith("publisher-reject-")) requestPublisher(); else read();
+                        if ("status".equals(phase) || "caller-control".equals(phase) || phase.startsWith("publisher-reject-")) requestPublisher(); else read();
                 }
             }
         };
@@ -275,7 +275,7 @@ public final class RecipientActivity extends Activity {
             }
             retained = data.getClipData().getItemAt(0).getUri();
             read();
-        } else if ("status".equals(phase)) {
+        } else if ("status".equals(phase) || "caller-control".equals(phase)) {
             if (data.getData() != null || data.getClipData() != null || (data.getFlags() & GRANT_FLAGS) != 0) {
                 failure("UnexpectedGrant"); return;
             }
