@@ -268,11 +268,13 @@ private fun GalleryViewerSnapshot(
     // Count concurrent programmatic LazyRow scrolls instead of letting a
     // canceled effect's finally clear a still-active sibling's Boolean.
     var controlledScrollDepth by remember { mutableIntStateOf(0) }
-    var currentZoom by remember { mutableFloatStateOf(1f) }
-    val latestZoom by rememberUpdatedState(currentZoom)
+    // Gesture callbacks read the holder directly; composition observes only
+    // whether the pager is allowed to scroll, not every pinch-frame scale.
+    val currentZoom = remember { mutableFloatStateOf(1f) }
+    val zoomAllowsPaging by remember { derivedStateOf { currentZoom.floatValue <= 1.01f } }
     val bodyProbe = LocalViewerBodyRecompositionProbe.current
     // Test-only legacy arm restores the old composition subscription on the same head.
-    val rawZoomForProbe = if (bodyProbe?.observeRawZoom == true) currentZoom else null
+    val rawZoomForProbe = if (bodyProbe?.observeRawZoom == true) currentZoom.floatValue else null
     if (bodyProbe != null) SideEffect { bodyProbe.onComposed(rawZoomForProbe) }
     // One cancelable explicit selection channel, with a source flag so a
     // thumbnail tap eases only the strip; scrub/edge selections stay instant.
@@ -480,7 +482,7 @@ private fun GalleryViewerSnapshot(
         if (pagerState.currentPage != start) onEntryPage = false
         timingProbe?.pageEntered(pagerState.currentPage)
         onViewerTimingUpdated?.invoke()
-        currentZoom = 1f
+        currentZoom.floatValue = 1f
         // Do NOT recenter the strip here: a finished thumbnail fling commits
         // its own centred item; a pager swipe is reconciled above.
     }
@@ -664,7 +666,7 @@ private fun GalleryViewerSnapshot(
     }
     fun finishViewerDrag(velocityY: Float, gateOpen: Boolean) {
         when (viewerVerticalRelease(dragOffset.floatValue, velocityY, dragThresholdPx,
-                flingThresholdPx, latestZoom, gateOpen)) {
+                flingThresholdPx, currentZoom.floatValue, gateOpen)) {
             ViewerVerticalSwipe.CLOSE -> {
                 returnToGallery()
             }
@@ -720,7 +722,7 @@ private fun GalleryViewerSnapshot(
                             val event = awaitPointerEvent(pass = PointerEventPass.Main)
                             val change = event.changes.firstOrNull { it.id == down.id }
                                 ?: break
-                            if (event.changes.size != 1 || latestZoom > 1.01f) {
+                            if (event.changes.size != 1 || currentZoom.floatValue > 1.01f) {
                                 cancelViewerDrag()
                                 break
                             }
@@ -823,7 +825,7 @@ private fun GalleryViewerSnapshot(
             key = { index -> index },
             beyondViewportPageCount = 1,
             pageSpacing = 12.dp,
-            userScrollEnabled = currentZoom <= 1.01f && !stripState.isScrollInProgress &&
+            userScrollEnabled = zoomAllowsPaging && !stripState.isScrollInProgress &&
                 !detailsShown,
             modifier = Modifier.fillMaxSize().testTag("atlas-main-pager")
                 // Take ownership as soon as a finger touches the photo; a real
@@ -872,7 +874,7 @@ private fun GalleryViewerSnapshot(
                     forceFresh = editorReturn.mustReload(media.uri),
                     refreshRevision = editorReturn.revision,
                     onZoomChanged = { level ->
-                        if (focused) currentZoom = level
+                        if (focused) currentZoom.floatValue = level
                     },
                     onToggleChrome = {
                         if (detailsShownMedia != null) settleDetails(false)
