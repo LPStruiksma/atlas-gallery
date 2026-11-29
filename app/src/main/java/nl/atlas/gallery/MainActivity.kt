@@ -4728,7 +4728,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 galleryGrant = searchGrant,
                                 request = nativeAlbum,
                                 people = discovery.status?.people,
-                                sorted = sorted,
+                                // The authorized source, not Pictures' sorted snapshot: the
+                                // route sorts by its own scope and must not wait on Pictures.
+                                sorted = media,
                                 gridState = nativePersonGridState,
                                 catalogueEpoch = publishedGallery.epoch,
                                 selectionRotationState = vm.pendingPersonSelectionRotationState,

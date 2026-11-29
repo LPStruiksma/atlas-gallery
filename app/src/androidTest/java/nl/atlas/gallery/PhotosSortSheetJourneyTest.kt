@@ -2,7 +2,10 @@ package nl.atlas.gallery
 
 import android.accessibilityservice.AccessibilityService
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
@@ -46,7 +49,9 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
     private val mode = if (dark) "dark" else "light"
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(PhotosSortNightModeRule(dark)).around(fixtures).around(ReviewedSortFixtureRule()).around(compose)
+        .around(PhotosSortNightModeRule(dark)).around(fixtures).around(ReviewedSortFixtureRule())
+        // Every scope starts unsaved (folder defaults to size descending) before the Activity composes.
+        .around(ScopedSortPrefsRule(ScopedSortPrefsRule.ALL_SCOPES)).around(compose)
 
     @Test fun everySortChoiceIsAccessibleSelectedAndClosesToPhotos() {
         compose.waitForNode(hasTestTag("atlas-photos-sort"))
@@ -198,8 +203,23 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
             compose.onNodeWithTag("atlas-media-sort-file_name").assertIsSelected()
             back()
             closed()
+            // The saved folder choice survives recreation of the Activity (set BEFORE this recreate).
+            compose.activityRule.scenario.recreate()
+            compose.awaitWindowSettled()
+            compose.waitForNode(hasTestTag("atlas-folder-sort"))
+            assertFixtureOrder(items.sortedBy { it.second }.map { it.first })
+            // A multi-result query keeps the saved order, and the viewer and Back keep it too.
             compose.tap(hasTestTag("atlas-search-expand"))
             compose.waitForNode(hasTestTag("atlas-scoped-search-field"))
+            val nameOrder = items.sortedBy { it.second }.map { it.first }
+            compose.typeText(hasTestTag("atlas-scoped-search-field"), "IMG_HEADER_FIXTURE")
+            assertFixtureOrder(nameOrder)
+            compose.tap(tile(nameOrder[0]))
+            compose.waitForNode(hasTestTag("atlas-photo-counter") and hasText("1 of ${nameOrder.size}"))
+            back()
+            compose.waitForNode(hasTestTag("atlas-scoped-search-field"))
+            assertFixtureOrder(nameOrder)
+            compose.onNodeWithTag("atlas-scoped-search-field").performTextClearance()
             val single = items.first()
             compose.typeText(hasTestTag("atlas-scoped-search-field"), single.second)
             compose.waitForNode(hasTestTag("atlas-timeline-media-${single.first}") or hasTestTag("atlas-grid-media-${single.first}-photo"))
@@ -207,6 +227,7 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
             compose.waitForNode(hasTestTag("atlas-photo-counter") and hasText("1 of 1"))
             back()
             compose.waitForNode(hasTestTag("atlas-scoped-search-field"))
+            compose.onNodeWithTag("atlas-scoped-search-field").performTextClearance()
             compose.typeText(hasTestTag("atlas-scoped-search-field"), "no-such-sort-fixture")
             compose.waitForNode(hasTestTag("atlas-feature-grid-empty") or hasText("No results", substring = true))
             compose.awaitScreenStill("sort1-177-folder-empty-$mode")
@@ -217,25 +238,17 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
             val type = hasTestTag("atlas-insights-row") and
                 androidx.compose.ui.test.hasContentDescription("opens largest files first", substring = true) and
                 androidx.compose.ui.test.hasContentDescription("Photos,", substring = true)
-            // The folder label changed; type rows still advertise the default.
-            compose.onNodeWithTag("atlas-insights-list").performScrollToNode(type)
-            compose.tap(type)
-            compose.waitForNode(hasTestTag("atlas-insights-sort"))
-            compose.tap(hasTestTag("atlas-insights-sort"))
-            compose.waitForNode(hasTestTag("atlas-media-sort-size"))
-            compose.onNodeWithTag("atlas-media-sort-size").assertIsSelected()
-            compose.tap(hasTestTag("atlas-media-sort-file_name"))
-            closed()
-            back()
-            compose.waitForNode(hasTestTag("atlas-insights-list"))
-            compose.onNodeWithTag("atlas-insights-list").performScrollToNode(type)
-            compose.tap(type)
-            compose.waitForNode(hasTestTag("atlas-insights-sort"))
-            compose.tap(hasTestTag("atlas-insights-sort"))
-            compose.waitForNode(hasTestTag("atlas-media-sort-size"))
-            compose.onNodeWithTag("atlas-media-sort-size").assertIsSelected()
-            back()
-            closed()
+            // The folder label changed; type and year rows still advertise the default.
+            verifyVisitLocalInsightsRoute(type, items)
+            val years = fixtureYears()
+            val year = years.values.maxOf { it }
+            val yearRow = hasTestTag("atlas-insights-row") and
+                androidx.compose.ui.test.hasContentDescription("opens largest files first", substring = true) and
+                SemanticsMatcher("row starting with $year,") { node ->
+                    node.config.getOrNull(SemanticsProperties.ContentDescription)
+                        ?.any { it.startsWith("$year, ") } == true
+                }
+            verifyVisitLocalInsightsRoute(yearRow, items.filter { years[it.first] == year })
             org.junit.Assert.assertEquals("FILE_NAME", prefs.getString("folder.key", null))
             org.junit.Assert.assertEquals(untouched, prefs.all.filterKeys { it.startsWith("pictures.") || it.startsWith("album.") })
             org.junit.Assert.assertTrue(prefs.all.keys.none { it.startsWith("insights.") })
@@ -304,6 +317,77 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
         }
     }
 
+    /**
+     * A type or year row: opens size descending every visit, an explicit re-sort lasts for that
+     * visit including Activity recreation, and exit then re-entry starts size descending again.
+     * These scopes also hold non-fixture media, so only the fixtures' relative order is compared
+     * (all of them must be present); scoped membership is proven by the folder and person tests.
+     */
+    private fun verifyVisitLocalInsightsRoute(row: SemanticsMatcher, scope: List<Triple<Long, String, Long>>) {
+        val largestFirst = scope.sortedWith(compareByDescending<Triple<Long, String, Long>> { it.third }
+            .thenBy { it.first }).map { it.first }
+        val byName = scope.sortedBy { it.second }.map { it.first }
+        fun enter() {
+            compose.waitForNode(hasTestTag("atlas-insights-list"))
+            compose.onNodeWithTag("atlas-insights-list").performScrollToNode(row)
+            compose.tap(row)
+            compose.waitForNode(hasTestTag("atlas-insights-sort"))
+        }
+        fun openSheet() {
+            compose.tap(hasTestTag("atlas-insights-sort"))
+            compose.waitForNode(hasTestTag("atlas-media-sort-size"))
+        }
+        enter()
+        assertFixtureRelativeOrder(largestFirst)
+        openSheet()
+        compose.onNodeWithTag("atlas-media-sort-size").assertIsSelected()
+        compose.onNodeWithTag("atlas-media-sort-direction-descending").assertIsSelected()
+        compose.tap(hasTestTag("atlas-media-sort-file_name"))
+        closed()
+        openSheet()
+        compose.tap(hasTestTag("atlas-media-sort-direction-ascending"))
+        closed()
+        assertFixtureRelativeOrder(byName)
+        compose.activityRule.scenario.recreate()
+        compose.awaitWindowSettled()
+        compose.waitForNode(hasTestTag("atlas-insights-sort"))
+        assertFixtureRelativeOrder(byName)
+        openSheet()
+        compose.onNodeWithTag("atlas-media-sort-file_name").assertIsSelected()
+        compose.onNodeWithTag("atlas-media-sort-direction-ascending").assertIsSelected()
+        back()
+        closed()
+        back()
+        enter()
+        assertFixtureRelativeOrder(largestFirst)
+        openSheet()
+        compose.onNodeWithTag("atlas-media-sort-size").assertIsSelected()
+        back()
+        closed()
+        back()
+    }
+
+    private fun fixtureYears(): Map<Long, Int> {
+        val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+        val out = mutableMapOf<Long, Int>()
+        resolver.query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(android.provider.MediaStore.MediaColumns._ID,
+                android.provider.MediaStore.Images.Media.DATE_TAKEN,
+                android.provider.MediaStore.MediaColumns.DATE_ADDED),
+            "${android.provider.MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+            arrayOf("Pictures/ATLAS-Header-Fixture/"), null)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val millis = cursor.getLong(1).takeIf { it > 0L } ?: (cursor.getLong(2) * 1000L)
+                out[cursor.getLong(0)] = java.time.Instant.ofEpochMilli(millis)
+                    .atZone(java.time.ZoneId.systemDefault()).year
+            }
+        }
+        check(out.size == 6) { "expected 6 synthetic fixtures, found ${out.size}" }
+        return out
+    }
+
+    private fun tile(id: Long) = hasTestTag("atlas-timeline-media-$id") or hasTestTag("atlas-grid-media-$id-photo")
+
     private fun fixtureOrder(): List<Triple<Long, String, Long>> {
         val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
         val rows = mutableListOf<Triple<Long, String, Long>>()
@@ -319,17 +403,26 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
         return rows
     }
 
+    /** Every media tile on screen, in reading order: nothing outside [expected] may be present. */
+    private fun visibleTileIds(): List<Long> =
+        compose.onAllNodes(SemanticsMatcher("media tiles") { node ->
+            fixtureId(node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()) != null
+        }, useUnmergedTree = true).fetchSemanticsNodes()
+            .sortedWith(compareBy({ it.boundsInRoot.top.toInt() / 8 }, { it.boundsInRoot.left }))
+            .mapNotNull { fixtureId(it.config[SemanticsProperties.TestTag]) }
+            .distinct()
+
+    /** Complete scope: exactly these tiles, in exactly this order. A leaked tile fails. */
     private fun assertFixtureOrder(expected: List<Long>) {
-        compose.awaitThat("all scoped fixture tiles in expected reading order", timeoutMs = 60_000L) {
-            val tags = androidx.compose.ui.test.SemanticsMatcher("fixture tiles") { node ->
-                val tag = node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag).orEmpty()
-                fixtureId(tag)?.let { it in expected } == true
-            }
-            val ids = compose.onAllNodes(tags, useUnmergedTree = true).fetchSemanticsNodes()
-                .sortedWith(compareBy({ it.boundsInRoot.top.toInt() / 8 }, { it.boundsInRoot.left }))
-                .mapNotNull { fixtureId(it.config[androidx.compose.ui.semantics.SemanticsProperties.TestTag]) }
-                .distinct()
-            ids == expected
+        compose.awaitThat("exactly the scoped tiles $expected in order", timeoutMs = 60_000L) {
+            visibleTileIds() == expected
+        }
+    }
+
+    /** For scopes that also hold non-fixture media: the fixtures, all present, in this order. */
+    private fun assertFixtureRelativeOrder(expected: List<Long>) {
+        compose.awaitThat("fixture tiles $expected in order among the scope", timeoutMs = 60_000L) {
+            visibleTileIds().filter { it in expected } == expected
         }
     }
 

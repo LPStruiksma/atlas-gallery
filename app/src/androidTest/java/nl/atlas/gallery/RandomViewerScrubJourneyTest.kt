@@ -48,28 +48,15 @@ class RandomViewerScrubJourneyTest {
     private val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain =
-        RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)
+        RuleChain.outerRule(S24DisplayRule()).around(fixtures)
+            // Seeded before the Activity composes; restored afterwards (see the rule).
+            .around(ScopedSortPrefsRule(ScopedSortPrefsRule.ALL_SCOPES, mapOf(
+                "album.key" to "DATE_CREATED", "album.direction" to "DESCENDING",
+                "album.seed" to 12345L)))
+            .around(compose)
 
     @Test fun filmstripScrubAndReleaseNeverReshufflesRandomOrder() {
-        val prefs = compose.activity.getSharedPreferences("atlas_media_sort", android.content.Context.MODE_PRIVATE)
-        val old = prefs.all.filterKeys { it.startsWith("album.") || it.startsWith("pictures.") }
-        try {
-            // The folder scope is active at launch; the album scope is loaded on entry.
-            check(prefs.edit().putString("album.key", "DATE_CREATED")
-                .putString("album.direction", "DESCENDING").putLong("album.seed", 12345L).commit())
-            verifyRandomJourney()
-        } finally {
-            val editor = prefs.edit()
-            prefs.all.keys.filter { it.startsWith("album.") || it.startsWith("pictures.") }
-                .forEach { editor.remove(it) }
-            old.forEach { (key, value) ->
-                when (value) {
-                    is String -> editor.putString(key, value)
-                    is Long -> editor.putLong(key, value)
-                }
-            }
-            check(editor.commit())
-        }
+        verifyRandomJourney()
     }
 
     private fun verifyRandomJourney() {
@@ -156,6 +143,13 @@ class RandomViewerScrubJourneyTest {
         val reshuffled = sortMedia(records, MediaSort(MediaSortKey.RANDOM, SortDirection.DESCENDING), 12346L).map { it.name }
         assertNotEquals("Reshuffle must pick a different order", expected, reshuffled)
         assertGridOrder("album after Reshuffle", records, reshuffled)
+        // Pictures and the album kept separate saved choices throughout.
+        val prefs = compose.activity.getSharedPreferences(
+            ScopedSortPrefsRule.PREFS, android.content.Context.MODE_PRIVATE)
+        compose.awaitThat("album and Pictures preferences stay independent") {
+            prefs.getString("album.key", null) == "RANDOM" && prefs.getLong("album.seed", 0L) == 12346L &&
+                prefs.getString("pictures.key", null) == "RANDOM"
+        }
     }
 
     /** The 40 fixtures as the app reads them (id, display name, volume). */

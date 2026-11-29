@@ -31,4 +31,10 @@ assert.match(person, /sort = mediaSort\.toTimelineSort\(\)/);
 assert.match(person, /mediaSort = mediaSort/);
 assert.match(scoped, /currentSortedCatalogOrNull\(snapshot, source, state\.sort, state\.seed\)/);
 assert.match(sheet, /verticalScroll\(rememberScrollState\(\)\)/);
+// Visit-local Insights order must survive recreation of the same visit (saved state, no preferences).
+assert.match(scoped, /rememberSaveable\(album, volume, saver = transientInsightsSortSaver\)/);
+assert.match(scoped, /listSaver<ScopedMediaSortState, Any>/);
+assert.doesNotMatch(scoped.slice(scoped.indexOf('transientInsightsSortSaver'), scoped.indexOf('internal fun rememberScopedMediaSort')), /getSharedPreferences/);
+// The native-person route gets the authorized source, not Pictures' sorted snapshot.
+assert.match(main, /sorted = media,\n\s+gridState = nativePersonGridState/);
 console.log('SORT-1 scoped detail host contract OK');

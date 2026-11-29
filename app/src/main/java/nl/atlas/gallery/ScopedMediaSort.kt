@@ -7,6 +7,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import nl.atlas.gallery.featuregrid.TimelineSort
@@ -15,7 +17,8 @@ import nl.atlas.gallery.featuregrid.TimelineSort
 internal class ScopedMediaSortState(
     val scope: String,
     private val preferences: SharedPreferences?,
-    defaultSort: MediaSort = MediaSort.default
+    defaultSort: MediaSort = MediaSort.default,
+    initialSeed: Long? = null
 ) {
     var sort by mutableStateOf(MediaSort(
         MediaSortKey.entries.firstOrNull {
@@ -26,7 +29,7 @@ internal class ScopedMediaSortState(
         } ?: defaultSort.direction
     ))
         private set
-    var seed by mutableLongStateOf(preferences?.getLong("$scope.seed", 12345L) ?: 12345L)
+    var seed by mutableLongStateOf(initialSeed ?: preferences?.getLong("$scope.seed", 12345L) ?: 12345L)
         private set
 
     fun choose(value: MediaSort) {
@@ -43,11 +46,25 @@ internal class ScopedMediaSortState(
 
 internal val insightsInitialSort = MediaSort(MediaSortKey.SIZE, SortDirection.DESCENDING)
 
-// Type/year routes have a visit-local sort, never a saved preference. Route changes
-// (including exit) discard it, while viewer navigation within a route retains it.
+// Type/year routes have a visit-local sort, never a saved preference. It survives Activity
+// recreation of the same visit (saved instance state: only a sort key, direction and seed,
+// no path or media ID), while a route change, including exit, discards it.
+private val transientInsightsSortSaver = listSaver<ScopedMediaSortState, Any>(
+    save = { listOf(it.sort.key.name, it.sort.direction.name, it.seed) },
+    restore = { saved ->
+        val key = MediaSortKey.entries.firstOrNull { it.name == saved.getOrNull(0) }
+        val direction = SortDirection.entries.firstOrNull { it.name == saved.getOrNull(1) }
+        val seed = saved.getOrNull(2) as? Long
+        if (key == null || direction == null || seed == null) null
+        else ScopedMediaSortState("insights", null, MediaSort(key, direction), seed)
+    }
+)
+
 @Composable
 internal fun rememberTransientInsightsSort(album: String?, volume: String?): ScopedMediaSortState =
-    remember(album, volume) { ScopedMediaSortState("insights", null, insightsInitialSort) }
+    rememberSaveable(album, volume, saver = transientInsightsSortSaver) {
+        ScopedMediaSortState("insights", null, insightsInitialSort)
+    }
 
 @Composable
 internal fun rememberScopedMediaSort(scope: String): ScopedMediaSortState {
