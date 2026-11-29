@@ -7,8 +7,10 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -94,6 +96,7 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
             val card = hasTestTag("atlas-album-card") and
                 hasText("ATLAS-Header-Fixture", substring = true)
             compose.tap(card)
+            compose.waitForNode(hasTestTag("atlas-header-title") and hasText("ATLAS-Header-Fixture", substring = true))
             compose.waitForNode(hasTestTag("atlas-album-sort"))
             compose.tap(hasTestTag("atlas-album-sort"))
             compose.waitForNode(hasTestTag("atlas-media-sort-file_name"))
@@ -113,11 +116,13 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
             compose.waitForNode(hasTestTag("atlas-media-sort-direction-ascending"))
             compose.onNodeWithTag("atlas-media-sort-file_name").assertIsSelected()
             compose.onNodeWithTag("atlas-media-sort-direction-ascending").assertIsSelected()
+            compose.awaitScreenStill("sort1-177-album-name-$mode")
             saveUiEvidence("sort1-177-album-name-$mode.png")
             back()
             closed()
             back()
             compose.tap(card)
+            compose.waitForNode(hasTestTag("atlas-header-title") and hasText("ATLAS-Header-Fixture", substring = true))
             compose.tap(hasTestTag("atlas-album-sort"))
             compose.waitForNode(hasTestTag("atlas-media-sort-file_name"))
             compose.onNodeWithTag("atlas-media-sort-file_name").assertIsSelected()
@@ -126,6 +131,48 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
         } finally {
             prefs.edit().putString("album.key", oldAlbumKey)
                 .putString("album.direction", oldAlbumDirection).apply()
+        }
+    }
+
+    @Test fun folderSortSheetFromInsights() {
+        val prefs = compose.activity.getSharedPreferences("atlas_media_sort", android.content.Context.MODE_PRIVATE)
+        val old = prefs.all.filterKeys { it.startsWith("folder.") }
+        try {
+            compose.tap(hasTestTag("atlas-header-more"))
+            compose.waitForNode(hasTestTag("atlas-library-status"))
+            compose.tap(hasTestTag("atlas-library-status"))
+            compose.waitForNode(hasTestTag("atlas-settings-library-insights"))
+            compose.tap(hasTestTag("atlas-settings-library-insights"))
+            compose.waitForNode(hasTestTag("atlas-insights-list"))
+            val folder = hasTestTag("atlas-insights-row") and
+                androidx.compose.ui.test.hasContentDescription("ATLAS-Header-Fixture", substring = true)
+            if (!compose.exists(folder)) {
+                compose.tap(hasTestTag("atlas-insights-all-folders"))
+                compose.onNodeWithTag("atlas-insights-list").performScrollToNode(folder)
+            }
+            compose.tap(folder)
+            compose.waitForNode(hasTestTag("atlas-folder-sort"))
+            compose.tap(hasTestTag("atlas-folder-sort"))
+            compose.waitForNode(hasTestTag("atlas-media-sort-file_name"))
+            compose.tap(hasTestTag("atlas-media-sort-file_name"))
+            closed()
+            compose.tap(hasTestTag("atlas-folder-sort"))
+            compose.waitForNode(hasTestTag("atlas-media-sort-file_name"))
+            compose.onNodeWithTag("atlas-media-sort-file_name").assertIsSelected()
+            compose.awaitScreenStill("sort1-177-folder-name-$mode")
+            saveUiEvidence("sort1-177-folder-name-$mode.png")
+            back()
+            closed()
+        } finally {
+            val editor = prefs.edit()
+            prefs.all.keys.filter { it.startsWith("folder.") }.forEach { editor.remove(it) }
+            old.forEach { (key, value) ->
+                when (value) {
+                    is String -> editor.putString(key, value)
+                    is Long -> editor.putLong(key, value)
+                }
+            }
+            check(editor.commit())
         }
     }
 

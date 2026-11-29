@@ -2186,10 +2186,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val searched = searchSnapshot?.results
     val searchPending = searchActive && (sortPending || searched == null)
     val personAlbumSnapshot = rememberAsyncPersonAlbum(
-        sorted, people, personFilter, personBwFolderOnly)
+        media, people, personFilter, personBwFolderOnly)
     val selectedPersonPhotos = rememberScopedSortedMedia(currentPersonAlbumOrNull(
-        personAlbumSnapshot, sorted, people, personFilter, personBwFolderOnly), reviewedPersonSort)
-    val personAlbumPending = personFilter != null && sorted.isNotEmpty() &&
+        personAlbumSnapshot, media, people, personFilter, personBwFolderOnly), reviewedPersonSort)
+    val personAlbumPending = personFilter != null && media.isNotEmpty() &&
         selectedPersonPhotos == null
     // Selecting an already-built list is O(1). Do not use List-valued
     // Compose remember keys here: their structural equals() can compare
