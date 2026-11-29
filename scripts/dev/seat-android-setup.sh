@@ -7,19 +7,21 @@
 # It does NOT provide an accelerated emulator: without /dev/kvm, emulator proof stays in CI.
 #
 # Usage (run it, never source it):
-#   eval "$(bash scripts/dev/seat-android-setup.sh)"
-# Progress and errors go to stderr. On success the only stdout line is
-# `export ANDROID_HOME=...`, so a failure leaves the calling shell untouched.
+#   seat_env="$(bash scripts/dev/seat-android-setup.sh)" && eval "$seat_env" && gradle ...
+# Capture first, then eval: a bare `eval "$(...)"` would hide a failed setup, because
+# eval of empty output succeeds. Progress and errors go to stderr. On success the only
+# stdout line is `export ANDROID_HOME=...`, so a failure leaves the calling shell untouched.
 #
 # What it changes outside the repository, and how to undo it:
-#   1. The SDK directory ($ANDROID_HOME, default /opt/android-sdk): delete that directory.
+#   1. The SDK directory ($ANDROID_HOME, default /opt/android-sdk): delete it, but only if this
+#      script created it. An SDK that existed before and is shared with other work stays.
 #   2. One Gradle init script, atlas-seat-central-mirror.gradle, in the Gradle user home
 #      ($GRADLE_USER_HOME, default ~/.gradle) under init.d/: delete that one file.
 #      An existing file of that name with other content is never overwritten.
 #      Set ATLAS_SEAT_NO_MIRROR=1 to skip the init script.
 
 if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
-  echo "seat-android-setup: run this script, do not source it: eval \"\$(bash scripts/dev/seat-android-setup.sh)\"" >&2
+  echo "seat-android-setup: run this script, do not source it: seat_env=\"\$(bash scripts/dev/seat-android-setup.sh)\" && eval \"\$seat_env\"" >&2
   return 2
 fi
 set -euo pipefail

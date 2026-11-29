@@ -131,6 +131,43 @@ class SeatAndroidSetupTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.home / ".gradle").exists())
 
+    def documented_caller(self, **extra: str) -> subprocess.CompletedProcess[str]:
+        # The exact invocation from docs/testing/SEAT_LOCAL_BUILD.md, with a sentinel as "gradle".
+        _write_exec(self.bin / "gradle", '#!/usr/bin/env bash\necho "GRADLE-RAN ANDROID_HOME=$ANDROID_HOME"\n')
+        caller = (
+            f'seat_env="$(bash "{SCRIPT}")" && eval "$seat_env" && '
+            "gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon"
+        )
+        return subprocess.run(
+            ["bash", "-c", caller], env=self.env(**extra), capture_output=True, text=True
+        )
+
+    def test_documented_caller_runs_gradle_after_success(self) -> None:
+        result = self.documented_caller()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), f"GRADLE-RAN ANDROID_HOME={self.sdk}")
+
+    def test_documented_caller_stops_before_gradle_on_each_failure(self) -> None:
+        init_dir = self.home / "conflict-gradle" / "init.d"
+        init_dir.mkdir(parents=True)
+        (init_dir / "atlas-seat-central-mirror.gradle").write_text("// mine\n")
+        cases = {
+            "download": {"STUB_CURL_FAIL": "1"},
+            "licenses": {"STUB_LICENSE_FAIL": "1"},
+            "packages": {"STUB_PACKAGE_FAIL": "1"},
+            "init conflict": {"GRADLE_USER_HOME": str(self.home / "conflict-gradle")},
+        }
+        for name, extra in cases.items():
+            with self.subTest(name):
+                result = self.documented_caller(**extra)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("GRADLE-RAN", result.stdout)
+
+    def test_docs_show_the_guarded_invocation(self) -> None:
+        doc = (ROOT / "docs" / "testing" / "SEAT_LOCAL_BUILD.md").read_text()
+        self.assertIn('seat_env="$(bash scripts/dev/seat-android-setup.sh)" && eval "$seat_env" &&', doc)
+        self.assertNotIn('\neval "$(bash scripts/dev/seat-android-setup.sh)"', doc)
+
     def test_sourcing_is_refused_and_leaves_shell_options_alone(self) -> None:
         probe = f'before="$-"; source "{SCRIPT}"; rc=$?; echo "rc=$rc same=$([ "$before" = "$-" ] && echo yes || echo no) alive=yes"'
         result = subprocess.run(
