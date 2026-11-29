@@ -186,6 +186,7 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
             compose.onNode(folder and androidx.compose.ui.test.hasContentDescription("opens with saved sort", substring = true)).assertExists()
             compose.tap(folder)
             compose.waitForNode(hasTestTag("atlas-folder-sort"))
+            assertFixtureOrder(items.sortedBy { it.second }.map { it.first })
             compose.tap(hasTestTag("atlas-folder-sort"))
             compose.waitForNode(hasTestTag("atlas-media-sort-file_name"))
             compose.onNodeWithTag("atlas-media-sort-file_name").assertIsSelected()
@@ -250,7 +251,7 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
         compose.awaitThat("all scoped fixture tiles in expected reading order", timeoutMs = 60_000L) {
             val tags = androidx.compose.ui.test.SemanticsMatcher("fixture tiles") { node ->
                 val tag = node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag).orEmpty()
-                fixtureId(tag) in expected
+                fixtureId(tag)?.let { it in expected } == true
             }
             val ids = compose.onAllNodes(tags, useUnmergedTree = true).fetchSemanticsNodes()
                 .sortedWith(compareBy({ it.boundsInRoot.top.toInt() / 8 }, { it.boundsInRoot.left }))
