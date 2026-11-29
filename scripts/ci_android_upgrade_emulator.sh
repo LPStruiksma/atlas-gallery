@@ -375,32 +375,49 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
       # </dev/null: adb shell would otherwise read the rest of the list.
       # atlas_listener_selftest turns on AtlasRunListenerSelfTest; no other test reads it.
       start_seconds=$SECONDS
+      instrument_rc=0
       adb shell am instrument -w -r "${listener_args[@]}" -e atlas_rc5_ime_poll "$ime_poll" "${selftest_args[@]}" \
-        -e class "$stress_target" "$RUNNER" > "$stress_out" 2>&1 < /dev/null || true
+        -e class "$stress_target" "$RUNNER" > "$stress_out" 2>&1 < /dev/null || instrument_rc=$?
       duration=$((SECONDS - start_seconds))
       run_id="$SHARD_INDEX-$arm-${stress_target##*.}-$stress_run"
       cp "$stress_out" "ui-evidence/rc5-920-$run_id-instrument.txt"
+      log="ui-evidence/rc5-920-$run_id-logcat.txt"
+      log_rc=0
       timeout 30 adb logcat -d -v time -s ATLAS_BASELINE:V ATLAS_DIAG:V ATLAS_TESTKIT:V ATLAS_TOUCH1:V AtlasSystemWindows:V \
-        > "ui-evidence/rc5-920-$run_id-logcat.txt" || true
-      callbacks="$(grep -c "RC5_CALLBACK mode=" "ui-evidence/rc5-920-$run_id-logcat.txt" || true)"
-      passed_tests="$(sed -nE 's/^OK \(([0-9]+) tests?\)$/\1/p' "$stress_out" | tail -1)"
-      if [[ "$arm" == "OFF" ]]; then
-        if [[ ! "$passed_tests" =~ ^[1-9][0-9]*$ ]]; then
-          echo "::error::OFF arm launched no tests"
-          stress_fail=1
-        elif [[ "$callbacks" != "0" ]]; then
+        > "$log" || log_rc=$?
+      callbacks="$(grep -c 'RC5_CALLBACK mode=' "$log" || true)"
+      mode_callbacks="$(grep -Fc "RC5_CALLBACK mode=$arm " "$log" || true)"
+      # One unambiguous JUnit summary, including actual failures; no last-line fallback.
+      mapfile -t summaries < <(tr -d '\r' < "$stress_out" | sed -nE \
+        -e 's/^OK \(([0-9]+) tests?\)$/\1 0/p' \
+        -e 's/^Tests run: ([0-9]+),[[:space:]]+Failures: ([0-9]+)[[:space:]]*$/\1 \2/p')
+      tests=unknown
+      failures=unknown
+      summary=invalid
+      if [[ "${#summaries[@]}" == 1 ]]; then
+        read -r tests failures <<< "${summaries[0]}"
+        if [[ "$tests" =~ ^[1-9][0-9]*$ && "$failures" =~ ^(0|[1-9][0-9]*)$ ]] &&
+          (( failures <= tests )) &&
+          [[ "$(grep -c '^INSTRUMENTATION_STATUS_CODE: 1[[:space:]]*$' "$stress_out" || true)" == "$tests" ]] &&
+          [[ "$(grep -c '^INSTRUMENTATION_CODE: -1[[:space:]]*$' "$stress_out" || true)" == 1 ]]; then
+          summary=complete
+        fi
+      fi
+      if [[ "$summary" != complete || "$log_rc" != 0 ]]; then
+        echo "::error::RC5 missing/ambiguous summary or log capture: $run_id"
+        stress_fail=1
+      elif [[ "$arm" == OFF ]]; then
+        if [[ "$callbacks" != 0 ]]; then
           echo "::error::OFF listener unexpectedly active: $callbacks callbacks"
           stress_fail=1
         fi
-      else
-        if [[ ! "$passed_tests" =~ ^[1-9][0-9]*$ || "$callbacks" != "$passed_tests" ]] || ! grep -Fq "RC5_CALLBACK mode=$arm " "ui-evidence/rc5-920-$run_id-logcat.txt"; then
-          echo "::error::Listener callbacks/mode mismatch in $arm (tests=$passed_tests callbacks=$callbacks)"
-          stress_fail=1
-        fi
+      elif [[ "$callbacks" != "$tests" || "$mode_callbacks" != "$callbacks" ]]; then
+        echo "::error::Listener callbacks/mode mismatch in $arm (tests=$tests callbacks=$callbacks expected_mode=$mode_callbacks)"
+        stress_fail=1
       fi
-      echo "RC5_920 arm=$arm shard=$SHARD_INDEX class=$stress_target repeat=$stress_run/$stress_count seconds=$duration tests=$passed_tests callbacks=$callbacks"
-      grep -E 'checked [0-9]+ test|ATLAS_DIAG|drift |listener testStarted skipped' "ui-evidence/rc5-920-$run_id-logcat.txt" || true
-      if grep -Eq '^OK \([1-9][0-9]* tests?\)' "$stress_out"; then
+      echo "RC5_920 arm=$arm shard=$SHARD_INDEX class=$stress_target repeat=$stress_run/$stress_count seconds=$duration tests=$tests callbacks=$callbacks failures=$failures summary=$summary mode_callbacks=$mode_callbacks instrument_rc=$instrument_rc log_rc=$log_rc"
+      grep -E 'checked [0-9]+ test|ATLAS_DIAG|drift |listener testStarted skipped' "$log" || true
+      if [[ "$summary" == complete && "$failures" == 0 && "$instrument_rc" == 0 ]]; then
         echo "STRESS $stress_target run $stress_run/$stress_count: PASS"
       else
         echo "STRESS $stress_target run $stress_run/$stress_count: FAIL"
@@ -414,6 +431,63 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
       echo "::endgroup::"
     done
   done < scripts/ci-opt-in/stress-classes
+  # Separate post-measurement proof, never included in the stress totals or timing.
+  if [[ "$arm" != OFF ]]; then
+    self_class=nl.atlas.gallery.testkit.AtlasRunListenerSelfTest
+    self_a=a_leavesTheKeyboardUpAndADisplayOverride
+    self_b=b_startsWithTheBaseline
+    self_c=c_failsOnPurpose
+    self_prefix="ui-evidence/rc5-920-$SHARD_INDEX-$arm-selftest"
+    self_out="$self_prefix-instrument.txt"
+    self_log="$self_prefix-logcat.txt"
+    self_rc=0
+    self_log_rc=0
+    adb logcat -c
+    adb shell am instrument -w -r "${listener_args[@]}" -e atlas_rc5_ime_poll "$ime_poll" \
+      -e atlas_listener_selftest true -e class "$self_class" "$RUNNER" \
+      > "$self_out" 2>&1 < /dev/null || self_rc=$?
+    timeout 30 adb logcat -d -v time -s ATLAS_BASELINE:V ATLAS_DIAG:V ATLAS_TESTKIT:V \
+      > "$self_log" || self_log_rc=$?
+    echo "::group::RC5 listener self-test $arm shard=$SHARD_INDEX"
+    cat "$self_out" "$self_log"
+    echo "::endgroup::"
+    # The runner emits a class/method bundle before each start or terminal code.
+    # Require the entire ordered event sequence; skips, assumption failures and
+    # incomplete execution cannot masquerade as a successful restoration.
+    self_events="$(tr -d '\r' < "$self_out" | awk '
+      /^INSTRUMENTATION_STATUS: class=/ { cls=substr($0,index($0,"=")+1) }
+      /^INSTRUMENTATION_STATUS: test=/ { method=substr($0,index($0,"=")+1) }
+      /^INSTRUMENTATION_STATUS_CODE: / {
+        print cls "#" method " " $2
+        cls=""; method=""
+      }')"
+    expected_events="$(printf '%s\n' \
+      "$self_class#$self_a 1" "$self_class#$self_a 0" \
+      "$self_class#$self_b 1" "$self_class#$self_b 0" \
+      "$self_class#$self_c 1" "$self_class#$self_c -2")"
+    self_callbacks="$(sed -nE 's/^.*RC5_CALLBACK mode=([^ ]+) test=(.*)$/\1 \2/p' "$self_log")"
+    expected_callbacks="$(printf '%s\n' "$arm $self_class#$self_a" "$arm $self_class#$self_b" "$arm $self_class#$self_c")"
+    if [[ "$self_rc" == 0 && "$self_log_rc" == 0 &&
+          "$self_events" == "$expected_events" && "$self_callbacks" == "$expected_callbacks" &&
+          "$(grep -c 'RC5_CALLBACK mode=' "$self_log" || true)" == 3 &&
+          "$(grep -cE '^Tests run: 3,[[:space:]]+Failures: 1[[:space:]]*$' "$self_out" || true)" == 1 &&
+          "$(grep -c '^INSTRUMENTATION_CODE: -1[[:space:]]*$' "$self_out" || true)" == 1 &&
+          "$(grep -c 'ATLAS_DIAG(' "$self_log" || true)" == 1 ]] &&
+      grep -Fq 'deliberate failure: the log must show one ATLAS_DIAG line for this test' "$self_out" &&
+      grep -E 'ATLAS_BASELINE.*drift .*display .*left by ' "$self_log" | grep -Fq "left by $self_class#$self_a" &&
+      grep -F "ATLAS_DIAG(" "$self_log" | grep -Fq "$self_class#$self_c " &&
+      grep -Eq 'ATLAS_BASELINE.*checked 3 test\(s\) in [0-9]+ ms' "$self_log" &&
+      ! grep -Eq 'ATLAS_BASELINE.*(listener .* skipped:|restore incomplete:|restore keyboard still up)' "$self_log" &&
+      ! grep -Eq '^OK \(' "$self_out"; then
+      echo "RC5_920_SELFTEST arm=$arm shard=$SHARD_INDEX result=valid starts=3 intentional_failures=1 callbacks=3 restoration=proved"
+    else
+      echo "::error::RC5_920_SELFTEST arm=$arm shard=$SHARD_INDEX result=invalid instrument_rc=$self_rc log_rc=$self_log_rc"
+      printf 'Observed events:\n%s\nObserved callbacks:\n%s\n' "$self_events" "$self_callbacks"
+      stress_fail=1
+    fi
+  else
+    echo "RC5_920_SELFTEST arm=OFF shard=$SHARD_INDEX result=not-applicable"
+  fi
   echo "NOTICE: RC5 #920 disposable proof head for arm=$arm, full suite skipped; NEVER MERGE"
   exit "$stress_fail"
 fi
