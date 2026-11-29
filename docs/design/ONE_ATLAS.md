@@ -1,6 +1,6 @@
 # One Atlas · holistic UX audit and direction
 
-**Status: approved by Lukas on 2026-11-29 20:59Z** (decision card "Approve the One Atlas direction so I can file the build units?", answer "Yes, file the units", [project thread](https://claude.ai/code/project/chan_019fpwdUqfs3YPXgjhfPFHRe?thread=cmsg_019fpwdUqfs3YPXgjhfPFHReVfDTMhvyni6WJmPLiFpski)). This page sits beside [`QUIET_FRAME.md`](QUIET_FRAME.md) (look) as the rulebook for **structure, naming and shared patterns**. The three open choices in section 5 are not decided by that approval.
+**Status: approved by Lukas on 2026-11-29 20:59Z** (decision card "Approve the One Atlas direction so I can file the build units?", answer "Yes, file the units", [project thread](https://claude.ai/code/project/chan_019fpwdUqfs3YPXgjhfPFHRe?thread=cmsg_019fpwdUqfs3YPXgjhfPFHReVfDTMhvyni6WJmPLiFpski)). This page sits beside [`QUIET_FRAME.md`](QUIET_FRAME.md) (look) as the rulebook for **structure, naming and shared patterns**. The three choices in section 5 were decided by Lukas at 21:05Z in the same thread.
 
 - Board with mockups: [One Atlas: design direction](https://claude.ai/artifact/DwphdNmE1oJejQEzUJdg1X)
 - Owner words (2026-11-29 20:46Z): "a lot of app components currently read as a sort of stack of individual components that have grown over time. For example, the settings screen is very unordered and a little bit chaotic. And I want to move towards something where it looks like it's been intentionally designed and intentionally made that way. And that is something I want to do across the entire app."
@@ -111,7 +111,7 @@ Each UI unit goes through Atlas Strategy's design preflight with a brief and sta
 
 Order: ONE-0, then ONE-1 and ONE-2 in parallel (strings and shared parts touch different lines), then ONE-3 and ONE-4, then the screens. ONE-5 waits for BRAND-L5.
 
-## 5. Open choices for Lukas
-- Theme: make it a real choice (Same as phone, Light, Dark) or drop the row.
-- "Cover photo" for a person replaces "profile picture".
-- Settings reached by a gear in Collections only, or also from Pictures.
+## 5. Choices decided by Lukas (2026-11-29 21:05Z)
+- Theme is a real choice in Settings: Same as phone, Light, Dark.
+- "Cover photo" is the one name, for a person and for an album. "Profile picture" goes.
+- Settings is reached by the gear in the Collections header only. Pictures has no gear.
