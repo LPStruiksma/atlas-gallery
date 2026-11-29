@@ -130,6 +130,13 @@ class ViewerRecordObservationTest {
         throw Stop(reason)
     }
 
+    /** Sampling cadence: a bounded accessibility-event wait that never matches, so it only paces. */
+    private fun pace(ms: Long) {
+        try {
+            ui.executeAndWaitForEvent({}, { false }, ms)
+        } catch (_: TimeoutException) { /* expected: the pacing interval elapsed */ }
+    }
+
     private fun atlas(limitMs: Long = 20000L) {
         await("atlas-focus", limitMs) { focused()?.takeIf { it.packageName?.toString() == context.packageName } }
     }
@@ -274,7 +281,7 @@ class ViewerRecordObservationTest {
             need(drift == null, drift ?: "")
             val wait = interval - (SystemClock.elapsedRealtime() - start)
             val left = window - (SystemClock.elapsedRealtime() - finishAt)
-            if (wait > 0 && left > wait) SystemClock.sleep(wait)
+            if (wait > 0 && left > wait) pace(wait)
         }
         need(samples.isNotEmpty(), "no-sample")
         status("obsResult", RecordDumpAnalyzer.classify(samples))
