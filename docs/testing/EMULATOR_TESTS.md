@@ -153,6 +153,8 @@ For cross-branch failure triage, run `python3 scripts/emulator_flake_census.py` 
 2. Decide which clock the missing event runs on before touching a timeout.
 3. A failure before any test ran (Maven 429, KVM, emulator boot) gets one re-run of that job per head. A failed assertion never does.
 4. Never fix a test by sleeping longer or retrying the tap: each hides what a person would hit.
+5. A system "isn't responding" dialog for the launcher is the emulator's, not ATLAS's (#1110). The shard script turns Android's error dialogs off (`hide_error_dialogs`), so a process that stops answering is ended instead of asking, and it prints the launcher's ANR record (`#1110 launcher ANR record`) before and after the suite. Read that group when the keyboard, a chooser or a real injected touch seems to go nowhere. An ATLAS ANR ends the app and fails its test.
+6. A PERF-A1A cold launch whose only cached draw got no FrameMetrics from the emulator is printed as `unmeasured_attempt` and repeated in a new process, at most twice per run (#1051). It never enters the timings; five exact completed-frame samples are still required.
 
 ## The ratchet
 

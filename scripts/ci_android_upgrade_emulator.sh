@@ -102,6 +102,58 @@ RECOVERY_ONLY="${ATLAS_RECOVERY_ONLY:-0}"
   echo "::error::Bad shard ${SHARD_INDEX}/${SHARD_COUNT}"; exit 1;
 }
 echo "Emulator shard $((SHARD_INDEX + 1)) of $SHARD_COUNT"
+
+# #1110: a "Launcher3 isn't responding" dialog can already be on screen when
+# this script starts (first seen 2.6 s into the first test of run 46181709309,
+# before any ATLAS code ran). Pressing Wait kept the launcher's stuck input
+# event alive: the dialog came back about every 6 s, 108 times in that shard,
+# and took focus from the keyboard, the share sheet and real injected touches.
+# So: (1) tell Android not to show error dialogs here. It then ends a process
+# that stops answering instead of asking, and the launcher restarts clean.
+# (2) Print what Android recorded about the launcher so the cause is in every
+# job log. (3) If a dialog is already up, restart the launcher once.
+# Diagnostics never fail the shard; an ATLAS ANR or crash still fails its test.
+launcher_anr_report_1110() {
+  echo "::group::#1110 launcher ANR record ($1)"
+  # logcat -c clears main/system/crash only; the events buffer keeps am_anr.
+  timeout 30 adb logcat -b events -d -v threadtime 2>/dev/null |
+    grep -E 'am_anr|am_kill.*com[.]android[.]launcher3|am_proc_died.*com[.]android[.]launcher3' |
+    tail -20 || echo "no launcher ANR, kill or death event in the events buffer"
+  timeout 30 adb shell dumpsys activity lastanr 2>/dev/null | head -40 || true
+  timeout 30 adb shell dumpsys activity exit-info com.android.launcher3 2>/dev/null | head -40 || true
+  echo "::endgroup::"
+}
+launcher_anr_guard_1110() {
+  local scale windows waited=0
+  adb shell settings put global hide_error_dialogs 1 || true
+  # Android re-reads that setting only when the configuration changes.
+  scale="$(adb shell settings get system font_scale 2>/dev/null | tr -d '\r' || true)"
+  [[ "$scale" =~ ^[0-9]+([.][0-9]+)?$ ]] || scale=1.0
+  adb shell settings put system font_scale 1.01 || true
+  sleep 1
+  adb shell settings put system font_scale "$scale" || true
+  launcher_anr_report_1110 "before the suite"
+  windows="$(timeout 30 adb shell dumpsys window windows 2>/dev/null | tr -d '\r' || true)"
+  if grep -Eqi "Application Not Responding|isn't responding" <<<"$windows"; then
+    echo "::warning::#1110 a system 'not responding' dialog was on screen before any ATLAS test; restarting the launcher once"
+    grep -Ei "Application Not Responding|isn't responding" <<<"$windows" | head -4 || true
+    adb shell am force-stop com.android.launcher3 || true
+    adb shell input keyevent KEYCODE_HOME || true
+    while (( waited < 30 )); do
+      windows="$(timeout 30 adb shell dumpsys window windows 2>/dev/null | tr -d '\r' || true)"
+      grep -Eqi "Application Not Responding|isn't responding" <<<"$windows" || break
+      sleep 1; waited=$((waited + 1))
+    done
+    if (( waited >= 30 )); then
+      echo "::warning::#1110 the dialog is still on screen after a launcher restart"
+    else
+      echo "#1110 dialog gone ${waited}s after the launcher restart"
+    fi
+  else
+    echo "#1110 no system 'not responding' dialog on screen before the suite"
+  fi
+}
+launcher_anr_guard_1110
 if [[ "$SHARD_COUNT" -gt 1 && "${ATLAS_SYNTHETIC_MISMATCH:-0}" == "1" ]]; then
   echo "::error::The signer-mismatch lane must run unsharded"; exit 1
 fi
@@ -363,6 +415,7 @@ if [[ "$SHARD_COUNT" -gt 1 ]]; then
     -Pandroid.testInstrumentationRunnerArguments.shardIndex="$SHARD_INDEX")
 fi
 gradle :app:connectedDebugAndroidTest "${shard_args[@]}" --no-daemon --stacktrace || connected_status=$?
+launcher_anr_report_1110 "after the suite"
 echo "::group::ATLAS_PERF10 synthetic MediaStore observer acceptance"
 # Synthetic-only metrics/flag categories from GalleryMediaStoreObserverJourneyTest.
 # Keep the bounded query even on a failed test so review can read the p50.
@@ -675,9 +728,19 @@ run_perf_a1_cached_frame() (
   # each printed; they never reach the latency aggregate. A cached draw whose
   # completed frame cannot be matched stays a hard failure.
   local invalid_attempts=0 max_invalid_attempts=2
+  # #1051: the emulator sometimes reports no FrameMetrics at or after the one
+  # frame that drew the cached grid (19 of 23 red PERF-A1A steps, 22-29 Nov:
+  # eligible_draws=1, metric_cb frozen, nearest metric 12-16 frames earlier).
+  # That launch has no measurable completion time, which is not evidence of a
+  # slow or missing cached grid. Count it as unmeasured: new process, printed,
+  # never in the aggregate, at most two per run. A third still fails the step,
+  # because then the witness itself is suspect. Five exact-match samples stay
+  # required.
+  local unreported_frames=0 max_unreported_frames=2 reseed=0
   while (( ${#times[@]} < 5 )); do
     i=$(( ${#times[@]} + 1 ))
-    if (( i > 1 )); then
+    if (( i > 1 )) || [[ "$reseed" == "1" ]]; then
+      reseed=0
       # The previous verify was in another runner process; rewrite the same
       # synthetic cache before this sample's timer starts.
       a1_phase seed seedCachedPicturesOutsideTimedWindow
@@ -731,6 +794,13 @@ run_perf_a1_cached_frame() (
       # At most four snapshots from this exact PID; diagnostic lines cannot
       # satisfy the completed-frame requirement or enter latency aggregates.
       printf '%s\n' "$capture" | grep "^event=frame_diag pid=$pid " | tail -4 || true
+      if [[ "$draw_seen" == "1" && "$match_seen" == "0" ]] &&
+         (( unreported_frames < max_unreported_frames )); then
+        unreported_frames=$(( unreported_frames + 1 ))
+        reseed=1
+        echo "ATLAS_PERF_A1 unmeasured_attempt index=$i pid=$pid reason=no_frame_metrics_for_cached_draw count=$unreported_frames max=$max_unreported_frames retry=new_process"
+        continue
+      fi
       echo "::error::PERF-A1A has no attributable completed cached grid frame"; exit 1;
     fi
     [[ "$logged_pid" == "$pid" && "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
@@ -779,16 +849,16 @@ run_perf_a1_cached_frame() (
     fi
     a1_phase verify verifyFreshPicturesAndCacheAfterColdFrame
   done
-  [[ "${#times[@]}" == "5" && "${#pids[@]}" == "$(( 5 + invalid_attempts ))" ]] || {
+  [[ "${#times[@]}" == "5" && "${#pids[@]}" == "$(( 5 + invalid_attempts + unreported_frames ))" ]] || {
     echo "::error::PERF-A1A fewer than five independent process-cold samples"; exit 1;
   }
   printf '%s\n' "${times[@]}" | sort -n | awk \
-    -v model="$model" -v api="$api" -v head="$head" -v inv="$invalid_attempts" '{
+    -v model="$model" -v api="$api" -v head="$head" -v inv="$invalid_attempts" -v unrep="$unreported_frames" '{
       v[NR]=$1
     } END {
       p50=v[int((NR*50+99)/100)]
       p95=v[int((NR*95+99)/100)]
-      printf "ATLAS_PERF_A1 aggregate mode=cold n=%d p50_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s invalid_attempts=%d\n", NR, p50, p95, model, api, head, inv
+      printf "ATLAS_PERF_A1 aggregate mode=cold n=%d p50_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s invalid_attempts=%d unmeasured_attempts=%d\n", NR, p50, p95, model, api, head, inv, unrep
     }'
 )
 
