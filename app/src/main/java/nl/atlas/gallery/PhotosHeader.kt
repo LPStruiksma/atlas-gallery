@@ -1,6 +1,8 @@
 package nl.atlas.gallery
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -177,8 +180,10 @@ internal fun MediaSortSheet(
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.testTag("atlas-photos-sort-sheet")
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
-            Text("Sort by", style = MaterialTheme.typography.titleLarge)
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
+            Text("Sort by", style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(12.dp))
             options.forEach { option ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
@@ -188,7 +193,8 @@ internal fun MediaSortSheet(
                     .testTag("atlas-media-sort-" + option.key),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(option.label, style = MaterialTheme.typography.bodyLarge)
+                    Text(option.label, style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f))
                     RadioButton(selected = selected.key == option.key, onClick = null)
                 }
             }
@@ -205,7 +211,8 @@ internal fun MediaSortSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(if (direction == SortDirection.ASCENDING) "Ascending" else "Descending",
-                            style = MaterialTheme.typography.bodyLarge)
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f))
                         RadioButton(selected = selected.direction == direction, onClick = null)
                     }
                 }
@@ -247,10 +254,14 @@ internal fun MediaSortSheet(
 
 /** Pictures' new sort action; the historical SortOrder overload remains for other tests. */
 @Composable
-internal fun PhotosSortAction(sort: MediaSort, onSort: (MediaSort) -> Unit, onShuffle: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
+internal fun PhotosSortAction(
+    sort: MediaSort, onSort: (MediaSort) -> Unit, onShuffle: () -> Unit,
+    tag: String = "atlas-photos-sort"
+) {
+    var expanded by remember(tag) { mutableStateOf(false) }
     IconButton(onClick = { expanded = true },
-        modifier = Modifier.size(AtlasSpace.MinimumTarget).testTag("atlas-photos-sort")) {
+        modifier = Modifier.size(if (tag == "atlas-photos-sort") AtlasSpace.MinimumTarget else 52.dp)
+            .testTag(tag)) {
         Icon(Icons.AutoMirrored.Filled.Sort,
             contentDescription = "Sort: ${mediaSortOptionLabel(sort.key)}")
     }

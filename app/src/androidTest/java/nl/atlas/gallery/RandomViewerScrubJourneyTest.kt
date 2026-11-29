@@ -29,7 +29,7 @@ import org.junit.runner.RunWith
 import kotlin.math.abs
 
 /**
- * #400 in the real Activity at the owner's S24+ size: with Photos set to
+ * #400 in the real Activity at the owner's S24+ size: with the fixture album set to
  * Random, opening a photo and scrubbing the viewer's filmstrip, releasing,
  * scrubbing back, going Back and reopening never changes the order.
  *
@@ -48,24 +48,34 @@ class RandomViewerScrubJourneyTest {
     private val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain =
-        RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)
+        RuleChain.outerRule(S24DisplayRule()).around(fixtures)
+            // Seeded before the Activity composes; restored afterwards (see the rule).
+            .around(ScopedSortPrefsRule(ScopedSortPrefsRule.ALL_SCOPES, mapOf(
+                "album.key" to "DATE_CREATED", "album.direction" to "DESCENDING",
+                "album.seed" to 12345L)))
+            .around(compose)
 
     @Test fun filmstripScrubAndReleaseNeverReshufflesRandomOrder() {
+        verifyRandomJourney()
+    }
+
+    private fun verifyRandomJourney() {
         val records = fixtureRecords()
         assertEquals("all fixtures inserted", FIXTURES, records.size)
         val expected = sortMedia(records, MediaSort(MediaSortKey.RANDOM, SortDirection.DESCENDING), 12345L).map { it.name }
         assertNotEquals("seeded order must differ from insertion order",
             records.sortedBy { it.id }.map { it.name }, expected)
 
-        // Photos -> Random, then the fixture album (it inherits the order).
+        // Photos and the fixture album choose their orders independently.
         waitFor(hasText("photos & videos", substring = true))
-        pickInSortSheet("atlas-media-sort-random")
+        pickInSortSheet("atlas-media-sort-file_name")
         waitFor(hasText("photos & videos", substring = true))
         compose.onNodeWithTag("atlas-nav-albums").performClick()
         val card = hasTestTag("atlas-album-card") and hasText(FOLDER, substring = true)
         waitFor(card)
         compose.onNode(card).performClick()
         waitFor(hasTestTag("atlas-header-title") and hasText(FOLDER))
+        pickInSortSheet("atlas-media-sort-random", "atlas-album-sort")
         assertGridOrder("album before viewer", records, expected)
         saveUiEvidence("random-400-album.png")
 
@@ -116,19 +126,30 @@ class RandomViewerScrubJourneyTest {
         compose.onNodeWithTag("atlas-back").performClick()
         waitFor(hasTestTag("atlas-header-title") and hasText(FOLDER))
 
-        // Only an explicit Reshuffle changes the order, to the next seed.
+        // Changing Pictures and shuffling it must not change the album seed.
         compose.onNodeWithTag("atlas-header-back").performClick()
         compose.onNodeWithTag("atlas-nav-photos").performClick()
         waitFor(hasText("photos & videos", substring = true))
+        pickInSortSheet("atlas-media-sort-random")
         pickInSortSheet("atlas-photos-reshuffle")
         waitFor(hasText("photos & videos", substring = true))
         compose.onNodeWithTag("atlas-nav-albums").performClick()
         waitFor(card)
         compose.onNode(card).performClick()
         waitFor(hasTestTag("atlas-header-title") and hasText(FOLDER))
+        assertGridOrder("album after Pictures Shuffle", records, expected)
+        // Only shuffling the album changes its own order, to the next seed.
+        pickInSortSheet("atlas-photos-reshuffle", "atlas-album-sort")
         val reshuffled = sortMedia(records, MediaSort(MediaSortKey.RANDOM, SortDirection.DESCENDING), 12346L).map { it.name }
         assertNotEquals("Reshuffle must pick a different order", expected, reshuffled)
         assertGridOrder("album after Reshuffle", records, reshuffled)
+        // Pictures and the album kept separate saved choices throughout.
+        val prefs = compose.activity.getSharedPreferences(
+            ScopedSortPrefsRule.PREFS, android.content.Context.MODE_PRIVATE)
+        compose.awaitThat("album and Pictures preferences stay independent") {
+            prefs.getString("album.key", null) == "RANDOM" && prefs.getLong("album.seed", 0L) == 12346L &&
+                prefs.getString("pictures.key", null) == "RANDOM"
+        }
     }
 
     /** The 40 fixtures as the app reads them (id, display name, volume). */
@@ -166,12 +187,12 @@ class RandomViewerScrubJourneyTest {
             .sortedWith(compareBy({ it.boundsInRoot.top.toInt() / 8 }, { it.boundsInRoot.left }))
             .map { nameOf.getValue(tileId(it.config[SemanticsProperties.TestTag])!!) }
             .distinct()
-        compose.waitUntil(60_000L) { visible().size >= 8 }
-        compose.waitForIdle()
-        val seen = visible()
-        val first = expected.indexOf(seen.first())
-        assertEquals("$label: album tiles out of seeded Random order",
-            expected.subList(first, (first + seen.size).coerceAtMost(expected.size)), seen)
+        compose.awaitThat("$label: matching scoped seeded order", timeoutMs = 60_000L) {
+            val seen = visible()
+            val first = expected.indexOf(seen.firstOrNull())
+            seen.size >= 8 && first >= 0 &&
+                expected.subList(first, (first + seen.size).coerceAtMost(expected.size)) == seen
+        }
     }
 
     private fun tileId(tag: String): Long? = when {
@@ -213,8 +234,8 @@ class RandomViewerScrubJourneyTest {
     private fun waitFor(matcher: SemanticsMatcher) = compose.waitForNode(matcher)
 
     /** Opens the Photos sort sheet, waits for [item] in it (rule 5), taps it and waits for the sheet to close. */
-    private fun pickInSortSheet(item: String) {
-        compose.tap(hasTestTag("atlas-photos-sort"))
+    private fun pickInSortSheet(item: String, opener: String = "atlas-photos-sort") {
+        compose.tap(hasTestTag(opener))
         compose.awaitThat("the sort sheet open with $item") { compose.exists(hasTestTag(item)) }
         compose.tap(hasTestTag(item))
         compose.awaitThat("the sort sheet closed after $item") {

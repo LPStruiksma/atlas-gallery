@@ -192,7 +192,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         settle()
         saveUiEvidence("parity-24-albums-detail-$mode.png")
         // On entry, the detail title, Back and sort remain visible in both themes.
-        compose.onNodeWithTag("atlas-photos-sort").assertIsDisplayed()
+        compose.onNodeWithTag("atlas-album-sort").assertIsDisplayed()
         compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
         compose.onNodeWithTag("atlas-header-title").assertIsDisplayed()
         compose.onNodeWithTag("atlas-header-back").performClick()

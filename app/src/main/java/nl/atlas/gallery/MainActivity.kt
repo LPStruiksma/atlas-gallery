@@ -1388,7 +1388,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var insightsOpen by rememberSaveable { mutableStateOf(false) }
     // A row's grid was opened from Insights: Back returns there, scroll position kept.
     var insightsReturn by rememberSaveable { mutableStateOf(false) }
-    var insightsSortBefore by rememberSaveable { mutableStateOf<String?>(null) }
     val insightsListState = rememberLazyListState()
     BackHandler(enabled = insightsOpen && !statusOpen) { insightsOpen = false }
     BackHandler(enabled = settingsOpen && !statusOpen && !insightsOpen) { settingsOpen = false }
@@ -1528,6 +1527,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             .putString("pictures.direction", chosen.direction.name).apply()
     }
     var randomSeed by rememberSaveable { mutableLongStateOf(12345L) }
+    val normalAlbumSort = rememberScopedMediaSort("album")
+    val folderDetailSort = rememberScopedMediaSort("folder")
+    val transientInsightsSort = rememberTransientInsightsSort(album, albumVolume)
+    val albumDetailSort = when {
+        albumVolume == INSIGHTS_ROUTE_VOLUME -> transientInsightsSort
+        albumReturnToAlbums -> normalAlbumSort
+        else -> folderDetailSort
+    }
+    val reviewedPersonSort = rememberScopedMediaSort("reviewed-person")
+    val activeTimelineSort = if (albumRoute != null) albumDetailSort.sort else sort
+    val activeTimelineSeed = if (albumRoute != null) albumDetailSort.seed else randomSeed
     var originalProportions by rememberSaveable { mutableStateOf(false) }
     val albumFailed = remember { mutableStateOf(false) }
     var albumRetryEpoch by remember { mutableIntStateOf(0) }
@@ -2119,15 +2129,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val matchingSort = currentSortedCatalogOrNull(catalogSort, media, sort, randomSeed)
     val sortPending = media.isNotEmpty() && matchingSort == null
     val sorted = matchingSort.orEmpty()
-    val albumSelection = rememberAsyncRoutedAlbumSelection(sorted, albumRoute)
+    val albumSelection = rememberAsyncRoutedAlbumSelection(media, albumRoute)
     // Legacy saved folder without a volume is intentionally not selected:
     // guessing a primary volume can expose a different removable volume.
-    val selectedAlbum = albumSelection?.selected
+    val selectedAlbum = rememberScopedSortedMedia(albumSelection?.selected, albumDetailSort)
     // #568: Photos leaves out hidden albums (an opened album never does).
     val photosShown = rememberAsyncHiddenAlbumFilter(sorted, hiddenAlbums)
     val albumItems = if (albumRoute == null) photosShown.orEmpty() else selectedAlbum.orEmpty()
     val albumSelectionPending =
-        (albumRoute != null && sorted.isNotEmpty() && selectedAlbum == null) ||
+        (albumRoute != null && media.isNotEmpty() && selectedAlbum == null) ||
             (albumRoute == null && sorted.isNotEmpty() && photosShown == null)
     val searchActive = personFilter == null && tab == 3 && (
         searchFacets.text.isNotBlank() ||
@@ -2182,10 +2192,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val searched = searchSnapshot?.results
     val searchPending = searchActive && (sortPending || searched == null)
     val personAlbumSnapshot = rememberAsyncPersonAlbum(
-        sorted, people, personFilter, personBwFolderOnly)
-    val selectedPersonPhotos = currentPersonAlbumOrNull(
-        personAlbumSnapshot, sorted, people, personFilter, personBwFolderOnly)
-    val personAlbumPending = personFilter != null && sorted.isNotEmpty() &&
+        media, people, personFilter, personBwFolderOnly)
+    val selectedPersonPhotos = rememberScopedSortedMedia(currentPersonAlbumOrNull(
+        personAlbumSnapshot, media, people, personFilter, personBwFolderOnly), reviewedPersonSort)
+    val personAlbumPending = personFilter != null && media.isNotEmpty() &&
         selectedPersonPhotos == null
     // Selecting an already-built list is O(1). Do not use List-valued
     // Compose remember keys here: their structural equals() can compare
@@ -2193,7 +2203,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val overviewRoute = "$tab:$album:$albumVolume:$personFilter:$nativePersonAlbum:$storiesOpen:$photoDnaOpen"
     LaunchedEffect(overviewRoute, searchGrant) {
         overviewQuery = ""
-        overviewScope = if (tab == 3) AtlasSearchScope.LIBRARY else AtlasSearchScope.THIS_SCREEN
+        overviewScope = if (tab == 3 && personFilter == null) AtlasSearchScope.LIBRARY else AtlasSearchScope.THIS_SCREEN
     }
     val overviewBase = when {
         personFilter != null -> selectedPersonPhotos.orEmpty()
@@ -2471,7 +2481,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // while GalleryViewer emits onExitSettledUri. Wait for the correct screen,
     // grant and actual LazyGrid item count BEFORE moving the destination.
     LaunchedEffect(pendingViewerReturn, viewerUri, CatalogSourceKey(visible),
-        tab, personFilter, originalProportions, timelineEnabled, sort,
+        tab, personFilter, originalProportions, timelineEnabled, activeTimelineSort,
         grants, awaitingScopedRefresh, publishedGallery.epoch) {
         val request = pendingViewerReturn ?: return@LaunchedEffect
         if (viewerUri != null) return@LaunchedEffect
@@ -2510,19 +2520,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 "atlas_featuregrid_density", android.content.Context.MODE_PRIVATE)
             val density = GridDensity.fromColumns(
                 shared.getInt("photos", GridDensity.MEDIUM.columns))
-            val timelineSort = when (sort.key) {
-                MediaSortKey.DATE_CREATED, MediaSortKey.DATE_MODIFIED ->
-                    if (sort.direction == SortDirection.DESCENDING) TimelineSort.NEWEST else TimelineSort.OLDEST
-                MediaSortKey.SIZE ->
-                    if (sort.direction == SortDirection.DESCENDING) TimelineSort.LARGEST else TimelineSort.SMALLEST
-                MediaSortKey.FILE_NAME, MediaSortKey.RANDOM -> TimelineSort.RANDOM
-            }
+            val timelineSort = activeTimelineSort.toTimelineSort()
             val timeline = withContext(Dispatchers.Default) {
                 val worker = currentCoroutineContext()
                 val projection = ArrayList<TimelineMedia>(source.size)
                 source.forEachIndexed { i, item ->
                     if ((i and 511) == 0) worker.ensureActive()
-                    projection.add(TimelineMedia(item.uri, if (sort.key == MediaSortKey.DATE_MODIFIED && item.modifiedAtSeconds > 0L && item.modifiedAtSeconds <= Long.MAX_VALUE / 1000L) item.modifiedAtSeconds * 1000L else item.takenAtMillis))
+                    projection.add(TimelineMedia(item.uri, if (activeTimelineSort.key == MediaSortKey.DATE_MODIFIED && item.modifiedAtSeconds > 0L && item.modifiedAtSeconds <= Long.MAX_VALUE / 1000L) item.modifiedAtSeconds * 1000L else item.takenAtMillis))
                 }
                 buildGridTimelineIndex(projection, timelineSort, density,
                     ZoneId.systemDefault(), Locale.getDefault()) {
@@ -2582,18 +2586,23 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // was. Saved keys: a rotation or process restore keeps the positions.
     var timelineOrderKey by rememberSaveable { mutableStateOf("") }
     var timelineAlbumKey by rememberSaveable { mutableStateOf("") }
+    var albumTimelineOrderKey by rememberSaveable { mutableStateOf("") }
     val latestVisible by rememberUpdatedState(visible)
-    LaunchedEffect(albumRoute, sort, randomSeed) {
+    LaunchedEffect(albumRoute, sort, randomSeed, activeTimelineSort, activeTimelineSeed) {
         photosGridState.scrollToItem(0)
         val orderKey = "$sort|$randomSeed"
         val albumKey = albumRoute?.toString().orEmpty()
+        val detailOrderKey = "$activeTimelineSort|$activeTimelineSeed"
         val orderChanged = timelineOrderKey.isNotEmpty() && timelineOrderKey != orderKey
         val albumOpened = albumRoute != null && timelineAlbumKey != albumKey
+        val albumOrderChanged = albumRoute != null && albumTimelineOrderKey.isNotEmpty() &&
+            albumTimelineOrderKey != detailOrderKey
         timelineOrderKey = orderKey
         timelineAlbumKey = albumKey
+        if (albumRoute != null) albumTimelineOrderKey = detailOrderKey
         val reset = buildList {
             if (orderChanged) add(photosTimelineGridState)
-            if (orderChanged || albumOpened) add(albumTimelineGridState)
+            if (albumOrderChanged || albumOpened) add(albumTimelineGridState)
         }
         if (reset.isEmpty()) return@LaunchedEffect
         reset.forEach { it.scrollToItem(0) }
@@ -2614,7 +2623,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     LaunchedEffect(searchFacets) { searchGridState.scrollToItem(0) }
-    LaunchedEffect(personFilter, personBwFolderOnly) { personGridState.scrollToItem(0) }
+    LaunchedEffect(personFilter, personBwFolderOnly, reviewedPersonSort.sort, reviewedPersonSort.seed) {
+        personGridState.scrollToItem(0)
+    }
 
     fun openViewer(items: List<MediaRecord>, uri: String) {
         // A click can be delivered while a scoped-grant refresh is pending.
@@ -3114,10 +3125,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             insightsOpen = true
         }
     }
-    // A row opens the existing grid scoped to exactly what the row counted, largest first.
+    // A row opens the exact counted scope. Folder uses its saved choice (size
+    // descending by default); type/year use visit-local size descending.
     fun openInsightsRow(row: InsightsRow) {
-        if (insightsSortBefore == null) insightsSortBefore = "${sort.key.name}|${sort.direction.name}"
-        sort = MediaSort(MediaSortKey.SIZE, SortDirection.DESCENDING)
         when (val scope = row.scope) {
             is InsightsScope.Folder -> {
                 album = scope.relativePath
@@ -3134,18 +3144,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         settingsOpen = false
         tab = 0
     }
-    // The size order a row asks for is for that grid only: restore on any exit.
     LaunchedEffect(album) {
-        if (album == null) {
-            insightsReturn = false
-            insightsSortBefore?.let { saved ->
-                val parts = saved.split('|')
-                val key = MediaSortKey.entries.firstOrNull { it.name == parts.getOrNull(0) }
-                val direction = SortDirection.entries.firstOrNull { it.name == parts.getOrNull(1) }
-                if (key != null && direction != null) sort = MediaSort(key, direction)
-                insightsSortBefore = null
-            }
-        }
+        if (album == null) insightsReturn = false
     }
     // This later, general BackHandler takes precedence over the earlier
     // Settings handler. Close the visible Settings (or Diagnostics) route
@@ -4006,8 +4006,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 }
                             }
                         )
-                        if (photosControls && !settingsOpen) PhotosSortAction(
-                            sort = sort, onSort = { updatePicturesSort(it) }, onShuffle = { randomSeed++ })
+                        if (!settingsOpen && !statusOpen) {
+                            when {
+                                personFilter != null -> ScopedMediaSortAction(reviewedPersonSort)
+                                photosControls && albumRoute != null -> ScopedMediaSortAction(albumDetailSort)
+                                photosControls -> PhotosSortAction(
+                                    sort = sort, onSort = { updatePicturesSort(it) },
+                                    onShuffle = { randomSeed++ })
+                            }
+                        }
                     }
                 )
             }
@@ -4069,6 +4076,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     updating = holder.source !== media || busy)
                             },
                             listState = insightsListState,
+                            folderOpensLargestFirst = folderDetailSort.sort == insightsInitialSort,
                             onRetry = { insightsRetry++ },
                             onOpenRow = { row ->
                                 openInsightsRow(row)
@@ -4318,17 +4326,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             key(if (albumRoute == null) "photos-timeline" else CatalogSourceKey(visible)) {
                                 AtlasTimelineGallery(
                                     items = visible,
-                                    sort = when (sort.key) {
-                MediaSortKey.DATE_CREATED, MediaSortKey.DATE_MODIFIED ->
-                    if (sort.direction == SortDirection.DESCENDING) TimelineSort.NEWEST else TimelineSort.OLDEST
-                MediaSortKey.SIZE ->
-                    if (sort.direction == SortDirection.DESCENDING) TimelineSort.LARGEST else TimelineSort.SMALLEST
-                MediaSortKey.FILE_NAME, MediaSortKey.RANDOM -> TimelineSort.RANDOM
-            },
+                                    sort = activeTimelineSort.toTimelineSort(),
                                     gridState = timelineGridState,
                                     onOpen = { openViewer(visible, it.uri) },
                                     viewKey = "photos",
-                                    mediaSort = sort,
+                                    mediaSort = activeTimelineSort,
                                     busy = busy || sortPending || albumSelectionPending || scopedPending,
                                     catalogueEpoch = publishedGallery.epoch,
                                     preserveScrollOnIncremental = publishedGallery.incremental && albumRoute == null,
@@ -4726,7 +4728,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 galleryGrant = searchGrant,
                                 request = nativeAlbum,
                                 people = discovery.status?.people,
-                                sorted = sorted,
+                                // The authorized source, not Pictures' sorted snapshot: the
+                                // route sorts by its own scope and must not wait on Pictures.
+                                sorted = media,
                                 gridState = nativePersonGridState,
                                 catalogueEpoch = publishedGallery.epoch,
                                 selectionRotationState = vm.pendingPersonSelectionRotationState,

@@ -81,6 +81,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.TestKeyboard
@@ -124,8 +125,14 @@ class PersonPageJourneyTest {
     private val specs = HashMap<String, SyntheticFace.Spec>()
     private lateinit var inventory: List<FaceVisibleMedia>
     private lateinit var records: List<MediaRecord>
+    private var previousPersonSort: Map<String, *> = emptyMap<String, Any>()
+    private val sortPrefs get() = target.getSharedPreferences("atlas_media_sort", Context.MODE_PRIVATE)
 
     @Before fun insertSyntheticFaces() {
+        previousPersonSort = sortPrefs.all.filterKeys { it.startsWith("person.") }
+        val reset = sortPrefs.edit()
+        previousPersonSort.keys.forEach { reset.remove(it) }
+        check(reset.commit())
         listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
             .forEach { instrumentation.uiAutomation.grantRuntimePermission(target.packageName, it) }
         val now = System.currentTimeMillis()
@@ -184,6 +191,15 @@ class PersonPageJourneyTest {
         if (::store.isInitialized) store.close()
         dir.deleteRecursively()
         inserted.forEach { runCatching { target.contentResolver.delete(it, null, null) } }
+        val editor = sortPrefs.edit()
+        sortPrefs.all.keys.filter { it.startsWith("person.") }.forEach { editor.remove(it) }
+        previousPersonSort.forEach { (key, value) ->
+            when (value) {
+                is String -> editor.putString(key, value)
+                is Long -> editor.putLong(key, value)
+            }
+        }
+        check(editor.commit())
     }
 
     private fun host(): PeopleDiscoveryHost {
@@ -441,6 +457,13 @@ class PersonPageJourneyTest {
                     .fetchSemanticsNodes().isEmpty() &&
                     holder.value?.encoded?.isEmpty() == true
             }
+            compose.awaitThat("no old person tiles under a changed grant", WAIT_MS) {
+                compose.onAllNodes(SemanticsMatcher("old person tile") {
+                    it.config.getOrNull(SemanticsProperties.TestTag).orEmpty().startsWith("atlas-timeline-media-")
+                }, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+            }
+            compose.awaitScreenStill("sort1-177-person-grant-fallback")
+            saveUiEvidence("sort1-177-person-grant-fallback.png")
             routeGrant = grant
             compose.waitForNode(hasTestTag("atlas-timeline-media-${ids[0]}"), WAIT_MS, useUnmergedTree = true)
             compose.onNodeWithTag("atlas-person-select-count").assertDoesNotExist()
@@ -539,6 +562,46 @@ class PersonPageJourneyTest {
         dark = false
         compose.awaitScreenStill("parity-24-people-named-light")
         saveUiEvidence("parity-24-people-named-light.png")
+        compose.activityRule.scenario.onActivity { applyAtlasSystemBars(it.window) }
+        dark = true
+        compose.waitForIdle()
+
+        // SORT-1: read actual synthetic IDs in visual order before changing sort.
+        // Every drawing belongs to a distinct photo, and the scoped set must not expand.
+        fun personTileIds(): List<Long> = compose.onAllNodes(SemanticsMatcher("person tiles") {
+            val tag = it.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
+            tag.startsWith("atlas-timeline-media-")
+        }, useUnmergedTree = true).fetchSemanticsNodes()
+            .sortedWith(compareBy({ it.boundsInRoot.top.toInt() / 8 }, { it.boundsInRoot.left }))
+            .map { it.config[SemanticsProperties.TestTag].removePrefix("atlas-timeline-media-").toLong() }
+            .distinct()
+        compose.awaitThat("all scoped person tiles", WAIT_MS) { personTileIds().size == unnamed.members.size }
+        val scopedIds = personTileIds()
+        val byId = records.associateBy { it.id }
+        val largestFirst = scopedIds.sortedWith(compareByDescending<Long> { byId.getValue(it).sizeBytes }.thenBy { it })
+        val unrelatedSort = sortPrefs.all.filterKeys { it.startsWith("pictures.") || it.startsWith("reviewed-person.") }
+        // Return to the default before subsequent search/selection assertions.
+        compose.tap(hasTestTag("atlas-person-sort"))
+        compose.waitForNode(hasTestTag("atlas-media-sort-size"), WAIT_MS)
+        compose.tap(hasTestTag("atlas-media-sort-size"))
+        compose.awaitThat("person sort sheet closes", WAIT_MS) {
+            !compose.exists(hasTestTag("atlas-photos-sort-sheet"))
+        }
+        compose.awaitThat("same person scope, largest first", WAIT_MS) { personTileIds() == largestFirst }
+        assertEquals(unrelatedSort, sortPrefs.all.filterKeys { it.startsWith("pictures.") || it.startsWith("reviewed-person.") })
+        compose.tap(hasTestTag("atlas-person-sort"))
+        compose.waitForNode(hasTestTag("atlas-media-sort-direction-descending"), WAIT_MS)
+        compose.onNodeWithTag("atlas-media-sort-size").assertIsSelected()
+        compose.awaitScreenStill("sort1-177-person-size-dark")
+        saveUiEvidence("sort1-177-person-size-dark.png")
+        compose.activityRule.scenario.onActivity { applyAtlasSystemBars(it.window, dark = false) }
+        dark = false
+        compose.awaitScreenStill("sort1-177-person-size-light")
+        saveUiEvidence("sort1-177-person-size-light.png")
+        compose.tap(hasTestTag("atlas-media-sort-date_created"))
+        compose.awaitThat("default person sort closes", WAIT_MS) {
+            !compose.exists(hasTestTag("atlas-photos-sort-sheet"))
+        }
         compose.activityRule.scenario.onActivity { applyAtlasSystemBars(it.window) }
         dark = true
         compose.waitForIdle()

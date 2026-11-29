@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -174,15 +175,18 @@ internal fun NativePersonAlbumRoute(
     LaunchedEffect(gone) { if (gone) close() }
 
     val faces = facts?.faces
-    val resolved by produceState<PersonPageMedia?>(null, CatalogSourceKey(sorted),
-        galleryGrant, request, ReviewReferenceKey(state)) {
-        if (faces == null) return@produceState
-        val byUri = withContext(Dispatchers.IO) { host.personPageFaces(galleryGrant, faces) }
-        value = if (byUri == null) PersonPageMedia(emptyList(), emptyMap())
-        else withContext(Dispatchers.Default) {
-            val worker = currentCoroutineContext()
-            PersonPageMedia(selectPersonPageMedia(sorted, byUri.keys) { worker.ensureActive() },
-                byUri)
+    // A changed scope/grant/source must drop the old publication in the very
+    // first frame, not wait for the replacement IO worker to clear its value.
+    val resolved by key(CatalogSourceKey(sorted), galleryGrant, request, ReviewReferenceKey(state)) {
+        produceState<PersonPageMedia?>(null) {
+            if (faces == null) return@produceState
+            val byUri = withContext(Dispatchers.IO) { host.personPageFaces(galleryGrant, faces) }
+            value = if (byUri == null) PersonPageMedia(emptyList(), emptyMap())
+            else withContext(Dispatchers.Default) {
+                val worker = currentCoroutineContext()
+                PersonPageMedia(selectPersonPageMedia(sorted, byUri.keys) { worker.ensureActive() },
+                    byUri)
+            }
         }
     }
     // PERF (#119): a named person's photos straight from the per-person index
@@ -191,15 +195,15 @@ internal fun NativePersonAlbumRoute(
     // snapshot can take long to load on a large library or while a scan is
     // publishing; selection actions still wait for it.
     val quickPerson = request.person
-    val quick by produceState<List<MediaRecord>?>(null, CatalogSourceKey(sorted),
-        galleryGrant, request) {
-        value = null
-        if (quickPerson == null) return@produceState
-        val uris = withContext(Dispatchers.IO) { host.personAlbumUris(galleryGrant, quickPerson) }
-            ?: return@produceState
-        value = withContext(Dispatchers.Default) {
-            val worker = currentCoroutineContext()
-            selectPersonPageMedia(sorted, uris) { worker.ensureActive() }
+    val quick by key(CatalogSourceKey(sorted), galleryGrant, request) {
+        produceState<List<MediaRecord>?>(null) {
+            if (quickPerson == null) return@produceState
+            val uris = withContext(Dispatchers.IO) { host.personAlbumUris(galleryGrant, quickPerson) }
+                ?: return@produceState
+            value = withContext(Dispatchers.Default) {
+                val worker = currentCoroutineContext()
+                selectPersonPageMedia(sorted, uris) { worker.ensureActive() }
+            }
         }
     }
     // The portrait People shows for this person, known before the snapshot loads.
@@ -275,12 +279,15 @@ internal fun NativePersonAlbumRoute(
                 galleryGrant, searchText, AtlasSearchScope.THIS_SCREEN, matches)
         }
     }
-    val visibleMedia = when {
+    val unsortedVisibleMedia = when {
         media == null -> quick?.takeIf { searchText.isBlank() }
         searchText.isBlank() -> media.items
         else -> currentScopedMediaSearchOrNull(searchSnapshot, media.items, media.items,
             facetPeople, galleryGrant, searchText, AtlasSearchScope.THIS_SCREEN)
     }
+    val detailSort = rememberScopedMediaSort("person")
+    val visibleMedia = rememberScopedSortedMedia(unsortedVisibleMedia, detailSort)
+    LaunchedEffect(detailSort.sort, detailSort.seed) { gridState.scrollToItem(0) }
     val currentGrant = galleryGrant?.takeIf { it == catalogueEpoch.toString() }
     val personIdentity = request.target.toString()
     // An in-memory selection is no safer than a restored one: it must not
@@ -380,7 +387,10 @@ internal fun NativePersonAlbumRoute(
         ),
         gridState = gridState,
         catalogueEpoch = catalogueEpoch,
-        searching = media != null && searchText.isNotBlank() && visibleMedia == null,
+        searching = visibleMedia == null && (unsortedVisibleMedia != null ||
+            (media != null && searchText.isNotBlank())),
+        mediaSort = detailSort.sort,
+        sortAction = { ScopedMediaSortAction(detailSort) },
         opening = request.opening,
         portrait = { portrait(
             personPagePortraitFace(faces, chosenCover, displayCover, summaryCover)) },
