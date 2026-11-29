@@ -146,6 +146,14 @@ def process(pkg, wanted_uid, site, expected_pid=None):
     if not rows:
         observation["stage"] = "absent"
         return None
+    # Only the post-kill absence poll may observe an old-PID same-UID
+    # non-package teardown row as still present, never as absence.
+    if (site == "post-kill-wait-absent" and pkg == P and expected_pid is not None
+            and len(rows) == 1 and rows[0][0] == wanted_uid and rows[0][1] == expected_pid
+            and rows[0][2] != pkg and not rows[0][2].startswith(pkg + ":")):
+        observation["stage"] = "old-pid-teardown-present"
+        receipt["postKillTeardownSamples"] += 1
+        return rows[0][1]
     need(len(rows) == 1 and rows[0][0] == wanted_uid and rows[0][2] == pkg,
          "provider-phase-runner-unsupported", "not a unique main process")
     observation["stage"] = "unique"
@@ -376,9 +384,12 @@ try:
          "provider-phase-runner-unsupported", "identity changed immediately before kill")
     receipt["preKill"] = {**witness, "publisherPid": old, "grantCount": 1,
                           "grantSame": True, "readOnly": True, "ownerSame": True}
+    receipt["postKillTeardownSamples"] = 0
+    receipt["postKillAbsenceObserved"] = False
     shell("am", "kill", P)  # exactly one external kill, on a verified single-process synthetic package
     poll(lambda: process(P, publisher_uid, "post-kill-wait-absent", old) is None,
          "provider-phase-runner-unsupported", "old publisher PID did not disappear", 15)
+    receipt["postKillAbsenceObserved"] = True
     need(process(R, recipient_uid, "post-kill-recipient-continuity", first["pid"]) == first["pid"],
          "recipient-died-with-provider", "recipient PID changed")
     later, _ = command("post-kill")
@@ -439,7 +450,8 @@ finally:
 print("share-provider capability probe:", receipt["outcome"])
 if receipt["outcome"] != "terminal-probe-pass":
     print("share-provider process diagnostics:", json.dumps({
-        key: receipt.get(key) for key in ("lastProcessObservation", "lastPostKillProcessObservation")
+        key: receipt.get(key) for key in ("lastProcessObservation", "lastPostKillProcessObservation",
+                                          "postKillTeardownSamples", "postKillAbsenceObserved")
     }, separators=(",", ":")))
     sys.exit(receipt["failure"])
 PY
