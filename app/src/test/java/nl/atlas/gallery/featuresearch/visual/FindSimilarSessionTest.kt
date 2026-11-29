@@ -132,8 +132,10 @@ class FindSimilarSessionTest {
     }
 
     @Test fun hiddenPositiveControlVisualHitIsExcludedFromResolvedResults() {
-        val source = FakeSource(model, listOf(media(1) to at(0.98f),
-            media(2) to at(0.90f, 2), media(30, 1000L) to at(0.95f, 3)))
+        // All three candidates must be below the 0.95 near-duplicate cutoff;
+        // otherwise the unfiltered control would already discard a hidden hit.
+        val source = FakeSource(model, listOf(media(1) to at(0.93f),
+            media(2) to at(0.90f, 2), media(30, 1000L) to at(0.92f, 3)))
         val port = FakePort({ source })
         val control = session(port).searchNow(photoRef()) as FindSimilarState.Results
         assertEquals(listOf(uri(1), uri(30, true), uri(2)), control.records.map { it.uri })
