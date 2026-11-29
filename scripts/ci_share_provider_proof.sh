@@ -461,6 +461,48 @@ try:
     need(grant(caller_read) == snapshot, "command-rejection-failed", "wrong caller changed positive read")
     receipt["publisherCallerRejection"] = {"sameSignatureWrongPackage": "caller-rejected",
                                            "grantUnchanged": True, "grantCount": 1}
+    # Shell is a distinct actor; require the framework's signature-permission
+    # denial, not merely an Activity cancellation or a missing output record.
+    need(shell("id", "-u") == "2000" and 2000 not in (publisher_uid, recipient_uid),
+         "actor-mismatch", "shell UID is not distinct")
+    shell_inv = uuid.uuid4().hex
+    slot(P, shell_inv)
+    slot(R, shell_inv)
+    try:
+        attempt = subprocess.run(
+            ["adb", "-s", serial, "shell", "am", "start", "-W", "-n", P + "/.FixtureActivity",
+             "--es", "caseNonce", NONCE, "--es", "invocationId", shell_inv,
+             "--es", "phase", "status"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        fail("provider-phase-runner-unsupported", "shell permission control unavailable")
+    # am can report an Android exception with or without a nonzero exit status.
+    # Require the actual denial to name the component, UID and signature permission.
+    denial = attempt.stdout + "\n" + attempt.stderr
+    need(any("Permission Denial" in line and "uid=2000" in line
+             and (P + "/.FixtureActivity" in line or P + "/" + P + ".FixtureActivity" in line) and "requires " + P + ".CONTROL" in line
+             for line in denial.splitlines()),
+         "command-rejection-failed", "missing framework shell signature permission denial")
+    need(files(P) == expected[P] and files(R) == expected[R],
+         "command-rejection-failed", "shell attempt changed record ledger")
+    recipient_actor(caller_read, recipient_uid, "shell-rejection-recipient")
+    need(process(P, publisher_uid, "shell-rejection-publisher", old) == old
+         and grant(caller_read) == snapshot,
+         "command-rejection-failed", "shell attempt changed publisher or grant")
+    # Positive transport control: the same shell can issue the authorized
+    # recipient command; only the distinct recipient starts publisher for result.
+    shell_status, shell_count = command("status", publisher=True)
+    same_owner(first, shell_status)
+    need(shell_count["publisherPid"] == old and shell_count["grantIssuedCount"] == 1
+         and grant(shell_status) == snapshot,
+         "command-rejection-failed", "post-shell status changed count or grant")
+    shell_read, _ = command("reread")
+    same_owner(first, shell_read)
+    need(grant(shell_read) == snapshot,
+         "command-rejection-failed", "post-shell recipient read changed grant")
+    receipt["shellActivityPermission"] = {"shellUid": 2000, "directStart": "signature-permission-denied",
+                                          "recipientCommand": "passed", "grantUnchanged": True,
+                                          "grantCount": 1}
     def eligible(site):
         need(process(P, publisher_uid, site + "-publisher", old) == old
              and process(R, recipient_uid, site + "-recipient", first["pid"]) == first["pid"],
