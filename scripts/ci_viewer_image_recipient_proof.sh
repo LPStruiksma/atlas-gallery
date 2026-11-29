@@ -96,18 +96,16 @@ run_case() {
   local mode="$1" raw="$work/$1.raw"
   # Only test execution is shell-started; the test's foreground Activity invokes
   # the real public helper. Never print raw instrumentation or system dumps.
-  if ! adb shell am instrument -w -r -e atlasRecipientProof true \
+  local status=0
+  adb shell am instrument -w -r -e atlasRecipientProof true \
       -e proofRun "$run" -e proofHead "$PROOF_HEAD" -e proofApi "$PROOF_API" \
       -e proofMode "$mode" -e publisherCert "$publisher_cert" -e recipientCert "$recipient_cert" \
       -e class nl.atlas.gallery.ViewerImageRecipientProofTest#actualRecipientProof \
-      "$testpkg/androidx.test.runner.AndroidJUnitRunner" >"$raw" 2>&1; then
-    echo "::error::Instrumentation process failed ($mode)"
-    exit 1
-  fi
-  python3 - "$raw" "$run" "$PROOF_HEAD" "$PROOF_API" "$mode" "$publisher_cert" "$recipient_cert" "$evidence/api-$PROOF_API.txt" <<'PY'
+      "$testpkg/androidx.test.runner.AndroidJUnitRunner" >"$raw" 2>&1 || status=$?
+  python3 - "$raw" "$run" "$PROOF_HEAD" "$PROOF_API" "$mode" "$publisher_cert" "$recipient_cert" "$evidence/api-$PROOF_API.txt" "$status" <<'PY'
 import re, sys
 from pathlib import Path
-raw, run, head, api, mode, atlas_cert, recipient_cert, output = sys.argv[1:]
+raw, run, head, api, mode, atlas_cert, recipient_cert, output, status = sys.argv[1:]
 lines = Path(raw).read_text(errors="replace").splitlines()
 def require(value, reason):
     if not value:
@@ -118,6 +116,7 @@ if len(terminal) == 1 and re.fullmatch(re.escape(run+"|"+head+"|"+mode+"|FAIL|")
     with open(output, "a") as out:
         out.write("TERMINAL|" + terminal[0] + "\n")
     raise SystemExit("::error::recipient proof " + mode + " failed at " + terminal[0].split("|")[-1])
+require(status == "0", "instrumentation process exit")
 require(terminal == [run+"|"+head+"|"+mode+"|PASS"], "missing or duplicate PASS terminal")
 require(sum(x.strip() == "OK (1 test)" for x in lines) == 1, "expected exactly one passing test")
 require(sum(x.strip() == "INSTRUMENTATION_CODE: -1" for x in lines) == 1, "instrumentation exit")
@@ -129,13 +128,15 @@ records = [x.removeprefix("INSTRUMENTATION_STATUS: proof=").split("|") for x in 
 groups = {}
 seen_instances = set()
 for f in records:
-    require(len(f) == 22 and f[0] == "ATLAS1160", "malformed receipt")
+    require(len(f) == 28 and f[0] == "ATLAS1160", "malformed receipt")
     require(re.fullmatch(re.escape(run)+r"\.(Bcore|Bsetup|Bdefault|C)\.[a-f0-9]{32}", f[1]), "nonce")
     require(re.fullmatch(r"[a-f0-9]{32}", f[4]) and f[4] not in seen_instances, "duplicate instance")
     seen_instances.add(f[4])
     require(f[7] == api and f[15:18] == [head, atlas_cert, recipient_cert], "head/api/cert")
     require(all(re.fullmatch(r"[1-9][0-9]*", f[i]) for i in [5,6,18,19]) and
             f[5] != f[18] and f[6] != f[19], "UID/PID")
+    require(f[22:24] == ["nl.atlas.viewerproof.recipient","nl.atlas.gallery"] and f[24] == f[8], "package/expected result")
+    require(re.fullmatch(r"[1-9][0-9]{0,3}", f[25]) and int(f[25]) <= 8192 and re.fullmatch(r"[a-f0-9]{64}", f[26]), "expected bytes")
     groups.setdefault(f[1], []).append(f)
 cases = [n.split(".")[1] for n in groups]
 require(len(cases) == len(set(cases)), "duplicate case")
@@ -153,19 +154,22 @@ for nonce, rows in groups.items():
                 "selected-denied,sibling-denied,no-broad",
                 "read,sibling-denied,write-denied,persist-denied,no-broad","destroyed,selected-denied,no-broad"]
     require([f[8] for f in rows] == outcomes, "outcome")
+    require(len({tuple(f[25:27]) for f in rows}) == 1, "expected bytes changed")
     for f in rows:
         positive = f[3] in ("attached","clipboard","returned")
         require(f[9] == ("image/png" if positive else "-"), "MIME")
         require(f[10] == ("1" if f[3] == "attached" else "0"), "grant flags")
         require((re.fullmatch(r"[1-9][0-9]{0,3}", f[11]) and int(f[11]) <= 8192 and
                  re.fullmatch(r"[a-f0-9]{64}", f[12])) if positive else f[11:13] == ["0","-"], "bytes")
+        require(not positive or f[11:13] == f[25:27], "expected/observed bytes")
+        require(f[27] == ("STARTED_UNCONFIRMED" if f[3] == "attached" else "COPIED" if f[3] == "clipboard" else "-"), "helper outcome")
         require(f[14] == ("true" if f[3] == "clipboard" and int(api) >= 33 else "-"), "sensitive")
     if action == "B":
         route = rows[1][20]
         require(route in routes and rows[2][20] == route, "OS route")
         require(rows[2][13] == rows[1][4] and rows[0][13] == rows[1][13] == "-", "destroy marker")
         require(re.fullmatch(r"[0-9a-fA-F]+", rows[1][21]) and rows[2][21] == rows[1][21], "record identity")
-        require(rows[0][20:] == ["-","-"], "prearm route")
+        require(rows[0][20:22] == ["-","-"], "prearm route")
         if case == "Bsetup" and route == "resolver-always":
             expected.append("Bdefault")
         if case == "Bdefault":
@@ -173,7 +177,7 @@ for nonce, rows in groups.items():
         if case == "Bcore":
             require(route in {"direct","resolver-once","resolver-auto"}, "core route")
     else:
-        require(rows[1][11:13] == rows[2][11:13] and all(f[13] == "-" and f[20:] == ["-","-"] for f in rows), "C fresh-read binding")
+        require(rows[1][11:13] == rows[2][11:13] and all(f[13] == "-" and f[20:22] == ["-","-"] for f in rows), "C fresh-read binding")
 require(cases == expected, "missing or unexpected case")
 with open(output, "a") as out:
     for f in records:
@@ -191,4 +195,15 @@ run_case B-default
 adb uninstall "$fixture"
 install_fixture
 run_case C
+# All subcases share the same run nonce, but each phase must carry a fresh
+# Activity instance even across fixture reinstallation.
+python3 - "$evidence/api-$PROOF_API.txt" <<'PY'
+import sys
+from pathlib import Path
+rows = [line.split("|") for line in Path(sys.argv[1]).read_text().splitlines()
+        if line.startswith("ATLAS1160|")]
+ids = [r[4] for r in rows]
+if len(ids) not in (10, 13) or len(set(ids)) != len(ids):
+    raise SystemExit("::error::missing or reused cross-case instance")
+PY
 printf 'MATRIX_SLOT_PASS|%s|%s|%s\n' "$PROOF_HEAD" "$PROOF_API" "$run" >> "$evidence/api-$PROOF_API.txt"
