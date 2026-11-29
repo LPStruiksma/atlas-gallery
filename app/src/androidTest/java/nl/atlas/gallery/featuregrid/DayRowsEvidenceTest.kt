@@ -1,5 +1,9 @@
 package nl.atlas.gallery.featuregrid
 
+import androidx.compose.ui.test.hasTestTag
+import kotlin.math.abs
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -150,6 +154,32 @@ class DayRowsEvidenceTest {
         compose.waitForIdle()
     }
 
+    /**
+     * Before a capture: every tile fully inside the list has drawn its photo.
+     * The sample point (3/4 across, 1/4 down) is off the fixture's diagonal
+     * stripe, so a loaded tile shows its colour there, never the ground.
+     */
+    private fun captureWhenTilesDrawn(name: String) {
+        compose.waitUntil(30_000L) {
+            val list = compose.onAllNodes(hasTestTag("atlas-ratio-gallery"))
+                .fetchSemanticsNodes().firstOrNull()?.boundsInRoot ?: return@waitUntil false
+            val nodes = compose.onAllNodes(tile).fetchSemanticsNodes()
+            nodes.indices.all { i ->
+                val b = nodes[i].boundsInRoot
+                val inside = b.left >= list.left - 0.5f && b.right <= list.right + 0.5f &&
+                    b.top >= list.top - 0.5f && b.bottom <= list.bottom + 0.5f &&
+                    b.height >= nodes[i].size.height - 1f
+                if (!inside) return@all true
+                val px = compose.onAllNodes(tile)[i].captureToImage().toPixelMap()
+                val c = px[px.width * 3 / 4, px.height / 4]
+                val grey = abs(c.red - c.green) < 0.06f && abs(c.green - c.blue) < 0.06f
+                !(grey && (c.red > 0.9f || c.red < 0.12f))
+            }
+        }
+        compose.waitForIdle()
+        saveUiEvidence(name)
+    }
+
     /** Every composed tile has its photo's shape (whole pixels aside) and fits the screen. */
     private fun assertRealShapes(items: List<MediaRecord>, label: String): Int {
         val width = compose.onNodeWithTag("atlas-ratio-gallery").fetchSemanticsNode().size.width
@@ -176,7 +206,7 @@ class DayRowsEvidenceTest {
                 awaitStop(each)
                 val shown = assertRealShapes(items, "$each")
                 assertTrue("$each shows photos", shown > 0)
-                saveUiEvidence("brand-l8-${each.name.lowercase()}-${if (theme) "dark" else "light"}.png")
+                captureWhenTilesDrawn("brand-l8-${each.name.lowercase()}-${if (theme) "dark" else "light"}.png")
             }
         }
         // Panorama (item 3) and the tall 0.45 portrait (item 9) at ORIGINAL: full width / centred.
@@ -189,13 +219,13 @@ class DayRowsEvidenceTest {
         val tall = compose.onNodeWithTag("atlas-ratio-media-9-photo").fetchSemanticsNode().boundsInRoot
         assertTrue("tall portrait is narrower than the screen", tall.width < root.width * 0.9f)
         assertEquals("tall portrait is centred", tall.left - root.left, root.right - tall.right, 3f)
-        saveUiEvidence("brand-l8-original-tall-portrait.png")
+        captureWhenTilesDrawn("brand-l8-original-tall-portrait.png")
         stop = GalleryZoomStop.LARGE
         awaitStop(GalleryZoomStop.LARGE)
         gallery.performScrollToNodeTagged("atlas-ratio-media-3-photo")
         val pano = compose.onNodeWithTag("atlas-ratio-media-3-photo").fetchSemanticsNode().boundsInRoot
         assertEquals("panorama takes one full row", root.width, pano.width, 3f)
-        saveUiEvidence("brand-l8-large-panorama.png")
+        captureWhenTilesDrawn("brand-l8-large-panorama.png")
     }
 
     @Test fun headingsSelectionAndSphereAtLargeFontAndBothThemes() {
@@ -215,7 +245,7 @@ class DayRowsEvidenceTest {
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
             compose.onNodeWithTag("atlas-ratio-media-2-photo")
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, false))
-            saveUiEvidence("brand-l8-large-selection-${if (theme) "dark-200" else "light-100"}.png")
+            captureWhenTilesDrawn("brand-l8-large-selection-${if (theme) "dark-200" else "light-100"}.png")
         }
     }
 
@@ -234,7 +264,7 @@ class DayRowsEvidenceTest {
             .minBy { it.boundsInRoot.top }
         val targetTag = target.config[SemanticsProperties.TestTag]
         val focus = Offset(midX, target.boundsInRoot.center.y) - root.topLeft
-        saveUiEvidence("brand-l8-pinch-1-medium.png")
+        captureWhenTilesDrawn("brand-l8-pinch-1-medium.png")
         // One stop out: a 1.5x spread (GalleryZoomGesture).
         gallery.performTouchInput {
             pinch(start0 = focus - Offset(100f, 0f), end0 = focus - Offset(150f, 0f),
@@ -249,7 +279,7 @@ class DayRowsEvidenceTest {
         val after = compose.onNodeWithTag(targetTag).fetchSemanticsNode().boundsInRoot
         assertTrue("the pinched photo stays under the fingers ($focus, now $after)",
             focus.y + root.top in after.top - 2f..after.bottom + 2f)
-        saveUiEvidence("brand-l8-pinch-2-large.png")
+        captureWhenTilesDrawn("brand-l8-pinch-2-large.png")
     }
 
     private class FrameRecorder(private val window: Window) {
