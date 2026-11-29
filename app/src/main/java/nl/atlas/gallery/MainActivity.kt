@@ -1364,7 +1364,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (hidden == null) emptyList() else HiddenMedia.visible(allMedia, hidden)
     }
     if (perfA1Probe != null) {
-        LaunchedEffect(publishedGallery.epoch, publishedGallery.fromCache, grants) {
+        // Hidden readiness can arrive after the fresh inventory publication. Recheck
+        // when visible rows appear without a new inventory epoch or grant.
+        LaunchedEffect(publishedGallery.epoch, publishedGallery.fromCache, grants, media.isNotEmpty()) {
             if (!publishedGallery.fromCache && media.isNotEmpty() &&
                 publishedGallery.showable(grants)) {
                 perfA1Probe.refreshed()

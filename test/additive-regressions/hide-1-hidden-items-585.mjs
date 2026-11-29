@@ -92,3 +92,11 @@ test("viewer commands do not restore captured lists after asynchronous Hidden wr
   assert.match(main, /HiddenMedia\.viewerSnapshot\(rawViewerItems, viewerUri, hiddenKeys, hiddenViewer\)/);
   assert.match(main, /viewerAllowed = authorizedViewer && viewerSnapshot != null/);
 });
+
+// Regression: a fresh inventory may publish before the asynchronous Hidden read.
+// Its first effect sees no visible items. A later visible catalogue must restart
+// the existing probe even when the inventory epoch, cache flag and grant are unchanged.
+test("cold refresh witness rechecks when the filtered catalogue becomes nonempty", () => {
+  const probe = main.slice(main.indexOf("if (perfA1Probe != null) {", main.indexOf("val media = remember(CatalogSourceKey(allMedia), hiddenKeys)")));
+  assert.match(probe, /LaunchedEffect\(publishedGallery\.epoch, publishedGallery\.fromCache, grants, media\.isNotEmpty\(\)\) \{\s*if \(!publishedGallery\.fromCache && media\.isNotEmpty\(\) &&\s*publishedGallery\.showable\(grants\)\) \{\s*perfA1Probe\.refreshed\(\)/);
+});
