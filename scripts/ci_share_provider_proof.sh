@@ -250,10 +250,14 @@ def command(phase, publisher=False, initial=False):
         need(rr["exceptionClass"] == "PublisherCommandRejected"
              and all(rr[k] is None for k in ("mime", "length", "sha256")),
              "command-rejection-failed", "publisher did not explicitly reject")
+    elif phase in ("stage-uncommitted", "cancel-uncommitted"):
+        need(rr["exceptionClass"] == "SecurityException"
+             and all(rr[k] is None for k in ("mime", "length", "sha256")),
+             "provider-phase-grant-lost", "uncommitted query/read did not both deny")
     elif phase in ("deny", "revoked-deny"):
         need(rr["exceptionClass"] == "SecurityException" and rr["length"] is None
              and rr["sha256"] is None, "provider-phase-grant-lost", "actual terminal read did not deny")
-    elif phase not in ("status", "caller-control", "holder", "finish-owner", "finish-holder", "revoke", "finish-revoked"):
+    elif phase not in ("status", "caller-control", "holder", "finish-owner", "finish-holder", "revoke", "finish-revoked", "finish-canceled"):
         need(rr["exceptionClass"] is None and rr["mime"] == "application/octet-stream"
              and type(rr["length"]) is int and rr["length"] == len(PAYLOAD)
              and rr["sha256"] == hashlib.sha256(PAYLOAD).hexdigest(),
@@ -265,8 +269,11 @@ def command(phase, publisher=False, initial=False):
         need(type(pp["publisherUid"]) is int and type(pp["publisherPid"]) is int
              and pp["publisherUid"] == publisher_uid and process(P, publisher_uid, "command-" + phase + "-publisher-record", pp["publisherPid"]) == pp["publisherPid"]
              and pp["verifiedCallerPackage"] == R
-             and pp["outcome"] == ({"caller-control": "caller-rejected", "revoke": "revoked"}.get(phase, "ok"))
-             and type(pp["grantIssuedCount"]) is int and pp["grantIssuedCount"] == 1,
+             and pp["outcome"] == ({"caller-control": "caller-rejected", "revoke": "revoked",
+                                    "stage-uncommitted": "staged-uncommitted",
+                                    "cancel-uncommitted": "canceled-uncommitted"}.get(phase, "ok"))
+             and type(pp["grantIssuedCount"]) is int and pp["grantIssuedCount"] ==
+                 (0 if phase in ("stage-uncommitted", "cancel-uncommitted") else 1),
              "actor-mismatch", "publisher identity/status/grant count")
     receipt["observations"].append({"recipient": rr, "publisher": pp})
     return rr, pp
@@ -569,6 +576,33 @@ try:
     # End the previous case before a fresh nonce and a distinct explicit delivery.
     poll(lambda: no_grant() and holder_record not in shell("dumpsys", "activity", "activities"),
          "recipient-grant-owner-lost", "terminal holder or grant remained before send case", 15)
+    # Fresh uncommitted case: stage real fixed bytes without creating a committed
+    # file or granting any URI; then cancel through the same recipient Activity.
+    NONCE = uuid.uuid4().hex
+    staged, stage_pub = command("stage-uncommitted", publisher=True, initial=True)
+    need(staged["activityInstanceId"] != first["activityInstanceId"] and no_grant(),
+         "provider-phase-grant-lost", "uncommitted stage granted access or reused owner")
+    def canceled_owner():
+        dump = shell("dumpsys", "activity", "activities")
+        resumed = set(re.findall(r"(?m)^\s*(?:mResumedActivity|topResumedActivity|ResumedActivity):?\s*[=:]?\s*(ActivityRecord\{[^\n]+\})\s*$", dump))
+        owners = {x for x in resumed if R + "/.RecipientActivity" in x
+                  and re.search(r"\bt" + str(staged["taskId"]) + r"\b", x)}
+        need(len(owners) <= 1, "provider-phase-runner-unsupported", "ambiguous uncommitted owner")
+        return next(iter(owners)) if owners and no_grant() else None
+    stage_owner = poll(canceled_owner, "recipient-grant-owner-lost", "stage owner not resumed without grant", 15)
+    canceled, cancel_pub = command("cancel-uncommitted", publisher=True)
+    same_owner(staged, canceled)
+    need(stage_pub["publisherPid"] == cancel_pub["publisherPid"] and no_grant(),
+         "provider-phase-grant-lost", "cancel changed publisher or granted access")
+    need(poll(canceled_owner, "recipient-grant-owner-lost", "cancel owner not resumed without grant", 15)
+         == stage_owner, "recipient-grant-owner-lost", "cancel changed ActivityRecord")
+    cancel_finished, _ = command("finish-canceled")
+    same_owner(staged, cancel_finished)
+    poll(lambda: no_grant() and stage_owner not in shell("dumpsys", "activity", "activities"),
+         "recipient-grant-owner-lost", "canceled owner or grant remained", 15)
+    receipt["uncommittedCancel"] = {"stagedQueryReadDenied": True, "canceledQueryReadDenied": True,
+                                     "grantCount": 0, "sameOwner": True, "ownerRemoved": True,
+                                     "publisherPid": cancel_pub["publisherPid"], "recipientPid": canceled["pid"]}
     # Separate revoke case: the original Activity must remain alive while
     # the publisher explicitly revokes its exact recipient grant.
     NONCE = uuid.uuid4().hex

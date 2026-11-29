@@ -111,6 +111,34 @@ public final class FixtureActivity extends Activity {
         try {
             int count = getPreferences(MODE_PRIVATE).getInt("grant-" + nonce, 0);
             File output = new File(getFilesDir(), nonce + "-" + invocation + ".json");
+            if ("stage-uncommitted".equals(phase) || "cancel-uncommitted".equals(phase)) {
+                boolean stage = "stage-uncommitted".equals(phase);
+                File staged = new File(getFilesDir(), "synthetic-cancel-staged");
+                File committed = new File(getFilesDir(), "synthetic-cancel-committed");
+                String key = "cancel-state-" + nonce;
+                int cancelState = getPreferences(MODE_PRIVATE).getInt(key, 0);
+                if (output.exists() || count != 0 || committed.exists()
+                        || (stage ? cancelState != 0 || staged.exists()
+                                  : cancelState != 1 || !staged.isFile())) {
+                    setResult(COMMAND_REJECTED); return;
+                }
+                if (stage) atomic(staged, FixtureProvider.PAYLOAD);
+                else if (!staged.delete()) throw new IllegalStateException("cancel deletion failed");
+                if (committed.exists() || (stage ? !staged.isFile() : staged.exists())
+                        || !getPreferences(MODE_PRIVATE).edit().putInt(key, stage ? 1 : 2).commit())
+                    throw new IllegalStateException("uncommitted state");
+                JSONObject record = new JSONObject();
+                record.put("schemaVersion", 1).put("caseNonce", nonce).put("invocationId", invocation)
+                        .put("phase", phase).put("api", Build.VERSION.SDK_INT)
+                        .put("publisherUid", Process.myUid()).put("publisherPid", Process.myPid())
+                        .put("verifiedCallerPackage", caller)
+                        .put("outcome", stage ? "staged-uncommitted" : "canceled-uncommitted")
+                        .put("grantIssuedCount", count);
+                atomic(output, record.toString().getBytes(StandardCharsets.UTF_8));
+                if (stage) setResult(RESULT_OK, new Intent());
+                else setResult(RESULT_CANCELED);
+                return;
+            }
             boolean grant = "grant".equals(phase) || "send".equals(phase) || "revoke-grant".equals(phase);
             boolean revoke = "revoke".equals(phase);
             if (output.exists() || (grant && count != 0)

@@ -39,7 +39,7 @@ public final class RecipientActivity extends Activity {
     private final Set<String> seen = new HashSet<>();
     private String nonce, invocation, phase;
     private Uri retained;
-    private boolean awaiting, ownerFinished, revokeCase, revoked;
+    private boolean awaiting, ownerFinished, revokeCase, revoked, cancelCase, canceled;
     private int ownerTask;
     private static HolderActivity holder;
     private BroadcastReceiver receiver;
@@ -53,15 +53,20 @@ public final class RecipientActivity extends Activity {
                 || !command.getExtras().keySet().equals(new java.util.HashSet<>(java.util.Arrays.asList("caseNonce", "invocationId", "phase")))
                 || command.getData() != null || command.getClipData() != null
                 || (command.getFlags() & GRANT_FLAGS) != 0 || awaiting) return false;
-        if (initial ? !("grant".equals(p) || "send".equals(p) || "revoke-grant".equals(p)) : !n.equals(nonce)
+        if (initial ? !("grant".equals(p) || "send".equals(p) || "revoke-grant".equals(p) || "stage-uncommitted".equals(p)) : !n.equals(nonce)
                 || !new java.util.HashSet<>(java.util.Arrays.asList("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder",
                         "publisher-reject-phase", "publisher-reject-extra", "publisher-reject-invocation",
                         "publisher-reject-replay", "publisher-reject-second-grant", "caller-control",
-                        "revoke", "revoked-deny", "finish-revoked")).contains(p)) return false;
+                        "revoke", "revoked-deny", "finish-revoked", "cancel-uncommitted", "finish-canceled")).contains(p)) return false;
+        if (!initial && cancelCase != ("cancel-uncommitted".equals(p) || "finish-canceled".equals(p))) return false;
+        if (!initial && cancelCase && (canceled != "finish-canceled".equals(p))) return false;
         if (!initial && ("revoke".equals(p) || "revoked-deny".equals(p) || "finish-revoked".equals(p))
                 && !revokeCase) return false;
         if (!seen.add(i)) return false;
-        if (initial) revokeCase = "revoke-grant".equals(p);
+        if (initial) {
+            revokeCase = "revoke-grant".equals(p);
+            cancelCase = "stage-uncommitted".equals(p);
+        }
         nonce = n; invocation = i; phase = p;
         return true;
     }
@@ -99,7 +104,7 @@ public final class RecipientActivity extends Activity {
                 if (!isOrderedBroadcast()) return;
                 boolean accepted = false;
                 try {
-                    accepted = retained != null && COMMAND.equals(intent.getAction())
+                    accepted = (retained != null || cancelCase) && COMMAND.equals(intent.getAction())
                             && command(intent, false);
                 } catch (RuntimeException malformed) {
                     // Invalid extras cannot crash or replace the owner.
@@ -135,7 +140,12 @@ public final class RecipientActivity extends Activity {
                         break;
                     default:
                         if (ownerFinished || holder != null) { failure("InvalidPhase"); return; }
-                        if ("revoked-deny".equals(phase) || "finish-revoked".equals(phase)) {
+                        if ("cancel-uncommitted".equals(phase)) {
+                            requestPublisher();
+                        } else if ("finish-canceled".equals(phase)) {
+                            publish(null, null, null, null, true);
+                            finish();
+                        } else if ("revoked-deny".equals(phase) || "finish-revoked".equals(phase)) {
                             if (!revoked) { failure("InvalidPhase"); return; }
                             if ("revoked-deny".equals(phase)) denyRead();
                             else { publish(null, null, null, null, true); finish(); }
@@ -274,6 +284,22 @@ public final class RecipientActivity extends Activity {
         if (phase.startsWith("publisher-reject-")) {
             if (resultCode == PUBLISHER_REJECTED && data == null) failure("PublisherCommandRejected");
             else failure("UnexpectedPublisherOutcome");
+            return;
+        }
+        if ("stage-uncommitted".equals(phase) || "cancel-uncommitted".equals(phase)) {
+            boolean stage = "stage-uncommitted".equals(phase);
+            if (stage ? resultCode != RESULT_OK || data == null || data.getData() != null
+                    || data.getClipData() != null || (data.getFlags() & GRANT_FLAGS) != 0
+                    : resultCode != RESULT_CANCELED || data != null) {
+                failure("UnexpectedPublisherOutcome"); return;
+            }
+            try {
+                Uri uncommitted = Uri.parse("content://nl.atlas.shareproof.publisher.proof/canceled");
+                queryDenied(uncommitted);
+                readDenied(uncommitted);
+                canceled = !stage;
+                failure("SecurityException");
+            } catch (Exception e) { failure("UnexpectedUncommittedAccess"); }
             return;
         }
         if (resultCode != RESULT_OK || data == null) { failure("PublisherRejected"); return; }
