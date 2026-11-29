@@ -1,0 +1,106 @@
+name: ATLAS viewer image recipient proof
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - 'test-fixtures/viewer-image-recipient/**'
+      - 'app/src/androidTest/java/nl/atlas/gallery/ViewerImageRecipientProofTest.kt'
+      - 'scripts/ci_viewer_image_recipient_proof.sh'
+      - '.github/workflows/viewer-image-recipient-proof.yml'
+      - 'docs/testing/VIEWER_IMAGE_RECIPIENT_PROOF.md'
+      - 'app/src/main/java/nl/atlas/gallery/ViewerImageActionHandoff.kt'
+      - 'docs/product/VIEWER_IMAGE_ACTION_HANDOFF.md'
+      - 'app/build.gradle.kts'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'scripts/ci_enable_kvm.sh'
+      - 'scripts/ci_install_emulator_image.sh'
+      - 'scripts/ci/central-mirror.init.gradle'
+      - 'scripts/ci_android_upgrade_emulator.sh'
+      - 'scripts/ci_ui_evidence.sh'
+      - '.github/workflows/build-apk.yml'
+      - '.github/workflows/review-emulator-trigger.yml'
+permissions:
+  contents: read
+jobs:
+  recipient-matrix:
+    if: github.event.label.name == 'emulator:run' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
+    name: viewer-recipient API ${{ matrix.api }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 33, 35]
+    env:
+      PROOF_HEAD: ${{ github.event.pull_request.head.sha }}
+      PROOF_API: ${{ matrix.api }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify the exact event head
+        run: test "$(git rev-parse HEAD)" = "$PROOF_HEAD"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - name: Android SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Enable KVM
+        run: bash scripts/ci_enable_kvm.sh
+      - name: Install emulator image
+        env:
+          ATLAS_EMULATOR_API: ${{ matrix.api }}
+        run: bash scripts/ci_install_emulator_image.sh
+      - name: Actual synthetic cross-UID recipient cases
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash scripts/ci_viewer_image_recipient_proof.sh
+      - name: Publish only sanitized receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: viewer-recipient-api-${{ matrix.api }}
+          path: viewer-recipient-evidence/api-${{ matrix.api }}.txt
+          if-no-files-found: error
+          retention-days: 7
+  viewer-recipient-proof:
+    name: viewer-recipient-proof
+    if: always() && github.event.label.name == 'emulator:run'
+    needs: recipient-matrix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PROOF_HEAD: ${{ github.event.pull_request.head.sha }}
+      MATRIX_RESULT: ${{ needs.recipient-matrix.result }}
+    steps:
+      - name: Require all three requested API jobs
+        run: test "$MATRIX_RESULT" = success
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: viewer-recipient-api-*
+          path: receipts
+      - name: Verify required exact-head API slot evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          for api in 29 33 35; do
+            file="receipts/viewer-recipient-api-$api/api-$api.txt"
+            test -s "$file"
+            test "$(grep -c "^MATRIX_SLOT_PASS|$PROOF_HEAD|$api|" "$file")" = 1
+            test "$(grep -c "^TERMINAL|[a-f0-9]*|$PROOF_HEAD|.*|PASS$" "$file")" = 3
+          done
