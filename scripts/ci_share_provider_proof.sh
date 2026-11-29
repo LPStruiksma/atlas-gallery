@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# #1125 staged proof: capability, terminal owner control, then independent explicit delivery.
+# #1125 staged proof: capability, terminal owner control, explicit delivery and direct denial controls.
 set -euo pipefail
 mkdir -p share-proof-evidence
 python3 - <<'PY'
@@ -35,7 +35,7 @@ BASE = pathlib.Path("test-fixtures/share-proof")
 EVIDENCE = pathlib.Path("share-proof-evidence/probe.json")
 PAYLOAD = b"atlas-share-proof-v1\n"
 NONCE = uuid.uuid4().hex
-receipt = {"schemaVersion": 1, "scope": "fixture-capability-terminal-and-explicit-send",
+receipt = {"schemaVersion": 1, "scope": "fixture-capability-terminal-send-and-direct-denials",
            "completeHarness": False, "api": API, "head": HEAD,
            "pr": int(os.environ["PR_NUMBER"]), "observations": []}
 installed = []
@@ -427,7 +427,7 @@ try:
     receipt["terminal"] = {"ownerFinished": True, "holderSameTask": True, "holderTop": True,
                            "holderIdentitySha256": hashlib.sha256(holder_record.encode()).hexdigest(),
                            "grantRemoved": True, "recipientPid": denied["pid"],
-                           "actualReadDenied": True, "grantCountAtLastStatus": 1}
+                           "actualReadDenied": True, "actualQueryDenied": True, "grantCountAtLastStatus": 1}
     # The command writes its receipt before finishing the holder; cleanup below verifies removal.
     cleaned, _ = command("finish-holder")
     same_owner(first, cleaned)
@@ -443,7 +443,13 @@ try:
     receipt["explicitSend"] = {"outcome": "explicit-send-pass", "newCase": True,
                                "readOnlyOwnedGrant": True, "distinctActivityInstance": True,
                                "grantCount": sender["grantIssuedCount"]}
-    receipt["outcome"] = "explicit-send-probe-pass"
+    # The send result cannot be successful unless every fixed negative attempt
+    # returned SecurityException in the actual grant-owning recipient.
+    receipt["directDenials"] = {"ungrantedQuery": True, "ungrantedRead": True,
+                                "otherTokenQueryRead": True, "unknownQueryRead": True,
+                                "traversalQueryRead": True, "malformedPathQueryRead": True,
+                                "exactGrantWrite": True}
+    receipt["outcome"] = "direct-denials-probe-pass"
 except Failed as e:
     receipt["outcome"] = "failed"
     receipt["failure"] = str(e)
@@ -460,7 +466,7 @@ finally:
             receipt["failure"] = "provider-phase-runner-unsupported: synthetic cleanup failed"
     EVIDENCE.write_text(json.dumps(receipt, indent=2) + "\n")
 print("share-provider capability probe:", receipt["outcome"])
-if receipt["outcome"] != "explicit-send-probe-pass":
+if receipt["outcome"] != "direct-denials-probe-pass":
     print("share-provider process diagnostics:", json.dumps({
         key: receipt.get(key) for key in ("lastProcessObservation", "lastPostKillProcessObservation",
                                           "postKillTeardownSamples", "postKillAbsenceObserved")

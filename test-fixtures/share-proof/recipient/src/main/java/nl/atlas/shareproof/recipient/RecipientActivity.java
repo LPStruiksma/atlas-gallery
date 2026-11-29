@@ -64,6 +64,8 @@ public final class RecipientActivity extends Activity {
         Intent launch = getIntent();
         if (Intent.ACTION_SEND.equals(launch.getAction())) {
             // The explicit-delivery case is independent of the result-grant owner.
+            // Exported only in this CI fixture: arbitrary callers cannot supply arbitrary
+            // resources, and host acceptance independently requires the publisher grant record.
             String n = launch.getStringExtra("caseNonce");
             String i = launch.getStringExtra("invocationId");
             if (!id(n) || !id(i) || !"send".equals(launch.getStringExtra("phase"))
@@ -157,6 +159,46 @@ public final class RecipientActivity extends Activity {
         }
     }
 
+    @FunctionalInterface
+    private interface DenialAttempt { void run() throws Exception; }
+    private static void requireDenied(DenialAttempt attempt) throws Exception {
+        try {
+            attempt.run();
+        } catch (SecurityException denied) {
+            return;
+        }
+        throw new IllegalStateException("negative control permitted");
+    }
+    private void queryDenied(Uri uri) throws Exception {
+        requireDenied(() -> {
+            try (Cursor cursor = getContentResolver().query(uri,
+                    new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
+                if (cursor != null) cursor.moveToFirst();
+            }
+        });
+    }
+    private void readDenied(Uri uri) throws Exception {
+        requireDenied(() -> {
+            try (InputStream stream = getContentResolver().openInputStream(uri)) {
+                if (stream != null) stream.read();
+            }
+        });
+    }
+    private void explicitSendDenials() throws Exception {
+        // Only fixed synthetic URI variants; the actual exact read grant is still held.
+        for (String suffix : new String[]{"/other-token", "/unknown", "/probe/../probe", "/probe/"}) {
+            Uri other = Uri.parse("content://nl.atlas.shareproof.publisher.proof" + suffix);
+            queryDenied(other);
+            readDenied(other);
+        }
+        requireDenied(() -> {
+            try (android.os.ParcelFileDescriptor ignored =
+                         getContentResolver().openFileDescriptor(retained, "w")) {
+                // Acquiring even an unused writable descriptor is a failure.
+            }
+        });
+    }
+
     // Only the original fixed URI in process memory; no URI passes to the holder.
     private void denyRead() {
         String mime = null;
@@ -166,6 +208,9 @@ public final class RecipientActivity extends Activity {
             if (stream != null) stream.read();
             error = "UnexpectedRead";
         } catch (Exception e) { error = e.getClass().getSimpleName(); }
+        // A missing grant must deny the allowlisted metadata query as well as a real read.
+        // Always attempt both independently, including if one unexpectedly succeeds.
+        try { queryDenied(retained); } catch (Exception e) { error = "UnexpectedQueryOutcome"; }
         publish(mime, null, null, error, true);
     }
 
@@ -233,6 +278,7 @@ public final class RecipientActivity extends Activity {
             StringBuilder sb = new StringBuilder();
             for (byte b : digest.digest()) sb.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
             hash = sb.toString();
+            if ("send".equals(phase)) explicitSendDenials();
         } catch (Exception e) { error = e.getClass().getSimpleName(); }
         publish(mime, length, hash, error, true);
     }
