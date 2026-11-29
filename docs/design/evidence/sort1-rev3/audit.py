@@ -12,7 +12,17 @@ def check_copy(text,location):
  for pattern in forbidden:
   if pattern in text:
    errors.append(f"{location}: forbidden UI copy {pattern!r}")
-check_copy((root/"generate.mjs").read_text(encoding="utf-8"),"generate.mjs")
+# These generated proposals use SVG text/tspan, not a general browser layout engine.
+# Comments are discarded by ElementTree; descriptive children are not painted copy.
+non_painted={ns+tag for tag in ("title","desc","metadata","style","script")}
+def painted_text(element):
+ parts=[element.text or ""]
+ for child in element:
+  if child.tag not in non_painted:
+   parts.append(painted_text(child))
+  parts.append(child.tail or "")
+ return "".join(parts)
+
 for scene in scenes:
  for theme in ("light","dark"):
   path=root/f"{scene}-{theme}.svg"
@@ -22,9 +32,8 @@ for scene in scenes:
    continue
   def check(ok,message):
    if not ok: errors.append(f"{path.name}: {message}")
-  check_copy(path.read_text(encoding="utf-8"),path.name)
   for t in svg.iter(ns+"text"):
-   check_copy("".join(t.itertext()),path.name)
+   check_copy(painted_text(t),path.name)
   check(svg.get("width")=="1080" and svg.get("height")=="2340" and svg.get("viewBox")=="0 0 360 780","viewport")
   check(svg.get("data-synthetic")=="true" and svg.get("data-density-illustrative")=="3","synthetic declaration")
   check(svg.get("data-scene")==scene and svg.get("data-theme")==theme,"identity")

@@ -59,8 +59,10 @@ This is a documentation-only copy correction to the existing 24 synthetic propos
 
 | Independent finding | Correction target | Mechanical proof |
 |---|---|---|
-| #4 · Relevance interaction copy | Remove the extra explanatory row from Search and Find similar Relevance proposals; retain Relevance as the default and keep direction controls absent for that key | Generator contains no rendered explanatory copy; Python audit rejects its reintroduction |
-| #8 · Metadata wording | Replace compressed middle-dot metadata with plain-language counts in every affected scene and generated SVG | Generator and generated-surface audit reject middle-dot metadata |
+| #4 · Relevance interaction copy | Remove the extra explanatory row from Search and Find similar Relevance proposals; retain Relevance as the default and keep direction controls absent for that key | Deterministic generator check and parsed SVG text audit reject its reintroduction |
+| #8 · Metadata wording | Replace compressed middle-dot metadata with plain-language counts in every affected scene and generated SVG | Parsed SVG text audit rejects middle-dot metadata; deterministic regeneration checks source/output agreement |
+
+The existing tenant CI discovers `test/additive-regressions/sort1-copy-941.mjs`, which runs `node docs/design/evidence/sort1-rev3/generate.mjs --check` and `python3 docs/design/evidence/sort1-rev3/audit.py` on the checked-in 24 frames. Temporary synthetic mutations verify that generator comments and SVG comments/descriptions/metadata are not painted copy, while literal and XML-escaped forbidden text (including split text spans) fails the audit. This is a mechanical check of the generated SVG text subset, not a general SVG renderer. Independent inspection of light/dark Search, empty Search and Find similar previews remains required.
 
 The generated frames remain synthetic coordinate proposals. This revision does not establish Samsung placement, device screenshots, app implementation, emulator behavior or rendered-device proof.
 
