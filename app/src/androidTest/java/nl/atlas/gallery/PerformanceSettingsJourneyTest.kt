@@ -183,7 +183,36 @@ class PerformanceSettingsJourneyTest {
                 child.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
                 val layout = layouts.single()
                 assertEquals("$tag font scale", scale, layout.layoutInput.density.fontScale, 0.01f)
-                assertTrue("$tag text overflow: $expected", !layout.hasVisualOverflow)
+                val overflowMessage = "$tag text overflow: $expected"
+                // Collect geometry only on failure, in the assertion message so
+                // connected-test JUnit XML retains it even if PNG pulling fails.
+                val diagnostic = if (layout.hasVisualOverflow) {
+                    runCatching {
+                        buildString {
+                            append("theme=$theme state=$state requestedFontScale=$scale")
+                            append(" viewport=$viewport row=$bounds child=$childBounds")
+                            append(" size=${layout.size} constraints=${layout.layoutInput.constraints}")
+                            append(" density=${layout.layoutInput.density.density}")
+                            append(" fontScale=${layout.layoutInput.density.fontScale}")
+                            append(" didOverflowWidth=${layout.didOverflowWidth}")
+                            append(" didOverflowHeight=${layout.didOverflowHeight}")
+                            append(" multiParagraphWidth=${layout.multiParagraph.width}")
+                            append(" multiParagraphHeight=${layout.multiParagraph.height}")
+                            append(" lineCount=${layout.lineCount}")
+                            for (line in 0 until layout.lineCount) {
+                                append(" line[$line]=(left=${layout.getLineLeft(line)}")
+                                append(", right=${layout.getLineRight(line)}")
+                                append(", top=${layout.getLineTop(line)}")
+                                append(", bottom=${layout.getLineBottom(line)}")
+                                append(", ellipsized=${layout.isLineEllipsized(line)})")
+                            }
+                        }
+                    }.getOrElse { "layout diagnostics unavailable: ${it.javaClass.simpleName}" }
+                } else ""
+                assertTrue(
+                    if (diagnostic.isEmpty()) overflowMessage else "$overflowMessage; $diagnostic",
+                    !layout.hasVisualOverflow
+                )
             }
             val name = if (metric == "native_heap_mib") "native-heap" else "process-pss"
             saveUiEvidence("perf-0-$name-$theme-$state$suffix.png")
