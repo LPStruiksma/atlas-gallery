@@ -113,14 +113,46 @@ echo "Emulator shard $((SHARD_INDEX + 1)) of $SHARD_COUNT"
 # (2) Print what Android recorded about the launcher so the cause is in every
 # job log. (3) If a dialog is already up, restart the launcher once.
 # Diagnostics never fail the shard; an ATLAS ANR or crash still fails its test.
+# The job log gets a marked excerpt; the full, uncut output of every command
+# (stderr and exit status included) goes to ui-evidence/, which the workflow
+# uploads for every shard, pass or fail.
+diag_full_1110() {
+  # diag_full_1110 <file> <label> <command...>: append the whole output.
+  local file="$1" label="$2" status=0
+  shift 2
+  mkdir -p "$(dirname "$file")"
+  {
+    echo "===== $label: $*"
+    timeout 60 "$@" 2>&1 || status=$?
+    echo "===== exit=$status"
+  } >>"$file" || true
+  return 0
+}
 launcher_anr_report_1110() {
-  echo "::group::#1110 launcher ANR record ($1)"
+  local phase="${1// /-}" full events
+  full="ui-evidence/diag-1110-launcher-shard${SHARD_INDEX}-${phase}.txt"
+  mkdir -p ui-evidence
+  : >"$full" || true
   # logcat -c clears main/system/crash only; the events buffer keeps am_anr.
-  timeout 30 adb logcat -b events -d -v threadtime 2>/dev/null |
-    grep -E 'am_anr|am_kill.*com[.]android[.]launcher3|am_proc_died.*com[.]android[.]launcher3' |
-    tail -20 || echo "no launcher ANR, kill or death event in the events buffer"
-  timeout 30 adb shell dumpsys activity lastanr 2>/dev/null | head -40 || true
-  timeout 30 adb shell dumpsys activity exit-info com.android.launcher3 2>/dev/null | head -40 || true
+  diag_full_1110 "$full" "events buffer" adb logcat -b events -d -v threadtime
+  diag_full_1110 "$full" "last ANR" adb shell dumpsys activity lastanr
+  diag_full_1110 "$full" "launcher exit-info" adb shell dumpsys activity exit-info com.android.launcher3
+  diag_full_1110 "$full" "ATLAS exit-info" adb shell dumpsys activity exit-info nl.atlas.gallery
+  diag_full_1110 "$full" "windows" adb shell dumpsys window windows
+  diag_full_1110 "$full" "hide_error_dialogs" adb shell settings get global hide_error_dialogs
+  echo "::group::#1110 launcher ANR record ($1): EXCERPT, full record in artifact file $full"
+  grep -E '^===== ' "$full" || true
+  events="$(grep -E 'am_anr|am_kill.*com[.]android[.]launcher3|am_proc_died.*com[.]android[.]launcher3' "$full" || true)"
+  if [[ -n "$events" ]]; then
+    echo "excerpt: last 20 of $(wc -l <<<"$events") launcher ANR, kill or death events"
+    tail -20 <<<"$events"
+  elif grep -q '^===== exit=0$' <(sed -n '1,/^===== exit=/p' "$full"); then
+    echo "events buffer read; it holds no launcher ANR, kill or death event"
+  else
+    echo "::warning::#1110 the events buffer could not be read; this is not 'no events' (see $full)"
+  fi
+  echo "excerpt: first 40 lines of 'dumpsys activity lastanr'"
+  sed -n '/^===== last ANR/,/^===== exit=/p' "$full" | head -42 || true
   echo "::endgroup::"
 }
 launcher_anr_guard_1110() {
@@ -657,6 +689,35 @@ if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
   lapis_cold_start_splash_986
 fi
 if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi
+# #1051: positive evidence that the platform frame reporter stalled, from the
+# app's own four diagnostic snapshots for one PID. Everything else (no
+# snapshots, metrics still arriving, an evicted or dropped frame, an invalid
+# completion, a dead or replaced process, a crash or ANR record) is not this
+# and stays a hard failure.
+#   perf_a1_reporter_stall <capture> <pid> <live pid> <crash/ANR events for pid>
+perf_a1_reporter_stall() {
+  local capture="$1" pid="$2" live_pid="$3" fatal_events="$4"
+  [[ "$pid" =~ ^[0-9]+$ && "$live_pid" == "$pid" ]] || { echo "reason=process_dead_or_replaced"; return 1; }
+  [[ -z "$fatal_events" ]] || { echo "reason=crash_or_anr_recorded"; return 1; }
+  grep -Fxq "event=cached_draw pid=$pid" <<<"$capture" || { echo "reason=no_cached_draw"; return 1; }
+  ! grep -Fxq "event=vsync_match pid=$pid" <<<"$capture" || { echo "reason=frame_was_matched"; return 1; }
+  local diags n first_metric="" first_choreo="" last_choreo="" line
+  diags="$(grep "^event=frame_diag pid=$pid mode=cold " <<<"$capture" || true)"
+  n="$(grep -c . <<<"$diags" || true)"
+  [[ "$n" == "4" ]] || { echo "reason=diagnostics_missing snapshots=$n"; return 1; }
+  while IFS= read -r line; do
+    [[ "$line" =~ \ eligible_draws=1\ cached_draws=1\ choreo_cb=([0-9]+)\ metric_cb=([0-9]+)\ ledger=1\ max_ledger=1\ evicted=0\ exact=0\ metric_dropped=0\ delta_seen=[01]\ nearest_delta_ns=-?[0-9]+\ invalid_completion=0$ ]] || {
+      echo "reason=not_the_stall_signature"; return 1;
+    }
+    if [[ -z "$first_metric" ]]; then
+      first_metric="${BASH_REMATCH[2]}"; first_choreo="${BASH_REMATCH[1]}"
+    fi
+    [[ "${BASH_REMATCH[2]}" == "$first_metric" ]] || { echo "reason=frame_metrics_still_arriving"; return 1; }
+    last_choreo="${BASH_REMATCH[1]}"
+  done <<<"$diags"
+  (( last_choreo > first_choreo )) || { echo "reason=ui_thread_not_drawing"; return 1; }
+  echo "reason=frame_reporter_stalled metric_cb=$first_metric choreo_cb=$first_choreo..$last_choreo"
+}
 # PERF-A1A #546: run only on shard 0, after the full connected suite.
 # The shell owns process-cold boundaries (the test runner cannot kill itself).
 # Every destructive action is scoped to one GitHub-hosted emulator.
@@ -732,8 +793,11 @@ run_perf_a1_cached_frame() (
   # frame that drew the cached grid (19 of 23 red PERF-A1A steps, 22-29 Nov:
   # eligible_draws=1, metric_cb frozen, nearest metric 12-16 frames earlier).
   # That launch has no measurable completion time, which is not evidence of a
-  # slow or missing cached grid. Count it as unmeasured: new process, printed,
-  # never in the aggregate, at most two per run. A third still fails the step,
+  # slow or missing cached grid. Only when perf_a1_reporter_stall proves that
+  # exact state (same live PID, no crash or ANR, four snapshots with the draw
+  # still outstanding and metric_cb frozen while frames keep coming) is it
+  # counted as unmeasured: new process, printed, never in the aggregate, at
+  # most two per run. Anything else fails as before. A third still fails the step,
   # because then the witness itself is suspect. Five exact-match samples stay
   # required.
   local unreported_frames=0 max_unreported_frames=2 reseed=0
@@ -791,16 +855,34 @@ run_perf_a1_cached_frame() (
         echo "ATLAS_PERF_A1 invalid_attempt index=$i pid=$pid reason=fresh_publication_before_cached_draw count=$invalid_attempts max=$max_invalid_attempts retry=new_process"
         continue
       fi
-      # At most four snapshots from this exact PID; diagnostic lines cannot
-      # satisfy the completed-frame requirement or enter latency aggregates.
+      # Full record of this attempt before the next logcat clear: every
+      # witness line, the live PID, and Android's crash/ANR events for it.
+      local attempt_file="ui-evidence/diag-1051-perf-a1-attempt-${#pids[@]}-pid${pid}.txt"
+      local live_pid fatal_events stall_reason
+      live_pid="$(adb shell pidof "$pkg" 2>/dev/null | tr -d '\r' || true)"
+      fatal_events="$(timeout 30 adb logcat -b events -d -v threadtime 2>/dev/null |
+        grep -E "am_(anr|crash)[^[]*\\[[0-9]+,$pid,$pkg," || true)"
+      mkdir -p ui-evidence
+      {
+        echo "===== PERF-A1A attempt ${#pids[@]} sample_index=$i pid=$pid live_pid=$live_pid head=$head"
+        echo "===== full ATLAS_PERF_A1 capture"
+        printf '%s\n' "$capture"
+        echo "===== crash/ANR events for pid $pid"
+        printf '%s\n' "$fatal_events"
+      } >"$attempt_file" || true
+      diag_full_1110 "$attempt_file" "main log, this process" adb logcat -d -v threadtime --pid="$pid"
+      diag_full_1110 "$attempt_file" "ATLAS exit-info" adb shell dumpsys activity exit-info "$pkg"
+      # EXCERPT: the four diagnostic snapshots; full record in $attempt_file.
+      echo "ATLAS_PERF_A1 attempt_record file=$attempt_file (full capture; the lines below are an excerpt)"
       printf '%s\n' "$capture" | grep "^event=frame_diag pid=$pid " | tail -4 || true
-      if [[ "$draw_seen" == "1" && "$match_seen" == "0" ]] &&
+      if stall_reason="$(perf_a1_reporter_stall "$capture" "$pid" "$live_pid" "$fatal_events")" &&
          (( unreported_frames < max_unreported_frames )); then
         unreported_frames=$(( unreported_frames + 1 ))
         reseed=1
-        echo "ATLAS_PERF_A1 unmeasured_attempt index=$i pid=$pid reason=no_frame_metrics_for_cached_draw count=$unreported_frames max=$max_unreported_frames retry=new_process"
+        echo "ATLAS_PERF_A1 unmeasured_attempt index=$i pid=$pid $stall_reason count=$unreported_frames max=$max_unreported_frames retry=new_process"
         continue
       fi
+      echo "ATLAS_PERF_A1 not_retried index=$i pid=$pid $stall_reason unmeasured_so_far=$unreported_frames max=$max_unreported_frames"
       echo "::error::PERF-A1A has no attributable completed cached grid frame"; exit 1;
     fi
     [[ "$logged_pid" == "$pid" && "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
