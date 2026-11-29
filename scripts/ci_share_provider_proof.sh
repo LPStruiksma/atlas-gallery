@@ -165,6 +165,23 @@ def files(pkg):
         return set()
     return {f for f in shell("run-as", pkg, "ls", "-1", "files").splitlines()
             if f.endswith(".json")}
+def mime_records():
+    raw = shell("run-as", P, "cat", "files/mime-witness")
+    need(len(raw) <= 16384, "mime-witness-invalid", "witness bound")
+    rows = []
+    for line in raw.splitlines():
+        m = re.fullmatch(r"(full|anonymous) (live|other) ([0-9]+) ([1-9][0-9]*)", line)
+        need(m is not None, "mime-witness-invalid", "malformed private witness")
+        rows.append((m[1], m[2], int(m[3]), int(m[4])))
+    need(bool(rows), "mime-witness-invalid", "no provider MIME observations")
+    return rows
+
+def mime_delta(before):
+    after = mime_records()
+    need(after[:len(before)] == before and len(after) > len(before),
+         "mime-witness-invalid", "private witness missing or changed")
+    return after[len(before):]
+
 def slot(pkg, inv):
     name = NONCE + "-" + inv + ".json"
     actual = files(pkg)
@@ -535,11 +552,26 @@ try:
     receipt["postKillAbsenceObserved"] = True
     need(process(R, recipient_uid, "post-kill-recipient-continuity", first["pid"]) == first["pid"],
          "recipient-died-with-provider", "recipient PID changed")
+    # No publisher process survived the external kill; reading its private
+    # neutral witness does not start a provider or read provider payload bytes.
+    before_mime = mime_records()
     later, _ = command("post-kill")
     same_owner(first, later)
     new = process(P, publisher_uid, "post-kill-new-publisher", old)
     need(new is not None and new != old, "provider-phase-runner-unsupported", "new publisher PID missing")
     need(grant(later) == snapshot, "provider-phase-grant-lost", "post-kill grant changed")
+    mime_calls = mime_delta(before_mime)
+    need(all(row[3] == new for row in mime_calls),
+         "mime-witness-invalid", "MIME call did not occur in reconstructed publisher")
+    need(("full", "live", recipient_uid, new) in mime_calls,
+         "mime-witness-invalid", "direct grant-bearing recipient Binder UID absent")
+    if API in (29, 33):
+        need(mime_calls[0] == ("full", "live", 1000, new),
+             "mime-witness-invalid", "cold legacy SYSTEM_UID mediation not observed")
+    receipt["mimeGrant"] = {"coldPublisher": True, "publisherPid": new,
+                             "firstMethod": mime_calls[0][0], "firstBinderUid": mime_calls[0][2],
+                             "directRecipientBinderUid": recipient_uid,
+                             "legacySystemMediation": API in (29, 33)}
     status, post = command("status", publisher=True)
     same_owner(first, status)
     need(post["publisherPid"] == new and post["grantIssuedCount"] == 1 and grant(status) == snapshot,
@@ -564,9 +596,23 @@ try:
         return current
     poll(terminal_ready, "recipient-cached", "owner removal/grant removal/top holder not observed", 15)
     need(terminal_ready() == holder_record, "recipient-cached", "immediate terminal readiness recheck")
+    before_anonymous = mime_records() if API == 35 else None
     denied, _ = command("deny")
     same_owner(first, denied)
     need(terminal_ready() == holder_record, "recipient-grant-owner-lost", "holder/grant changed after denial")
+    if API == 35:
+        anonymous = mime_delta(before_anonymous)
+        need(len(anonymous) == 2 and [row[:2] for row in anonymous] ==
+             [("anonymous", "live"), ("anonymous", "other")]
+             and all(row[3] == new for row in anonymous)
+             and denied["mime"] is None,
+             "mime-witness-invalid", "anonymous live/unknown type paths not equivalent")
+        # Anonymous dispatch may clear the original caller identity. Record the
+        # actual observed UID, not a purported original recipient/shell UID.
+        receipt["anonymousMime"] = {"liveAndUnknownNull": True,
+                                    "observedBinderUids": [row[2] for row in anonymous],
+                                    "publisherPid": new, "recipientUid": recipient_uid,
+                                    "grantAbsent": True}
     receipt["terminal"] = {"ownerFinished": True, "holderSameTask": True, "holderTop": True,
                            "holderIdentitySha256": hashlib.sha256(holder_record.encode()).hexdigest(),
                            "grantRemoved": True, "recipientPid": denied["pid"],

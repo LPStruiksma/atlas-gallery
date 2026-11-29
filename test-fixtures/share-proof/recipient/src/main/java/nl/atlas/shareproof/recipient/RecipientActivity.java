@@ -241,7 +241,17 @@ public final class RecipientActivity extends Activity {
     private void denyRead() {
         String mime = null;
         String error = null;
-        try { mime = getContentResolver().getType(retained); } catch (Exception ignored) {}
+        boolean anonymousFailed = false;
+        try {
+            mime = getContentResolver().getType(retained);
+            if (Build.VERSION.SDK_INT >= 35 && "deny".equals(phase)) {
+                String unknown = getContentResolver().getType(
+                        Uri.parse("content://nl.atlas.shareproof.publisher.proof/unknown"));
+                anonymousFailed = mime != null || unknown != null;
+            }
+        } catch (Exception ignored) {
+            anonymousFailed = Build.VERSION.SDK_INT >= 35 && "deny".equals(phase);
+        }
         try (InputStream stream = getContentResolver().openInputStream(retained)) {
             if (stream != null) stream.read();
             error = "UnexpectedRead";
@@ -249,6 +259,7 @@ public final class RecipientActivity extends Activity {
         // A missing grant must deny the allowlisted metadata query as well as a real read.
         // Always attempt both independently, including if one unexpectedly succeeds.
         try { queryDenied(retained); } catch (Exception e) { error = "UnexpectedQueryOutcome"; }
+        if (anonymousFailed) error = "UnexpectedAnonymousMime";
         publish(mime, null, null, error, true);
     }
 
@@ -330,6 +341,15 @@ public final class RecipientActivity extends Activity {
         try {
             if (!EXPECTED.equals(retained)) throw new SecurityException("wrong resource");
             mime = getContentResolver().getType(retained); // first resolver call of this invocation
+            if ("post-kill".equals(phase)) {
+                // After the cold resolver call, independently exercise a direct
+                // grant-bearing client transaction, with actual Binder UID evidence.
+                try (android.content.ContentProviderClient client =
+                             getContentResolver().acquireUnstableContentProviderClient(retained)) {
+                    if (client == null || !"application/octet-stream".equals(client.getType(retained)))
+                        throw new IllegalStateException("direct MIME");
+                }
+            }
             try (Cursor cursor = getContentResolver().query(retained,
                     new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
                 if (cursor == null || !cursor.moveToFirst() || cursor.getCount() != 1

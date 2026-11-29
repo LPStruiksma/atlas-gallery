@@ -6,6 +6,10 @@ import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
+import android.os.Binder;
+import android.os.Process;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import android.provider.OpenableColumns;
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -26,7 +30,33 @@ public final class FixtureProvider extends ContentProvider {
         check(uri);
         return new File(getContext().getFilesDir(), "synthetic-payload");
     }
-    @Override public String getType(Uri uri) { check(uri); return MIME; }
+    // Private, bounded witness for synthetic MIME calls only. Never persist an URI,
+    // a token, a caller-supplied identity or bytes. Capture Binder UID before I/O.
+    private synchronized void mimeWitness(String method, Uri uri) {
+        int callerUid = Binder.getCallingUid();
+        int publisherPid = Process.myPid();
+        String kind = PROBE.equals(uri) ? "live" : "other";
+        File file = new File(getContext().getFilesDir(), "mime-witness");
+        byte[] row = (method + " " + kind + " " + callerUid + " " + publisherPid + "\n")
+                .getBytes(StandardCharsets.UTF_8);
+        if (file.length() + row.length > 16384) throw new IllegalStateException("MIME witness bound");
+        try (FileOutputStream stream = new FileOutputStream(file, true)) {
+            stream.write(row);
+            stream.getFD().sync();
+        } catch (IOException e) {
+            throw new IllegalStateException("MIME witness unavailable", e);
+        }
+    }
+    @Override public String getType(Uri uri) {
+        mimeWitness("full", uri);
+        check(uri);
+        return MIME;
+    }
+    @Override public String getTypeAnonymous(Uri uri) {
+        mimeWitness("anonymous", uri);
+        // No resource-existence or MIME disclosure on the anonymous path.
+        return null;
+    }
     @Override public Cursor query(Uri uri, String[] projection, String selection,
             String[] selectionArgs, String sortOrder) {
         File committed = payload(uri);
