@@ -39,7 +39,7 @@ public final class RecipientActivity extends Activity {
     private final Set<String> seen = new HashSet<>();
     private String nonce, invocation, phase;
     private Uri retained;
-    private boolean awaiting, ownerFinished;
+    private boolean awaiting, ownerFinished, revokeCase, revoked;
     private int ownerTask;
     private static HolderActivity holder;
     private BroadcastReceiver receiver;
@@ -53,11 +53,15 @@ public final class RecipientActivity extends Activity {
                 || !command.getExtras().keySet().equals(new java.util.HashSet<>(java.util.Arrays.asList("caseNonce", "invocationId", "phase")))
                 || command.getData() != null || command.getClipData() != null
                 || (command.getFlags() & GRANT_FLAGS) != 0 || awaiting) return false;
-        if (initial ? !("grant".equals(p) || "send".equals(p)) : !n.equals(nonce)
+        if (initial ? !("grant".equals(p) || "send".equals(p) || "revoke-grant".equals(p)) : !n.equals(nonce)
                 || !new java.util.HashSet<>(java.util.Arrays.asList("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder",
                         "publisher-reject-phase", "publisher-reject-extra", "publisher-reject-invocation",
-                        "publisher-reject-replay", "publisher-reject-second-grant", "caller-control")).contains(p)) return false;
+                        "publisher-reject-replay", "publisher-reject-second-grant", "caller-control",
+                        "revoke", "revoked-deny", "finish-revoked")).contains(p)) return false;
+        if (!initial && ("revoke".equals(p) || "revoked-deny".equals(p) || "finish-revoked".equals(p))
+                && !revokeCase) return false;
         if (!seen.add(i)) return false;
+        if (initial) revokeCase = "revoke-grant".equals(p);
         nonce = n; invocation = i; phase = p;
         return true;
     }
@@ -131,7 +135,14 @@ public final class RecipientActivity extends Activity {
                         break;
                     default:
                         if (ownerFinished || holder != null) { failure("InvalidPhase"); return; }
-                        if ("status".equals(phase) || "caller-control".equals(phase) || phase.startsWith("publisher-reject-")) requestPublisher(); else read();
+                        if ("revoked-deny".equals(phase) || "finish-revoked".equals(phase)) {
+                            if (!revoked) { failure("InvalidPhase"); return; }
+                            if ("revoked-deny".equals(phase)) denyRead();
+                            else { publish(null, null, null, null, true); finish(); }
+                        } else if ("revoke".equals(phase)) {
+                            if (revoked) { failure("InvalidPhase"); return; }
+                            requestPublisher();
+                        } else if ("status".equals(phase) || "caller-control".equals(phase) || phase.startsWith("publisher-reject-")) requestPublisher(); else read();
                 }
             }
         };
@@ -266,7 +277,7 @@ public final class RecipientActivity extends Activity {
             return;
         }
         if (resultCode != RESULT_OK || data == null) { failure("PublisherRejected"); return; }
-        if ("grant".equals(phase)) {
+        if ("grant".equals(phase) || "revoke-grant".equals(phase)) {
             if (!Intent.ACTION_SEND.equals(data.getAction()) || data.getClipData() == null
                     || data.getClipData().getItemCount() != 1
                     || !EXPECTED.equals(data.getClipData().getItemAt(0).getUri())
@@ -275,10 +286,11 @@ public final class RecipientActivity extends Activity {
             }
             retained = data.getClipData().getItemAt(0).getUri();
             read();
-        } else if ("status".equals(phase) || "caller-control".equals(phase)) {
+        } else if ("status".equals(phase) || "caller-control".equals(phase) || "revoke".equals(phase)) {
             if (data.getData() != null || data.getClipData() != null || (data.getFlags() & GRANT_FLAGS) != 0) {
                 failure("UnexpectedGrant"); return;
             }
+            if ("revoke".equals(phase)) revoked = true;
             publish(null, null, null, null, true);
         }
     }

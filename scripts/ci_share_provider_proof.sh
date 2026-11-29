@@ -250,10 +250,10 @@ def command(phase, publisher=False, initial=False):
         need(rr["exceptionClass"] == "PublisherCommandRejected"
              and all(rr[k] is None for k in ("mime", "length", "sha256")),
              "command-rejection-failed", "publisher did not explicitly reject")
-    elif phase == "deny":
+    elif phase in ("deny", "revoked-deny"):
         need(rr["exceptionClass"] == "SecurityException" and rr["length"] is None
              and rr["sha256"] is None, "provider-phase-grant-lost", "actual terminal read did not deny")
-    elif phase not in ("status", "caller-control", "holder", "finish-owner", "finish-holder"):
+    elif phase not in ("status", "caller-control", "holder", "finish-owner", "finish-holder", "revoke", "finish-revoked"):
         need(rr["exceptionClass"] is None and rr["mime"] == "application/octet-stream"
              and type(rr["length"]) is int and rr["length"] == len(PAYLOAD)
              and rr["sha256"] == hashlib.sha256(PAYLOAD).hexdigest(),
@@ -265,7 +265,7 @@ def command(phase, publisher=False, initial=False):
         need(type(pp["publisherUid"]) is int and type(pp["publisherPid"]) is int
              and pp["publisherUid"] == publisher_uid and process(P, publisher_uid, "command-" + phase + "-publisher-record", pp["publisherPid"]) == pp["publisherPid"]
              and pp["verifiedCallerPackage"] == R
-             and pp["outcome"] == ("caller-rejected" if phase == "caller-control" else "ok")
+             and pp["outcome"] == ({"caller-control": "caller-rejected", "revoke": "revoked"}.get(phase, "ok"))
              and type(pp["grantIssuedCount"]) is int and pp["grantIssuedCount"] == 1,
              "actor-mismatch", "publisher identity/status/grant count")
     receipt["observations"].append({"recipient": rr, "publisher": pp})
@@ -569,6 +569,49 @@ try:
     # End the previous case before a fresh nonce and a distinct explicit delivery.
     poll(lambda: no_grant() and holder_record not in shell("dumpsys", "activity", "activities"),
          "recipient-grant-owner-lost", "terminal holder or grant remained before send case", 15)
+    # Separate revoke case: the original Activity must remain alive while
+    # the publisher explicitly revokes its exact recipient grant.
+    NONCE = uuid.uuid4().hex
+    rev_first, rev_publisher = command("revoke-grant", publisher=True, initial=True)
+    rev_snapshot = grant(rev_first)
+    need(rev_first["activityInstanceId"] != first["activityInstanceId"],
+         "recipient-grant-owner-lost", "revoke reused terminal owner")
+    rev_pid = rev_publisher["publisherPid"]
+    def revoke_ready():
+        need(process(R, recipient_uid, "revoke-recipient", rev_first["pid"]) == rev_first["pid"]
+             and process(P, publisher_uid, "revoke-publisher", rev_pid) == rev_pid,
+             "actor-mismatch", "revoke process continuity")
+        dump = shell("dumpsys", "activity", "activities")
+        resumed = set(re.findall(r"(?m)^\s*(?:mResumedActivity|topResumedActivity|ResumedActivity):?\s*[=:]?\s*(ActivityRecord\{[^\n]+\})\s*$", dump))
+        need(rev_snapshot[1] in dump, "recipient-grant-owner-lost", "revoke owner removed")
+        state = shell("am", "get-uid-state", str(recipient_uid))
+        m = re.fullmatch(r"(\d+)(?:\s*\([^)]*\))?", state)
+        need(state in ("TOP", "PROCESS_STATE_TOP") or m is not None,
+             "provider-phase-runner-unsupported", "unparseable revoke UID state")
+        top = state in ("TOP", "PROCESS_STATE_TOP") or int(m[1]) == 2
+        return rev_snapshot[1] in resumed and top and no_grant()
+    revoked, rev_action = command("revoke", publisher=True)
+    same_owner(rev_first, revoked)
+    need(rev_action["publisherPid"] == rev_pid,
+         "actor-mismatch", "revoke action changed publisher PID")
+    poll(revoke_ready, "provider-phase-grant-lost", "explicit revoke not observed on live owner", 15)
+    need(revoke_ready(), "provider-phase-grant-lost", "revoke readiness changed")
+    rev_denied, _ = command("revoked-deny")
+    same_owner(rev_first, rev_denied)
+    need(revoke_ready(), "provider-phase-grant-lost", "grant or owner changed after revoke denial")
+    rev_status, rev_count = command("status", publisher=True)
+    same_owner(rev_first, rev_status)
+    need(rev_count["publisherPid"] == rev_pid and rev_count["grantIssuedCount"] == 1,
+         "provider-phase-grant-lost", "revoke status changed publisher or count")
+    poll(revoke_ready, "provider-phase-grant-lost", "post-revoke status changed grant or owner", 15)
+    receipt["explicitRevoke"] = {"actualReadDenied": True, "actualQueryDenied": True,
+                                 "ownerStillTop": True, "grantRemoved": True,
+                                 "grantCount": 1, "publisherPid": rev_pid,
+                                 "recipientPid": rev_denied["pid"]}
+    rev_finished, _ = command("finish-revoked")
+    same_owner(rev_first, rev_finished)
+    poll(lambda: no_grant() and rev_snapshot[1] not in shell("dumpsys", "activity", "activities"),
+         "recipient-grant-owner-lost", "revoked owner or grant remained before send case", 15)
     NONCE = uuid.uuid4().hex
     sent, sender = command("send", publisher=True, initial=True)
     need(sent["activityInstanceId"] != first["activityInstanceId"],

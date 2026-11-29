@@ -111,28 +111,37 @@ public final class FixtureActivity extends Activity {
         try {
             int count = getPreferences(MODE_PRIVATE).getInt("grant-" + nonce, 0);
             File output = new File(getFilesDir(), nonce + "-" + invocation + ".json");
-            if (output.exists() || (("grant".equals(phase) || "send".equals(phase)) && count != 0)
-                    || (!"grant".equals(phase) && !"send".equals(phase)
-                            && (!"status".equals(phase) || count != 1))) {
+            boolean grant = "grant".equals(phase) || "send".equals(phase) || "revoke-grant".equals(phase);
+            boolean revoke = "revoke".equals(phase);
+            if (output.exists() || (grant && count != 0)
+                    || (!grant && (!(revoke || "status".equals(phase)) || count != 1))
+                    || (revoke && (!getPreferences(MODE_PRIVATE).getBoolean("revoke-case-" + nonce, false)
+                            || getPreferences(MODE_PRIVATE).getBoolean("revoked-" + nonce, false)))) {
                 setResult(COMMAND_REJECTED); return;
             }
             Intent response = new Intent();
-            if ("grant".equals(phase) || "send".equals(phase)) {
+            if (grant) {
                 File payload = new File(getFilesDir(), "synthetic-payload");
                 if ("grant".equals(phase)) atomic(payload, FixtureProvider.PAYLOAD);
                 else if (!payload.isFile()) throw new IllegalStateException("missing committed fixture");
-                if (!getPreferences(MODE_PRIVATE).edit().putInt("grant-" + nonce, 1).commit())
+                if (!getPreferences(MODE_PRIVATE).edit().putInt("grant-" + nonce, 1)
+                        .putBoolean("revoke-case-" + nonce, "revoke-grant".equals(phase)).commit())
                     throw new IllegalStateException("grant count commit");
                 count = 1;
                 response.setAction(Intent.ACTION_SEND);
                 response.setClipData(ClipData.newRawUri("synthetic", FixtureProvider.PROBE));
                 response.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } else if (revoke) {
+                // Only the fixed synthetic resource and recipient; do not remove the payload.
+                revokeUriPermission(RECIPIENT, FixtureProvider.PROBE, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (!getPreferences(MODE_PRIVATE).edit().putBoolean("revoked-" + nonce, true).commit())
+                    throw new IllegalStateException("revoke state commit");
             }
             JSONObject record = new JSONObject();
             record.put("schemaVersion", 1).put("caseNonce", nonce).put("invocationId", invocation)
                     .put("phase", phase).put("api", Build.VERSION.SDK_INT)
                     .put("publisherUid", Process.myUid()).put("publisherPid", Process.myPid())
-                    .put("verifiedCallerPackage", caller).put("outcome", "ok")
+                    .put("verifiedCallerPackage", caller).put("outcome", revoke ? "revoked" : "ok")
                     .put("grantIssuedCount", count);
             atomic(output, record.toString().getBytes(StandardCharsets.UTF_8));
             if ("send".equals(phase)) {
