@@ -1,12 +1,12 @@
 # One Atlas · holistic UX audit and direction
 
-**Status: approved by Lukas on 2026-11-29 20:59Z** (decision card "Approve the One Atlas direction so I can file the build units?", answer "Yes, file the units", [project thread](https://claude.ai/code/project/chan_019fpwdUqfs3YPXgjhfPFHRe?thread=cmsg_019fpwdUqfs3YPXgjhfPFHReVfDTMhvyni6WJmPLiFpski)). This page sits beside [`QUIET_FRAME.md`](QUIET_FRAME.md) (look) as the rulebook for **structure, naming and shared patterns**. The three choices in section 5 were decided by Lukas at 21:05Z in the same thread.
+**Status: approved by Lukas on 2026-11-29 20:59Z** (decision card "Approve the One Atlas direction so I can file the build units?", answer "Yes, file the units", [project thread](https://claude.ai/code/project/chan_019fpwdUqfs3YPXgjhfPFHRe?thread=cmsg_019fpwdUqfs3YPXgjhfPFHReVfDTMhvyni6WJmPLiFpski)). This page sits beside [`QUIET_FRAME.md`](QUIET_FRAME.md) and does not replace it. Quiet Frame keeps the visual system, the slab, the search sphere and bar, the Atlas overlay and the feature homes. This page adds what Quiet Frame leaves open: the order inside Collections and Settings, what a menu may hold, the shared patterns and the words. `QUIET_FRAME.md`, [`OWNER_INTENT.md`](../OWNER_INTENT.md) and the design checklist are amended in the same PR so the pages agree; where they still differ, `OWNER_INTENT.md` wins, then Quiet Frame. The three choices in section 5 were decided by Lukas at 21:05Z in the same thread.
 
 - Board with mockups: [One Atlas: design direction](https://claude.ai/artifact/DwphdNmE1oJejQEzUJdg1X)
 - Owner words (2026-11-29 20:46Z): "a lot of app components currently read as a sort of stack of individual components that have grown over time. For example, the settings screen is very unordered and a little bit chaotic. And I want to move towards something where it looks like it's been intentionally designed and intentionally made that way. And that is something I want to do across the entire app."
 - Not this: a re-skin per screen (BRAND-V01–V17 already cover the look), a new visual identity, or removing any feature.
 - Latitude: room. Samsung feature parity stays; layout is Atlas's own (`OWNER_INTENT.md` rule 1).
-- Method: read of `main` at `f42533d`. Counts are code call sites, not phone captures. No emulator run.
+- Method: read of `main` at `f42533d`. No emulator run and no phone behaviour is claimed. Counts are matching lines under `app/src/main/java` at that commit, reproducible with `git grep -E '<pattern>' f42533d -- app/src/main/java | wc -l`: `Toast\.makeText` 26 (3 files), `SnackbarHost\(` 7 lines in 5 files (counted as 5 hosts), `AlertDialog\(` 22 (13 files), `[^a-zA-Z]Dialog\(` 6, `DropdownMenu\(` 8. They count definitions and usages alike and were not checked one by one against live screens; each unit lists its own call sites before it changes them.
 
 ## 1. What makes it read as grown, not designed
 
@@ -28,7 +28,7 @@
 ### 1.3 One job, several builds
 | Job | Builds on main |
 |---|---|
-| Sort sheet | Three (`PhotosHeader.kt` twice, `AtlasAlbumsScreen.kt`, `PeopleHomeScreen.kt`), with different containers, titles ("Sort by", "Sort people") and direction models (separate Direction section, none, or baked into the label "Media count · most first") |
+| Sort sheet | Three separate builds in three files: `MediaSortSheet` in `PhotosHeader.kt` (two overloads; the older `SortOrder` one is kept for tests and older callers), `AtlasAlbumSortMenu` in `AtlasAlbumsScreen.kt`, `PeopleSortSheet` in `PeopleHomeScreen.kt`, with different containers, titles ("Sort by", "Sort people") and direction models (separate Direction section, none, or baked into the label "Media count · most first") |
 | View controls | "Timeline & dates" checkbox in ⋮, "View as" chips on some grids, pinch-only on others, "Original proportions" only by pinching past the largest size |
 | Selection bar | Two (`SamsungSelectionChrome.kt`, `AtlasBatchSelectionBar.kt`): "Delete" vs "Trash", "Favourite" vs "Favorite" |
 | Feedback | 26 `Toast` call sites, 5 snackbar hosts, and one mint text line at the top of the screen (the #1183 bug) |
@@ -47,10 +47,10 @@ See the vocabulary table in section 3. Worst cases: five names for the face scan
 - Viewer actions are icons without names; the ⋮ there appears only for some photos and holds only AI Edit and Swap person.
 - Pause the face scan: tap its status row in Settings.
 
-## 2. Direction: three places, one way into each thing
+## 2. Direction: two places and search, one way into each thing
 
-1. **Pictures** is everything by time. **Collections** is everything by group. **Search** finds. Nothing else is a top-level place.
-2. **Collections is the home screen for the rest** (builds on approved BRAND-L5/COLLECT-1 rows): Favourites, Albums, People and pets, Places, Stories; a "By type" band; a "Look after your library" band with **Clean up**, **Trash**, **Hidden**. A **gear in the Collections header** opens Settings. The chip row goes.
+1. **Pictures** is everything by time. **Collections** is everything by group. **Search** finds. This is Quiet Frame's "two places and search", unchanged: the slab holds Pictures and Collections, the search sphere grows the bar above the slab, and the Atlas overlay stays on Pictures. Search is not a third tab. Nothing else is a top-level place.
+2. **Collections is the home screen for the rest** (builds on approved BRAND-L5/COLLECT-1 rows). Every Quiet Frame feature home stays: Favourites, Albums, Shared albums, People and pets, Places, Stories; a "By type" band (Videos, Recent, Screenshots and the other categories); a "Look after your library" band with **Clean up** (Quiet Frame's cleanup suggestions), **Trash** and **Hidden** (hidden albums and people, and the way into the Secure folder). A **gear in the Collections header** opens Settings; this replaces Quiet Frame's "Settings at the end" by Lukas's choice in section 5. The chip row goes.
 3. **Clean up** is one page for Exact copies and Similar photos (today Photo DNA), Largest files, Keep or delete one by one (today Declutter) and Storage (today Library insights).
 4. **People and pets** shows one "Help Atlas get people right" card with the three queues and their counts: Same person?, New faces to name, Mixed-up groups. Hidden people moves to Hidden. Scan state is one line under the title.
 5. **Viewer**: the slab carries Favourite, Edit, Share, Delete with their names. One More menu, always present, lists every other action with icon and name.
@@ -62,7 +62,7 @@ See the vocabulary table in section 3. Worst cases: five names for the face scan
 - **Top of a screen:** title, at most two icons, then More. Back arrow on pages; a cross only on tasks you can abandon (select, edit, review).
 - **View:** one shared sheet for sort, order, tile size and filters, opened by one icon, on every grid and list. Direction labels follow the sort ("Newest first", "Largest first", "A to Z").
 - **More:** only things you do to what is on screen. On a grid, Select is first. Never a place, never Settings.
-- **Sheet, page, dialog:** a sheet to choose; a page to go somewhere; a dialog only before something that cannot be undone, with a button that names the action ("Delete 3 photos") and "Cancel".
+- **Sheet, page, dialog:** a sheet to choose; a page to go somewhere; a dialog is the exception. **This rule adds no confirmation anywhere** (`SAMSUNG_PARITY_SPEC.md` rule 3, `OWNER_INTENT.md` rule 4). Delete moves to Trash with Undo and no Atlas dialog. Where Android asks itself (the system trash or delete confirmation), Atlas asks nothing on top. The shared confirm dialog only gives one shape to the questions Atlas already asks today before something it cannot undo and Android does not cover (for example "Discard changes"); its button names the action and the other button is "Cancel". A dialog that guards something undoable is removed, not restyled.
 - **Messages:** one snackbar above the slab, with Undo when one exists. No toasts, no top-of-screen lines.
 - **Empty, error, loading:** `AtlasEmptyState` and the held-sphere line only.
 - **Gestures:** every hold, pinch or swipe has a visible button or menu twin.
@@ -94,7 +94,7 @@ Each UI unit goes through Atlas Strategy's design preflight with a brief and sta
 
 | Unit | What | Amends or builds on |
 |---|---|---|
-| ONE-0 | Adopt this page; link it from `QUIET_FRAME.md`, `OWNER_INTENT.md` and the design checklist | this PR |
+| ONE-0 | Adopt this page; amend and link `QUIET_FRAME.md`, `OWNER_INTENT.md` and the design checklist so they agree | this PR |
 | ONE-1 | Vocabulary pass, strings only | #1201 |
 | ONE-2 | Shared parts: View sheet, message host, confirm dialog, page header variants | #1183, SORT-1 #177 |
 | ONE-3 | Menus: remove places and Settings from every ⋮, add Select | #1187 |
@@ -111,7 +111,11 @@ Each UI unit goes through Atlas Strategy's design preflight with a brief and sta
 
 Order: ONE-0, then ONE-1 and ONE-2 in parallel (strings and shared parts touch different lines), then ONE-3 and ONE-4, then the screens. ONE-5 waits for BRAND-L5.
 
+**No destination may lose its only entry.** An entry leaves a menu only in the PR that builds its new home, or after that home has merged and been checked. So ONE-3 on its own adds Select and removes only entries that already have a second way in; Settings leaves the menus with the gear (ONE-5), Stories, Photo DNA and Hide albums with ONE-5 and ONE-7, the People items with ONE-6. Each such PR lists every moved destination with its new path.
+
+Briefs to reconcile before building: BRAND-L5 #658 still says "Settings at the end"; amend it to the header gear and send it through preflight again. #1187 covers Select in Search results and on a person page only; ONE-3 and ONE-9 build on it and do not widen it.
+
 ## 5. Choices decided by Lukas (2026-11-29 21:05Z)
-- Theme is a real choice in Settings: Same as phone, Light, Dark.
+- Theme is a real choice in Settings: Same as phone, Light, Dark. Same as phone is the default, so Quiet Frame's "follow the system theme" still holds until someone chooses.
 - "Cover photo" is the one name, for a person and for an album. "Profile picture" goes.
 - Settings is reached by the gear in the Collections header only. Pictures has no gear.
