@@ -14,3 +14,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+// This standalone proof fixture has no release variant.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { it.enable = false }
+}
