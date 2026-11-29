@@ -46,10 +46,11 @@ class PhotosSortDarkJourneyTest : PhotosSortSheetJourneyTest(dark = true)
 abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
     private val compose = createAndroidComposeRule<MainActivity>()
     private val fixtures = SyntheticHeaderFixtures(sizes = listOf(120 to 90, 260 to 200, 80 to 60, 300 to 240, 180 to 140, 400 to 320))
+    private val insightsWitnesses = InsightsSortWitnessRule()
     private val mode = if (dark) "dark" else "light"
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(PhotosSortNightModeRule(dark)).around(fixtures).around(ReviewedSortFixtureRule())
+        .around(PhotosSortNightModeRule(dark)).around(fixtures).around(insightsWitnesses).around(ReviewedSortFixtureRule())
         // Every scope starts unsaved (folder defaults to size descending) before the Activity composes.
         .around(ScopedSortPrefsRule(ScopedSortPrefsRule.ALL_SCOPES)).around(compose)
 
@@ -238,17 +239,37 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
             val type = hasTestTag("atlas-insights-row") and
                 androidx.compose.ui.test.hasContentDescription("opens largest files first", substring = true) and
                 androidx.compose.ui.test.hasContentDescription("Photos,", substring = true)
-            // The folder label changed; type and year rows still advertise the default.
-            verifyVisitLocalInsightsRoute(type, items)
-            val years = fixtureYears()
-            val year = years.values.maxOf { it }
+            // The extra fixtures live outside the folder and reviewed-person scopes.
+            val witnessPhotos = fixtureOrder(INSIGHTS_SORT_WITNESS_FOLDER, 3)
+            val yearPhotos = witnessPhotos.filter { it.second.startsWith("IMG_2019") }
+            val otherYear = witnessPhotos.single { it.second.startsWith("IMG_2020") }
+            check(yearPhotos.size == 2)
+            val videoId = requireNotNull(insightsWitnesses.videoId)
+            val videos = hasTestTag("atlas-insights-row") and
+                androidx.compose.ui.test.hasContentDescription("Videos,", substring = true)
+            // Establish that the deliberately excluded video really reached the catalog.
+            compose.onNodeWithTag("atlas-insights-list").performScrollToNode(videos)
+            compose.tap(videos)
+            compose.waitForNode(hasTestTag("atlas-insights-sort"))
+            compose.awaitThat("synthetic video catalogued in Videos") { videoId in visibleTileIds() }
+            back()
+            compose.waitForNode(hasTestTag("atlas-insights-list"))
+            val photoCount = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+                .query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    arrayOf(android.provider.MediaStore.MediaColumns._ID), null, null, null)
+                ?.use { it.count } ?: error("Cannot count catalogued photos")
+            val allFixturePhotos = items + witnessPhotos
+            check(photoCount >= allFixturePhotos.size)
+            verifyVisitLocalInsightsRoute(type, allFixturePhotos, photoCount, setOf(videoId))
             val yearRow = hasTestTag("atlas-insights-row") and
                 androidx.compose.ui.test.hasContentDescription("opens largest files first", substring = true) and
-                SemanticsMatcher("row starting with $year,") { node ->
+                SemanticsMatcher("row starting with 2019,") { node ->
                     node.config.getOrNull(SemanticsProperties.ContentDescription)
-                        ?.any { it.startsWith("$year, ") } == true
+                        ?.any { it.startsWith("2019, ") } == true
                 }
-            verifyVisitLocalInsightsRoute(yearRow, items.filter { years[it.first] == year })
+            // Fixed June dates + filename hints avoid the scanner/year-boundary ambiguity.
+            verifyVisitLocalInsightsRoute(yearRow, yearPhotos, 2,
+                setOf(otherYear.first, videoId) + items.map { it.first })
             org.junit.Assert.assertEquals("FILE_NAME", prefs.getString("folder.key", null))
             org.junit.Assert.assertEquals(untouched, prefs.all.filterKeys { it.startsWith("pictures.") || it.startsWith("album.") })
             org.junit.Assert.assertTrue(prefs.all.keys.none { it.startsWith("insights.") })
@@ -320,13 +341,27 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
     /**
      * A type or year row: opens size descending every visit, an explicit re-sort lasts for that
      * visit including Activity recreation, and exit then re-entry starts size descending again.
-     * These scopes also hold non-fixture media, so only the fixtures' relative order is compared
-     * (all of them must be present); scoped membership is proven by the folder and person tests.
+     * Check the independent total, all expected witnesses in order, and excluded witnesses
+     * on every visit/order. When the scope is all fixtures, require exact tile membership.
      */
-    private fun verifyVisitLocalInsightsRoute(row: SemanticsMatcher, scope: List<Triple<Long, String, Long>>) {
+    private fun verifyVisitLocalInsightsRoute(
+        row: SemanticsMatcher, scope: List<Triple<Long, String, Long>>,
+        total: Int, excluded: Set<Long>
+    ) {
         val largestFirst = scope.sortedWith(compareByDescending<Triple<Long, String, Long>> { it.third }
             .thenBy { it.first }).map { it.first }
         val byName = scope.sortedBy { it.second }.map { it.first }
+        check(scope.size >= 2 && largestFirst != byName) { "Fixture must distinguish size and name order" }
+        check(excluded.isNotEmpty() && scope.none { it.first in excluded })
+        fun assertOrder(expected: List<Long>) {
+            val count = java.text.NumberFormat.getIntegerInstance().format(total)
+            compose.awaitThat("scoped count $total, ordered witnesses and excluded witnesses absent", timeoutMs = 60_000L) {
+                val visible = visibleTileIds()
+                compose.exists(hasText("$count photos & videos")) &&
+                    visible.none { it in excluded } &&
+                    (if (total == expected.size) visible == expected else visible.filter { it in expected } == expected)
+            }
+        }
         fun enter() {
             compose.waitForNode(hasTestTag("atlas-insights-list"))
             compose.onNodeWithTag("atlas-insights-list").performScrollToNode(row)
@@ -338,7 +373,7 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
             compose.waitForNode(hasTestTag("atlas-media-sort-size"))
         }
         enter()
-        assertFixtureRelativeOrder(largestFirst)
+        assertOrder(largestFirst)
         openSheet()
         compose.onNodeWithTag("atlas-media-sort-size").assertIsSelected()
         compose.onNodeWithTag("atlas-media-sort-direction-descending").assertIsSelected()
@@ -347,11 +382,11 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
         openSheet()
         compose.tap(hasTestTag("atlas-media-sort-direction-ascending"))
         closed()
-        assertFixtureRelativeOrder(byName)
+        assertOrder(byName)
         compose.activityRule.scenario.recreate()
         compose.awaitWindowSettled()
         compose.waitForNode(hasTestTag("atlas-insights-sort"))
-        assertFixtureRelativeOrder(byName)
+        assertOrder(byName)
         openSheet()
         compose.onNodeWithTag("atlas-media-sort-file_name").assertIsSelected()
         compose.onNodeWithTag("atlas-media-sort-direction-ascending").assertIsSelected()
@@ -359,36 +394,20 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
         closed()
         back()
         enter()
-        assertFixtureRelativeOrder(largestFirst)
+        assertOrder(largestFirst)
         openSheet()
         compose.onNodeWithTag("atlas-media-sort-size").assertIsSelected()
+        compose.onNodeWithTag("atlas-media-sort-direction-descending").assertIsSelected()
         back()
         closed()
         back()
     }
 
-    private fun fixtureYears(): Map<Long, Int> {
-        val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
-        val out = mutableMapOf<Long, Int>()
-        resolver.query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-            arrayOf(android.provider.MediaStore.MediaColumns._ID,
-                android.provider.MediaStore.Images.Media.DATE_TAKEN,
-                android.provider.MediaStore.MediaColumns.DATE_ADDED),
-            "${android.provider.MediaStore.MediaColumns.RELATIVE_PATH} = ?",
-            arrayOf("Pictures/ATLAS-Header-Fixture/"), null)?.use { cursor ->
-            while (cursor.moveToNext()) {
-                val millis = cursor.getLong(1).takeIf { it > 0L } ?: (cursor.getLong(2) * 1000L)
-                out[cursor.getLong(0)] = java.time.Instant.ofEpochMilli(millis)
-                    .atZone(java.time.ZoneId.systemDefault()).year
-            }
-        }
-        check(out.size == 6) { "expected 6 synthetic fixtures, found ${out.size}" }
-        return out
-    }
-
     private fun tile(id: Long) = hasTestTag("atlas-timeline-media-$id") or hasTestTag("atlas-grid-media-$id-photo")
 
-    private fun fixtureOrder(): List<Triple<Long, String, Long>> {
+    private fun fixtureOrder(
+        folder: String = "Pictures/ATLAS-Header-Fixture/", expectedCount: Int = 6
+    ): List<Triple<Long, String, Long>> {
         val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
         val rows = mutableListOf<Triple<Long, String, Long>>()
         resolver.query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
@@ -396,10 +415,10 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
                 android.provider.MediaStore.MediaColumns.DISPLAY_NAME,
                 android.provider.MediaStore.MediaColumns.SIZE),
             "${android.provider.MediaStore.MediaColumns.RELATIVE_PATH} = ?",
-            arrayOf("Pictures/ATLAS-Header-Fixture/"), null)?.use { cursor ->
+            arrayOf(folder), null)?.use { cursor ->
             while (cursor.moveToNext()) rows += Triple(cursor.getLong(0), cursor.getString(1), cursor.getLong(2))
         }
-        check(rows.size == 6 && rows.map { it.third }.distinct().size > 1)
+        check(rows.size == expectedCount && rows.map { it.third }.distinct().size > 1)
         return rows
     }
 
@@ -416,13 +435,6 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
     private fun assertFixtureOrder(expected: List<Long>) {
         compose.awaitThat("exactly the scoped tiles $expected in order", timeoutMs = 60_000L) {
             visibleTileIds() == expected
-        }
-    }
-
-    /** For scopes that also hold non-fixture media: the fixtures, all present, in this order. */
-    private fun assertFixtureRelativeOrder(expected: List<Long>) {
-        compose.awaitThat("fixture tiles $expected in order among the scope", timeoutMs = 60_000L) {
-            visibleTileIds().filter { it in expected } == expected
         }
     }
 
