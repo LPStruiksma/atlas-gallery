@@ -71,7 +71,6 @@ import nl.atlas.gallery.featuregrid.AtlasRatioGallery
 import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
 import nl.atlas.gallery.featuregrid.GalleryZoomStop
 import nl.atlas.gallery.featuregrid.GridDensity
-import nl.atlas.gallery.featuregrid.TimelineSort
 import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
@@ -131,7 +130,9 @@ internal fun PersonPageScreen(
     samePerson: (@Composable () -> Unit)? = null,
     /** Only a named person with current faces may open the profile chooser. */
     onChangePortrait: (() -> Unit)? = null,
-    searchAction: (@Composable () -> Unit)? = null
+    searchAction: (@Composable () -> Unit)? = null,
+    mediaSort: MediaSort = MediaSort.default,
+    sortAction: (@Composable () -> Unit)? = null
 ) {
     val items = ui.items
     val selecting = selectedUris != null
@@ -168,7 +169,7 @@ internal fun PersonPageScreen(
                     SelectionBar(selectedUris.orEmpty().size) { onSelectionChange(null) }
                 } else {
                     AtlasGalleryHeader(title = "", onBack = onBack, menuItems = menu,
-                        actions = { searchAction?.invoke() })
+                        actions = { searchAction?.invoke(); sortAction?.invoke() })
                 }
                 PersonHeader(ui, title, items, portrait,
                     onName = if (selecting) null else ({ onDialog(PersonPageDialog.EditName) }),
@@ -209,7 +210,8 @@ internal fun PersonPageScreen(
         } else {
             AtlasTimelineGallery(
                 items = items,
-                sort = TimelineSort.NEWEST,
+                sort = mediaSort.toTimelineSort(),
+                mediaSort = mediaSort,
                 gridState = gridState,
                 onOpen = onOpen,
                 busy = searching,

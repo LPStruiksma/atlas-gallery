@@ -83,6 +83,52 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
         closed()
     }
 
+    @Test fun albumSortIsIndependentOfPicturesAndPersistsOnReopen() {
+        val prefs = compose.activity.getSharedPreferences("atlas_media_sort", android.content.Context.MODE_PRIVATE)
+        val oldAlbumKey = prefs.getString("album.key", null)
+        val oldAlbumDirection = prefs.getString("album.direction", null)
+        val picturesKey = prefs.getString("pictures.key", null)
+        val picturesDirection = prefs.getString("pictures.direction", null)
+        try {
+            compose.tap(hasTestTag("atlas-nav-albums"))
+            val card = hasTestTag("atlas-album-card") and
+                hasText("ATLAS-Header-Fixture", substring = true)
+            compose.tap(card)
+            compose.waitForNode(hasTestTag("atlas-album-sort"))
+            compose.tap(hasTestTag("atlas-album-sort"))
+            compose.waitForNode(hasTestTag("atlas-media-sort-file_name"))
+            compose.tap(hasTestTag("atlas-media-sort-file_name"))
+            closed()
+            compose.tap(hasTestTag("atlas-album-sort"))
+            compose.waitForNode(hasTestTag("atlas-media-sort-direction-ascending"))
+            compose.tap(hasTestTag("atlas-media-sort-direction-ascending"))
+            closed()
+            compose.awaitThat("album preference only") {
+                prefs.getString("album.key", null) == "FILE_NAME" &&
+                    prefs.getString("album.direction", null) == "ASCENDING"
+            }
+            org.junit.Assert.assertEquals(picturesKey, prefs.getString("pictures.key", null))
+            org.junit.Assert.assertEquals(picturesDirection, prefs.getString("pictures.direction", null))
+            compose.tap(hasTestTag("atlas-album-sort"))
+            compose.waitForNode(hasTestTag("atlas-media-sort-direction-ascending"))
+            compose.onNodeWithTag("atlas-media-sort-file_name").assertIsSelected()
+            compose.onNodeWithTag("atlas-media-sort-direction-ascending").assertIsSelected()
+            saveUiEvidence("sort1-177-album-name-$mode.png")
+            back()
+            closed()
+            back()
+            compose.tap(card)
+            compose.tap(hasTestTag("atlas-album-sort"))
+            compose.waitForNode(hasTestTag("atlas-media-sort-file_name"))
+            compose.onNodeWithTag("atlas-media-sort-file_name").assertIsSelected()
+            back()
+            closed()
+        } finally {
+            prefs.edit().putString("album.key", oldAlbumKey)
+                .putString("album.direction", oldAlbumDirection).apply()
+        }
+    }
+
     /**
      * Opens the sheet and returns once its first and last choice exist (rule 5):
      * the sheet is a separate window that attaches a moment after the tap.

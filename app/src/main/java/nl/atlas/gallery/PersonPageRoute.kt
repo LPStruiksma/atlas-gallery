@@ -275,12 +275,15 @@ internal fun NativePersonAlbumRoute(
                 galleryGrant, searchText, AtlasSearchScope.THIS_SCREEN, matches)
         }
     }
-    val visibleMedia = when {
+    val unsortedVisibleMedia = when {
         media == null -> quick?.takeIf { searchText.isBlank() }
         searchText.isBlank() -> media.items
         else -> currentScopedMediaSearchOrNull(searchSnapshot, media.items, media.items,
             facetPeople, galleryGrant, searchText, AtlasSearchScope.THIS_SCREEN)
     }
+    val detailSort = rememberScopedMediaSort("person")
+    val visibleMedia = rememberScopedSortedMedia(unsortedVisibleMedia, detailSort)
+    LaunchedEffect(detailSort.sort, detailSort.seed) { gridState.scrollToItem(0) }
     val currentGrant = galleryGrant?.takeIf { it == catalogueEpoch.toString() }
     val personIdentity = request.target.toString()
     // An in-memory selection is no safer than a restored one: it must not
@@ -380,7 +383,10 @@ internal fun NativePersonAlbumRoute(
         ),
         gridState = gridState,
         catalogueEpoch = catalogueEpoch,
-        searching = media != null && searchText.isNotBlank() && visibleMedia == null,
+        searching = visibleMedia == null && (unsortedVisibleMedia != null ||
+            (media != null && searchText.isNotBlank())),
+        mediaSort = detailSort.sort,
+        sortAction = { ScopedMediaSortAction(detailSort) },
         opening = request.opening,
         portrait = { portrait(
             personPagePortraitFace(faces, chosenCover, displayCover, summaryCover)) },

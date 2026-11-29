@@ -543,6 +543,31 @@ class PersonPageJourneyTest {
         dark = true
         compose.waitForIdle()
 
+        // SORT-1: the named person's scoped sort uses the real shared sheet.
+        // Return to the default before subsequent search/selection assertions.
+        compose.tap(hasTestTag("atlas-person-sort"))
+        compose.waitForNode(hasTestTag("atlas-media-sort-size"), WAIT_MS)
+        compose.tap(hasTestTag("atlas-media-sort-size"))
+        compose.awaitThat("person sort sheet closes", WAIT_MS) {
+            !compose.exists(hasTestTag("atlas-photos-sort-sheet"))
+        }
+        compose.tap(hasTestTag("atlas-person-sort"))
+        compose.waitForNode(hasTestTag("atlas-media-sort-direction-descending"), WAIT_MS)
+        compose.onNodeWithTag("atlas-media-sort-size").assertIsSelected()
+        compose.awaitScreenStill("sort1-177-person-size-dark")
+        saveUiEvidence("sort1-177-person-size-dark.png")
+        compose.activityRule.scenario.onActivity { applyAtlasSystemBars(it.window, dark = false) }
+        dark = false
+        compose.awaitScreenStill("sort1-177-person-size-light")
+        saveUiEvidence("sort1-177-person-size-light.png")
+        compose.tap(hasTestTag("atlas-media-sort-date_created"))
+        compose.awaitThat("default person sort closes", WAIT_MS) {
+            !compose.exists(hasTestTag("atlas-photos-sort-sheet"))
+        }
+        compose.activityRule.scenario.onActivity { applyAtlasSystemBars(it.window) }
+        dark = true
+        compose.waitForIdle()
+
         // FIND-0: native Person page exposes the shared scoped search and
         // retains its current face-grant result set. Invented fixture names only.
         compose.tap(hasTestTag("atlas-search-expand"))
