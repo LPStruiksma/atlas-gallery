@@ -1,6 +1,7 @@
 package nl.atlas.gallery.testkit
 
 import android.graphics.Bitmap
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import android.view.View
@@ -23,6 +24,8 @@ import org.junit.runner.RunWith
 import org.junit.runner.notification.RunListener
 import org.junit.runners.MethodSorters
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 // Disposable #1166 evidence only. No visibility parser or production behavior.
 private object ImeCapture {
@@ -75,18 +78,80 @@ private object ImeCapture {
         return last
     }
 
-    // Shell exit marker is metadata, not a candidate visibility signal. Retain all output.
-    fun dump(name: String, command: String) {
+    // Fixed script installed on the isolated emulator; no nested shell quoting.
+    // Rwe exposes stdout/stderr separately, not process status. The script
+    // reports the actual child status on stderr and exits with it; host adb
+    // independently checks that contract before instrumentation.
+    private const val SCRIPT = "/data/local/tmp/atlas-ime-1168.sh"
+    private const val EXIT_PREFIX = "__CAPTURE_EXIT__="
+    var captureReady = false
+        private set
+    private var preflightAttempted = false
+
+    data class Capture(val stdout: ByteArray, val stderr: ByteArray, val exit: Int?)
+
+    private fun capture(name: String, operation: String): Capture {
+        val command = "sh $SCRIPT $operation"
         val start = SystemClock.uptimeMillis()
-        val raw = runCatching {
-            testShell("sh -c '$command 2>&1; rc=\$?; echo __CAPTURE_EXIT__=\$rc'")
+        val readers = Executors.newFixedThreadPool(2)
+        try {
+            val fds = inst.uiAutomation.executeShellCommandRwe(command)
+            try {
+                check(fds.size == 3) { "expected stdout/stdin/stderr descriptors" }
+                fds[1].close()
+                val out = readers.submit<ByteArray> {
+                    ParcelFileDescriptor.AutoCloseInputStream(fds[0]).use { it.readBytes() }
+                }
+                val err = readers.submit<ByteArray> {
+                    ParcelFileDescriptor.AutoCloseInputStream(fds[2]).use { it.readBytes() }
+                }
+                val stdout = out.get(15, TimeUnit.SECONDS)
+                val stderr = err.get(15, TimeUnit.SECONDS)
+                File(dir, "$name.txt").writeBytes(stdout)
+                File(dir, "$name-stderr.txt").writeBytes(stderr)
+                val lines = stderr.decodeToString().lineSequence().filter { it.isNotBlank() }.toList()
+                val markers = lines.filter { it.startsWith(EXIT_PREFIX) }
+                val exit = markers.singleOrNull()?.takeIf { it == lines.lastOrNull() }
+                    ?.removePrefix(EXIT_PREFIX)?.toIntOrNull()?.takeIf { it in 0..255 }
+                val end = SystemClock.uptimeMillis()
+                mark("dump=$name command=$command start=$start end=$end duration_ms=${end-start} exit=${exit ?: "UNKNOWN"} stdout_bytes=${stdout.size} stderr_bytes=${stderr.size}")
+                return Capture(stdout, stderr, exit)
+            } finally {
+                fds.forEach { it.close() }
+            }
+        } catch (e: Exception) {
+            captureReady = false
+            mark("transport_error dump=$name command=$command start=$start end=${SystemClock.uptimeMillis()} exit=UNKNOWN error=${e.javaClass.simpleName}: ${e.message}")
+            throw e
+        } finally {
+            readers.shutdownNow()
         }
-        val end = SystemClock.uptimeMillis()
-        val output = raw.getOrElse { "shell exception: ${it.javaClass.simpleName}: ${it.message}" }
-        val exit = output.lineSequence().lastOrNull()?.takeIf { it.startsWith("__CAPTURE_EXIT__=") }
-            ?.substringAfter('=') ?: "UNKNOWN"
-        File(dir, "$name.txt").writeText(output + "\n")
-        mark("dump=$name command=$command start=$start end=$end duration_ms=${end-start} exit=$exit")
+    }
+
+    fun preflight() {
+        if (!preflightAttempted) {
+            preflightAttempted = true
+            for ((operation, expected) in listOf("preflight-zero" to 0, "preflight-nonzero" to 17)) {
+                val result = capture(operation, operation)
+                check(result.stdout.decodeToString() == "ATLAS_1168_STDOUT\n" &&
+                    result.stderr.decodeToString() == "ATLAS_1168_STDERR\n\n$EXIT_PREFIX$expected\n" &&
+                    result.exit == expected) {
+                    "capture preflight failed: $operation exit=${result.exit} stdout_bytes=${result.stdout.size} stderr_bytes=${result.stderr.size}"
+                }
+            }
+            captureReady = true
+            mark("transport_preflight=PASS stdout=sentinel stderr=sentinel exits=0,17")
+        }
+        check(captureReady) { "capture stopped: transport preflight or controlled sample failed; no retry" }
+    }
+
+    fun dump(name: String, operation: String, requireValid: Boolean = false) {
+        val result = capture(name, operation)
+        if (requireValid && (result.exit != 0 || result.stdout.decodeToString().isBlank())) {
+            captureReady = false
+            mark("controlled_raw_invalid dump=$name exit=${result.exit ?: "UNKNOWN"} stdout_bytes=${result.stdout.size}")
+            error("controlled capture invalid: $name")
+        }
     }
 
     fun screenshot(name: String) {
@@ -110,8 +175,8 @@ private object ImeCapture {
         val before = reference(view)
         mark("sample=$name before=$before expected=${expected ?: "UNKNOWN"}")
         screenshot("$name-before")
-        dump("$name-window", "dumpsys -t 5 window displays")
-        dump("$name-input", "dumpsys -t 5 input_method")
+        dump("$name-window", "window", requireValid = expected != null)
+        dump("$name-input", "input", requireValid = expected != null)
         screenshot("$name-after")
         val after = reference(view)
         val state = if (expected != null && before == after && before.state() == expected)
@@ -156,7 +221,7 @@ private object ImeCapture {
 // The timeline + RC5_CALLBACK log must establish the actual order.
 class ImeCaptureBeforeListener : RunListener() {
     override fun testStarted(description: Description) {
-        if (ImeCapture.enabled && description.methodName == "c_observeAfterActualTeardown") {
+        if (ImeCapture.enabled && ImeCapture.captureReady && description.methodName == "c_observeAfterActualTeardown") {
             ImeCapture.mark("before_listener test=${description.methodName} previous=b_externalAttempt")
             ImeCapture.screenshot("callback-before")
             ImeCapture.mark("before_listener reference=${ImeCapture.reference(null)} (external UNKNOWN until visual inspection)")
@@ -166,7 +231,7 @@ class ImeCaptureBeforeListener : RunListener() {
 
 class ImeCaptureAfterListener : RunListener() {
     override fun testStarted(description: Description) {
-        if (ImeCapture.enabled && description.methodName == "c_observeAfterActualTeardown") {
+        if (ImeCapture.enabled && ImeCapture.captureReady && description.methodName == "c_observeAfterActualTeardown") {
             ImeCapture.mark("after_listener test=${description.methodName}")
             ImeCapture.screenshot("callback-after")
             ImeCapture.mark("after_listener reference=${ImeCapture.reference(null)}")
@@ -177,7 +242,10 @@ class ImeCaptureAfterListener : RunListener() {
 @RunWith(AndroidJUnit4::class)
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class ImeVisibilityCaptureProbe {
-    @Before fun optIn() = assumeTrue(ImeCapture.enabled)
+    @Before fun optIn() {
+        assumeTrue(ImeCapture.enabled)
+        ImeCapture.preflight()
+    }
 
     @Test fun a_controlledField() {
         val scenario = ActivityScenario.launch(ComponentActivity::class.java)
@@ -208,7 +276,7 @@ class ImeVisibilityCaptureProbe {
         }
         ImeCapture.paired("no-resumed-atlas", null)
         // Negative control is explicitly NOT actual candidate visibility evidence.
-        ImeCapture.dump("unsupported-command", "dumpsys -t 5 atlas_nonexistent_capture_service")
+        ImeCapture.dump("unsupported-command", "unsupported")
         File(ImeCapture.dir, "unknown-controls.txt").writeText(
             "Synthetic negative controls only; no parser or inferred false.\n" +
             "absent field: UNKNOWN\nmalformed field mInputShown=?: UNKNOWN\n" +

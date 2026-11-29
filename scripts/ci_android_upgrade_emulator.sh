@@ -106,9 +106,48 @@ if [[ -f scripts/ci-opt-in/rc5-920-arms && -n "${ATLAS_RC5_ARM:-}" ]]; then
   adb install "$NEW"
   adb install "$TEST"
   cell="${SHARD_INDEX}-${ATLAS_RC5_ARM}"
-  out="ui-evidence/ime-1166-$cell"
+  out="ui-evidence/ime-1168-$cell"
   mkdir -p "$out"
-  echo "RC5_1166 CAPTURE_ONLY source=1fda727e525dac8c20816c2af67ec462c3f6188c head=$GITHUB_SHA run=$GITHUB_RUN_ID shard=$SHARD_INDEX cell=$cell NEVER MERGE"
+  echo "RC5_1168 CAPTURE_ONLY source=03aec6377e959a70b67e82dda4b4cb938ffa4e99 head=$GITHUB_SHA run=$GITHUB_RUN_ID shard=$SHARD_INDEX cell=$cell NEVER MERGE"
+  # Host independently checks the exact script exit via adb shell v2, then
+  # instrumentation checks the same controls through its own descriptors.
+  local_capture_script="$(mktemp)"
+  cat > "$local_capture_script" <<'ATLAS_1168_SCRIPT'
+#!/system/bin/sh
+control() {
+  printf 'ATLAS_1168_STDOUT\n'
+  printf 'ATLAS_1168_STDERR\n' >&2
+  return "$1"
+}
+case "$1" in
+  preflight-zero) control 0 ;;
+  preflight-nonzero) control 17 ;;
+  window) dumpsys -t 5 window displays ;;
+  input) dumpsys -t 5 input_method ;;
+  unsupported) dumpsys -t 5 atlas_nonexistent_capture_service ;;
+  *) printf 'unknown capture operation\n' >&2; false ;;
+esac
+rc=$?
+printf '\n__CAPTURE_EXIT__=%s\n' "$rc" >&2
+exit "$rc"
+ATLAS_1168_SCRIPT
+  adb push "$local_capture_script" /data/local/tmp/atlas-ime-1168.sh
+  rm -f "$local_capture_script"
+  for expected in 0 17; do
+    operation=preflight-zero
+    [[ "$expected" == 0 ]] || operation=preflight-nonzero
+    host_rc=0
+    timeout 20 adb shell -T sh /data/local/tmp/atlas-ime-1168.sh "$operation" \
+      > "$out/host-$operation.txt" 2> "$out/host-$operation-stderr.txt" < /dev/null || host_rc=$?
+    echo "host_preflight operation=$operation actual_exit=$host_rc expected_exit=$expected" | tee -a "$out/host-preflight.txt"
+    if [[ "$host_rc" != "$expected" ]] ||
+      ! cmp -s "$out/host-$operation.txt" <(printf 'ATLAS_1168_STDOUT\n') ||
+      ! cmp -s "$out/host-$operation-stderr.txt" <(printf 'ATLAS_1168_STDERR\n\n__CAPTURE_EXIT__=%s\n' "$expected"); then
+      echo "::error::#1168 host transport preflight failed; no sampling"
+      exit 1
+    fi
+  done
+  echo "host_preflight=PASS" | tee -a "$out/host-preflight.txt"
   adb logcat -c
   probe_rc=0
   timeout 240 adb shell am instrument -w -r -e atlas_ime_capture true \
@@ -123,8 +162,9 @@ if [[ -f scripts/ci-opt-in/rc5-920-arms && -n "${ATLAS_RC5_ARM:-}" ]]; then
   tar -xf "$out/raw.tar" -C "$out"
   # The old workflow aggregate expects stress records, which are deliberately
   # not produced. Its red result is not app acceptance or a rerun instruction.
-  echo "RC5_1166 capture cell=$cell instrument_rc=$probe_rc; evidence in $out; no stress or acceptance claim"
-  [[ "$probe_rc" == 0 ]] && grep -Fq 'OK (3 tests)' "$out/instrument.txt" && [[ -s "$out/timeline.txt" ]]
+  echo "RC5_1168 capture cell=$cell instrument_rc=$probe_rc; evidence in $out; no stress or acceptance claim"
+  [[ "$probe_rc" == 0 ]] && grep -Fq 'OK (3 tests)' "$out/instrument.txt" && [[ -s "$out/timeline.txt" ]] &&
+    grep -Fq "transport_preflight=PASS" "$out/timeline.txt"
   exit $?
 fi
 
