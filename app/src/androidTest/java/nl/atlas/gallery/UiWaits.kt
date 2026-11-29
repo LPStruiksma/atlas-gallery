@@ -9,6 +9,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToString
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.exists
@@ -122,12 +123,12 @@ fun ComposeTestRule.openGlobalSearch() {
             exists(androidx.compose.ui.test.hasTestTag("atlas-bottom-search"))
     }
     if (!exists(androidx.compose.ui.test.hasTestTag("atlas-search-field"))) {
-        // The bar opens with the keyboard, which lifts it: tap once it holds
-        // still. Some journeys select a zero-height keyboard, so no keyboard wait.
+        // The bar opens with the keyboard, which lifts it, and the keyboard can
+        // arrive after the screen first holds still. A semantics click lands
+        // where the chip is at that moment, so a late lift can't break the tap.
         awaitScreenStill("the search bar open")
-        tap(androidx.compose.ui.test.hasTestTag("atlas-search-scope-library")) {
-            exists(androidx.compose.ui.test.hasTestTag("atlas-search-field"))
-        }
+        onNode(androidx.compose.ui.test.hasTestTag("atlas-search-scope-library")).performClick()
+        waitUntil(10_000) { exists(androidx.compose.ui.test.hasTestTag("atlas-search-field")) }
         // The bar and its keyboard leave; later taps on the slab need it settled.
         awaitScreenStill("the Search tab open")
     }
