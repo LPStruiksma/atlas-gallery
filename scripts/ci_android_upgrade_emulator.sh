@@ -94,6 +94,40 @@ if [[ "$SHARD_COUNT" -gt 1 && "${ATLAS_SYNTHETIC_MISMATCH:-0}" == "1" ]]; then
   echo "::error::The signer-mismatch lane must run unsharded"; exit 1
 fi
 
+
+# #1166 disposable capture-only branch: exit before upgrade, health or stress.
+# Keep the six inherited matrix cells as independent raw samples, not arms.
+if [[ -f scripts/ci-opt-in/rc5-920-arms && -n "${ATLAS_RC5_ARM:-}" ]]; then
+  [[ "${GITHUB_ACTIONS:-}" == "true" && "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" &&
+     "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == "35" ]] || {
+    echo "::error::#1166 requires an isolated API35 CI emulator"; exit 1;
+  }
+  rc5_load_same_run_apks
+  adb install "$NEW"
+  adb install "$TEST"
+  cell="${SHARD_INDEX}-${ATLAS_RC5_ARM}"
+  out="ui-evidence/ime-1166-$cell"
+  mkdir -p "$out"
+  echo "RC5_1166 CAPTURE_ONLY source=1fda727e525dac8c20816c2af67ec462c3f6188c head=$GITHUB_SHA run=$GITHUB_RUN_ID shard=$SHARD_INDEX cell=$cell NEVER MERGE"
+  adb logcat -c
+  probe_rc=0
+  timeout 240 adb shell am instrument -w -r -e atlas_ime_capture true \
+    -e atlas_rc5_ime_poll on \
+    -e listener nl.atlas.gallery.testkit.ImeCaptureBeforeListener,nl.atlas.gallery.testkit.AtlasRunListener,nl.atlas.gallery.testkit.ImeCaptureAfterListener \
+    -e class nl.atlas.gallery.testkit.ImeVisibilityCaptureProbe "$RUNNER" \
+    > "$out/instrument.txt" 2>&1 < /dev/null || probe_rc=$?
+  cat "$out/instrument.txt"
+  timeout 30 adb logcat -d -v threadtime -s ATLAS_IME_CAPTURE:V ATLAS_BASELINE:V ATLAS_DIAG:V > "$out/logcat.txt"
+  cat "$out/logcat.txt"
+  timeout 30 adb exec-out run-as nl.atlas.gallery tar -C files/ime-capture -cf - . > "$out/raw.tar"
+  tar -xf "$out/raw.tar" -C "$out"
+  # The old workflow aggregate expects stress records, which are deliberately
+  # not produced. Its red result is not app acceptance or a rerun instruction.
+  echo "RC5_1166 capture cell=$cell instrument_rc=$probe_rc; evidence in $out; no stress or acceptance claim"
+  [[ "$probe_rc" == 0 ]] && grep -Fq 'OK (3 tests)' "$out/instrument.txt" && [[ -s "$out/timeline.txt" ]]
+  exit $?
+fi
+
 # Two independently built APKs on the SAME runner use its debug signing key.
 # Passing this is NOT evidence that the key matches a Galaxy S24+ installation.
 if [[ "$SHARD_INDEX" == "0" ]]; then
