@@ -180,7 +180,7 @@ def menu(s: Screen, right: int, top: int, rows, highlight=None, width_dp=264) ->
     return box
 
 
-def button(s: Screen, x1: int, y_mid: int, label: str, filled=True, disabled=False) -> int:
+def button(s: Screen, x1: int, y_mid: int, label: str, filled=True, disabled=False, tonal=False) -> int:
     """Right-aligned button ending at x1; returns its left x."""
     f = s.font("nav")
     h = max(px(48), s.line_h("nav") + px(20))
@@ -190,6 +190,8 @@ def button(s: Screen, x1: int, y_mid: int, label: str, filled=True, disabled=Fal
         s.rrect(box, 24, fill=s.t["brand_fill"])
         col = s.t["on_brand"]
     else:
+        if tonal:  # visible boundary so the 48 dp target can be seen, not only audited
+            s.rrect(box, 24, fill=s.t["surface"])
         col = s.t["ink2"] if disabled else s.t["brand_text"]
     s.d.text(((box[0] + box[2]) / 2, y_mid), label, font=f, fill=col, anchor="mm")
     s.target(box, label + (" (off)" if disabled else ""))
@@ -372,9 +374,20 @@ class Gen:
         L.day_rows(s, yb, s.bottom, seed=2)
         dots_button(s, DEVICE_W - px(16) - px(24), s.top + px(12) + px(22), "Overflow")
         s.slab("Collections")
+        card(s, ["Day zoom is the default: photos keep their own shape, grouped by day.", "Same view as any album; Search is the shared sphere."])
+        s.gesture_bar()
+        return s
+
+    def d5(self, theme="light", scale=1.0) -> Screen:
+        """Overflow menu over the saved search: edit query, rename, remove (kept off D1 so D1's controls stay visible)."""
+        s = self.scr(theme, scale)
+        y = self._saved_header(s)
+        L.day_rows(s, y + px(60), s.bottom, seed=2)
+        dots_button(s, DEVICE_W - px(16) - px(24), s.top + px(12) + px(22), "Overflow")
+        s.slab("Collections")
         menu(s, DEVICE_W - px(8), s.top + px(12) + px(50), ["Edit query", "Rename", "Remove saved album"],
              highlight=2)
-        card(s, ["Day zoom is the default: photos keep their own shape, grouped by day.", "Same view as any album; Search is the shared sphere."])
+        card(s, ["Overflow: edit query, rename, remove saved album."])
         s.gesture_bar()
         return s
 
@@ -539,7 +552,7 @@ class Gen:
         y = L.message(s, y + px(24), EMPTY_UNSORTED, EMPTY_UNSORTED_NOTE)
         ymid = y + px(24)
         bx = button(s, DEVICE_W - px(16), ymid, "Browse Pictures", filled=True)
-        button(s, bx - px(8), ymid, "Back", filled=False)
+        button(s, bx - px(8), ymid, "Back", filled=False, tonal=True)
         s.slab("Collections")
         card(s, ["Zero is a state, not an error: the row stays in Collections."])
         s.gesture_bar()
@@ -629,7 +642,8 @@ FRAMES = [
      "c1", 1.0),
     ("C2", "C", "Saved searches, Unsorted", "Scrolled: 2 photos, 0 photos (row stays), then Unsorted last.", "c2", 1.0),
     ("C3", "C", "Unsorted at zero", "Unsorted stays in the list with 0 photos and says all available photos are in albums.", "c3", 1.0),
-    ("D1", "D", "Saved album, day zoom", "Default day zoom: real-shape rows grouped by day, Sort and Zoom chips, shared Search. Overflow: edit, rename, remove.", "d1", 1.0),
+    ("D1", "D", "Saved album, day zoom", "Default day zoom: real-shape rows grouped by day, Sort and Zoom chips, shared Search. Nothing covers the controls.", "d1", 1.0),
+    ("D5", "D", "Overflow menu", "Edit query, Rename, Remove saved album; Remove only deletes the saved search.", "d5", 1.0),
     ("D2", "D", "Remove album", "Confirmation says media is not deleted; the photos stay visible.", "d2", 1.0),
     ("D3", "D", "Optional month zoom", "Square tiles only here, labelled as optional month zoom; Back to day zoom is one tap.", "d3", 1.0),
     ("D4", "D", "Saved search, no matches", "Named saved search with zero matches: no matches yet, Edit query.", "d4", 1.0),
@@ -757,7 +771,7 @@ def check(out_dir: Path = OUT_DIR) -> int:
     if sorted({f["code"][0] for f in man["frames"]}) != list("ABCDEFG"):
         problems.append("panels A-G not all present")
     codes = {f["code"].split()[0] for f in man["frames"]}
-    for needed in ("C3", "D3", "D4", "F3"):
+    for needed in ("C3", "D3", "D4", "D5", "F3"):
         if needed not in codes:
             problems.append(f"repair frame {needed} missing")
     for f in man["frames"]:

@@ -167,6 +167,19 @@ class Board(unittest.TestCase):
         for v in man["validation"]:
             self.assertTrue(v["result"])
 
+    def test_d1_controls_unobstructed_and_menu_in_d5(self):
+        g = self.gen()
+        d1 = {t.label for t in g.d1("light", 1.0).targets}
+        for needed in ("Sort: Newest first", "Zoom: Day", "Overflow"):
+            self.assertIn(needed, d1)
+        self.assertNotIn("Remove saved album", d1)
+        self.assertIn("Remove saved album", {t.label for t in g.d5("dark", 1.0).targets})
+
+    def test_back_action_has_visible_boundary(self):
+        import inspect
+        self.assertIn("tonal=True", inspect.getsource(S.Gen.f3))
+        self.assertIn("Back", {t.label for t in self.gen().f3("light", 1.0).targets})
+
     def test_frame_size_constants(self):
         self.assertEqual((DEVICE_W, DEVICE_H), (1080, 2340))
 
