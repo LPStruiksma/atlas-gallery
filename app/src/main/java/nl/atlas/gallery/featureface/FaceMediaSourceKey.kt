@@ -90,6 +90,17 @@ object FaceMediaSourceKey {
         if (orientationDegrees == Int.MIN_VALUE || orientationDegrees % 90 != 0) UNKNOWN
         else (((orientationDegrees % 360) + 360) % 360).toString()
 
+    /**
+     * App-only Hidden stores volume and row ID, without the media kind.
+     * Derive both possible canonical identities without reading a catalogue
+     * or inventing a source revision. An excluded row cannot grant access.
+     */
+    internal fun canonicalKeysForMediaStoreRow(volumeName: String, id: Long): Set<String> =
+        MediaKind.values().mapTo(LinkedHashSet()) { kind ->
+            val uri = "content://media/$volumeName/${kind.segment}/media/$id"
+            "atlas-face-media-v1:" + canonicalKey(kind, uri, volumeName, id)
+        }
+
     private fun canonicalKey(kind: MediaKind, uri: String, volumeName: String, id: Long): String {
         require(id > 0 && volumeName.matches(VOLUME_NAME) &&
             volumeName != "external" && volumeName != "unknown") {

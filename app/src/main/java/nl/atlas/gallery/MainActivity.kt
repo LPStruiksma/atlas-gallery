@@ -1689,14 +1689,28 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // HIDE-1 (#585): People home, counts, covers and Search suggestions are read
     // through the CURRENT hidden set in the same composition as the filtered
     // catalogue, so a stale or not-yet-applied host set reads as "not ready".
-    val discovery = discoveryRaw.gatedForHidden(hiddenKeys)
-    // HIDE-1 (#585): People home counts and covers skip hidden media; the face
-    // index keeps scanning the unfiltered inventory (`allMedia`) above.
-    LaunchedEffect(discoveryHost, CatalogSourceKey(allMedia), hiddenKeys) {
-        val hidden = hiddenKeys
+    val peopleHiddenInput = PeopleHiddenInput(CatalogSourceKey(allMedia), hiddenKeys, searchGrant)
+    val peopleHiddenGeneration = remember(peopleHiddenInput) {
+        peopleHiddenInput.hidden?.let { Any() }
+    }
+    val latestPeopleHiddenGeneration = rememberUpdatedState(peopleHiddenGeneration)
+    val discovery = discoveryRaw.gatedForHidden(peopleHiddenGeneration)
+    // A delayed action can precede recomposition after a membership or catalogue
+    // change. Check the live inputs as well as the latest composed token.
+    fun peopleHiddenCurrent(): Boolean =
+        peopleHiddenGeneration != null && searchGrant != null &&
+            latestPeopleHiddenGeneration.value === peopleHiddenGeneration &&
+            peopleHiddenInput.hidden == hiddenKeys &&
+            peopleHiddenInput.catalogue == CatalogSourceKey(publishedGallery.displayItems(grants)) &&
+            grants.hasAny && publishedGallery.showable(grants) &&
+            searchGrant == publishedGallery.epoch.toString()
+    // Project the persisted keys, not only rows currently present in a cached
+    // or partial catalogue. The face index keeps its full inventory.
+    LaunchedEffect(discoveryHost, peopleHiddenGeneration) {
+        val hidden = peopleHiddenInput.hidden
         discoveryHost.setHiddenMedia(if (hidden == null) null else withContext(Dispatchers.Default) {
-            hiddenFaceMediaKeys(HiddenMedia.hiddenOnly(allMedia, hidden))
-        }, hidden)
+            hiddenFaceMediaKeys(hidden)
+        }, peopleHiddenGeneration)
     }
     val diagnosticPeople = discovery.status?.ui
     LaunchedEffect(diagnosticPeople?.phase, diagnosticPeople?.processed,
@@ -3046,6 +3060,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
             hiddenKeys = if (hide) HiddenMedia.withHidden(current, changed)
                 else HiddenMedia.withoutHidden(current, changed)
+            // A committed membership change invalidates already-resolved search
+            // results, not just future queries over the newly filtered list.
+            if (faceStep != null) closeFaceSearch()
+            if (similarStep != null) closeFindSimilar()
             val changedRecords = changed.mapNotNull { byKey[it] }
             val what = if (changed.size == 1) (if (changedRecords.first().isVideo) "Video" else "Photo")
                 else "${changed.size} items"
@@ -3609,6 +3627,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         GalleryViewer(
             contextItems, currentUri,
             timingProbe = PerformanceSession.viewerProbe(),
+            onViewerTimingUpdated = PerformanceSession::updateViewer,
             // Trash went through Android's own consent dialog; only RESULT_OK lands here.
             // Drop the photo from this viewer and show its neighbour, like Samsung does.
             onTrashed = { gone ->
@@ -3768,7 +3787,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             onStep = { similarStep = it },
             onOpen = { items, record, _ ->
                 val current = similarResults
-                if (current != null && galleryAccessCurrent() &&
+                val hidden = hiddenKeys
+                if (current != null && hidden != null && galleryAccessCurrent() &&
+                    items.all { HiddenMedia.isVisibleToAtlas(it, hidden) } &&
                     items.any { it.uri == record.uri } &&
                     items.all { row -> current.records.any { it.uri == row.uri } }) {
                     openViewer(items, record.uri)
@@ -3807,7 +3828,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             onStep = { faceStep = it },
             onOpen = { items, record ->
                 val current = faceResults
-                if (current != null && galleryAccessCurrent() &&
+                val hidden = hiddenKeys
+                if (current != null && hidden != null && galleryAccessCurrent() &&
+                    items.all { HiddenMedia.isVisibleToAtlas(it, hidden) } &&
                     items.any { it.uri == record.uri } &&
                     items.all { row -> current.records.any { it.uri == row.uri } }) {
                     openViewer(items, record.uri)
@@ -4803,7 +4826,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             currentPermissionEpoch = searchGrant,
                             hasResults = searchActive && !searched.isNullOrEmpty(),
                             onOpenLibraryStatus = { settingsOpen = true },
-                            onFiltersChange = { incoming ->
+                            onFiltersChange = filters@{ incoming ->
+                                val addedNative = incoming.nativePersonKeys - searchFacets.nativePersonKeys
+                                if (addedNative.isNotEmpty()) {
+                                    val live = if (peopleHiddenCurrent())
+                                        discoveryHost.liveHomePeopleForHidden(discovery.status?.displayEpoch,
+                                            peopleHiddenGeneration) else null
+                                    if (live == null || addedNative.any { key ->
+                                            live.people.keys.none { it.value == key }
+                                        }) return@filters
+                                }
                                 searchSession = searchSession.changeFacets(
                                     incoming,
                                     currentSearchSession?.photoScopeEpoch,
@@ -5046,13 +5078,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 nativePeopleSourceGeneration =
                                     discovery.status?.people?.sourceGeneration,
                                 onOpenNativePersonAlbum = { person ->
-                                    discovery.status?.people?.people?.get(person)?.name?.let { name ->
-                                        nativePersonAlbum = NativePersonAlbumRequest(person, name)
+                                    if (peopleHiddenCurrent()) {
+                                        discoveryHost.liveHomePeopleForHidden(discovery.status?.displayEpoch,
+                                            peopleHiddenGeneration)?.people?.get(person)?.name?.let { name ->
+                                            nativePersonAlbum = NativePersonAlbumRequest(person, name)
+                                        }
                                     }
                                 },
                                 liveNativePeopleAtAction = {
-                                    if (discovery.status?.people == null) null
-                                    else discoveryHost.liveHomePeople(discovery.status?.displayEpoch)
+                                    if (discovery.status?.people == null || !peopleHiddenCurrent()) null
+                                    else discoveryHost.liveHomePeopleForHidden(discovery.status?.displayEpoch,
+                                        peopleHiddenGeneration)
                                 },
                                 menuItems = peopleMenu,
                                 onOpenLibraryStatus = { settingsOpen = true },

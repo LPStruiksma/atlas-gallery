@@ -88,6 +88,7 @@ import nl.atlas.gallery.featureface.embed.PersistedFaceEmbeddingIndexPort
 import nl.atlas.gallery.featureface.onnx.OnnxFaceDetector
 import nl.atlas.gallery.featureface.onnx.OnnxFaceEmbedder
 import nl.atlas.gallery.featureface.onnx.YuNetModel
+import nl.atlas.gallery.featureface.FaceMediaSourceKey
 import nl.atlas.gallery.featureface.toDurableFaceKey
 import nl.atlas.gallery.featureface.toFaceVisibleMedia
 import nl.atlas.gallery.featuremedia.video.VideoKeyframeResult
@@ -864,7 +865,7 @@ internal class PeopleDiscoveryHost(
     )
     private class LiveHome(
         val state: PeopleHomeSummary, val storeGeneration: String,
-        val hidden: Set<String>?
+        val hidden: Set<String>?, val hiddenGeneration: Any?
     )
     @Volatile private var liveHome: LiveHome? = null
     /**
@@ -881,7 +882,7 @@ internal class PeopleDiscoveryHost(
     fun setHiddenMedia(keys: Set<String>?, generation: Any? = null) {
         synchronized(reviewLock) {
             if (keys == hiddenMediaKeys && generation === hiddenGeneration) return
-            if (keys != hiddenMediaKeys) liveHome = null
+            liveHome = null // never relabel an old home as a new catalogue generation
             hiddenMediaKeys = keys
             hiddenGeneration = generation
         }
@@ -2100,12 +2101,14 @@ internal class PeopleDiscoveryHost(
         if (!snap.paused && groupingEpoch == scoped.epoch && photoGrantCurrent()) {
             val ui = FaceDiscoveryUiState(FaceDiscoveryPhase.GROUPING,
                 observedPermissionEpoch = display)
+            val heldHome = currentCachedHome(scoped.epoch)
             return PeopleDiscoveryStatus(ui, display, PeopleActionAvailability(),
-                people = liveHomePeople(scoped.epoch),
+                people = heldHome?.state,
                 // #703: store counts of the authorized visual epoch (a separate
                 // database from the cluster writer's), never offering the switch.
                 visual = visualStatus(scoped.epoch, mayEnableHere = false),
-                provenance = scoped.provenance)
+                provenance = scoped.provenance, peoplePending = heldHome == null,
+                hiddenGeneration = heldHome?.hiddenGeneration)
         }
         // If the worker has already held the old scope for a new publication,
         // avoid querying stale epoch counters entirely.
@@ -2168,8 +2171,9 @@ internal class PeopleDiscoveryHost(
             phase.name, scoped.epoch, total, progress.processed + progress.failed,
             counts.awaitingReview, nativeDetectorInstalled = true, realStartActionAvailable = true
         ), scoped.epoch).copy(statusNote = note)
-        val homeGeneration = synchronized(reviewLock) { hiddenGeneration }
-        val people = currentHome(scoped.epoch)
+        val (homeGeneration, people) = synchronized(reviewLock) {
+            hiddenGeneration to currentHome(scoped.epoch)
+        }
         // #75: null people with published groups is "not readable yet", not empty.
         val peoplePending = people == null && try { store.hasPublishedMembership(scoped.epoch) }
             catch (_: android.database.SQLException) { false }
@@ -2292,7 +2296,7 @@ internal class PeopleDiscoveryHost(
         val hidden = hiddenMediaKeys ?: return null
         liveHome?.takeIf {
             it.state.permissionEpoch == epoch && it.storeGeneration == generation &&
-                it.hidden == hidden
+                it.hidden == hidden && it.hiddenGeneration === hiddenGeneration
         }?.let { return it.state }
         val stored = store.peopleHome(epoch, hidden) ?: run {
             liveHome = null
@@ -2304,7 +2308,7 @@ internal class PeopleDiscoveryHost(
                     person.mediaCount, person.firstAppearanceMs, person.mostRecentAppearanceMs,
                     person.photoCount, person.videoCount)
             }, stored.unnamed.map { PeopleHomeGroup(it.anchorUid, it.faceCount) })
-            .also { liveHome = LiveHome(it, stored.generation, hidden) }
+            .also { liveHome = LiveHome(it, stored.generation, hidden, hiddenGeneration) }
     }
 
     /**
@@ -2364,9 +2368,16 @@ internal class PeopleDiscoveryHost(
             liveEpoch == epoch }
 
     /** As [liveReview], for the People home snapshot (names with present faces). */
-    fun liveHomePeople(epoch: String?): PeopleHomeSummary? =
-        liveHome?.state?.takeIf { epoch != null && it.permissionEpoch == epoch &&
-            liveEpoch == epoch && photoGrantCurrent() }
+    private fun currentCachedHome(epoch: String?): LiveHome? =
+        liveHome?.takeIf { epoch != null && it.state.permissionEpoch == epoch &&
+            liveEpoch == epoch && photoGrantCurrent() &&
+            it.hiddenGeneration === hiddenGeneration && hiddenMediaKeys != null }
+
+    fun liveHomePeople(epoch: String?): PeopleHomeSummary? = currentCachedHome(epoch)?.state
+
+    /** UI action must still belong to the same catalogue/Hidden generation. */
+    fun liveHomePeopleForHidden(epoch: String?, expected: Any?): PeopleHomeSummary? =
+        currentCachedHome(epoch)?.takeIf { expected != null && it.hiddenGeneration === expected }?.state
 
     /**
      * Apply one identity-review command and persist it atomically. Refused
@@ -3144,17 +3155,25 @@ private fun stillAuthorized(
     source: (FaceMediaKey) -> FaceVisibleMedia, key: FaceMediaKey, row: FaceVisibleMedia
 ): Boolean = try { source(key).uri == row.uri } catch (_: SecurityException) { false }
 
+/** Compose keys for one People exclusion generation, including catalogue identity. */
+internal data class PeopleHiddenInput(
+    val catalogue: CatalogSourceKey, val hidden: Set<String>?, val grant: String?
+)
+
 /**
- * HIDE-1 (#585): the face index's canonical media keys of [hidden] items, for
- * [PeopleDiscoveryHost.setHiddenMedia]. Same projection as the catalogue
- * publication; an item without a durable face identity has no faces to hide.
+ * Project the persisted volume/row keys directly, including both media kinds.
+ * A cached/partial catalogue may not yet contain a hidden row. The persisted
+ * key must still exclude its old indexed faces, independently of catalogue
+ * publication; this projection is not a permission grant.
  */
-internal fun hiddenFaceMediaKeys(hidden: List<MediaRecord>): Set<String> {
+internal fun hiddenFaceMediaKeys(hidden: Set<String>): Set<String> {
     val keys = HashSet<String>()
-    for (record in hidden) {
-        try { keys += record.toFaceVisibleMedia(editorRevision = 0L).toDurableFaceKey().canonicalMediaKey }
+    for (key in hidden) {
+        val split = key.lastIndexOf('/')
+        if (split <= 0) continue
+        val id = key.substring(split + 1).toLongOrNull() ?: continue
+        try { keys += FaceMediaSourceKey.canonicalKeysForMediaStoreRow(key.substring(0, split), id) }
         catch (_: IllegalArgumentException) {}
-        catch (_: IllegalStateException) {}
     }
     return keys
 }

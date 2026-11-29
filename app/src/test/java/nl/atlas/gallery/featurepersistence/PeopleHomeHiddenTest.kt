@@ -1,5 +1,7 @@
 package nl.atlas.gallery.featurepersistence
 
+import nl.atlas.gallery.hiddenFaceMediaKeys
+import nl.atlas.gallery.featureface.FaceMediaSourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -18,6 +20,33 @@ class PeopleHomeHiddenTest {
         face("f1", "m1", 100), face("f2", "m2", 200), face("f3", "m3", 300),
         face("f4", "m4", 400, video = true), face("f5", "m4", 400, video = true, confirmed = false)
     )
+
+    @Test fun persistedRowExcludesCachedPhotoAndVideoEvenBeforeCatalogueArrives() {
+        val volume = "external_primary"
+        val photoKey = FaceMediaSourceKey.fromVisiblePhoto(
+            "content://media/$volume/images/media/7", volume, false, 7L,
+            "test", 1L, 100L, 1L, 0L, 10, 10, 0).canonicalMediaKey
+        val videoKey = FaceMediaSourceKey.fromVisibleVideo(
+            "content://media/$volume/video/media/7", volume, 7L,
+            "test", 1L, 100L, 1L, 0L, 10, 10, 0, 1000L).canonicalMediaKey
+        val hidden = hiddenFaceMediaKeys(setOf("$volume/7"))
+        assertEquals(setOf(photoKey, videoKey), hidden)
+        val cached = listOf(face("f1", photoKey, 100),
+            face("f2", videoKey, 200, video = true), face("f3", "visible", 300))
+        val initial = stored.copy(faceCount = 3, mediaCount = 3, photoCount = 2,
+            videoCount = 1, mostRecentAppearanceMs = 300)
+        val filtered = PeopleHomeHidden.summarize(initial, cached, hidden)!!
+        assertEquals("f3", filtered.coverFaceUid)
+        assertEquals(1, filtered.faceCount)
+        assertEquals(1, filtered.mediaCount)
+        assertEquals(0, filtered.videoCount)
+        assertEquals(listOf(StoredUnnamedGroup("visible", 3)),
+            PeopleHomeHidden.unnamed(listOf(StoredUnnamedGroup("f1", 4),
+                StoredUnnamedGroup("visible", 4)),
+                hiddenMembers = mapOf("visible" to 1), hiddenAnchors = setOf("f1")))
+        assertEquals(3, cached.size)
+        assertSame(initial, PeopleHomeHidden.summarize(initial, cached, emptySet()))
+    }
 
     @Test fun nothingHiddenReturnsTheStoredSummaryUntouched() {
         assertSame(stored, PeopleHomeHidden.summarize(stored, faces, emptySet()))

@@ -65,6 +65,11 @@ test("People home counts and covers skip hidden media while the face index stays
   const faceStore = read("featurepersistence/FaceIndexStore.kt");
   assert.match(main, /rememberPeopleDiscovery\(discoveryHost, searchGrant, allMedia\)/);
   assert.match(main, /discoveryHost\.setHiddenMedia\(/);
+  assert.match(main, /PeopleHiddenInput\(CatalogSourceKey\(allMedia\), hiddenKeys, searchGrant\)/);
+  assert.match(main, /remember\(peopleHiddenInput\)/);
+  assert.match(main, /hiddenFaceMediaKeys\(hidden\)/);
+  assert.doesNotMatch(main, /hiddenFaceMediaKeys\(HiddenMedia\.hiddenOnly/);
+  assert.match(host, /synchronized\(reviewLock\) \{\s*hiddenGeneration to currentHome/);
   assert.match(host, /store\.peopleHome\(epoch, hidden\)/);
   assert.match(faceStore, /hiddenMediaKeys: Set<String> = emptySet\(\)/);
   assert.match(read("featurepersistence/PeopleHomeHidden.kt"), /object PeopleHomeHidden/);

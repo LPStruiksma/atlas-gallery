@@ -6,6 +6,10 @@ import nl.atlas.gallery.featureinsights.computeLibraryInsights
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
+import nl.atlas.gallery.featurepeopleui.PeopleHomePerson
+import nl.atlas.gallery.featurepeopleui.PeopleHomeGroup
+import nl.atlas.gallery.featurepeopleui.peopleHomeAlbumsForGrant
+import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepersistence.HiddenMedia
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -105,6 +109,35 @@ class HiddenSurfacesTest {
         assertNull(fresh.gatedForHidden(null).people)
         // A status built before the host ever received a generation is stale too.
         assertNull(status(null, home).gatedForHidden(g1).people)
+    }
+
+    @Test fun delayedCatalogueWithSamePersistedHiddenSetCannotReusePeopleHomeOrSuggestions() {
+        val hidden = setOf("external_primary/7")
+        val partial = listOf(photo(1))
+        val full = partial + photo(7)
+        val before = PeopleHiddenInput(CatalogSourceKey(partial), hidden, "grant")
+        val after = PeopleHiddenInput(CatalogSourceKey(full), hidden, "grant")
+        assertFalse(before == after)
+        assertEquals(before, PeopleHiddenInput(CatalogSourceKey(partial), hidden, "grant"))
+        val beforeToken = Any()
+        val afterToken = Any()
+        val named = PersonKey("synthetic-person")
+        val cachedHome = PeopleHomeSummary("epoch", "gen",
+            mapOf(named to PeopleHomePerson("Synthetic", 4, "old-cover", 4)),
+            listOf(PeopleHomeGroup("old-anchor", 3)))
+        val cached = status(beforeToken, cachedHome)
+        assertSame(cachedHome, cached.gatedForHidden(beforeToken).people)
+        assertEquals(1, peopleHomeAlbumsForGrant(cachedHome, "epoch", "gen").size)
+        val stale = cached.gatedForHidden(afterToken)
+        assertNull(stale.people)
+        assertTrue(stale.peoplePending)
+        assertTrue(peopleHomeAlbumsForGrant(stale.people, "epoch", "gen").isEmpty())
+        assertNull(holdPendingPeople(cached,
+            status(afterToken, null).copy(peoplePending = true))?.people)
+        val fresh = PeopleHomeSummary("epoch", "gen",
+            mapOf(named to PeopleHomePerson("Synthetic", 3, "visible-cover", 3)))
+        assertSame(fresh, status(afterToken, fresh).gatedForHidden(afterToken).people)
+        assertEquals(2, hiddenFaceMediaKeys(hidden).size)
     }
 
     @Test fun peopleStatusWithoutHomeIsUntouched() {
