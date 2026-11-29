@@ -1,4 +1,4 @@
-# HIDE-1 (#585) Hidden items, Galaxy S24+ 1080x2340, synthetic images only, light and dark.
+# HIDE-1 (#585) Hidden items, Galaxy S24+ 1080x2340, synthetic photos and video, light and dark.
 hidden-585-selection-more-light
 hidden-585-after-hide-light
 hidden-585-viewer-more-light
@@ -13,3 +13,7 @@ hidden-585-collections-row-light
 hidden-585-viewer-undo-light
 hidden-585-collections-row-dark
 hidden-585-viewer-undo-dark
+hidden-585-relaunch-hidden-light
+hidden-585-relaunch-hidden-dark
+hidden-585-relaunch-restored-light
+hidden-585-relaunch-restored-dark
