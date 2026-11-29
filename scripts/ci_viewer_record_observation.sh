@@ -1,23 +1,27 @@
 #!/usr/bin/env bash
 # atlas-gallery #1162 (spec rev 3): isolated ActivityRecord finish observation.
 # Diagnostic only; never merged. Modes:
-#   --self-test   host-side admission/receipt parser regressions (no network)
-#   --admission   live one-matrix admission inside the dedicated workflow
-#   --preflight   Dev's live read-only check before labelling (needs gh)
-#   --observe     one measured launch/finish on a fresh disposable emulator
+#   --self-test           host-side admission and receipt-parser regressions (no network)
+#   --admission           live one-matrix admission inside the dedicated workflow (gh)
+#   --preflight           Dev's live read-only check before labelling (gh, or
+#                         OBS_PUBLIC_API=1 for unauthenticated reads of this public repo)
+#   --parse RAW OUT RC    validate instrumentation output into the sanitized receipt
+#   --observe             one measured launch/finish on a fresh disposable emulator
 set -euo pipefail
 mode="${1:-}"
 export OBS_PINNED=9bfa42519a722da04ad9d9ad86402982d0179092
 
-if [[ "$mode" == --self-test || "$mode" == --admission || "$mode" == --preflight ]]; then
-python3 - "$mode" <<'ADMISSION'
-import json, os, re, subprocess, sys, pathlib
+if [[ "$mode" == --self-test || "$mode" == --admission || "$mode" == --preflight || "$mode" == --parse ]]; then
+python3 - "$@" <<'PYTHON'
+import json, os, re, subprocess, sys, pathlib, tempfile, urllib.request
 
 REPO = "LPStruiksma/atlas-gallery"
+REPO_URL = "https://api.github.com/repos/" + REPO
 OWNER = "LPStruiksma"
 ISSUE = 1162
 PATH = ".github/workflows/viewer-record-observation.yml"
 LABEL = "share-proof:run"
+JOBS = {"viewer-record-admission", "viewer-record API ${{ matrix.api }}"}
 GAP_PASS = "https://github.com/LPStruiksma/atlas-gallery/issues/1162#issuecomment-7248575352"
 GAP_ANSWERS = "https://github.com/LPStruiksma/atlas-gallery/issues/1162#issuecomment-7248621195"
 TOUCHES = {
@@ -94,21 +98,26 @@ def wpath(run):
     # Only the documented "@ref" suffix is normalised.
     return str(run.get("path", "")).split("@", 1)[0]
 
+def execution_candidate(body):
+    f = fields(body)
+    return ("diagnostic-execution-approval" in body or "Execution" in f or "Verified" in f
+            and re.search(r"(?i)execution", body)), f
+
 def execution_decisions(comments, head, dev_actor, dev_session):
-    """Current-head-scoped execution receipts. Receipts explicitly bound to another
-    head are ignored; any unbound, malformed, edited or ambiguous candidate denies."""
+    """Current-head-scoped execution receipts. A candidate explicitly bound to another
+    head is ignored, whoever wrote it. Any other candidate (current head, unbound,
+    malformed or ambiguous) must be a valid owner receipt, else admission is denied."""
     decisions = []
     for c in comments:
-        if not owner(c):
-            continue
         body = c.get("body") or ""
-        f = fields(body)
-        if "diagnostic-execution-approval" not in body and "Execution" not in f:
+        is_candidate, f = execution_candidate(body)
+        if not is_candidate:
             continue
         verified = f.get("Verified", [])
         bound = [v for v in verified if re.fullmatch(r"head [a-f0-9]{40}", v)]
         if len(verified) == 1 and len(bound) == 1 and bound[0] != "head " + head:
-            continue  # well-formed and explicitly another head: neither grants nor vetoes
+            continue  # explicitly another head: neither grants nor vetoes
+        require(owner(c), "non-owner current-head or ambiguous execution evidence")
         require(c.get("created_at") and c.get("created_at") == c.get("updated_at"), "edited execution evidence")
         require(one(f, "Type") == "diagnostic-execution-approval", "execution evidence type")
         require(one(f, "Verified") == "head " + head, "unbound or ambiguous execution evidence")
@@ -126,11 +135,12 @@ def execution_decisions(comments, head, dev_actor, dev_session):
     require("DENIED" not in decisions, "current-head execution denied")
     return decisions
 
-def check_pr(get, pr, head, files_get=True):
+def check_pr(get, pr, head):
     live = get("pulls/" + str(pr))
-    require(live.get("state") == "open" and not live.get("draft") and live["base"]["ref"] == "main"
-            and live["base"]["repo"]["full_name"] == REPO and live["head"]["repo"]["full_name"] == REPO
-            and live["head"]["sha"] == head and owner(live), "live PR mismatch")
+    require(live.get("number") == pr and live.get("state") == "open" and not live.get("draft")
+            and live["base"]["ref"] == "main" and live["base"]["repo"]["full_name"] == REPO
+            and live["head"]["repo"]["full_name"] == REPO and live["head"]["sha"] == head and owner(live),
+            "live PR mismatch")
     require(live["title"].startswith("[DO NOT MERGE]"), "title")
     body = live.get("body") or ""
     require("Refs #1162" in body and "No merge or auto-merge." in body and not CLOSING.search(body),
@@ -150,19 +160,52 @@ def registered(get):
     require(len(mine) <= 1, "ambiguous workflow path/ID")
     return mine[0]["id"] if mine else None
 
+def same_repo(run):
+    return ((run.get("repository") or {}).get("full_name") == REPO
+            and (run.get("head_repository") or {}).get("full_name") == REPO)
+
+def pr_associations(get, run, commit_cache):
+    """Every PR association of a run must be this repository's PR from the run's own
+    branch, and the run's head must be one of that PR's commits. GitHub reports a PR's
+    current head in pull_requests[].head.sha, so the run head is bound through the
+    PR's commit list instead."""
+    prs = run.get("pull_requests")
+    require(isinstance(prs, list) and prs, "missing PR association")
+    numbers = []
+    for p in prs:
+        require(type(p.get("number")) is int and (p.get("head") or {}).get("ref") == run.get("head_branch")
+                and ((p.get("head") or {}).get("repo") or {}).get("url") == REPO_URL
+                and ((p.get("base") or {}).get("repo") or {}).get("url") == REPO_URL
+                and (p.get("base") or {}).get("ref") == "main", "wrong PR association")
+        n = p["number"]
+        if n not in commit_cache:
+            commit_cache[n] = {c.get("sha") for c in plain(get, "pulls/" + str(n) + "/commits")}
+        require(run.get("head_sha") in commit_cache[n], "run head is not a commit of its PR")
+        numbers.append(n)
+    require(len(set(numbers)) == len(numbers), "duplicate PR association")
+    return numbers
+
 def prior_runs_clear(get, wid, current_id):
     history = counted(get, "actions/workflows/" + str(wid) + "/runs", "workflow_runs")
     require(current_id is None or sum(r["id"] == current_id for r in history) == 1, "current run not in workflow history")
+    cache = {}
     for r in history:
         if r["id"] == current_id:
             continue
         require(r.get("workflow_id") == wid and wpath(r) == PATH, "wrong workflow ID/path in history")
-        require(r.get("event") == "pull_request" and HEX40.fullmatch(str(r.get("head_sha", ""))), "history association")
+        require(r.get("event") == "pull_request" and HEX40.fullmatch(str(r.get("head_sha", "")))
+                and same_repo(r), "history repository/event association")
+        pr_associations(get, r, cache)
         require(r.get("status") == "completed" and r.get("conclusion") == "skipped"
                 and type(r.get("run_attempt")) is int and r["run_attempt"] >= 1, "prior potentially admitted run")
         for attempt in range(1, r["run_attempt"] + 1):
             jobs = counted(get, "actions/runs/" + str(r["id"]) + "/attempts/" + str(attempt) + "/jobs", "jobs")
-            require(jobs and all(j.get("status") == "completed" and j.get("conclusion") == "skipped" for j in jobs),
+            # Positive terminal evidence: exactly the admission and diagnostic job set,
+            # bound to this run, attempt and head, and every job skipped.
+            require(len(jobs) == len(JOBS) and {j.get("name") for j in jobs} == JOBS, "required job set missing or ambiguous")
+            require(all(j.get("run_id") == r["id"] and j.get("run_attempt") == attempt
+                        and j.get("head_sha") == r["head_sha"] for j in jobs), "wrong job association")
+            require(all(j.get("status") == "completed" and j.get("conclusion") == "skipped" for j in jobs),
                     "prior potentially admitted job")
     return len(history)
 
@@ -182,16 +225,21 @@ def admission(get, env, event, checkout_head):
     issue = get("issues/" + str(ISSUE))
     require(issue.get("state") == "open" and re.search(r"(?m)^Spec rev: 3\s*$", issue.get("body") or ""), "spec drift")
     claim = "Claim: dev " + actor + " " + session
-    require(sum(owner(c) and (c.get("body") or "").splitlines()[:1] == [claim]
-                for c in plain(get, "issues/" + str(ISSUE) + "/comments")) == 1, "Dev claim missing or ambiguous")
+    claims = plain(get, "issues/" + str(ISSUE) + "/comments") + plain(get, "issues/" + str(pr) + "/comments")
+    require(sum(owner(c) and (c.get("body") or "").splitlines()[:1] == [claim] for c in claims) >= 1,
+            "Dev claim missing")
     execution_decisions(plain(get, "issues/" + str(pr) + "/comments"), head, actor, session)
     wid = registered(get)
     require(wid is not None, "workflow not registered")
     current = get("actions/runs/" + str(run_id))
     require(current.get("id") == run_id and current.get("workflow_id") == wid and wpath(current) == PATH
             and current.get("run_attempt") == 1 and current.get("event") == "pull_request"
-            and current.get("head_sha") == head and current.get("head_branch") == live["head"]["ref"],
-            "current run identity")
+            and current.get("head_sha") == head and current.get("head_branch") == live["head"]["ref"]
+            and same_repo(current), "current run identity")
+    prs = current.get("pull_requests") or []
+    require(len(prs) == 1 and prs[0].get("number") == pr and (prs[0].get("head") or {}).get("sha") == head
+            and (prs[0].get("head") or {}).get("ref") == live["head"]["ref"]
+            and ((prs[0].get("head") or {}).get("repo") or {}).get("url") == REPO_URL, "current run PR association")
     definition = get("actions/workflows/" + str(wid))
     require(definition.get("id") == wid and definition.get("path") == PATH, "workflow definition identity")
     n = prior_runs_clear(get, wid, run_id)
@@ -208,17 +256,90 @@ def preflight(get, pr):
     wid = registered(get)
     require(wid is not None, "workflow not registered: no-run history cannot be positively established")
     n = prior_runs_clear(get, wid, None)
-    return "PREFLIGHT clear pr %d head %s workflow %d history %d (all skipped)" % (pr, head, wid, n)
+    return "PREFLIGHT clear pr %d head %s workflow %d history %d (all skipped, job sets and associations bound)" % (pr, head, wid, n)
 
 def live_get(path):
+    if os.environ.get("OBS_PUBLIC_API") == "1":
+        try:
+            with urllib.request.urlopen(REPO_URL + "/" + path, timeout=60) as r:
+                return json.loads(r.read())
+        except Exception:
+            raise Deny("read-only API unavailable")
     p = subprocess.run(["gh", "api", "-X", "GET", "repos/" + REPO + "/" + path], capture_output=True, timeout=120)
     require(p.returncode == 0, "read-only API unavailable")
     return json.loads(p.stdout)
+
+# ------------------------------------------------------------ receipt parser
+B = r"(?:true|false)"
+INV = r"(?:[a-z-]{1,16}=\d{1,3}\|){8}[a-z-]{1,16}=\d{1,3}"
+PAT = {
+    "obsStep": r"[a-z-]{1,24}\|[a-z-]{1,32}\|-?\d{1,2}\|\d{1,7}",
+    "obsSelfTest": r"pass\|\d{1,3}",
+    "obsBaseline": r"complete\|0\|" + B,
+    "obsSections": r"(?:identity|baseline|\d{1,2})\|" + INV,
+    "obsIdentity": r"R1\|uid-match\|pid-match\|distinct-from-atlas\|(?:same-task-as-atlas|different-task|task-unknown)\|focused-fixture",
+    "obsSample": r"\d{1,2}\|\d{1,5}\|(?:complete|incomplete)\|\d{1,2}\|" + B + r"(?:\|\d{1,3}){10}\|state-[a-z_]{1,24}\|finishing-[a-z]{1,9}\|(?:same-task|other-task|task-absent)(?:\|" + B + r"){3}\|(?:gone|same-pid)\|" + B + r"\|" + B + r"\|[a-z-]{1,40}",
+    "obsWindow": r"samples=\d{1,2}\|rejected=[01]\|budget-ms=20000",
+    "obsResult": r"[a-z-]{1,60}\|[a-z0-9=|-]{1,160}",
+    "obsMarker": r"(?:present-bound-to-measured-instance|missing)\|reader-(?:same|new)-process",
+    "obsCounts": r"[01](?:\|[01]){7}",
+    "obsStop": r"[a-z-]{1,24}\|[a-z-]{1,32}\|[A-Za-z0-9_]{1,64}\|[a-z0-9-]{1,48}\|-?\d{1,2}\|\d{1,7}",
+}
+PREFIX = "INSTRUMENTATION_STATUS: "
+
+def parse(lines, status):
+    """Returns (receipt lines, valid). Only strictly matched bounded statuses are kept."""
+    kept, steps, malformed = [], [], []
+    for x in lines:
+        if not x.startswith(PREFIX + "obs"):
+            continue
+        key, _, val = x[len(PREFIX):].partition("=")
+        if key in PAT and re.fullmatch(PAT[key], val):
+            (steps if key == "obsStep" else kept).append((key, val) if key != "obsStep" else val)
+        else:
+            malformed.append(key if re.fullmatch(r"obs[A-Za-z]{1,20}", key) else "unknown")
+    out = ["%s|%s" % (k.removeprefix("obs").upper(), v) for k, v in kept]
+    out += ["MALFORMED|" + m for m in malformed]
+    get = lambda k: [v for kk, v in kept if kk == k]
+    stops = get("obsStop")
+    if len(stops) == 1:
+        out.append("STOP|instrumentation|" + stops[0])
+    else:
+        last = steps[-1].split("|") if steps else ["unavailable", "unavailable", "-", "unavailable"]
+        out.append("STOP|host|%s|%s|host-process-exit-%s|-|%s|%s" % (last[0], last[1], status, last[2], last[3]))
+    missing = []
+    def need(ok, name):
+        if not ok:
+            missing.append(name)
+    need(len(stops) == 1 and stops[0].split("|")[2] == "none", "clean-stop")
+    need(status == "0", "instrumentation-exit")
+    need(not malformed, "well-formed")
+    need(len(get("obsSelfTest")) == 1, "classifier-self-test")
+    need(len(get("obsBaseline")) == 1, "baseline")
+    need(len(get("obsIdentity")) == 1, "identity")
+    samples = [v.split("|") for v in get("obsSample")]
+    idx = [int(s[0]) for s in samples]
+    ms = [int(s[1]) for s in samples]
+    need(1 <= len(samples) <= 40 and idx == list(range(len(samples))), "ordered-nonempty-samples")
+    need(all(0 <= t <= 20000 for t in ms) and ms == sorted(ms), "samples-in-budget")
+    need(all(s[2] == "complete" for s in samples), "complete-samples")
+    sections = [v.split("|", 1)[0] for v in get("obsSections")]
+    need(sections[:2] == ["baseline", "identity"] and sections[2:] == [str(i) for i in idx], "per-snapshot-sections")
+    need(get("obsWindow") == ["samples=%d|rejected=%s|budget-ms=20000" % (len(samples), (get("obsWindow") or ["x|rejected=0"])[0].split("|")[1].split("=")[1])]
+         if samples else False, "window-summary")
+    need(len(get("obsResult")) == 1, "result")
+    need(len(get("obsMarker")) == 1, "marker")
+    need(get("obsCounts") == ["|".join(["1"] * 8)], "counts")
+    if missing:
+        out.append("MISSING|" + ",".join(missing))
+    out.append("RECEIPT|" + ("diagnostic-complete" if not missing else "stopped-without-valid-receipt"))
+    return out, not missing
 
 # ----------------------------------------------------------------- self-tests
 def self_test():
     H = "a" * 40
     H2 = "b" * 40
+    OLD = "c" * 40
     WID, RUN = 900, 5000
     def comment(body, cid=1, edited=False, who=OWNER):
         return {"id": cid, "user": {"login": who}, "author_association": "OWNER" if who == OWNER else "NONE",
@@ -228,8 +349,21 @@ def self_test():
                  "Verified: head " + head, "Spec rev: 3", "Gap pass: " + GAP_PASS, "Gap answers: " + GAP_ANSWERS,
                  "Scope: execution only, not a merge receipt", "Execution: " + decision]
         return comment("\n".join(lines), **kw)
-    def world(pr_comments=None, flows=None, runs=None, jobs=None, current=None, fail=None):
-        pr = {"state": "open", "draft": False, "title": "[DO NOT MERGE] diag", "changed_files": 8,
+    def assoc(number=7, ref="claude/x", head=H):
+        return {"number": number, "head": {"ref": ref, "sha": head, "repo": {"url": REPO_URL}},
+                "base": {"ref": "main", "repo": {"url": REPO_URL}}}
+    REPOS = {"repository": {"full_name": REPO}, "head_repository": {"full_name": REPO}}
+    CURRENT = {"id": RUN, "workflow_id": WID, "path": PATH + "@refs/pull/7/merge", "run_attempt": 1,
+               "event": "pull_request", "head_sha": H, "head_branch": "claude/x", "pull_requests": [assoc()], **REPOS}
+    def skipped(i, attempt=1, head=OLD, **kw):
+        return {"id": i, "workflow_id": WID, "path": PATH, "event": "pull_request", "head_sha": head,
+                "head_branch": "claude/x", "status": "completed", "conclusion": "skipped", "run_attempt": attempt,
+                "pull_requests": [assoc()], **REPOS, **kw}
+    def job_set(run_id, attempt, head, conclusion="skipped"):
+        return [{"id": run_id * 10 + attempt * 3 + k, "name": n, "run_id": run_id, "run_attempt": attempt,
+                 "head_sha": head, "status": "completed", "conclusion": conclusion} for k, n in enumerate(sorted(JOBS))]
+    def world(pr_comments=None, flows=None, runs=None, jobs=None, current=None, fail=None, commits=None):
+        pr = {"number": 7, "state": "open", "draft": False, "title": "[DO NOT MERGE] diag", "changed_files": 8,
               "user": {"login": OWNER}, "author_association": "OWNER",
               "body": "Refs #1162\nNo merge or auto-merge.\nActor: claude/dev\nSession: session_dev1",
               "base": {"ref": "main", "repo": {"full_name": REPO}},
@@ -237,22 +371,20 @@ def self_test():
         data = {
             "pulls/7": pr,
             "pulls/7/files": [{"filename": t, "status": "added"} for t in sorted(TOUCHES)],
+            "pulls/7/commits": [{"sha": s} for s in (commits if commits is not None else [OLD, H])],
             "issues/1162": {"state": "open", "body": "x\nSpec rev: 3\ny"},
             "issues/1162/comments": [comment("Claim: dev claude/dev session_dev1\nmore")],
             "issues/7/comments": [approval()] if pr_comments is None else pr_comments,
-            "actions/workflows": {"total_count": 0, "workflows": []},
-            "actions/runs/%d" % RUN: current or {"id": RUN, "workflow_id": WID, "path": PATH + "@refs/pull/7/merge",
-                                                 "run_attempt": 1, "event": "pull_request", "head_sha": H, "head_branch": "claude/x"},
+            "actions/runs/%d" % RUN: current or CURRENT,
             "actions/workflows/%d" % WID: {"id": WID, "path": PATH},
         }
-        fl = flows if flows is not None else [{"id": 1, "path": ".github/workflows/build-apk.yml"},
-                                               {"id": WID, "path": PATH}]
+        fl = flows if flows is not None else [{"id": 1, "path": ".github/workflows/build-apk.yml"}, {"id": WID, "path": PATH}]
         data["actions/workflows"] = {"total_count": len(fl), "workflows": fl}
         rs = runs if runs is not None else [data["actions/runs/%d" % RUN]]
         data["actions/workflows/%d/runs" % WID] = {"total_count": len(rs), "workflow_runs": rs}
         for r in rs:
             for a in range(1, (r.get("run_attempt") or 1) + 1):
-                js = (jobs or {}).get(r["id"], [{"id": r["id"] * 10 + a, "status": "completed", "conclusion": "skipped"}])
+                js = (jobs or {}).get((r["id"], a), job_set(r["id"], a, r["head_sha"]))
                 data["actions/runs/%d/attempts/%d/jobs" % (r["id"], a)] = {"total_count": len(js), "jobs": js}
         def get(path):
             base = path.split("?", 1)[0]
@@ -260,47 +392,59 @@ def self_test():
                 raise Deny("read-only API unavailable")
             d = data[base]
             if int((re.search(r"[?&]page=(\d+)", path) or [0, "1"])[1]) > 1:
-                return {**d, d_key(d): []} if isinstance(d, dict) else []
+                return {**d, [k for k, v in d.items() if isinstance(v, list)][0]: []} if isinstance(d, dict) else []
             return d
         return get
-    def d_key(d):
-        return [k for k, v in d.items() if isinstance(v, list)][0]
     env = {"EXPECTED_HEAD": H, "PR_NUMBER": "7", "GITHUB_RUN_ID": str(RUN), "GITHUB_REPOSITORY": REPO,
            "GITHUB_EVENT_NAME": "pull_request", "GITHUB_RUN_ATTEMPT": "1"}
     event = {"action": "labeled", "label": {"name": LABEL},
              "pull_request": {"number": 7, "draft": False, "head": {"sha": H, "repo": {"full_name": REPO}}}}
-    def skipped(i, attempt=1):
-        return {"id": i, "workflow_id": WID, "path": PATH, "event": "pull_request", "head_sha": H,
-                "status": "completed", "conclusion": "skipped", "run_attempt": attempt}
-    cur = None
     def runs_with(*extra):
-        return [world()("actions/runs/%d" % RUN)] + list(extra)
+        return [CURRENT] + list(extra)
+    one_job = {(1, 1): job_set(1, 1, OLD)[:1]}
+    bad_run = {(1, 1): [dict(j, run_id=2) for j in job_set(1, 1, OLD)]}
+    bad_head = {(1, 1): [dict(j, head_sha=H2) for j in job_set(1, 1, OLD)]}
+    bad_attempt = {(1, 1): [dict(j, run_attempt=2) for j in job_set(1, 1, OLD)]}
+    ran = {(1, 1): job_set(1, 1, OLD)[:1] + job_set(1, 1, OLD, "failure")[1:]}
     cases = [
         ("admit: empty pre-label history", True, world(), env, event),
-        ("admit: skipped-only history", True, world(runs=runs_with(skipped(1), skipped(2))), env, event),
+        ("admit: skipped-only history (old head bound via PR commits)", True, world(runs=runs_with(skipped(1), skipped(2, head=H))), env, event),
         ("admit: unrelated workflows registered", True,
          world(flows=[{"id": i, "path": ".github/workflows/w%d.yml" % i} for i in range(1, 30)] + [{"id": WID, "path": PATH}]), env, event),
         ("admit: older-head denial does not veto", True,
          world(pr_comments=[approval(head=H2, decision="DENIED", cid=1), approval(cid=2)]), env, event),
         ("admit: older-head edited receipt ignored", True,
          world(pr_comments=[approval(head=H2, edited=True, cid=1), approval(cid=2)]), env, event),
-        ("deny: prior admitted run", False, world(runs=runs_with({**skipped(1), "conclusion": "success"})), env, event),
-        ("deny: prior failed run", False, world(runs=runs_with({**skipped(1), "conclusion": "failure"})), env, event),
-        ("deny: prior in-progress run", False, world(runs=runs_with({**skipped(1), "status": "in_progress", "conclusion": None})), env, event),
-        ("deny: skipped run with a job that ran", False,
-         world(runs=runs_with(skipped(1)), jobs={1: [{"id": 9, "status": "completed", "conclusion": "failure"}]}), env, event),
-        ("deny: skipped run with no job evidence", False, world(runs=runs_with(skipped(1)), jobs={1: []}), env, event),
+        ("admit: non-owner receipt bound to another head ignored", True,
+         world(pr_comments=[approval(head=H2, who="someone", cid=1), approval(cid=2)]), env, event),
+        ("deny: prior admitted run", False, world(runs=runs_with(skipped(1, conclusion="success"))), env, event),
+        ("deny: prior failed run", False, world(runs=runs_with(skipped(1, conclusion="failure"))), env, event),
+        ("deny: prior in-progress run", False, world(runs=runs_with(skipped(1, status="in_progress", conclusion=None))), env, event),
+        ("deny: skipped run with a job that ran", False, world(runs=runs_with(skipped(1)), jobs=ran), env, event),
+        ("deny: skipped run with no job evidence", False, world(runs=runs_with(skipped(1)), jobs={(1, 1): []}), env, event),
+        ("deny: skipped run missing the diagnostic job", False, world(runs=runs_with(skipped(1)), jobs=one_job), env, event),
+        ("deny: job bound to another run", False, world(runs=runs_with(skipped(1)), jobs=bad_run), env, event),
+        ("deny: job bound to another head", False, world(runs=runs_with(skipped(1)), jobs=bad_head), env, event),
+        ("deny: job bound to another attempt", False, world(runs=runs_with(skipped(1)), jobs=bad_attempt), env, event),
         ("deny: rerun attempt of a prior run", False, world(runs=runs_with(skipped(1, attempt=2)),
-         jobs={1: [{"id": 9, "status": "completed", "conclusion": "skipped"}, {"id": 10, "status": "completed", "conclusion": "success"}]}), env, event),
+         jobs={(1, 2): job_set(1, 2, OLD, "success")}), env, event),
         ("deny: attempted rerun of this run", False, world(), {**env, "GITHUB_RUN_ATTEMPT": "2"}, event),
         ("deny: ambiguous workflow path", False, world(flows=[{"id": WID, "path": PATH}, {"id": 901, "path": PATH}]), env, event),
         ("deny: workflow not registered", False, world(flows=[{"id": 1, "path": ".github/workflows/build-apk.yml"}]), env, event),
-        ("deny: wrong current workflow ID", False,
-         world(current={"id": RUN, "workflow_id": 1, "path": PATH, "run_attempt": 1, "event": "pull_request", "head_sha": H, "head_branch": "claude/x"}), env, event),
-        ("deny: wrong current workflow path", False,
-         world(current={"id": RUN, "workflow_id": WID, "path": ".github/workflows/other.yml", "run_attempt": 1, "event": "pull_request", "head_sha": H, "head_branch": "claude/x"}), env, event),
-        ("deny: wrong workflow ID in history", False, world(runs=runs_with({**skipped(1), "workflow_id": 1})), env, event),
-        ("deny: wrong history association", False, world(runs=runs_with({**skipped(1), "event": "push"})), env, event),
+        ("deny: wrong current workflow ID", False, world(current={**CURRENT, "workflow_id": 1}), env, event),
+        ("deny: wrong current workflow path", False, world(current={**CURRENT, "path": ".github/workflows/other.yml"}), env, event),
+        ("deny: current run without PR association", False, world(current={**CURRENT, "pull_requests": []}), env, event),
+        ("deny: current run bound to another PR", False, world(current={**CURRENT, "pull_requests": [assoc(number=8)]}), env, event),
+        ("deny: current run from another repository", False,
+         world(current={**CURRENT, "head_repository": {"full_name": "someone/fork"}}), env, event),
+        ("deny: wrong workflow ID in history", False, world(runs=runs_with(skipped(1, workflow_id=1))), env, event),
+        ("deny: wrong history event", False, world(runs=runs_with(skipped(1, event="push"))), env, event),
+        ("deny: history run without PR association", False, world(runs=runs_with(skipped(1, pull_requests=[]))), env, event),
+        ("deny: history PR association from another branch", False,
+         world(runs=runs_with(skipped(1, pull_requests=[assoc(ref="other")]))), env, event),
+        ("deny: history head not a commit of its PR", False, world(runs=runs_with(skipped(1)), commits=[H]), env, event),
+        ("deny: history run from another repository", False,
+         world(runs=runs_with(skipped(1, repository={"full_name": "someone/fork"}))), env, event),
         ("deny: duplicate run ids", False, world(runs=runs_with(skipped(1), skipped(1))), env, event),
         ("deny: missing history (count mismatch)", False, None, env, event),
         ("deny: API failure", False, world(fail=lambda p: p.startswith("actions/workflows/")), env, event),
@@ -313,11 +457,13 @@ def self_test():
         ("deny: reviewer session equals Dev", False, world(pr_comments=[approval(session="session_dev1")]), env, event),
         ("deny: unbound execution evidence", False,
          world(pr_comments=[comment("Type: diagnostic-execution-approval\nExecution: APPROVED")]), env, event),
-        ("deny: non-owner approval ignored -> missing", False,
-         world(pr_comments=[approval(who="someone")]), env, event),
+        ("deny: owner approval plus non-owner current-head candidate", False,
+         world(pr_comments=[approval(cid=1), approval(who="someone", cid=2)]), env, event),
+        ("deny: owner approval plus non-owner unbound candidate", False,
+         world(pr_comments=[approval(cid=1), comment("Execution: APPROVED", who="someone", cid=2)]), env, event),
+        ("deny: only a non-owner approval", False, world(pr_comments=[approval(who="someone")]), env, event),
         ("deny: wrong event label", False, world(), env, {**event, "label": {"name": "emulator:run"}}),
     ]
-    # Count mismatch: a listing that reports more runs than it returns.
     g = world(runs=runs_with(skipped(1)))
     def short(path, g=g):
         d = g(path)
@@ -327,33 +473,79 @@ def self_test():
     failures = 0
     for name, expect, get, e, ev in cases:
         get = get or short
+        why = ""
         try:
             admission(get, e, ev, H)
             got = True
         except Deny as d:
             got, why = False, str(d)
-        if got != expect:
-            failures += 1
-            print("FAIL", name)
-        else:
-            print("ok  ", name, "" if got else "(" + why + ")")
-    # Preflight: unregistered path cannot be treated as empty history.
-    try:
-        preflight(world(flows=[]), 7); print("FAIL preflight unregistered"); failures += 1
-    except Deny:
-        print("ok   preflight: unregistered path stops before labelling")
-    try:
-        preflight(world(runs=[skipped(1)]), 7); print("ok   preflight: registered skipped-only history clear")
-    except Deny as d:
-        print("FAIL preflight skipped-only", d); failures += 1
+        print(("ok   " if got == expect else "FAIL ") + name + ("" if got else " (" + why + ")"))
+        failures += got != expect
+    for name, expect, get in [
+        ("preflight: unregistered path stops before labelling", False, world(flows=[])),
+        ("preflight: registered skipped-only history clear", True, world(runs=[skipped(1)])),
+    ]:
+        try:
+            preflight(get, 7); got = True
+        except Deny:
+            got = False
+        print(("ok   " if got == expect else "FAIL ") + name)
+        failures += got != expect
+    # Receipt parser.
+    P = PREFIX
+    inv = "hist=2|run=0|finish-list=0|stop-list=0|sleep-list=0|resumed=1|last-paused=0|state-field=2|task-header=1"
+    def sample(i, t, comp="complete"):
+        return P + "obsSample=%d|%d|%s|0|false|0|0|0|0|0|0|0|0|0|0|state-absent|finishing-absent|task-absent|true|true|false|gone|true|true|valid-absence" % (i, t, comp)
+    good = [P + "obsStep=setup|arguments|-1|0", P + "obsSelfTest=pass|22", P + "obsSections=baseline|" + inv,
+            P + "obsBaseline=complete|0|true", P + "obsSections=identity|" + inv,
+            P + "obsIdentity=R1|uid-match|pid-match|distinct-from-atlas|same-task-as-atlas|focused-fixture",
+            P + "obsSections=0|" + inv, sample(0, 120), P + "obsSections=1|" + inv, sample(1, 640),
+            P + "obsWindow=samples=2|rejected=0|budget-ms=20000",
+            P + "obsResult=valid-absence-from-complete-relevant-sections|2|1|640|unknown-samples=0|incomplete-samples=0|original-records-empty-first=0|original-record-gone-first=0",
+            P + "obsMarker=present-bound-to-measured-instance|reader-new-process",
+            P + "obsCounts=1|1|1|1|1|1|1|1", P + "obsStop=done|complete|none|-|1|9000",
+            "INSTRUMENTATION_STATUS: stream=raw text never kept"]
+    def without(prefix):
+        return [l for l in good if not l.startswith(P + prefix)]
+    pcases = [
+        ("parse: complete receipt", True, good, "0"),
+        ("parse: missing identity", False, without("obsIdentity"), "0"),
+        ("parse: missing baseline", False, without("obsBaseline"), "0"),
+        ("parse: missing per-sample sections", False, [l for l in good if l != P + "obsSections=1|" + inv], "0"),
+        ("parse: no samples", False, without("obsSample"), "0"),
+        ("parse: out-of-order samples", False, [sample(1, 120) if l == sample(0, 120) else sample(0, 640) if l == sample(1, 640) else l for l in good], "0"),
+        ("parse: over-budget sample", False, [sample(1, 20001) if l == sample(1, 640) else l for l in good], "0"),
+        ("parse: incomplete sample", False, [sample(1, 640, "incomplete") if l == sample(1, 640) else l for l in good], "0"),
+        ("parse: malformed status", False, good + [P + "obsMarker=present; raw text"], "0"),
+        ("parse: attempted but not completed finish", False, [P + "obsCounts=1|1|1|0|1|1|1|1" if l.startswith(P + "obsCounts") else l for l in good], "0"),
+        ("parse: missing stop record -> host stop", False, without("obsStop"), "1"),
+        ("parse: non-zero instrumentation exit", False, good, "1"),
+        ("parse: missing marker", False, without("obsMarker"), "0"),
+    ]
+    for name, expect, lines, rc in pcases:
+        out, ok = parse(lines, rc)
+        bad = any("raw text" in x for x in out)
+        good_shape = ok == expect and not bad and out[-1].startswith("RECEIPT|")
+        if name.startswith("parse: missing stop"):
+            good_shape = good_shape and any(x.startswith("STOP|host|setup|arguments|host-process-exit-1|-|-1|0") for x in out)
+        print(("ok   " if good_shape else "FAIL ") + name)
+        failures += not good_shape
+    total = len(cases) + 2 + len(pcases)
     if failures:
         sys.exit("self-test failures: %d" % failures)
-    print("SELF-TEST PASS", len(cases) + 2)
+    print("SELF-TEST PASS", total)
 
-mode = sys.argv[1]
+args = sys.argv[1:]
+mode = args[0]
 try:
     if mode == "--self-test":
         self_test()
+    elif mode == "--parse":
+        raw, out, rc = args[1:4]
+        lines = pathlib.Path(raw).read_text(errors="replace").splitlines()
+        rec, _ = parse(lines, rc)
+        with open(out, "a") as f:
+            f.write("\n".join(rec) + "\n")
     elif mode == "--admission":
         event = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -363,41 +555,56 @@ try:
 except Deny as d:
     print("ADMISSION DENIED:", d)
     sys.exit(1)
+except SystemExit:
+    raise
 except Exception as e:
     # Controlled reasons only, never API contents or stderr.
-    print("ADMISSION DENIED:", type(e).__name__)
+    print("DENIED/STOPPED:", type(e).__name__)
     sys.exit(1)
-ADMISSION
+PYTHON
 exit
 fi
 
-[[ "$mode" == --observe ]] || { echo "usage: $0 --self-test|--admission|--preflight|--observe"; exit 2; }
+[[ "$mode" == --observe ]] || { echo "usage: $0 --self-test|--admission|--preflight|--parse|--observe"; exit 2; }
 
 # ------------------------------------------------------------------- observe
-# Fresh disposable CI emulator only, exact labelled head, attempt 1.
+# The sanitized receipt and its stop trap exist before any fallible step.
+api_label="${OBS_API:-unknown}"
+[[ "$api_label" =~ ^(29|33|35)$ ]] || api_label=unknown
+evidence="$PWD/viewer-record-evidence"
+out="$evidence/api-$api_label.txt"
+mkdir -p "$evidence"
+: > "$out"
+host_phase=setup
+host_step=environment
+work=""
+record() { printf '%s\n' "$1" >> "$out"; }
+on_exit() {
+  local rc=$?
+  if ! grep -q '^STOP|' "$out" 2>/dev/null; then
+    record "STOP|host|$host_phase|$host_step|host-exit-$rc|-|unavailable|unavailable"
+  fi
+  if ! grep -q '^RECEIPT|' "$out" 2>/dev/null; then
+    record "RECEIPT|stopped-without-valid-receipt"
+  fi
+  [[ -n "$work" ]] && rm -rf "$work"
+  return $rc
+}
+trap on_exit EXIT
 [[ -n "${OBS_HEAD:-}" && "$OBS_HEAD" == "$(git rev-parse HEAD)" ]]
-[[ "${OBS_API:-}" =~ ^(29|33|35)$ ]]
+[[ "$api_label" != unknown ]]
 [[ "${GITHUB_ACTIONS:-}" == true && -n "${RUNNER_TEMP:-}" && "${GITHUB_RUN_ATTEMPT:-}" == 1 ]]
+host_step=emulator
 [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == "$OBS_API" ]]
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
 [[ "$(adb devices | awk '$2 == "device" {print $1}')" =~ ^emulator-[0-9]+$ ]]
+host_step=pinned-checkout
 [[ "$(git -C pinned-1161 rev-parse HEAD)" == "$OBS_PINNED" ]]
-evidence="$PWD/viewer-record-evidence"
-out="$evidence/api-$OBS_API.txt"
-mkdir -p "$evidence"
-: > "$out"
 work="$(mktemp -d "$RUNNER_TEMP/atlas1162.XXXXXXXX")"
 atlas=nl.atlas.gallery
 fixture=nl.atlas.viewerproof.recipient
 testpkg=nl.atlas.gallery.test
-host_phase=setup
 host_step=fresh-check
-record() { printf '%s\n' "$1" >> "$out"; }
-host_stop() {
-  # Host-side stop record when instrumentation never reported its own.
-  record "STOP|host|$host_phase|$host_step|host-exit-$1|-|unavailable|unavailable"
-}
-trap 'rc=$?; if [[ $rc -ne 0 ]] && ! grep -q "^STOP|" "$out"; then host_stop "$rc"; fi; rm -rf "$work"' EXIT
 for pkg in "$atlas" "$fixture" "$testpkg"; do
   if adb shell pm path "$pkg" | grep -q '^package:'; then
     echo "::error::Not a fresh observation emulator"; exit 1
@@ -471,6 +678,7 @@ test_apk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 unsigned=test-fixtures/viewer-record-observation/recipient/build/outputs/apk/debug/recipient-debug.apk
 signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
 aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+host_step=sign
 # Throwaway key, independent from the runner's ATLAS debug key; deleted after signing.
 export OBS_EPHEMERAL_PASSWORD="$(openssl rand -hex 24)"
 keytool -genkeypair -keystore "$work/r.jks" -storetype PKCS12 \
@@ -515,57 +723,14 @@ run="$(openssl rand -hex 16)"
 raw="$work/instrument.raw"
 status=0
 # Raw instrumentation output stays in the temp dir and is deleted; only the
-# strictly matched bounded obs* statuses below are kept.
+# strictly matched bounded obs* statuses are kept by --parse.
 adb shell am instrument -w -r -e atlasRecordObservation true \
     -e obsRun "$run" -e obsHead "$OBS_HEAD" -e obsApi "$OBS_API" -e obsRunId "${GITHUB_RUN_ID:-}" \
     -e obsPinned "$OBS_PINNED" -e recipientCert "$recipient_cert" \
     -e class nl.atlas.gallery.ViewerRecordObservationTest#recordFinishObservation \
     "$testpkg/androidx.test.runner.AndroidJUnitRunner" >"$raw" 2>&1 || status=$?
-python3 - "$raw" "$out" "$status" <<'PARSE'
-import re, sys
-raw, out, status = sys.argv[1:]
-lines = open(raw, errors="replace").read().splitlines()
-P = "INSTRUMENTATION_STATUS: "
-B = r"(?:true|false)"
-pat = {
-    "obsStep": r"[a-z-]{1,24}\|[a-z-]{1,32}\|-?\d{1,2}\|\d{1,7}",
-    "obsBaseline": r"complete\|\d{1,2}\|" + B,
-    "obsSections": r"(?:[a-z-]{1,16}=\d{1,3}\|){8}[a-z-]{1,16}=\d{1,3}",
-    "obsIdentity": r"R1\|uid-match\|pid-match\|distinct-from-atlas\|(?:same-task-as-atlas|different-task|task-unknown)\|focused-fixture",
-    "obsSample": r"\d{1,2}\|\d{1,6}\|(?:complete|incomplete)\|\d{1,2}\|" + B + r"(?:\|\d{1,3}){10}\|state-[a-z_]{1,24}\|finishing-[a-z]{1,9}\|(?:same-task|other-task|task-absent)(?:\|" + B + r"){3}\|(?:gone|same-pid)\|" + B + r"\|" + B + r"\|[a-z-]{1,40}",
-    "obsResult": r"[a-z-]{1,60}\|[a-z0-9=|-]{1,120}",
-    "obsMarker": r"present-bound-to-measured-instance|missing",
-    "obsCounts": r"[01]\|[01]\|[01]\|[01]",
-    "obsStop": r"[a-z-]{1,24}\|[a-z-]{1,32}\|[A-Za-z0-9_]{1,64}\|[a-z0-9-]{1,48}\|-?\d{1,2}\|\d{1,7}",
-}
-kept, steps = [], []
-for x in lines:
-    if not x.startswith(P + "obs"):
-        continue
-    key, _, val = x[len(P):].partition("=")
-    if key in pat and re.fullmatch(pat[key], val):
-        if key == "obsStep":
-            steps.append(val)
-        else:
-            kept.append((key, val))
-    else:
-        kept.append(("obsMalformed", key if re.fullmatch(r"obs[A-Za-z]{1,20}", key) else "unknown"))
-with open(out, "a") as f:
-    for k, v in kept:
-        f.write("%s|%s\n" % (k.removeprefix("obs").upper(), v))
-    stops = [v for k, v in kept if k == "obsStop"]
-    if len(stops) == 1:
-        f.write("STOP|instrumentation|" + stops[0] + "\n")
-    else:
-        last = steps[-1].split("|") if steps else ["unavailable", "unavailable", "-", "unavailable"]
-        f.write("STOP|host|%s|%s|host-process-exit-%s|-|%s|%s\n" % (last[0], last[1], status, last[2], last[3]))
-    counts = [v for k, v in kept if k == "obsCounts"]
-    stop_ok = len(stops) == 1 and stops[0].split("|")[2] == "none"
-    valid = (stop_ok and counts == ["1|1|1|1"] and sum(k == "obsResult" for k, _ in kept) == 1
-             and sum(k == "obsMarker" for k, _ in kept) == 1 and not any(k == "obsMalformed" for k, _ in kept)
-             and status == "0")
-    f.write("RECEIPT|%s\n" % ("diagnostic-complete" if valid else "stopped-without-valid-receipt"))
-PARSE
+host_step=parse
+bash "$0" --parse "$raw" "$out" "$status"
 rm -f "$raw"
 host_phase=report
 host_step=print

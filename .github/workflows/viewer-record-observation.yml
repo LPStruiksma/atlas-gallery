@@ -55,12 +55,14 @@ jobs:
       OBS_API: ${{ matrix.api }}
     steps:
       - name: Attempt 1 only
+        id: attempt
         run: test "$GITHUB_RUN_ATTEMPT" = 1
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Verify the exact event head
+        id: head
         run: test "$(git rev-parse HEAD)" = "$OBS_HEAD"
       - name: Pinned failed #1161 head, comparison only (never executed)
         uses: actions/checkout@v4
@@ -69,6 +71,7 @@ jobs:
           path: pinned-1161
           persist-credentials: false
       - name: Verify pinned SHA and unchanged image helpers
+        id: pinned
         run: |
           set -euo pipefail
           test "$(git -C pinned-1161 rev-parse HEAD)" = 9bfa42519a722da04ad9d9ad86402982d0179092
@@ -82,17 +85,21 @@ jobs:
         with:
           packages: 'platform-tools'
       - name: Android SDK
+        id: sdk
         run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
       - name: Enable KVM
+        id: kvm
         run: bash scripts/ci_enable_kvm.sh
       - name: Install emulator image
+        id: image
         env:
           ATLAS_EMULATOR_API: ${{ matrix.api }}
         run: bash scripts/ci_install_emulator_image.sh
       - name: One measured launch/finish observation (diagnostic only)
+        id: observe
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -100,6 +107,23 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: bash scripts/ci_viewer_record_observation.sh --observe
+      - name: Runner-setup stop record when the observation left none
+        if: always()
+        env:
+          OUTCOMES: >-
+            attempt=${{ steps.attempt.outcome }} head=${{ steps.head.outcome }}
+            pinned=${{ steps.pinned.outcome }} sdk=${{ steps.sdk.outcome }} kvm=${{ steps.kvm.outcome }}
+            image=${{ steps.image.outcome }} observe=${{ steps.observe.outcome }}
+        run: |
+          set -euo pipefail
+          f="viewer-record-evidence/api-$OBS_API.txt"
+          if [ -s "$f" ] && grep -q '^STOP|' "$f"; then exit 0; fi
+          first=unavailable; outcome=unavailable
+          for kv in $OUTCOMES; do
+            case "${kv#*=}" in success|'') ;; *) first="${kv%%=*}"; outcome="${kv#*=}"; break ;; esac
+          done
+          mkdir -p viewer-record-evidence
+          printf 'STOP|host|runner-setup|%s|step-%s|-|unavailable|unavailable\nRECEIPT|stopped-without-valid-receipt\n' "$first" "$outcome" >> "$f"
       - name: Publish only the sanitized receipt
         if: always()
         uses: actions/upload-artifact@v4
