@@ -38,6 +38,7 @@ public final class RecipientActivity extends Activity {
     private SharedPreferences state;
     private TextView receipt;
     private boolean handled;
+    private boolean bound;
     private boolean destroyedMarkerRequired;
     private String nonce = "-", action = "-", phase = "-", marker = "-";
     private String mime = "-", digest = "-", sensitive = "-";
@@ -84,8 +85,15 @@ public final class RecipientActivity extends Activity {
             else fail();
         } catch (Exception e) {
             // Exception messages can carry URI or clip contents. Never display them.
-            fail();
+            fail(e instanceof ProofFailure ? ((ProofFailure)e).code :
+                e instanceof SecurityException ? "SECURITY" :
+                e instanceof java.io.FileNotFoundException ? "FILE_NOT_FOUND" : "CONDITION");
         }
+    }
+
+    private static final class ProofFailure extends RuntimeException {
+        final String code;
+        ProofFailure(String code) { this.code = code; }
     }
 
     private static void require(boolean valid) {
@@ -125,7 +133,7 @@ public final class RecipientActivity extends Activity {
 
     private void denyRead(Uri uri) throws Exception {
         try (InputStream input = getContentResolver().openInputStream(uri)) {
-            throw new IllegalStateException("unexpected read");
+            throw new ProofFailure("UNEXPECTED_READ");
         } catch (SecurityException denied) {
             // Actual fresh open was refused; a null stream or missing file is not proof.
         }
@@ -133,7 +141,7 @@ public final class RecipientActivity extends Activity {
 
     private void denyWrite(Uri uri) throws Exception {
         try (ParcelFileDescriptor fd = getContentResolver().openFileDescriptor(uri, "rw")) {
-            throw new IllegalStateException("unexpected write");
+            throw new ProofFailure("UNEXPECTED_WRITE");
         } catch (SecurityException denied) {
             // No mutation is made even if open was unexpectedly allowed.
         }
@@ -142,7 +150,7 @@ public final class RecipientActivity extends Activity {
     private void denyPersist(Uri uri) {
         try {
             getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            throw new IllegalStateException("unexpected persistable access");
+            throw new ProofFailure("UNEXPECTED_PERSIST");
         } catch (SecurityException denied) {
             // An unexpected grant is terminal, never revoked to turn the test green.
         }
@@ -161,7 +169,7 @@ public final class RecipientActivity extends Activity {
             require(c != null && c.moveToFirst());
             require(("ATLAS1160-" + nonce + "-selected.png").equals(c.getString(0)));
             require("Pictures/ATLAS-1160-Test/".equals(c.getString(1)));
-            require(ATLAS.equals(c.getString(2)));
+            if (!ATLAS.equals(c.getString(2))) throw new ProofFailure("PROVENANCE");
             require(!c.moveToNext());
         }
         MessageDigest sha = MessageDigest.getInstance("SHA-256");
@@ -210,6 +218,9 @@ public final class RecipientActivity extends Activity {
         String expectedDigest = required(i.getStringExtra("digest"));
         require(expectedLength > 0 && expectedLength <= MAX_BYTES && expectedDigest.matches("[a-f0-9]{64}"));
 
+        require("prearm".equals(phase) || "revoked".equals(phase) ||
+            ("C".equals(action) && ("clipboard".equals(phase) || "returned".equals(phase))));
+        bound = true;
         if ("prearm".equals(phase)) {
             require(state.getAll().isEmpty());
             denyRead(selected);
@@ -273,6 +284,7 @@ public final class RecipientActivity extends Activity {
         require(action.equals(state.getString("action", null)) && "prearm".equals(state.getString("stage", null)));
         Uri selected = canonical(state.getString("selected", null));
         Uri sibling = canonical(state.getString("sibling", null));
+        bound = true;
         flags = i.getFlags() & GRANTS;
         require(flags == Intent.FLAG_GRANT_READ_URI_PERMISSION &&
             selected.equals(i.getData()) && "image/png".equals(i.getType()));
@@ -295,13 +307,15 @@ public final class RecipientActivity extends Activity {
         super.onDestroy();
     }
 
-    private void fail() {
+    private void fail() { fail("CONDITION"); }
+
+    private void fail(String code) {
         destroyedMarkerRequired = false;
         state.edit().clear().commit();
         mime = "-"; digest = "-"; length = 0; sensitive = "-"; marker = "-"; flags = 0;
         // Invalid caller input must not be echoed even into the fixture's UI.
-        nonce = "-"; action = "-"; phase = "-";
-        emit("FAIL");
+        if (!bound) { nonce = "-"; action = "-"; phase = "-"; }
+        emit("FAIL_" + code);
     }
 
     private void emit(String result) {
