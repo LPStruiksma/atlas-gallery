@@ -255,7 +255,13 @@ class ViewerImageRecipientProofTest {
         need(f[13] == marker && f[14] == sensitive, "marker-or-sensitive")
         inst.sendStatus(0, Bundle().apply {
             putString("proof", (f + listOf(head, atlasCert, fixtureCert,
-                Process.myUid().toString(), Process.myPid().toString(), route, record)).joinToString("|"))
+                Process.myUid().toString(), Process.myPid().toString(), route, record,
+                pkg, context.packageName, expected, row.length.toString(), row.hash,
+                when (stage) {
+                    "attached" -> "STARTED_UNCONFIRMED"
+                    "clipboard" -> "COPIED"
+                    else -> "-"
+                })).joinToString("|"))
         })
         return f[4]
     }
