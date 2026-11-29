@@ -54,6 +54,43 @@ class HiddenMediaTest {
         assertEquals(hidden, HiddenMedia.withoutHidden(hidden, listOf(HiddenMedia.keyOf(a))))
     }
 
+    @Test fun delayedMixedMediaWritesProjectLatestMembershipNotCapturedViewerLists() {
+        val video = MediaRecord(4, "content://media/external_primary/video/media/4",
+            "4.mp4", "DCIM/Camera/", 10L, 4L, true, volumeName = "external_primary")
+        val initial = listOf(a, video, b)
+        // Two commands were accepted against the same original route before
+        // either write finished. Each completion uses the current committed set.
+        val first = HiddenMedia.withHidden(emptySet(), listOf(HiddenMedia.keyOf(a)))
+        val afterA = HiddenMedia.viewerSnapshot(initial, video.uri, first, false)!!
+        assertEquals(listOf(video, b), afterA.first)
+        assertEquals(video.uri, afterA.second)
+        val second = HiddenMedia.withHidden(first, listOf(HiddenMedia.keyOf(video)))
+        val afterB = HiddenMedia.viewerSnapshot(afterA.first, afterA.second, second, false)!!
+        assertEquals(listOf(b), afterB.first)
+        assertEquals(b.uri, afterB.second)
+        // Even a stale ordinary route cannot display either committed hidden item.
+        assertEquals(afterB, HiddenMedia.viewerSnapshot(initial, a.uri, second, false))
+        // Back/another route before completion must not resurrect the old viewer.
+        assertEquals(null, HiddenMedia.viewerSnapshot(null, null, second, false))
+        val newRoute = listOf(sdSameId)
+        val unchanged = HiddenMedia.viewerSnapshot(newRoute, sdSameId.uri, second, false)!!
+        assertSame(newRoute, unchanged.first)
+        assertEquals(sdSameId.uri, unchanged.second)
+        assertEquals(null, HiddenMedia.viewerSnapshot(initial, a.uri, null, false))
+        assertEquals(null, HiddenMedia.viewerSnapshot(initial, a.uri, null, true))
+
+        // Symmetric rapid Unhide from the Hidden viewer, with a video and photo.
+        val allHidden = initial.map(HiddenMedia::keyOf).toSet()
+        val unhideA = HiddenMedia.withoutHidden(allHidden, listOf(HiddenMedia.keyOf(a)))
+        val hiddenAfterA = HiddenMedia.viewerSnapshot(initial, video.uri, unhideA, true)!!
+        assertEquals(listOf(video, b), hiddenAfterA.first)
+        val unhideVideo = HiddenMedia.withoutHidden(unhideA, listOf(HiddenMedia.keyOf(video)))
+        val hiddenAfterVideo = HiddenMedia.viewerSnapshot(hiddenAfterA.first, video.uri, unhideVideo, true)!!
+        assertEquals(listOf(b), hiddenAfterVideo.first)
+        assertEquals(b.uri, hiddenAfterVideo.second)
+        assertEquals(null, HiddenMedia.viewerSnapshot(hiddenAfterVideo.first, b.uri, emptySet(), true))
+    }
+
     @Test fun timelinePicturesDropTheHiddenItemAndKeepOrder() {
         assertFalse(HiddenMedia.visible(all, hidden).any { it.id == 3L && it.volumeName == "external_primary" })
     }

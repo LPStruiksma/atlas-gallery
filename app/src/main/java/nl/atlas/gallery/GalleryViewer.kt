@@ -171,6 +171,7 @@ fun GalleryViewer(
     hiddenMode: Boolean = false,
     motionProbe: ViewerFilmstripMotionProbe? = null,
     onViewerTimingUpdated: (() -> Unit)? = null,
+    onFocusedUriChanged: ((String) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -181,7 +182,7 @@ fun GalleryViewer(
     key(CatalogSourceKey(items), startUri) {
         GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
-            favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe, onViewerTimingUpdated, onBack)
+            favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe, onViewerTimingUpdated, onFocusedUriChanged, onBack)
     }
 }
 
@@ -206,6 +207,7 @@ private fun GalleryViewerSnapshot(
     hiddenMode: Boolean,
     motionProbe: ViewerFilmstripMotionProbe?,
     onViewerTimingUpdated: (() -> Unit)?,
+    onFocusedUriChanged: ((String) -> Unit)?,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -221,6 +223,7 @@ private fun GalleryViewerSnapshot(
     val start = entry.initialPage
     val pagerState = rememberPagerState(initialPage = start, pageCount = { items.size })
     val latestExitCallback by rememberUpdatedState(onExitSettledUri)
+    val latestFocusCallback by rememberUpdatedState(onFocusedUriChanged)
     val latestBackCallback by rememberUpdatedState(onBack)
     val latestFaceSearch by rememberUpdatedState(faceSearch)
     // Catalog generations compare by reference: rememberUpdatedState uses
@@ -479,6 +482,7 @@ private fun GalleryViewerSnapshot(
     // PERF-3 (#124): true until the pager first leaves the page it opened on.
     var onEntryPage by remember(CatalogSourceKey(items)) { mutableStateOf(true) }
     LaunchedEffect(pagerState.currentPage) {
+        latestFocusCallback?.invoke(items[pagerState.currentPage.coerceIn(items.indices)].uri)
         if (pagerState.currentPage != start) onEntryPage = false
         timingProbe?.pageEntered(pagerState.currentPage)
         onViewerTimingUpdated?.invoke()

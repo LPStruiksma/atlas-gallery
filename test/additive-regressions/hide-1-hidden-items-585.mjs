@@ -82,3 +82,13 @@ test("Hidden is a row on Albums and the viewer shows the Hide result with Undo",
   const viewerBranch = main.slice(main.indexOf("if (contextItems != null && currentUri != null)"));
   assert.match(viewerBranch.slice(0, viewerBranch.indexOf("return\n")), /HiddenUndoSnackbarHost\(hiddenResults/);
 });
+
+test("viewer commands do not restore captured lists after asynchronous Hidden writes", () => {
+  const toggle = main.slice(main.indexOf("onHideToggle = { photo ->"), main.indexOf("hiddenMode = renderedHiddenMode,"));
+  assert.match(toggle, /viewerRoute === renderedRoute/);
+  assert.match(toggle, /changeHidden\(listOf\(photo\), hide = !renderedHiddenMode\)/);
+  assert.doesNotMatch(toggle, /viewerItems\s*=|viewerUri\s*=|contextItems\.filterNot/);
+  assert.match(main, /hiddenKeys = if \(hide\)[\s\S]*?reconcileHiddenViewer\(\)/);
+  assert.match(main, /HiddenMedia\.viewerSnapshot\(rawViewerItems, viewerUri, hiddenKeys, hiddenViewer\)/);
+  assert.match(main, /viewerAllowed = authorizedViewer && viewerSnapshot != null/);
+});

@@ -37,6 +37,27 @@ object HiddenMedia {
     fun hiddenOnly(items: List<MediaRecord>, hidden: Set<String>): List<MediaRecord> =
         if (hidden.isEmpty()) emptyList() else items.filter { keyOf(it) in hidden }
 
+    /**
+     * A viewer route is a snapshot, not an authority on Hidden membership.
+     * Project its current list using the latest committed set. Preserve a
+     * surviving focus, otherwise select the nearest following item (or the
+     * last preceding one). Unknown membership and closed routes show nothing.
+     */
+    fun viewerSnapshot(
+        items: List<MediaRecord>?, focusedUri: String?, hidden: Set<String>?, hiddenMode: Boolean
+    ): Pair<List<MediaRecord>, String>? {
+        if (items == null || focusedUri == null || hidden == null) return null
+        val allowed = if (hiddenMode) {
+            if (items.all { keyOf(it) in hidden }) items else hiddenOnly(items, hidden)
+        } else visible(items, hidden)
+        if (allowed.isEmpty()) return null
+        if (allowed.any { it.uri == focusedUri }) return allowed to focusedUri
+        val index = items.indexOfFirst { it.uri == focusedUri }
+        val next = if (index < 0) null else items.asSequence().drop(index + 1)
+            .firstOrNull { (keyOf(it) in hidden) == hiddenMode }
+        return allowed to (next ?: allowed.last()).uri
+    }
+
     /** Idempotent membership transitions; the same key twice never duplicates. */
     fun withHidden(current: Set<String>, keys: Collection<String>): Set<String> = current + keys
     /**

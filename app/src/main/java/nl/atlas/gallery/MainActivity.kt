@@ -1817,6 +1817,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
     }
     var viewerUri by remember { mutableStateOf<String?>(null) }
+    // A distinct token for each opened route, even when list and URI repeat.
+    var viewerRoute by remember { mutableStateOf<Any?>(null) }
+    var viewerFocusedUri by remember { mutableStateOf<String?>(null) }
     // AIE-3: persist only an explicit single-photo edit route and its private session token.
     // No gallery URI is submitted to a provider from state restoration or background scanning.
     var aiEditSourceUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2690,7 +2693,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     LaunchedEffect(searchFacets) { searchGridState.scrollToItem(0) }
     LaunchedEffect(personFilter, personBwFolderOnly) { personGridState.scrollToItem(0) }
 
-    fun openViewer(items: List<MediaRecord>, uri: String) {
+    fun openViewer(items: List<MediaRecord>, uri: String, hiddenMode: Boolean = false) {
         // A click can be delivered while a scoped-grant refresh is pending.
         // Do not animate its decoded thumbnail across an access boundary.
         val actual = readGalleryMediaGrant(context)
@@ -2702,6 +2705,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         lastSettledViewerUri = null
         viewerExitShared = false
         PerformanceSession.viewerOpened()
+        viewerRoute = Any()
+        viewerFocusedUri = uri
+        hiddenViewer = hiddenMode
         viewerItems = items
         viewerAccessEpoch = publishedGallery.epoch
         viewerUri = uri
@@ -2715,12 +2721,32 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         viewerUri = null
         viewerItems = null
+        viewerRoute = null
+        viewerFocusedUri = null
         hiddenViewer = false
         viewerAccessEpoch = -1L
         sharedPhotoOrigin = null
         lastSettledViewerUri = null
         viewerExitShared = false
         SharedPhotoOrigins.clear()
+    }
+    // Called on the main thread with the committed membership. Never restore a
+    // captured action list or reopen a closed route; a replacement route is
+    // projected only against its own current list and focus.
+    fun reconcileHiddenViewer() {
+        val current = viewerItems ?: return
+        val entry = viewerUri ?: return
+        val projected = HiddenMedia.viewerSnapshot(
+            current, viewerFocusedUri ?: entry, hiddenKeys, hiddenViewer)
+        if (projected == null) {
+            closeViewer()
+        } else if (projected.first !== current) {
+            viewerItems = projected.first
+            viewerUri = projected.second
+            viewerFocusedUri = projected.second
+            sharedPhotoOrigin = null
+            viewerExitShared = false
+        }
     }
     fun galleryAccessCurrent(): Boolean = grants.hasAny &&
         publishedGallery.showable(grants) && publishedGallery.epoch >= 0L
@@ -3060,6 +3086,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
             hiddenKeys = if (hide) HiddenMedia.withHidden(current, changed)
                 else HiddenMedia.withoutHidden(current, changed)
+            reconcileHiddenViewer()
             // A committed membership change invalidates already-resolved search
             // results, not just future queries over the newly filtered list.
             if (faceStep != null) closeFaceSearch()
@@ -3594,21 +3621,30 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         return
     }
 
-    val contextItems = viewerItems
-    // GalleryViewer can retain a decoded image after its original permission
-    // publication is replaced. Hide the full-screen route synchronously at
-    // composition time, before any stale bitmap can be remounted.
-    val viewerAllowed = canDisplayAuthorizedViewer(
+    val rawViewerItems = viewerItems
+    val renderedRoute = viewerRoute
+    val renderedHiddenMode = hiddenViewer
+    // Filter synchronously as well as at write publication: stale list/return
+    // routes and unreadable membership must never mount a hidden bitmap.
+    val viewerSnapshot = remember(rawViewerItems?.let(::CatalogSourceKey), viewerUri,
+        hiddenKeys, hiddenViewer) {
+        HiddenMedia.viewerSnapshot(rawViewerItems, viewerUri, hiddenKeys, hiddenViewer)
+    }
+    val authorizedViewer = canDisplayAuthorizedViewer(
         viewerItems, viewerUri, viewerAccessEpoch, grants.hasAny)
+    val viewerAllowed = authorizedViewer && viewerSnapshot != null
     if (viewerUri != null && !viewerAllowed) {
-        LaunchedEffect(viewerUri, viewerAccessEpoch, grants) {
-            closeViewer()
-            pendingViewerReturn = null
-            pendingRatioReturn = null
-            pendingRatioAnchor = null
+        LaunchedEffect(renderedRoute, viewerUri, viewerAccessEpoch, grants, hiddenKeys) {
+            if (viewerRoute === renderedRoute) {
+                closeViewer()
+                pendingViewerReturn = null
+                pendingRatioReturn = null
+                pendingRatioAnchor = null
+            }
         }
     }
-    val currentUri = viewerUri?.takeIf { viewerAllowed }
+    val contextItems = viewerSnapshot?.first
+    val currentUri = viewerSnapshot?.second?.takeIf { viewerAllowed }
     if (contextItems != null && currentUri != null) {
       // HIDE-1 (#585): the viewer replaces the Scaffold, so its Hide/Unhide
       // result and Undo are drawn here, above the filmstrip.
@@ -3622,7 +3658,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     it.media.uri == currentUri
             },
             exiting = viewerExitShared,
-            onExitFinished = { if (viewerUri != null) closeViewer() }
+            onExitFinished = { if (viewerRoute === renderedRoute && viewerUri != null) closeViewer() }
         ) {
         GalleryViewer(
             contextItems, currentUri,
@@ -3631,32 +3667,40 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // Trash went through Android's own consent dialog; only RESULT_OK lands here.
             // Drop the photo from this viewer and show its neighbour, like Samsung does.
             onTrashed = { gone ->
-                val index = contextItems.indexOfFirst { it.uri == gone.uri }
-                val rest = contextItems.filterNot { it.uri == gone.uri }
-                if (rest.isEmpty()) {
-                    closeViewer()
-                } else {
-                    viewerItems = rest
-                    viewerUri = rest[index.coerceIn(0, rest.lastIndex)].uri
+                if (viewerRoute === renderedRoute && viewerUri != null) {
+                    val current = viewerItems.orEmpty()
+                    val index = current.indexOfFirst { it.uri == gone.uri }
+                    val rest = current.filterNot { it.uri == gone.uri }
+                    if (rest.isEmpty()) {
+                        closeViewer()
+                    } else {
+                        viewerItems = rest
+                        viewerUri = rest[index.coerceIn(0, rest.lastIndex)].uri
+                        viewerFocusedUri = viewerUri
+                        reconcileHiddenViewer()
+                    }
                 }
                 vm.refresh()
             },
             onAiEdit = { photo -> openAiEdit(photo) },
             onHideToggle = { photo ->
-                changeHidden(listOf(photo), hide = !hiddenViewer) { ok ->
-                    if (ok) {
-                        // Leave the viewer on the nearest remaining item, never a
-                        // blank page where the changed item was.
-                        val index = contextItems.indexOfFirst { it.uri == photo.uri }
-                        val rest = contextItems.filterNot { it.uri == photo.uri }
-                        if (rest.isEmpty()) closeViewer() else {
-                            viewerItems = rest
-                            viewerUri = rest[index.coerceIn(0, rest.lastIndex)].uri
-                        }
-                    }
+                // Accept only a command from the still-current viewer route.
+                // Its durable write may finish after Back/navigation, but no
+                // per-command completion owns or can restore viewer state.
+                val membership = hiddenKeys
+                if (viewerRoute === renderedRoute && viewerUri != null &&
+                    !viewerExitShared && hiddenViewer == renderedHiddenMode &&
+                    membership != null &&
+                    (HiddenMedia.keyOf(photo) in membership) == renderedHiddenMode &&
+                    galleryAccessCurrent() && readGalleryMediaGrant(context) == grants) {
+                    viewerFocusedUri = photo.uri
+                    changeHidden(listOf(photo), hide = !renderedHiddenMode)
                 }
             },
-            hiddenMode = hiddenViewer,
+            onFocusedUriChanged = { uri ->
+                if (viewerRoute === renderedRoute && viewerUri != null) viewerFocusedUri = uri
+            },
+            hiddenMode = renderedHiddenMode,
             swapPerson = viewerSwapPerson,
             onEdit = { photo ->
                 val launchResult = PhotoEditorHandoff.launch(context, photo)
@@ -4667,8 +4711,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             items = hiddenItems,
                             onOpen = { record ->
                                 // The viewer opens the Hidden list itself; More offers Unhide.
-                                hiddenViewer = true
-                                openViewer(hiddenItems.orEmpty(), record.uri)
+                                openViewer(hiddenItems.orEmpty(), record.uri, hiddenMode = true)
                             },
                             onUnhide = { records, onDone -> changeHidden(records, hide = false, onResult = onDone) },
                             onClose = { hiddenOpen = false },
