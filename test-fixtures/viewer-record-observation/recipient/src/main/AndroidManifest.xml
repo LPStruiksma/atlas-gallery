@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- #1162 disposable lifecycle-observation fixture, never included in the gallery APK.
+         Activity attributes mirror the pinned #1161 recipient exactly; its ATTACH_DATA
+         intent filter is intentionally omitted (explicit CONTROL launches only). -->
+    <queries><package android:name="nl.atlas.gallery" /></queries>
+    <application android:label="ATLAS recipient proof" android:allowBackup="false"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".RecipientActivity" android:exported="true" android:launchMode="standard" />
+    </application>
+</manifest>

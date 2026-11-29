@@ -1,0 +1,110 @@
+name: ATLAS viewer record observation (diagnostic, never merge)
+# atlas-gallery #1162 spec rev 3. One admitted matrix across all heads/PRs of this
+# workflow file, attempt 1 only, no rerun. Never merge or auto-merge this file.
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - 'test-fixtures/viewer-record-observation/settings.gradle.kts'
+      - 'test-fixtures/viewer-record-observation/build.gradle.kts'
+      - 'test-fixtures/viewer-record-observation/recipient/build.gradle.kts'
+      - 'test-fixtures/viewer-record-observation/recipient/src/main/AndroidManifest.xml'
+      - 'test-fixtures/viewer-record-observation/recipient/src/main/java/nl/atlas/viewerproof/recipient/RecipientActivity.java'
+      - 'app/src/androidTest/java/nl/atlas/gallery/ViewerRecordObservationTest.kt'
+      - 'scripts/ci_viewer_record_observation.sh'
+      - '.github/workflows/viewer-record-observation.yml'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  # Serialize every admission request of this workflow; unrelated label events never queue behind it.
+  group: ${{ github.event.label.name == 'share-proof:run' && 'viewer-record-observation-admission' || format('viewer-record-observation-unrelated-{0}', github.run_id) }}
+  cancel-in-progress: false
+jobs:
+  viewer-record-admission:
+    name: viewer-record-admission
+    if: github.event.label.name == 'share-proof:run' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Host parser self-tests
+        run: bash scripts/ci_viewer_record_observation.sh --self-test
+      - name: Live exact-head execution approval and one-matrix admission
+        run: bash scripts/ci_viewer_record_observation.sh --admission
+  viewer-record-observation:
+    name: viewer-record API ${{ matrix.api }}
+    needs: viewer-record-admission
+    if: github.event.label.name == 'share-proof:run' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 33, 35]
+    env:
+      OBS_HEAD: ${{ github.event.pull_request.head.sha }}
+      OBS_API: ${{ matrix.api }}
+    steps:
+      - name: Attempt 1 only
+        run: test "$GITHUB_RUN_ATTEMPT" = 1
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify the exact event head
+        run: test "$(git rev-parse HEAD)" = "$OBS_HEAD"
+      - name: Pinned failed #1161 head, comparison only (never executed)
+        uses: actions/checkout@v4
+        with:
+          ref: 9bfa42519a722da04ad9d9ad86402982d0179092
+          path: pinned-1161
+          persist-credentials: false
+      - name: Verify pinned SHA and unchanged image helpers
+        run: |
+          set -euo pipefail
+          test "$(git -C pinned-1161 rev-parse HEAD)" = 9bfa42519a722da04ad9d9ad86402982d0179092
+          cmp -s scripts/ci_enable_kvm.sh pinned-1161/scripts/ci_enable_kvm.sh
+          cmp -s scripts/ci_install_emulator_image.sh pinned-1161/scripts/ci_install_emulator_image.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - name: Android SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Enable KVM
+        run: bash scripts/ci_enable_kvm.sh
+      - name: Install emulator image
+        env:
+          ATLAS_EMULATOR_API: ${{ matrix.api }}
+        run: bash scripts/ci_install_emulator_image.sh
+      - name: One measured launch/finish observation (diagnostic only)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash scripts/ci_viewer_record_observation.sh --observe
+      - name: Publish only the sanitized receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: viewer-record-api-${{ matrix.api }}
+          path: viewer-record-evidence/api-${{ matrix.api }}.txt
+          if-no-files-found: warn
+          retention-days: 7
