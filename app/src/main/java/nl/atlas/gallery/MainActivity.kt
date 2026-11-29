@@ -842,21 +842,31 @@ internal object SelectionRepublicationSeam {
  * zero cost; otherwise one cancellable pass on the Default pool, published
  * only for this exact source list and hidden set (null while it runs).
  */
+internal class HiddenAlbumFilterSnapshot(
+    private val source: List<MediaRecord>,
+    private val hidden: Set<AlbumBucketKey>,
+    private val filtered: List<MediaRecord>
+) {
+    fun currentOrNull(source: List<MediaRecord>, hidden: Set<AlbumBucketKey>): List<MediaRecord>? =
+        filtered.takeIf { this.source === source && this.hidden == hidden }
+}
+
 @Composable
 internal fun rememberAsyncHiddenAlbumFilter(
     sorted: List<MediaRecord>, hidden: Set<AlbumBucketKey>
 ): List<MediaRecord>? {
     if (hidden.isEmpty()) return sorted
-    val result by produceState<Pair<List<MediaRecord>, List<MediaRecord>>?>(
+    val result by produceState<HiddenAlbumFilterSnapshot?>(
         initialValue = null, key1 = CatalogSourceKey(sorted), key2 = hidden
     ) {
         value = null
         value = withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
-            sorted to HiddenAlbums.filterPhotos(sorted, hidden) { worker.ensureActive() }
+            HiddenAlbumFilterSnapshot(sorted, hidden,
+                HiddenAlbums.filterPhotos(sorted, hidden) { worker.ensureActive() })
         }
     }
-    return result?.takeIf { it.first === sorted }?.second
+    return result?.currentOrNull(sorted, hidden)
 }
 
 /**
@@ -1597,14 +1607,23 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         publishedGallery.showable(grants) &&
         publishedGallery.epoch >= 0L
     ) publishedGallery.epoch.toString() else null
+    val catalogSort = rememberAsyncSortedCatalog(media, sort, randomSeed)
+    val matchingSort = currentSortedCatalogOrNull(catalogSort, media, sort, randomSeed)
+    val sortPending = media.isNotEmpty() && matchingSort == null
+    val sorted = matchingSort.orEmpty()
+    // #1186: one off-main hidden-album projection shared by Photos, Stories
+    // and Photo DNA. Never plan against a pending sort/filter or an old hidden set.
+    val photosShown = rememberAsyncHiddenAlbumFilter(sorted, hiddenAlbums)
+    val curationSource = photosShown.takeUnless { sortPending }
+    val curationRecords = curationSource.orEmpty()
     // Stories (#439) plan only while Albums is shown, once per grant/catalogue/day.
     // Minted in remember(): no plain field is written during composition (#451).
-    val storyRevision = rememberStoryCatalogRevision(media)
+    val storyRevision = rememberStoryCatalogRevision(curationRecords)
     val storyTokens = storyPlanTokensOrNull(grants, publishedGallery.epoch,
-        authorized = searchGrant != null,
+        authorized = searchGrant != null && curationSource != null,
         catalogRevision = storyRevision,
         epochDay = java.time.LocalDate.now().toEpochDay())
-    val storyDeck = rememberStoryDeck(media, storyTokens, enabled = tab == 1)
+    val storyDeck = rememberStoryDeck(curationRecords, storyTokens, enabled = tab == 1)
     // The open slideshow lives above the viewer route (#444): Back from a
     // photo opened in a story returns to that story at the same moment, and
     // it is saved across rotation and process death (#451).
@@ -1614,10 +1633,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Photo DNA (#442) hashes same-size files only while it is open, once per
     // grant/catalogue publication; a grant change mid-read yields Unknown.
     val photoDnaTokens = photoDnaTokensOrNull(grants, publishedGallery.epoch,
-        authorized = searchGrant != null, source = media)
+        authorized = searchGrant != null && curationSource != null, source = curationRecords,
+        catalogRevision = storyRevision)
     val latestPhotoDnaTokens = rememberUpdatedState(photoDnaTokens)
     val photoDnaGrant = grants
-    val photoDnaPlanning = rememberPhotoDna(media, photoDnaTokens,
+    val photoDnaPlanning = rememberPhotoDna(curationRecords, photoDnaTokens,
         enabled = tab == 1 && photoDnaOpen,
         // #604: an on-disk inventory shown before the first real scan is NOT
         // authorization to restore hashes, even if its grant bits still match.
@@ -2115,16 +2135,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
 
-    val catalogSort = rememberAsyncSortedCatalog(media, sort, randomSeed)
-    val matchingSort = currentSortedCatalogOrNull(catalogSort, media, sort, randomSeed)
-    val sortPending = media.isNotEmpty() && matchingSort == null
-    val sorted = matchingSort.orEmpty()
     val albumSelection = rememberAsyncRoutedAlbumSelection(sorted, albumRoute)
     // Legacy saved folder without a volume is intentionally not selected:
     // guessing a primary volume can expose a different removable volume.
     val selectedAlbum = albumSelection?.selected
-    // #568: Photos leaves out hidden albums (an opened album never does).
-    val photosShown = rememberAsyncHiddenAlbumFilter(sorted, hiddenAlbums)
     val albumItems = if (albumRoute == null) photosShown.orEmpty() else selectedAlbum.orEmpty()
     val albumSelectionPending =
         (albumRoute != null && sorted.isNotEmpty() && selectedAlbum == null) ||
@@ -2810,7 +2824,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             return
         }
         val liveTokens = held.tokens
-        val liveSource = media
+        val liveSource = curationRecords
         val grantAtStart = grants
         photoDnaVerifying = true
         atlasScope.launch {
@@ -4507,8 +4521,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         galleryAccessCurrent()
                                 }
                                 val target = authorizedStoryViewerUriOrNull(
-                                    uri, storyDeck, live, visible)
-                                if (target != null) openViewer(visible, target)
+                                    uri, storyDeck, live, curationRecords)
+                                if (target != null) openViewer(curationRecords, target)
                                 else Toast.makeText(context,
                                     "This moment is no longer available",
                                     Toast.LENGTH_SHORT).show()
@@ -4525,7 +4539,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 // time; the viewer only opens the current list.
                                 val live = currentPhotoDna(photoDna, photoDnaLiveTokensOrNull())
                                 if (live != null && uri in live.records &&
-                                    visible.any { it.uri == uri }) openViewer(visible, uri)
+                                    curationRecords.any { it.uri == uri }) openViewer(curationRecords, uri)
                                 else Toast.makeText(context,
                                     "This photo is no longer available",
                                     Toast.LENGTH_SHORT).show()
