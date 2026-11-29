@@ -2203,7 +2203,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val overviewRoute = "$tab:$album:$albumVolume:$personFilter:$nativePersonAlbum:$storiesOpen:$photoDnaOpen"
     LaunchedEffect(overviewRoute, searchGrant) {
         overviewQuery = ""
-        overviewScope = if (tab == 3) AtlasSearchScope.LIBRARY else AtlasSearchScope.THIS_SCREEN
+        overviewScope = if (tab == 3 && personFilter == null) AtlasSearchScope.LIBRARY else AtlasSearchScope.THIS_SCREEN
     }
     val overviewBase = when {
         personFilter != null -> selectedPersonPhotos.orEmpty()

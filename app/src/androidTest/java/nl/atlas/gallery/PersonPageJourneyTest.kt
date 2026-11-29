@@ -457,6 +457,13 @@ class PersonPageJourneyTest {
                     .fetchSemanticsNodes().isEmpty() &&
                     holder.value?.encoded?.isEmpty() == true
             }
+            compose.awaitThat("no old person tiles under a changed grant", WAIT_MS) {
+                compose.onAllNodes(SemanticsMatcher("old person tile") {
+                    it.config.getOrNull(SemanticsProperties.TestTag).orEmpty().startsWith("atlas-timeline-media-")
+                }, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+            }
+            compose.awaitScreenStill("sort1-177-person-grant-fallback")
+            saveUiEvidence("sort1-177-person-grant-fallback.png")
             routeGrant = grant
             compose.waitForNode(hasTestTag("atlas-timeline-media-${ids[0]}"), WAIT_MS, useUnmergedTree = true)
             compose.onNodeWithTag("atlas-person-select-count").assertDoesNotExist()
