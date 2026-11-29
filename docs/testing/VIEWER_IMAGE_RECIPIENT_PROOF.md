@@ -86,8 +86,9 @@ Artifacts `viewer-recipient-api-29`, `-33`, `-35` contain only sanitized
 `api-N.txt`: APK hashes/certificates, case nonce/action/phase, distinct
 Activity instance, package-correlated UID/PID, API, observed result, MIME,
 grant flags, bounded byte count/digest, destruction marker, sensitivity,
-head, publisher/recipient signer and publisher UID/PID, route and opaque
-ActivityRecord identity. The test compares read digest/length to the generated
+head, publisher/recipient signer and publisher UID/PID, route, opaque
+ActivityRecord identity, exact package names, expected result/length/hash
+and the publisher helper outcome. The test compares read digest/length to the generated
 expected bytes; the shell validates phase order/count, nonce, identity,
 outcomes, duplicate instance rejection, terminal test count and API/head.
 No raw dumps, URI, bytes, prior clipboard or private fixture file are emitted.
