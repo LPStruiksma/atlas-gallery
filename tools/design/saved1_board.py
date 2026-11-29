@@ -46,6 +46,25 @@ UNIT = "https://github.com/LPStruiksma/atlas-gallery/issues/779"
 VERIFIED = "2026-11-21"
 MIN_TARGET_PX = 135  # 48 dp at 2.8125 px/dp
 
+# Plain-language copy (no dot-separated metadata). Unsorted means "in no user-managed album".
+EMPTY_UNSORTED = "All your available photos are in albums."
+EMPTY_UNSORTED_NOTE = ("Unsorted lists photos that are in no album you manage. A photo that only sits in a camera "
+                       "folder still counts as unsorted.")
+EMPTY_SEARCH = "No photos match yet."
+EMPTY_SEARCH_NOTE = "New photos that fit this saved search appear here."
+
+
+def album_line(n):
+    return f"{n} photos in this album"
+
+
+def search_line(n, tail=""):
+    return f"Saved search with {n} photos{tail}"
+
+
+def unsorted_line(n):
+    return f"{n} photos not in any album you manage"
+
 
 # ---------------------------------------------------------------------------
 # Filter semantics (pure, tested). Drawn states below quote these results.
@@ -238,14 +257,14 @@ class Gen:
             s.text((x, y), "Save as album", "section")
             y += s.line_h("section") + px(4)
             if big:
-                y = s.wrap(x, y, "Mountains · 2026 · Not: Screenshots · 184 photos", w, "secondary", fill=s.t["ink2"],
+                y = s.wrap(x, y, "Mountains, 2026, not Screenshots. 184 photos match today.", w, "secondary", fill=s.t["ink2"],
                            max_lines=2) + px(8)
             else:
-                s.text((x, y), "Saved search · stays up to date", "secondary", fill=s.t["ink2"])
+                s.text((x, y), "Saved search. It stays up to date.", "secondary", fill=s.t["ink2"])
                 y += s.line_h("secondary") + px(8)
                 y = chip_block(s, x, y, w, [("Mountains", "plain", False), ("2026", "plain", False),
                                             ("Not: Screenshots", "not", False)]) + px(4)
-                y = s.wrap(x, y, "Whole library · 184 photos match today", w, "secondary", fill=s.t["ink2"])
+                y = s.wrap(x, y, "Whole library. 184 photos match today.", w, "secondary", fill=s.t["ink2"])
                 y += px(10)
                 photo_strip(s, x, y, px(56), L.STRIP_RATIOS[1], 70, w)
                 y += px(56) + px(12)
@@ -318,21 +337,22 @@ class Gen:
 
     def c1(self, theme="light", scale=1.0) -> Screen:
         return self._collections(theme, scale, [
-            ("Family trips", "Album · 38 photos", L.STRIP_RATIOS[3], 51, None),
-            ("Alps hikes", "Album · 112 photos", L.STRIP_RATIOS[0], 61, None),
+            ("Family trips", album_line(38), L.STRIP_RATIOS[3], 51, None),
+            ("Alps hikes", album_line(112), L.STRIP_RATIOS[0], 61, None),
             "heading",
-            ("Mountains 2026", "Saved search · 184 photos", L.STRIP_RATIOS[1], 31, None),
+            ("Mountains 2026", search_line(184), L.STRIP_RATIOS[1], 31, None),
         ])
 
     def c2(self, theme="light", scale=1.0) -> Screen:
         return self._collections(theme, scale, [
-            ("2025 without screenshots", "Saved search · 2 photos", L.STRIP_RATIOS[2][:2], 41, None),
-            ("Night walks", "Saved search · 0 photos", None, 0, "No photos match yet. New ones that fit appear here."),
-            ("Unsorted", "In no album you manage · 1,204 photos", L.STRIP_RATIOS[0], 21, None),
+            ("2025 without screenshots", search_line(2), L.STRIP_RATIOS[2][:2], 41, None),
+            ("Night walks", search_line(0), None, 0, EMPTY_SEARCH + " New ones that fit appear here."),
+            ("Unsorted", unsorted_line("1,204"), L.STRIP_RATIOS[0], 21, None),
         ], scrolled=True)
 
     # D: saved album grid with Sort, shared Search; overflow with edit / rename / remove
-    def _saved_header(self, s, sub="Saved search · 184 photos"):
+    def _saved_header(self, s, sub=None):
+        sub = sub or search_line(184)
         s.status_bar()
         y = L.title(s, "Mountains 2026", sub)
         return y
@@ -341,22 +361,22 @@ class Gen:
         s = self.scr(theme, scale)
         y = self._saved_header(s)
         chips = [("Mountains", "plain", False), ("2026", "plain", False), ("Not: Screenshots", "not", False),
-                 ("Sort: Newest", "on", False)]
+                 ("Sort: Newest first", "on", False), ("Zoom: Day", "plain", False)]
         avail = DEVICE_W - px(32)
         yb = chip_block(s, px(16), y, avail, chips)
-        L.square_grid(s, yb, s.bottom, seed=2, header=None)
+        L.day_rows(s, yb, s.bottom, seed=2)
         dots_button(s, DEVICE_W - px(16) - px(24), s.top + px(12) + px(22), "Overflow")
         s.slab("Collections")
         menu(s, DEVICE_W - px(8), s.top + px(12) + px(50), ["Edit query", "Rename", "Remove saved album"],
              highlight=2)
-        card(s, ["Same photo grid as any album; Search is the shared sphere."])
+        card(s, ["Day zoom is the default: photos keep their own shape, grouped by day.", "Same view as any album; Search is the shared sphere."])
         s.gesture_bar()
         return s
 
     def d2(self, theme="light", scale=1.0) -> Screen:
         s = self.scr(theme, scale)
         y = self._saved_header(s)
-        L.square_grid(s, y + px(60), s.bottom, seed=2)
+        L.day_rows(s, y + px(60), s.bottom, seed=2)
         s.slab("Collections")
         scrim(s, 170)
 
@@ -377,6 +397,31 @@ class Gen:
         top = (DEVICE_H - h) // 2
         s.d.rounded_rectangle([px(16), top, DEVICE_W - px(16), top + h], radius=px(28), fill=s.t["surface"])
         dialog(s, top)
+        s.gesture_bar()
+        return s
+
+    def d3(self, theme="light", scale=1.0) -> Screen:
+        """Optional month zoom: the only place square-cropped tiles appear, and it says so."""
+        s = self.scr(theme, scale)
+        y = self._saved_header(s)
+        chips = [("Sort: Newest first", "on", False), ("Zoom: Month (optional)", "on", False),
+                 ("Back to day zoom", "plain", False)]
+        yb = chip_block(s, px(16), y, DEVICE_W - px(32), chips)
+        L.square_grid(s, yb, s.bottom, seed=2, header="November 2026")
+        s.slab("Collections")
+        card(s, ["Optional month zoom: square tiles only here.", "You chose it; day zoom is the default."])
+        s.gesture_bar()
+        return s
+
+    def d4(self, theme="light", scale=1.0) -> Screen:
+        """A saved search with zero matches stays named and says so; it is not the empty Unsorted state."""
+        s = self.scr(theme, scale)
+        s.status_bar()
+        y = L.title(s, "Night walks", search_line(0))
+        yb = chip_block(s, px(16), y, DEVICE_W - px(32), [("Night", "plain", False), ("Sort: Newest first", "on", False)])
+        y = L.message(s, yb + px(16), EMPTY_SEARCH, EMPTY_SEARCH_NOTE, button="Edit query")
+        s.slab("Collections")
+        card(s, ["Empty saved search: named, still saved, no matches yet.", "Different from Unsorted at zero."])
         s.gesture_bar()
         return s
 
@@ -418,8 +463,9 @@ class Gen:
     def f1(self, theme="light", scale=1.0) -> Screen:
         s = self.scr(theme, scale)
         s.status_bar()
-        y = L.title(s, "Unsorted", "In no album you manage · 1,204 photos")
-        boxes = L.square_grid(s, y, s.bottom, seed=3, header=None, selected={1: 1, 6: 2})
+        y = L.title(s, "Unsorted", unsorted_line("1,204"))
+        yb = chip_block(s, px(16), y, DEVICE_W - px(32), [("Sort: Newest first", "on", False), ("Zoom: Day", "plain", False)])
+        boxes = L.day_rows(s, yb, s.bottom, seed=3, selected={1: 1, 2: 2})
         scrim(s, 120)
 
         def sheet(sc, y0):
@@ -453,8 +499,9 @@ class Gen:
     def f2(self, theme="light", scale=1.0) -> Screen:
         s = self.scr(theme, scale)
         s.status_bar()
-        y = L.title(s, "Unsorted", "In no album you manage · 1,202 photos")
-        L.square_grid(s, y, s.bottom, seed=3, header=None)
+        y = L.title(s, "Unsorted", unsorted_line("1,202"))
+        yb = chip_block(s, px(16), y, DEVICE_W - px(32), [("Sort: Newest first", "on", False), ("Zoom: Day", "plain", False)])
+        L.day_rows(s, yb, s.bottom, seed=3)
         s.slab("Collections")
         f = s.font("body")
         h = max(px(56), s.line_h("body") + px(24))
@@ -472,13 +519,34 @@ class Gen:
         s.gesture_bar()
         return s
 
+    def c3(self, theme="light", scale=1.0) -> Screen:
+        """Unsorted stays in the list at zero, with its plain explanation."""
+        return self._collections(theme, scale, [
+            ("Family trips", album_line(38), L.STRIP_RATIOS[3], 51, None),
+            ("Unsorted", unsorted_line(0), None, 0, EMPTY_UNSORTED),
+        ])
+
+    def f3(self, theme="light", scale=1.0) -> Screen:
+        """Empty Unsorted detail: plain copy, Back and Browse Pictures reachable at >= 48 dp."""
+        s = self.scr(theme, scale)
+        s.status_bar()
+        y = L.title(s, "Unsorted", unsorted_line(0))
+        y = L.message(s, y + px(24), EMPTY_UNSORTED, EMPTY_UNSORTED_NOTE)
+        ymid = y + px(24)
+        bx = button(s, DEVICE_W - px(16), ymid, "Browse Pictures", filled=True)
+        button(s, bx - px(8), ymid, "Back", filled=False)
+        s.slab("Collections")
+        card(s, ["Zero is a state, not an error: the row stays in Collections."])
+        s.gesture_bar()
+        return s
+
     # G: indexing, unavailable + Retry, 200% long name with 10k+, RTL + TalkBack + reduced motion
     def g1(self, theme="light", scale=1.0) -> Screen:
         s = self.scr(theme, scale)
         s.status_bar()
-        y = L.title(s, "Mountains 2026", "Saved search · 1,240 photos so far")
+        y = L.title(s, "Mountains 2026", search_line("1,240", " so far"))
         y = L.loading_arc(s, y + px(4), 0.45, "Indexing 5,400 of 12,000 photos. More may appear.") + px(10)
-        L.square_grid(s, y, s.bottom, seed=4, header=None)
+        L.day_rows(s, y, s.bottom, seed=4)
         s.slab("Collections")
         card(s, ["Held sphere climbs the arc beside a plain count. No banner."])
         s.gesture_bar()
@@ -499,8 +567,8 @@ class Gen:
         s.status_bar()
         y = L.title(s, "Collections")
         y = L.collection_row(s, y, "Alps weekends with Noor and Bram",
-                             "Saved search · 10k+ photos", L.STRIP_RATIOS[1], 31)
-        y = L.collection_row(s, y, "Unsorted", "In no album you manage · 1,204 photos", L.STRIP_RATIOS[0], 21)
+                             search_line("10k+"), L.STRIP_RATIOS[1], 31)
+        y = L.collection_row(s, y, "Unsorted", unsorted_line("1,204"), L.STRIP_RATIOS[0], 21)
         s.slab("Collections")
         card(s, ["Counts above 9,999 read 10k+. Long names wrap to 2 lines."])
         s.gesture_bar()
@@ -515,8 +583,8 @@ class Gen:
         f = s.font("title")
         s.d.text((DEVICE_W - px(16), y), "Collections", font=f, fill=s.t["brand_text"], anchor="ra")
         y += s.line_h("title") + px(8)
-        for i, (name, line2, rk, seed) in enumerate((("Mountains 2026", "Saved search · 184 photos", 1, 31),
-                                                     ("Unsorted", "In no album you manage · 1,204 photos", 0, 21))):
+        for i, (name, line2, rk, seed) in enumerate((("Mountains 2026", search_line(184), 1, 31),
+                                                     ("Unsorted", unsorted_line("1,204"), 0, 21))):
             x1 = DEVICE_W - px(16)
             ry = y
             s.d.text((x1 - px(24), ry), name, font=s.font("section"), fill=s.t["ink"], anchor="ra")
@@ -555,13 +623,17 @@ FRAMES = [
     ("C1", "C", "Albums, Saved searches", "Albums first, then the Saved searches heading and rows with real-shape strips.",
      "c1", 1.0),
     ("C2", "C", "Saved searches, Unsorted", "Scrolled: 2 photos, 0 photos (row stays), then Unsorted last.", "c2", 1.0),
-    ("D1", "D", "Saved album", "Standard grid, Sort, shared Search. Overflow: edit, rename, remove.", "d1", 1.0),
+    ("C3", "C", "Unsorted at zero", "Unsorted stays in the list with 0 photos and says all available photos are in albums.", "c3", 1.0),
+    ("D1", "D", "Saved album, day zoom", "Default day zoom: real-shape rows grouped by day, Sort and Zoom chips, shared Search. Overflow: edit, rename, remove.", "d1", 1.0),
     ("D2", "D", "Remove album", "Confirmation says media is not deleted; the photos stay visible.", "d2", 1.0),
+    ("D3", "D", "Optional month zoom", "Square tiles only here, labelled as optional month zoom; Back to day zoom is one tap.", "d3", 1.0),
+    ("D4", "D", "Saved search, no matches", "Named saved search with zero matches: no matches yet, Edit query.", "d4", 1.0),
     ("E1", "E", "Include/Exclude", "Facet menu: Include, Exclude, Remove. Exclude makes a Not: chip. OR in a family, AND across.", "e1", 1.0),
     ("E2", "E", "Zero matches", "Contradictory filters: zero is a result, Clear exclusion is one tap.", "e2", 1.0),
-    ("F1", "F", "Add to album", "Two photos selected; the sheet says they leave Unsorted, files stay.",
+    ("F1", "F", "Add to album", "Day rows; two photos selected; the sheet says they leave Unsorted, files stay.",
      "f1", 1.0),
     ("F2", "F", "After add", "Count 1,204 to 1,202, Undo in the snackbar; no file moved.", "f2", 1.0),
+    ("F3", "F", "Unsorted empty", "Zero photos: All your available photos are in albums, with Back and Browse Pictures.", "f3", 1.0),
     ("G1", "G", "Indexing", "Held sphere with a plain count; results grow in place.", "g1", 1.0),
     ("G2", "G", "Retry", "Index or permission not ready: plain words, Retry.", "g2", 1.0),
     ("G3", "G", "200% · 10k+", "Long name wraps to two lines; counts over 9,999 read 10k+.", "g3",
@@ -632,9 +704,11 @@ def build(fonts: Fonts):
              ["Across families", "AND: (Alps OR Tirol) AND Year 2026", "E1"],
              ["Exclude", "Subtract the union of every excluded set; shown as Not: chips", "A, E1, E2"],
              ["Contradiction", "Zero matches with Clear exclusion; Save as album stays available (empty result is saveable)", "E2"],
-             ["Unsorted", "Photos in no user-managed album, whatever camera folder holds the file", "C2, F1, F2"],
+             ["Unsorted", "Photos in no user-managed album, whatever camera folder holds the file", "C2, C3, F1, F2, F3"],
              ["Add to album", "Leaves Unsorted; the file is not moved or copied", "F1, F2"],
-             ["Remove saved album", "Removes the saved search only; no media is deleted", "D2"]],
+             ["Remove saved album", "Removes the saved search only; no media is deleted", "D2"],
+             ["Default zoom", "Day zoom: real-aspect-ratio rows grouped by day; square tiles only in optional month zoom", "D1, D3, F1, F2, G1"],
+             ["Empty results", "Saved search with no matches stays named (D4); Unsorted at zero says all photos are in albums (C3, F3)", "D4, C3, F3"]],
             [0.22, 0.58, 0.20])
     b.table(f"Reference decisions (checked {VERIFIED}; titles only, nothing copied)",
             ["Source", "Source evidence (not a rendering claim)", "Atlas proposal or deviation"], REFERENCES,
@@ -677,6 +751,10 @@ def check(out_dir: Path = OUT_DIR) -> int:
         problems.append("phone frame record invalid")
     if sorted({f["code"][0] for f in man["frames"]}) != list("ABCDEFG"):
         problems.append("panels A-G not all present")
+    codes = {f["code"].split()[0] for f in man["frames"]}
+    for needed in ("C3", "D3", "D4", "F3"):
+        if needed not in codes:
+            problems.append(f"repair frame {needed} missing")
     for f in man["frames"]:
         for t in f["targets"]:
             if t["size_dp"][0] < 48 or t["size_dp"][1] < 48:

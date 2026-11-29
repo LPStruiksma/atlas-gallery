@@ -3,9 +3,11 @@
 Run: python3 -m unittest discover -s tools/design/tests
 Uses the DejaVu fallback font, so it needs no Funnel files and no network."""
 
+import re
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -82,6 +84,59 @@ class Board(unittest.TestCase):
     def test_generation_is_deterministic(self):
         again, _ = S.build(Fonts(FontSource(None, True)))
         self.assertEqual(self.board.render().tobytes(), again.render().tobytes())
+
+    def gen(self):
+        return S.Gen(Fonts(FontSource(None, True)))
+
+    def test_default_detail_frames_use_day_rows_not_square_tiles(self):
+        g = self.gen()
+        for name in ("d1", "d2", "f1", "f2", "g1"):
+            for theme in ("light", "dark"):
+                with mock.patch.object(S.L, "square_grid", side_effect=AssertionError("square tiles in default")), \
+                        mock.patch.object(S.L, "day_rows", wraps=S.L.day_rows) as rows:
+                    getattr(g, name)(theme, 1.0)
+                    self.assertTrue(rows.called, (name, theme))
+
+    def test_square_tiles_only_in_labelled_optional_month_zoom(self):
+        g = self.gen()
+        with mock.patch.object(S.L, "square_grid", wraps=S.L.square_grid) as sq:
+            s = g.d3("light", 1.0)
+        self.assertTrue(sq.called)
+        self.assertIn("Zoom: Month (optional)", {t.label for t in s.targets})
+        self.assertIn("Back to day zoom", {t.label for t in s.targets})
+
+    def test_no_dot_separated_ui_metadata(self):
+        src = (Path(S.__file__)).read_text()
+        for bad in ("Album · ", "Saved search · ", "In no album you manage ·", "photos · "):
+            self.assertNotIn(bad, src)
+        self.assertEqual(S.album_line(38), "38 photos in this album")
+        self.assertEqual(S.search_line(184), "Saved search with 184 photos")
+        self.assertEqual(S.unsorted_line("1,204"), "1,204 photos not in any album you manage")
+        self.assertIn("camera folder", S.EMPTY_UNSORTED_NOTE)
+
+    def test_zero_unsorted_row_detail_and_recovery_actions(self):
+        self.assertEqual(S.EMPTY_UNSORTED, "All your available photos are in albums.")
+        g = self.gen()
+        for theme in ("light", "dark"):
+            for scale in (1.0, 2.0):
+                s = g.f3(theme, scale)
+                labels = {t.label: t for t in s.targets}
+                for needed in ("Back", "Browse Pictures"):
+                    self.assertIn(needed, labels)
+                    b = labels[needed].box
+                    self.assertGreaterEqual(min(b[2] - b[0], b[3] - b[1]), px(48) - 1, needed)
+            self.assertIn("Unsorted", {t.label for t in g.c3(theme, 1.0).targets})
+        codes = {f["code"] for f in self.frames}
+        for c in ("C3 light", "C3 dark", "F3 light", "F3 dark"):
+            self.assertIn(c, codes)
+
+    def test_empty_saved_search_is_distinct_from_empty_unsorted(self):
+        self.assertNotEqual(S.EMPTY_SEARCH, S.EMPTY_UNSORTED)
+        s = self.gen().d4("light", 1.0)
+        self.assertIn("Edit query", {t.label for t in s.targets})
+        codes = {f["code"] for f in self.frames}
+        self.assertIn("D4 light", codes)
+        self.assertIn("D4 dark", codes)
 
     def test_frame_size_constants(self):
         self.assertEqual((DEVICE_W, DEVICE_H), (1080, 2340))
