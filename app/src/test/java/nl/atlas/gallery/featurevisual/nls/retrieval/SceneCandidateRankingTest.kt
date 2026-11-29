@@ -1,5 +1,7 @@
 package nl.atlas.gallery.featurevisual.nls.retrieval
 
+import nl.atlas.gallery.hiddenFaceMediaKeys
+import nl.atlas.gallery.featureface.FaceMediaSourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,7 +17,7 @@ class SceneCandidateRankingTest {
     private fun ranked(
         rows: Iterator<SceneCandidateRanking.Candidate>, limit: Int = 100,
         authorized: () -> Boolean = { true }, cancelled: () -> Boolean = { false }
-    ) = SceneCandidateRanking.rank(vector(), rows, limit, authorized, cancelled)
+    ) = SceneCandidateRanking.rank(vector(), rows, limit, authorized, cancelled, excludedMediaKeys = emptySet())
 
     @Test fun deterministicBestFirstAndFramePreserved() {
         val rows = listOf(row("z", vector()), row("b", vector(), 900L),
@@ -25,6 +27,25 @@ class SceneCandidateRankingTest {
         assertEquals(listOf(100L, 900L, null), result.hits.map { it.frameMs })
         assertEquals(listOf(1f, 1f, 1f), result.hits.map { it.cosine })
         assertEquals(4, result.scanned)
+    }
+
+    @Test fun hiddenPositiveControlSceneHitsAreExcludedBeforeTopK() {
+        val hidden = hiddenFaceMediaKeys(setOf("external_primary/7"))
+        val photoKey = FaceMediaSourceKey.fromVisiblePhoto(
+            "content://media/external_primary/images/media/7", "external_primary",
+            false, 7L, "test", 1L, 100L, 1L, 0L, 10, 10, 0).canonicalMediaKey
+        val videoKey = (hidden - photoKey).single()
+        val rows = listOf(row(photoKey, vector()), row(videoKey, vector(), 100L),
+            row(videoKey, vector(), 200L), row("visible", vector(1)))
+        val control = ranked(rows.iterator()) as SceneCandidateRanking.Result.Ranked
+        assertEquals(4, control.hits.size)
+        assertTrue(control.hits.any { it.mediaKey == photoKey })
+        val filtered = SceneCandidateRanking.rank(vector(), rows.iterator(), limit = 1,
+            stillAuthorized = { true }, excludedMediaKeys = hidden) as SceneCandidateRanking.Result.Ranked
+        assertEquals(listOf("visible"), filtered.hits.map { it.mediaKey })
+        assertEquals(SceneCandidateRanking.Result.Aborted,
+            SceneCandidateRanking.rank(vector(), rows.iterator(),
+                stillAuthorized = { true }, excludedMediaKeys = null))
     }
 
     @Test fun sparseAndInvalidVectorsDoNotPoisonRanking() {
@@ -54,7 +75,7 @@ class SceneCandidateRankingTest {
         var failed = false
         try {
             SceneCandidateRanking.rank(FloatArray(768), emptyList<SceneCandidateRanking.Candidate>().iterator(),
-                stillAuthorized = { true })
+                stillAuthorized = { true }, excludedMediaKeys = emptySet())
         } catch (_: IllegalArgumentException) { failed = true }
         assertTrue(failed)
         failed = false
