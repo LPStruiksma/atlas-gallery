@@ -794,6 +794,72 @@ try:
     need(files(P) == expected[P] and files(R) == expected[R],
          "duplicate-extra-result", "record ledger changed during controls")
     receipt["recordIntegrity"] = integrity
+
+    # API35 shell uses content's external provider acquisition, not the
+    # recipient's ContentResolver-mediated MIME path. Test it while a real
+    # committed resource and recipient-only grant still exist.
+    if API == 35:
+        need(shell("id", "-u") == "2000" and 2000 not in (publisher_uid, recipient_uid),
+             "actor-mismatch", "shell MIME UID is not distinct")
+        shell_snapshot = grant(sent)
+        shell_pid = process(P, publisher_uid, "shell-mime-publisher")
+        need(shell_pid is not None, "actor-mismatch", "shell MIME publisher missing")
+        shell_witness = mime_records()
+
+        def no_shell_fixture_grant():
+            dump = shell("dumpsys", "activity", "permissions")
+            need("ACTIVITY MANAGER URI PERMISSIONS" in dump,
+                 "provider-phase-runner-unsupported", "permissions header missing")
+            blocks = re.split(r"(?m)^\s*\* UID (\d+) holds:\s*$", dump)
+            matching = [blocks[i+1] for i in range(1, len(blocks), 2) if int(blocks[i]) == 2000]
+            need(len(matching) <= 1, "provider-phase-runner-unsupported", "ambiguous shell grant dump")
+            return not any(A in block or "sourcePkg=" + P in block for block in matching)
+
+        def shell_mime(uri):
+            try:
+                return subprocess.run(
+                    ["adb", "-s", serial, "shell", "content", "gettype", "--uri", uri, "--user", "0"],
+                    capture_output=True, text=True, timeout=30, check=False)
+            except (OSError, subprocess.TimeoutExpired):
+                fail("provider-phase-runner-unsupported", "shell MIME command unavailable")
+
+        def positive_shell_mime():
+            # Fixed public Settings directory MIME only; no setting value is read.
+            result = shell_mime("content://settings/system")
+            need(result.returncode == 0 and result.stdout.strip() == "Result: vnd.android.cursor.dir/system"
+                 and not result.stderr.strip(),
+                 "mime-witness-invalid", "shell positive MIME transport control failed")
+
+        need(no_shell_fixture_grant(), "provider-phase-grant-lost", "shell has fixture grant")
+        positive_shell_mime()
+        for resource in (URI, "content://" + A + "/unknown"):
+            result = shell_mime(resource)
+            # content catches exceptions and may exit zero. Require a real AMS
+            # SecurityException naming this provider, shell UID and non-exported UID.
+            denial = (r"java\.lang\.SecurityException: Permission Denial: opening provider "
+                      + re.escape(P + ".FixtureProvider")
+                      + r" from [^\n]+ \(pid=[1-9][0-9]*, uid=2000\)"
+                      + r" that is not exported from UID " + str(publisher_uid) + r"\b")
+            need(not result.stdout.strip() and
+                 "Error while accessing provider:" + A in result.stderr and
+                 re.search(denial, result.stderr) is not None,
+                 "mime-witness-invalid", "shell fixture MIME acquisition was not denied")
+            need(mime_records() == shell_witness and no_shell_fixture_grant()
+                 and grant(sent) == shell_snapshot
+                 and files(P) == expected[P] and files(R) == expected[R],
+                 "mime-witness-invalid", "shell MIME changed witness, grant or record ledger")
+            recipient_actor(sent, recipient_uid, "shell-mime-recipient")
+            need(process(P, publisher_uid, "shell-mime-publisher-after", shell_pid) == shell_pid,
+                 "actor-mismatch", "shell MIME publisher changed")
+        positive_shell_mime()
+        need(shell("id", "-u") == "2000" and no_shell_fixture_grant()
+             and grant(sent) == shell_snapshot and mime_records() == shell_witness
+             and shell("cat", "/proc/sys/kernel/random/boot_id") == receipt["bootId"],
+             "mime-witness-invalid", "shell MIME control continuity")
+        receipt["shellMime"] = {"shellUid": 2000, "positiveDirectoryMime": True,
+                                "liveAndUnknownAcquisitionDenied": True, "providerCallsUnchanged": True,
+                                "shellFixtureGrantAbsent": True, "recipientGrantUnchanged": True,
+                                "publisherPid": shell_pid, "recipientPid": sent["pid"], "sameBoot": True}
     # Fresh fixture installation only AFTER the capability and other lifecycle
     # controls. Reset the host ledgers only after both synthetic packages are gone.
     # This is not a lifecycle kill or a substitute for the earlier grant/death proof.
