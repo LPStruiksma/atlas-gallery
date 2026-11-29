@@ -423,6 +423,10 @@ class CommittedResultsTest(unittest.TestCase):
         allowed = {".json", ".jpg", ".csv", ".md"}  # no PNG outputs, fixtures or weights
         for f in rc.RESULTS.rglob("*"):
             if f.is_file():
+                # The hosted IDS-12G replay requires this one deterministic text script.
+                # Do not admit any other Python files, raw image outputs or weights.
+                if f == rc.RESULTS / "assemble_votes.py" and not f.is_symlink():
+                    continue
                 self.assertIn(f.suffix, allowed, f)
 
 
