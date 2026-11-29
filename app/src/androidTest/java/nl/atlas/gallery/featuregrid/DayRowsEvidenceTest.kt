@@ -2,6 +2,7 @@ package nl.atlas.gallery.featuregrid
 
 import androidx.compose.ui.test.hasTestTag
 import kotlin.math.abs
+import nl.atlas.gallery.redrawResumedWindows
 import androidx.compose.ui.graphics.toPixelMap
 import nl.atlas.gallery.testkit.captureWhole
 import nl.atlas.gallery.testkit.awaitScreenStill
@@ -161,6 +162,8 @@ class DayRowsEvidenceTest {
      * stripe, so a loaded tile shows its colour there, never the ground.
      */
     private fun captureWhenTilesDrawn(name: String) {
+        // #570: an emulator frame can stay stale; redraw at most every 500 ms.
+        var lastRedraw = android.os.SystemClock.uptimeMillis()
         compose.waitUntil(30_000L) {
             val list = compose.onAllNodes(hasTestTag("atlas-ratio-gallery"))
                 .fetchSemanticsNodes().firstOrNull()?.boundsInRoot ?: return@waitUntil false
@@ -172,9 +175,18 @@ class DayRowsEvidenceTest {
                     b.height >= nodes[i].size.height - 1f
                 if (!inside) return@all true
                 val px = compose.onAllNodes(tile)[i].captureWhole().toPixelMap()
-                val c = px[px.width * 3 / 4, px.height / 4]
-                val grey = abs(c.red - c.green) < 0.06f && abs(c.green - c.blue) < 0.06f
-                !(grey && (c.red > 0.9f || c.red < 0.12f))
+                // A 5x5 grid, not one point: the held sphere, a selection circle or
+                // the frame can cover any single spot. A placeholder is grey all over.
+                val coloured = (1..5).sumOf { gx ->
+                    (1..5).count { gy ->
+                        val c = px[px.width * gx / 6, px.height * gy / 6]
+                        abs(c.red - c.green) >= 0.06f || abs(c.green - c.blue) >= 0.06f
+                    }
+                }
+                coloured >= 13
+            }.also {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (!it && now - lastRedraw >= 500L) { lastRedraw = now; redrawResumedWindows() }
             }
         }
         compose.awaitScreenStill(name)
