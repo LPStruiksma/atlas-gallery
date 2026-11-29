@@ -108,6 +108,7 @@ class PerformanceSettingsJourneyTest {
                         compose.onAllNodesWithText(PerformanceReport.NO_DATA)
                             .fetchSemanticsNodes().size)
                 }
+                scrollToTop("atlas-settings-performance")
                 saveUiEvidence("perf-0-overview-$theme-$state.png")
 
                 scrollToTop("atlas-perf-actions-heading")
@@ -130,6 +131,7 @@ class PerformanceSettingsJourneyTest {
             val bounds = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
             assertTrue("$tag clipped at 200%: $bounds", bounds.right <= rootRight + 1f)
         }
+        scrollToTop("atlas-settings-performance")
         saveUiEvidence("perf-0-overview-light-populated-font200.png")
     }
 
