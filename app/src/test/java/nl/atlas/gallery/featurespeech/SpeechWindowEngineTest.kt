@@ -50,8 +50,6 @@ class SpeechWindowEngineTest {
     }
 
     @Test fun nonFiniteInputFailsAndClosesEvenAfterFirstWindow() {
-        val decoder = Decoder { _, _ -> "first" }
-        val engine = SpeechWindowEngine { decoder }
         for (invalid in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
             val current = Decoder { _, _ -> "first" }
             val e = SpeechWindowEngine { current }
@@ -62,7 +60,6 @@ class SpeechWindowEngineTest {
                 assertTrue(current.closed)
             }
         }
-        assertFalse(decoder.closed)
     }
 
     @Test fun decodeFailureIsNotPartialSuccessAndCloses() {
@@ -77,6 +74,21 @@ class SpeechWindowEngineTest {
             fail("partial success")
         } catch (e: IllegalStateException) {
             assertEquals("decode failed", e.message)
+            assertTrue(decoder.closed)
+        }
+    }
+
+    @Test fun sourceFailureClosesAndPreservesOriginalError() {
+        val decoder = Decoder { _, _ -> "first" }
+        val frames = sequence {
+            yield(FloatArray(480000) { .1f })
+            throw IllegalStateException("PCM source failed")
+        }
+        try {
+            SpeechWindowEngine { decoder }.transcribe(frames, SpeechLanguage.EN)
+            fail("source failure swallowed")
+        } catch (e: IllegalStateException) {
+            assertEquals("PCM source failed", e.message)
             assertTrue(decoder.closed)
         }
     }
