@@ -1731,6 +1731,48 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // running scan even while another tab is shown. Nothing starts here.
     val discoveryHost = remember(context) { PeopleDiscoveryHost.forApp(context) }
     val discovery = rememberPeopleDiscovery(discoveryHost, searchGrant, media)
+    // Retain the in-memory, grant-fenced projections above all transient routes.
+    // Start work on the first Collections visit, not at app startup. Staying
+    // active across member/category Back avoids a loading-only list remount.
+    var collectionsVisited by remember { mutableStateOf(false) }
+    SideEffect {
+        if (collectionsLandingOpen && !collectionsVisited) collectionsVisited = true
+    }
+    val collectionProjectionActive = (collectionsLandingOpen || collectionsVisited) && searchGrant != null
+    val collectionCards = rememberAsyncReviewedPeopleCards(
+        media, people, searchGrant.orEmpty(),
+        active = collectionProjectionActive,
+        collectionHiddenAlbums = hiddenAlbums)
+    val roster = discovery.status?.people
+    var nativeProjection by remember {
+        mutableStateOf<NativePeopleCollectionProjection?>(null,
+            referentialEqualityPolicy())
+    }
+    var nativeFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(CatalogSourceKey(media), roster?.let(::CatalogSourceKey),
+        searchGrant, hiddenAlbums, albumRetryEpoch, collectionProjectionActive) {
+        nativeProjection = null
+        nativeFailed = false
+        if (!collectionProjectionActive) return@LaunchedEffect
+        val grant = searchGrant ?: return@LaunchedEffect
+        val currentRoster = roster ?: return@LaunchedEffect
+        val worker = currentCoroutineContext()
+        try {
+            nativeProjection = withContext(Dispatchers.IO) {
+                discoveryHost.loadNativePeopleCollections(
+                    media, currentRoster, grant, hiddenAlbums) {
+                    worker.ensureActive()
+                }
+            }
+            worker.ensureActive()
+            nativeFailed = nativeProjection == null
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            worker.ensureActive()
+            nativeFailed = true
+        }
+    }
     val diagnosticPeople = discovery.status?.ui
     LaunchedEffect(diagnosticPeople?.phase, diagnosticPeople?.processed,
         diagnosticPeople?.eligible) {
@@ -4638,42 +4680,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val renderedGrant = grants
                         val renderedHidden = hiddenAlbums
                         val renderedAlbumFilter = albumMediaFilter
-                        val collectionCards = rememberAsyncReviewedPeopleCards(
-                            media, renderedPeople, searchGrant.orEmpty(),
-                            active = searchGrant != null,
-                            collectionHiddenAlbums = renderedHidden)
                         val reviewedRows = currentReviewedPeopleCollectionRowsOrNull(
                             collectionCards?.projection, media, renderedPeople,
                             searchGrant, renderedHidden)
-                        val roster = discovery.status?.people
-                        var nativeProjection by remember {
-                            mutableStateOf<NativePeopleCollectionProjection?>(null,
-                                referentialEqualityPolicy())
-                        }
-                        var nativeFailed by remember { mutableStateOf(false) }
-                        LaunchedEffect(CatalogSourceKey(media), roster?.let(::CatalogSourceKey),
-                            searchGrant, renderedHidden, albumRetryEpoch) {
-                            nativeProjection = null
-                            nativeFailed = false
-                            val grant = searchGrant ?: return@LaunchedEffect
-                            val currentRoster = roster ?: return@LaunchedEffect
-                            val worker = currentCoroutineContext()
-                            try {
-                                nativeProjection = withContext(Dispatchers.IO) {
-                                    discoveryHost.loadNativePeopleCollections(
-                                        media, currentRoster, grant, renderedHidden) {
-                                        worker.ensureActive()
-                                    }
-                                }
-                                worker.ensureActive()
-                                nativeFailed = nativeProjection == null
-                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                worker.ensureActive()
-                                nativeFailed = true
-                            }
-                        }
                         val nativeRows = discoveryHost.currentNativeCollectionsRows(
                             nativeProjection, media, roster, searchGrant, renderedHidden)
                         fun actionCurrent(): Boolean =
