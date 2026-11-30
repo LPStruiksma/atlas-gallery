@@ -30,7 +30,6 @@ import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
-import nl.atlas.gallery.testkit.waitForNode
 import nl.atlas.gallery.featurestories.StoryMomentTransition
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -229,7 +228,7 @@ class StoryTapNavigationTest {
     private fun stageTap(fraction: Float) = barTap("atlas-story-tap-stage", fraction, 0.5f)
 
     private fun barTap(tag: String, x: Float, y: Float) {
-        compose.waitForNode(hasTestTag(tag))
+        await(hasTestTag(tag))
         compose.onNodeWithTag(tag).performTouchInput {
             click(Offset(width * x, height * y))
         }
