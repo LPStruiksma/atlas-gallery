@@ -33,7 +33,7 @@ test ! -e "$SHARE_PROOF_ANDROID_HOME/debug.keystore"
 ANDROID_USER_HOME="$SHARE_PROOF_ANDROID_HOME" gradle -p test-fixtures/share-proof --init-script "$PWD/scripts/ci/central-mirror.init.gradle" :publisher:assembleDebug :recipient:assembleDebug --no-daemon --stacktrace
 ANDROID_USER_HOME="$SHARE_PROOF_ANDROID_HOME" gradle --init-script "$PWD/scripts/ci/central-mirror.init.gradle" :app:assembleDebug --no-daemon --stacktrace
 python3 - <<'PY'
-import hashlib, json, os, pathlib, re, subprocess, sys, time, uuid, xml.etree.ElementTree as ET
+import base64, hashlib, json, os, pathlib, re, subprocess, sys, time, uuid, xml.etree.ElementTree as ET
 P = "nl.atlas.shareproof.publisher"
 R = "nl.atlas.shareproof.recipient"
 A = P + ".proof"
@@ -655,6 +655,45 @@ def command(phase, publisher=False, initial=False):
     receipt["observations"].append({"recipient": rr, "publisher": pp})
     return rr, pp
 
+def canonical_product_uri(uri):
+    # Shape alone is not randomness or authorization. The future product phase
+    # must join the actual returned URI and the sole framework-owned grant.
+    m = re.fullmatch(r"content://nl\.atlas\.gallery\.share/v1/([A-Za-z0-9_-]{22})", uri)
+    need(m is not None, "provider-phase-grant-lost", "noncanonical product grant")
+    token = base64.urlsafe_b64decode(m[1] + "==")
+    need(len(token) == 16 and base64.urlsafe_b64encode(token).decode("ascii").rstrip("=") == m[1],
+         "provider-phase-grant-lost", "noncanonical product token encoding")
+    return uri
+
+def product_grant_entry(entry):
+    # Match the entire framework entry, not a URI substring or a prefix grant.
+    m = re.fullmatch(r"\s*UriPermission\{[^\s{}]+ (content://[^\s{}]+) \[user 0\]\}\s*", entry)
+    need(m is not None, "provider-phase-grant-lost", "invalid product grant entry")
+    return canonical_product_uri(m[1])
+
+def product_grant_controls():
+    prefix = "content://" + AUTH + "/v1/"
+    # Deterministic parser control only, not a token issuance or entropy test.
+    good = prefix + "AAAAAAAAAAAAAAAAAAAAAA"
+    entry = lambda uri: "UriPermission{a1b2 " + uri + " [user 0]}"
+    need(product_grant_entry(entry(good)) == good,
+         "provider-phase-grant-lost", "canonical product grant control")
+    bad = [entry(good + "?x=1"), entry(good + "#x"), entry(good + "/"),
+           entry(good + "="), entry(prefix + "AAAAAAAAAAAAAAAAAAAAAB"),
+           entry(prefix + "%41" + "A" * 21), entry(prefix + "A" * 21),
+           entry(good.replace(AUTH, AUTH + ".other")),
+           entry(good).replace("[user 0]", "[user 1]"),
+           entry(good).replace("[user 0]", "[user 0] [prefix]"),
+           entry(good) + " " + entry(good)]
+    for value in bad:
+        try:
+            product_grant_entry(value)
+        except Failed as error:
+            need(str(error).startswith("provider-phase-grant-lost:"),
+                 "provider-phase-grant-lost", "product grant negative control wrong failure")
+        else:
+            fail("provider-phase-grant-lost", "product grant negative control accepted")
+
 def grant(rr):
     dump = shell("dumpsys", "activity", "permissions")
     need("ACTIVITY MANAGER URI PERMISSIONS" in dump, "provider-phase-runner-unsupported",
@@ -765,6 +804,8 @@ try:
     registration_controls()
     artifact_isolation_controls()
     equivalence_controls()
+    product_grant_controls()
+    receipt["productGrantParserControls"] = {"canonicalAccepted": True, "noncanonicalRejected": True}
     normal_classes = defined_classes(normal_apk)
     ordinary_artifact(app_manifest, normal_classes)
     receipt["normalDebugArtifactIsolation"] = {"definedClassCount": len(normal_classes),
@@ -1290,9 +1331,39 @@ try:
         "observedBinderUids": [row[2] for row in calls], "mime": cold["mime"],
         "sameBoot": True}
     if product is not None:
-        select_product_variant(app_manifest, normal_classes, ephemeral_digest, source_product, normal_apk)
-        # Artifact and signing inspection is not execution or provider/store equivalence evidence.
-        fail("provider-phases-missing", "product variant selected; runtime phases not implemented")
+        product_apk = select_product_variant(app_manifest, normal_classes, ephemeral_digest, source_product, normal_apk)
+        # Fixture prerequisite finished. Use a fresh recipient installation so
+        # fixture grants, records, owners and package identity cannot carry over.
+        # Never uninstall an existing product package: only job-owned installs.
+        need(PRODUCT not in packages(), "provider-phases-missing", "product package already installed")
+        while installed:
+            pkg = installed[-1]
+            need(pkg in (P, R), "provider-phase-runner-unsupported", "unexpected fixture cleanup package")
+            need("Success" in adb("uninstall", pkg, timeout=60),
+                 "provider-phase-runner-unsupported", "product preflight fixture cleanup")
+            installed.pop()
+        need(not any(pkg in packages() for pkg in (P, R, PRODUCT)),
+             "provider-phase-runner-unsupported", "product preflight packages not absent")
+        recipient_apk = BASE / "recipient/build/outputs/apk/debug/recipient-debug.apk"
+        for pkg, apk in ((R, recipient_apk), (PRODUCT, product_apk)):
+            need("Success" in adb("install", str(apk), timeout=120),
+                 "provider-phase-runner-unsupported", "product preflight install")
+            installed.append(pkg)
+        product_uid, recipient_uid = uid(PRODUCT), uid(R)
+        need(product_uid != recipient_uid and P not in packages(),
+             "actor-mismatch", "product preflight distinct UIDs or fixture publisher absence")
+        need(files(PRODUCT) == set() and files(R) == set() and no_grant()
+             and process(PRODUCT, product_uid, "product-preflight-publisher") is None
+             and process(R, recipient_uid, "product-preflight-recipient") is None,
+             "provider-phases-missing", "product preflight not cold and grant-free")
+        need(shell("cat", "/proc/sys/kernel/random/boot_id") == receipt["bootId"],
+             "provider-phase-runner-unsupported", "boot changed in product preflight")
+        receipt["productRuntimePreflight"] = {
+            "fixturePublisherAbsent": True, "freshRecipientAndProofInstall": True,
+            "productUid": product_uid, "recipientUid": recipient_uid,
+            "bothProcessesAbsent": True, "grantAndRecordsAbsent": True, "sameBoot": True}
+        # Installing a verified APK and validating a parser are not runtime proof.
+        fail("provider-phases-missing", "product runtime preflight passed; phase transport not implemented")
     receipt["outcome"] = "record-integrity-probe-pass"
 except Failed as e:
     receipt["outcome"] = "failed"
