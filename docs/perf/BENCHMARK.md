@@ -49,8 +49,7 @@ cannot certify A1 provenance or actual runner implementation coverage. The pure 
 
 The draft has an emulator-only fixture rule (1,999 synthetic PNGs and one generated red/blue H.264 clip, version 1)
 and actual Compose control bindings for A2/A3/A4/A7/A9/A10/A11/A12/A14/A15/A16/A20/A22.
-The caller must supply the synthetic inventory IDs, the adjacent viewer items
-and the reset to the correct start state before each repetition.
+The caller must supply the exact owned synthetic inventory IDs and a fresh authoritative publication. The runner selects adjacent photos from the full NEWEST-sorted publication, not a filtered list that could conceal an intervening video or foreign row; it checks exact photo/video names and paths and rejects ambiguous numeric IDs. The caller must restore NEWEST order, unhidden fixtures and the correct start state before each repetition.
 The measured interval includes the action and its UI completion/idle, not fixture
 insertion or the next repetition's setup. The runner uses the catalog's pre-
 and postcondition contract and discards failed samples. No report is emitted.
@@ -59,7 +58,7 @@ A9/A10/A11 require a caller-owned named synthetic person with more than 30 known
 
 A14 checks playback progress and actual blue display pixels (the interval includes the deliberate two-second playback). The seven-column capture verifies density and synthetic tile advancement; both need caller reset and runtime validation.
 
-Still required: isolated named People fixture seeding/reset, actual publication-based selection including video, density and action reset, seven-column repetitions and extra counter rows, discovered instrumentation entry point, shard ownership and A1 join.
+The non-A1 orchestrator checks runtime registry coverage, resets before every action through a caller-supplied callback, and invokes the seven-column capture once per repetition. Extra rows require all three measured frame series and explicitly mark the six remaining counters unavailable. JVM regressions cover adjacency, foreign intervening rows, missing/ambiguous ownership and missing/duplicate/wrong-count frame rows. No canonical output is written. Still required: actual fixture owner to supply inserted IDs and authoritative publication, isolated named People fixture seeding/reset, concrete density/action reset callbacks (including visible adjacent photo/video selection), discovered instrumentation entry point, shard ownership and A1 join.
 Do not invoke or publish the partial suite as a completed run.
 
 ## Repeatability proof (not yet run)

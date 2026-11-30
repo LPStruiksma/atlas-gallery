@@ -28,10 +28,10 @@ internal class PerformanceSuiteTest(
     private val activity: Activity
 ) {
     companion object {
-        const val FIXTURE_FOLDER = "ATLAS-Bench-1241-v1"
+        const val FIXTURE_FOLDER = BenchmarkSelection.FOLDER
         const val FIXTURE_COUNT = 2000
         const val PHOTO_COUNT = FIXTURE_COUNT - 1
-        const val VIDEO_NAME = "VID_BENCH_1241.mp4"
+        const val VIDEO_NAME = BenchmarkSelection.VIDEO
         val fixture = BenchmarkFixture(1, FIXTURE_COUNT)
 
         /** The outer guard runs before any MediaStore insert or cache mutation. */
@@ -173,6 +173,41 @@ internal class PerformanceSuiteTest(
     /** Caller restores the starting surface before each repetition. */
     data class Selection(val firstId: Long, val firstName: String,
                          val secondId: Long, val secondName: String, val videoId: Long)
+
+    /** Await an authoritative publication before calling this. The fixture
+     * owner supplies the exact IDs inserted in this run, not names guessed
+     * from the visible grid. Starting surfaces still require explicit reset.
+     */
+    fun selectFromPublication(items: List<MediaRecord>): Selection {
+        val selected = BenchmarkSelection.fromNewestPublication(items, syntheticIds, PHOTO_COUNT)
+        return Selection(selected.first.id, selected.first.name, selected.second.id,
+            selected.second.name, selected.video.id)
+    }
+
+    /** Execute all non-A1 catalog-ready actions in catalog order. The caller
+     * resets the actual UI outside measurement, including selection and video.
+     * Never write a report from these rows alone.
+     */
+    fun measureNonCold(selection: Selection, person: NamedPerson, repetitions: Int = 5,
+                       reset: (UsageAction) -> Unit, resetSevenColumns: () -> Unit): List<BenchmarkRow> {
+        require(repetitions > 0)
+        check(captures.isEmpty()) { "Use a fresh runner for every benchmark suite" }
+        val registry = bindings(selection, person)
+        BenchmarkRunner.requireCoverage(registry.keys)
+        val rows = BenchmarkActionCatalog.steps.filter {
+            it.availability == BenchmarkAvailability.CONTRACT_READY && it.action != UsageAction.A1
+        }.map { step ->
+            BenchmarkRunner.measure(step.action, fixture, repetitions) {
+                reset(step.action)
+                registry.getValue(step.action).invoke()
+            }
+        }
+        repeat(repetitions) {
+            resetSevenColumns()
+            captureSevenColumnFling()
+        }
+        return rows + BenchmarkRunner.extraRows(fixture, repetitions, frameRows())
+    }
 
     fun bindings(selection: Selection, person: NamedPerson): Map<UsageAction, () -> BenchmarkStepPort> {
         val firstTile = tile(selection.firstId)

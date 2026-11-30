@@ -155,6 +155,43 @@ class BenchmarkFrameRun(stamps: List<Long>, refreshHz: Double) {
     }
 }
 
+/** Choose two adjacent owned photos from the *full* newest-sorted publication.
+ * The caller must restore NEWEST Pictures ordering and unhidden fixtures.
+ * Numeric IDs are only used by current grid tags; ambiguous IDs fail rather
+ * than targeting a different photo/video. This is not a report field.
+ */
+internal data class BenchmarkSelection(val first: MediaRecord, val second: MediaRecord,
+                                       val video: MediaRecord) {
+    companion object {
+        const val FOLDER = "ATLAS-Bench-1241-v1"
+        const val VIDEO = "VID_BENCH_1241.mp4"
+
+        fun fromNewestPublication(items: List<MediaRecord>, ownedIds: Set<Long>,
+                                  photoCount: Int): BenchmarkSelection {
+            require(photoCount >= 2 && ownedIds.size == photoCount + 1)
+            val owned = items.filter { it.id in ownedIds }
+            require(owned.size == ownedIds.size && owned.map { it.id }.toSet() == ownedIds) {
+                "Missing or ambiguous benchmark IDs in current publication"
+            }
+            val photos = owned.filterNot { it.isVideo }
+            require(photos.size == photoCount)
+            require(photos.all { it.relativePath == "Pictures/$FOLDER/" } &&
+                photos.map { it.name }.toSet() == (1..photoCount).map { "IMG_BENCH_1241_$it.png" }.toSet()) {
+                "Benchmark photo fixture names or paths differ"
+            }
+            val video = owned.singleOrNull { it.isVideo }
+            require(video != null && video.name == VIDEO && video.relativePath == "Movies/$FOLDER/") {
+                "Benchmark video fixture differs"
+            }
+            val pair = sortMedia(items, SortOrder.NEWEST, 0L).zipWithNext().firstOrNull { (a, b) ->
+                a.id in ownedIds && b.id in ownedIds && !a.isVideo && !b.isVideo
+            }
+            require(pair != null) { "No adjacent owned photos in the full Pictures ordering" }
+            return BenchmarkSelection(pair.first, pair.second, video)
+        }
+    }
+}
+
 /** Instrumented runner orchestration. A1 is exclusively supplied by the host. */
 object BenchmarkRunner {
     fun frameRows(frame: BenchmarkMetric, over: BenchmarkMetric, fixture: BenchmarkFixture,
@@ -166,6 +203,25 @@ object BenchmarkRunner {
         require(captures.isNotEmpty())
         return BenchmarkRow.measured(frame, fixture, captures.size, captures.flatMap { it.intervalsMs }) to
             BenchmarkRow.measured(over, fixture, captures.size, captures.map { it.overBudgetPercent })
+    }
+
+    /** Complete the extra rows only after all required scroll series have
+     * actually completed. Optional counters have explicit unavailable IDs.
+     * This is still not the canonical report: A1 must be supplied by the host.
+     */
+    fun extraRows(fixture: BenchmarkFixture, repetitions: Int,
+                  frames: List<BenchmarkRow>): List<BenchmarkRow> {
+        val required = setOf(BenchmarkMetric.GRID_4_FRAME, BenchmarkMetric.GRID_4_OVER_BUDGET,
+            BenchmarkMetric.GRID_7_FRAME, BenchmarkMetric.GRID_7_OVER_BUDGET,
+            BenchmarkMetric.PERSON_SCROLL_FRAME, BenchmarkMetric.PERSON_SCROLL_OVER_BUDGET)
+        require(repetitions > 0 && frames.size == required.size &&
+            frames.map { it.metric }.toSet() == required)
+        require(frames.all { it.reason == null && it.fixture == fixture && it.runs == repetitions })
+        val catalog = BenchmarkActionCatalog.steps.map { BenchmarkMetric.valueOf(it.action.name) }.toSet()
+        return BenchmarkMetric.entries.filterNot { it in catalog }.map { metric ->
+            frames.firstOrNull { it.metric == metric } ?:
+                BenchmarkRow.unavailable(metric, BenchmarkUnavailable.COUNTER_NOT_INSTRUMENTED)
+        }
     }
 
     fun requireCoverage(bindings: Collection<UsageAction>) {

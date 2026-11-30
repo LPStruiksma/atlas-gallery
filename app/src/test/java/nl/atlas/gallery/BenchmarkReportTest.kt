@@ -125,6 +125,53 @@ class BenchmarkReportTest {
             BenchmarkMetric.GRID_4_OVER_BUDGET, suite, emptyList()) }
     }
 
+    private fun fixturePhoto(id: Long, name: String, date: Long) =
+        MediaRecord(id, "content://media/external/images/media/$id", name,
+            "Pictures/ATLAS-Bench-1241-v1/", 100L, date, false)
+
+    @Test fun fixtureSelectionUsesActualAdjacentPhotosInFullViewerOrder() {
+        val a = fixturePhoto(1, "IMG_BENCH_1241_1.png", 50)
+        val b = fixturePhoto(2, "IMG_BENCH_1241_2.png", 30)
+        val c = fixturePhoto(3, "IMG_BENCH_1241_3.png", 20)
+        val video = MediaRecord(4, "content://media/external/video/media/4",
+            "VID_BENCH_1241.mp4", "Movies/ATLAS-Bench-1241-v1/", 100L, 40L, true)
+        val other = fixturePhoto(5, "OTHER.png", 60)
+        val result = BenchmarkSelection.fromNewestPublication(
+            listOf(c, other, b, video, a), setOf(1L, 2L, 3L, 4L), 3)
+        assertEquals(2L, result.first.id)
+        assertEquals(3L, result.second.id)
+        assertEquals(4L, result.video.id)
+        // Foreign rows between owned photos must not be filtered away before
+        // checking adjacency; numeric IDs must not ambiguously identify tiles.
+        rejects { BenchmarkSelection.fromNewestPublication(
+            listOf(a, video, b, other.copy(takenAtMillis = 25), c), setOf(1L, 2L, 3L, 4L), 3) }
+        rejects { BenchmarkSelection.fromNewestPublication(
+            listOf(a, b, c, video, other.copy(id = 1L)), setOf(1L, 2L, 3L, 4L), 3) }
+        rejects { BenchmarkSelection.fromNewestPublication(
+            listOf(a, b, c, video.copy(name = "unowned.mp4")), setOf(1L, 2L, 3L, 4L), 3) }
+        rejects { BenchmarkSelection.fromNewestPublication(
+            listOf(a, b, video), setOf(1L, 2L, 3L, 4L), 3) }
+    }
+
+    @Test fun extraRowsRequireAllThreeFrameSeriesAndDoNotInventCounters() {
+        val run = BenchmarkFrameRun(listOf(1L, 10_000_001L, 20_000_001L, 30_000_001L), 60.0)
+        val series = listOf(
+            BenchmarkMetric.GRID_4_FRAME to BenchmarkMetric.GRID_4_OVER_BUDGET,
+            BenchmarkMetric.GRID_7_FRAME to BenchmarkMetric.GRID_7_OVER_BUDGET,
+            BenchmarkMetric.PERSON_SCROLL_FRAME to BenchmarkMetric.PERSON_SCROLL_OVER_BUDGET
+        ).flatMap { (frame, over) ->
+            BenchmarkRunner.frameRows(frame, over, suite, List(5) { run }).toList()
+        }
+        val extras = BenchmarkRunner.extraRows(suite, 5, series)
+        assertEquals(12, extras.size)
+        assertEquals(6, extras.count { it.reason == BenchmarkUnavailable.COUNTER_NOT_INSTRUMENTED })
+        assertEquals(6, extras.count { it.runs == 5 })
+        rejects { BenchmarkRunner.extraRows(suite, 5, series.dropLast(1)) }
+        rejects { BenchmarkRunner.extraRows(suite, 5, series + series.first()) }
+        rejects { BenchmarkRunner.extraRows(suite, 4, series) }
+        rejects { BenchmarkRunner.extraRows(suite, 5, series + rows().first()) }
+    }
+
     @Test fun runnerKeepsActualRepetitionsAndRejectsFailedControls() {
         val events = mutableListOf<String>()
         val port = object : BenchmarkStepPort {
