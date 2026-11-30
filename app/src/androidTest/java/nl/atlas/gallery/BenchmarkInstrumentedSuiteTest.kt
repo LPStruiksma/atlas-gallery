@@ -42,6 +42,9 @@ class BenchmarkInstrumentedSuiteTest {
     private fun exists(tag: String): Boolean =
         compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
+    private fun displayed(tag: String): Boolean =
+        runCatching { compose.onNodeWithTag(tag).assertIsDisplayed(); true }.getOrDefault(false)
+
     fun awaitTag(tag: String) {
         compose.awaitThat("benchmark UI node $tag is available", timeoutMs = 30_000L) { exists(tag) }
         compose.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
@@ -57,7 +60,7 @@ class BenchmarkInstrumentedSuiteTest {
     /** Return to Photos without recreating the Activity or timing navigation. */
     private fun photosHome() {
         repeat(6) {
-            if (exists("atlas-nav-photos")) {
+            if (displayed("atlas-nav-photos")) {
                 compose.tap(hasTestTag("atlas-nav-photos"))
                 awaitTag("atlas-timeline-grid")
                 setColumns(4)
@@ -108,6 +111,19 @@ class BenchmarkInstrumentedSuiteTest {
         compose.awaitThat("benchmark video viewer opens", timeoutMs = 30_000L) {
             compose.onAllNodes(hasContentDescription("Video viewer: ${PerformanceSuiteTest.VIDEO_NAME}"))
                 .fetchSemanticsNodes().isNotEmpty()
+        }
+        // Re-opening a viewer is not accepted as a reset: explicitly pause,
+        // seek to zero and leave it paused outside the timed interval.
+        val pause = hasTestTag("atlas-video-play-pause") and hasContentDescription("Pause video")
+        if (compose.onAllNodes(pause).fetchSemanticsNodes().isNotEmpty()) compose.tap(pause)
+        compose.onNodeWithTag("atlas-video-seek")
+            .assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        val play = hasTestTag("atlas-video-play-pause") and hasContentDescription("Play video")
+        compose.awaitThat("synthetic video is paused at its first frame", timeoutMs = 15_000L) {
+            compose.onAllNodes(play).fetchSemanticsNodes().isNotEmpty() &&
+                compose.onNodeWithTag("atlas-video-seek").fetchSemanticsNode()
+                    .config[SemanticsProperties.ProgressBarRangeInfo].current < .1f
         }
     }
 
