@@ -10,6 +10,8 @@ import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 
@@ -102,9 +104,18 @@ fun ComposeTestRule.openPeopleSection(timeoutMillis: Long = 60_000L) {
         }
         return
     }
-    tap(albums, timeoutMs = timeoutMillis) { exists(people) }
-    // People keeps Collections current; its section pill turns selected.
-    tap(people, timeoutMs = timeoutMillis) {
-        exists(people and androidx.compose.ui.test.isSelected())
+    val landing = androidx.compose.ui.test.hasTestTag("atlas-collections-landing")
+    tap(albums, timeoutMs = timeoutMillis) { exists(landing) || exists(people) }
+    if (exists(landing)) {
+        val category = androidx.compose.ui.test.hasTestTag("atlas-collections-category-people")
+        onNodeWithTag("atlas-collections-list").performScrollToNode(category)
+        tap(category, timeoutMs = timeoutMillis) {
+            exists(androidx.compose.ui.test.hasTestTag("atlas-people-home"))
+        }
+    } else {
+        // Paired pre-L5 baseline still uses the selected section chip.
+        tap(people, timeoutMs = timeoutMillis) {
+            exists(people and androidx.compose.ui.test.isSelected())
+        }
     }
 }

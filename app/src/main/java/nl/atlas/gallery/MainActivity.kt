@@ -90,6 +90,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import java.text.NumberFormat
 import java.util.Locale
 import androidx.compose.ui.window.Dialog
@@ -3259,7 +3260,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
             tab == 1 && hideAlbumsOpen -> hideAlbumsOpen = false
             tab == 1 && photoDnaOpen -> photoDnaOpen = false
-            tab == 1 && storiesOpen -> { storiesOpen = false; collectionsLandingOpen = true }
+            tab == 1 && storiesOpen -> storiesOpen = false
             tab == 1 && !collectionsLandingOpen -> collectionsLandingOpen = true
             tab == 2 -> { tab = 1; collectionsLandingOpen = true }
             else -> tab = 0
@@ -3809,7 +3810,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // BRAND-L5: categories retain their existing screens.
     val onSelectCollectionsSection: (AtlasCollectionsSection) -> Unit = { section ->
         UsageRecorder.count(UsageAction.A15)
-        collectionsLandingOpen = false
+        if (section != AtlasCollectionsSection.STORIES) collectionsLandingOpen = false
         when (section) {
             AtlasCollectionsSection.ALBUMS -> { tab = 1; storiesOpen = false }
             AtlasCollectionsSection.PEOPLE -> {
@@ -4635,6 +4636,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val renderedPublication = publishedGallery
                         val renderedGrant = grants
                         val renderedHidden = hiddenAlbums
+                        val renderedAlbumFilter = albumMediaFilter
                         val collectionCards = rememberAsyncReviewedPeopleCards(
                             media, renderedPeople, searchGrant.orEmpty(),
                             active = searchGrant != null,
@@ -4699,7 +4701,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                 latestHiddenAlbums.value) {
                                             album = row.relativePath
                                             albumVolume = row.volumeName
-                                            albumSelectedFilter = albumMediaFilter
+                                            albumSelectedFilter = renderedAlbumFilter
                                             albumReturnToAlbums = true
                                             tab = 0
                                         }
@@ -4758,7 +4760,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onRetry = { albumRetryEpoch++ },
                             onRequestAccess = { permissionLauncher.launch(necessaryPermissions()) }
                         ) { record, modifier ->
-                            MediaPreview(record, modifier, ContentScale.Fit, 512)
+                            Box(modifier.clearAndSetSemantics {}) {
+                                MediaPreview(record, Modifier.fillMaxSize(), ContentScale.Fit, 512)
+                            }
                         }
                     }
                     tab == 1 -> Column(Modifier.fillMaxSize()) {
