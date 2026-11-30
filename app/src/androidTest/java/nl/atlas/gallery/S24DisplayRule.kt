@@ -65,6 +65,12 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
         }
         if (displayBefore == displayNow) return
         val known = settled[displayNow]
+        // Only the very first reading is trusted as settled: the display has
+        // been at rest since boot. Recorded before the wait, so a launcher
+        // that is already hung cannot make the next target scale from a
+        // stale bar (run 46462001524 computed 118 px that way).
+        if (settled.isEmpty()) barBefore?.longestSide()?.takeIf { it > 0 }
+            ?.let { settled[displayBefore] = it }
         val basis = settled[displayBefore] ?: barBefore?.longestSide() ?: 0
         val expected = known
             ?: Math.round(basis.toFloat() * displayNow.density / displayBefore.density)
@@ -77,8 +83,8 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
             last = navigationBar()
             val now = last?.longestSide()
             if (now != null && kotlin.math.abs(now - expected) <= 1) {
-                if (settled[displayBefore] == null && known == null) settled[displayBefore] = basis
                 settled[displayNow] = now
+                missedInARow = 0
                 Log.i(TAG, "navigation bar rescaled: display $displayBefore -> $displayNow, " +
                     "bar $barBefore -> $last, target=$expected " +
                     "(${if (known != null) "seen before" else "scaled from $basis"}), " +
@@ -92,6 +98,38 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
         // still 135 px at 420 dpi) turned every later reset wait into a no-op.
         Log.w(TAG, "navigation bar did not reach $expected px in $TIMEOUT_MS ms: " +
             "display $displayBefore -> $displayNow, bar $barBefore -> $last")
+        missedInARow++
+        if (missedInARow >= MISSES_BEFORE_RESTART) restartHungLauncher()
+    }
+
+    /**
+     * #1110: in run 46462001524 the launcher's main thread logged its last
+     * line at 16:44:45 and never ran again. No ANR was raised, every later
+     * bar rebuild was missed, activities stopped reaching DESTROYED and the
+     * shard ran into its 50 minute limit at test 201 of 413. One missed
+     * rebuild happens on a healthy launcher (twice in run 46416148985); two
+     * in a row is the hang. Android starts a new launcher after the stop.
+     */
+    private fun restartHungLauncher() {
+        missedInARow = 0
+        val start = SystemClock.uptimeMillis()
+        val pidBefore = shell("pidof $LAUNCHER").trim()
+        val focus = shell("dumpsys window displays").lineSequence()
+            .filter { it.contains("mCurrentFocus") || it.contains("mFocusedApp") }
+            .joinToString(" | ") { it.trim() }
+        Log.w(TAG, "launcher missed $MISSES_BEFORE_RESTART navigation bar rebuilds in a row; " +
+            "restarting it. pid before: $pidBefore, focus before: $focus")
+        shell("am force-stop $LAUNCHER")
+        var pidAfter = ""
+        var bar: Insets? = null
+        while (SystemClock.uptimeMillis() - start < RESTART_TIMEOUT_MS) {
+            pidAfter = shell("pidof $LAUNCHER").trim()
+            bar = navigationBar()
+            if (pidAfter.isNotEmpty() && pidAfter != pidBefore && (bar?.longestSide() ?: 0) > 0) break
+            SystemClock.sleep(POLL_MS)
+        }
+        Log.w(TAG, "launcher restarted: pid $pidBefore -> $pidAfter, bar $bar, " +
+            "after_ms=${SystemClock.uptimeMillis() - start}")
     }
 
     /** The size and density in force: the override when there is one, else the physical one. */
@@ -128,6 +166,11 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
     private companion object {
         /** Navigation bar height, in px, seen settled for a display in this process. */
         val settled = mutableMapOf<DisplayMode, Int>()
+        /** Waits in a row that ended without the bar arriving. */
+        var missedInARow = 0
+        const val MISSES_BEFORE_RESTART = 2
+        const val RESTART_TIMEOUT_MS = 15_000L
+        const val LAUNCHER = "com.android.launcher3"
         const val TAG = "ATLAS_S24_DISPLAY"
         /** The slowest rebuild in run 46416148985 took 2.2 s (631 waits); a skipped one never comes. */
         const val TIMEOUT_MS = 4_000L

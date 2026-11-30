@@ -174,11 +174,25 @@ test('#968: the S24 display rule waits for the navigation bar at the new density
   assert.match(rule, /basis\.toFloat\(\) \* displayNow\.density \/ displayBefore\.density/);
   const wait = rule.slice(
     rule.indexOf('private fun awaitNavigationBarRescaled'),
-    rule.indexOf('private fun display()'),
+    rule.indexOf('private fun restartHungLauncher'),
   );
   assert.doesNotMatch(wait, /throw |error\(|check\(|assert/);
   assert.match(wait, /navigation bar did not reach/);
+  // #1110: one missed rebuild is tolerated; the launcher is restarted only after two
+  // in a row, and an arrival clears the count.
+  assert.match(rule, /const val MISSES_BEFORE_RESTART = 2/);
+  assert.match(wait, /missedInARow\+\+\s+if \(missedInARow >= MISSES_BEFORE_RESTART\) restartHungLauncher\(\)/);
+  assert.match(wait, /settled\[displayNow\] = now\s+missedInARow = 0/);
+  const restart = rule.slice(
+    rule.indexOf('private fun restartHungLauncher'),
+    rule.indexOf('private fun display()'),
+  );
+  assert.match(restart, /am force-stop \$LAUNCHER/);
+  // Only the first reading of the process is trusted as a settled height.
+  assert.match(wait, /if \(settled\.isEmpty\(\)\)/);
+  assert.doesNotMatch(restart, /throw |error\(|check\(|assert/);
   // A timeout teaches nothing: only an observed arrival sets a settled height.
   assert.equal(wait.match(/settled\[displayNow\] = /g).length, 1);
+  assert.equal(rule.match(/settled\[display(Now|Before)\] = /g).length, 2);
   assert.ok(wait.indexOf('settled[displayNow] = now') < wait.indexOf('SystemClock.sleep(POLL_MS)'));
 });
