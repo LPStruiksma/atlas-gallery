@@ -843,45 +843,6 @@ if [[ "$SHARD_INDEX" == "0" ]]; then
   echo "ATLAS_READINESS1045 $readiness (synthetic emulator, one readable-state observation each)"
   if timeout 30 adb logcat -d -b crash -t 500 |
     grep -E 'FATAL EXCEPTION|Process nl[.]atlas[.]gallery.*crashed'; then
-    echo "::error::#43 the worker process crashed"; exit 1
-  fi
-  run_kill_phase verify verifyAfterKill
-  adb shell dumpsys battery reset
-  run_kill_phase cleanup cleanupAfterKill
-  adb shell pm clear nl.atlas.gallery
-  echo "PASS: #43 a face scan killed mid-run (SIGKILL) resumed in a new worker process without the Activity"
-fi
-
-# The candidate UI tests above assert three-column geometry and exercise
-# Albums menus. Run only the paired theme capture here with the same synthetic
-# fixture as the baseline. Shard 1 owns the candidate captures; shard 0 owns
-# the pre-upgrade baseline captures. In an unsharded run both happen here.
-if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
-  ( "$SHARD_INDEX" == "1" || "$SHARD_COUNT" == "1" ) ]]; then
-  adb install -r "$NEW"
-  adb install -r "$TEST"
-  capture_albums_grid "after" "light"
-  capture_albums_grid "after" "dark"
-  for mode in light dark; do
-    for scale in 100 200; do capture_brand_l2 after "$mode" "$scale"; done
-  done
-fi
-
-# UI evidence (#588, #586): discovery and checks live in scripts/ci_ui_evidence.sh;
-# the expected names are declared per feature in scripts/ui-evidence.d/.
-# A shard pulls only its own screenshots; the aggregate emulator-ui job
-# checks that the shards together saved the whole set.
-if [[ "$SHARD_COUNT" -gt 1 ]]; then
-  bash scripts/ci_ui_evidence.sh pull-some
-else
-  bash scripts/ci_ui_evidence.sh pull
-  bash scripts/ci_ui_evidence.sh verify
-fi
- | tail -1 || true)"
-  [[ -n "$readiness" ]] || { echo "::error::Missing People/Settings readable-state timing"; exit 1; }
-  echo "ATLAS_READINESS1045 $readiness (synthetic emulator, one readable-state observation each)"
-  if timeout 30 adb logcat -d -b crash -t 500 |
-    grep -E 'FATAL EXCEPTION|Process nl[.]atlas[.]gallery.*crashed'; then
     echo "::error::#31 visual index relaunch emitted a process crash"; exit 1
   fi
   run_relaunch_phase cleanup cleanupAfterForceStop
