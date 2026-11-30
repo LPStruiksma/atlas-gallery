@@ -6,11 +6,12 @@ import json
 import re
 import secrets
 import sqlite3
+import sys
 import threading
 import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit
 
 from media import verify, MAX_MEDIA
 
@@ -265,7 +266,7 @@ class Provider:
                 old=json.loads(existing["outcome"])
                 if self.membership(db,self.album(db,old["album"])["id"],who)!="OWNER":
                     deny("original create entitlement unavailable")
-                return old,json.loads(existing["facts"]),None,authority
+                conflict("create operation already committed; use receipt")
             aid=opaque()
             row={"id":aid,"incarnation":opaque(),"revision":opaque()}
             db.execute("INSERT INTO albums VALUES (?,?,?,?)",(aid,row["incarnation"],payload["title"],row["revision"]))
@@ -454,10 +455,10 @@ class Provider:
                 return (media["mime"],media["data"])
             limit=None
             if query:
-                params=parse_qs(query,strict_parsing=True)
-                if set(params)!={"limit"} or len(params["limit"])!=1 or not re.fullmatch(r"[1-9][0-9]{0,5}",params["limit"][0]):
+                page=re.fullmatch(r"limit=([1-9][0-9]{0,5})",query)
+                if not page:
                     bad("invalid item page limit")
-                limit=int(params["limit"][0])
+                limit=int(page[1])
             return self.snapshot(db,actor,scope,limit)
         raise Fault(404,"unknown provider route")
     def handle(self,method,path,query,body,auth):
@@ -498,6 +499,7 @@ class LoopbackServer(ThreadingHTTPServer):
         super().__init__(("127.0.0.1",0),Handler)
     def process_request(self,request,address):
         if not self.slots.acquire(blocking=False):
+            print("fixture concurrency capacity exhausted; request not admitted",file=sys.stderr,flush=True)
             self.shutdown_request(request)
             return
         try:
@@ -561,6 +563,9 @@ class Handler(BaseHTTPRequestHandler):
     def respond(self,response):
         status,mime,data,actor=response
         if not isinstance(data,bytes):
+            if status>=400:
+                # Record the full generated diagnostic, even if the client lost the response.
+                print(canonical(data),file=sys.stderr,flush=True)
             data=canonical(data).encode()
         try:
             self.send_response(status)
