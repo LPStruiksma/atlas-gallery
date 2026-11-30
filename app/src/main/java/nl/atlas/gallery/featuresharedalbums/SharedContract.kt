@@ -84,17 +84,19 @@ class SharedSession {
     private var principal: Principal? = null
     private var sequence = 0L
     private var sessionEpoch = 0L
+    private var inviteEpoch = 0L
     private data class Scope(var epoch: Long, var pending: ReadKey? = null,
                              var projection: Projection = Projection(Availability.UNAVAILABLE))
     private val scopes = mutableMapOf<AlbumId, Scope>()
     private data class Operation(val provider: String, val principal: String, val album: AlbumId?,
                                  val kind: Kind, val key: String)
-    private data class Binding(val command: Command)
+    private data class Binding(val command: Command, var allowed: Boolean = false)
     private val operations = mutableMapOf<Operation, Binding>()
 
     fun switchAccount(value: Principal?) {
         // Even a sign-out followed by the same provider generation cannot revive old callbacks.
         sessionEpoch = ++sequence
+        inviteEpoch = ++sequence
         principal = value?.takeIf { it.provider.isNotBlank() && it.id.isNotBlank() }
         scopes.clear()
         // Keep only non-secret operation identities for the lifetime of this coordinator.
@@ -103,8 +105,9 @@ class SharedSession {
     fun beginRead(album: AlbumId): ReadKey? {
         val actor = principal ?: return null
         if (!album.valid() || album.provider != actor.provider) return null
-        scopes.keys.filter { it.provider == album.provider && it.id == album.id && it != album }
-            .forEach { scopes.remove(it) }
+        val superseded = scopes.keys.filter { it.provider == album.provider && it.id == album.id && it != album }
+        if (superseded.isNotEmpty()) invalidateInvites()
+        superseded.forEach { scopes.remove(it) }
         val scope = scopes.getOrPut(album) { Scope(++sequence) }
         val key = ReadKey(actor, album, scope.epoch, ++sequence)
         scope.pending = key
@@ -115,6 +118,14 @@ class SharedSession {
     fun invalidate(album: AlbumId, state: Availability = Availability.REVOKED) {
         require(state in setOf(Availability.REVOKED, Availability.ERROR, Availability.OFFLINE, Availability.UNAVAILABLE))
         scopes[album] = Scope(++sequence, projection = Projection(state))
+        if (principal?.provider == album.provider) invalidateInvites()
+    }
+
+    // Before membership, accept carries no album identity. Conservatively invalidate
+    // all pending accept commands for this provider on a scoped authorization change.
+    // The adapter also invokes this on invite-only revocation (no album known yet).
+    fun invalidateInvites() {
+        inviteEpoch = ++sequence
     }
 
     fun projection(album: AlbumId): Projection = scopes[album]?.projection ?: Projection(Availability.UNAVAILABLE)
@@ -172,25 +183,40 @@ class SharedSession {
         val providerScope = kind == Kind.CREATE || kind == Kind.ACCEPT
         if (providerScope != (album == null)) return null
         if (album != null && (!album.valid() || album.provider != actor.provider)) return null
-        val epoch = if (album == null) sessionEpoch else scopes[album]?.epoch ?: return null
+        val epoch = when (kind) {
+            Kind.CREATE -> sessionEpoch
+            Kind.ACCEPT -> inviteEpoch
+            else -> scopes[album ?: return null]?.epoch ?: return null
+        }
         return Command(actor, album, epoch, sessionEpoch, kind, operation, expectedRevision,
             payload.copy(selected = payload.selected.toList()))
     }
 
     private fun current(command: Command): Boolean {
         if (principal != command.principal || sessionEpoch != command.sessionEpoch) return false
-        return command.epoch == (if (command.album == null) sessionEpoch else scopes[command.album]?.epoch)
+        if ((command.kind == Kind.CREATE || command.kind == Kind.ACCEPT) != (command.album == null)) return false
+        val epoch = when (command.kind) {
+            Kind.CREATE -> sessionEpoch
+            Kind.ACCEPT -> inviteEpoch
+            else -> command.album?.let { scopes[it]?.epoch }
+        }
+        return command.epoch == epoch
     }
 
     // Authority is a fresh service-side assertion, never derived from the displayed row.
     // Recheck even on idempotent retry; provider remains responsible for durable dedup.
     fun authorize(command: Command, authority: Authority, readable: Map<String, Boolean?> = emptyMap()): Decision {
         if (!current(command) || authority.principal != command.principal || authority.album != command.album ||
-            !authority.providerAllows || !roleAllows(authority.role, command.kind, authority.otherOwner)) return Decision.DENY
+            command.operation.isBlank()) return Decision.DENY
+        // Bind the first current, authenticated submission even if mutable checks
+        // deny it. A reserved identity alone never admits a provider outcome.
         val operation = operation(command)
-        val previous = operations[operation]?.command
-        if (previous != null && previous != command) return Decision.CONFLICT
-        if (authority.authorizedPayload != command.payload) return Decision.DENY
+        val binding = operations.getOrPut(operation) {
+            Binding(command.copy(payload = command.payload.copy(selected = command.payload.selected.toList())))
+        }
+        if (binding.command != command) return Decision.CONFLICT
+        if (!authority.providerAllows || !roleAllows(authority.role, command.kind, authority.otherOwner) ||
+            authority.authorizedPayload != command.payload) return Decision.DENY
         if (command.album != null && (command.expectedRevision.isNullOrBlank() ||
                     command.expectedRevision != authority.revision)) return Decision.CONFLICT
         val payload = command.payload
@@ -210,12 +236,12 @@ class SharedSession {
             Kind.LEAVE, Kind.CLOSE -> true
         }
         if (!valid) return Decision.DENY
-        operations[operation] = Binding(command)
+        binding.allowed = true
         return Decision.ALLOW
     }
 
     fun admitOutcome(command: Command): Boolean =
-        current(command) && operations[operation(command)]?.command == command
+        current(command) && operations[operation(command)]?.let { it.allowed && it.command == command } == true
 
     fun admitOutcome(outcome: CommandOutcome): Boolean = admitOutcome(outcome.command)
 }

@@ -183,6 +183,13 @@ class SharedContractTest {
         assertFalse(session.admitOutcome(fresh))
         assertEquals(Decision.ALLOW, session.authorize(fresh, authority))
         assertTrue(session.admitOutcome(fresh))
+        val create = session.command(null, Kind.CREATE, "create-unrelated", null, Payload(title = "Trips"))!!
+        val createAuthority = authority.copy(authorizedPayload = create.payload)
+        assertEquals(Decision.ALLOW, session.authorize(create, createAuthority))
+        session.invalidateInvites()
+        assertFalse(session.admitOutcome(fresh))
+        assertEquals(Decision.DENY, session.authorize(fresh, authority))
+        assertTrue(session.admitOutcome(create))
     }
     @Test fun deniedFirstSubmissionStillBindsOperationPayload() {
         val session = SharedSession()
