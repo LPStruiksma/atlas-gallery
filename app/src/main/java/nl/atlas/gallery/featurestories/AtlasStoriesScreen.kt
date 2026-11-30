@@ -61,6 +61,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -381,6 +382,14 @@ private fun StoryTile(story: StoryCard, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Synthetic race-test observer: exposes the very same generation-bound completion
+ * callback used by the photo timer and Media3 EOS. Null in ordinary playback.
+ * A test may retain an outgoing callback to replay a late delivery.
+ */
+internal val LocalStoryCompletionObserver =
+    staticCompositionLocalOf<((() -> Unit) -> Unit)?> { null }
+
 /** UI-thread one-shot gate; consume before asking the host to recompose. */
 internal class StoryMomentTransition {
     private var active = true
@@ -429,6 +438,11 @@ private fun StoryPlayback(
             if (index < story.items.lastIndex) latestPositionChange(index + 1, true)
             else latestPositionChange(index, false)
         }
+    }
+    val completionObserver = LocalStoryCompletionObserver.current
+    DisposableEffect(generation, completionObserver) {
+        completionObserver?.invoke(complete)
+        onDispose { }
     }
     BackHandler(onBack = close)
     LaunchedEffect(generation) {
