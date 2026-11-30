@@ -143,6 +143,7 @@ import nl.atlas.gallery.featuredesign.CollectionsLanding
 import nl.atlas.gallery.featuredesign.CollectionLandingMember
 import nl.atlas.gallery.featuredesign.CollectionAccess
 import nl.atlas.gallery.featuredesign.CollectionLoad
+import nl.atlas.gallery.featuredesign.recentCollectionMembers
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -4688,12 +4689,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         fun countLabel(count: Int, singular: String, plural: String) =
                             NumberFormat.getIntegerInstance().format(count) + " " +
                                 (if (count == 1) singular else plural)
-                        // A bounded preview of each type, with full rosters on
-                        // their category screens; no invented importance rank.
+                        // Select recent members by real dates, independent of category sort.
+                        // Bound the combined People preview across both membership sources.
                         val albumMembers = if (searchGrant == null) emptyList() else
-                            albums.take(2).map { row ->
+                            recentCollectionMembers(albums, 2) { it.latestAtMillis }.map { row ->
                                 CollectionLandingMember(
-                                    row.title, "Album", countLabel(row.mediaCount, "item", "items"),
+                                    row.locationLabel?.let { "${row.title} · $it" } ?: row.title, "Album", countLabel(row.mediaCount, "item", "items"),
                                     dateLabel(row.latestAtMillis), row.recentPhotos,
                                     onOpen = {
                                         if (actionCurrent() &&
@@ -4707,8 +4708,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         }
                                     })
                             }
-                        val importedMembers = reviewedRows.orEmpty().take(2).map { row ->
-                            CollectionLandingMember(
+                        val importedMembers = recentCollectionMembers(reviewedRows.orEmpty(), 4) { it.latestAtMillis }.map { row ->
+                            row.latestAtMillis to CollectionLandingMember(
                                 row.name, "Person", countLabel(row.accessiblePhotos, "photo", "photos"),
                                 dateLabel(row.latestAtMillis), row.photos,
                                 onOpen = {
@@ -4724,8 +4725,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     }
                                 })
                         }
-                        val nativeMembers = nativeRows.orEmpty().take(2).map { row ->
-                            CollectionLandingMember(
+                        val nativeMembers = recentCollectionMembers(nativeRows.orEmpty(), 4) { it.latestAtMillis }.map { row ->
+                            row.latestAtMillis to CollectionLandingMember(
                                 row.name, "Person", countLabel(row.accessiblePhotos, "photo", "photos"),
                                 dateLabel(row.latestAtMillis), row.photos,
                                 onOpen = {
@@ -4739,7 +4740,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 })
                         }
                         CollectionsLanding(
-                            members = importedMembers + nativeMembers + albumMembers,
+                            members = recentCollectionMembers(importedMembers + nativeMembers, 4) { it.first }
+                                .map { it.second } + albumMembers,
                             access = when {
                                 searchGrant == null -> CollectionAccess.OFF
                                 grants.selected && !grants.images -> CollectionAccess.PARTIAL
