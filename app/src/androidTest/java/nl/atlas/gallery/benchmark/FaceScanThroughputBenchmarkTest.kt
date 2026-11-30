@@ -136,7 +136,7 @@ class FaceScanThroughputBenchmarkTest {
     )
 
     /** A run's timing JSON, its persisted faces per source and any validity problems. */
-    private class Run(val json: JSONObject, val faces: List<List<StoredFace>>, val problems: List<String>)
+    private class Run(val json: JSONObject, val faces: List<List<StoredFace>>, val problems: MutableList<String>)
 
     @Test fun measureFaceScanThroughput() {
         assumeTrue("opt-in: -e $ARG true", enabled)
@@ -173,11 +173,14 @@ class FaceScanThroughputBenchmarkTest {
             val reference = checkNotNull(results["g1_1t_a"])
             val equality = JSONObject()
             for ((name, run) in results) {
+                if (setups.getValue(name).quality) {
+                    val diff = firstDifference(reference.faces, run.faces)
+                    equality.put(name, diff ?: "equal")
+                    // A changed result makes the run, and so its thread group, invalid.
+                    if (diff != null) run.problems += "differs from g1_1t_a: $diff"
+                }
+                run.json.put("valid", run.problems.isEmpty())
                 problems += run.problems.map { "$name: $it" }
-                if (!setups.getValue(name).quality) continue
-                val diff = firstDifference(reference.faces, run.faces)
-                equality.put(name, diff ?: "equal")
-                if (diff != null) problems += "$name differs from g1_1t_a: $diff"
             }
             report.put("equality_vs_g1_1t_a", equality)
                 .put("equality_all", equality.keys().asSequence().all { equality.get(it) == "equal" })
@@ -267,7 +270,11 @@ class FaceScanThroughputBenchmarkTest {
         File("/proc/cpuinfo").readLines().firstOrNull {
             it.startsWith("model name") || it.startsWith("Hardware") || it.startsWith("CPU part")
         }?.substringAfter(':')?.trim()
-    } catch (e: java.io.IOException) { "unreadable: ${e.javaClass.simpleName}: ${e.message}" }
+    } catch (e: java.io.IOException) {
+        // Full record (class, message, causes, stack) on logcat; the report keeps the reason.
+        Log.w("ATLAS_SCALE", "cpu_model unreadable", e)
+        "unreadable: ${Log.getStackTraceString(e).ifEmpty { e.toString() }}"
+    }
 
     /** Thermal status, headroom and charging, so a hot or unplugged pass shows in the record. */
     private fun powerState(): JSONObject {
