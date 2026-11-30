@@ -92,9 +92,25 @@ class VideoKeepsScreenOnTest {
         compose.awaitThat("viewer reaches EOS", timeoutMs = 20_000L) {
             compose.exists(hasContentDescription("Play video")) && !awake()
         }
+        // Exit is a separate condition from replaying an ended Media3 player.
+        // Mount a fresh viewer so this wake-flag regression does not depend on
+        // the existing end-of-stream play-button behavior.
+        compose.runOnIdle { visible.value = false }
+        compose.awaitThat("ended viewer removed") {
+            !compose.exists(hasTestTag("atlas-video-play-pause"))
+        }
+        awaitAwake(false)
+        compose.runOnIdle { visible.value = true }
+        compose.awaitThat("fresh viewer paused") {
+            compose.exists(hasContentDescription("Play video"))
+        }
+        awaitAwake(false)
         compose.tap(hasTestTag("atlas-video-play-pause"))
         awaitAwake(true)
         compose.runOnIdle { visible.value = false }
+        compose.awaitThat("playing viewer removed") {
+            !compose.exists(hasTestTag("atlas-video-play-pause"))
+        }
         awaitAwake(false)
     }
 
