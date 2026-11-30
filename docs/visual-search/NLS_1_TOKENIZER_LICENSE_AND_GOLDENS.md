@@ -52,8 +52,10 @@ python3 tools/visual_search_bench/nls1_tokenizer_golden.py --check --model /outs
 `app/src/test/java/nl/atlas/gallery/featurevisual/nls/tokenizer/GemmaSentencePieceTest.kt` downloads the pinned model into the build temp directory (verifying SHA-256; reporting `SKIPPED` with the full raw error if unavailable) and checks every golden case token-for-token.
 
 - **Historical parity result (2026-11-30, OpenJDK 21 JVM, superseded PR #1289):** **225/225** golden cases matched token-for-token (not skipped), as reported by the original Dev seat. The current 223-case corpus removes two optional contact-shaped fixtures flagged by the public-text guard; every retained case and token vector is unchanged. Exact-head non-skipped JVM parity for this revision still requires CI evidence.
-- **Measured JVM speed (1,000 timed iterations after 200-iteration warmup):**
-  - Model load from file: **318.0 ms**
-  - Short NLS-0 query (`"A woman in a red dress sitting down."`, padded to 64 IDs): **8.2 µs** median
-  - Full 64-token truncated query (`truncate_sticky_eos`, 160 words truncated with sticky EOS at index 63): **937.6 µs** (0.94 ms) median, **1,125.8 µs** mean
+- **Historical JVM speed (same [original Dev handoff](https://github.com/LPStruiksma/atlas-gallery/issues/1262#issuecomment-7270267178), 1,000 timed iterations after 200-iteration warmup; not a current CI measurement):**
+  - Model load from file: **145.3 ms**
+  - Short NLS-0 query (`"A woman in a red dress sitting down."`, padded to 64 IDs): **8.1 µs** median
+  - Full 64-token truncated query (`truncate_sticky_eos`): **534.9 µs** median, **915.5 µs** p95, **537.8 µs** mean
+
+Acceptance requires a named, non-skipped exact-head JVM test result and the emitted `GemmaSentencePiece JVM parity PASSED: 223/223` line (including current timing). A green build without that evidence is not parity proof. The test emits the full raw download failure before reporting SKIPPED; the CI logging companion must surface that output as well.
 

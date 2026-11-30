@@ -243,11 +243,12 @@ class GemmaSentencePieceTest {
             partFile.delete()
             val sw = StringWriter()
             t.printStackTrace(PrintWriter(sw))
-            Assume.assumeTrue(
-                "SKIPPED: could not obtain pinned Gemma tokenizer from ${GemmaSentencePiece.MODEL_URL} " +
-                    "into ${targetFile.absolutePath}.\nRaw error:\n$sw",
-                false,
-            )
+            val reason = "SKIPPED: could not obtain pinned Gemma tokenizer from ${GemmaSentencePiece.MODEL_URL} " +
+                "into ${targetFile.absolutePath}.\nRaw error:\n$sw"
+            // Gradle may omit the assumption message from its skipped-test event.
+            // Emit the same complete reason through the test's standard output.
+            println(reason)
+            Assume.assumeTrue(reason, false)
             throw AssertionError("Unreachable")
         }
     }
