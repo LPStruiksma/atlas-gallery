@@ -773,6 +773,34 @@ def product_revoke_controls():
         else:
             fail("provider-phase-grant-lost", "product revoke negative control accepted")
 
+def product_ungranted_mime_record(rr, api):
+    need(rr["released"] is True and rr["ownerFinished"] is True
+         and rr["exceptionClass"] is None
+         and rr["mime"] == ("image/png" if api <= 33 else None)
+         and all(rr[k] is None for k in ("length", "sha256")),
+         "provider-phase-grant-lost", "product ungranted MIME outcome")
+
+def product_ungranted_mime_controls():
+    legacy = {"released": True, "ownerFinished": True, "exceptionClass": None,
+              "mime": "image/png", "length": None, "sha256": None}
+    anonymous = dict(legacy, mime=None)
+    product_ungranted_mime_record(legacy, 29)
+    product_ungranted_mime_record(legacy, 33)
+    product_ungranted_mime_record(anonymous, 35)
+    for value, api in ((anonymous, 29), (legacy, 35),
+                       (dict(anonymous, ownerFinished=False), 35),
+                       (dict(legacy, released=False), 33),
+                       (dict(anonymous, exceptionClass="UnexpectedMimeOutcome"), 35),
+                       (dict(legacy, length=69), 29),
+                       (dict(anonymous, sha256="unexpected"), 35)):
+        try:
+            product_ungranted_mime_record(value, api)
+        except Failed as error:
+            need(str(error).startswith("provider-phase-grant-lost:"),
+                 "provider-phase-grant-lost", "product MIME control wrong failure")
+        else:
+            fail("provider-phase-grant-lost", "product MIME negative control accepted")
+
 def product_terminal_record(rr, phase):
     need(phase in ("holder", "finish-owner", "deny", "finish-holder")
          and rr["released"] is True
@@ -988,6 +1016,7 @@ try:
     product_terminal_controls()
     product_revoke_controls()
     product_direct_denial_controls()
+    product_ungranted_mime_controls()
     receipt["productDirectDenialRecordControls"] = "passed"
     receipt["productPositiveRecordControls"] = "passed"
     receipt["productTerminalRecordControls"] = "passed"
@@ -1607,6 +1636,8 @@ try:
             same_owner(first_product, result)
             if phase in ("holder", "finish-owner", "deny", "finish-holder"):
                 product_terminal_record(result, phase)
+            elif phase == "ungranted-mime":
+                product_ungranted_mime_record(result, API)
             elif phase == "direct-denials":
                 product_direct_denial_record(result)
             elif phase in ("revoke", "revoked-deny", "finish-revoked"):
@@ -1711,6 +1742,20 @@ try:
             "grantRemoved": True, "recipientPid": denied_product["pid"],
             "actualReadDenied": True, "actualQueryDenied": True,
             "grantCountAtLastStatus": after_status["grantIssuedCount"], "sameBoot": True}
+        # No grant and the same foreground holder before and after the MIME calls.
+        need(product_terminal_ready() == product_holder_record,
+             "recipient-cached", "product pre-MIME terminal readiness changed")
+        mime_result, _ = product_command("ungranted-mime", grant_required=False)
+        need(product_terminal_ready() == product_holder_record
+             and process(PRODUCT, product_uid, "product-mime-publisher", new_product_pid) == new_product_pid
+             and shell("cat", "/proc/sys/kernel/random/boot_id") == receipt["bootId"],
+             "provider-phase-runner-unsupported", "product MIME actor/grant/boot continuity")
+        receipt["productUngrantedMime"] = {
+            "legacyLiveType": mime_result["mime"] if API <= 33 else None,
+            "anonymousLiveNull": API >= 34, "alternativeAndMalformedNull": True,
+            "sameHolderAndNoGrant": True, "recipientPid": mime_result["pid"],
+            "publisherPid": new_product_pid, "sameBoot": True,
+            "providerBinderUidWitness": False}
         product_command("finish-holder")
         poll(lambda: no_grant() and product_holder_record not in shell("dumpsys", "activity", "activities"),
              "recipient-grant-owner-lost", "product terminal holder or grant remained", 15)

@@ -64,15 +64,15 @@ public final class RecipientActivity extends Activity {
                 || !new java.util.HashSet<>(java.util.Arrays.asList("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder",
                         "publisher-reject-phase", "publisher-reject-extra", "publisher-reject-invocation",
                         "publisher-reject-replay", "publisher-reject-second-grant", "caller-control",
-                        "revoke", "revoked-deny", "finish-revoked", "cancel-uncommitted", "canceled-post-kill", "finish-canceled", "direct-denials")).contains(p)) return false;
+                        "revoke", "revoked-deny", "finish-revoked", "cancel-uncommitted", "canceled-post-kill", "finish-canceled", "direct-denials", "ungranted-mime")).contains(p)) return false;
         if (!initial && productCase) {
             if (revokeCase) {
                 if (!("status".equals(p) || "revoke".equals(p) || "revoked-deny".equals(p)
                         || "finish-revoked".equals(p))) return false;
             } else if (!("reread".equals(p) || "post-kill".equals(p) || "status".equals(p)
                     || "holder".equals(p) || "finish-owner".equals(p) || "deny".equals(p)
-                    || "finish-holder".equals(p) || "direct-denials".equals(p))) return false;
-        } else if (!initial && "direct-denials".equals(p)) return false;
+                    || "finish-holder".equals(p) || "direct-denials".equals(p) || "ungranted-mime".equals(p))) return false;
+        } else if (!initial && ("direct-denials".equals(p) || "ungranted-mime".equals(p))) return false;
         if (!initial && cancelCase != ("cancel-uncommitted".equals(p) || "canceled-post-kill".equals(p) || "finish-canceled".equals(p))) return false;
         if (!initial && cancelCase && (canceled != !"cancel-uncommitted".equals(p))) return false;
         if (!initial && ("revoke".equals(p) || "revoked-deny".equals(p) || "finish-revoked".equals(p))
@@ -145,6 +145,10 @@ public final class RecipientActivity extends Activity {
                     case "deny":
                         if (!ownerFinished || !holderReady()) { failure("InvalidPhase"); return; }
                         if (productCase) denyProductTerminal(); else denyRead();
+                        break;
+                    case "ungranted-mime":
+                        if (!productCase || !ownerFinished || !holderReady()) { failure("InvalidPhase"); return; }
+                        productUngrantedMime();
                         break;
                     case "finish-holder":
                         if (!ownerFinished || !holderReady()) { failure("InvalidPhase"); return; }
@@ -328,6 +332,28 @@ public final class RecipientActivity extends Activity {
         try { queryDenied(retained); } catch (Exception e) { error = "UnexpectedQueryOutcome"; }
         if (anonymousFailed) error = "UnexpectedAnonymousMime";
         publish(mime, null, null, error, true);
+    }
+
+    // Separate no-grant MIME control while the original URI is retained in
+    // the same process, not in the URI-free holder's Intent.
+    private void productUngrantedMime() {
+        if (!canonicalProductUri(retained)) { failure("InvalidPhase"); return; }
+        String prefix = "content://nl.atlas.gallery.share/v1/";
+        String token = retained.toString().substring(prefix.length());
+        String other = token.equals("AAAAAAAAAAAAAAAAAAAAAA")
+                ? "BAAAAAAAAAAAAAAAAAAAAA" : "AAAAAAAAAAAAAAAAAAAAAA";
+        boolean passed = true;
+        try {
+            String live = getContentResolver().getType(retained);
+            passed = Build.VERSION.SDK_INT <= 33 ? PRODUCT_MIME.equals(live) : live == null;
+        } catch (Exception e) { passed = false; }
+        for (Uri alternative : new Uri[]{Uri.parse(prefix + other), Uri.parse(prefix + token + "/")}) {
+            try {
+                if (getContentResolver().getType(alternative) != null) passed = false;
+            } catch (Exception e) { passed = false; }
+        }
+        publish(passed && Build.VERSION.SDK_INT <= 33 ? PRODUCT_MIME : null,
+                null, null, passed ? null : "UnexpectedMimeOutcome", true);
     }
 
     // Terminal product proof is query/read only. MIME mediation is a separate
