@@ -237,11 +237,11 @@ class Provider:
         # Keep the reservation on mutable denial, but never a partial mutation.
         db.execute("SAVEPOINT action")
         try:
-            result,facts,bearer=self.apply(db,actor,cmd,existing)
+            result,facts,bearer,authority=self.apply(db,actor,cmd,existing)
             db.execute("UPDATE operations SET outcome=?,facts=? WHERE principal=? AND scope=? AND kind=? AND op=?",
                        (canonical(result),canonical(facts),*identity))
             db.execute("RELEASE action")
-            return {"outcome":{**result,**({"bearer":bearer} if bearer else {})}}
+            return {"outcome":{**result,**({"bearer":bearer} if bearer else {})},"authority":authority}
         except Fault as exc:
             db.execute("ROLLBACK TO action")
             db.execute("RELEASE action")
@@ -255,17 +255,22 @@ class Provider:
         scope=cmd["album"]
         bearer=None
         facts={}
+        authority={"principal":principal_id(actor),"album":scope,"revision":None,
+                   "role":"NONMEMBER","otherOwner":None,"providerAllows":True,
+                   "inviteValid":False,"targetContributor":None,"targetRole":None,
+                   "authorizedPayload":payload}
         if kind=="CREATE":
             if existing is not None and existing["outcome"] is not None:
                 # A provider-scope replay must still have authority to the original result.
                 old=json.loads(existing["outcome"])
-                self.membership(db,self.album(db,old["album"])["id"],who)
-                return old,json.loads(existing["facts"]),None
+                if self.membership(db,self.album(db,old["album"])["id"],who)!="OWNER":
+                    deny("original create entitlement unavailable")
+                return old,json.loads(existing["facts"]),None,authority
             aid=opaque()
             row={"id":aid,"incarnation":opaque(),"revision":opaque()}
             db.execute("INSERT INTO albums VALUES (?,?,?,?)",(aid,row["incarnation"],payload["title"],row["revision"]))
             db.execute("INSERT INTO members VALUES (?,?,'OWNER')",(aid,who))
-            return {"status":"SUCCEEDED","album":album_id(row),"revision":row["revision"]},{"role":"OWNER"},None
+            return {"status":"SUCCEEDED","album":album_id(row),"revision":row["revision"]},{"role":"OWNER"},None,authority
         if kind=="ACCEPT":
             invite=db.execute("SELECT * FROM invites WHERE ref=?",(target,)).fetchone()
             self.pending(db,invite,who,actor["generation"],True)
@@ -275,13 +280,15 @@ class Provider:
                 deny("invitation unavailable")
             if existing is not None and existing["outcome"] is not None:
                 deny("invitation already consumed")
+            authority["inviteValid"]=True
             db.execute("INSERT INTO members VALUES (?,?,?)",(aid,who,invite["role"]))
             db.execute("UPDATE invites SET state='ACCEPTED' WHERE ref=?",(target,))
-            return {"status":"SUCCEEDED","album":album_id(row),"revision":self.bump(db,aid)},{"role":invite["role"]},None
+            return {"status":"SUCCEEDED","album":album_id(row),"revision":self.bump(db,aid)},{"role":invite["role"]},None,authority
         row=self.album(db,scope)
         aid=row["id"]
         role=self.membership(db,aid,who)
         other_owner=bool(db.execute("SELECT 1 FROM members WHERE album=? AND principal<>? AND role='OWNER'",(aid,who)).fetchone())
+        authority.update(role=role,otherOwner=other_owner,revision=row["revision"])
         if not allows(role,kind,other_owner):
             deny("role does not permit command")
         if cmd["expectedRevision"]!=row["revision"]:
@@ -344,21 +351,23 @@ class Provider:
             if item is None or (item["contributor"]==who)!=(kind=="REMOVE_OWN_ITEM"):
                 deny("item target unavailable for requested removal")
             facts["targetContributor"]=item["contributor"]
+            authority["targetContributor"]=item["contributor"]
             db.execute("DELETE FROM items WHERE id=? AND album=?",(target,aid))
         elif kind=="REMOVE_MEMBER":
             target_role=self.role(db,aid,target)
             if not target or target==who or target_role not in ("VIEWER","CONTRIBUTOR"):
                 deny("non-owner target unavailable")
             facts["targetRole"]=target_role
+            authority["targetRole"]=target_role
             db.execute("DELETE FROM members WHERE album=? AND principal=?",(aid,target))
         elif kind=="LEAVE":
             db.execute("DELETE FROM members WHERE album=? AND principal=?",(aid,who))
         elif kind=="CLOSE":
             db.execute("DELETE FROM albums WHERE id=?",(aid,))
             result["revision"]=None
-            return result,facts,None
+            return result,facts,None,authority
         result["revision"]=self.bump(db,aid)
-        return result,facts,bearer
+        return result,facts,bearer,authority
     def receipt(self,db,actor,value):
         object_fields(value,("command","revision"),("command","revision"))
         cmd=command(value["command"])
@@ -371,7 +380,7 @@ class Provider:
         aid=row["id"]
         who=actor["id"]
         role=self.membership(db,aid,who)
-        if value["revision"]!=row["revision"]:
+        if not reference(value["revision"]) or value["revision"]!=row["revision"]:
             conflict("receipt requires fresh current revision")
         kind=cmd["kind"]
         if kind in ("CREATE","ACCEPT"):
@@ -389,6 +398,10 @@ class Provider:
             deny("receipt target unavailable")
         if kind=="REMOVE_MEMBER" and facts.get("targetRole") not in ("CONTRIBUTOR","VIEWER"):
             deny("receipt target unavailable")
+        if kind in ("INVITE","REVOKE_INVITE"):
+            inv=db.execute("SELECT state FROM invites WHERE ref=? AND album=?",(outcome["reference"],aid)).fetchone()
+            if inv is None:
+                deny("receipt invite target unavailable")
         return {"outcome":outcome,"receipt":True,"currentRevision":row["revision"]}
     def snapshot(self,db,actor,scope,limit=None):
         row=self.album(db,scope)
@@ -464,7 +477,7 @@ class Provider:
             # Synthetic data only. No SQL parameter interpolation, request bodies,
             # tokens, auth headers or bearer URLs in the traceback.
             return failure(503,str(exc),actor,traceback.format_exc())
-        except (ValueError,TypeError) as exc:
+        except (ValueError,TypeError,RecursionError) as exc:
             return failure(400,str(exc),actor,traceback.format_exc())
 
 def failure(status,reason,actor=None,trace=None):
