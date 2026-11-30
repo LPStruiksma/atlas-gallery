@@ -371,6 +371,23 @@ private fun DeclutterReviewScreen(
         )
     }
 
+    // DIAG #1318 (throwaway branch, never merged): outer host Compose insets.
+    // Read inside snapshotFlow, not composition, so no recomposition is added.
+    val diagIme = WindowInsets.ime
+    val diagSafe = WindowInsets.safeDrawing
+    val diagDensity = LocalDensity.current
+    val diagView = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(diagView) {
+        androidx.compose.runtime.snapshotFlow {
+            diagIme.getBottom(diagDensity) to diagSafe.getBottom(diagDensity)
+        }.collect { (ime, safe) ->
+            android.util.Log.i("ATLAS_WINDOWS", "DIAG1318 declutter-host t=${android.os.SystemClock.uptimeMillis()} " +
+                "view=${System.identityHashCode(diagView)} composeImePx=$ime safeDrawingBottomPx=$safe " +
+                "viewSize=${diagView.width}x${diagView.height} " +
+                "rawIme=${diagView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.ime())?.bottom} " +
+                "density=${diagDensity.density}")
+        }
+    }
     // The page and its header must inherit the same light/dark ink as other
     // gallery routes. A background modifier alone does not set LocalContentColor.
     Surface(Modifier.fillMaxSize(), color = AtlasPageColor,

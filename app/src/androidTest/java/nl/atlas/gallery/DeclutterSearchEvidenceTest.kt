@@ -215,10 +215,14 @@ class DeclutterSearchLandscapeEvidenceTest {
             rule.onNodeWithTag("atlas-declutter-review").performClick()
             for (theme in listOf("light", "dark")) {
                 rule.runOnIdle { dark = theme == "dark" }
+                diag1318(automation, "$theme before-open")
                 rule.onNodeWithTag("atlas-search-expand").performClick()
                 rule.awaitThat("search panel") { rule.exists(hasTestTag("atlas-search-expanded")) }
+                diag1318(automation, "$theme after-open")
                 rule.typeInSearchPanel("beach") // waits for the fixed system IME to be shown and still
+                diag1318(automation, "$theme after-type")
                 rule.awaitWindowSettled() // the popup and host may resize after IME arrival
+                diag1318(automation, "$theme after-settle")
                 // #781: a visible IME is not proof that the host received its
                 // inset. Never pass on the pre-IME/two-row popup: report both
                 // windows and the system keyboard's bounds if it persists.
@@ -227,10 +231,12 @@ class DeclutterSearchLandscapeEvidenceTest {
                         rule.exists(hasTestTag("atlas-search-single-row"))
                     }
                 } catch (failure: AssertionError) {
+                    diag1318(automation, "$theme timeout")
                     val state = landscapeImeReport(automation)
                     Log.e("ATLAS_EVIDENCE", "declutter-781 landscape IME timeout: $state")
                     throw AssertionError("${failure.message}; IME/window trace: $state", failure)
                 }
+                diag1318(automation, "$theme single-row-seen")
                 rule.waitForIdle()
                 // #702: the full counted action must be a real visible,
                 // enabled >=48dp target; a one-pixel blue sliver is not enough.
@@ -286,6 +292,67 @@ class DeclutterSearchLandscapeEvidenceTest {
                 automation.setRotation(UiAutomation.ROTATION_UNFREEZE)
             }
         }
+
+    /**
+     * DIAG #1318 (throwaway branch, never merged): one log line per checkpoint
+     * with monotonic time, every Compose root window (identity, screen origin,
+     * size, focus, raw IME inset), the host Activity's soft-input mode and
+     * content view, the real IME window bounds and the six controls' screen
+     * bounds. Logged under ATLAS_WINDOWS, which the stress lane keeps.
+     */
+    private fun diag1318(automation: UiAutomation, label: String) {
+        val line = runCatching {
+            automation.serviceInfo = automation.serviceInfo.apply {
+                flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            }
+            val imeWindows = automation.windows
+                .filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                .map { w -> Rect().also { w.getBoundsInScreen(it) }.toShortString() }
+            val views = rule.rootViews()
+            val roots = views.mapIndexed { i, view ->
+                onMainThread {
+                    val loc = IntArray(2).also { view.getLocationOnScreen(it) }
+                    val insets = view.rootWindowInsets
+                    "#$i id=${System.identityHashCode(view)} origin=${loc[0]},${loc[1]} " +
+                        "size=${view.width}x${view.height} focus=${view.hasWindowFocus()} " +
+                        "rawIme=${insets?.getInsets(WindowInsets.Type.ime())?.bottom} " +
+                        "imeVisible=${insets?.isVisible(WindowInsets.Type.ime())}"
+                }
+            }
+            val host = run {
+                var mode: Int? = null
+                var content = ""
+                rule.activityRule.scenario.onActivity { a ->
+                    mode = a.window.attributes.softInputMode
+                    val c = a.findViewById<android.view.View>(android.R.id.content)
+                    val loc = IntArray(2).also { c.getLocationOnScreen(it) }
+                    content = "content=${c.width}x${c.height}@${loc[0]},${loc[1]} " +
+                        "decorFits=${a.window.decorView.fitsSystemWindows} " +
+                        "density=${a.resources.displayMetrics.density}"
+                }
+                "softInputMode=$mode $content"
+            }
+            val controls = listOf("atlas-scoped-search-field", "atlas-search-scope-screen",
+                "atlas-search-scope-library", "atlas-search-close", "atlas-header-back",
+                "atlas-declutter-trash", "atlas-search-single-row", "atlas-search-expanded")
+                .joinToString(" ") { tag ->
+                    val nodes = rule.onAllNodes(hasTestTag(tag))
+                        .fetchSemanticsNodes(atLeastOneRootRequired = false)
+                    if (nodes.isEmpty()) "$tag=absent" else nodes.joinToString(",", "$tag=") { n ->
+                        val rootView = (n.root as? ViewRootForTest)?.view
+                        val origin = rootView?.let { v ->
+                            onMainThread { IntArray(2).also { v.getLocationOnScreen(it) } }
+                        }
+                        val b = n.boundsInWindow
+                        "root${System.identityHashCode(rootView)}:screen[" +
+                            "${b.left.toInt() + (origin?.get(0) ?: 0)},${b.top.toInt() + (origin?.get(1) ?: 0)}][" +
+                            "${b.right.toInt() + (origin?.get(0) ?: 0)},${b.bottom.toInt() + (origin?.get(1) ?: 0)}]"
+                    }
+                }
+            "t=${android.os.SystemClock.uptimeMillis()} IME=$imeWindows $host roots=$roots controls: $controls"
+        }.getOrElse { "diag unavailable: ${it.javaClass.simpleName}: ${it.message}" }
+        Log.i("ATLAS_WINDOWS", "DIAG1318 test[$label] $line")
+    }
 
     /** Failure-only: host/popup insets and the REAL IME window's screen bounds. */
     private fun landscapeImeReport(automation: UiAutomation): String = runCatching {
