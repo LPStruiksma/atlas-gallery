@@ -1,0 +1,121 @@
+package nl.atlas.gallery.featuresharedalbums
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class SharedContractTest {
+    private val alice = Principal("provider", "alice", 1)
+    private val bob = Principal("provider", "bob", 2)
+    private val album = AlbumId("provider", "album", "incarnation1")
+    private val other = album.copy(incarnation = "incarnation2")
+    private fun item(id: String, time: Long?, entitled: Boolean = true, still: Still? = Still(20, 10, 90, false)) =
+        SharedItem(id, "alice", entitled, time, still)
+    private fun snapshot(items: List<SharedItem> = emptyList(), complete: Boolean = true, revision: String = "10",
+                         roles: List<Member> = listOf(Member("alice", Role.OWNER))) =
+        Snapshot(revision, roles, true, items, complete, 999)
+    @Test fun currentRequestAndIncarnationNotRevisionOrder() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        val first = session.beginRead(album)!!
+        val second = session.beginRead(album)!!
+        assertFalse(session.publish(first, snapshot(listOf(item("old", 1)))))
+        assertTrue(session.publish(second, snapshot(listOf(item("new", 2)))))
+        assertFalse(session.publish(second, snapshot(listOf(item("duplicate", 3)))))
+        val recreated = session.beginRead(other)!!
+        assertEquals(Availability.UNAVAILABLE, session.projection(album).availability)
+        assertTrue(session.publish(recreated, snapshot(revision = "1")))
+        assertEquals(Availability.EMPTY, session.projection(other).availability)
+        assertNull(session.beginRead(other.copy(incarnation = "")))
+        session.switchAccount(bob)
+        assertFalse(session.publish(recreated, snapshot()))
+        assertEquals(Availability.UNAVAILABLE, session.projection(other).availability)
+    }
+    @Test fun entitlementCompletenessAndStillGeometry() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        val key = session.beginRead(album)!!
+        val items = listOf(item("private", 100, false), item("a", 9), item("a", 9),
+            item("b", 8, still = Still(10, 20, 0, true)), item("c", 7, still = null),
+            item("d", null), item("e", 6), item("f", 5))
+        assertTrue(session.publish(key, snapshot(items, false)))
+        val row = session.projection(album)
+        assertNull(row.count)
+        assertTrue(row.provisional)
+        assertEquals(9L, row.latestContribution)
+        assertEquals(listOf("a", "b", "e", "f"), row.stills.map { it.item.id })
+        assertEquals(0.5, row.stills.first().aspect, 0.0001)
+        assertTrue(row.stills[1].poster)
+        assertEquals(setOf("a","b","c","d","e","f"), row.items.map { it.id }.toSet())
+        val next = session.beginRead(album)!!
+        assertTrue(session.publish(next, snapshot(items)))
+        assertEquals(6, session.projection(album).count)
+        session.invalidate(album, Availability.OFFLINE)
+        assertTrue(session.projection(album).items.isEmpty())
+        assertFalse(session.publish(next, snapshot(items)))
+    }
+    @Test fun conflictingMembershipAndUnknownEntitlementDeny() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        val key = session.beginRead(album)!!
+        assertFalse(session.publish(key, snapshot(listOf(item("x", 1)), roles =
+            listOf(Member("alice", Role.VIEWER), Member("alice", Role.OWNER)))))
+        assertEquals(Availability.REVOKED, session.projection(album).availability)
+        val next = session.beginRead(album)!!
+        assertFalse(session.publish(next, snapshot(roles = emptyList())))
+        assertTrue(session.projection(album).items.isEmpty())
+    }
+    @Test fun roleMatrixAndInviteClock() {
+        val expected = mapOf(
+            Kind.CREATE to setOf(Role.OWNER,Role.CONTRIBUTOR,Role.VIEWER,Role.NONMEMBER),
+            Kind.ACCEPT to setOf(Role.NONMEMBER),
+            Kind.INVITE to setOf(Role.OWNER),
+            Kind.REVOKE_INVITE to setOf(Role.OWNER),
+            Kind.CONTRIBUTE to setOf(Role.OWNER,Role.CONTRIBUTOR),
+            Kind.REMOVE_OWN_ITEM to setOf(Role.OWNER,Role.CONTRIBUTOR),
+            Kind.REMOVE_OTHER_ITEM to setOf(Role.OWNER),
+            Kind.REMOVE_MEMBER to setOf(Role.OWNER),
+            Kind.REMOVE_OWNER to emptySet(),
+            Kind.LEAVE to setOf(Role.OWNER,Role.CONTRIBUTOR,Role.VIEWER),
+            Kind.CLOSE to setOf(Role.OWNER))
+        for (role in Role.entries) for (kind in Kind.entries) {
+            assertEquals("$role $kind", role in expected.getValue(kind),
+                roleAllows(role, kind, otherOwner = true))
+        }
+        assertFalse(roleAllows(Role.OWNER, Kind.LEAVE, otherOwner = false))
+        assertFalse(roleAllows(Role.OWNER, Kind.LEAVE, otherOwner = null))
+        assertFalse(InviteState.EXPIRED.visible(0, 100))
+        assertFalse(InviteState.PENDING.visible(200, 100))
+        assertTrue(InviteState.PENDING.visible(0, 100))
+        assertFalse(InviteState.UNKNOWN.visible(0, 100))
+        assertFalse(InviteState.REVOKED.visible(0, 100))
+    }
+    @Test fun commandRetryConflictFreshReadabilityAndLateOutcome() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        val request = session.beginRead(album)!!
+        assertTrue(session.publish(request, snapshot()))
+        val cmd = session.command(album, Kind.CONTRIBUTE, "op", "10",
+            Payload(selected = listOf("photo")))!!
+        val authority = Authority(alice, album, "10", Role.OWNER, true)
+        assertEquals(Decision.ALLOW, session.authorize(cmd, authority, mapOf("photo" to true)))
+        assertEquals(Decision.DENY, session.authorize(cmd, authority, mapOf("photo" to false)))
+        assertEquals(Decision.CONFLICT, session.authorize(cmd.copy(payload = Payload(selected = listOf("other"))),
+            authority, mapOf("other" to true)))
+        assertEquals(Decision.CONFLICT, session.authorize(cmd, authority.copy(revision = "11"), mapOf("photo" to true)))
+        assertTrue(session.admitOutcome(cmd))
+        session.switchAccount(bob)
+        assertFalse(session.admitOutcome(cmd))
+        assertEquals(Decision.DENY, session.authorize(cmd, authority, mapOf("photo" to true)))
+        session.switchAccount(null)
+        assertFalse(session.admitOutcome(cmd))
+    }
+    @Test fun diagnosticPreservesUnknownFieldsAndOnlyOmitsSensitiveValues() {
+        val record = mapOf("reason" to "timeout secret-value", "novel" to "raw trace 123",
+            "revision" to "10", "invite" to "secret-value")
+        val diagnostic = Diagnostic.from(record, setOf("secret-value"))
+        assertEquals("timeout [omitted]", diagnostic.fields["reason"])
+        assertEquals("raw trace 123", diagnostic.fields["novel"])
+        assertEquals("10", diagnostic.fields["revision"])
+        assertFalse(diagnostic.toString().contains("secret-value"))
+    }
+}
