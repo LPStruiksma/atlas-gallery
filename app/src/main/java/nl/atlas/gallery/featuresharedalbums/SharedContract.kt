@@ -22,13 +22,14 @@ data class Still(val width: Int, val height: Int, val orientation: Int, val post
 data class SharedItem(val id: String, val contributor: String, val entitled: Boolean?,
                       val contributionTime: Long?, val still: Still?)
 data class Snapshot(val principal: Principal, val album: AlbumId, val revision: String, val members: List<Member>, val completeMembers: Boolean,
-                    val items: List<SharedItem>, val completeItems: Boolean, val providerTotal: Int? = null)
+                    val items: List<SharedItem>, val completeItems: Boolean, val providerTotal: Int? = null, val title: String? = null)
 enum class Availability { LOADING, EMPTY, READY, ERROR, OFFLINE, REVOKED, UNAVAILABLE }
 data class StillReference(val item: ItemId, val width: Int, val height: Int, val orientation: Int,
                           val aspect: Double, val poster: Boolean)
 data class Projection(val availability: Availability, val items: List<ItemId> = emptyList(),
                       val count: Int? = null, val latestContribution: Long? = null,
-                      val provisional: Boolean = false, val stills: List<StillReference> = emptyList())
+                      val provisional: Boolean = false, val stills: List<StillReference> = emptyList(),
+                      val title: String? = null)
 data class ReadKey internal constructor(val principal: Principal, val album: AlbumId, val epoch: Long, val token: Long)
 
 enum class Kind { CREATE, ACCEPT, INVITE, REVOKE_INVITE, CONTRIBUTE, REMOVE_OWN_ITEM,
@@ -62,7 +63,6 @@ data class CommandOutcome(val command: Command, val status: CommandStatus, val r
 // credentials/private data embedded in raw error text. Keep every other field verbatim.
 class Diagnostic private constructor(val entries: List<Pair<String, String>>) {
     // List retains every field even when two sensitive field names redact identically.
-    val fields: Map<String, String> get() = entries.toMap()
     companion object {
         fun from(raw: Map<String, String>, sensitiveValues: Set<String>): Diagnostic {
             val values = sensitiveValues.filter { it.isNotEmpty() }.sortedByDescending { it.length }
@@ -159,7 +159,7 @@ class SharedSession {
             items = ordered.map { ItemId(key.album, it.id) },
             count = if (complete) entitled.size else null,
             latestContribution = entitled.mapNotNull { it.contributionTime }.maxOrNull(),
-            provisional = !complete || entitled.any { it.contributionTime == null }, stills = refs)
+            provisional = !complete || entitled.any { it.contributionTime == null }, stills = refs, title = snapshot.title)
         return true
     }
 
