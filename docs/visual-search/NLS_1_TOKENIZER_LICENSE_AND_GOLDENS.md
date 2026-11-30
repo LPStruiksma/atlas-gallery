@@ -36,7 +36,7 @@ The tests check EN/NL ASCII case folding, Unicode preservation, no automatic BOS
 
 ## Golden vectors
 
-`tools/visual_search_bench/data/nls1_tokenizer_goldens.json` (`status: verified`) holds six cases generated from the hash-verified bytes: EN and NL ASCII-lowercase, EN and NL Unicode, empty text and a long input that truncates with sticky EOS. Each has 64 IDs, right-padded with PAD=0. Verification means tokenizer provenance and token-ID generation, not a redistribution licence.
+`tools/visual_search_bench/data/nls1_tokenizer_goldens.json` (`status: verified`) holds **223 cases** generated with SentencePiece 0.2.3 from the hash-verified bytes: the 6 base contract cases, all 66 NLS-0 English and Dutch queries from `tools/visual_search_bench/data/nls0_queries.json`, and 151 additional cases covering EN/NL photo-search queries, accents and diacritics (NFC/NFD and non-ASCII uppercase), emoji (single, ZWJ, flags, skin tones, keycaps), digits and dates, punctuation and special/user-defined literals, mixed case, whitespace runs (including 31/32/33-space runs, tabs, newlines, NBSP, ZWSP), 63/64/65-token truncation boundaries, very long inputs, and byte-fallback/non-Latin scripts. Each has 64 IDs, right-padded with PAD=0. Verification means tokenizer provenance and token-ID generation, not a redistribution licence.
 
 The offline generator enforces the pinned digest before loading the model. To regenerate or check, with the bytes stored outside the checkout and SentencePiece 0.2.3 installed outside application dependencies:
 
@@ -44,3 +44,16 @@ The offline generator enforces the pinned digest before loading the model. To re
 python3 tools/visual_search_bench/nls1_tokenizer_golden.py --generate --model /outside/git/gemma_tokenizer.model
 python3 tools/visual_search_bench/nls1_tokenizer_golden.py --check --model /outside/git/gemma_tokenizer.model
 ```
+
+## Pure-Kotlin JVM encoder and parity (NLS-1E-K, #1262)
+
+`app/src/main/java/nl/atlas/gallery/featurevisual/nls/tokenizer/GemmaSentencePiece.kt` implements a dependency-free SentencePiece BPE encoder for the pinned Gemma model using a hand-written protobuf reader and compact primitive arrays (flat UTF-8 piece byte pool, offset/length/score arrays, open-addressing hash table for the 255,495 `NORMAL` pieces, 256-entry `<0x00>..<0xFF>` byte-fallback table, and a compact byte trie for the 245 `USER_DEFINED` pieces). On load it verifies the pinned byte size (4,241,111 bytes), SHA-256 digest, `model_type=BPE`, `vocab_size=256000`, special token IDs (`PAD=0`, `EOS=1`, `BOS=2`, `UNK=3`), `byte_fallback=true`, and `NormalizerSpec` (`identity`, empty `precompiled_charsmap`, `add_dummy_prefix=false`, `remove_extra_whitespaces=false`, `escape_whitespaces=true`), rejecting mismatches with the raw reason.
+
+`app/src/test/java/nl/atlas/gallery/featurevisual/nls/tokenizer/GemmaSentencePieceTest.kt` downloads the pinned model into the build temp directory (verifying SHA-256; reporting `SKIPPED` with the full raw error if unavailable) and checks every golden case token-for-token.
+
+- **Historical parity result (2026-11-30, OpenJDK 21 JVM, superseded PR #1289):** **225/225** golden cases matched token-for-token (not skipped), as reported by the original Dev seat. The current 223-case corpus removes two optional contact-shaped fixtures flagged by the public-text guard; every retained case and token vector is unchanged. Exact-head non-skipped JVM parity for this revision still requires CI evidence.
+- **Measured JVM speed (1,000 timed iterations after 200-iteration warmup):**
+  - Model load from file: **318.0 ms**
+  - Short NLS-0 query (`"A woman in a red dress sitting down."`, padded to 64 IDs): **8.2 µs** median
+  - Full 64-token truncated query (`truncate_sticky_eos`, 160 words truncated with sticky EOS at index 63): **937.6 µs** (0.94 ms) median, **1,125.8 µs** mean
+
