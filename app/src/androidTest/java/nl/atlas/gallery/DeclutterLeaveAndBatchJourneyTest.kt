@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.KeyboardRule
+import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import org.junit.Assert.assertEquals
@@ -42,6 +43,11 @@ class DeclutterLeaveAndBatchJourneyTest {
 
     private fun stage(count: Int) {
         repeat(count) { i ->
+            // S24DisplayRule changes display size/density before the activity starts.
+            // The real window insets can still move while Compose reports idle.
+            // Wait for the focused window and stable insets before each physical tap;
+            // do not retry a delivered pointer or relax the tap's geometry checks.
+            rule.awaitWindowSettled()
             rule.tap(hasTestTag("atlas-declutter-discard")) {
                 rule.exists(hasText("Review staged (${i + 1})"))
             }
@@ -61,6 +67,7 @@ class DeclutterLeaveAndBatchJourneyTest {
             }
         }
         stage(20)
+        rule.awaitWindowSettled()
         rule.tap(hasContentDescription("Back to Gallery")) {
             rule.exists(hasText("Baseline exited"))
         }
@@ -80,6 +87,7 @@ class DeclutterLeaveAndBatchJourneyTest {
             }
         }
         stage(201)
+        rule.awaitWindowSettled()
         rule.tap(hasTestTag("atlas-declutter-review")) {
             rule.exists(hasTestTag("atlas-declutter-trash"))
         }
@@ -106,9 +114,11 @@ class DeclutterLeaveAndBatchJourneyTest {
             }
         }
         stage(1)
+        rule.awaitWindowSettled()
         rule.tap(hasTestTag("atlas-declutter-review")) {
             rule.exists(hasTestTag("atlas-declutter-trash"))
         }
+        rule.awaitWindowSettled()
         rule.tap(hasText("Keep")) {
             rule.exists(hasText("No staged files yet"))
         }
@@ -117,6 +127,7 @@ class DeclutterLeaveAndBatchJourneyTest {
             assertEquals(0, requests)
             generation++
         }
+        rule.awaitWindowSettled()
         rule.onNodeWithTag("atlas-declutter-complete").assertExists()
         rule.onNodeWithText("All 1 items reviewed.").assertExists()
         Log.i("ATLAS_TIDY_B1", "baseline: review-row Keep saved identity; reopened source has no undecided photo")
