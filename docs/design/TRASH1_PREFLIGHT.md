@@ -2,7 +2,7 @@
 
 Parent [#1188](https://github.com/LPStruiksma/atlas-gallery/issues/1188); evidence unit [#1260](https://github.com/LPStruiksma/atlas-gallery/issues/1260). **Checkpoint, not an acceptance receipt.** Nothing ships to Atlas and none of these frames are implementation screenshots. No owner media, permission changes or production behavior changes.
 
-## Provider evidence matrix (not yet run)
+## Provider evidence matrix (not accepted)
 
 Official API reference: [MediaStore](https://developer.android.com/reference/android/provider/MediaStore) (API 30 adds trash/delete requests and the trashed-match argument), [shared media](https://developer.android.com/training/data-storage/shared/media) (ownership affects access and modification consent). These are platform contracts, not observed provider behavior. [Samsung Gallery Trash help](https://www.samsung.com/ca/support/mobile-devices/use-the-trash-feature-of-the-gallery-app-on-your-samsung-galaxy-device/) describes viewing, restoring and deleting Gallery items; Atlas layout follows [Quiet Frame](QUIET_FRAME.md) and [One Atlas](ONE_ATLAS.md), not Samsung's UI. Do not copy a fixed retention period: derive display from actual expiry when known.
 
@@ -12,7 +12,7 @@ Official API reference: [MediaStore](https://developer.android.com/reference/and
 | 30 | legacy read / denied | unverified | unverified | unverified | no workflow input |
 | 33 | full / denied | unverified | unverified | unverified | no workflow input |
 | 34 | full / selected / denied | unverified | unverified | unverified | manual workflow input exists; no run |
-| 35 | actual grant logged by probe | unverified | unverified | request construction only; outcome unverified | normal review trigger; no run yet |
+| 35 | actual grant logged by probe | unverified | unverified | request construction only; outcome unverified | first exact-head run failed in cleanup; see below |
 | 36 | full / selected / denied | unverified | unverified | unverified | SDK compile is not emulator coverage |
 
 Probe: `app/src/androidTest/java/nl/atlas/gallery/TrashCapabilityProbeTest.kt`. It checks emulator identity before inserting three uniquely named rows: an active sentinel, a photo and a video. No shell identity adoption; logs actual Atlas UID/package and grants, exact fixture ID-scoped collection queries (default, MATCH_ONLY, MATCH_INCLUDE), row owner, trashed state and expiry, read/decode results, direct own-row restore and deletion, request construction, errors and cleanup. Native request construction and discarding an unlaunched pending intent do **not** prove cancellation or approval. No attempt to claim independent ownership using a different directory or instrumentation context. Null expiry is recorded if observed; already-expired provider behavior is not covered.
@@ -25,6 +25,8 @@ adb logcat -d -s ATLAS_TRASH1260:I
 ```
 
 For standard exact-head CI, Review requests `emulator:run` after code pass; existing trigger hardcodes API 35. The build workflow exposes 34/35 manually, no 29/30/33/36. No new recurring job. Verify that raw probe lines survive in the instrumentation output; if not, coordinate a narrow harness change to retain this tag. CI not executed by this connector seat.
+
+**API 35 first run:** [shard 0 log](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46346915852/job/141613408092), head `8033a575f5c79baf251476272814172569207f1b`, failed in `ownPhotoAndVideoTrashLifecycle`: `Synthetic cleanup failed: java.lang.SecurityException: nl.atlas.gallery has no access to content://media/external_primary/images/media/1000006286`. [Shard 0 evidence artifact](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46346915852/artifacts/15346381061) retains the run output. The original code attempted cleanup even after a successful exact-URI permanent delete. The correction records only a one-row direct delete as terminal and does not issue a second delete for that URI; every other created URI still receives cleanup, and cleanup errors still fail the test. This is a source-based diagnosis, not a confirmed provider cause; the corrected head must execute the probe and retain its raw trace before making any lifecycle claim.
 
 **Follow-up required before #1260 completion:** independent fixture producer (separate process/UID with asserted owner, not merely a different path), native restore/delete cancel and approval with explicit exact URI requests and result reconciliation, dedicated grant transitions (permission revoke kills target process), API 29 existing-behavior check, API 30/33 and 34/35 grant matrix, API 36 if supported, null/expired observations, exact-run evidence on parent. Strategy should coordinate these narrowly rather than expand production manifest/CI authority.
 

@@ -41,6 +41,7 @@ class TrashCapabilityProbeTest {
     private val context = instrumentation.targetContext
     private val resolver = context.contentResolver
     private val created = mutableListOf<Uri>()
+    private val confirmedDeleted = mutableSetOf<Uri>()
     private val nonce = UUID.randomUUID().toString()
 
     @Test fun ownPhotoAndVideoTrashLifecycle() {
@@ -89,7 +90,11 @@ class TrashCapabilityProbeTest {
                 if (trashedRows(uri, isVideo) == 1) {
                     attempt("direct owner permanent delete $uri") {
                         requireFixture(uri)
-                        resolver.delete(uri, null, null)
+                        resolver.delete(uri, null, null).also { rows ->
+                            // A positive exact-URI delete is terminal. A second delete
+                            // can be denied because the provider no longer has an owner row.
+                            if (rows == 1) confirmedDeleted += uri
+                        }
                     }
                     observe(uri, isVideo, "after-delete")
                 } else record("delete not attempted: trashed fixture not positively observed")
@@ -99,6 +104,10 @@ class TrashCapabilityProbeTest {
             try {
                 // All entries are exact URIs returned by this invocation's inserts.
                 val failures = created.mapNotNull { uri ->
+                    if (uri in confirmedDeleted) {
+                        record("cleanup $uri skipped: earlier exact-URI delete returned one row")
+                        return@mapNotNull null
+                    }
                     runCatching { record("cleanup $uri rows=${resolver.delete(uri, null, null)}") }
                         .exceptionOrNull()?.also { record("cleanup $uri ${Log.getStackTraceString(it)}") }
                 }
