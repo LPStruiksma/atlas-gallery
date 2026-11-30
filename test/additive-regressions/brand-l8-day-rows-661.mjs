@@ -44,3 +44,13 @@ test('day rows keep selection, fast scroll with the held sphere, and TalkBack st
   assert.match(gallery, /dayMediaRange\(rowIndex\)/, 'a day heading selects its day');
   assert.match(gallery, /heading\(\)/);
 });
+
+test('day boundaries are independent of visible headings and fast-scroll month caching uses the active timestamp and zone', () => {
+  const planner = read(grid + 'DayZoomRows.kt');
+  const gallery = read(grid + 'AtlasRatioGallery.kt');
+  assert.match(planner, /startsDayGroup = first \|\| day != previousDay/);
+  assert.match(planner, /!rows\[r\]\.startsDayGroup/);
+  assert.match(gallery, /toggleDaySelection\(now, uris\)/);
+  assert.match(gallery, /remember\(millis, zone, locale\)\s*\{\s*dayRowsMonthLabel\(millis, zone, locale\)/);
+  assert.doesNotMatch(gallery, /remember\(millis \/ 86_400_000L/);
+});

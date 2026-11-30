@@ -397,7 +397,7 @@ fun AtlasRatioGallery(
                                 if (sink != null && now != null) {
                                     val uris = ready.dayMediaRange(rowIndex)
                                         .mapNotNull { items.getOrNull(it)?.uri }
-                                    sink(if (uris.all { it in now }) now - uris.toSet() else now + uris)
+                                    sink(toggleDaySelection(now, uris))
                                 }
                             }
                         )
@@ -565,9 +565,9 @@ private fun DayRowsFastScroll(
     val media = items.getOrNull(mediaIndex)
     val locale = java.util.Locale.getDefault()
     val millis = media?.let { dateOf?.invoke(it) } ?: 0L
-    val label = if (dateOf != null && millis > 0L) remember(millis / 86_400_000L, locale) {
-        java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", locale)
-            .format(java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()))
+    val zone = java.time.ZoneId.systemDefault()
+    val label = if (dateOf != null && millis > 0L) remember(millis, zone, locale) {
+        dayRowsMonthLabel(millis, zone, locale)
     } else fastScrollPositionLabel(mediaIndex, items.size)
     TimelineFastScroller(
         fraction = shown,

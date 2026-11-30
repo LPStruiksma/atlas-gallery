@@ -142,6 +142,43 @@ class DayZoomRowsTest {
         assertTrue(noBand.rows.all { it.headerPx == 0 })
     }
 
+    @Test fun dayHeadingSelectionNeverCrossesAnUndatedGroup() {
+        for (stop in listOf(GalleryZoomStop.ORIGINAL, GalleryZoomStop.LARGE, GalleryZoomStop.MEDIUM)) {
+            for (days in listOf(listOf(20_000L, 20_000L, null, null, 19_999L, 19_999L),
+                listOf(null, null, 19_999L, 19_999L, 20_000L, 20_000L),
+                listOf(20_000L, 20_000L, null, null))) {
+                val items = days.mapIndexed { i, day -> DayMedia("k$i", 1f, day) }
+                for (band in listOf(header, 0)) {
+                    val layout = planDayRows(items, options(stop, headerPx = band))
+                    for (i in days.indices.filter { days[it] != null && (it == 0 || days[it - 1] != days[it]) }) {
+                        val row = layout.rowIndexOf(i)
+                        val expected = (i until days.size).takeWhile { days[it] == days[i] }
+                        val range = layout.dayMediaRange(row)
+                        assertEquals(expected, range.toList())
+                        val dayKeys = range.map { items[it].key }
+                        val unrelated = items.indices.filter { it !in expected }.map { items[it].key }.toSet()
+                        val selected = toggleDaySelection(unrelated, dayKeys)
+                        assertEquals(unrelated + dayKeys, selected)
+                        assertEquals(unrelated, toggleDaySelection(selected, dayKeys))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun fastScrollMonthUsesLocalCalendarAcrossUtcDayAndZoneBoundaries() {
+        val before = java.time.Instant.parse("2026-11-30T22:30:00Z").toEpochMilli()
+        val after = java.time.Instant.parse("2026-11-30T23:30:00Z").toEpochMilli()
+        val amsterdam = java.time.ZoneId.of("Europe/Amsterdam")
+        val utc = java.time.ZoneId.of("UTC")
+        val locale = java.util.Locale.US
+        assertEquals(before / 86_400_000L, after / 86_400_000L)
+        // The helper receives the active sort timestamp, for created or modified dates.
+        assertEquals("November 2026", dayRowsMonthLabel(before, amsterdam, locale))
+        assertEquals("December 2026", dayRowsMonthLabel(after, amsterdam, locale))
+        assertEquals("November 2026", dayRowsMonthLabel(after, utc, locale))
+    }
+
     @Test fun scrollTargetAndHitTestingAccountForHeadingsAndCentring() {
         // Enough photos after the second that its scroll target is not clamped at the end.
         val items = listOf(DayMedia("a", 0.45f, 3L), DayMedia("b", 1.5f, 3L)) +

@@ -128,10 +128,12 @@ fun planDayRows(
 
     fun emit(start: Int, count: Int, height: Int, widths: IntArray, leading: Int) {
         val day = items[start].day
-        val header = if (day != null && (first || day != previousDay)) options.dayHeaderPx else 0
+        val startsDayGroup = first || day != previousDay
+        val header = if (day != null && startsDayGroup) options.dayHeaderPx else 0
         val used = widths.sum() + gap * (count - 1)
         rows.add(RatioRow(start, count, top, height, widths.asList(),
-            spansFullWidth = leading == 0 && used == width, headerPx = header, leadingPx = leading))
+            spansFullWidth = leading == 0 && used == width, headerPx = header, leadingPx = leading,
+            startsDayGroup = startsDayGroup))
         top += header.toLong() + height + gap
         previousDay = day
         first = false
@@ -263,14 +265,24 @@ fun dayRowsRowAt(fraction: Float, rowCount: Int): Int {
     return (f * (rowCount - 1)).roundToInt().coerceIn(0, rowCount - 1)
 }
 
-/** All media of the day whose heading sits on row [headedRow]: up to the next heading. */
+/** All media in the headed row's day group, even when the next group has no heading. */
 fun RatioLayout.dayMediaRange(headedRow: Int): IntRange {
     val start = rows[headedRow].firstMediaIndex
     var end = start + rows[headedRow].mediaCount
     var r = headedRow + 1
-    while (r < rows.size && rows[r].headerPx == 0) {
+    while (r < rows.size && !rows[r].startsDayGroup) {
         end = rows[r].firstMediaIndex + rows[r].mediaCount
         r++
     }
     return start until end
 }
+
+/** Toggle only the media of the selected day, preserving every unrelated selection. */
+internal fun <T> toggleDaySelection(selected: Set<T>, day: List<T>): Set<T> =
+    if (day.all { it in selected }) selected - day.toSet() else selected + day
+
+/** Month of the active sort timestamp in the device calendar, not UTC. */
+internal fun dayRowsMonthLabel(
+    millis: Long, zone: java.time.ZoneId, locale: java.util.Locale
+): String = java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", locale)
+    .format(java.time.Instant.ofEpochMilli(millis).atZone(zone))

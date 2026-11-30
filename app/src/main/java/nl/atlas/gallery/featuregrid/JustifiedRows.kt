@@ -38,7 +38,9 @@ data class RatioRow(
     /** BRAND-L8: a day heading drawn above this row's cells, inside the same lazy item. */
     val headerPx: Int = 0,
     /** BRAND-L8: blank space before the first cell (a tall ORIGINAL photo is centred). */
-    val leadingPx: Int = 0
+    val leadingPx: Int = 0,
+    /** A day group boundary, even when its heading is absent (unknown date or no band). */
+    val startsDayGroup: Boolean = false
 ) {
     init {
         require(mediaCount > 0 && heightPx > 0 && cellWidthsPx.size == mediaCount)
