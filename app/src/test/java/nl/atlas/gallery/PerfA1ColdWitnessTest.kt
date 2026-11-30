@@ -80,4 +80,15 @@ class PerfA1ColdWitnessTest {
         assertEquals(listOf("repository" to "cancelled", "cache_publication" to "skipped_cancelled",
             "fresh_publication" to "published", "first_draw" to "fresh"), events)
     }
+
+    @Test fun fullExceptionTraceSurvivesTransportChunking() {
+        val cause = IllegalStateException("synthetic cause")
+        val failure = java.io.IOException("synthetic message " + "x".repeat(9000), cause)
+        failure.addSuppressed(java.io.IOException("synthetic suppressed"))
+        val chunks = coldWitnessTraceChunks(failure)
+        assertTrue(chunks.size > 1)
+        assertTrue(chunks.all { it.length <= 2000 })
+        val restored = String(java.util.Base64.getDecoder().decode(chunks.joinToString("")), Charsets.UTF_8)
+        assertEquals(failure.stackTraceToString(), restored)
+    }
 }
