@@ -118,6 +118,50 @@ class ReviewedPeopleProjectionTest {
         assertTrue(checks >= 292)
     }
 
+    @Test fun collectionStripUsesFourNewestDistinctAuthorizedFullPhotos() {
+        val records = (1L..7L).map { id ->
+            image(id, "fixture_$id.jpg").copy(takenAtMillis = id * 1000)
+        }
+        val denied = image(8, "denied.jpg").copy(takenAtMillis = 9000)
+        val video = image(9, "video.mp4", video = true).copy(takenAtMillis = 10000)
+        val ambiguous = records.last().copy(id = 10,
+            uri = "content://media/external/images/media/10")
+        val duplicate = records[5].copy(displayName = "alias.jpg")
+        val source = records.reversed() + listOf(denied, video, ambiguous, duplicate)
+        val person = PersonEntry(1, "Synthetic person",
+            source.map { it.absolutePath }.toSet())
+        val roster = listOf(person)
+        val projection = buildReviewedPeopleProjection(source, roster, "grant1",
+            isAuthorizedPrimaryImage = { it.id != 8L })
+        assertEquals(listOf(6L, 5L, 4L, 3L),
+            projection.recentPhotosByPersonId.getValue(1L).map { it.id })
+        assertEquals(4, projection.recentPhotosByPersonId.getValue(1L)
+            .map { it.uri }.distinct().size)
+        assertNull(currentReviewedPeopleProjectionOrNull(projection, source, roster, "grant2"))
+        val reduced = listOf(records.first())
+        val refreshed = buildReviewedPeopleProjection(reduced, roster, "grant2",
+            isAuthorizedPrimaryImage = { true })
+        assertEquals(reduced, refreshed.recentPhotosByPersonId.getValue(1L))
+        val revoked = buildReviewedPeopleProjection(emptyList(), roster, "grant3",
+            isAuthorizedPrimaryImage = { false })
+        assertTrue(revoked.recentPhotosByPersonId.getValue(1L).isEmpty())
+    }
+
+    @Test fun collectionStripsStayBoundedForFiveHundredNamedPeople() {
+        val records = (1L..20L).map { id ->
+            image(id, "fixture_$id.jpg").copy(takenAtMillis = id * 1000)
+        }
+        val roster = (1L..500L).map { id ->
+            PersonEntry(id, "Synthetic person $id", records.map { it.absolutePath }.toSet())
+        }
+        val result = buildReviewedPeopleProjection(records, roster, "grant",
+            isAuthorizedPrimaryImage = { true })
+        assertEquals(500, result.recentPhotosByPersonId.size)
+        assertTrue(result.recentPhotosByPersonId.values.all { photos ->
+            photos.map { it.id } == listOf(20L, 19L, 18L, 17L)
+        })
+    }
+
     @Test fun blankGrantRejected() {
         assertThrows(IllegalArgumentException::class.java) {
             buildReviewedPeopleProjection(emptyList(), emptyList(), "",
