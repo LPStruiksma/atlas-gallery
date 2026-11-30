@@ -51,11 +51,14 @@ python3 tools/visual_search_bench/nls1_tokenizer_golden.py --check --model /outs
 
 `app/src/test/java/nl/atlas/gallery/featurevisual/nls/tokenizer/GemmaSentencePieceTest.kt` downloads the pinned model into the build temp directory (verifying SHA-256; reporting `SKIPPED` with the full raw error if unavailable) and checks every golden case token-for-token.
 
-- **Historical parity result (2026-11-30, OpenJDK 21 JVM, superseded PR #1289):** **225/225** golden cases matched token-for-token (not skipped), as reported by the original Dev seat. The current 223-case corpus removes two optional contact-shaped fixtures flagged by the public-text guard; every retained case and token vector is unchanged. Exact-head non-skipped JVM parity for this revision still requires CI evidence.
+- **Historical parity result (2026-11-30, OpenJDK 21 JVM, superseded PR #1289):** **225/225** golden cases matched token-for-token (not skipped), as reported by the original Dev seat. The current 223-case corpus removes two optional contact-shaped fixtures flagged by the public-text guard; every retained case and token vector is unchanged. Exact-head non-skipped JVM parity for this revision is recorded below.
 - **Historical JVM speed (same [original Dev handoff](https://github.com/LPStruiksma/atlas-gallery/issues/1262#issuecomment-7270267178), 1,000 timed iterations after 200-iteration warmup; not a current CI measurement):**
   - Model load from file: **145.3 ms**
   - Short NLS-0 query (`"A woman in a red dress sitting down."`, padded to 64 IDs): **8.1 µs** median
   - Full 64-token truncated query (`truncate_sticky_eos`): **534.9 µs** median, **915.5 µs** p95, **537.8 µs** mean
 
-Acceptance requires a named, non-skipped exact-head JVM test result and the emitted `GemmaSentencePiece JVM parity PASSED: 223/223` line (including current timing). A green build without that evidence is not parity proof. The test emits the full raw download failure before reporting SKIPPED; the CI logging companion must surface that output as well.
+- **Current parity result (2026-11-30, exact-head CI, measured implementation head `719e6f0ebbafb91443c040e78f7acb45aa5862be`, [run 46419998939](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46419998939/job/141852406142)):** `allGoldenCasesMatchSentencePieceTokenForToken` PASSED, not skipped, and all six named `GemmaSentencePieceTest` methods passed. Raw line: `GemmaSentencePiece JVM parity PASSED: 223/223 cases matched; load=43.2ms; 64-token query median=194.6us p95=303.7us mean=207.2us; short NLS-0 query median=9.4us`. This docs-only follow-up commit is not itself a measured head.
+- **Current JVM speed (same run, CI runner):** model load **43.2 ms**; short NLS-0 query **9.4 µs** median; full 64-token truncated query **194.6 µs** median, **303.7 µs** p95, **207.2 µs** mean. The historical figures above came from a different machine and the earlier 225-case corpus; they are kept for provenance only.
+
+Acceptance required a named, non-skipped exact-head JVM test result with the `GemmaSentencePiece JVM parity PASSED: 223/223` line (including timing); the run above provides it. A green build without that evidence is not parity proof. The test emits the full raw download failure before reporting SKIPPED; the CI logging companion surfaces that output as well.
 
