@@ -60,11 +60,12 @@ public final class RecipientActivity extends Activity {
                 || !command.getExtras().keySet().equals(new java.util.HashSet<>(java.util.Arrays.asList("caseNonce", "invocationId", "phase")))
                 || command.getData() != null || command.getClipData() != null
                 || (command.getFlags() & GRANT_FLAGS) != 0 || awaiting) return false;
-        if (initial ? !("grant".equals(p) || "send".equals(p) || "revoke-grant".equals(p) || "stage-uncommitted".equals(p) || "cold-ungranted".equals(p) || "product-grant".equals(p)) : productCase || !n.equals(nonce)
+        if (initial ? !("grant".equals(p) || "send".equals(p) || "revoke-grant".equals(p) || "stage-uncommitted".equals(p) || "cold-ungranted".equals(p) || "product-grant".equals(p)) : !n.equals(nonce)
                 || !new java.util.HashSet<>(java.util.Arrays.asList("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder",
                         "publisher-reject-phase", "publisher-reject-extra", "publisher-reject-invocation",
                         "publisher-reject-replay", "publisher-reject-second-grant", "caller-control",
                         "revoke", "revoked-deny", "finish-revoked", "cancel-uncommitted", "canceled-post-kill", "finish-canceled")).contains(p)) return false;
+        if (!initial && productCase && !("reread".equals(p) || "post-kill".equals(p) || "status".equals(p))) return false;
         if (!initial && cancelCase != ("cancel-uncommitted".equals(p) || "canceled-post-kill".equals(p) || "finish-canceled".equals(p))) return false;
         if (!initial && cancelCase && (canceled != !"cancel-uncommitted".equals(p))) return false;
         if (!initial && ("revoke".equals(p) || "revoked-deny".equals(p) || "finish-revoked".equals(p))
@@ -75,7 +76,7 @@ public final class RecipientActivity extends Activity {
             revokeCase = "revoke-grant".equals(p);
             cancelCase = "stage-uncommitted".equals(p);
         }
-        nonce = n; invocation = i; phase = productCase ? "grant" : p;
+        nonce = n; invocation = i; phase = "product-grant".equals(p) ? "grant" : p;
         return true;
     }
 
@@ -293,7 +294,7 @@ public final class RecipientActivity extends Activity {
         publish(mime, null, null, error, true);
     }
 
-    // Product mode has one fixed component and phase in this substage, never a
+    // Product mode has one fixed component and bounded phases, never a
     // caller-selected package, URI, payload or arbitrary phase. No raw URI is published.
     private static boolean canonicalProductUri(Uri uri) {
         if (uri == null) return false;
@@ -386,6 +387,13 @@ public final class RecipientActivity extends Activity {
         }
         if (resultCode != RESULT_OK || data == null) { failure("PublisherRejected"); return; }
         if (productCase) {
+            if ("status".equals(phase)) {
+                if (data.getData() != null || data.getClipData() != null || (data.getFlags() & GRANT_FLAGS) != 0) {
+                    failure("UnexpectedGrant"); return;
+                }
+                publish(null, null, null, null, true);
+                return;
+            }
             if (!"grant".equals(phase) || !Intent.ACTION_SEND.equals(data.getAction())
                     || data.getData() != null || !PRODUCT_MIME.equals(data.getType())
                     || data.getClipData() == null || data.getClipData().getItemCount() != 1
@@ -434,7 +442,7 @@ public final class RecipientActivity extends Activity {
                 // grant-bearing client transaction, with actual Binder UID evidence.
                 try (android.content.ContentProviderClient client =
                              getContentResolver().acquireUnstableContentProviderClient(retained)) {
-                    if (client == null || !"application/octet-stream".equals(client.getType(retained)))
+                    if (client == null || !(productCase ? PRODUCT_MIME : "application/octet-stream").equals(client.getType(retained)))
                         throw new IllegalStateException("direct MIME");
                 }
             }

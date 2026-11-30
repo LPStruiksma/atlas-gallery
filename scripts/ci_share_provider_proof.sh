@@ -485,7 +485,7 @@ def android_user(s):
     return 100000 * int(m[1]) + 10000 + int(m[2]) if m else None
 def process(pkg, wanted_uid, site, expected_pid=None):
     # Fixed call sites and aggregate matching-row evidence only; never publish ps output.
-    observation = {"site": site, "actor": "publisher" if pkg == P else "recipient",
+    observation = {"site": site, "actor": "publisher" if pkg in (P, PRODUCT) else "recipient",
                    "stage": "package-uid", "packageUidMatch": None,
                    "matchingRowCount": None, "rowsComplete": False,
                    "mainNameCount": None, "secondaryNameCount": None,
@@ -535,12 +535,14 @@ def process(pkg, wanted_uid, site, expected_pid=None):
         return None
     # Only the post-kill absence poll may observe an old-PID same-UID
     # non-package teardown row as still present, never as absence.
-    if (site in ("post-kill-wait-absent", "cancel-post-kill-wait-absent") and pkg == P and expected_pid is not None
+    if ((site in ("post-kill-wait-absent", "cancel-post-kill-wait-absent") and pkg == P
+            or site == "product-post-kill-wait-absent" and pkg == PRODUCT) and expected_pid is not None
             and len(rows) == 1 and rows[0][0] == wanted_uid and rows[0][1] == expected_pid
             and rows[0][2] != pkg and not rows[0][2].startswith(pkg + ":")):
         observation["stage"] = "old-pid-teardown-present"
-        receipt["postKillTeardownSamples" if site == "post-kill-wait-absent"
-                else "cancelPostKillTeardownSamples"] += 1
+        receipt[{"post-kill-wait-absent": "postKillTeardownSamples",
+                 "cancel-post-kill-wait-absent": "cancelPostKillTeardownSamples",
+                 "product-post-kill-wait-absent": "productPostKillTeardownSamples"}[site]] += 1
         return rows[0][1]
     need(len(rows) == 1 and rows[0][0] == wanted_uid and rows[0][2] == pkg,
          "provider-phase-runner-unsupported", "not a unique main process")
@@ -689,6 +691,40 @@ def command(phase, publisher=False, initial=False):
     receipt["observations"].append({"recipient": rr, "publisher": pp})
     return rr, pp
 
+def product_positive_record(rr, phase):
+    need(rr["released"] is True and rr["ownerFinished"] is False
+         and rr["exceptionClass"] is None,
+         "provider-phase-grant-lost", "product positive phase failed")
+    if phase == "status":
+        need(all(rr[k] is None for k in ("mime", "length", "sha256")),
+             "provider-phase-grant-lost", "product status returned read data")
+    else:
+        need(phase in ("grant", "reread", "post-kill") and rr["mime"] == "image/png"
+             and rr["length"] == 69
+             and rr["sha256"] == "4258699ba0181027db1c32e7d9360339ccf87658015a24cd1424a0a5bd1b329c",
+             "provider-phase-grant-lost", "product recipient type/read/digest failed")
+
+def product_positive_controls():
+    good = {"released": True, "ownerFinished": False, "exceptionClass": None,
+            "mime": "image/png", "length": 69,
+            "sha256": "4258699ba0181027db1c32e7d9360339ccf87658015a24cd1424a0a5bd1b329c"}
+    status = dict(good, mime=None, length=None, sha256=None)
+    for phase in ("grant", "reread", "post-kill"):
+        product_positive_record(good, phase)
+    product_positive_record(status, "status")
+    for value, phase in ((dict(good, released=False), "reread"),
+                         (dict(good, ownerFinished=True), "post-kill"),
+                         (dict(good, length=68), "reread"),
+                         (dict(good, exceptionClass="SecurityException"), "post-kill"),
+                         (good, "status"), (status, "reread")):
+        try:
+            product_positive_record(value, phase)
+        except Failed as error:
+            need(str(error).startswith("provider-phase-grant-lost:"),
+                 "provider-phase-grant-lost", "product positive control wrong failure")
+        else:
+            fail("provider-phase-grant-lost", "product positive negative control accepted")
+
 def canonical_product_uri(uri):
     # Shape alone is not randomness or authorization. The future product phase
     # must join the actual returned URI and the sole framework-owned grant.
@@ -814,16 +850,20 @@ def no_grant():
 def same_owner(first, later):
     need(all(first[k] == later[k] for k in ("uid", "pid", "taskId", "activityInstanceId")),
          "recipient-grant-owner-lost", "recipient owner changed")
-def readiness(pid):
+def readiness(pid, pkg=P, actor_uid=None, provider_class=None):
+    actor_uid = publisher_uid if actor_uid is None else actor_uid
+    provider_class = P + ".FixtureProvider" if provider_class is None else provider_class
+    need(provider_class.startswith(pkg + "."), "provider-phase-runner-unsupported", "provider class/package mismatch")
+    component = re.escape(pkg) + r"/(?:" + re.escape(provider_class[len(pkg):]) + "|" + re.escape(provider_class) + ")"
     dump = shell("dumpsys", "activity", "providers")
     need("ACTIVITY MANAGER CONTENT PROVIDERS" in dump,
          "provider-phase-runner-unsupported", "provider dump header")
-    matches = re.findall(r"(?m)^  \* ContentProviderRecord\{[^\n]*" + re.escape(P) +
-                         r"/(?:\.|"+re.escape(P)+r"\.)FixtureProvider[^\n]*\}\s*\n((?:    [^\n]*\n?)*)", dump)
+    matches = re.findall(r"(?m)^  \* ContentProviderRecord\{[^\n]*" + component +
+                         r"[^\n]*\}\s*\n((?:    [^\n]*\n?)*)", dump)
     # A provider may be displayed in more than one map; require consistent unique block.
     matches = list(set(matches))
     need(len(matches) == 1 and re.search(r"\bproc=ProcessRecord\{[^}]*\b" + str(pid)
-         + ":" + re.escape(P) + r"/", matches[0]),
+         + ":" + re.escape(pkg) + r"/", matches[0]),
          "provider-phase-runner-unsupported", "provider record/identity unsupported")
     block = matches[0]
     connections = [l.strip() for l in block.splitlines() if l.strip().startswith("->")]
@@ -831,8 +871,8 @@ def readiness(pid):
         fail("provider-phase-runner-unsupported", "unparseable provider connection list")
     no_connection = not any(R in line for line in connections)
     dump = shell("dumpsys", "activity", "processes")
-    pattern = (r"(?m)^  \*APP\* UID " + str(publisher_uid) + r" ProcessRecord\{[^}]*\b"
-               + str(pid) + ":" + re.escape(P) + r"/[^}]*\}\s*\n((?:    [^\n]*\n?)*)")
+    pattern = (r"(?m)^  \*APP\* UID " + str(actor_uid) + r" ProcessRecord\{[^}]*\b"
+               + str(pid) + ":" + re.escape(pkg) + r"/[^}]*\}\s*\n((?:    [^\n]*\n?)*)")
     blocks = re.findall(pattern, dump)
     need(len(blocks) == 1, "provider-phase-runner-unsupported", "process block unsupported")
     adjs = re.findall(r"(?m)^\s*oom(?: adj)?: max=-?\d+ curRaw=-?\d+ setRaw=-?\d+ cur=-?\d+ set=(-?\d+)\s*$", blocks[0])
@@ -865,6 +905,8 @@ try:
     equivalence_controls()
     product_grant_controls()
     product_witness_controls()
+    product_positive_controls()
+    receipt["productPositiveRecordControls"] = "passed"
     receipt["productGrantParserControls"] = {"canonicalAccepted": True, "noncanonicalRejected": True, "invocationWitnessControlsPassed": True}
     normal_classes = defined_classes(normal_apk)
     product_permission_controls()
@@ -1441,11 +1483,7 @@ try:
         rr = record(R, inv, "grant", 2, rn)
         pp = record(PRODUCT, inv, "grant", 1, pn)
         recipient_actor(rr, recipient_uid, "product-grant-recipient")
-        need(rr["released"] is True and rr["ownerFinished"] is False
-             and rr["exceptionClass"] is None and rr["mime"] == "image/png"
-             and rr["length"] == 69
-             and rr["sha256"] == "4258699ba0181027db1c32e7d9360339ccf87658015a24cd1424a0a5bd1b329c",
-             "provider-phase-grant-lost", "product recipient type/read/digest failed")
+        product_positive_record(rr, "grant")
         need(pp["publisherUid"] == product_uid
              and process(PRODUCT, product_uid, "product-grant-publisher", pp["publisherPid"]) == pp["publisherPid"]
              and pp["verifiedCallerPackage"] == R and pp["outcome"] == "ok" and pp["grantIssuedCount"] == 1,
@@ -1464,8 +1502,78 @@ try:
         receipt["productInitialGrant"] = {"recipient": rr, "publisher": pp,
             "exactReturnedUriMatchesFramework": True, "soleReadOnlyActivityOwner": True,
             "privateWitnessRemoved": True, "sameBoot": True}
-        # Initial read and grant ownership are not the complete lifecycle proof.
-        fail("provider-phases-missing", "product initial grant joined; product lifecycle not implemented")
+        first_product = rr
+        old_product_pid = pp["publisherPid"]
+        def product_command(phase):
+            need(phase in ("reread", "post-kill", "status"),
+                 "provider-phases-missing", "unsupported product command")
+            inv = uuid.uuid4().hex
+            rn, pn = slot(R, inv), slot(PRODUCT, inv)
+            reply = shell("am", "broadcast", "-a", R + ".COMMAND", "-p", R,
+                          "--es", "caseNonce", NONCE, "--es", "invocationId", inv,
+                          "--es", "phase", phase)
+            need("Broadcast completed" in reply, "missing-result", "product command delivery failed")
+            result = record(R, inv, phase, 2, rn)
+            status = record(PRODUCT, inv, phase, 1, pn) if phase == "status" else None
+            recipient_actor(result, recipient_uid, "product-" + phase + "-recipient")
+            same_owner(first_product, result)
+            product_positive_record(result, phase)
+            if status is not None:
+                need(status["publisherUid"] == product_uid
+                     and process(PRODUCT, product_uid, "product-status-publisher", status["publisherPid"]) == status["publisherPid"]
+                     and status["verifiedCallerPackage"] == R and status["outcome"] == "ok"
+                     and status["grantIssuedCount"] == 1,
+                     "actor-mismatch", "product status identity or grant count")
+            need(files(PRODUCT) == expected[PRODUCT] and files(R) == expected[R] and not witness_files(),
+                 "duplicate-extra-result", "unexpected product record or witness")
+            need(grant(result, publisher=PRODUCT, product_mode=True) == snapshot,
+                 "provider-phase-grant-lost", "product grant or owner changed")
+            return result, status
+
+        read_again, _ = product_command("reread")
+        _, before_status = product_command("status")
+        need(before_status["publisherPid"] == old_product_pid,
+             "actor-mismatch", "product publisher changed before kill")
+        def product_eligible():
+            need(process(PRODUCT, product_uid, "product-pre-kill-publisher", old_product_pid) == old_product_pid
+                 and process(R, recipient_uid, "product-pre-kill-recipient", first_product["pid"]) == first_product["pid"],
+                 "provider-phase-runner-unsupported", "product actor continuity before kill")
+            state = readiness(old_product_pid, PRODUCT, product_uid, PRODUCT_PROVIDER)
+            return state if state["killEligible"] else None
+        poll(product_eligible, "publisher-not-background", "product publisher not eligible", 20)
+        need(grant(read_again, publisher=PRODUCT, product_mode=True) == snapshot,
+             "provider-phase-grant-lost", "product prekill grant changed")
+        product_ready = product_eligible()
+        need(product_ready is not None
+             and process(PRODUCT, product_uid, "product-pre-kill-final-publisher", old_product_pid) == old_product_pid
+             and process(R, recipient_uid, "product-pre-kill-final-recipient", first_product["pid"]) == first_product["pid"],
+             "provider-phase-runner-unsupported", "product immediate kill readiness changed")
+        receipt["productPreKill"] = {**product_ready, "publisherPid": old_product_pid,
+                                     "grantCount": 1, "sameOwner": True, "sameGrant": True}
+        receipt["productPostKillTeardownSamples"] = 0
+        receipt["productPostKillAbsenceObserved"] = False
+        shell("am", "kill", PRODUCT)  # verified job-owned synthetic proof APK only
+        poll(lambda: process(PRODUCT, product_uid, "product-post-kill-wait-absent", old_product_pid) is None,
+             "provider-phase-runner-unsupported", "old product publisher PID did not disappear", 15)
+        receipt["productPostKillAbsenceObserved"] = True
+        need(process(R, recipient_uid, "product-post-kill-recipient", first_product["pid"]) == first_product["pid"],
+             "recipient-died-with-provider", "product recipient PID changed")
+        need(grant(first_product, publisher=PRODUCT, product_mode=True) == snapshot,
+             "provider-phase-grant-lost", "product grant changed during publisher absence")
+        reopened, _ = product_command("post-kill")
+        new_product_pid = process(PRODUCT, product_uid, "product-post-kill-new-publisher", old_product_pid)
+        need(new_product_pid is not None and new_product_pid != old_product_pid,
+             "provider-phase-runner-unsupported", "new product publisher PID missing")
+        _, after_status = product_command("status")
+        need(after_status["publisherPid"] == new_product_pid
+             and shell("cat", "/proc/sys/kernel/random/boot_id") == receipt["bootId"],
+             "provider-phase-runner-unsupported", "product reconstruction or boot continuity")
+        receipt["productPostKill"] = {"oldPublisherPid": old_product_pid,
+            "newPublisherPid": new_product_pid, "recipientPid": reopened["pid"],
+            "sameOwner": True, "sameGrant": True, "sameBoot": True,
+            "grantCount": 1, "positiveRereadAndDigest": True}
+        # Positive reconstruction is not terminal, expiry, revocation or denial proof.
+        fail("provider-phases-missing", "product positive lifecycle joined; terminal and negative phases not implemented")
     receipt["outcome"] = "record-integrity-probe-pass"
 except Failed as e:
     receipt["outcome"] = "failed"
