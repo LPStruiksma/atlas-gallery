@@ -154,20 +154,27 @@ test('#968: the S24 display rule waits for the navigation bar at the new density
     new URL('../../app/src/androidTest/java/nl/atlas/gallery/S24DisplayRule.kt', import.meta.url),
     'utf8',
   );
-  const evaluate = rule.slice(rule.indexOf('override fun evaluate()'), rule.indexOf('try {'));
-  // Both values are read before the display changes, and the wait sits
-  // between the change and the test body.
-  assert.ok(evaluate.indexOf('density()') < evaluate.indexOf('shell("wm size'));
-  assert.ok(evaluate.indexOf('navigationBar()') < evaluate.indexOf('shell("wm size'));
-  assert.ok(
-    evaluate.indexOf('shell("wm density 450")') < evaluate.indexOf('awaitNavigationBarRescaled('),
+  const evaluate = rule.slice(
+    rule.indexOf('override fun evaluate()'),
+    rule.indexOf('private fun changeDisplay'),
   );
+  // Both the change and the reset go through the awaited path.
+  assert.equal(evaluate.match(/changeDisplay\(/g).length, 2);
+  assert.doesNotMatch(evaluate, /shell\(/);
+  const change = rule.slice(
+    rule.indexOf('private fun changeDisplay'),
+    rule.indexOf('* Never fails a test'),
+  );
+  // The display and the bar are read before the commands run, and the wait follows them.
+  assert.ok(change.indexOf('display()') < change.indexOf('commands.forEach'));
+  assert.ok(change.indexOf('navigationBar()') < change.indexOf('commands.forEach'));
+  assert.ok(change.indexOf('commands.forEach') < change.indexOf('awaitNavigationBarRescaled('));
   // It waits for the event (the bar at its rescaled height), not for quiet time,
   // and it never fails a test by itself.
-  assert.match(rule, /before\.toFloat\(\) \* densityNow \/ densityBefore/);
+  assert.match(rule, /basis\.toFloat\(\) \* displayNow\.density \/ displayBefore\.density/);
   const wait = rule.slice(
     rule.indexOf('private fun awaitNavigationBarRescaled'),
-    rule.indexOf('private fun density()'),
+    rule.indexOf('private fun display()'),
   );
   assert.doesNotMatch(wait, /throw |error\(|check\(|assert/);
   assert.match(wait, /navigation bar did not reach/);
