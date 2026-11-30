@@ -1826,7 +1826,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var pendingViewerReturn by remember {
         mutableStateOf<PendingViewerReturn?>(null, referentialEqualityPolicy())
     }
-    var notification by remember { mutableStateOf<String?>(null) }
+    val selectionResults = rememberSaveable(saver = SelectionResultMessages.Saver) { SelectionResultMessages() }
     // Transient SAF consent only; neither URI nor intent is persisted.
     var peopleCsvReview by remember { mutableStateOf(PeopleCsvReviewState()) }
     // #62: no SAF URI, person names or review payload survives process death.
@@ -1928,10 +1928,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         uri, discoveryHost, searchGrant, destinationRiskAcknowledged = true)
                 }
             }
-            notification = outcome.fold(
+            selectionResults.show(outcome.fold(
                 onSuccess = { "Exported ${it.names} People names and ${it.reviewDecisions} reviews" },
-                onFailure = { "Names export failed (${it.javaClass.simpleName})" }
-            )
+                onFailure = {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    Log.w("ATLAS_PEOPLE_NAMES", "Export failed", it)
+                    "Couldn’t export People names"
+                }
+            ))
         }
     }
     val importNamesLauncher = rememberLauncherForActivityResult(
@@ -1942,7 +1946,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 withContext(Dispatchers.IO) { peopleNamesIO.previewNamesImport(uri) }
             }
             preview.onSuccess { pendingNamesImport = uri to it }
-                .onFailure { notification = "Invalid names backup (${it.javaClass.simpleName})" }
+                .onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    Log.w("ATLAS_PEOPLE_NAMES", "Preview failed", it)
+                    selectionResults.show(
+                        if (it is IllegalArgumentException) "That file is not a People names backup"
+                        else "Couldn’t open the People names backup"
+                    )
+                }
         }
     }
     if (confirmNamesExport) {
@@ -1985,10 +1996,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 )
                             }
                         }
-                        notification = outcome.fold(
+                        selectionResults.show(outcome.fold(
                             onSuccess = { "Names import: ${it.applied} applied, ${it.skipped} skipped" },
-                            onFailure = { "Names import failed (${it.javaClass.simpleName})" }
-                        )
+                            onFailure = {
+                                if (it is kotlinx.coroutines.CancellationException) throw it
+                                Log.w("ATLAS_PEOPLE_NAMES", "Import failed", it)
+                                "Couldn’t import People names"
+                            }
+                        ))
                     }
                 }) { Text("Import") }
             },
@@ -2020,9 +2035,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 if (approved == pending) {
                     val selectedUri = Uri.parse(approved.documentUri)
                     if (approved.mode == PeopleCsvMode.LINK_LIVE)
-                        vm.linkV4LiveCsv(selectedUri) { notification = it }
+                        vm.linkV4LiveCsv(selectedUri) { selectionResults.show(it) }
                     else
-                        vm.importV4Csv(selectedUri) { notification = it }
+                        vm.importV4Csv(selectedUri) { selectionResults.show(it) }
                 }
             }
         )
@@ -2695,7 +2710,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // #365: selection batch results appear as one snackbar above the visible
     // pill (Scaffold snackbarHost). A new result replaces the old; no Undo.
-    val selectionResults = rememberSaveable(saver = SelectionResultMessages.Saver) { SelectionResultMessages() }
     // Batch Trash is always Android's own consent dialog (createTrashRequest);
     // ATLAS never deletes directly. Only RESULT_OK means anything changed.
     val batchTrashLauncher = rememberLauncherForActivityResult(
@@ -4042,10 +4056,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         }
                     )
                 } else galleryHeader()
-            }
-            if (notification != null) {
-                Text(notification!!, Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                    color = Mint, style = MaterialTheme.typography.bodySmall)
             }
             if (!access && !settingsOpen && !statusOpen) {
                 AtlasEmptyState(
