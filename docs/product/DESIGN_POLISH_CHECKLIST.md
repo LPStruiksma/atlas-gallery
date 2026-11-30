@@ -26,6 +26,22 @@ The S24+ evidence target is **1080 × 2340 px at density 450** via `S24DisplayRu
 
 **Scoring denominator:** fully applicable row = 9 × 2 = 18. Score earned/(2 × applicable); do not calculate a percentage while any applicable cell is **?**. Failed items count verified 0/1 cells only, not unknowns; retain a separate unknown count. Do not count multiple observations of the same row/cell as multiple failed cells. Record feature omissions and flow defects against the affected cells and action states; they cannot be hidden by a visually attractive result.
 
+## House rules (One Atlas)
+
+For each applicable question, Review records yes/no with evidence from the candidate PR's renders and diff (see [One Atlas §3](../design/ONE_ATLAS.md#3-house-rules-for-every-dev-brief-and-review-receipt)):
+
+1. Does every new destination have exactly one way in, outside overflow menus, with no existing destination losing its only entry?
+2. Does More contain only actions on what is on screen, with Select first on a grid?
+3. Are sort, order, tile size and filters handled by the shared View sheet?
+4. Are messages shown in the one snackbar above the slab, with Undo when available, rather than a toast or top-of-screen line?
+5. Is an Atlas dialog used only before an action that cannot be undone and is not covered by Android, with a button naming the action and a Cancel button? This adds no confirmation: Delete moves to Trash with Undo, and Android-owned prompts remain without an extra Atlas prompt.
+6. Do empty, error and loading use only the shared AtlasEmptyState and held-sphere line?
+7. Does every hold, pinch or swipe have a visible button or menu twin?
+8. Is every Settings row one of the four kinds (go somewhere, switch, choose, do it now), with status on the second line rather than a tappable value?
+9. Does user-facing copy use the vocabulary table's applicable terms, British spelling and full sentences, with no middle dots?
+
+A verified no is a Review finding: it blocks only when the candidate introduces the problem. Record pre-existing debt against its corresponding ONE unit instead. Mark inapplicable questions with a reason and unknowns with the missing evidence, not as verified no or yes. Existing required evidence and parity obligations still apply. These questions are a separate Review check, not additional weighted audit cells or an automated gate.
+
 ## Flow-first ranking for the daily Strategy turn
 
 Per [owner flow-priority update](https://github.com/LPStruiksma/atlas-gallery/issues/120#issuecomment-6900670605), evaluate the task before styling. For each action, inspect whether the primary content stays visible while acting; count taps and scrolls from the approved home through the outcome; check discovery, conventional patterns versus needless invention, plain copy, 48 dp targets, focus/keyboard and accessibility. Cite actual observations (task start/end, taps/scrolls, state, theme and exact-head evidence), not hypothetical counts. Compare against parity behavior, v3 and, for redesign briefs, the Samsung research and at least one benchmark app. A new structure is not a defect just because Samsung places an action elsewhere.
