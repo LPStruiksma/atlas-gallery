@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.MediaStore
@@ -45,6 +46,11 @@ import org.junit.runner.Description
 import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
 
 /*
  * SWAP-P1E (#1298), prerequisite for #1202: a diagnostic baseline of the current "Choose photos"
@@ -126,9 +132,16 @@ abstract class SwapChoosePhotosBaseline(
         val report = fixtures.report
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
 
-        // Real entry: viewer ⋮ > Swap person (IDS-11), on the newest fixture photo.
-        compose.waitForNode(tile(fixtures.newer[0]), 30_000L)
-        compose.tap(tile(fixtures.newer[0]))
+        // Real entry: viewer ⋮ > Swap person (IDS-11), on whichever fixture photo the timeline
+        // shows first (its order depends on the Pictures sort, which this probe does not change).
+        val rows = fixtures.newer + fixtures.reference
+        var shown: Uri? = null
+        compose.awaitThat("a fixture photo in the timeline", timeoutMs = 60_000L) {
+            shown = rows.firstOrNull { compose.exists(tile(it)) }
+            shown != null
+        }
+        report.put("viewerSource", if (shown == fixtures.reference) "reference" else "newer#${fixtures.newer.indexOf(shown!!)}")
+        compose.tap(tile(shown!!))
         compose.waitForNode(hasTestTag("atlas-viewer-more"), 30_000L)
         compose.tap(hasTestTag("atlas-viewer-more"))
         compose.waitForNode(hasTestTag("atlas-viewer-swap-person"), 20_000L)
@@ -181,6 +194,8 @@ abstract class SwapChoosePhotosBaseline(
         shot("chooser-end")
         chooser.put("scrollPastLastOk", runCatching { grid.performScrollToIndex(files.size) }.isSuccess)
         report.put("chooser", chooser)
+        // The date order the host sorted by, read again now (a media rescan could change it).
+        report.put("fixtureOrderAtChooser", fixtures.orderStillHolds(context))
         val line = report.toString()
         Log.i(TAG, line)
         println("$TAG $line")
@@ -262,13 +277,20 @@ private class ChooserFixtures(
         }
     }
 
+    fun orderStillHolds(context: Context): Boolean = idsNewestFirst(context) == (newer + reference).map(ContentUris::parseId)
+
+    private fun idsNewestFirst(context: Context): List<Long> {
+        val ordered = ArrayList<Long>()
+        context.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(PATH),
+            "${MediaStore.MediaColumns.DATE_TAKEN} DESC")?.use { c -> while (c.moveToNext()) ordered += c.getLong(0) }
+        return ordered
+    }
+
     /** Fixture provenance, asserted: count, date order, and an eligible reference with one face. */
     private fun record(context: Context, faces: JSONArray, referenceFaces: Int, refTaken: Long) {
         val resolver = context.contentResolver
-        val ordered = ArrayList<Long>()
-        resolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID),
-            "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(PATH),
-            "${MediaStore.MediaColumns.DATE_TAKEN} DESC")?.use { c -> while (c.moveToNext()) ordered += c.getLong(0) }
+        val ordered = idsNewestFirst(context)
         val expected = (newer + reference).map(ContentUris::parseId)
         assertEquals("fixture rows, newest first by date taken", expected, ordered)
 
@@ -305,23 +327,42 @@ private class ChooserFixtures(
         })
     }
 
-    private fun plain(context: Context, i: Int, taken: Long): Uri =
-        insert(context, "p1e-plain-$i.jpg", taken) { out ->
-            val bitmap = Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888)
-            bitmap.eraseColor(Color.HSVToColor(floatArrayOf(190f + (i % 6) * 12f, .35f, .55f + (i % 4) * .08f)))
-            try { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)) } finally { bitmap.recycle() }
-        }
+    private fun plain(context: Context, i: Int, taken: Long): Uri {
+        val bitmap = Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.HSVToColor(floatArrayOf(190f + (i % 6) * 12f, .35f, .55f + (i % 4) * .08f)))
+        return try { insertJpeg(context, "p1e-plain-$i.jpg", taken, bitmap) } finally { bitmap.recycle() }
+    }
 
-    private fun face(context: Context, name: String, i: Int, taken: Long, band: Int?, inspect: (Bitmap) -> Unit): Uri =
-        insert(context, name, taken) { out ->
-            val spec = SyntheticFace.Spec(480, 480, 0.44f + (i % 7) * 0.02f, 0.5f, 0.82f + (i % 5) * 0.04f)
-            val bitmap = SyntheticFace.bitmap(spec)
-            try {
-                if (band != null) Canvas(bitmap).drawRect(0f, 0f, 480f, 24f, Paint().apply { color = band })
-                inspect(bitmap)
-                check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out))
-            } finally { bitmap.recycle() }
-        }
+    private fun face(context: Context, name: String, i: Int, taken: Long, band: Int?, inspect: (Bitmap) -> Unit): Uri {
+        val spec = SyntheticFace.Spec(480, 480, 0.44f + (i % 7) * 0.02f, 0.5f, 0.82f + (i % 5) * 0.04f)
+        val bitmap = SyntheticFace.bitmap(spec)
+        return try {
+            if (band != null) Canvas(bitmap).drawRect(0f, 0f, 480f, 24f, Paint().apply { color = band })
+            inspect(bitmap)
+            insertJpeg(context, name, taken, bitmap)
+        } finally { bitmap.recycle() }
+    }
+
+    /**
+     * A JPEG with EXIF DateTimeOriginal (UTC, with its offset) equal to [taken], like a camera
+     * photo, so a later media rescan derives the same date taken instead of clearing it.
+     */
+    private fun insertJpeg(context: Context, name: String, taken: Long, bitmap: Bitmap): Uri {
+        val temp = File(context.cacheDir, "p1e-" + UUID.randomUUID() + ".jpg")
+        try {
+            temp.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
+            ExifInterface(temp.path).apply {
+                val stamp = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US)
+                    .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(taken))
+                setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, stamp)
+                setAttribute(ExifInterface.TAG_DATETIME, stamp)
+                setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, "+00:00")
+                setAttribute(ExifInterface.TAG_OFFSET_TIME, "+00:00")
+                saveAttributes()
+            }
+            return insert(context, name, taken) { out -> temp.inputStream().use { it.copyTo(out) } }
+        } finally { temp.delete() }
+    }
 
     private fun insert(context: Context, name: String, taken: Long, write: (java.io.OutputStream) -> Unit): Uri {
         val resolver = context.contentResolver
