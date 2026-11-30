@@ -1,0 +1,3839 @@
+{
+ "slice": "outfit",
+ "gallery": 3634,
+ "queries": 35,
+ "pool": 100,
+ "levers": {
+  "crop_max": "max(full, best crop) in the plain top 100",
+  "crop_mean": "mean(full, best crop) when a crop exists"
+ },
+ "coverage": {
+  "images_with_crop": 3023,
+  "crops": 5484,
+  "crops_per_image_mean": 1.509,
+  "host_seconds_per_crop": 0.0525,
+  "crops_per_image_cap": 2,
+  "hard_negative_judgments_with_crop": 0.829
+ },
+ "runs": {
+  "plain/en": {
+   "macro": {
+    "p10": 0.7971,
+    "r50": 0.4259,
+    "ndcg10": 0.7936,
+    "ap": 0.6069,
+    "hn_err": 0.3344,
+    "hn_in_top10": 0.1571,
+    "chance_p10": 0.1084,
+    "queries": 35,
+    "hn_err_by_kind": {
+     "count": {
+      "err": 0.3112,
+      "queries": 21
+     },
+     "object/action/scene label": {
+      "err": 0.3333,
+      "queries": 34
+     }
+    }
+   },
+   "by_category": {
+    "outfit": {
+     "p10": 0.8241,
+     "r50": 0.3969,
+     "ndcg10": 0.8274,
+     "ap": 0.6259,
+     "hn_err": 0.3226,
+     "hn_in_top10": 0.131,
+     "chance_p10": 0.1197,
+     "queries": 29,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.2981,
+       "queries": 18
+      },
+      "object/action/scene label": {
+       "err": 0.3229,
+       "queries": 28
+      }
+     }
+    },
+    "outfit+action": {
+     "p10": 0.5,
+     "r50": 0.7576,
+     "ndcg10": 0.4858,
+     "ap": 0.5379,
+     "hn_err": 0.375,
+     "hn_in_top10": 0.5,
+     "chance_p10": 0.0319,
+     "queries": 1,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.43,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.3142,
+       "queries": 1
+      }
+     }
+    },
+    "outfit+outfit": {
+     "p10": 0.75,
+     "r50": 0.4931,
+     "ndcg10": 0.7189,
+     "ap": 0.5294,
+     "hn_err": 0.388,
+     "hn_in_top10": 0.2,
+     "chance_p10": 0.0657,
+     "queries": 4,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.2952,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.3929,
+       "queries": 4
+      }
+     }
+    },
+    "outfit+setting": {
+     "p10": 0.5,
+     "r50": 0.6667,
+     "ndcg10": 0.4189,
+     "ap": 0.4338,
+     "hn_err": 0.4203,
+     "hn_in_top10": 0.4,
+     "chance_p10": 0.0294,
+     "queries": 1,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.4437,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.4053,
+       "queries": 1
+      }
+     }
+    }
+   },
+   "per_query": {
+    "woman_dress": {
+     "p10": 1.0,
+     "r50": 0.1183,
+     "ndcg10": 1.0,
+     "ap": 0.7565,
+     "hn_err": 0.2879,
+     "hn_in_top10": 0.0,
+     "n_pos": 372,
+     "n_hn": 218,
+     "n_judged": 1365,
+     "chance_p10": 0.2725
+    },
+    "girl_dress": {
+     "p10": 0.9,
+     "r50": 0.0977,
+     "ndcg10": 0.9052,
+     "ap": 0.5159,
+     "hn_err": 0.4313,
+     "hn_in_top10": 0.1,
+     "n_pos": 307,
+     "n_hn": 180,
+     "n_judged": 999,
+     "chance_p10": 0.3073
+    },
+    "woman_dress_hat": {
+     "p10": 0.8,
+     "r50": 0.5312,
+     "ndcg10": 0.7878,
+     "ap": 0.4754,
+     "hn_err": 0.3415,
+     "hn_in_top10": 0.2,
+     "n_pos": 32,
+     "n_hn": 42,
+     "n_judged": 1096,
+     "chance_p10": 0.0292
+    },
+    "man_suit": {
+     "p10": 1.0,
+     "r50": 0.214,
+     "ndcg10": 1.0,
+     "ap": 0.8389,
+     "hn_err": 0.275,
+     "hn_in_top10": 0.0,
+     "n_pos": 215,
+     "n_hn": 94,
+     "n_judged": 800,
+     "chance_p10": 0.2687
+    },
+    "man_suit_tie": {
+     "p10": 0.9,
+     "r50": 0.3592,
+     "ndcg10": 0.7799,
+     "ap": 0.6945,
+     "hn_err": 0.4059,
+     "hn_in_top10": 0.1,
+     "n_pos": 103,
+     "n_hn": 66,
+     "n_judged": 741,
+     "chance_p10": 0.139
+    },
+    "man_tuxedo": {
+     "p10": 0.8,
+     "r50": 0.5882,
+     "ndcg10": 0.8205,
+     "ap": 0.6255,
+     "hn_err": 0.3806,
+     "hn_in_top10": 0.2,
+     "n_pos": 51,
+     "n_hn": 46,
+     "n_judged": 599,
+     "chance_p10": 0.0851
+    },
+    "person_hat": {
+     "p10": 0.7,
+     "r50": 0.1963,
+     "ndcg10": 0.5463,
+     "ap": 0.7224,
+     "hn_err": 0.2842,
+     "hn_in_top10": 0.3,
+     "n_pos": 219,
+     "n_hn": 143,
+     "n_judged": 1232,
+     "chance_p10": 0.1778
+    },
+    "man_hat_sunglasses": {
+     "p10": 0.5,
+     "r50": 0.6176,
+     "ndcg10": 0.6016,
+     "ap": 0.4544,
+     "hn_err": 0.4412,
+     "hn_in_top10": 0.4,
+     "n_pos": 34,
+     "n_hn": 36,
+     "n_judged": 692,
+     "chance_p10": 0.0491
+    },
+    "person_sunglasses": {
+     "p10": 0.9,
+     "r50": 0.3136,
+     "ndcg10": 0.9266,
+     "ap": 0.6497,
+     "hn_err": 0.3081,
+     "hn_in_top10": 0.1,
+     "n_pos": 118,
+     "n_hn": 136,
+     "n_judged": 1126,
+     "chance_p10": 0.1048
+    },
+    "person_glasses": {
+     "p10": 1.0,
+     "r50": 0.2335,
+     "ndcg10": 1.0,
+     "ap": 0.7174,
+     "hn_err": 0.2585,
+     "hn_in_top10": 0.0,
+     "n_pos": 197,
+     "n_hn": 209,
+     "n_judged": 1278,
+     "chance_p10": 0.1541
+    },
+    "jeans_jacket": {
+     "p10": 0.8,
+     "r50": 0.4643,
+     "ndcg10": 0.7065,
+     "ap": 0.4934,
+     "hn_err": 0.3633,
+     "hn_in_top10": 0.1,
+     "n_pos": 56,
+     "n_hn": 76,
+     "n_judged": 1237,
+     "chance_p10": 0.0453
+    },
+    "person_jeans": {
+     "p10": 0.8,
+     "r50": 0.2373,
+     "ndcg10": 0.8263,
+     "ap": 0.6491,
+     "hn_err": 0.291,
+     "hn_in_top10": 0.2,
+     "n_pos": 177,
+     "n_hn": 185,
+     "n_judged": 1226,
+     "chance_p10": 0.1444
+    },
+    "person_coat": {
+     "p10": 1.0,
+     "r50": 0.2945,
+     "ndcg10": 1.0,
+     "ap": 0.6689,
+     "hn_err": 0.2998,
+     "hn_in_top10": 0.0,
+     "n_pos": 146,
+     "n_hn": 63,
+     "n_judged": 1098,
+     "chance_p10": 0.133
+    },
+    "person_shorts": {
+     "p10": 0.7,
+     "r50": 0.2793,
+     "ndcg10": 0.7859,
+     "ap": 0.5082,
+     "hn_err": 0.2894,
+     "hn_in_top10": 0.2,
+     "n_pos": 111,
+     "n_hn": 189,
+     "n_judged": 1162,
+     "chance_p10": 0.0955
+    },
+    "boy_shorts": {
+     "p10": 0.3,
+     "r50": 0.2632,
+     "ndcg10": 0.3629,
+     "ap": 0.1968,
+     "hn_err": 0.5153,
+     "hn_in_top10": 0.5,
+     "n_pos": 38,
+     "n_hn": 91,
+     "n_judged": 832,
+     "chance_p10": 0.0457
+    },
+    "person_skirt": {
+     "p10": 0.6,
+     "r50": 0.5102,
+     "ndcg10": 0.6497,
+     "ap": 0.5158,
+     "hn_err": 0.31,
+     "hn_in_top10": 0.2,
+     "n_pos": 49,
+     "n_hn": 78,
+     "n_judged": 988,
+     "chance_p10": 0.0496
+    },
+    "person_trousers": {
+     "p10": 0.8,
+     "r50": 0.1676,
+     "ndcg10": 0.8512,
+     "ap": 0.5199,
+     "hn_err": 0.3337,
+     "hn_in_top10": 0.2,
+     "n_pos": 179,
+     "n_hn": 153,
+     "n_judged": 1198,
+     "chance_p10": 0.1494
+    },
+    "person_shirt": {
+     "p10": 0.8,
+     "r50": 0.2153,
+     "ndcg10": 0.8263,
+     "ap": 0.5376,
+     "hn_err": 0.4206,
+     "hn_in_top10": 0.1,
+     "n_pos": 144,
+     "n_hn": 109,
+     "n_judged": 1158,
+     "chance_p10": 0.1244
+    },
+    "swimwear_beach": {
+     "p10": 0.5,
+     "r50": 0.6667,
+     "ndcg10": 0.4189,
+     "ap": 0.4338,
+     "hn_err": 0.4203,
+     "hn_in_top10": 0.4,
+     "n_pos": 30,
+     "n_hn": 41,
+     "n_judged": 1019,
+     "chance_p10": 0.0294
+    },
+    "sports_uniform": {
+     "p10": 0.4,
+     "r50": 0.3205,
+     "ndcg10": 0.4413,
+     "ap": 0.5147,
+     "hn_err": 0.2755,
+     "hn_in_top10": 0.4,
+     "n_pos": 78,
+     "n_hn": 68,
+     "n_judged": 340,
+     "chance_p10": 0.2294
+    },
+    "person_uniform": {
+     "p10": 0.9,
+     "r50": 0.625,
+     "ndcg10": 0.9364,
+     "ap": 0.6109,
+     "hn_err": 0.2328,
+     "hn_in_top10": 0.1,
+     "n_pos": 40,
+     "n_hn": 51,
+     "n_judged": 968,
+     "chance_p10": 0.0413
+    },
+    "cyclist_helmet": {
+     "p10": 0.5,
+     "r50": 0.7576,
+     "ndcg10": 0.4858,
+     "ap": 0.5379,
+     "hn_err": 0.375,
+     "hn_in_top10": 0.5,
+     "n_pos": 33,
+     "n_hn": 40,
+     "n_judged": 1036,
+     "chance_p10": 0.0319
+    },
+    "child_helmet": {
+     "p10": 0.7,
+     "r50": 0.475,
+     "ndcg10": 0.7574,
+     "ap": 0.4545,
+     "hn_err": 0.4663,
+     "hn_in_top10": 0.2,
+     "n_pos": 40,
+     "n_hn": 46,
+     "n_judged": 318,
+     "chance_p10": 0.1258
+    },
+    "cowboy_hat": {
+     "p10": 1.0,
+     "r50": 0.4353,
+     "ndcg10": 1.0,
+     "ap": 0.7121,
+     "hn_err": 0.339,
+     "hn_in_top10": 0.0,
+     "n_pos": 85,
+     "n_hn": 54,
+     "n_judged": 1040,
+     "chance_p10": 0.0817
+    },
+    "sun_hat": {
+     "p10": 0.8,
+     "r50": 0.3282,
+     "ndcg10": 0.641,
+     "ap": 0.7987,
+     "hn_err": 0.259,
+     "hn_in_top10": 0.2,
+     "n_pos": 131,
+     "n_hn": 53,
+     "n_judged": 1088,
+     "chance_p10": 0.1204
+    },
+    "person_cap": {
+     "p10": 0.9,
+     "r50": 0.2098,
+     "ndcg10": 0.9364,
+     "ap": 0.5184,
+     "hn_err": 0.4195,
+     "hn_in_top10": 0.1,
+     "n_pos": 143,
+     "n_hn": 144,
+     "n_judged": 1173,
+     "chance_p10": 0.1219
+    },
+    "person_scarf": {
+     "p10": 1.0,
+     "r50": 0.7209,
+     "ndcg10": 1.0,
+     "ap": 0.7688,
+     "hn_err": 0.1927,
+     "hn_in_top10": 0.0,
+     "n_pos": 43,
+     "n_hn": 59,
+     "n_judged": 1014,
+     "chance_p10": 0.0424
+    },
+    "person_boots": {
+     "p10": 0.8,
+     "r50": 0.5854,
+     "ndcg10": 0.8454,
+     "ap": 0.5613,
+     "hn_err": 0.3465,
+     "hn_in_top10": 0.1,
+     "n_pos": 41,
+     "n_hn": 63,
+     "n_judged": 1011,
+     "chance_p10": 0.0406
+    },
+    "person_sandals": {
+     "p10": 0.8,
+     "r50": 0.5192,
+     "ndcg10": 0.7952,
+     "ap": 0.537,
+     "hn_err": 0.4397,
+     "hn_in_top10": 0.2,
+     "n_pos": 52,
+     "n_hn": 59,
+     "n_judged": 1013,
+     "chance_p10": 0.0513
+    },
+    "person_backpack": {
+     "p10": 0.9,
+     "r50": 0.7333,
+     "ndcg10": 0.7799,
+     "ap": 0.6742,
+     "hn_err": 0.21,
+     "hn_in_top10": 0.0,
+     "n_pos": 30,
+     "n_hn": 40,
+     "n_judged": 966,
+     "chance_p10": 0.0311
+    },
+    "woman_handbag": {
+     "p10": 0.8,
+     "r50": 0.6667,
+     "ndcg10": 0.8482,
+     "ap": 0.6117,
+     "hn_err": 0.3368,
+     "hn_in_top10": 0.2,
+     "n_pos": 39,
+     "n_hn": 30,
+     "n_judged": 958,
+     "chance_p10": 0.0407
+    },
+    "man_tie": {
+     "p10": 1.0,
+     "r50": 0.3511,
+     "ndcg10": 1.0,
+     "ap": 0.7982,
+     "hn_err": 0.35,
+     "hn_in_top10": 0.0,
+     "n_pos": 131,
+     "n_hn": 69,
+     "n_judged": 695,
+     "chance_p10": 0.1885
+    },
+    "miniskirt": {
+     "p10": 0.7,
+     "r50": 0.5263,
+     "ndcg10": 0.5774,
+     "ap": 0.5748,
+     "hn_err": 0.3238,
+     "hn_in_top10": 0.1,
+     "n_pos": 57,
+     "n_hn": 59,
+     "n_judged": 987,
+     "chance_p10": 0.0578
+    },
+    "swim_cap": {
+     "p10": 0.9,
+     "r50": 0.7838,
+     "ndcg10": 0.9364,
+     "ap": 0.7431,
+     "hn_err": 0.2397,
+     "hn_in_top10": 0.1,
+     "n_pos": 37,
+     "n_hn": 46,
+     "n_judged": 988,
+     "chance_p10": 0.0374
+    },
+    "fedora": {
+     "p10": 1.0,
+     "r50": 0.5,
+     "ndcg10": 1.0,
+     "ap": 0.8496,
+     "hn_err": 0.2387,
+     "hn_in_top10": 0.0,
+     "n_pos": 92,
+     "n_hn": 52,
+     "n_judged": 622,
+     "chance_p10": 0.1479
+    }
+   }
+  },
+  "crop_max/en": {
+   "macro": {
+    "p10": 0.5771,
+    "r50": 0.4064,
+    "ndcg10": 0.5514,
+    "ap": 0.543,
+    "hn_err": 0.3583,
+    "hn_in_top10": 0.2914,
+    "chance_p10": 0.1084,
+    "queries": 35,
+    "hn_err_by_kind": {
+     "count": {
+      "err": 0.322,
+      "queries": 21
+     },
+     "object/action/scene label": {
+      "err": 0.3665,
+      "queries": 34
+     }
+    }
+   },
+   "by_category": {
+    "outfit": {
+     "p10": 0.6207,
+     "r50": 0.3869,
+     "ndcg10": 0.6032,
+     "ap": 0.5743,
+     "hn_err": 0.3378,
+     "hn_in_top10": 0.269,
+     "chance_p10": 0.1197,
+     "queries": 29,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.2986,
+       "queries": 18
+      },
+      "object/action/scene label": {
+       "err": 0.3485,
+       "queries": 28
+      }
+     }
+    },
+    "outfit+action": {
+     "p10": 0.4,
+     "r50": 0.6364,
+     "ndcg10": 0.2727,
+     "ap": 0.4045,
+     "hn_err": 0.4992,
+     "hn_in_top10": 0.6,
+     "chance_p10": 0.0319,
+     "queries": 1,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.6061,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.3812,
+       "queries": 1
+      }
+     }
+    },
+    "outfit+outfit": {
+     "p10": 0.375,
+     "r50": 0.459,
+     "ndcg10": 0.3306,
+     "ap": 0.4039,
+     "hn_err": 0.4199,
+     "hn_in_top10": 0.3,
+     "chance_p10": 0.0657,
+     "queries": 4,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.2815,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.4289,
+       "queries": 4
+      }
+     }
+    },
+    "outfit+setting": {
+     "p10": 0.3,
+     "r50": 0.5333,
+     "ndcg10": 0.209,
+     "ap": 0.3294,
+     "hn_err": 0.5642,
+     "hn_in_top10": 0.6,
+     "chance_p10": 0.0294,
+     "queries": 1,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.5,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.6053,
+       "queries": 1
+      }
+     }
+    }
+   },
+   "per_query": {
+    "woman_dress": {
+     "p10": 0.9,
+     "r50": 0.1156,
+     "ndcg10": 0.7799,
+     "ap": 0.7433,
+     "hn_err": 0.2878,
+     "hn_in_top10": 0.0,
+     "n_pos": 372,
+     "n_hn": 218,
+     "n_judged": 1365,
+     "chance_p10": 0.2725
+    },
+    "girl_dress": {
+     "p10": 0.5,
+     "r50": 0.0912,
+     "ndcg10": 0.4093,
+     "ap": 0.4974,
+     "hn_err": 0.4312,
+     "hn_in_top10": 0.2,
+     "n_pos": 307,
+     "n_hn": 180,
+     "n_judged": 999,
+     "chance_p10": 0.3073
+    },
+    "woman_dress_hat": {
+     "p10": 0.3,
+     "r50": 0.5312,
+     "ndcg10": 0.2272,
+     "ap": 0.3058,
+     "hn_err": 0.3564,
+     "hn_in_top10": 0.1,
+     "n_pos": 32,
+     "n_hn": 42,
+     "n_judged": 1096,
+     "chance_p10": 0.0292
+    },
+    "man_suit": {
+     "p10": 1.0,
+     "r50": 0.2093,
+     "ndcg10": 1.0,
+     "ap": 0.819,
+     "hn_err": 0.2836,
+     "hn_in_top10": 0.0,
+     "n_pos": 215,
+     "n_hn": 94,
+     "n_judged": 800,
+     "chance_p10": 0.2687
+    },
+    "man_suit_tie": {
+     "p10": 0.8,
+     "r50": 0.2816,
+     "ndcg10": 0.8048,
+     "ap": 0.6198,
+     "hn_err": 0.4706,
+     "hn_in_top10": 0.2,
+     "n_pos": 103,
+     "n_hn": 66,
+     "n_judged": 741,
+     "chance_p10": 0.139
+    },
+    "man_tuxedo": {
+     "p10": 0.6,
+     "r50": 0.5882,
+     "ndcg10": 0.6434,
+     "ap": 0.5666,
+     "hn_err": 0.4143,
+     "hn_in_top10": 0.4,
+     "n_pos": 51,
+     "n_hn": 46,
+     "n_judged": 599,
+     "chance_p10": 0.0851
+    },
+    "person_hat": {
+     "p10": 0.8,
+     "r50": 0.2009,
+     "ndcg10": 0.7065,
+     "ap": 0.7328,
+     "hn_err": 0.2828,
+     "hn_in_top10": 0.2,
+     "n_pos": 219,
+     "n_hn": 143,
+     "n_judged": 1232,
+     "chance_p10": 0.1778
+    },
+    "man_hat_sunglasses": {
+     "p10": 0.1,
+     "r50": 0.5588,
+     "ndcg10": 0.0694,
+     "ap": 0.3344,
+     "hn_err": 0.4453,
+     "hn_in_top10": 0.5,
+     "n_pos": 34,
+     "n_hn": 36,
+     "n_judged": 692,
+     "chance_p10": 0.0491
+    },
+    "person_sunglasses": {
+     "p10": 0.1,
+     "r50": 0.2458,
+     "ndcg10": 0.0948,
+     "ap": 0.5174,
+     "hn_err": 0.3389,
+     "hn_in_top10": 0.8,
+     "n_pos": 118,
+     "n_hn": 136,
+     "n_judged": 1126,
+     "chance_p10": 0.1048
+    },
+    "person_glasses": {
+     "p10": 0.8,
+     "r50": 0.2335,
+     "ndcg10": 0.8048,
+     "ap": 0.6906,
+     "hn_err": 0.261,
+     "hn_in_top10": 0.2,
+     "n_pos": 197,
+     "n_hn": 209,
+     "n_judged": 1278,
+     "chance_p10": 0.1541
+    },
+    "jeans_jacket": {
+     "p10": 0.3,
+     "r50": 0.4643,
+     "ndcg10": 0.2212,
+     "ap": 0.3555,
+     "hn_err": 0.4072,
+     "hn_in_top10": 0.4,
+     "n_pos": 56,
+     "n_hn": 76,
+     "n_judged": 1237,
+     "chance_p10": 0.0453
+    },
+    "person_jeans": {
+     "p10": 0.7,
+     "r50": 0.2316,
+     "ndcg10": 0.6379,
+     "ap": 0.6288,
+     "hn_err": 0.2924,
+     "hn_in_top10": 0.2,
+     "n_pos": 177,
+     "n_hn": 185,
+     "n_judged": 1226,
+     "chance_p10": 0.1444
+    },
+    "person_coat": {
+     "p10": 1.0,
+     "r50": 0.2945,
+     "ndcg10": 1.0,
+     "ap": 0.6734,
+     "hn_err": 0.3012,
+     "hn_in_top10": 0.0,
+     "n_pos": 146,
+     "n_hn": 63,
+     "n_judged": 1098,
+     "chance_p10": 0.133
+    },
+    "person_shorts": {
+     "p10": 0.6,
+     "r50": 0.2342,
+     "ndcg10": 0.615,
+     "ap": 0.4401,
+     "hn_err": 0.2998,
+     "hn_in_top10": 0.3,
+     "n_pos": 111,
+     "n_hn": 189,
+     "n_judged": 1162,
+     "chance_p10": 0.0955
+    },
+    "boy_shorts": {
+     "p10": 0.0,
+     "r50": 0.2895,
+     "ndcg10": 0.0,
+     "ap": 0.1403,
+     "hn_err": 0.5295,
+     "hn_in_top10": 0.5,
+     "n_pos": 38,
+     "n_hn": 91,
+     "n_judged": 832,
+     "chance_p10": 0.0457
+    },
+    "person_skirt": {
+     "p10": 0.7,
+     "r50": 0.551,
+     "ndcg10": 0.6353,
+     "ap": 0.5182,
+     "hn_err": 0.3095,
+     "hn_in_top10": 0.3,
+     "n_pos": 49,
+     "n_hn": 78,
+     "n_judged": 988,
+     "chance_p10": 0.0496
+    },
+    "person_trousers": {
+     "p10": 0.6,
+     "r50": 0.1676,
+     "ndcg10": 0.7066,
+     "ap": 0.5065,
+     "hn_err": 0.3339,
+     "hn_in_top10": 0.1,
+     "n_pos": 179,
+     "n_hn": 153,
+     "n_judged": 1198,
+     "chance_p10": 0.1494
+    },
+    "person_shirt": {
+     "p10": 0.7,
+     "r50": 0.2222,
+     "ndcg10": 0.6004,
+     "ap": 0.5197,
+     "hn_err": 0.4212,
+     "hn_in_top10": 0.2,
+     "n_pos": 144,
+     "n_hn": 109,
+     "n_judged": 1158,
+     "chance_p10": 0.1244
+    },
+    "swimwear_beach": {
+     "p10": 0.3,
+     "r50": 0.5333,
+     "ndcg10": 0.209,
+     "ap": 0.3294,
+     "hn_err": 0.5642,
+     "hn_in_top10": 0.6,
+     "n_pos": 30,
+     "n_hn": 41,
+     "n_judged": 1019,
+     "chance_p10": 0.0294
+    },
+    "sports_uniform": {
+     "p10": 0.4,
+     "r50": 0.3205,
+     "ndcg10": 0.4658,
+     "ap": 0.518,
+     "hn_err": 0.2736,
+     "hn_in_top10": 0.3,
+     "n_pos": 78,
+     "n_hn": 68,
+     "n_judged": 340,
+     "chance_p10": 0.2294
+    },
+    "person_uniform": {
+     "p10": 0.7,
+     "r50": 0.625,
+     "ndcg10": 0.6157,
+     "ap": 0.5003,
+     "hn_err": 0.248,
+     "hn_in_top10": 0.1,
+     "n_pos": 40,
+     "n_hn": 51,
+     "n_judged": 968,
+     "chance_p10": 0.0413
+    },
+    "cyclist_helmet": {
+     "p10": 0.4,
+     "r50": 0.6364,
+     "ndcg10": 0.2727,
+     "ap": 0.4045,
+     "hn_err": 0.4992,
+     "hn_in_top10": 0.6,
+     "n_pos": 33,
+     "n_hn": 40,
+     "n_judged": 1036,
+     "chance_p10": 0.0319
+    },
+    "child_helmet": {
+     "p10": 0.3,
+     "r50": 0.475,
+     "ndcg10": 0.35,
+     "ap": 0.3621,
+     "hn_err": 0.4957,
+     "hn_in_top10": 0.6,
+     "n_pos": 40,
+     "n_hn": 46,
+     "n_judged": 318,
+     "chance_p10": 0.1258
+    },
+    "cowboy_hat": {
+     "p10": 0.7,
+     "r50": 0.4235,
+     "ndcg10": 0.7421,
+     "ap": 0.6997,
+     "hn_err": 0.3401,
+     "hn_in_top10": 0.3,
+     "n_pos": 85,
+     "n_hn": 54,
+     "n_judged": 1040,
+     "chance_p10": 0.0817
+    },
+    "sun_hat": {
+     "p10": 0.9,
+     "r50": 0.3511,
+     "ndcg10": 0.9306,
+     "ap": 0.8359,
+     "hn_err": 0.2489,
+     "hn_in_top10": 0.1,
+     "n_pos": 131,
+     "n_hn": 53,
+     "n_judged": 1088,
+     "chance_p10": 0.1204
+    },
+    "person_cap": {
+     "p10": 0.3,
+     "r50": 0.1678,
+     "ndcg10": 0.209,
+     "ap": 0.4506,
+     "hn_err": 0.4322,
+     "hn_in_top10": 0.4,
+     "n_pos": 143,
+     "n_hn": 144,
+     "n_judged": 1173,
+     "chance_p10": 0.1219
+    },
+    "person_scarf": {
+     "p10": 0.6,
+     "r50": 0.7442,
+     "ndcg10": 0.6431,
+     "ap": 0.6208,
+     "hn_err": 0.2428,
+     "hn_in_top10": 0.4,
+     "n_pos": 43,
+     "n_hn": 59,
+     "n_judged": 1014,
+     "chance_p10": 0.0424
+    },
+    "person_boots": {
+     "p10": 0.8,
+     "r50": 0.6341,
+     "ndcg10": 0.8268,
+     "ap": 0.6225,
+     "hn_err": 0.2822,
+     "hn_in_top10": 0.2,
+     "n_pos": 41,
+     "n_hn": 63,
+     "n_judged": 1011,
+     "chance_p10": 0.0406
+    },
+    "person_sandals": {
+     "p10": 0.6,
+     "r50": 0.5385,
+     "ndcg10": 0.6809,
+     "ap": 0.5119,
+     "hn_err": 0.4472,
+     "hn_in_top10": 0.4,
+     "n_pos": 52,
+     "n_hn": 59,
+     "n_judged": 1013,
+     "chance_p10": 0.0513
+    },
+    "person_backpack": {
+     "p10": 0.5,
+     "r50": 0.7333,
+     "ndcg10": 0.3863,
+     "ap": 0.485,
+     "hn_err": 0.2675,
+     "hn_in_top10": 0.3,
+     "n_pos": 30,
+     "n_hn": 40,
+     "n_judged": 966,
+     "chance_p10": 0.0311
+    },
+    "woman_handbag": {
+     "p10": 0.5,
+     "r50": 0.6667,
+     "ndcg10": 0.4066,
+     "ap": 0.5199,
+     "hn_err": 0.3248,
+     "hn_in_top10": 0.2,
+     "n_pos": 39,
+     "n_hn": 30,
+     "n_judged": 958,
+     "chance_p10": 0.0407
+    },
+    "man_tie": {
+     "p10": 0.8,
+     "r50": 0.2901,
+     "ndcg10": 0.7952,
+     "ap": 0.7016,
+     "hn_err": 0.4085,
+     "hn_in_top10": 0.2,
+     "n_pos": 131,
+     "n_hn": 69,
+     "n_judged": 695,
+     "chance_p10": 0.1885
+    },
+    "miniskirt": {
+     "p10": 0.5,
+     "r50": 0.4912,
+     "ndcg10": 0.3832,
+     "ap": 0.5298,
+     "hn_err": 0.3452,
+     "hn_in_top10": 0.3,
+     "n_pos": 57,
+     "n_hn": 59,
+     "n_judged": 987,
+     "chance_p10": 0.0578
+    },
+    "swim_cap": {
+     "p10": 0.5,
+     "r50": 0.6486,
+     "ndcg10": 0.5193,
+     "ap": 0.5185,
+     "hn_err": 0.3837,
+     "hn_in_top10": 0.5,
+     "n_pos": 37,
+     "n_hn": 46,
+     "n_judged": 988,
+     "chance_p10": 0.0374
+    },
+    "fedora": {
+     "p10": 0.9,
+     "r50": 0.4348,
+     "ndcg10": 0.9052,
+     "ap": 0.7832,
+     "hn_err": 0.269,
+     "hn_in_top10": 0.1,
+     "n_pos": 92,
+     "n_hn": 52,
+     "n_judged": 622,
+     "chance_p10": 0.1479
+    }
+   }
+  },
+  "crop_mean/en": {
+   "macro": {
+    "p10": 0.6657,
+    "r50": 0.4188,
+    "ndcg10": 0.6713,
+    "ap": 0.5733,
+    "hn_err": 0.3465,
+    "hn_in_top10": 0.2286,
+    "chance_p10": 0.1084,
+    "queries": 35,
+    "hn_err_by_kind": {
+     "count": {
+      "err": 0.3104,
+      "queries": 21
+     },
+     "object/action/scene label": {
+      "err": 0.3528,
+      "queries": 34
+     }
+    }
+   },
+   "by_category": {
+    "outfit": {
+     "p10": 0.7,
+     "r50": 0.3932,
+     "ndcg10": 0.7108,
+     "ap": 0.5996,
+     "hn_err": 0.3296,
+     "hn_in_top10": 0.2069,
+     "chance_p10": 0.1197,
+     "queries": 29,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.2916,
+       "queries": 18
+      },
+      "object/action/scene label": {
+       "err": 0.3377,
+       "queries": 28
+      }
+     }
+    },
+    "outfit+action": {
+     "p10": 0.6,
+     "r50": 0.697,
+     "ndcg10": 0.6521,
+     "ap": 0.5244,
+     "hn_err": 0.4402,
+     "hn_in_top10": 0.4,
+     "chance_p10": 0.0319,
+     "queries": 1,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.5281,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.3429,
+       "queries": 1
+      }
+     }
+    },
+    "outfit+outfit": {
+     "p10": 0.525,
+     "r50": 0.4805,
+     "ndcg10": 0.5007,
+     "ap": 0.4493,
+     "hn_err": 0.4035,
+     "hn_in_top10": 0.25,
+     "chance_p10": 0.0657,
+     "queries": 4,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.2721,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.4122,
+       "queries": 4
+      }
+     }
+    },
+    "outfit+setting": {
+     "p10": 0.3,
+     "r50": 0.6333,
+     "ndcg10": 0.2272,
+     "ap": 0.355,
+     "hn_err": 0.5163,
+     "hn_in_top10": 0.6,
+     "chance_p10": 0.0294,
+     "queries": 1,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.4688,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.5467,
+       "queries": 1
+      }
+     }
+    }
+   },
+   "per_query": {
+    "woman_dress": {
+     "p10": 0.9,
+     "r50": 0.1156,
+     "ndcg10": 0.89,
+     "ap": 0.7473,
+     "hn_err": 0.2876,
+     "hn_in_top10": 0.0,
+     "n_pos": 372,
+     "n_hn": 218,
+     "n_judged": 1365,
+     "chance_p10": 0.2725
+    },
+    "girl_dress": {
+     "p10": 0.5,
+     "r50": 0.0945,
+     "ndcg10": 0.4401,
+     "ap": 0.5019,
+     "hn_err": 0.431,
+     "hn_in_top10": 0.3,
+     "n_pos": 307,
+     "n_hn": 180,
+     "n_judged": 999,
+     "chance_p10": 0.3073
+    },
+    "woman_dress_hat": {
+     "p10": 0.4,
+     "r50": 0.5312,
+     "ndcg10": 0.3156,
+     "ap": 0.3617,
+     "hn_err": 0.3348,
+     "hn_in_top10": 0.2,
+     "n_pos": 32,
+     "n_hn": 42,
+     "n_judged": 1096,
+     "chance_p10": 0.0292
+    },
+    "man_suit": {
+     "p10": 0.9,
+     "r50": 0.2093,
+     "ndcg10": 0.9364,
+     "ap": 0.8242,
+     "hn_err": 0.2815,
+     "hn_in_top10": 0.1,
+     "n_pos": 215,
+     "n_hn": 94,
+     "n_judged": 800,
+     "chance_p10": 0.2687
+    },
+    "man_suit_tie": {
+     "p10": 0.8,
+     "r50": 0.3204,
+     "ndcg10": 0.7949,
+     "ap": 0.6443,
+     "hn_err": 0.4528,
+     "hn_in_top10": 0.2,
+     "n_pos": 103,
+     "n_hn": 66,
+     "n_judged": 741,
+     "chance_p10": 0.139
+    },
+    "man_tuxedo": {
+     "p10": 0.6,
+     "r50": 0.5882,
+     "ndcg10": 0.7116,
+     "ap": 0.598,
+     "hn_err": 0.4062,
+     "hn_in_top10": 0.4,
+     "n_pos": 51,
+     "n_hn": 46,
+     "n_judged": 599,
+     "chance_p10": 0.0851
+    },
+    "person_hat": {
+     "p10": 0.7,
+     "r50": 0.2009,
+     "ndcg10": 0.5677,
+     "ap": 0.7252,
+     "hn_err": 0.2834,
+     "hn_in_top10": 0.3,
+     "n_pos": 219,
+     "n_hn": 143,
+     "n_judged": 1232,
+     "chance_p10": 0.1778
+    },
+    "man_hat_sunglasses": {
+     "p10": 0.5,
+     "r50": 0.5882,
+     "ndcg10": 0.4189,
+     "ap": 0.3873,
+     "hn_err": 0.4346,
+     "hn_in_top10": 0.3,
+     "n_pos": 34,
+     "n_hn": 36,
+     "n_judged": 692,
+     "chance_p10": 0.0491
+    },
+    "person_sunglasses": {
+     "p10": 0.6,
+     "r50": 0.2458,
+     "ndcg10": 0.6497,
+     "ap": 0.5667,
+     "hn_err": 0.3295,
+     "hn_in_top10": 0.4,
+     "n_pos": 118,
+     "n_hn": 136,
+     "n_judged": 1126,
+     "chance_p10": 0.1048
+    },
+    "person_glasses": {
+     "p10": 1.0,
+     "r50": 0.2234,
+     "ndcg10": 1.0,
+     "ap": 0.7086,
+     "hn_err": 0.2595,
+     "hn_in_top10": 0.0,
+     "n_pos": 197,
+     "n_hn": 209,
+     "n_judged": 1278,
+     "chance_p10": 0.1541
+    },
+    "jeans_jacket": {
+     "p10": 0.4,
+     "r50": 0.4821,
+     "ndcg10": 0.4734,
+     "ap": 0.404,
+     "hn_err": 0.3919,
+     "hn_in_top10": 0.3,
+     "n_pos": 56,
+     "n_hn": 76,
+     "n_judged": 1237,
+     "chance_p10": 0.0453
+    },
+    "person_jeans": {
+     "p10": 0.8,
+     "r50": 0.2373,
+     "ndcg10": 0.6948,
+     "ap": 0.6354,
+     "hn_err": 0.2913,
+     "hn_in_top10": 0.1,
+     "n_pos": 177,
+     "n_hn": 185,
+     "n_judged": 1226,
+     "chance_p10": 0.1444
+    },
+    "person_coat": {
+     "p10": 1.0,
+     "r50": 0.2945,
+     "ndcg10": 1.0,
+     "ap": 0.6774,
+     "hn_err": 0.3,
+     "hn_in_top10": 0.0,
+     "n_pos": 146,
+     "n_hn": 63,
+     "n_judged": 1098,
+     "chance_p10": 0.133
+    },
+    "person_shorts": {
+     "p10": 0.7,
+     "r50": 0.2432,
+     "ndcg10": 0.7574,
+     "ap": 0.4604,
+     "hn_err": 0.2984,
+     "hn_in_top10": 0.2,
+     "n_pos": 111,
+     "n_hn": 189,
+     "n_judged": 1162,
+     "chance_p10": 0.0955
+    },
+    "boy_shorts": {
+     "p10": 0.1,
+     "r50": 0.2895,
+     "ndcg10": 0.0851,
+     "ap": 0.1477,
+     "hn_err": 0.5243,
+     "hn_in_top10": 0.5,
+     "n_pos": 38,
+     "n_hn": 91,
+     "n_judged": 832,
+     "chance_p10": 0.0457
+    },
+    "person_skirt": {
+     "p10": 0.8,
+     "r50": 0.551,
+     "ndcg10": 0.7975,
+     "ap": 0.5416,
+     "hn_err": 0.3085,
+     "hn_in_top10": 0.2,
+     "n_pos": 49,
+     "n_hn": 78,
+     "n_judged": 988,
+     "chance_p10": 0.0496
+    },
+    "person_trousers": {
+     "p10": 0.7,
+     "r50": 0.1676,
+     "ndcg10": 0.7917,
+     "ap": 0.5109,
+     "hn_err": 0.3338,
+     "hn_in_top10": 0.0,
+     "n_pos": 179,
+     "n_hn": 153,
+     "n_judged": 1198,
+     "chance_p10": 0.1494
+    },
+    "person_shirt": {
+     "p10": 0.7,
+     "r50": 0.2153,
+     "ndcg10": 0.767,
+     "ap": 0.5338,
+     "hn_err": 0.4205,
+     "hn_in_top10": 0.2,
+     "n_pos": 144,
+     "n_hn": 109,
+     "n_judged": 1158,
+     "chance_p10": 0.1244
+    },
+    "swimwear_beach": {
+     "p10": 0.3,
+     "r50": 0.6333,
+     "ndcg10": 0.2272,
+     "ap": 0.355,
+     "hn_err": 0.5163,
+     "hn_in_top10": 0.6,
+     "n_pos": 30,
+     "n_hn": 41,
+     "n_judged": 1019,
+     "chance_p10": 0.0294
+    },
+    "sports_uniform": {
+     "p10": 0.4,
+     "r50": 0.3205,
+     "ndcg10": 0.4632,
+     "ap": 0.5169,
+     "hn_err": 0.2739,
+     "hn_in_top10": 0.3,
+     "n_pos": 78,
+     "n_hn": 68,
+     "n_judged": 340,
+     "chance_p10": 0.2294
+    },
+    "person_uniform": {
+     "p10": 0.6,
+     "r50": 0.625,
+     "ndcg10": 0.7156,
+     "ap": 0.5585,
+     "hn_err": 0.2441,
+     "hn_in_top10": 0.2,
+     "n_pos": 40,
+     "n_hn": 51,
+     "n_judged": 968,
+     "chance_p10": 0.0413
+    },
+    "cyclist_helmet": {
+     "p10": 0.6,
+     "r50": 0.697,
+     "ndcg10": 0.6521,
+     "ap": 0.5244,
+     "hn_err": 0.4402,
+     "hn_in_top10": 0.4,
+     "n_pos": 33,
+     "n_hn": 40,
+     "n_judged": 1036,
+     "chance_p10": 0.0319
+    },
+    "child_helmet": {
+     "p10": 0.4,
+     "r50": 0.475,
+     "ndcg10": 0.4265,
+     "ap": 0.3798,
+     "hn_err": 0.4859,
+     "hn_in_top10": 0.5,
+     "n_pos": 40,
+     "n_hn": 46,
+     "n_judged": 318,
+     "chance_p10": 0.1258
+    },
+    "cowboy_hat": {
+     "p10": 0.8,
+     "r50": 0.4706,
+     "ndcg10": 0.7663,
+     "ap": 0.7157,
+     "hn_err": 0.3207,
+     "hn_in_top10": 0.2,
+     "n_pos": 85,
+     "n_hn": 54,
+     "n_judged": 1040,
+     "chance_p10": 0.0817
+    },
+    "sun_hat": {
+     "p10": 0.7,
+     "r50": 0.3511,
+     "ndcg10": 0.6281,
+     "ap": 0.8097,
+     "hn_err": 0.2536,
+     "hn_in_top10": 0.3,
+     "n_pos": 131,
+     "n_hn": 53,
+     "n_judged": 1088,
+     "chance_p10": 0.1204
+    },
+    "person_cap": {
+     "p10": 0.5,
+     "r50": 0.1748,
+     "ndcg10": 0.4487,
+     "ap": 0.4597,
+     "hn_err": 0.43,
+     "hn_in_top10": 0.3,
+     "n_pos": 143,
+     "n_hn": 144,
+     "n_judged": 1173,
+     "chance_p10": 0.1219
+    },
+    "person_scarf": {
+     "p10": 0.9,
+     "r50": 0.7442,
+     "ndcg10": 0.9216,
+     "ap": 0.7081,
+     "hn_err": 0.2176,
+     "hn_in_top10": 0.1,
+     "n_pos": 43,
+     "n_hn": 59,
+     "n_judged": 1014,
+     "chance_p10": 0.0424
+    },
+    "person_boots": {
+     "p10": 0.8,
+     "r50": 0.6341,
+     "ndcg10": 0.8415,
+     "ap": 0.6335,
+     "hn_err": 0.2811,
+     "hn_in_top10": 0.2,
+     "n_pos": 41,
+     "n_hn": 63,
+     "n_judged": 1011,
+     "chance_p10": 0.0406
+    },
+    "person_sandals": {
+     "p10": 0.7,
+     "r50": 0.5385,
+     "ndcg10": 0.7569,
+     "ap": 0.5273,
+     "hn_err": 0.4436,
+     "hn_in_top10": 0.3,
+     "n_pos": 52,
+     "n_hn": 59,
+     "n_judged": 1013,
+     "chance_p10": 0.0513
+    },
+    "person_backpack": {
+     "p10": 0.7,
+     "r50": 0.7333,
+     "ndcg10": 0.5915,
+     "ap": 0.5506,
+     "hn_err": 0.24,
+     "hn_in_top10": 0.1,
+     "n_pos": 30,
+     "n_hn": 40,
+     "n_judged": 966,
+     "chance_p10": 0.0311
+    },
+    "woman_handbag": {
+     "p10": 0.6,
+     "r50": 0.6667,
+     "ndcg10": 0.6242,
+     "ap": 0.5605,
+     "hn_err": 0.3239,
+     "hn_in_top10": 0.2,
+     "n_pos": 39,
+     "n_hn": 30,
+     "n_judged": 958,
+     "chance_p10": 0.0407
+    },
+    "man_tie": {
+     "p10": 0.9,
+     "r50": 0.2977,
+     "ndcg10": 0.9306,
+     "ap": 0.7509,
+     "hn_err": 0.3894,
+     "hn_in_top10": 0.1,
+     "n_pos": 131,
+     "n_hn": 69,
+     "n_judged": 695,
+     "chance_p10": 0.1885
+    },
+    "miniskirt": {
+     "p10": 0.6,
+     "r50": 0.5263,
+     "ndcg10": 0.6718,
+     "ap": 0.5843,
+     "hn_err": 0.3313,
+     "hn_in_top10": 0.2,
+     "n_pos": 57,
+     "n_hn": 59,
+     "n_judged": 987,
+     "chance_p10": 0.0578
+    },
+    "swim_cap": {
+     "p10": 0.7,
+     "r50": 0.7027,
+     "ndcg10": 0.7386,
+     "ap": 0.6306,
+     "hn_err": 0.3126,
+     "hn_in_top10": 0.3,
+     "n_pos": 37,
+     "n_hn": 46,
+     "n_judged": 988,
+     "chance_p10": 0.0374
+    },
+    "fedora": {
+     "p10": 1.0,
+     "r50": 0.4674,
+     "ndcg10": 1.0,
+     "ap": 0.8244,
+     "hn_err": 0.2546,
+     "hn_in_top10": 0.0,
+     "n_pos": 92,
+     "n_hn": 52,
+     "n_judged": 622,
+     "chance_p10": 0.1479
+    }
+   }
+  },
+  "crop_max_vs_plain/en": {
+   "queries": 35,
+   "p10": {
+    "base": 0.7971,
+    "cand": 0.5771,
+    "delta": -0.22,
+    "ci95": [
+     -0.2914,
+     -0.1543
+    ],
+    "improved": 3,
+    "regressed": 28,
+    "equal": 4,
+    "n": 35
+   },
+   "r50": {
+    "base": 0.4259,
+    "cand": 0.4064,
+    "delta": -0.0195,
+    "ci95": [
+     -0.0353,
+     -0.0055
+    ],
+    "improved": 8,
+    "regressed": 16,
+    "equal": 11,
+    "n": 35
+   },
+   "ndcg10": {
+    "base": 0.7936,
+    "cand": 0.5514,
+    "delta": -0.2422,
+    "ci95": [
+     -0.321,
+     -0.1652
+    ],
+    "improved": 4,
+    "regressed": 29,
+    "equal": 2,
+    "n": 35
+   },
+   "hn_err": {
+    "base": 0.3344,
+    "cand": 0.3583,
+    "delta": 0.0239,
+    "ci95": [
+     0.0103,
+     0.0388
+    ],
+    "improved": 8,
+    "regressed": 27,
+    "equal": 0,
+    "n": 35
+   }
+  },
+  "crop_mean_vs_plain/en": {
+   "queries": 35,
+   "p10": {
+    "base": 0.7971,
+    "cand": 0.6657,
+    "delta": -0.1314,
+    "ci95": [
+     -0.18,
+     -0.0829
+    ],
+    "improved": 2,
+    "regressed": 24,
+    "equal": 9,
+    "n": 35
+   },
+   "r50": {
+    "base": 0.4259,
+    "cand": 0.4188,
+    "delta": -0.0071,
+    "ci95": [
+     -0.0175,
+     0.0022
+    ],
+    "improved": 9,
+    "regressed": 14,
+    "equal": 12,
+    "n": 35
+   },
+   "ndcg10": {
+    "base": 0.7936,
+    "cand": 0.6713,
+    "delta": -0.1223,
+    "ci95": [
+     -0.1756,
+     -0.0711
+    ],
+    "improved": 6,
+    "regressed": 26,
+    "equal": 3,
+    "n": 35
+   },
+   "hn_err": {
+    "base": 0.3344,
+    "cand": 0.3465,
+    "delta": 0.0122,
+    "ci95": [
+     0.003,
+     0.0217
+    ],
+    "improved": 12,
+    "regressed": 23,
+    "equal": 0,
+    "n": 35
+   }
+  },
+  "ceiling_coverage/en": {
+   "positives": 3650,
+   "share_in_pool": 0.3912,
+   "share_with_crop": 0.9211,
+   "share_in_pool_with_crop": 0.3479,
+   "per_query": {
+    "woman_dress": {
+     "positives": 372,
+     "in_pool": 79,
+     "with_crop": 346,
+     "in_pool_with_crop": 73
+    },
+    "girl_dress": {
+     "positives": 307,
+     "in_pool": 33,
+     "with_crop": 290,
+     "in_pool_with_crop": 29
+    },
+    "woman_dress_hat": {
+     "positives": 32,
+     "in_pool": 16,
+     "with_crop": 32,
+     "in_pool_with_crop": 16
+    },
+    "man_suit": {
+     "positives": 215,
+     "in_pool": 87,
+     "with_crop": 211,
+     "in_pool_with_crop": 86
+    },
+    "man_suit_tie": {
+     "positives": 103,
+     "in_pool": 60,
+     "with_crop": 102,
+     "in_pool_with_crop": 59
+    },
+    "man_tuxedo": {
+     "positives": 51,
+     "in_pool": 33,
+     "with_crop": 51,
+     "in_pool_with_crop": 33
+    },
+    "person_hat": {
+     "positives": 219,
+     "in_pool": 63,
+     "with_crop": 211,
+     "in_pool_with_crop": 58
+    },
+    "man_hat_sunglasses": {
+     "positives": 34,
+     "in_pool": 22,
+     "with_crop": 33,
+     "in_pool_with_crop": 21
+    },
+    "person_sunglasses": {
+     "positives": 118,
+     "in_pool": 55,
+     "with_crop": 117,
+     "in_pool_with_crop": 54
+    },
+    "person_glasses": {
+     "positives": 197,
+     "in_pool": 72,
+     "with_crop": 189,
+     "in_pool_with_crop": 70
+    },
+    "jeans_jacket": {
+     "positives": 56,
+     "in_pool": 30,
+     "with_crop": 52,
+     "in_pool_with_crop": 28
+    },
+    "person_jeans": {
+     "positives": 177,
+     "in_pool": 67,
+     "with_crop": 131,
+     "in_pool_with_crop": 45
+    },
+    "person_coat": {
+     "positives": 146,
+     "in_pool": 46,
+     "with_crop": 136,
+     "in_pool_with_crop": 40
+    },
+    "person_shorts": {
+     "positives": 111,
+     "in_pool": 42,
+     "with_crop": 92,
+     "in_pool_with_crop": 31
+    },
+    "boy_shorts": {
+     "positives": 38,
+     "in_pool": 12,
+     "with_crop": 36,
+     "in_pool_with_crop": 11
+    },
+    "person_skirt": {
+     "positives": 49,
+     "in_pool": 27,
+     "with_crop": 38,
+     "in_pool_with_crop": 19
+    },
+    "person_trousers": {
+     "positives": 179,
+     "in_pool": 30,
+     "with_crop": 146,
+     "in_pool_with_crop": 19
+    },
+    "person_shirt": {
+     "positives": 144,
+     "in_pool": 40,
+     "with_crop": 127,
+     "in_pool_with_crop": 32
+    },
+    "swimwear_beach": {
+     "positives": 30,
+     "in_pool": 25,
+     "with_crop": 30,
+     "in_pool_with_crop": 25
+    },
+    "sports_uniform": {
+     "positives": 78,
+     "in_pool": 11,
+     "with_crop": 75,
+     "in_pool_with_crop": 11
+    },
+    "person_uniform": {
+     "positives": 40,
+     "in_pool": 25,
+     "with_crop": 38,
+     "in_pool_with_crop": 24
+    },
+    "cyclist_helmet": {
+     "positives": 33,
+     "in_pool": 30,
+     "with_crop": 31,
+     "in_pool_with_crop": 28
+    },
+    "child_helmet": {
+     "positives": 40,
+     "in_pool": 15,
+     "with_crop": 39,
+     "in_pool_with_crop": 14
+    },
+    "cowboy_hat": {
+     "positives": 85,
+     "in_pool": 58,
+     "with_crop": 84,
+     "in_pool_with_crop": 57
+    },
+    "sun_hat": {
+     "positives": 131,
+     "in_pool": 69,
+     "with_crop": 128,
+     "in_pool_with_crop": 66
+    },
+    "person_cap": {
+     "positives": 143,
+     "in_pool": 44,
+     "with_crop": 137,
+     "in_pool_with_crop": 40
+    },
+    "person_scarf": {
+     "positives": 43,
+     "in_pool": 32,
+     "with_crop": 40,
+     "in_pool_with_crop": 29
+    },
+    "person_boots": {
+     "positives": 41,
+     "in_pool": 28,
+     "with_crop": 27,
+     "in_pool_with_crop": 16
+    },
+    "person_sandals": {
+     "positives": 52,
+     "in_pool": 29,
+     "with_crop": 34,
+     "in_pool_with_crop": 11
+    },
+    "person_backpack": {
+     "positives": 30,
+     "in_pool": 22,
+     "with_crop": 26,
+     "in_pool_with_crop": 19
+    },
+    "woman_handbag": {
+     "positives": 39,
+     "in_pool": 23,
+     "with_crop": 34,
+     "in_pool_with_crop": 20
+    },
+    "man_tie": {
+     "positives": 131,
+     "in_pool": 68,
+     "with_crop": 126,
+     "in_pool_with_crop": 63
+    },
+    "miniskirt": {
+     "positives": 57,
+     "in_pool": 40,
+     "with_crop": 50,
+     "in_pool_with_crop": 33
+    },
+    "swim_cap": {
+     "positives": 37,
+     "in_pool": 34,
+     "with_crop": 33,
+     "in_pool_with_crop": 30
+    },
+    "fedora": {
+     "positives": 92,
+     "in_pool": 61,
+     "with_crop": 90,
+     "in_pool_with_crop": 60
+    }
+   }
+  },
+  "plain/nl": {
+   "macro": {
+    "p10": 0.72,
+    "r50": 0.3844,
+    "ndcg10": 0.7223,
+    "ap": 0.5436,
+    "hn_err": 0.3574,
+    "hn_in_top10": 0.2057,
+    "chance_p10": 0.1084,
+    "queries": 35,
+    "hn_err_by_kind": {
+     "count": {
+      "err": 0.3597,
+      "queries": 21
+     },
+     "object/action/scene label": {
+      "err": 0.3428,
+      "queries": 34
+     }
+    }
+   },
+   "by_category": {
+    "outfit": {
+     "p10": 0.7448,
+     "r50": 0.366,
+     "ndcg10": 0.7428,
+     "ap": 0.5619,
+     "hn_err": 0.3403,
+     "hn_in_top10": 0.1966,
+     "chance_p10": 0.1197,
+     "queries": 29,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.3389,
+       "queries": 18
+      },
+      "object/action/scene label": {
+       "err": 0.3236,
+       "queries": 28
+      }
+     }
+    },
+    "outfit+action": {
+     "p10": 0.6,
+     "r50": 0.7273,
+     "ndcg10": 0.5591,
+     "ap": 0.5427,
+     "hn_err": 0.3742,
+     "hn_in_top10": 0.3,
+     "chance_p10": 0.0319,
+     "queries": 1,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.3766,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.3716,
+       "queries": 1
+      }
+     }
+    },
+    "outfit+outfit": {
+     "p10": 0.675,
+     "r50": 0.4452,
+     "ndcg10": 0.7282,
+     "ap": 0.4807,
+     "hn_err": 0.4046,
+     "hn_in_top10": 0.225,
+     "chance_p10": 0.0657,
+     "queries": 4,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.3729,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.4036,
+       "queries": 4
+      }
+     }
+    },
+    "outfit+setting": {
+     "p10": 0.3,
+     "r50": 0.3333,
+     "ndcg10": 0.2686,
+     "ap": 0.2641,
+     "hn_err": 0.6455,
+     "hn_in_top10": 0.3,
+     "chance_p10": 0.0294,
+     "queries": 1,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.7042,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.608,
+       "queries": 1
+      }
+     }
+    }
+   },
+   "per_query": {
+    "woman_dress": {
+     "p10": 0.8,
+     "r50": 0.1048,
+     "ndcg10": 0.8701,
+     "ap": 0.6708,
+     "hn_err": 0.3294,
+     "hn_in_top10": 0.2,
+     "n_pos": 372,
+     "n_hn": 218,
+     "n_judged": 1365,
+     "chance_p10": 0.2725
+    },
+    "girl_dress": {
+     "p10": 0.7,
+     "r50": 0.1075,
+     "ndcg10": 0.7191,
+     "ap": 0.547,
+     "hn_err": 0.4461,
+     "hn_in_top10": 0.3,
+     "n_pos": 307,
+     "n_hn": 180,
+     "n_judged": 999,
+     "chance_p10": 0.3073
+    },
+    "woman_dress_hat": {
+     "p10": 0.8,
+     "r50": 0.5625,
+     "ndcg10": 0.8701,
+     "ap": 0.5076,
+     "hn_err": 0.3393,
+     "hn_in_top10": 0.1,
+     "n_pos": 32,
+     "n_hn": 42,
+     "n_judged": 1096,
+     "chance_p10": 0.0292
+    },
+    "man_suit": {
+     "p10": 1.0,
+     "r50": 0.2093,
+     "ndcg10": 1.0,
+     "ap": 0.7787,
+     "hn_err": 0.312,
+     "hn_in_top10": 0.0,
+     "n_pos": 215,
+     "n_hn": 94,
+     "n_judged": 800,
+     "chance_p10": 0.2687
+    },
+    "man_suit_tie": {
+     "p10": 0.9,
+     "r50": 0.3204,
+     "ndcg10": 0.9364,
+     "ap": 0.6608,
+     "hn_err": 0.4632,
+     "hn_in_top10": 0.1,
+     "n_pos": 103,
+     "n_hn": 66,
+     "n_judged": 741,
+     "chance_p10": 0.139
+    },
+    "man_tuxedo": {
+     "p10": 0.8,
+     "r50": 0.5882,
+     "ndcg10": 0.8482,
+     "ap": 0.6116,
+     "hn_err": 0.3444,
+     "hn_in_top10": 0.2,
+     "n_pos": 51,
+     "n_hn": 46,
+     "n_judged": 599,
+     "chance_p10": 0.0851
+    },
+    "person_hat": {
+     "p10": 0.8,
+     "r50": 0.1781,
+     "ndcg10": 0.776,
+     "ap": 0.6882,
+     "hn_err": 0.2959,
+     "hn_in_top10": 0.2,
+     "n_pos": 219,
+     "n_hn": 143,
+     "n_judged": 1232,
+     "chance_p10": 0.1778
+    },
+    "man_hat_sunglasses": {
+     "p10": 0.4,
+     "r50": 0.5588,
+     "ndcg10": 0.4342,
+     "ap": 0.378,
+     "hn_err": 0.4575,
+     "hn_in_top10": 0.4,
+     "n_pos": 34,
+     "n_hn": 36,
+     "n_judged": 692,
+     "chance_p10": 0.0491
+    },
+    "person_sunglasses": {
+     "p10": 1.0,
+     "r50": 0.2881,
+     "ndcg10": 1.0,
+     "ap": 0.6057,
+     "hn_err": 0.3293,
+     "hn_in_top10": 0.0,
+     "n_pos": 118,
+     "n_hn": 136,
+     "n_judged": 1126,
+     "chance_p10": 0.1048
+    },
+    "person_glasses": {
+     "p10": 0.9,
+     "r50": 0.1929,
+     "ndcg10": 0.89,
+     "ap": 0.6114,
+     "hn_err": 0.2677,
+     "hn_in_top10": 0.1,
+     "n_pos": 197,
+     "n_hn": 209,
+     "n_judged": 1278,
+     "chance_p10": 0.1541
+    },
+    "jeans_jacket": {
+     "p10": 0.6,
+     "r50": 0.3393,
+     "ndcg10": 0.6722,
+     "ap": 0.3764,
+     "hn_err": 0.3586,
+     "hn_in_top10": 0.3,
+     "n_pos": 56,
+     "n_hn": 76,
+     "n_judged": 1237,
+     "chance_p10": 0.0453
+    },
+    "person_jeans": {
+     "p10": 0.9,
+     "r50": 0.1921,
+     "ndcg10": 0.8611,
+     "ap": 0.5546,
+     "hn_err": 0.3194,
+     "hn_in_top10": 0.1,
+     "n_pos": 177,
+     "n_hn": 185,
+     "n_judged": 1226,
+     "chance_p10": 0.1444
+    },
+    "person_coat": {
+     "p10": 0.8,
+     "r50": 0.226,
+     "ndcg10": 0.8201,
+     "ap": 0.5585,
+     "hn_err": 0.3077,
+     "hn_in_top10": 0.1,
+     "n_pos": 146,
+     "n_hn": 63,
+     "n_judged": 1098,
+     "chance_p10": 0.133
+    },
+    "person_shorts": {
+     "p10": 0.6,
+     "r50": 0.2703,
+     "ndcg10": 0.5806,
+     "ap": 0.4635,
+     "hn_err": 0.2667,
+     "hn_in_top10": 0.4,
+     "n_pos": 111,
+     "n_hn": 189,
+     "n_judged": 1162,
+     "chance_p10": 0.0955
+    },
+    "boy_shorts": {
+     "p10": 0.4,
+     "r50": 0.2368,
+     "ndcg10": 0.3254,
+     "ap": 0.1556,
+     "hn_err": 0.535,
+     "hn_in_top10": 0.5,
+     "n_pos": 38,
+     "n_hn": 91,
+     "n_judged": 832,
+     "chance_p10": 0.0457
+    },
+    "person_skirt": {
+     "p10": 0.5,
+     "r50": 0.4082,
+     "ndcg10": 0.4304,
+     "ap": 0.3889,
+     "hn_err": 0.3736,
+     "hn_in_top10": 0.4,
+     "n_pos": 49,
+     "n_hn": 78,
+     "n_judged": 988,
+     "chance_p10": 0.0496
+    },
+    "person_trousers": {
+     "p10": 0.5,
+     "r50": 0.1397,
+     "ndcg10": 0.4639,
+     "ap": 0.3955,
+     "hn_err": 0.3604,
+     "hn_in_top10": 0.3,
+     "n_pos": 179,
+     "n_hn": 153,
+     "n_judged": 1198,
+     "chance_p10": 0.1494
+    },
+    "person_shirt": {
+     "p10": 1.0,
+     "r50": 0.2986,
+     "ndcg10": 1.0,
+     "ap": 0.6864,
+     "hn_err": 0.2159,
+     "hn_in_top10": 0.0,
+     "n_pos": 144,
+     "n_hn": 109,
+     "n_judged": 1158,
+     "chance_p10": 0.1244
+    },
+    "swimwear_beach": {
+     "p10": 0.3,
+     "r50": 0.3333,
+     "ndcg10": 0.2686,
+     "ap": 0.2641,
+     "hn_err": 0.6455,
+     "hn_in_top10": 0.3,
+     "n_pos": 30,
+     "n_hn": 41,
+     "n_judged": 1019,
+     "chance_p10": 0.0294
+    },
+    "sports_uniform": {
+     "p10": 0.3,
+     "r50": 0.2821,
+     "ndcg10": 0.2736,
+     "ap": 0.4321,
+     "hn_err": 0.3556,
+     "hn_in_top10": 0.1,
+     "n_pos": 78,
+     "n_hn": 68,
+     "n_judged": 340,
+     "chance_p10": 0.2294
+    },
+    "person_uniform": {
+     "p10": 1.0,
+     "r50": 0.55,
+     "ndcg10": 1.0,
+     "ap": 0.5578,
+     "hn_err": 0.3152,
+     "hn_in_top10": 0.0,
+     "n_pos": 40,
+     "n_hn": 51,
+     "n_judged": 968,
+     "chance_p10": 0.0413
+    },
+    "cyclist_helmet": {
+     "p10": 0.6,
+     "r50": 0.7273,
+     "ndcg10": 0.5591,
+     "ap": 0.5427,
+     "hn_err": 0.3742,
+     "hn_in_top10": 0.3,
+     "n_pos": 33,
+     "n_hn": 40,
+     "n_judged": 1036,
+     "chance_p10": 0.0319
+    },
+    "child_helmet": {
+     "p10": 0.6,
+     "r50": 0.425,
+     "ndcg10": 0.6809,
+     "ap": 0.3998,
+     "hn_err": 0.4799,
+     "hn_in_top10": 0.3,
+     "n_pos": 40,
+     "n_hn": 46,
+     "n_judged": 318,
+     "chance_p10": 0.1258
+    },
+    "cowboy_hat": {
+     "p10": 0.8,
+     "r50": 0.4471,
+     "ndcg10": 0.858,
+     "ap": 0.7013,
+     "hn_err": 0.3551,
+     "hn_in_top10": 0.2,
+     "n_pos": 85,
+     "n_hn": 54,
+     "n_judged": 1040,
+     "chance_p10": 0.0817
+    },
+    "sun_hat": {
+     "p10": 0.8,
+     "r50": 0.3053,
+     "ndcg10": 0.641,
+     "ap": 0.7182,
+     "hn_err": 0.3124,
+     "hn_in_top10": 0.2,
+     "n_pos": 131,
+     "n_hn": 53,
+     "n_judged": 1088,
+     "chance_p10": 0.1204
+    },
+    "person_cap": {
+     "p10": 0.6,
+     "r50": 0.1958,
+     "ndcg10": 0.6831,
+     "ap": 0.4498,
+     "hn_err": 0.4182,
+     "hn_in_top10": 0.3,
+     "n_pos": 143,
+     "n_hn": 144,
+     "n_judged": 1173,
+     "chance_p10": 0.1219
+    },
+    "person_scarf": {
+     "p10": 0.8,
+     "r50": 0.5814,
+     "ndcg10": 0.8604,
+     "ap": 0.6239,
+     "hn_err": 0.2594,
+     "hn_in_top10": 0.2,
+     "n_pos": 43,
+     "n_hn": 59,
+     "n_judged": 1014,
+     "chance_p10": 0.0424
+    },
+    "person_boots": {
+     "p10": 0.6,
+     "r50": 0.6585,
+     "ndcg10": 0.5658,
+     "ap": 0.522,
+     "hn_err": 0.2211,
+     "hn_in_top10": 0.4,
+     "n_pos": 41,
+     "n_hn": 63,
+     "n_judged": 1011,
+     "chance_p10": 0.0406
+    },
+    "person_sandals": {
+     "p10": 0.3,
+     "r50": 0.3269,
+     "ndcg10": 0.2614,
+     "ap": 0.245,
+     "hn_err": 0.5447,
+     "hn_in_top10": 0.7,
+     "n_pos": 52,
+     "n_hn": 59,
+     "n_judged": 1013,
+     "chance_p10": 0.0513
+    },
+    "person_backpack": {
+     "p10": 0.8,
+     "r50": 0.7667,
+     "ndcg10": 0.8604,
+     "ap": 0.6113,
+     "hn_err": 0.2542,
+     "hn_in_top10": 0.1,
+     "n_pos": 30,
+     "n_hn": 40,
+     "n_judged": 966,
+     "chance_p10": 0.0311
+    },
+    "woman_handbag": {
+     "p10": 0.8,
+     "r50": 0.5897,
+     "ndcg10": 0.858,
+     "ap": 0.5527,
+     "hn_err": 0.3615,
+     "hn_in_top10": 0.1,
+     "n_pos": 39,
+     "n_hn": 30,
+     "n_judged": 958,
+     "chance_p10": 0.0407
+    },
+    "man_tie": {
+     "p10": 1.0,
+     "r50": 0.3206,
+     "ndcg10": 1.0,
+     "ap": 0.7384,
+     "hn_err": 0.4114,
+     "hn_in_top10": 0.0,
+     "n_pos": 131,
+     "n_hn": 69,
+     "n_judged": 695,
+     "chance_p10": 0.1885
+    },
+    "miniskirt": {
+     "p10": 0.7,
+     "r50": 0.5263,
+     "ndcg10": 0.5965,
+     "ap": 0.5645,
+     "hn_err": 0.3289,
+     "hn_in_top10": 0.2,
+     "n_pos": 57,
+     "n_hn": 59,
+     "n_judged": 987,
+     "chance_p10": 0.0578
+    },
+    "swim_cap": {
+     "p10": 0.8,
+     "r50": 0.7297,
+     "ndcg10": 0.8166,
+     "ap": 0.647,
+     "hn_err": 0.3014,
+     "hn_in_top10": 0.1,
+     "n_pos": 37,
+     "n_hn": 46,
+     "n_judged": 988,
+     "chance_p10": 0.0374
+    },
+    "fedora": {
+     "p10": 1.0,
+     "r50": 0.4674,
+     "ndcg10": 1.0,
+     "ap": 0.815,
+     "hn_err": 0.2473,
+     "hn_in_top10": 0.0,
+     "n_pos": 92,
+     "n_hn": 52,
+     "n_judged": 622,
+     "chance_p10": 0.1479
+    }
+   }
+  },
+  "crop_max/nl": {
+   "macro": {
+    "p10": 0.5543,
+    "r50": 0.3799,
+    "ndcg10": 0.537,
+    "ap": 0.4928,
+    "hn_err": 0.3706,
+    "hn_in_top10": 0.2857,
+    "chance_p10": 0.1084,
+    "queries": 35,
+    "hn_err_by_kind": {
+     "count": {
+      "err": 0.3582,
+      "queries": 21
+     },
+     "object/action/scene label": {
+      "err": 0.3631,
+      "queries": 34
+     }
+    }
+   },
+   "by_category": {
+    "outfit": {
+     "p10": 0.5862,
+     "r50": 0.3607,
+     "ndcg10": 0.5799,
+     "ap": 0.5221,
+     "hn_err": 0.3491,
+     "hn_in_top10": 0.2759,
+     "chance_p10": 0.1197,
+     "queries": 29,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.3321,
+       "queries": 18
+      },
+      "object/action/scene label": {
+       "err": 0.3403,
+       "queries": 28
+      }
+     }
+    },
+    "outfit+action": {
+     "p10": 0.6,
+     "r50": 0.6061,
+     "ndcg10": 0.4459,
+     "ap": 0.4014,
+     "hn_err": 0.522,
+     "hn_in_top10": 0.4,
+     "chance_p10": 0.0319,
+     "queries": 1,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.544,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.4976,
+       "queries": 1
+      }
+     }
+    },
+    "outfit+outfit": {
+     "p10": 0.4,
+     "r50": 0.4489,
+     "ndcg10": 0.3453,
+     "ap": 0.3629,
+     "hn_err": 0.4266,
+     "hn_in_top10": 0.25,
+     "chance_p10": 0.0657,
+     "queries": 4,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.3697,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.4266,
+       "queries": 4
+      }
+     }
+    },
+    "outfit+setting": {
+     "p10": 0.2,
+     "r50": 0.4333,
+     "ndcg10": 0.1518,
+     "ap": 0.2516,
+     "hn_err": 0.6203,
+     "hn_in_top10": 0.6,
+     "chance_p10": 0.0294,
+     "queries": 1,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.6312,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.6133,
+       "queries": 1
+      }
+     }
+    }
+   },
+   "per_query": {
+    "woman_dress": {
+     "p10": 0.8,
+     "r50": 0.0995,
+     "ndcg10": 0.8454,
+     "ap": 0.6677,
+     "hn_err": 0.3292,
+     "hn_in_top10": 0.2,
+     "n_pos": 372,
+     "n_hn": 218,
+     "n_judged": 1365,
+     "chance_p10": 0.2725
+    },
+    "girl_dress": {
+     "p10": 0.5,
+     "r50": 0.1042,
+     "ndcg10": 0.4983,
+     "ap": 0.5261,
+     "hn_err": 0.4481,
+     "hn_in_top10": 0.3,
+     "n_pos": 307,
+     "n_hn": 180,
+     "n_judged": 999,
+     "chance_p10": 0.3073
+    },
+    "woman_dress_hat": {
+     "p10": 0.2,
+     "r50": 0.5625,
+     "ndcg10": 0.1518,
+     "ap": 0.2829,
+     "hn_err": 0.3475,
+     "hn_in_top10": 0.1,
+     "n_pos": 32,
+     "n_hn": 42,
+     "n_judged": 1096,
+     "chance_p10": 0.0292
+    },
+    "man_suit": {
+     "p10": 1.0,
+     "r50": 0.2,
+     "ndcg10": 1.0,
+     "ap": 0.7603,
+     "hn_err": 0.3193,
+     "hn_in_top10": 0.0,
+     "n_pos": 215,
+     "n_hn": 94,
+     "n_judged": 800,
+     "chance_p10": 0.2687
+    },
+    "man_suit_tie": {
+     "p10": 0.8,
+     "r50": 0.2816,
+     "ndcg10": 0.8268,
+     "ap": 0.5713,
+     "hn_err": 0.5138,
+     "hn_in_top10": 0.2,
+     "n_pos": 103,
+     "n_hn": 66,
+     "n_judged": 741,
+     "chance_p10": 0.139
+    },
+    "man_tuxedo": {
+     "p10": 0.6,
+     "r50": 0.5882,
+     "ndcg10": 0.657,
+     "ap": 0.571,
+     "hn_err": 0.3581,
+     "hn_in_top10": 0.4,
+     "n_pos": 51,
+     "n_hn": 46,
+     "n_judged": 599,
+     "chance_p10": 0.0851
+    },
+    "person_hat": {
+     "p10": 0.8,
+     "r50": 0.2055,
+     "ndcg10": 0.863,
+     "ap": 0.7123,
+     "hn_err": 0.292,
+     "hn_in_top10": 0.2,
+     "n_pos": 219,
+     "n_hn": 143,
+     "n_judged": 1232,
+     "chance_p10": 0.1778
+    },
+    "man_hat_sunglasses": {
+     "p10": 0.3,
+     "r50": 0.5588,
+     "ndcg10": 0.2032,
+     "ap": 0.3043,
+     "hn_err": 0.4747,
+     "hn_in_top10": 0.4,
+     "n_pos": 34,
+     "n_hn": 36,
+     "n_judged": 692,
+     "chance_p10": 0.0491
+    },
+    "person_sunglasses": {
+     "p10": 0.5,
+     "r50": 0.3136,
+     "ndcg10": 0.3917,
+     "ap": 0.5453,
+     "hn_err": 0.3333,
+     "hn_in_top10": 0.5,
+     "n_pos": 118,
+     "n_hn": 136,
+     "n_judged": 1126,
+     "chance_p10": 0.1048
+    },
+    "person_glasses": {
+     "p10": 0.8,
+     "r50": 0.2234,
+     "ndcg10": 0.7663,
+     "ap": 0.6266,
+     "hn_err": 0.2628,
+     "hn_in_top10": 0.1,
+     "n_pos": 197,
+     "n_hn": 209,
+     "n_judged": 1278,
+     "chance_p10": 0.1541
+    },
+    "jeans_jacket": {
+     "p10": 0.3,
+     "r50": 0.3929,
+     "ndcg10": 0.1993,
+     "ap": 0.2932,
+     "hn_err": 0.3703,
+     "hn_in_top10": 0.3,
+     "n_pos": 56,
+     "n_hn": 76,
+     "n_judged": 1237,
+     "chance_p10": 0.0453
+    },
+    "person_jeans": {
+     "p10": 0.7,
+     "r50": 0.1808,
+     "ndcg10": 0.7574,
+     "ap": 0.5278,
+     "hn_err": 0.3233,
+     "hn_in_top10": 0.2,
+     "n_pos": 177,
+     "n_hn": 185,
+     "n_judged": 1226,
+     "chance_p10": 0.1444
+    },
+    "person_coat": {
+     "p10": 1.0,
+     "r50": 0.226,
+     "ndcg10": 1.0,
+     "ap": 0.5994,
+     "hn_err": 0.2985,
+     "hn_in_top10": 0.0,
+     "n_pos": 146,
+     "n_hn": 63,
+     "n_judged": 1098,
+     "chance_p10": 0.133
+    },
+    "person_shorts": {
+     "p10": 0.7,
+     "r50": 0.2432,
+     "ndcg10": 0.7472,
+     "ap": 0.4518,
+     "hn_err": 0.2688,
+     "hn_in_top10": 0.2,
+     "n_pos": 111,
+     "n_hn": 189,
+     "n_judged": 1162,
+     "chance_p10": 0.0955
+    },
+    "boy_shorts": {
+     "p10": 0.0,
+     "r50": 0.2632,
+     "ndcg10": 0.0,
+     "ap": 0.1264,
+     "hn_err": 0.5347,
+     "hn_in_top10": 0.4,
+     "n_pos": 38,
+     "n_hn": 91,
+     "n_judged": 832,
+     "chance_p10": 0.0457
+    },
+    "person_skirt": {
+     "p10": 0.6,
+     "r50": 0.4082,
+     "ndcg10": 0.5041,
+     "ap": 0.408,
+     "hn_err": 0.3713,
+     "hn_in_top10": 0.4,
+     "n_pos": 49,
+     "n_hn": 78,
+     "n_judged": 988,
+     "chance_p10": 0.0496
+    },
+    "person_trousers": {
+     "p10": 0.9,
+     "r50": 0.1453,
+     "ndcg10": 0.9266,
+     "ap": 0.4307,
+     "hn_err": 0.3579,
+     "hn_in_top10": 0.0,
+     "n_pos": 179,
+     "n_hn": 153,
+     "n_judged": 1198,
+     "chance_p10": 0.1494
+    },
+    "person_shirt": {
+     "p10": 0.8,
+     "r50": 0.2986,
+     "ndcg10": 0.6699,
+     "ap": 0.641,
+     "hn_err": 0.2206,
+     "hn_in_top10": 0.1,
+     "n_pos": 144,
+     "n_hn": 109,
+     "n_judged": 1158,
+     "chance_p10": 0.1244
+    },
+    "swimwear_beach": {
+     "p10": 0.2,
+     "r50": 0.4333,
+     "ndcg10": 0.1518,
+     "ap": 0.2516,
+     "hn_err": 0.6203,
+     "hn_in_top10": 0.6,
+     "n_pos": 30,
+     "n_hn": 41,
+     "n_judged": 1019,
+     "chance_p10": 0.0294
+    },
+    "sports_uniform": {
+     "p10": 0.4,
+     "r50": 0.2821,
+     "ndcg10": 0.3536,
+     "ap": 0.4371,
+     "hn_err": 0.3552,
+     "hn_in_top10": 0.1,
+     "n_pos": 78,
+     "n_hn": 68,
+     "n_judged": 340,
+     "chance_p10": 0.2294
+    },
+    "person_uniform": {
+     "p10": 0.5,
+     "r50": 0.55,
+     "ndcg10": 0.4139,
+     "ap": 0.38,
+     "hn_err": 0.3564,
+     "hn_in_top10": 0.2,
+     "n_pos": 40,
+     "n_hn": 51,
+     "n_judged": 968,
+     "chance_p10": 0.0413
+    },
+    "cyclist_helmet": {
+     "p10": 0.6,
+     "r50": 0.6061,
+     "ndcg10": 0.4459,
+     "ap": 0.4014,
+     "hn_err": 0.522,
+     "hn_in_top10": 0.4,
+     "n_pos": 33,
+     "n_hn": 40,
+     "n_judged": 1036,
+     "chance_p10": 0.0319
+    },
+    "child_helmet": {
+     "p10": 0.1,
+     "r50": 0.425,
+     "ndcg10": 0.2201,
+     "ap": 0.2964,
+     "hn_err": 0.5207,
+     "hn_in_top10": 0.7,
+     "n_pos": 40,
+     "n_hn": 46,
+     "n_judged": 318,
+     "chance_p10": 0.1258
+    },
+    "cowboy_hat": {
+     "p10": 0.3,
+     "r50": 0.4118,
+     "ndcg10": 0.2618,
+     "ap": 0.6264,
+     "hn_err": 0.3804,
+     "hn_in_top10": 0.7,
+     "n_pos": 85,
+     "n_hn": 54,
+     "n_judged": 1040,
+     "chance_p10": 0.0817
+    },
+    "sun_hat": {
+     "p10": 0.8,
+     "r50": 0.3435,
+     "ndcg10": 0.863,
+     "ap": 0.7687,
+     "hn_err": 0.2921,
+     "hn_in_top10": 0.2,
+     "n_pos": 131,
+     "n_hn": 53,
+     "n_judged": 1088,
+     "chance_p10": 0.1204
+    },
+    "person_cap": {
+     "p10": 0.2,
+     "r50": 0.1818,
+     "ndcg10": 0.1642,
+     "ap": 0.411,
+     "hn_err": 0.4256,
+     "hn_in_top10": 0.6,
+     "n_pos": 143,
+     "n_hn": 144,
+     "n_judged": 1173,
+     "chance_p10": 0.1219
+    },
+    "person_scarf": {
+     "p10": 0.6,
+     "r50": 0.5814,
+     "ndcg10": 0.7034,
+     "ap": 0.5446,
+     "hn_err": 0.2755,
+     "hn_in_top10": 0.3,
+     "n_pos": 43,
+     "n_hn": 59,
+     "n_judged": 1014,
+     "chance_p10": 0.0424
+    },
+    "person_boots": {
+     "p10": 0.4,
+     "r50": 0.6585,
+     "ndcg10": 0.3909,
+     "ap": 0.4384,
+     "hn_err": 0.2025,
+     "hn_in_top10": 0.1,
+     "n_pos": 41,
+     "n_hn": 63,
+     "n_judged": 1011,
+     "chance_p10": 0.0406
+    },
+    "person_sandals": {
+     "p10": 0.3,
+     "r50": 0.2308,
+     "ndcg10": 0.2906,
+     "ap": 0.2137,
+     "hn_err": 0.5271,
+     "hn_in_top10": 0.3,
+     "n_pos": 52,
+     "n_hn": 59,
+     "n_judged": 1013,
+     "chance_p10": 0.0513
+    },
+    "person_backpack": {
+     "p10": 0.5,
+     "r50": 0.7667,
+     "ndcg10": 0.3863,
+     "ap": 0.4585,
+     "hn_err": 0.255,
+     "hn_in_top10": 0.3,
+     "n_pos": 30,
+     "n_hn": 40,
+     "n_judged": 966,
+     "chance_p10": 0.0311
+    },
+    "woman_handbag": {
+     "p10": 0.4,
+     "r50": 0.5897,
+     "ndcg10": 0.3038,
+     "ap": 0.4179,
+     "hn_err": 0.3897,
+     "hn_in_top10": 0.3,
+     "n_pos": 39,
+     "n_hn": 30,
+     "n_judged": 958,
+     "chance_p10": 0.0407
+    },
+    "man_tie": {
+     "p10": 0.8,
+     "r50": 0.2748,
+     "ndcg10": 0.8416,
+     "ap": 0.6682,
+     "hn_err": 0.4493,
+     "hn_in_top10": 0.2,
+     "n_pos": 131,
+     "n_hn": 69,
+     "n_judged": 695,
+     "chance_p10": 0.1885
+    },
+    "miniskirt": {
+     "p10": 0.5,
+     "r50": 0.5439,
+     "ndcg10": 0.4768,
+     "ap": 0.5602,
+     "hn_err": 0.3295,
+     "hn_in_top10": 0.5,
+     "n_pos": 57,
+     "n_hn": 59,
+     "n_judged": 987,
+     "chance_p10": 0.0578
+    },
+    "swim_cap": {
+     "p10": 0.5,
+     "r50": 0.6757,
+     "ndcg10": 0.5193,
+     "ap": 0.5184,
+     "hn_err": 0.3966,
+     "hn_in_top10": 0.5,
+     "n_pos": 37,
+     "n_hn": 46,
+     "n_judged": 988,
+     "chance_p10": 0.0374
+    },
+    "fedora": {
+     "p10": 1.0,
+     "r50": 0.4457,
+     "ndcg10": 1.0,
+     "ap": 0.8081,
+     "hn_err": 0.2498,
+     "hn_in_top10": 0.0,
+     "n_pos": 92,
+     "n_hn": 52,
+     "n_judged": 622,
+     "chance_p10": 0.1479
+    }
+   }
+  },
+  "crop_mean/nl": {
+   "macro": {
+    "p10": 0.6486,
+    "r50": 0.385,
+    "ndcg10": 0.6365,
+    "ap": 0.5179,
+    "hn_err": 0.3623,
+    "hn_in_top10": 0.2314,
+    "chance_p10": 0.1084,
+    "queries": 35,
+    "hn_err_by_kind": {
+     "count": {
+      "err": 0.3497,
+      "queries": 21
+     },
+     "object/action/scene label": {
+      "err": 0.3555,
+      "queries": 34
+     }
+    }
+   },
+   "by_category": {
+    "outfit": {
+     "p10": 0.6828,
+     "r50": 0.3646,
+     "ndcg10": 0.6811,
+     "ap": 0.5427,
+     "hn_err": 0.3434,
+     "hn_in_top10": 0.2103,
+     "chance_p10": 0.1197,
+     "queries": 29,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.3265,
+       "queries": 18
+      },
+      "object/action/scene label": {
+       "err": 0.3356,
+       "queries": 28
+      }
+     }
+    },
+    "outfit+action": {
+     "p10": 0.8,
+     "r50": 0.697,
+     "ndcg10": 0.8205,
+     "ap": 0.5501,
+     "hn_err": 0.4341,
+     "hn_in_top10": 0.2,
+     "chance_p10": 0.0319,
+     "queries": 1,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.4473,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.4195,
+       "queries": 1
+      }
+     }
+    },
+    "outfit+outfit": {
+     "p10": 0.5,
+     "r50": 0.4514,
+     "ndcg10": 0.3989,
+     "ap": 0.3975,
+     "hn_err": 0.4124,
+     "hn_in_top10": 0.25,
+     "chance_p10": 0.0657,
+     "queries": 4,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.3592,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.4128,
+       "queries": 4
+      }
+     }
+    },
+    "outfit+setting": {
+     "p10": 0.1,
+     "r50": 0.4,
+     "ndcg10": 0.11,
+     "ap": 0.2495,
+     "hn_err": 0.6366,
+     "hn_in_top10": 0.8,
+     "chance_p10": 0.0294,
+     "queries": 1,
+     "hn_err_by_kind": {
+      "count": {
+       "err": 0.6604,
+       "queries": 1
+      },
+      "object/action/scene label": {
+       "err": 0.6213,
+       "queries": 1
+      }
+     }
+    }
+   },
+   "per_query": {
+    "woman_dress": {
+     "p10": 0.8,
+     "r50": 0.0995,
+     "ndcg10": 0.8701,
+     "ap": 0.6711,
+     "hn_err": 0.329,
+     "hn_in_top10": 0.2,
+     "n_pos": 372,
+     "n_hn": 218,
+     "n_judged": 1365,
+     "chance_p10": 0.2725
+    },
+    "girl_dress": {
+     "p10": 0.6,
+     "r50": 0.101,
+     "ndcg10": 0.5735,
+     "ap": 0.5299,
+     "hn_err": 0.4477,
+     "hn_in_top10": 0.3,
+     "n_pos": 307,
+     "n_hn": 180,
+     "n_judged": 999,
+     "chance_p10": 0.3073
+    },
+    "woman_dress_hat": {
+     "p10": 0.5,
+     "r50": 0.5625,
+     "ndcg10": 0.3863,
+     "ap": 0.3451,
+     "hn_err": 0.3311,
+     "hn_in_top10": 0.1,
+     "n_pos": 32,
+     "n_hn": 42,
+     "n_judged": 1096,
+     "chance_p10": 0.0292
+    },
+    "man_suit": {
+     "p10": 1.0,
+     "r50": 0.2047,
+     "ndcg10": 1.0,
+     "ap": 0.7665,
+     "hn_err": 0.3174,
+     "hn_in_top10": 0.0,
+     "n_pos": 215,
+     "n_hn": 94,
+     "n_judged": 800,
+     "chance_p10": 0.2687
+    },
+    "man_suit_tie": {
+     "p10": 0.9,
+     "r50": 0.2913,
+     "ndcg10": 0.7799,
+     "ap": 0.5995,
+     "hn_err": 0.4949,
+     "hn_in_top10": 0.1,
+     "n_pos": 103,
+     "n_hn": 66,
+     "n_judged": 741,
+     "chance_p10": 0.139
+    },
+    "man_tuxedo": {
+     "p10": 0.7,
+     "r50": 0.5882,
+     "ndcg10": 0.7753,
+     "ap": 0.5995,
+     "hn_err": 0.3487,
+     "hn_in_top10": 0.3,
+     "n_pos": 51,
+     "n_hn": 46,
+     "n_judged": 599,
+     "chance_p10": 0.0851
+    },
+    "person_hat": {
+     "p10": 0.9,
+     "r50": 0.2055,
+     "ndcg10": 0.8611,
+     "ap": 0.7073,
+     "hn_err": 0.2921,
+     "hn_in_top10": 0.1,
+     "n_pos": 219,
+     "n_hn": 143,
+     "n_judged": 1232,
+     "chance_p10": 0.1778
+    },
+    "man_hat_sunglasses": {
+     "p10": 0.4,
+     "r50": 0.5588,
+     "ndcg10": 0.2874,
+     "ap": 0.3418,
+     "hn_err": 0.4583,
+     "hn_in_top10": 0.4,
+     "n_pos": 34,
+     "n_hn": 36,
+     "n_judged": 692,
+     "chance_p10": 0.0491
+    },
+    "person_sunglasses": {
+     "p10": 0.7,
+     "r50": 0.322,
+     "ndcg10": 0.5677,
+     "ap": 0.558,
+     "hn_err": 0.3315,
+     "hn_in_top10": 0.3,
+     "n_pos": 118,
+     "n_hn": 136,
+     "n_judged": 1126,
+     "chance_p10": 0.1048
+    },
+    "person_glasses": {
+     "p10": 0.8,
+     "r50": 0.2234,
+     "ndcg10": 0.8669,
+     "ap": 0.6338,
+     "hn_err": 0.2632,
+     "hn_in_top10": 0.1,
+     "n_pos": 197,
+     "n_hn": 209,
+     "n_judged": 1278,
+     "chance_p10": 0.1541
+    },
+    "jeans_jacket": {
+     "p10": 0.2,
+     "r50": 0.3929,
+     "ndcg10": 0.142,
+     "ap": 0.3036,
+     "hn_err": 0.3651,
+     "hn_in_top10": 0.4,
+     "n_pos": 56,
+     "n_hn": 76,
+     "n_judged": 1237,
+     "chance_p10": 0.0453
+    },
+    "person_jeans": {
+     "p10": 0.7,
+     "r50": 0.1864,
+     "ndcg10": 0.7215,
+     "ap": 0.5308,
+     "hn_err": 0.3225,
+     "hn_in_top10": 0.2,
+     "n_pos": 177,
+     "n_hn": 185,
+     "n_judged": 1226,
+     "chance_p10": 0.1444
+    },
+    "person_coat": {
+     "p10": 1.0,
+     "r50": 0.226,
+     "ndcg10": 1.0,
+     "ap": 0.6011,
+     "hn_err": 0.299,
+     "hn_in_top10": 0.0,
+     "n_pos": 146,
+     "n_hn": 63,
+     "n_judged": 1098,
+     "chance_p10": 0.133
+    },
+    "person_shorts": {
+     "p10": 0.7,
+     "r50": 0.2523,
+     "ndcg10": 0.753,
+     "ap": 0.4594,
+     "hn_err": 0.2684,
+     "hn_in_top10": 0.3,
+     "n_pos": 111,
+     "n_hn": 189,
+     "n_judged": 1162,
+     "chance_p10": 0.0955
+    },
+    "boy_shorts": {
+     "p10": 0.1,
+     "r50": 0.2632,
+     "ndcg10": 0.0663,
+     "ap": 0.1312,
+     "hn_err": 0.5304,
+     "hn_in_top10": 0.4,
+     "n_pos": 38,
+     "n_hn": 91,
+     "n_judged": 832,
+     "chance_p10": 0.0457
+    },
+    "person_skirt": {
+     "p10": 0.7,
+     "r50": 0.4082,
+     "ndcg10": 0.6353,
+     "ap": 0.4264,
+     "hn_err": 0.37,
+     "hn_in_top10": 0.3,
+     "n_pos": 49,
+     "n_hn": 78,
+     "n_judged": 988,
+     "chance_p10": 0.0496
+    },
+    "person_trousers": {
+     "p10": 0.9,
+     "r50": 0.1453,
+     "ndcg10": 0.9364,
+     "ap": 0.4279,
+     "hn_err": 0.3583,
+     "hn_in_top10": 0.0,
+     "n_pos": 179,
+     "n_hn": 153,
+     "n_judged": 1198,
+     "chance_p10": 0.1494
+    },
+    "person_shirt": {
+     "p10": 0.9,
+     "r50": 0.2986,
+     "ndcg10": 0.9149,
+     "ap": 0.6642,
+     "hn_err": 0.2193,
+     "hn_in_top10": 0.0,
+     "n_pos": 144,
+     "n_hn": 109,
+     "n_judged": 1158,
+     "chance_p10": 0.1244
+    },
+    "swimwear_beach": {
+     "p10": 0.1,
+     "r50": 0.4,
+     "ndcg10": 0.11,
+     "ap": 0.2495,
+     "hn_err": 0.6366,
+     "hn_in_top10": 0.8,
+     "n_pos": 30,
+     "n_hn": 41,
+     "n_judged": 1019,
+     "chance_p10": 0.0294
+    },
+    "sports_uniform": {
+     "p10": 0.4,
+     "r50": 0.2821,
+     "ndcg10": 0.3824,
+     "ap": 0.438,
+     "hn_err": 0.3552,
+     "hn_in_top10": 0.0,
+     "n_pos": 78,
+     "n_hn": 68,
+     "n_judged": 340,
+     "chance_p10": 0.2294
+    },
+    "person_uniform": {
+     "p10": 0.7,
+     "r50": 0.55,
+     "ndcg10": 0.7728,
+     "ap": 0.4894,
+     "hn_err": 0.3284,
+     "hn_in_top10": 0.2,
+     "n_pos": 40,
+     "n_hn": 51,
+     "n_judged": 968,
+     "chance_p10": 0.0413
+    },
+    "cyclist_helmet": {
+     "p10": 0.8,
+     "r50": 0.697,
+     "ndcg10": 0.8205,
+     "ap": 0.5501,
+     "hn_err": 0.4341,
+     "hn_in_top10": 0.2,
+     "n_pos": 33,
+     "n_hn": 40,
+     "n_judged": 1036,
+     "chance_p10": 0.0319
+    },
+    "child_helmet": {
+     "p10": 0.3,
+     "r50": 0.425,
+     "ndcg10": 0.3597,
+     "ap": 0.3117,
+     "hn_err": 0.5103,
+     "hn_in_top10": 0.6,
+     "n_pos": 40,
+     "n_hn": 46,
+     "n_judged": 318,
+     "chance_p10": 0.1258
+    },
+    "cowboy_hat": {
+     "p10": 0.6,
+     "r50": 0.4235,
+     "ndcg10": 0.4729,
+     "ap": 0.6475,
+     "hn_err": 0.3708,
+     "hn_in_top10": 0.4,
+     "n_pos": 85,
+     "n_hn": 54,
+     "n_judged": 1040,
+     "chance_p10": 0.0817
+    },
+    "sun_hat": {
+     "p10": 0.7,
+     "r50": 0.3359,
+     "ndcg10": 0.6,
+     "ap": 0.7471,
+     "hn_err": 0.2943,
+     "hn_in_top10": 0.3,
+     "n_pos": 131,
+     "n_hn": 53,
+     "n_judged": 1088,
+     "chance_p10": 0.1204
+    },
+    "person_cap": {
+     "p10": 0.4,
+     "r50": 0.1888,
+     "ndcg10": 0.4479,
+     "ap": 0.4213,
+     "hn_err": 0.4245,
+     "hn_in_top10": 0.5,
+     "n_pos": 143,
+     "n_hn": 144,
+     "n_judged": 1173,
+     "chance_p10": 0.1219
+    },
+    "person_scarf": {
+     "p10": 0.8,
+     "r50": 0.5814,
+     "ndcg10": 0.858,
+     "ap": 0.6136,
+     "hn_err": 0.2594,
+     "hn_in_top10": 0.2,
+     "n_pos": 43,
+     "n_hn": 59,
+     "n_judged": 1014,
+     "chance_p10": 0.0424
+    },
+    "person_boots": {
+     "p10": 0.5,
+     "r50": 0.6585,
+     "ndcg10": 0.4671,
+     "ap": 0.4529,
+     "hn_err": 0.2009,
+     "hn_in_top10": 0.1,
+     "n_pos": 41,
+     "n_hn": 63,
+     "n_judged": 1011,
+     "chance_p10": 0.0406
+    },
+    "person_sandals": {
+     "p10": 0.4,
+     "r50": 0.2308,
+     "ndcg10": 0.3476,
+     "ap": 0.2222,
+     "hn_err": 0.5274,
+     "hn_in_top10": 0.3,
+     "n_pos": 52,
+     "n_hn": 59,
+     "n_judged": 1013,
+     "chance_p10": 0.0513
+    },
+    "person_backpack": {
+     "p10": 0.7,
+     "r50": 0.7667,
+     "ndcg10": 0.6157,
+     "ap": 0.5364,
+     "hn_err": 0.2375,
+     "hn_in_top10": 0.1,
+     "n_pos": 30,
+     "n_hn": 40,
+     "n_judged": 966,
+     "chance_p10": 0.0311
+    },
+    "woman_handbag": {
+     "p10": 0.4,
+     "r50": 0.5897,
+     "ndcg10": 0.3757,
+     "ap": 0.4354,
+     "hn_err": 0.3863,
+     "hn_in_top10": 0.3,
+     "n_pos": 39,
+     "n_hn": 30,
+     "n_judged": 958,
+     "chance_p10": 0.0407
+    },
+    "man_tie": {
+     "p10": 0.9,
+     "r50": 0.2748,
+     "ndcg10": 0.9266,
+     "ap": 0.7033,
+     "hn_err": 0.4338,
+     "hn_in_top10": 0.1,
+     "n_pos": 131,
+     "n_hn": 69,
+     "n_judged": 695,
+     "chance_p10": 0.1885
+    },
+    "miniskirt": {
+     "p10": 0.8,
+     "r50": 0.5439,
+     "ndcg10": 0.8454,
+     "ap": 0.6177,
+     "hn_err": 0.3202,
+     "hn_in_top10": 0.2,
+     "n_pos": 57,
+     "n_hn": 59,
+     "n_judged": 987,
+     "chance_p10": 0.0578
+    },
+    "swim_cap": {
+     "p10": 0.7,
+     "r50": 0.7297,
+     "ndcg10": 0.7382,
+     "ap": 0.577,
+     "hn_err": 0.3678,
+     "hn_in_top10": 0.3,
+     "n_pos": 37,
+     "n_hn": 46,
+     "n_judged": 988,
+     "chance_p10": 0.0374
+    },
+    "fedora": {
+     "p10": 1.0,
+     "r50": 0.4674,
+     "ndcg10": 1.0,
+     "ap": 0.8174,
+     "hn_err": 0.2454,
+     "hn_in_top10": 0.0,
+     "n_pos": 92,
+     "n_hn": 52,
+     "n_judged": 622,
+     "chance_p10": 0.1479
+    }
+   }
+  },
+  "crop_max_vs_plain/nl": {
+   "queries": 35,
+   "p10": {
+    "base": 0.72,
+    "cand": 0.5543,
+    "delta": -0.1657,
+    "ci95": [
+     -0.24,
+     -0.0914
+    ],
+    "improved": 5,
+    "regressed": 23,
+    "equal": 7,
+    "n": 35
+   },
+   "r50": {
+    "base": 0.3844,
+    "cand": 0.3799,
+    "delta": -0.0045,
+    "ci95": [
+     -0.0178,
+     0.0075
+    ],
+    "improved": 9,
+    "regressed": 13,
+    "equal": 13,
+    "n": 35
+   },
+   "ndcg10": {
+    "base": 0.7223,
+    "cand": 0.537,
+    "delta": -0.1853,
+    "ci95": [
+     -0.2737,
+     -0.095
+    ],
+    "improved": 8,
+    "regressed": 25,
+    "equal": 2,
+    "n": 35
+   },
+   "hn_err": {
+    "base": 0.3574,
+    "cand": 0.3706,
+    "delta": 0.0133,
+    "ci95": [
+     0.0037,
+     0.0251
+    ],
+    "improved": 12,
+    "regressed": 23,
+    "equal": 0,
+    "n": 35
+   }
+  },
+  "crop_mean_vs_plain/nl": {
+   "queries": 35,
+   "p10": {
+    "base": 0.72,
+    "cand": 0.6486,
+    "delta": -0.0714,
+    "ci95": [
+     -0.1314,
+     -0.0086
+    ],
+    "improved": 9,
+    "regressed": 20,
+    "equal": 6,
+    "n": 35
+   },
+   "r50": {
+    "base": 0.3844,
+    "cand": 0.385,
+    "delta": 0.0006,
+    "ci95": [
+     -0.0091,
+     0.0093
+    ],
+    "improved": 9,
+    "regressed": 11,
+    "equal": 15,
+    "n": 35
+   },
+   "ndcg10": {
+    "base": 0.7223,
+    "cand": 0.6365,
+    "delta": -0.0858,
+    "ci95": [
+     -0.1618,
+     -0.0106
+    ],
+    "improved": 9,
+    "regressed": 23,
+    "equal": 3,
+    "n": 35
+   },
+   "hn_err": {
+    "base": 0.3574,
+    "cand": 0.3623,
+    "delta": 0.0049,
+    "ci95": [
+     -0.0009,
+     0.0117
+    ],
+    "improved": 16,
+    "regressed": 18,
+    "equal": 1,
+    "n": 35
+   }
+  },
+  "ceiling_coverage/nl": {
+   "positives": 3650,
+   "share_in_pool": 0.3471,
+   "share_with_crop": 0.9211,
+   "share_in_pool_with_crop": 0.3118,
+   "per_query": {
+    "woman_dress": {
+     "positives": 372,
+     "in_pool": 62,
+     "with_crop": 346,
+     "in_pool_with_crop": 56
+    },
+    "girl_dress": {
+     "positives": 307,
+     "in_pool": 45,
+     "with_crop": 290,
+     "in_pool_with_crop": 39
+    },
+    "woman_dress_hat": {
+     "positives": 32,
+     "in_pool": 18,
+     "with_crop": 32,
+     "in_pool_with_crop": 18
+    },
+    "man_suit": {
+     "positives": 215,
+     "in_pool": 78,
+     "with_crop": 211,
+     "in_pool_with_crop": 76
+    },
+    "man_suit_tie": {
+     "positives": 103,
+     "in_pool": 56,
+     "with_crop": 102,
+     "in_pool_with_crop": 55
+    },
+    "man_tuxedo": {
+     "positives": 51,
+     "in_pool": 28,
+     "with_crop": 51,
+     "in_pool_with_crop": 28
+    },
+    "person_hat": {
+     "positives": 219,
+     "in_pool": 57,
+     "with_crop": 211,
+     "in_pool_with_crop": 52
+    },
+    "man_hat_sunglasses": {
+     "positives": 34,
+     "in_pool": 18,
+     "with_crop": 33,
+     "in_pool_with_crop": 17
+    },
+    "person_sunglasses": {
+     "positives": 118,
+     "in_pool": 53,
+     "with_crop": 117,
+     "in_pool_with_crop": 52
+    },
+    "person_glasses": {
+     "positives": 197,
+     "in_pool": 59,
+     "with_crop": 189,
+     "in_pool_with_crop": 56
+    },
+    "jeans_jacket": {
+     "positives": 56,
+     "in_pool": 23,
+     "with_crop": 52,
+     "in_pool_with_crop": 22
+    },
+    "person_jeans": {
+     "positives": 177,
+     "in_pool": 53,
+     "with_crop": 131,
+     "in_pool_with_crop": 36
+    },
+    "person_coat": {
+     "positives": 146,
+     "in_pool": 32,
+     "with_crop": 136,
+     "in_pool_with_crop": 31
+    },
+    "person_shorts": {
+     "positives": 111,
+     "in_pool": 39,
+     "with_crop": 92,
+     "in_pool_with_crop": 29
+    },
+    "boy_shorts": {
+     "positives": 38,
+     "in_pool": 10,
+     "with_crop": 36,
+     "in_pool_with_crop": 10
+    },
+    "person_skirt": {
+     "positives": 49,
+     "in_pool": 20,
+     "with_crop": 38,
+     "in_pool_with_crop": 13
+    },
+    "person_trousers": {
+     "positives": 179,
+     "in_pool": 26,
+     "with_crop": 146,
+     "in_pool_with_crop": 20
+    },
+    "person_shirt": {
+     "positives": 144,
+     "in_pool": 49,
+     "with_crop": 127,
+     "in_pool_with_crop": 41
+    },
+    "swimwear_beach": {
+     "positives": 30,
+     "in_pool": 19,
+     "with_crop": 30,
+     "in_pool_with_crop": 19
+    },
+    "sports_uniform": {
+     "positives": 78,
+     "in_pool": 5,
+     "with_crop": 75,
+     "in_pool_with_crop": 5
+    },
+    "person_uniform": {
+     "positives": 40,
+     "in_pool": 20,
+     "with_crop": 38,
+     "in_pool_with_crop": 20
+    },
+    "cyclist_helmet": {
+     "positives": 33,
+     "in_pool": 28,
+     "with_crop": 31,
+     "in_pool_with_crop": 26
+    },
+    "child_helmet": {
+     "positives": 40,
+     "in_pool": 13,
+     "with_crop": 39,
+     "in_pool_with_crop": 12
+    },
+    "cowboy_hat": {
+     "positives": 85,
+     "in_pool": 57,
+     "with_crop": 84,
+     "in_pool_with_crop": 56
+    },
+    "sun_hat": {
+     "positives": 131,
+     "in_pool": 63,
+     "with_crop": 128,
+     "in_pool_with_crop": 60
+    },
+    "person_cap": {
+     "positives": 143,
+     "in_pool": 35,
+     "with_crop": 137,
+     "in_pool_with_crop": 33
+    },
+    "person_scarf": {
+     "positives": 43,
+     "in_pool": 27,
+     "with_crop": 40,
+     "in_pool_with_crop": 24
+    },
+    "person_boots": {
+     "positives": 41,
+     "in_pool": 27,
+     "with_crop": 27,
+     "in_pool_with_crop": 17
+    },
+    "person_sandals": {
+     "positives": 52,
+     "in_pool": 18,
+     "with_crop": 34,
+     "in_pool_with_crop": 7
+    },
+    "person_backpack": {
+     "positives": 30,
+     "in_pool": 22,
+     "with_crop": 26,
+     "in_pool_with_crop": 19
+    },
+    "woman_handbag": {
+     "positives": 39,
+     "in_pool": 17,
+     "with_crop": 34,
+     "in_pool_with_crop": 15
+    },
+    "man_tie": {
+     "positives": 131,
+     "in_pool": 62,
+     "with_crop": 126,
+     "in_pool_with_crop": 57
+    },
+    "miniskirt": {
+     "positives": 57,
+     "in_pool": 37,
+     "with_crop": 50,
+     "in_pool_with_crop": 31
+    },
+    "swim_cap": {
+     "positives": 37,
+     "in_pool": 36,
+     "with_crop": 33,
+     "in_pool_with_crop": 32
+    },
+    "fedora": {
+     "positives": 92,
+     "in_pool": 55,
+     "with_crop": 90,
+     "in_pool_with_crop": 54
+    }
+   }
+  }
+ },
+ "indexing_estimate_s24plus_150k": {
+  "assumptions": "VS_S0_MODEL_SPIKE: 60-150 ms per 224px SigLIP 2 B/16 int8 image on the S24+ big cores, crops cost the same as a full image, person detector and YuNet already run for the index, crop count = measured mean per image on this slice. Not a device measurement.",
+  "extra_crops_150k": 226350,
+  "extra_hours_low": 3.8,
+  "extra_hours_high": 9.4,
+  "extra_index_mb_int8_768d": 173.8
+ }
+}
