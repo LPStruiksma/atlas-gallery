@@ -198,6 +198,60 @@ class ViewerQuickScaleTest {
     }
 
     /**
+     * Compare the quick SCALE branch's tracker + shared pose calculation
+     * against the identical precomputed target sequence through pinch math.
+     * This is a JVM comparison of the actual math calls, not a Compose/ART
+     * pointer dispatch or frame trace.
+     */
+    @Test fun compareQuickScaleAndSharedPinchPoseAllocations() {
+        val events = 10_000
+        val q = tracker()
+        fun start() {
+            q.tap(0)
+            q.down(200, 540f, 1170f)
+            q.move(540f, 1140f, 1)
+            q.begin(2f, 1140f)
+        }
+        fun y(i: Int) = 1140f + (i % 200) * 2f
+        start()
+        val targets = FloatArray(events) { i ->
+            q.move(540f, y(i), 1)
+            q.targetScale(y(i), pxPerDp, 1f, 5f)
+        }
+        q.up(10_000, 540f, 1140f)
+        fun run(quick: Boolean, count: Int): ViewerZoomPosition {
+            var pose = ViewerZoomPosition(scale = 2f)
+            if (quick) start()
+            for (i in 0 until count) {
+                val target = if (quick) {
+                    q.move(540f, y(i), 1)
+                    q.targetScale(y(i), pxPerDp, 1f, 5f)
+                } else targets[i]
+                pose = viewerZoomGesture(pose, target / pose.scale, 0f, 0f,
+                    540f, 1170f, 1080, 2340, 540, 1170, 5f)
+            }
+            if (quick) q.up(10_000, 540f, 1140f)
+            return pose
+        }
+        assertEquals(run(false, events), run(true, events))
+        run(false, events)
+        run(true, events)
+        threadAllocatedBytes() ?: return
+        fun measure(quick: Boolean, count: Int): Long {
+            val before = threadAllocatedBytes()!!
+            val pose = run(quick, count)
+            val bytes = threadAllocatedBytes()!! - before
+            assertTrue(pose.scale >= 1f)
+            return bytes
+        }
+        val pinch = measure(false, events) - measure(false, 0)
+        val quick = measure(true, events) - measure(true, 0)
+        println("ZOOM-1 JVM shared pose comparison: $events events, " +
+            "pinch math $pinch bytes, quick tracker + pose math $quick bytes, " +
+            "difference ${quick - pinch} bytes (not a device frame trace)")
+    }
+
+    /**
      * PERF-14 (#221): 10 000 synthetic move events through the quick-scale
      * tracker and targetScale only. This isolates added state/math overhead;
      * the shared viewerZoomGesture pose math and Compose dispatch are excluded.
