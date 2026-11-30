@@ -2,6 +2,7 @@ package nl.atlas.gallery.featurepeopleui
 
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.PersonEntry
+import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -163,6 +164,45 @@ class ReviewedPeopleProjectionTest {
         assertTrue(result.recentPhotosByPersonId.values.all { photos ->
             photos.map { it.id } == listOf(20L, 19L, 18L, 17L)
         })
+    }
+
+    @Test fun collectionsHideAlbumReferencesCountsAndDatesWithoutChangingPeopleHome() {
+        val visible = image(1, "visible.jpg").copy(takenAtMillis = 1000)
+        val alias = visible.copy(name = "alias.jpg")
+        val hidden = image(2, "hidden.jpg").copy(
+            relativePath = "Private/", takenAtMillis = 9000)
+        val source = listOf(visible, alias, hidden)
+        val roster = listOf(PersonEntry(1, "Synthetic person",
+            source.map { it.absolutePath }.toSet()))
+        val hiddenAlbums = setOf(AlbumBucketKey(hidden.volumeName, hidden.relativePath))
+        val snapshot = buildReviewedPeopleProjection(source, roster, "grant",
+            isAuthorizedPrimaryImage = { true }, collectionHiddenAlbums = hiddenAlbums)
+        // The existing People detail/grid still follows its existing policy.
+        assertEquals(3, snapshot.profiles.single().accessiblePhotos)
+        val row = currentReviewedPeopleCollectionRowsOrNull(
+            snapshot, source, roster, "grant", hiddenAlbums)!!.single()
+        assertEquals(1L, row.personId)
+        assertEquals(1, row.accessiblePhotos)
+        assertEquals(1000L, row.latestAtMillis)
+        assertEquals(listOf(visible.uri), row.photos.map { it.uri })
+        assertNull(currentReviewedPeopleCollectionRowsOrNull(
+            snapshot, source, roster, "grant", emptySet()))
+        assertNull(currentReviewedPeopleCollectionRowsOrNull(
+            snapshot, source, roster, "new-grant", hiddenAlbums))
+        assertNull(currentReviewedPeopleCollectionRowsOrNull(
+            snapshot, source.toList(), roster, "grant", hiddenAlbums))
+        assertNull(currentReviewedPeopleCollectionRowsOrNull(
+            snapshot, source, roster.toList(), "grant", hiddenAlbums))
+        assertNull(currentReviewedPeopleCollectionStripsOrNull(
+            snapshot, source, roster, "grant"))
+        val allHidden = hiddenAlbums + AlbumBucketKey(visible.volumeName, visible.relativePath)
+        val reduced = buildReviewedPeopleProjection(source, roster, "grant",
+            isAuthorizedPrimaryImage = { true }, collectionHiddenAlbums = allHidden)
+        val empty = currentReviewedPeopleCollectionRowsOrNull(
+            reduced, source, roster, "grant", allHidden)!!.single()
+        assertEquals(0, empty.accessiblePhotos)
+        assertNull(empty.latestAtMillis)
+        assertTrue(empty.photos.isEmpty())
     }
 
     @Test fun blankGrantRejected() {
