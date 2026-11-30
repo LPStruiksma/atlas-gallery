@@ -52,7 +52,7 @@ def crop_vectors(sl, dets, models, work):
     return vec, owners, secs
 
 
-def fuse(sl, base_rank, s, crops_by_img, mode):
+def fuse(sl, base_rank, s, v, crops_by_img, mode):
     """New ranking for one query: reorder the top POOL by `mode`, keep the tail."""
     head = base_rank[:POOL]
     score = {}
@@ -62,7 +62,7 @@ def fuse(sl, base_rank, s, crops_by_img, mode):
         if c is None:
             score[i] = full
             continue
-        best = float(c.max())
+        best = float((c @ v).max())  # best crop cosine with THIS query
         score[i] = max(full, best) if mode == "crop_max" else 0.5 * (full + best)
     return sorted(head, key=lambda i: (-score[i], i)) + base_rank[POOL:]
 
@@ -97,7 +97,7 @@ def main():
         base_rank = bl.plain_scores(sl, img, qv[lang])
         rankings = {"plain": base_rank}
         for mode in ("crop_max", "crop_mean"):
-            rankings[mode] = {q["id"]: fuse(sl, base_rank[q["id"]], img @ v, by_img, mode) for q, v in zip(sl.queries, qv[lang])}
+            rankings[mode] = {q["id"]: fuse(sl, base_rank[q["id"]], img @ v, v, by_img, mode) for q, v in zip(sl.queries, qv[lang])}
         pers = {}
         for m, rk in rankings.items():
             per, macro = bl.evaluate(sl, rk)

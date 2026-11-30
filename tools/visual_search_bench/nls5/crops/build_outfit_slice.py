@@ -18,8 +18,8 @@ import build_relational as br  # noqa: E402
 br.SPLITS = {k: v for k, v in br.SPLITS.items() if k in ("validation", "test")}
 
 if __name__ == "__main__":
-    out = os.path.join(HERE, "data")
     args = sys.argv[1:]
+    out = args[args.index("--out-dir") + 1] if "--out-dir" in args else os.path.join(HERE, "data")
     for flag, val in (("--queries", os.path.join(HERE, "outfit_queries.json")), ("--out-dir", out),
                       ("--max-pos", "30"), ("--max-hn", "40"), ("--distractors", "1500")):
         if flag not in args:

@@ -2,7 +2,7 @@
 
 Unit [#1310](https://github.com/LPStruiksma/atlas-gallery/issues/1310), parent [#1264](https://github.com/LPStruiksma/atlas-gallery/issues/1264), goal [#94](https://github.com/LPStruiksma/atlas-gallery/issues/94). Measured on a 4 vCPU, 15 GB cloud host (Python 3.13, ONNX Runtime 1.31.1), 2026-11-30. One host run by one seat: an independent rerun of the commands below should reproduce every hash and metric (the shuffled-query control also depends on the seeded permutation, so it reproduces too).
 
-**Verdict: drop the crop lever.** Both pre-registered crop fusions lowered P@10 on every pool and language with intervals clear of zero. The baseline and NLS-2A scoring below are frozen for NLS-5B and the caption follow-up.
+**Verdict: drop the crop lever.** Neither pre-registered crop fusion improved P@10, nDCG@10 or hard-negative error on either language, every interval includes zero, and the cost is large. The baseline and NLS-2A scoring below are frozen for NLS-5B and the caption follow-up.
 
 ## What was frozen
 
@@ -49,16 +49,16 @@ Language/kind breakdown caveat: on Outfit nearly every hard negative differs by 
 
 Pre-registered before any number was seen, no weights tuned on judgments: for each image, the up to 2 largest detected bodies (MediaPipe boxes, YuNet faces expanded to an upper body, as NLS-0) are embedded with the same image tower and compared with the same query vector. They re-order only the plain top 100 (same pool as baseline and NLS-2A; tail untouched, nothing filtered). `crop_max` = max(full, best crop); `crop_mean` = mean(full, best crop) where a crop exists.
 
-| Lang | Method | P@10 | Delta vs plain | 95% interval | Improved / regressed | HN error delta |
-|---|---|---|---|---|---|---|
-| EN | crop_max | 0.5771 | -0.220 | [-0.291, -0.154] | 3 / 28 | +0.024 |
-| EN | crop_mean | 0.6657 | -0.131 | [-0.180, -0.083] | 2 / 24 | +0.012 |
-| NL | crop_max | 0.5543 | -0.166 | [-0.240, -0.091] | 5 / 23 | +0.013 |
-| NL | crop_mean | 0.6486 | -0.071 | [-0.131, -0.009] | 9 / 20 | +0.005 |
+| Lang | Method | P@10 | Delta vs plain | 95% interval | Improved / regressed | R@50 delta | HN error delta |
+|---|---|---|---|---|---|---|---|
+| EN | crop_max | 0.7771 | -0.020 | [-0.051, +0.009] | 3 / 8 | +0.004 | -0.001 |
+| EN | crop_mean | 0.7943 | -0.003 | [-0.023, +0.017] | 4 / 6 | -0.002 | -0.001 |
+| NL | crop_max | 0.7000 | -0.020 | [-0.066, +0.023] | 9 / 13 | +0.006 | -0.001 |
+| NL | crop_mean | 0.7143 | -0.006 | [-0.034, +0.023] | 6 / 9 | +0.003 | 0.000 |
 
-Candidate recall ceiling and coverage over the 3,650 judged positives: 39.1% (EN) and 34.7% (NL) are in the top-100 pool, so any re-order of the pool can reach at most that share; 92.1% of positives have at least one crop (detector coverage is not the limit: 82.9% of hard-negative judgments also have one). Why crops lose was not isolated; a plausible but untested reason is that a tight body crop drops the scene context the full image carries. No category suppression was applied.
+Candidate recall ceiling and coverage over the 3,650 judged positives: 39.1% (EN) and 34.7% (NL) are in the top-100 pool, so any re-order of the pool can reach at most that share; 92.1% of positives have at least one crop (82.9% of hard-negative judgments also have one, so coverage does not discriminate). Crops add no measurable signal over the full image here; why was not isolated. No category suppression was applied.
 
-Cost if it had been promoted: 1.51 crops per image measured (5,484 crops on 3,634 images), 0.053 s per crop on this host. **Estimate, not a device measurement:** at 60-150 ms per crop on the S24+ (VS-S0 range) and 150k images, about 226k extra embeddings, 3.8-9.4 extra indexing hours and 174 MB extra int8 index.
+Cost, for a lever with no measured gain: 1.51 crops per image measured (5,484 crops on 3,634 images), 0.053 s per crop on this host. **Estimate, not a device measurement:** at 60-150 ms per crop on the S24+ (VS-S0 range) and 150k images, about 226k extra embeddings, 3.8-9.4 extra indexing hours and 174 MB extra int8 index.
 
 ## Decision
 
