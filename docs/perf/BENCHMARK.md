@@ -2,7 +2,7 @@
 
 Tracking: [#1241](https://github.com/LPStruiksma/atlas-gallery/issues/1241) and [performance goal #119](https://github.com/LPStruiksma/atlas-gallery/issues/119).
 
-**Implementation status:** report model and fixed artifact transport only; the action runner, host A1 join and repeatability proof are still outstanding. Nothing in this document is a measured baseline.
+**Implementation status:** report model, fixed artifact transport and partial instrumented runner bindings; complete runner integration, host A1 join and repeatability proof are still outstanding. Nothing in this document is a measured baseline.
 
 ## Schema 1
 
@@ -43,8 +43,23 @@ the synthetic runner once in the existing emulator gate (not once per shard).
 Use the actual validated A1 samples from the existing force-stop/completed-frame
 lane; do not time Activity recreation or infer latency from am start. Preserve all
 existing witness checks, distinct PIDs, failures and cleanup. The report model alone
-cannot certify A1 provenance or actual runner implementation coverage. A bidirectional
-JVM runner/catalog sync regression is still required.
+cannot certify A1 provenance or actual runner implementation coverage. The pure runner coverage validator rejects missing, stale and duplicate bindings, with JVM negative tests. The final JVM regression must exercise the actual full Android binding registry; the partial draft is not proof of sync.
+
+## Partial runner checkpoint
+
+The draft has an emulator-only fixture rule (2,000 synthetic PNGs, version 1)
+and actual Compose control bindings for A2/A3/A4/A7/A12/A15/A16/A20/A22.
+The caller must supply the synthetic inventory IDs, the adjacent viewer items
+and the reset to the correct start state before each repetition.
+The measured interval includes the action and its UI completion/idle, not fixture
+insertion or the next repetition's setup. The runner uses the catalog's pre-
+and postcondition contract and discards failed samples. No report is emitted.
+
+Still required: isolated named People fixture (A9/A10/A11), generated video
+(A14; update fixture composition/provenance accordingly), real scroll frame
+sampling and additional counter rows, the complete discovered instrumentation
+entry point, actual binding-registry JVM sync, shard ownership and the A1 join.
+Do not invoke or publish the partial suite as a completed run.
 
 ## Repeatability proof (not yet run)
 

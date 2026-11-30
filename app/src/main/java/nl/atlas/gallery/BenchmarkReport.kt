@@ -136,3 +136,27 @@ class BenchmarkReport(
         ordered.forEach { appendLine(it.pasteLine()) }
     }
 }
+
+/** Instrumented runner orchestration. A1 is exclusively supplied by the host. */
+object BenchmarkRunner {
+    fun requireCoverage(bindings: Collection<UsageAction>) {
+        val expected = BenchmarkActionCatalog.steps
+            .filter { it.availability == BenchmarkAvailability.CONTRACT_READY }
+            .map { it.action }.filter { it != UsageAction.A1 }.toSet()
+        require(bindings.size == bindings.toSet().size) { "Duplicate runner binding" }
+        require(bindings.toSet() == expected) {
+            "Runner coverage: missing=${expected - bindings.toSet()}, unexpected=${bindings.toSet() - expected}"
+        }
+    }
+
+    /** The factory restores the action's starting state outside the timed interval. */
+    fun measure(action: UsageAction, fixture: BenchmarkFixture, repetitions: Int,
+                prepare: () -> BenchmarkStepPort): BenchmarkRow {
+        require(action != UsageAction.A1) { "A1 requires host process-cold evidence" }
+        require(repetitions > 0)
+        val samples = List(repetitions) {
+            BenchmarkActionCatalog.runOne(action, prepare()) / 1_000_000.0
+        }
+        return BenchmarkRow.measured(BenchmarkMetric.valueOf(action.name), fixture, repetitions, samples)
+    }
+}

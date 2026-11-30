@@ -86,4 +86,45 @@ class BenchmarkReportTest {
         source.clear()
         assertEquals(before, result.json())
     }
+    @Test fun runnerCoverageRejectsMissingUnexpectedAndDuplicateBindings() {
+        val ready = BenchmarkActionCatalog.steps
+            .filter { it.availability == BenchmarkAvailability.CONTRACT_READY }
+            .map { it.action }.filter { it != UsageAction.A1 }
+        BenchmarkRunner.requireCoverage(ready)
+        rejects { BenchmarkRunner.requireCoverage(ready.dropLast(1)) }
+        rejects { BenchmarkRunner.requireCoverage(ready + UsageAction.A1) }
+        rejects { BenchmarkRunner.requireCoverage(ready + UsageAction.A5) }
+        rejects { BenchmarkRunner.requireCoverage(ready + ready.first()) }
+    }
+
+    @Test fun runnerKeepsActualRepetitionsAndRejectsFailedControls() {
+        val events = mutableListOf<String>()
+        val port = object : BenchmarkStepPort {
+            override fun assertPrecondition(step: BenchmarkStep): Boolean {
+                events += "before"
+                return true
+            }
+            override fun executeSynthetic(step: BenchmarkStep): Long {
+                events += "execute"
+                return 1_000_000L * events.count { it == "execute" }
+            }
+            override fun assertResult(step: BenchmarkStep): Boolean {
+                events += "after"
+                return true
+            }
+        }
+        val row = BenchmarkRunner.measure(UsageAction.A2, suite, 3) { port }
+        assertEquals(listOf(1.0, 2.0, 3.0), row.samples)
+        assertEquals(List(3) { listOf("before", "execute", "after") }.flatten(), events)
+        rejects { BenchmarkRunner.measure(UsageAction.A1, suite, 3) { port } }
+        rejects { BenchmarkRunner.measure(UsageAction.A2, suite, 0) { port } }
+        try {
+            BenchmarkRunner.measure(UsageAction.A2, suite, 1) {
+                object : BenchmarkStepPort by port {
+                    override fun assertResult(step: BenchmarkStep) = false
+                }
+            }
+            fail("A failed result must never yield a row")
+        } catch (_: IllegalStateException) { }
+    }
 }
