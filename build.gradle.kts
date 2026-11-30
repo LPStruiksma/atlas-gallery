@@ -14,18 +14,22 @@ plugins {
     id("io.github.takahirom.roborazzi") version "1.79.0" apply false
 }
 
-// #1300: expose the tokenizer's named JVM evidence in the existing CI job.
+// #1300, #1309: expose named tokenizer and synthetic co-occurrence JVM evidence in existing CI.
 // Do not change test selection, global test logging, or test outcomes.
 project(":app") {
     tasks.withType<Test>().configureEach {
-        val targetClass = "nl.atlas.gallery.featurevisual.nls.tokenizer.GemmaSentencePieceTest"
+        val targetClasses = setOf(
+            "nl.atlas.gallery.featurevisual.nls.tokenizer.GemmaSentencePieceTest",
+            "nl.atlas.gallery.featurepeople.social.CoOccurrenceGraphTest"
+        )
         val testLogger = logger
         val testTaskPath = path
 
         addTestOutputListener(object : TestOutputListener {
             override fun onOutput(testDescriptor: TestDescriptor, outputEvent: TestOutputEvent) {
-                if (testDescriptor.className == targetClass) {
-                    // Forward each complete event, including multiline skip diagnostics.
+                val targetClass = testDescriptor.className ?: return
+                if (targetClass in targetClasses) {
+                    // Forward each complete event, including multiline skip diagnostics and benchmark samples.
                     testLogger.lifecycle(
                         "[$testTaskPath] $targetClass.${testDescriptor.name} ${outputEvent.destination}:\n" +
                             outputEvent.message
@@ -40,7 +44,8 @@ project(":app") {
             override fun beforeTest(testDescriptor: TestDescriptor) = Unit
 
             override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) {
-                if (testDescriptor.className != targetClass) return
+                val targetClass = testDescriptor.className ?: return
+                if (targetClass !in targetClasses) return
 
                 val status = when (result.resultType) {
                     TestResult.ResultType.SUCCESS -> "PASSED"
