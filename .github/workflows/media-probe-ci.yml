@@ -48,6 +48,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Ensure fixture encoder is available
+        run: |
+          set -euxo pipefail
+          {
+            if ! command -v ffmpeg >/dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends ffmpeg
+            fi
+            ffmpeg -version
+          } 2>&1 | tee media-probe-evidence/fixture-encoder.txt
       - name: Build temporary comparison APK and probe APKs
         run: |
           set -o pipefail
