@@ -175,6 +175,65 @@ def focus_badge(num: int) -> str:
     return f'<span class="focus-badge" aria-hidden="true">{num}</span>'
 
 
+class Focus:
+    """Hands out TalkBack focus numbers in reading order.
+
+    A counter that is off (background behind a modal menu, sheet or dialog) returns no
+    badge, and the matching container carries data-inert so the geometry check can prove
+    that background controls are excluded from focus while the modal is open.
+    """
+
+    def __init__(self, on: bool = True) -> None:
+        self.n = 0
+        self.on = on
+
+    def b(self) -> str:
+        if not self.on:
+            return ""
+        self.n += 1
+        return focus_badge(self.n)
+
+
+OFF = Focus(on=False)
+
+# Android 14+ nonlinear font scaling table for fontScale 2.0, copied from AOSP
+# frameworks/base core/java/android/content/res/FontScaleConverterFactory.java
+# (scaleKey 2f). Sizes between points are linearly interpolated, as in FontScaleConverterImpl.
+FONT_SCALE_2_FROM_SP = [8.0, 10.0, 12.0, 14.0, 18.0, 20.0, 24.0, 30.0, 100.0]
+FONT_SCALE_2_TO_DP = [16.0, 20.0, 24.0, 26.0, 30.0, 34.0, 36.0, 38.0, 100.0]
+FONT_SCALE_MAPPING = {
+    "fontScale": 2.0,
+    "source": "AOSP FontScaleConverterFactory scaleKey 2f table (Android 14+ nonlinear font scaling)",
+    "fromSp": FONT_SCALE_2_FROM_SP,
+    "toDp": FONT_SCALE_2_TO_DP,
+    "interpolation": "piecewise linear between table points, as FontScaleConverterImpl",
+    "appliesTo": "every text size and line height in the frame (sp)",
+    "measured": False,
+    "note": "Assumed mapping for a synthetic render. Not measured on a device; runtime untested.",
+}
+
+
+def sp_to_dp(sp: float, font_scale: float) -> float:
+    if font_scale < 1.8:
+        return sp * font_scale
+    xs, ys = FONT_SCALE_2_FROM_SP, FONT_SCALE_2_TO_DP
+    if sp <= xs[0]:
+        return sp * (ys[0] / xs[0])
+    for i in range(1, len(xs)):
+        if sp <= xs[i]:
+            t = (sp - xs[i - 1]) / (xs[i] - xs[i - 1])
+            return ys[i - 1] + t * (ys[i] - ys[i - 1])
+    return sp
+
+
+IME_INSET_DP = 310
+IME_LABEL = f"Assumed synthetic IME inset · {IME_INSET_DP} dp · runtime untested"
+
+
+def esc(s: str) -> str:
+    return html.escape(s)
+
+
 def status_bar_html(theme: str, landscape: bool = False) -> str:
     if landscape:
         return """
@@ -202,19 +261,23 @@ def gesture_bar_html(landscape: bool = False) -> str:
     """
 
 
-def bottom_slab_html(active: str = "collections", include_focus: bool = True) -> str:
+def inert_attr(inert: bool) -> str:
+    return ' data-inert="true"' if inert else ""
+
+
+def bottom_slab_html(fc: Focus, active: str = "collections", inert: bool = False) -> str:
     pic_cls = "slab-tab active" if active == "pictures" else "slab-tab"
     col_cls = "slab-tab active" if active == "collections" else "slab-tab"
-    f_pic = focus_badge(7) if include_focus else ""
-    f_col = focus_badge(8) if include_focus else ""
-    f_src = focus_badge(9) if include_focus else ""
+    f = fc if not inert else OFF
     return f"""
+    <div class="bottom-dock"{inert_attr(inert)}>
     <div class="slab-row">
       <div class="nav-slab" role="tablist">
-        <button class="{pic_cls}" data-hit="true" data-label="Pictures">{f_pic}<span>Pictures</span></button>
-        <button class="{col_cls}" data-hit="true" data-label="Collections">{f_col}<span>Collections</span></button>
+        <button class="{pic_cls}" data-hit="true" data-label="Pictures">{f.b()}<span>Pictures</span></button>
+        <button class="{col_cls}" data-hit="true" data-label="Collections">{f.b()}<span>Collections</span></button>
       </div>
-      <button class="search-sphere" data-hit="true" data-label="Search">{f_src}{icon_svg("search", "#FFFFFF", 64)}</button>
+      <button class="search-sphere" data-hit="true" data-label="Search">{f.b()}{icon_svg("search", "#FFFFFF", 64)}</button>
+    </div>
     </div>
     """
 
@@ -227,12 +290,12 @@ def ime_keyboard_html() -> str:
     ]
     rows_html = ""
     for r in rows:
-        keys = "".join(f'<div class="ime-key">{html.escape(k)}</div>' for k in r)
+        keys = "".join(f'<div class="ime-key">{esc(k)}</div>' for k in r)
         rows_html += f'<div class="ime-row">{keys}</div>'
     return f"""
-    <div class="ime-panel" data-inset="ime">
+    <div class="ime-panel" data-inset="ime" data-ime-source="assumed-synthetic">
       <div class="ime-header">
-        <span class="inset-tag">Android IME keyboard inset · 310 dp (runtime measured)</span>
+        <span class="inset-tag" data-ime-label="true">{esc(IME_LABEL)}</span>
       </div>
       {rows_html}
       <div class="ime-row">
@@ -244,17 +307,30 @@ def ime_keyboard_html() -> str:
     """
 
 
-def album_row_html(
-    title: str,
-    subtitle: str,
-    seeds: list[int],
-    badge: str | None = None,
-    empty: bool = False,
-    focus_num: int | None = None,
-    highlight: bool = False,
-) -> str:
-    f_html = focus_badge(focus_num) if focus_num is not None else ""
-    badge_html = f'<span class="volume-badge">{html.escape(badge)}</span>' if badge else ""
+def snackbar_html(msg: str, fc: Focus, action: str | None = None, action_label: str | None = None, cls: str = "") -> str:
+    btn = ""
+    if action:
+        btn = (
+            f'<button class="snackbar-action" data-hit="true" data-label="{esc(action_label or action)}">'
+            f"{fc.b()}<span>{esc(action)}</span></button>"
+        )
+    return (
+        f'<div class="atlas-snackbar {cls}" role="status" aria-live="polite" data-snackbar="true">'
+        f'<span class="snackbar-msg">{esc(msg)}</span>{btn}</div>'
+    )
+
+
+# Album rows: (title, subtitle, seeds, volume badge, empty)
+ROW_CAMERA = ("Camera", "4.812 photos, Internal DCIM/Camera, system album", [0, 1, 2, 3], "Internal", False)
+ROW_TRIPS = ("Trips", "42 photos, Internal DCIM/Trips", [2, 4, 5, 1], "Internal", False)
+ROW_TRIPS_SD = ("Trips", "18 photos, SD card DCIM/Trips", [5, 0, 3, 2], "SD card", False)
+ROW_SUMMER_EMPTY = ("Summer 2026", "0 photos, Internal Pictures/Summer 2026", [], "Empty", True)
+ROW_SUMMER_ONE = ("Summer 2026", "1 photo, Internal Pictures/Summer 2026", [3], "Internal", False)
+
+
+def album_row_html(row: tuple, fc: Focus, highlight: bool = False) -> str:
+    title, subtitle, seeds, badge, empty = row
+    badge_html = f'<span class="volume-badge">{esc(badge)}</span>' if badge else ""
     if empty:
         strip = '<div class="empty-strip-placeholder"><span>Empty album, 0 photos</span></div>'
     else:
@@ -266,179 +342,487 @@ def album_row_html(
         strip = f'<div class="strip-row">{tiles}</div>'
     hi_cls = " highlighted-row" if highlight else ""
     return f"""
-    <div class="album-row{hi_cls}" data-hit="true" data-label="Album {html.escape(title)}">
+    <div class="album-row{hi_cls}" data-hit="true" data-label="Album {esc(title)}, {esc(subtitle)}">
       <div class="album-row-head">
         <div class="album-title-wrap">
-          {f_html}
-          <span class="album-name">{html.escape(title)}</span>
+          {fc.b()}
+          <span class="album-name">{esc(title)}</span>
           {badge_html}
         </div>
-        <span class="album-meta">{html.escape(subtitle)}</span>
+        <span class="album-meta">{esc(subtitle)}</span>
       </div>
       {strip}
     </div>
     """
 
 
-def viewer_shell_html(
+def albums_list_html(
+    fc: Focus,
+    rows: list[tuple],
     *,
+    inert: bool = False,
+    dim: bool = False,
+    more_active: bool = False,
+    subtitle: str = "248 albums, 12.305 photos and 45 videos",
+    fast_scroll: bool = True,
+    snackbar: tuple | None = None,
+    highlight: int | None = None,
+) -> str:
+    f = OFF if inert else fc
+    more_cls = "icon-btn active-trigger" if more_active else "icon-btn"
+    more_color = "var(--brand-text)" if more_active else "var(--ink)"
+    # Badges are handed out in reading order: header first, then rows, then fast scroll.
+    b_back, b_view, b_more = f.b(), f.b(), f.b()
+    rows_html = "".join(album_row_html(r, f, highlight=(i == highlight)) for i, r in enumerate(rows))
+    fast = (
+        f'<div class="fast-scroll-sphere" data-hit="true" data-label="Fast scroll, letter T">{f.b()}<span>T</span></div>'
+        '<div class="reach-arc" aria-hidden="true"><span>One-hand thumb reach zone</span></div>'
+        if fast_scroll
+        else ""
+    )
+    body = f"""
+    <div class="screen-pad{' dimmed' if dim else ''}"{inert_attr(inert)}>
+      <div class="top-header">
+        <div class="header-left">
+          <button class="icon-btn" data-hit="true" data-label="Back">{b_back}{icon_svg("back", "var(--ink)", 66)}</button>
+          <h1 class="screen-title">Albums</h1>
+        </div>
+        <div class="header-actions">
+          <button class="icon-btn" data-hit="true" data-label="View options">{b_view}{icon_svg("view", "var(--ink)", 64)}</button>
+          <button class="{more_cls}" data-hit="true" data-label="More options">{b_more}{icon_svg("more", more_color, 66)}</button>
+        </div>
+      </div>
+      <div class="subtitle-line">{esc(subtitle)}</div>
+      <div class="album-list">{rows_html}</div>
+      {fast}
+    </div>
+    """
+    if snackbar:
+        msg, action, action_label = (list(snackbar) + [None, None])[:3]
+        body += f'<div class="snackbar-dock above-slab"{inert_attr(inert)}>{snackbar_html(msg, f, action, action_label)}</div>'
+    body += bottom_slab_html(f, "collections", inert=inert)
+    return body
+
+
+def album_page_html(
+    fc: Focus,
+    title: str,
+    sub: str,
+    *,
+    tiles: int = 9,
+    seed0: int = 1,
+    inert: bool = False,
+    dim: bool = False,
+    more_active: bool = False,
+    empty: bool = False,
+    snackbar: tuple | None = None,
+) -> str:
+    f = OFF if inert else fc
+    more_cls = "icon-btn active-trigger" if more_active else "icon-btn"
+    more_color = "var(--brand-text)" if more_active else "var(--ink)"
+    if empty:
+        content = """
+        <div class="empty-state-card">
+          <div class="empty-state-title">This album is empty.</div>
+          <div class="empty-state-body">Add photos from Pictures or from a photo's More menu.</div>
+        </div>
+        """
+    else:
+        grid = "".join(f'<div class="photo-tile">{art_svg(i + seed0, 220, 220)}</div>' for i in range(tiles))
+        content = f'<div class="photo-grid-3">{grid}</div>'
+    body = f"""
+    <div class="screen-pad{' dimmed' if dim else ''}"{inert_attr(inert)}>
+      <div class="top-header">
+        <div class="header-left">
+          <button class="icon-btn" data-hit="true" data-label="Back">{f.b()}{icon_svg("back", "var(--ink)", 66)}</button>
+          <div class="page-title-stack">
+            <h1 class="screen-title compact">{esc(title)}</h1>
+            <div class="page-sub">{esc(sub)}</div>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button class="icon-btn" data-hit="true" data-label="View options">{f.b()}{icon_svg("view", "var(--ink)", 64)}</button>
+          <button class="{more_cls}" data-hit="true" data-label="More options">{f.b()}{icon_svg("more", more_color, 66)}</button>
+        </div>
+      </div>
+      {content}
+    </div>
+    """
+    if snackbar:
+        msg, action, action_label = (list(snackbar) + [None, None])[:3]
+        body += f'<div class="snackbar-dock above-slab"{inert_attr(inert)}>{snackbar_html(msg, f, action, action_label)}</div>'
+    body += bottom_slab_html(f, "collections", inert=inert)
+    return body
+
+
+def menu_html(fc: Focus, items: list[tuple[str, str, str]], cls: str = "top-right", footer: str = "", dark_viewer: bool = False) -> str:
+    """items: (label, icon, variant) where variant is '', 'danger' or 'accent'."""
+    out = []
+    for label, icon, variant in items:
+        if dark_viewer:
+            color = "#8C9BFF" if variant == "accent" else "#F2F3F8"
+        else:
+            color = {"danger": "var(--error)", "accent": "var(--brand-text)"}.get(variant, "var(--ink)")
+        span_cls = ' class="brand-accent"' if variant == "accent" else ""
+        item_cls = "menu-item danger" if variant == "danger" else "menu-item"
+        out.append(
+            f'<button class="{item_cls}" role="menuitem" data-hit="true" data-label="{esc(label)}">'
+            f'{fc.b()}{icon_svg(icon, color, 56)}<span{span_cls}>{esc(label)}</span></button>'
+        )
+    foot = f'<div class="menu-footer" role="note">{esc(footer)}</div>' if footer else ""
+    return f'<div class="menu-popover {cls}" role="menu" data-modal="true">{"".join(out)}{foot}</div>'
+
+
+def name_dialog_html(
+    fc: Focus,
+    title: str,
+    value: str,
+    *,
+    sub: str = "",
+    error: str = "",
+    helper: str = "",
+    save_disabled: bool = False,
+    ime: bool = False,
+    extra_cls: str = "",
+    label: str = "Album name",
+) -> str:
+    state = "error" if error else "focused"
+    caret = "" if error else '<span class="caret"></span>'
+    sub_html = f'<div class="dialog-sub">{esc(sub)}</div>' if sub else ""
+    msg_html = (
+        f'<div class="field-error" role="alert">{esc(error)}</div>'
+        if error
+        else (f'<div class="field-helper">{esc(helper)}</div>' if helper else "")
+    )
+    save_cls = "primary-btn disabled" if save_disabled else "primary-btn"
+    save_label = "Save, disabled" if save_disabled else "Save"
+    stage_cls = "dialog-stage above-ime" if ime else "dialog-stage centered"
+    clear = ' data-ime-clear="true"' if ime else ""
+    return f"""
+    <div class="sheet-scrim"></div>
+    <div class="{stage_cls}">
+      <div class="atlas-dialog {extra_cls}" role="dialog" data-modal="true"{clear}>
+        <div class="dialog-title">{esc(title)}</div>
+        {sub_html}
+        <label class="field-label">{esc(label)}</label>
+        <div class="text-input {state}" data-hit="true" data-label="{esc(label)}, {esc(value)}">
+          {fc.b()}<span>{esc(value)}</span>{caret}
+        </div>
+        {msg_html}
+        <div class="dialog-actions wrap-actions">
+          <button class="text-btn" data-hit="true" data-label="Cancel">{fc.b()}<span>Cancel</span></button>
+          <button class="{save_cls}" data-hit="true" data-label="{save_label}">{fc.b()}<span>Save</span></button>
+        </div>
+      </div>
+    </div>
+    {ime_keyboard_html() if ime else ""}
+    """
+
+
+def os_dialog_html(fc: Focus, api: str, title: str, body: str, more: int) -> str:
+    return f"""
+    <div class="sheet-scrim"></div>
+    <div class="dialog-stage centered">
+      <div class="os-dialog-card" role="dialog" data-modal="true" data-os-dialog="true">
+        <div class="os-provenance-strip">PROPOSED OS DIALOG ({esc(api)}) · SYSTEM-OWNED COPY, APPROXIMATED · RUNTIME UNTESTED</div>
+        <div class="os-dialog-title">{esc(title)}</div>
+        <div class="os-dialog-body">{esc(body)}</div>
+        <div class="os-thumb-row">
+          <div class="os-thumb">{art_svg(2, 100, 100)}</div>
+          <div class="os-thumb">{art_svg(4, 100, 100)}</div>
+          <div class="os-thumb">{art_svg(5, 100, 100)}</div>
+          <div class="os-thumb more-count">+{more}</div>
+        </div>
+        <div class="os-actions">
+          <button class="os-btn secondary" data-hit="true" data-label="Deny">{fc.b()}<span>Deny</span></button>
+          <button class="os-btn primary" data-hit="true" data-label="Allow">{fc.b()}<span>Allow</span></button>
+        </div>
+      </div>
+    </div>
+    """
+
+
+def viewer_shell_html(
+    fc: Focus,
+    *,
+    inert: bool = False,
     font_scale: float = 1.0,
     landscape: bool = False,
     date_line: str = "14 November 2026",
     place_line: str = "Trips, Rotterdam",
     overlay_html: str = "",
-    snackbar_html: str = "",
-    show_more_focus: bool = True,
+    snackbar: tuple | None = None,
+    art_seed: int = 3,
+    current_index: int = 3,
 ) -> str:
-    f_back = focus_badge(1) if show_more_focus else ""
-    f_more = focus_badge(2) if show_more_focus else ""
-    f_fav = focus_badge(3) if show_more_focus else ""
-    f_edit = focus_badge(4) if show_more_focus else ""
-    f_share = focus_badge(5) if show_more_focus else ""
-    f_del = focus_badge(6) if show_more_focus else ""
+    f = OFF if inert else fc
     filmstrip_items = ""
     for i in range(7):
-        active_cls = " current" if i == 3 else ""
-        sphere = '<div class="filmstrip-sphere"></div>' if i == 3 else ""
+        active_cls = " current" if i == current_index else ""
+        sphere = '<div class="filmstrip-sphere"></div>' if i == current_index else ""
         filmstrip_items += (
             f'<div class="filmstrip-cell{active_cls}">{sphere}'
             f'<div class="filmstrip-thumb">{art_svg(i + 2, 120, 120)}</div></div>'
         )
     slab_cls = "viewer-slab font200" if font_scale >= 1.8 else "viewer-slab"
     root_cls = "viewer-root font200-viewer" if font_scale >= 1.8 else "viewer-root"
+    top = f"""
+      <div class="viewer-top-scrim"{inert_attr(inert)}>
+        <div class="viewer-top-bar">
+          <button class="icon-btn on-dark" data-hit="true" data-label="Back">{f.b()}{icon_svg("back", "#FFFFFF", 66)}</button>
+          <div class="viewer-title-block">
+            <div class="viewer-date">{esc(date_line)}</div>
+            <div class="viewer-place">{esc(place_line)}</div>
+          </div>
+          <button class="icon-btn on-dark" data-hit="true" data-label="More options">{f.b()}{icon_svg("more", "#FFFFFF", 66)}</button>
+        </div>
+      </div>
+    """
+    snk = ""
+    if snackbar:
+        msg, action, action_label = (list(snackbar) + [None, None])[:3]
+        snk = snackbar_html(msg, f, action, action_label, cls="landscape-snk" if landscape else "viewer-snk")
+    icon_px = 56 if landscape else 58
+
+    def slab() -> str:
+        return "".join(
+            f'<button class="viewer-action" data-hit="true" data-label="{name}">{f.b()}{icon_svg(icon, "#FFFFFF", icon_px)}<span>{name}</span></button>'
+            for name, icon in (("Favourite", "heart"), ("Edit", "edit"), ("Share", "share"), ("Delete", "trash"))
+        )
+
     if landscape:
+        snk_html = f'<div{inert_attr(inert)}>{snk}</div>' if snk else ""
         return f"""
         <div class="viewer-root landscape">
-          <div class="viewer-media-bg">{art_svg(3, 1200, 620)}</div>
-          <div class="viewer-top-scrim">
-            <div class="viewer-top-bar">
-              <button class="icon-btn on-dark" data-hit="true" data-label="Back">{f_back}{icon_svg("back", "#FFFFFF", 66)}</button>
-              <div class="viewer-title-block">
-                <div class="viewer-date">{html.escape(date_line)}</div>
-                <div class="viewer-place">{html.escape(place_line)}</div>
-              </div>
-              <button class="icon-btn on-dark" data-hit="true" data-label="More options">{f_more}{icon_svg("more", "#FFFFFF", 66)}</button>
-            </div>
+          <div class="viewer-media-bg">{art_svg(art_seed, 1200, 620)}</div>
+          {top}
+          {snk_html}
+          <div class="viewer-bottom-scrim landscape-bottom"{inert_attr(inert)}>
+            <div class="{slab_cls}" role="toolbar">{slab()}</div>
           </div>
           {overlay_html}
-          {snackbar_html}
-          <div class="viewer-bottom-scrim landscape-bottom">
-            <div class="{slab_cls}" role="toolbar">
-              <button class="viewer-action" data-hit="true" data-label="Favourite">{f_fav}{icon_svg("heart", "#FFFFFF", 56)}<span>Favourite</span></button>
-              <button class="viewer-action" data-hit="true" data-label="Edit">{f_edit}{icon_svg("edit", "#FFFFFF", 56)}<span>Edit</span></button>
-              <button class="viewer-action" data-hit="true" data-label="Share">{f_share}{icon_svg("share", "#FFFFFF", 56)}<span>Share</span></button>
-              <button class="viewer-action" data-hit="true" data-label="Delete">{f_del}{icon_svg("trash", "#FFFFFF", 56)}<span>Delete</span></button>
-            </div>
-          </div>
         </div>
         """
     return f"""
     <div class="{root_cls}">
-      <div class="viewer-media-bg">{art_svg(3, 900, 1200)}</div>
-      <div class="viewer-top-scrim">
-        <div class="viewer-top-bar">
-          <button class="icon-btn on-dark" data-hit="true" data-label="Back">{f_back}{icon_svg("back", "#FFFFFF", 66)}</button>
-          <div class="viewer-title-block">
-            <div class="viewer-date">{html.escape(date_line)}</div>
-            <div class="viewer-place">{html.escape(place_line)}</div>
-          </div>
-          <button class="icon-btn on-dark" data-hit="true" data-label="More options">{f_more}{icon_svg("more", "#FFFFFF", 66)}</button>
-        </div>
+      <div class="viewer-media-bg">{art_svg(art_seed, 900, 1200)}</div>
+      {top}
+      <div class="viewer-bottom-scrim"{inert_attr(inert)}>
+        {snk}
+        <div class="filmstrip-bar">{filmstrip_items}</div>
+        <div class="{slab_cls}" role="toolbar">{slab()}</div>
       </div>
       {overlay_html}
-      <div class="viewer-bottom-scrim">
-        {snackbar_html}
-        <div class="filmstrip-bar">{filmstrip_items}</div>
-        <div class="{slab_cls}" role="toolbar">
-          <button class="viewer-action" data-hit="true" data-label="Favourite">{f_fav}{icon_svg("heart", "#FFFFFF", 58)}<span>Favourite</span></button>
-          <button class="viewer-action" data-hit="true" data-label="Edit">{f_edit}{icon_svg("edit", "#FFFFFF", 58)}<span>Edit</span></button>
-          <button class="viewer-action" data-hit="true" data-label="Share">{f_share}{icon_svg("share", "#FFFFFF", 58)}<span>Share</span></button>
-          <button class="viewer-action" data-hit="true" data-label="Delete">{f_del}{icon_svg("trash", "#FFFFFF", 58)}<span>Delete</span></button>
+    </div>
+    """
+
+
+VIEWER_MORE_ITEMS = [
+    ("Details", "info", ""),
+    ("Add to album", "folder_plus", "accent"),
+    ("Find this person", "person", ""),
+    ("Find similar", "search", ""),
+    ("Edit with AI", "sparkle", ""),
+    ("Swap person", "person", ""),
+    ("Set as wallpaper", "image", ""),
+    ("Hide", "hide", ""),
+]
+
+
+def details_html(
+    fc: Focus,
+    name: str,
+    *,
+    inert: bool = False,
+    snackbar: tuple | None = None,
+) -> str:
+    f = OFF if inert else fc
+    body = f"""
+    <div class="screen-pad"{inert_attr(inert)}>
+      <div class="top-header">
+        <div class="header-left">
+          <button class="icon-btn" data-hit="true" data-label="Back">{f.b()}{icon_svg("back", "var(--ink)", 66)}</button>
+          <h1 class="screen-title compact">Details</h1>
+        </div>
+      </div>
+      <div class="details-card">
+        <div class="details-row">
+          <div>
+            <div class="details-label">File name</div>
+            <div class="details-value">{esc(name)}</div>
+            <div class="details-sub">Internal DCIM/Trips, 4.2 MB, 4000 × 3000</div>
+          </div>
+          <button class="secondary-pill-btn" data-hit="true" data-label="Rename file">{f.b()}{icon_svg("rename", "var(--brand-text)", 50)}<span>Rename</span></button>
+        </div>
+      </div>
+      <div class="details-card">
+        <div class="details-label">Taken</div>
+        <div class="details-value small">14 November 2026, 17:42</div>
+        <div class="details-label">Place</div>
+        <div class="details-value small">Rotterdam</div>
+      </div>
+    </div>
+    """
+    if snackbar:
+        msg, action, action_label = (list(snackbar) + [None, None])[:3]
+        body += f'<div class="snackbar-dock bottom-only"{inert_attr(inert)}>{snackbar_html(msg, f, action, action_label)}</div>'
+    return body
+
+
+def file_rename_dialog_html(fc: Focus, value: str, *, error: str = "", save_disabled: bool = False) -> str:
+    state = "error" if error else "focused"
+    caret = "" if error else '<span class="caret"></span>'
+    msg = (
+        f'<div class="field-error" role="alert">{esc(error)}</div>'
+        if error
+        else '<div class="field-helper">The .jpg ending stays the same.</div>'
+    )
+    save_cls = "primary-btn disabled" if save_disabled else "primary-btn"
+    save_label = "Save, disabled" if save_disabled else "Save"
+    return f"""
+    <div class="sheet-scrim"></div>
+    <div class="dialog-stage centered">
+      <div class="atlas-dialog" role="dialog" data-modal="true">
+        <div class="dialog-title">Rename file</div>
+        <label class="field-label">File name</label>
+        <div class="rename-split-field">
+          <div class="text-input {state} grow" data-hit="true" data-label="File name, {esc(value)}, ending .jpg">
+            {fc.b()}<span>{esc(value)}</span>{caret}
+          </div>
+          <div class="ext-lock" aria-hidden="true">.jpg</div>
+        </div>
+        {msg}
+        <div class="dialog-actions">
+          <button class="text-btn" data-hit="true" data-label="Cancel">{fc.b()}<span>Cancel</span></button>
+          <button class="{save_cls}" data-hit="true" data-label="{save_label}">{fc.b()}<span>Save</span></button>
         </div>
       </div>
     </div>
     """
+
+
+def frame(
+    fid: str,
+    slug: str,
+    title: str,
+    theme: str,
+    body: str,
+    *,
+    states: list[str],
+    notes: str,
+    spec_ref: str,
+    focus_note: str = "",
+    sequence: str = "",
+    font_scale: float = 1.0,
+    landscape: bool = False,
+    os_dialog: bool = False,
+    viewer: bool = False,
+) -> dict[str, Any]:
+    return {
+        "id": fid,
+        "slug": slug,
+        "title": title,
+        "theme": theme,
+        "font_scale": font_scale,
+        "landscape": landscape,
+        "os_dialog": os_dialog,
+        "viewer": viewer,
+        "spec_ref": spec_ref,
+        "sequence": sequence,
+        "states": states,
+        "focus_note": focus_note,
+        "notes": notes,
+        "body": body,
+    }
+
+
+MENU_FOCUS_NOTE = (
+    "Menu open: focus moves into the menu and stays there; the screen behind is excluded. "
+    "Back or a tap outside closes it and returns focus to More options."
+)
+DIALOG_FOCUS_NOTE = (
+    "Dialog open: focus starts in the dialog and stays there; the screen behind is excluded. "
+    "Cancel or Back returns focus to the control that opened it."
+)
+OS_FOCUS_NOTE = (
+    "System dialog: Android owns its focus order and copy; numbers show the expected order only. "
+    "Atlas controls behind it are excluded."
+)
 
 
 def build_frame_specs() -> list[dict[str, Any]]:
-    """Return all 16 frame definitions covering ALBUM-M1 Spec rev 2 + #1261."""
-    frames: list[dict[str, Any]] = []
+    """Return every ALBUM-M1 state frame (Spec rev 2 + #1261), one state per phone."""
+    fr: list[dict[str, Any]] = []
+    big_rows = [ROW_CAMERA, ROW_TRIPS, ROW_TRIPS_SD, ROW_SUMMER_EMPTY]
 
-    # F01: Albums More (large library, volume disambiguation, reach arc, insets, 48dp, focus)
-    f01_body = f"""
+    # ---- Albums list --------------------------------------------------------------
+    fc = Focus()
+    body = albums_list_html(OFF, big_rows, inert=True, more_active=True) + menu_html(
+        fc, [("Select", "check_box", ""), ("New album", "folder_plus", "accent"), ("Reorder albums", "reorder", "")]
+    )
+    fr.append(frame(
+        "F01", "F01-albums-more-light-100", "Albums More open (large library)", "light", body,
+        spec_ref="Spec rev 2 · ONE-10 #1227 · Albums More: Select, New album, Reorder albums",
+        sequence="Albums · menu state (closed state is F01B)",
+        states=["Albums More open: Select, New album, Reorder albums", "Large library (248 albums)",
+                "Same-name folders: Trips on Internal and Trips on SD card", "Durable empty album Summer 2026 listed"],
+        focus_note=MENU_FOCUS_NOTE,
+        notes="More follows ONE-10 order. No Settings or Hide albums here. Physical albums bind to concrete volume plus normalised relative path, never the display label.",
+    ))
+
+    fc = Focus()
+    body = albums_list_html(fc, big_rows)
+    fr.append(frame(
+        "F01B", "F01B-albums-list-light-100", "Albums list, menu closed (focus order and reach)", "light", body,
+        spec_ref="Spec rev 2 · ONE-10 #1227 · Albums list",
+        sequence="Albums · closed state",
+        states=["Albums list with More closed", "Volume badges tell same-name folders apart", "Empty album shown as a durable row",
+                "Fast-scroll sphere and one-hand reach arc"],
+        focus_note="Reading order top to bottom: header, album rows, fast scroll, then the bottom slab. Photo strips inside a row are part of the row.",
+        notes="Every visible control is numbered. The reach arc is an annotation, not UI.",
+    ))
+
+    fc = Focus()
+    body = f"""
     <div class="screen-pad">
       <div class="top-header">
         <div class="header-left">
-          <button class="icon-btn" data-hit="true" data-label="Back">{focus_badge(1)}{icon_svg("back", "var(--ink)", 66)}</button>
+          <button class="icon-btn" data-hit="true" data-label="Back">{fc.b()}{icon_svg("back", "var(--ink)", 66)}</button>
           <h1 class="screen-title">Albums</h1>
         </div>
         <div class="header-actions">
-          <button class="icon-btn" data-hit="true" data-label="View options">{focus_badge(2)}{icon_svg("view", "var(--ink)", 64)}</button>
-          <button class="icon-btn active-trigger" data-hit="true" data-label="More options">{focus_badge(3)}{icon_svg("more", "var(--brand-text)", 66)}</button>
+          <button class="icon-btn" data-hit="true" data-label="More options">{fc.b()}{icon_svg("more", "var(--ink)", 66)}</button>
         </div>
       </div>
-      <div class="subtitle-line">248 albums, 12.305 photos and 45 videos</div>
-      <div class="album-list">
-        {album_row_html("Camera", "4.812 photos, System", [0, 1, 2, 3], badge="Internal", focus_num=4)}
-        {album_row_html("Trips", "42 photos, DCIM/Trips", [2, 4, 5, 1], badge="Internal", focus_num=5)}
-        {album_row_html("Trips", "18 photos, DCIM/Trips", [5, 0, 3, 2], badge="SD card", focus_num=6)}
-        {album_row_html("Summer 2026", "0 photos, Created in Atlas", [], badge="Empty", empty=True)}
-      </div>
-      <div class="fast-scroll-sphere" data-hit="true" data-label="Fast scroll T"><span>T</span></div>
-      <div class="reach-arc" aria-hidden="true"><span>One-hand thumb reach zone</span></div>
-    </div>
-    <div class="menu-popover top-right" role="menu">
-      <button class="menu-item" data-hit="true" data-label="Select">{icon_svg("check_box", "var(--ink)", 58)}<span>Select</span></button>
-      <button class="menu-item" data-hit="true" data-label="New album">{icon_svg("folder_plus", "var(--brand-text)", 58)}<span class="brand-accent">New album</span></button>
-      <button class="menu-item" data-hit="true" data-label="Reorder albums">{icon_svg("reorder", "var(--ink)", 58)}<span>Reorder albums</span></button>
-    </div>
-    <div class="bottom-dock">{bottom_slab_html("collections", include_focus=True)}</div>
-    """
-    frames.append({
-        "id": "F01",
-        "slug": "F01-albums-more-light-100",
-        "title": "Albums More menu, large library & volume disambiguation",
-        "theme": "light",
-        "font_scale": 1.0,
-        "landscape": False,
-        "os_dialog": False,
-        "spec_ref": "Spec rev 2 · ONE-10 #1227 · Albums More (Select / New album / Reorder albums)",
-        "states": ["Albums More open", "Large library (248 albums)", "Same-name folders on Internal vs SD card", "Durable empty album visible", "Fast-scroll sphere + one-hand reach arc"],
-        "focus_order": [
-            "1 Back (48×48 dp)",
-            "2 View sheet (48×48 dp)",
-            "3 More options — expanded (48×48 dp)",
-            "4 Camera album row (system)",
-            "5 Trips (Internal · DCIM/Trips)",
-            "6 Trips (SD card · DCIM/Trips)",
-            "7–9 Bottom slab (Pictures, Collections, Search sphere)",
-        ],
-        "notes": "More follows ONE-10 order (Select, New album, Reorder albums). No Settings or Hide albums in More. Physical albums bind to concrete volume + normalized relative path.",
-        "body": f01_body,
-    })
-
-    # F02: Empty & Loading states (Dark 100%)
-    f02_body = f"""
-    <div class="screen-pad">
-      <div class="top-header">
-        <div class="header-left">
-          <button class="icon-btn" data-hit="true" data-label="Back">{focus_badge(1)}{icon_svg("back", "var(--ink)", 66)}</button>
-          <h1 class="screen-title">Albums</h1>
-        </div>
-        <div class="header-actions">
-          <button class="icon-btn" data-hit="true" data-label="More options">{focus_badge(2)}{icon_svg("more", "var(--ink)", 66)}</button>
-        </div>
-      </div>
-
-      <div class="state-section-label">State A: Empty library (AtlasEmptyState)</div>
       <div class="empty-state-card">
         <div class="empty-state-title">No albums yet.</div>
         <div class="empty-state-body">Create an album or add photos from Pictures to organise them here.</div>
-        <button class="primary-btn" data-hit="true" data-label="New album">{focus_badge(3)}<span>New album</span></button>
+        <button class="primary-btn" data-hit="true" data-label="New album">{fc.b()}<span>New album</span></button>
       </div>
+    </div>
+    {bottom_slab_html(fc)}
+    """
+    fr.append(frame(
+        "F02", "F02-albums-empty-dark-100", "Albums empty library", "dark", body,
+        spec_ref="Spec rev 2 · Quiet Frame v3 empty state",
+        sequence="Albums · empty (loading is F02B)",
+        states=["AtlasEmptyState: one sentence plus New album"],
+        notes="Quiet Frame v3: an empty state gives one plain sentence and one next step.",
+    ))
 
-      <div class="state-section-label">State B: Loading library (Quiet Frame held-sphere arc)</div>
-      <div class="loading-state-card">
+    fc = Focus()
+    body = f"""
+    <div class="screen-pad">
+      <div class="top-header">
+        <div class="header-left">
+          <button class="icon-btn" data-hit="true" data-label="Back">{fc.b()}{icon_svg("back", "var(--ink)", 66)}</button>
+          <h1 class="screen-title">Albums</h1>
+        </div>
+        <div class="header-actions">
+          <button class="icon-btn" data-hit="true" data-label="More options">{fc.b()}{icon_svg("more", "var(--ink)", 66)}</button>
+        </div>
+      </div>
+      <div class="loading-state-card" role="status" aria-live="polite">
         <div class="arc-loader" aria-hidden="true">
           <svg viewBox="0 0 120 72" width="144" height="86">
             <path d="M16 58 A48 48 0 0 1 104 58" fill="none" stroke="#2A2D4A" stroke-width="6" stroke-linecap="round"/>
@@ -452,755 +836,536 @@ def build_frame_specs() -> list[dict[str, Any]]:
         </div>
       </div>
     </div>
-    <div class="bottom-dock">{bottom_slab_html("collections", include_focus=False)}</div>
+    {bottom_slab_html(fc)}
     """
-    frames.append({
-        "id": "F02",
-        "slug": "F02-albums-empty-loading-dark-100",
-        "title": "Albums Empty state & Loading state",
-        "theme": "dark",
-        "font_scale": 1.0,
-        "landscape": False,
-        "os_dialog": False,
-        "spec_ref": "Spec rev 2 · Quiet Frame v3 Empty & Loading · ONE-12",
-        "states": ["AtlasEmptyState (one sentence + New album CTA)", "Quiet Frame held-sphere arc loader", "No decorative grid or blocking banner"],
-        "focus_order": [
-            "1 Back (48×48 dp)",
-            "2 More options (48×48 dp)",
-            "3 New album primary button (min 48 dp)",
-        ],
-        "notes": "Follows Quiet Frame v3: Empty state gives one plain sentence and one next step; Loading shows the held sphere climbing an arc beside a plain count. Cuts immediately under Remove animations.",
-        "body": f02_body,
-    })
+    fr.append(frame(
+        "F02B", "F02B-albums-loading-dark-100", "Albums loading", "dark", body,
+        spec_ref="Spec rev 2 · Quiet Frame v3 loading state",
+        sequence="Albums · loading",
+        states=["Held-sphere arc beside a plain count", "Status announced politely, no blocking banner"],
+        notes="Cuts immediately under Remove animations.",
+    ))
 
-    # F03: Inside physical album More menu (Light 100%)
-    f03_grid = "".join(
-        f'<div class="photo-tile">{art_svg(i + 1, 220, 220)}</div>' for i in range(9)
+    # ---- Per-album More, hold twin, scopes -----------------------------------------
+    album_items = [("Select", "check_box", ""), ("Rename", "rename", ""), ("Change cover photo", "image", ""),
+                   ("Hide album", "hide", ""), ("Delete album", "trash", "danger")]
+    fc = Focus()
+    body = album_page_html(OFF, "Trips", "42 photos, Internal DCIM/Trips", inert=True, more_active=True) + menu_html(fc, album_items)
+    fr.append(frame(
+        "F03", "F03-album-more-physical-light-100", "Physical album More (eligible actions)", "light", body,
+        spec_ref="Spec rev 2 · ONE-10 #1227 · Per-album More",
+        sequence="Album Trips · menu state",
+        states=["Inside eligible physical album (Internal DCIM/Trips)", "Select, Rename, Change cover photo, Hide album, Delete album"],
+        focus_note=MENU_FOCUS_NOTE,
+        notes="Delete album goes straight to Android's trash consent (F11), with no extra Atlas confirmation.",
+    ))
+
+    fc = Focus()
+    sheet_items = "".join(
+        f'<button class="sheet-item{" danger" if v == "danger" else ""}" data-hit="true" data-label="{esc(lbl)}">'
+        f'{fc.b()}{icon_svg(ic, "var(--error)" if v == "danger" else "var(--ink)", 58)}<span>{esc(lbl)}</span></button>'
+        for lbl, ic, v in album_items
     )
-    f03_body = f"""
-    <div class="screen-pad">
-      <div class="top-header">
-        <div class="header-left">
-          <button class="icon-btn" data-hit="true" data-label="Back">{focus_badge(1)}{icon_svg("back", "var(--ink)", 66)}</button>
-          <div class="page-title-stack">
-            <h1 class="screen-title compact">Trips</h1>
-            <div class="page-sub">42 photos, Internal DCIM/Trips</div>
-          </div>
-        </div>
-        <div class="header-actions">
-          <button class="icon-btn" data-hit="true" data-label="View options">{focus_badge(2)}{icon_svg("view", "var(--ink)", 64)}</button>
-          <button class="icon-btn active-trigger" data-hit="true" data-label="More options">{focus_badge(3)}{icon_svg("more", "var(--brand-text)", 66)}</button>
-        </div>
-      </div>
-      <div class="photo-grid-3">{f03_grid}</div>
-    </div>
-    <div class="menu-popover top-right" role="menu">
-      <button class="menu-item" data-hit="true" data-label="Select">{focus_badge(4)}{icon_svg("check_box", "var(--ink)", 58)}<span>Select</span></button>
-      <button class="menu-item" data-hit="true" data-label="Rename">{focus_badge(5)}{icon_svg("rename", "var(--ink)", 58)}<span>Rename</span></button>
-      <button class="menu-item" data-hit="true" data-label="Change cover photo">{focus_badge(6)}{icon_svg("image", "var(--ink)", 58)}<span>Change cover photo</span></button>
-      <button class="menu-item" data-hit="true" data-label="Hide album">{focus_badge(7)}{icon_svg("hide", "var(--ink)", 58)}<span>Hide album</span></button>
-      <button class="menu-item danger" data-hit="true" data-label="Delete album">{focus_badge(8)}{icon_svg("trash", "var(--error)", 58)}<span>Delete album</span></button>
-    </div>
-    """
-    frames.append({
-        "id": "F03",
-        "slug": "F03-album-more-physical-light-100",
-        "title": "Physical album More menu (eligible actions)",
-        "theme": "light",
-        "font_scale": 1.0,
-        "landscape": False,
-        "os_dialog": False,
-        "spec_ref": "Spec rev 2 · ONE-10 #1227 · Per-album More menu",
-        "states": ["Inside eligible physical album (Internal · DCIM/Trips)", "More menu: Select, Rename, Change cover photo, Hide album, Delete album", "Exact ONE-10 ordering and vocabulary"],
-        "focus_order": [
-            "1 Back (48×48 dp)",
-            "2 View options (48×48 dp)",
-            "3 More options — expanded (48×48 dp)",
-            "4–8 Menu items (each ≥ 48 dp height)",
-        ],
-        "notes": "Physical album identified by volume + normalized relative path. Delete album triggers Android createTrashRequest directly (no extra Atlas confirm dialog).",
-        "body": f03_body,
-    })
-
-    # F04: Long-press hold sheet twin (Dark 100%)
-    f04_body = f"""
-    <div class="screen-pad dimmed">
-      <div class="top-header">
-        <div class="header-left">
-          <button class="icon-btn" data-hit="true" data-label="Back">{icon_svg("back", "var(--ink)", 66)}</button>
-          <h1 class="screen-title">Albums</h1>
-        </div>
-        <div class="header-actions">
-          <button class="icon-btn" data-hit="true" data-label="More options">{icon_svg("more", "var(--ink)", 66)}</button>
-        </div>
-      </div>
-      <div class="album-list">
-        {album_row_html("Camera", "4.812 photos, System", [0, 1, 2, 3], badge="Internal")}
-        {album_row_html("Trips", "42 photos, DCIM/Trips", [2, 4, 5, 1], badge="Internal", highlight=True)}
-      </div>
-    </div>
+    body = albums_list_html(OFF, [ROW_CAMERA, ROW_TRIPS], inert=True, dim=True, fast_scroll=False, highlight=1) + f"""
     <div class="sheet-scrim"></div>
-    <div class="bottom-sheet" role="dialog">
+    <div class="bottom-sheet" role="dialog" data-modal="true">
       <div class="sheet-handle"></div>
       <div class="sheet-head">
         <div class="sheet-title">Trips</div>
-        <div class="sheet-sub">42 photos in Internal storage (DCIM/Trips). Shortcut twin of album More.</div>
+        <div class="sheet-sub">42 photos, Internal DCIM/Trips</div>
+      </div>
+      <div class="sheet-list">{sheet_items}</div>
+    </div>
+    """
+    fr.append(frame(
+        "F04", "F04-album-hold-sheet-dark-100", "Album long-press sheet (twin of album More)", "dark", body,
+        spec_ref="Spec rev 2 · ONE-10 #1227 · Hold shortcut twin",
+        sequence="Albums · hold sheet on Trips",
+        states=["Long-press on the Trips card", "Same five actions as album More (F03)", "Shortcut only, never the sole entry"],
+        focus_note="Sheet open: focus moves into the sheet; the list behind is excluded. Back closes it and returns focus to the Trips card.",
+        notes="ONE_ATLAS house rule: every hold has a visible button or menu twin.",
+    ))
+
+    fc = Focus()
+    body = album_page_html(OFF, "Camera", "4.812 photos, Internal DCIM/Camera", inert=True, more_active=True, seed0=3) + menu_html(
+        fc, [("Select", "check_box", ""), ("Change cover photo", "image", ""), ("Hide album", "hide", "")],
+        footer="Camera is a system album, so Rename and Delete album aren't available here.",
+    )
+    fr.append(frame(
+        "F05", "F05-album-scopes-protected-light-100", "System album: unsafe actions absent", "light", body,
+        spec_ref="Spec rev 2 · Scope eligibility",
+        sequence="Album Camera · menu state",
+        states=["System album Camera: Rename and Delete album left out", "Plain reason shown inside the menu",
+                "Same rule (no whole-album Rename or Delete): Screenshots, Downloads; virtual Favourites, Recent, Videos; hidden or excluded members; limited photo access; populated albums on Android 10 (API 29)"],
+        focus_note=MENU_FOCUS_NOTE + " The reason line is read after the last action.",
+        notes="Unsafe whole-album actions are absent rather than disabled. A stale or changed selection stops and refreshes instead of silently widening scope; API 29 never falls back to permanent deletion.",
+    ))
+
+    # ---- New album / validation / empty lifecycle -----------------------------------
+    fc = Focus()
+    body = albums_list_html(OFF, [ROW_CAMERA], inert=True, dim=True, fast_scroll=False) + name_dialog_html(
+        fc, "New album", "Summer 2026", sub="Saved in Internal storage, Pictures/Summer 2026.",
+        helper="One folder name, no slashes.", ime=True,
+    )
+    fr.append(frame(
+        "F06", "F06-new-album-dialog-ime-light-100", "New album dialog with keyboard open", "light", body,
+        spec_ref="Spec rev 2 · One name dialog · Empty album creation",
+        sequence="New album · typing",
+        states=["New album dialog (Cancel / Save)", f"Keyboard open: assumed synthetic {IME_INSET_DP} dp inset, runtime untested",
+                "Dialog clears the keyboard"],
+        focus_note=DIALOG_FOCUS_NOTE,
+        notes="Saving stores a durable empty-album identity (volume plus Pictures/<name>) with no fake media; it survives relaunch and appears in Add to album.",
+    ))
+
+    fc = Focus()
+    body = album_page_html(OFF, "Trips", "42 photos, Internal DCIM/Trips", inert=True, dim=True) + name_dialog_html(
+        fc, "Rename album", "Camera", error="An album with this name already exists", save_disabled=True,
+    )
+    fr.append(frame(
+        "F07", "F07-rename-duplicate-dark-100", "Rename rejected: duplicate name", "dark", body,
+        spec_ref="Spec rev 2 · Name validation, no merge or overwrite",
+        sequence="Rename album Trips · duplicate",
+        states=["Rename Trips to an existing DCIM/Camera name", "Inline error, Save disabled", "No merge, overwrite or provider auto-rename"],
+        focus_note=DIALOG_FOCUS_NOTE + " The error is announced when it appears.",
+        notes="Collision check is case-insensitive on the same volume and parent path. Cancel leaves Trips unchanged. Error copy reuses albumNameProblemText.",
+    ))
+
+    fc = Focus()
+    body = albums_list_html(OFF, [ROW_CAMERA, ROW_TRIPS], inert=True, dim=True, fast_scroll=False) + name_dialog_html(
+        fc, "New album", "Trips/2026", error='Names can\'t contain / \\ : * ? " < > |', save_disabled=True,
+    )
+    fr.append(frame(
+        "F07B", "F07B-new-album-invalid-dark-100", "New album rejected: invalid character", "dark", body,
+        spec_ref="Spec rev 2 · One folder component",
+        sequence="New album · invalid name",
+        states=["Path separator rejected inline", "Save disabled until the name is valid"],
+        focus_note=DIALOG_FOCUS_NOTE,
+        notes="Same dialog pattern as Rename. Error copy reuses albumNameProblemText.",
+    ))
+
+    fc = Focus()
+    body = album_page_html(OFF, "Summer 2026", "0 photos, Internal Pictures/Summer 2026", inert=True, dim=True, empty=True) + name_dialog_html(
+        fc, "Rename album", "Summer trip", sub="This album is empty, so only its name in Atlas changes.",
+    )
+    fr.append(frame(
+        "F07C", "F07C-empty-album-rename-dark-100", "Empty album rename (no Android consent)", "dark", body,
+        spec_ref="Spec rev 2 · Empty album lifecycle",
+        sequence="Empty album Summer 2026 · rename",
+        states=["Rename on an empty album", "Registry-only change, no media touched, no Android consent"],
+        focus_note=DIALOG_FOCUS_NOTE,
+        notes="Empty rename updates the local registry entry only; duplicate and invalid names use the same errors as F07 and F07B.",
+    ))
+
+    fc = Focus()
+    body = albums_list_html(fc, [ROW_CAMERA, ROW_TRIPS, ROW_TRIPS_SD], snackbar=("Deleted empty album Summer 2026.",))
+    fr.append(frame(
+        "F07D", "F07D-empty-album-deleted-dark-100", "Empty album deleted", "dark", body,
+        spec_ref="Spec rev 2 · Empty album lifecycle",
+        sequence="Empty album Summer 2026 · after Delete album",
+        states=["Summer 2026 gone from Albums", "Shared snackbar above the slab, no Android consent"],
+        focus_note="Snackbar without an action is announced, not focused.",
+        notes="Registry entry removed and remembered as deleted, so a refresh never brings the placeholder back.",
+    ))
+
+    fc = Focus()
+    body = albums_list_html(fc, [ROW_CAMERA, ROW_TRIPS, ROW_TRIPS_SD, ROW_SUMMER_ONE])
+    fr.append(frame(
+        "F07E", "F07E-first-transfer-reconciled-light-100", "Empty album after its first photo", "light", body,
+        spec_ref="Spec rev 2 · First-media reconciliation",
+        sequence="Empty album Summer 2026 · after first Copy",
+        states=["One Summer 2026 row with 1 photo", "No leftover empty placeholder or duplicate row"],
+        notes="The first real media in Pictures/Summer 2026 replaces the placeholder with the physical album identity.",
+    ))
+
+    # ---- Populated rename -----------------------------------------------------------
+    fc = Focus()
+    body = album_page_html(OFF, "Trips", "42 photos, Internal DCIM/Trips", inert=True, dim=True) + name_dialog_html(
+        fc, "Rename album", "Summer 2026", sub="Android will ask to update 42 photos in Internal storage.",
+        ime=True, extra_cls="font200-dialog",
+    )
+    fr.append(frame(
+        "F08", "F08-rename-ime-font200-light", "Populated Rename at 200% font with keyboard open", "light", body,
+        font_scale=2.0,
+        spec_ref="Spec rev 2 · 200% font + keyboard · Populated rename",
+        sequence="Rename album Trips · typing",
+        states=["Font scale 200% via the AOSP nonlinear table (assumed, not measured)",
+                f"Keyboard open: assumed synthetic {IME_INSET_DP} dp inset, runtime untested",
+                "No truncation or overlap", "Save goes straight to Android consent (F09)"],
+        focus_note=DIALOG_FOCUS_NOTE,
+        notes="Text sizes follow Android 14+ nonlinear scaling (large text grows less than 2×). Runtime layout at 200% is untested.",
+    ))
+
+    fc = Focus()
+    body = album_page_html(OFF, "Trips", "42 photos, Internal DCIM/Trips", inert=True, dim=True, seed0=0) + os_dialog_html(
+        fc, "createWriteRequest", "Allow Atlas to modify these 42 items?", "Atlas wants to change where these photos are saved.", 39,
+    )
+    fr.append(frame(
+        "F09", "F09-android-write-consent-dark-100", "Android write consent for Rename (proposed)", "dark", body,
+        os_dialog=True,
+        spec_ref="Spec rev 2 · API 30+ createWriteRequest · no duplicate Atlas confirm",
+        sequence="Rename album Trips · Android consent",
+        states=["Proposed OS dialog, copy is Android's (approximated)", "Count 42 = exact deduplicated URIs"],
+        focus_note=OS_FOCUS_NOTE,
+        notes="App contract: the consent is bound to an immutable plan (Internal DCIM/Trips to DCIM/Summer 2026, 42 exact URIs, at most 2,000), requeried before consent. No write happens before Allow. Activity recreation never reissues stale consent.",
+    ))
+
+    fc = Focus()
+    body = album_page_html(fc, "Summer 2026", "39 photos, Internal DCIM/Summer 2026",
+                           snackbar=("Moved 39 of 42 photos. 3 stayed in Trips.", "Retry 3", "Retry the 3 photos still in Trips"))
+    fr.append(frame(
+        "F10", "F10-rename-partial-verified-light-100", "Rename partly done: verified failures", "light", body,
+        spec_ref="Spec rev 2 · Verified per-item outcome · Retry",
+        sequence="Rename album Trips · result: partial",
+        states=["39 verified at destination, 3 verified still at source", "Retry 3 targets only still-unmoved items after fresh validation and consent"],
+        notes="Per-item destination and readability are verified; no transaction is claimed. Failed items stay readable in Trips.",
+    ))
+
+    fc = Focus()
+    body = album_page_html(fc, "Summer 2026", "41 photos, Internal DCIM/Summer 2026",
+                           snackbar=("Moved 41 of 42 photos. 1 couldn't be confirmed.", "Check", "Check the unconfirmed photo again"))
+    fr.append(frame(
+        "F10B", "F10B-rename-partial-unknown-light-100", "Rename partly done: unknown outcome", "light", body,
+        spec_ref="Spec rev 2 · Unknown outcome reported separately",
+        sequence="Rename album Trips · result: unknown",
+        states=["41 verified moved, 1 unknown (e.g. after activity recreation)", "Unknown is never counted as moved or failed"],
+        notes="Check requeries the provider for that item and reports what Android shows; it never reissues consent or guesses.",
+    ))
+
+    fc = Focus()
+    body = album_page_html(fc, "Trips", "42 photos, Internal DCIM/Trips", snackbar=("Rename cancelled. Nothing was changed.",))
+    fr.append(frame(
+        "F10C", "F10C-rename-denied-light-100", "Rename after Android consent denied", "light", body,
+        spec_ref="Spec rev 2 · Denied consent",
+        sequence="Rename album Trips · result: Deny",
+        states=["Back on Trips with all 42 photos", "No writes before consent"],
+        focus_note="Snackbar without an action is announced, not focused.",
+        notes="Deny leaves the album name, path and every item unchanged.",
+    ))
+
+    fc = Focus()
+    body = album_page_html(fc, "Big batch", "2.410 photos, Internal DCIM/Big batch", seed0=2,
+                           snackbar=("Android allows 2,000 photos per request. This album has 2,410, so nothing was changed.",))
+    fr.append(frame(
+        "F10D", "F10D-rename-over-cap-light-100", "Rename refused: over the 2,000 cap", "light", body,
+        spec_ref="Spec rev 2 · At most 2,000 exact URIs, no silent chunking",
+        sequence="Rename album Big batch · Save tapped",
+        states=["Refused before Android consent", "No silent truncation or chunking"],
+        focus_note="Snackbar without an action is announced, not focused.",
+        notes="The cap check runs on the deduplicated plan before any consent request.",
+    ))
+
+    # ---- Delete album to Trash ------------------------------------------------------
+    fc = Focus()
+    body = album_page_html(OFF, "Trips", "42 photos, Internal DCIM/Trips", inert=True, dim=True) + os_dialog_html(
+        fc, "createTrashRequest", "Allow Atlas to move these 42 items to trash?", "Items in trash can be restored.", 39,
+    )
+    fr.append(frame(
+        "F11", "F11-delete-trash-consent-dark-100", "Delete album Trips: Android trash consent (proposed)", "dark", body,
+        os_dialog=True,
+        spec_ref="Spec rev 2 · createTrashRequest · #1188 Trash restore",
+        sequence="Delete album Trips · 1 of 3: before consent",
+        states=["Eligible album shown behind: Trips, 42 photos, Internal DCIM/Trips", "Proposed OS dialog, copy is Android's (approximated)",
+                "No Atlas confirmation before it, no permanent fallback"],
+        focus_note=OS_FOCUS_NOTE,
+        notes="App contract: exact eligible URI set of Internal DCIM/Trips only; protected albums such as Camera never reach this (F05). Nothing changes before Allow.",
+    ))
+
+    fc = Focus()
+    body = albums_list_html(fc, [ROW_CAMERA, ROW_TRIPS_SD, ROW_SUMMER_EMPTY], subtitle="247 albums, 12.263 photos and 45 videos",
+                            snackbar=("Moved 42 photos from Trips to Trash.", "Undo", "Undo, restore 42 photos to Trips"))
+    fr.append(frame(
+        "F11B", "F11B-delete-trash-done-dark-100", "Delete album Trips: after Allow", "dark", body,
+        spec_ref="Spec rev 2 · Requeried trashed count · Undo",
+        sequence="Delete album Trips · 2 of 3: after consent",
+        states=["Trips (Internal) gone; Camera and Trips (SD card) kept", "Count from requeried trashed flags", "Undo in the shared snackbar"],
+        notes="Undo uses the existing restore path and puts the 42 items back in Internal DCIM/Trips. Trash recovery inside Atlas is #1188. Unrelated or hidden items are never touched.",
+    ))
+
+    fc = Focus()
+    body = albums_list_html(fc, big_rows, snackbar=("Restored 42 photos to Trips.",))
+    fr.append(frame(
+        "F11C", "F11C-delete-trash-undone-dark-100", "Delete album Trips: after Undo", "dark", body,
+        spec_ref="Spec rev 2 · Undo restore destination",
+        sequence="Delete album Trips · 3 of 3: after Undo",
+        states=["Trips (Internal DCIM/Trips) back with 42 photos", "Restore destination named in the snackbar"],
+        focus_note="Snackbar without an action is announced, not focused.",
+        notes="Restore result is requeried, as for trash; a partial restore reports its real count.",
+    ))
+
+    # ---- Viewer Add to album --------------------------------------------------------
+    fc = Focus()
+    body = viewer_shell_html(OFF, inert=True) + menu_html(fc, VIEWER_MORE_ITEMS, cls="viewer-more-menu", dark_viewer=True)
+    fr.append(frame(
+        "F12", "F12-viewer-more-open-dark-100", "Viewer More open (full #1224 menu)", "dark", body, viewer=True,
+        spec_ref="Spec rev 2 · ONE-8 #1224 order · #584 / #142",
+        sequence="Viewer · More open",
+        states=["All eight #1224 actions in order: Details, Add to album, Find this person, Find similar, Edit with AI, Swap person, Set as wallpaper, Hide",
+                "Same photo fixture as F12B, F13B to F13F, F16 and F16B"],
+        focus_note=MENU_FOCUS_NOTE,
+        notes="Add to album is the only new entry; every other action keeps its #1224 place. Closed viewer focus order is F13B.",
+    ))
+
+    fc = Focus()
+    body = viewer_shell_html(OFF, inert=True) + f"""
+    <div class="sheet-scrim"></div>
+    <div class="bottom-sheet" role="dialog" data-modal="true">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <div class="sheet-title">Add to album</div>
+        <div class="sheet-sub">IMG_4021.jpg, now in Trips</div>
       </div>
       <div class="sheet-list">
-        <button class="sheet-item" data-hit="true" data-label="Select">{focus_badge(1)}{icon_svg("check_box", "var(--ink)", 58)}<span>Select</span></button>
-        <button class="sheet-item" data-hit="true" data-label="Rename">{focus_badge(2)}{icon_svg("rename", "var(--ink)", 58)}<span>Rename</span></button>
-        <button class="sheet-item" data-hit="true" data-label="Change cover photo">{focus_badge(3)}{icon_svg("image", "var(--ink)", 58)}<span>Change cover photo</span></button>
-        <button class="sheet-item" data-hit="true" data-label="Hide album">{focus_badge(4)}{icon_svg("hide", "var(--ink)", 58)}<span>Hide album</span></button>
-        <button class="sheet-item danger" data-hit="true" data-label="Delete album">{focus_badge(5)}{icon_svg("trash", "var(--error)", 58)}<span>Delete album</span></button>
+        <button class="sheet-item" data-hit="true" data-label="Copy, keep it in Trips too">{fc.b()}{icon_svg("copy", "var(--brand-text)", 58)}<span>Copy<small>Keep it in Trips too</small></span></button>
+        <button class="sheet-item" data-hit="true" data-label="Move, take it out of Trips">{fc.b()}{icon_svg("move", "var(--brand-text)", 58)}<span>Move<small>Take it out of Trips</small></span></button>
+        <button class="text-btn sheet-cancel" data-hit="true" data-label="Cancel">{fc.b()}<span>Cancel</span></button>
       </div>
     </div>
     """
-    frames.append({
-        "id": "F04",
-        "slug": "F04-album-hold-sheet-dark-100",
-        "title": "Album card long-press sheet (visible twin of More)",
-        "theme": "dark",
-        "font_scale": 1.0,
-        "landscape": False,
-        "os_dialog": False,
-        "spec_ref": "Spec rev 2 · ONE-10 #1227 · Long-press shortcut twin",
-        "states": ["Long-press sheet on Trips album card", "Exact same 5 actions as per-album More (F03)", "Shortcut only — never the sole entry point"],
-        "focus_order": [
-            "1 Select (≥ 52 dp)",
-            "2 Rename (≥ 52 dp)",
-            "3 Change cover photo (≥ 52 dp)",
-            "4 Hide album (≥ 52 dp)",
-            "5 Delete album (≥ 52 dp)",
-        ],
-        "notes": "Matches ONE_ATLAS house rule 'Gestures: every hold has a visible button or menu twin'. Action availability mirrors F03 eligibility rules.",
-        "body": f04_body,
-    })
+    fr.append(frame(
+        "F12B", "F12B-viewer-add-to-album-choice-dark-100", "Add to album: Copy or Move", "dark", body, viewer=True,
+        spec_ref="Spec rev 2 · One Atlas: Add to album, then Copy or Move",
+        sequence="Viewer · after Add to album",
+        states=["Menu closed, choice sheet open", "Copy and Move with plain consequences", "Cancel returns to the photo"],
+        focus_note="Sheet open: focus moves into the sheet; the viewer behind is excluded. Cancel or Back returns focus to More options.",
+        notes="Both choices open the existing album picker (F13) on the exact current URI.",
+    ))
 
-    # F05: Protected / system / virtual / incomplete scopes (Light 100%)
-    f05_grid = "".join(
-        f'<div class="photo-tile">{art_svg(i + 3, 220, 220)}</div>' for i in range(6)
-    )
-    f05_body = f"""
+    fc = Focus()
+    body = f"""
     <div class="screen-pad">
       <div class="top-header">
         <div class="header-left">
-          <button class="icon-btn" data-hit="true" data-label="Back">{focus_badge(1)}{icon_svg("back", "var(--ink)", 66)}</button>
-          <div class="page-title-stack">
-            <h1 class="screen-title compact">Camera</h1>
-            <div class="page-sub">4.812 photos, System album</div>
-          </div>
-        </div>
-        <div class="header-actions">
-          <button class="icon-btn active-trigger" data-hit="true" data-label="More options">{focus_badge(2)}{icon_svg("more", "var(--brand-text)", 66)}</button>
-        </div>
-      </div>
-
-      <div class="photo-grid-3">{f05_grid}</div>
-
-      <div class="scope-banner">
-        {icon_svg("shield", "var(--brand-text)", 56)}
-        <div class="scope-banner-text">
-          <strong>Protected system scope</strong>
-          <span>System albums (Camera, Screenshots, Downloads) and virtual or incomplete scopes cannot be renamed or deleted as a whole album.</span>
-        </div>
-      </div>
-
-      <div class="scope-matrix-card">
-        <div class="scope-card-title">Scope availability contract (Spec rev 2)</div>
-        <div class="scope-row"><span>System (Camera, Screenshots, Downloads)</span><span class="scope-pill">No Rename / Delete</span></div>
-        <div class="scope-row"><span>Virtual (Favourites, Recent, Videos)</span><span class="scope-pill">No Rename / Delete</span></div>
-        <div class="scope-row"><span>Hidden/excluded items or Limited access</span><span class="scope-pill">No whole-album mutation</span></div>
-        <div class="scope-row"><span>Android 10 (API 29) populated album</span><span class="scope-pill">No batch rename / trash</span></div>
-      </div>
-    </div>
-    <div class="menu-popover top-right" role="menu">
-      <button class="menu-item" data-hit="true" data-label="Select">{focus_badge(3)}{icon_svg("check_box", "var(--ink)", 58)}<span>Select</span></button>
-      <button class="menu-item" data-hit="true" data-label="Change cover photo">{focus_badge(4)}{icon_svg("image", "var(--ink)", 58)}<span>Change cover photo</span></button>
-      <button class="menu-item" data-hit="true" data-label="Hide album">{focus_badge(5)}{icon_svg("hide", "var(--ink)", 58)}<span>Hide album</span></button>
-    </div>
-    """
-    frames.append({
-        "id": "F05",
-        "slug": "F05-album-scopes-protected-light-100",
-        "title": "Protected, system, virtual & incomplete scopes",
-        "theme": "light",
-        "font_scale": 1.0,
-        "landscape": False,
-        "os_dialog": False,
-        "spec_ref": "Spec rev 2 · Scope eligibility & API 29 / limited access guard",
-        "states": ["System album (Camera): Rename and Delete album omitted", "Clear scope notice for system/virtual/hidden/limited access", "API 29 populated batch rename/trash unavailable (no permanent fallback)"],
-        "focus_order": [
-            "1 Back (48×48 dp)",
-            "2 More options — expanded (48×48 dp)",
-            "3 Select (≥ 48 dp)",
-            "4 Change cover photo (≥ 48 dp)",
-            "5 Hide album (≥ 48 dp)",
-        ],
-        "notes": "Unsafe whole-album actions are absent rather than misleadingly enabled. Hidden/excluded membership or stale selection stops and refreshes instead of silently expanding scope.",
-        "body": f05_body,
-    })
-
-    # F06: New album dialog with keyboard (IME) open (Light 100%)
-    f06_body = f"""
-    <div class="screen-pad dimmed">
-      <div class="top-header">
-        <div class="header-left">
-          <button class="icon-btn" data-hit="true" data-label="Back">{icon_svg("back", "var(--ink)", 66)}</button>
-          <h1 class="screen-title">Albums</h1>
-        </div>
-      </div>
-      <div class="album-list">
-        {album_row_html("Camera", "4.812 photos, System", [0, 1, 2, 3], badge="Internal")}
-      </div>
-    </div>
-    <div class="sheet-scrim"></div>
-    <div class="dialog-stage above-ime">
-      <div class="atlas-dialog" role="dialog" data-ime-clear="true">
-        <div class="dialog-title">New album</div>
-        <div class="dialog-sub">Creates an empty album in Internal storage (Pictures/Summer 2026). It stays visible across restarts and works in Add to album.</div>
-        <label class="field-label">Album name</label>
-        <div class="text-input focused" data-hit="true" data-label="Album name input">
-          {focus_badge(1)}<span>Summer 2026</span><span class="caret"></span>
-        </div>
-        <div class="field-helper">One folder name, with no slashes or duplicates</div>
-        <div class="dialog-actions">
-          <button class="text-btn" data-hit="true" data-label="Cancel">{focus_badge(2)}<span>Cancel</span></button>
-          <button class="primary-btn" data-hit="true" data-label="Save">{focus_badge(3)}<span>Save</span></button>
-        </div>
-      </div>
-    </div>
-    {ime_keyboard_html()}
-    """
-    frames.append({
-        "id": "F06",
-        "slug": "F06-new-album-dialog-ime-light-100",
-        "title": "New album dialog with keyboard (IME) open",
-        "theme": "light",
-        "font_scale": 1.0,
-        "landscape": False,
-        "os_dialog": False,
-        "spec_ref": "Spec rev 2 · One name dialog pattern · Empty album creation",
-        "states": ["New album dialog (Cancel / Save)", "Keyboard (IME 310 dp) open", "Dialog clears IME with zero overlap", "Durable empty album persistence note"],
-        "focus_order": [
-            "1 Album name text field (≥ 52 dp)",
-            "2 Cancel button (≥ 48 dp)",
-            "3 Save primary button (≥ 48 dp)",
-        ],
-        "notes": "One shared name dialog pattern for New album and Rename. Saving creates a durable local empty-album identity (volume + normalized path), with no fake media or orphan rows.",
-        "body": f06_body,
-    })
-
-    # F07: Rename / New album validation errors + empty album lifecycle (Dark 100%)
-    f07_body = f"""
-    <div class="screen-pad">
-      <div class="top-header">
-        <div class="header-left">
-          <button class="icon-btn" data-hit="true" data-label="Back">{icon_svg("back", "var(--ink)", 66)}</button>
-          <h1 class="screen-title">Validation states</h1>
-        </div>
-      </div>
-
-      <div class="state-section-label">Case A: Duplicate album name (collision rejected, no merge)</div>
-      <div class="atlas-dialog inline-dialog">
-        <div class="dialog-title">Rename album</div>
-        <div class="text-input error" data-hit="true" data-label="Duplicate album name input">
-          {focus_badge(1)}<span>Camera</span>
-        </div>
-        <div class="field-error">An album named “Camera” already exists on Internal storage. Choose a different name.</div>
-        <div class="dialog-actions">
-          <button class="text-btn" data-hit="true" data-label="Cancel">{focus_badge(2)}<span>Cancel</span></button>
-          <button class="primary-btn disabled" data-hit="true" data-label="Save disabled">{focus_badge(3)}<span>Save</span></button>
-        </div>
-      </div>
-
-      <div class="state-section-label">Case B: Invalid folder component (path separator rejected)</div>
-      <div class="atlas-dialog inline-dialog">
-        <div class="dialog-title">New album</div>
-        <div class="text-input error" data-hit="true" data-label="Invalid album name input">
-          {focus_badge(4)}<span>Trips/2026</span>
-        </div>
-        <div class="field-error">Album names cannot contain “/” or path separators.</div>
-        <div class="dialog-actions">
-          <button class="text-btn" data-hit="true" data-label="Cancel"><span>Cancel</span></button>
-          <button class="primary-btn disabled" data-hit="true" data-label="Save disabled"><span>Save</span></button>
-        </div>
-      </div>
-
-      <div class="lifecycle-note">
-        <strong>Empty-album lifecycle:</strong> Empty albums can be renamed or deleted in the local registry with zero media mutation; first Copy/Move reconciles into the physical folder with no duplicate.
-      </div>
-    </div>
-    """
-    frames.append({
-        "id": "F07",
-        "slug": "F07-rename-validation-dark-100",
-        "title": "Duplicate & invalid name validation + empty lifecycle",
-        "theme": "dark",
-        "font_scale": 1.0,
-        "landscape": False,
-        "os_dialog": False,
-        "spec_ref": "Spec rev 2 · Name validation, collision rejection & empty lifecycle",
-        "states": ["Duplicate name collision rejected (no merge/overwrite)", "Invalid path character ('/') rejected inline", "Save disabled until valid", "Empty-album registry-only rename/delete & first-media reconciliation"],
-        "focus_order": [
-            "1 Duplicate input with error announcement",
-            "2 Cancel (≥ 48 dp)",
-            "3 Save — disabled (≥ 48 dp)",
-            "4 Invalid input with error announcement",
-        ],
-        "notes": "Rejects existing destination/filename collisions on the same volume and parent path. Cancel leaves the original album unchanged.",
-        "body": f07_body,
-    })
-
-    # F08: Populated Rename dialog at 200% font scale with IME open (Light 200%)
-    f08_body = f"""
-    <div class="screen-pad dimmed">
-      <div class="top-header">
-        <div class="header-left">
-          <h1 class="screen-title">Trips</h1>
-        </div>
-      </div>
-    </div>
-    <div class="sheet-scrim"></div>
-    <div class="dialog-stage above-ime">
-      <div class="atlas-dialog font200-dialog" role="dialog" data-ime-clear="true">
-        <div class="dialog-title">Rename album</div>
-        <div class="dialog-sub">Android will ask to update 42 photos in Internal storage.</div>
-        <div class="text-input focused" data-hit="true" data-label="Rename input at 200 percent">
-          {focus_badge(1)}<span>Summer 2026</span><span class="caret"></span>
-        </div>
-        <div class="dialog-actions wrap-actions">
-          <button class="text-btn" data-hit="true" data-label="Cancel">{focus_badge(2)}<span>Cancel</span></button>
-          <button class="primary-btn" data-hit="true" data-label="Save">{focus_badge(3)}<span>Save</span></button>
-        </div>
-      </div>
-    </div>
-    {ime_keyboard_html()}
-    """
-    frames.append({
-        "id": "F08",
-        "slug": "F08-rename-ime-font200-light",
-        "title": "Populated Rename dialog at 200% font with keyboard open",
-        "theme": "light",
-        "font_scale": 2.0,
-        "landscape": False,
-        "os_dialog": False,
-        "spec_ref": "Spec rev 2 · 200% font scale + IME clearance · Populated rename",
-        "states": ["200% font scale (body 2×, title 1.45×)", "Keyboard (IME 310 dp) open", "No text truncation or button overlap", "Directly proceeds to Android consent on Save (no extra confirm)"],
-        "focus_order": [
-            "1 Album name input (≥ 56 dp)",
-            "2 Cancel button (≥ 52 dp)",
-            "3 Save button (≥ 52 dp)",
-        ],
-        "notes": "Verifies worst-case 200% accessibility text with the 310 dp IME open on 360×780 dp S24+ portrait. Dialog stays completely above the keyboard.",
-        "body": f08_body,
-    })
-
-    # F09: Conceptual Android System Write Consent (createWriteRequest) (Dark 100%)
-    f09_body = f"""
-    <div class="screen-pad dimmed">
-      <div class="top-header">
-        <div class="header-left">
-          <button class="icon-btn" data-hit="true" data-label="Back">{icon_svg("back", "var(--ink)", 66)}</button>
-          <div class="page-title-stack">
-            <h1 class="screen-title compact">Trips</h1>
-            <div class="page-sub">42 photos, Internal DCIM/Trips</div>
-          </div>
-        </div>
-      </div>
-      <div class="photo-grid-3">{"".join(f'<div class="photo-tile">{art_svg(i, 220, 220)}</div>' for i in range(6))}</div>
-    </div>
-    <div class="sheet-scrim"></div>
-    <div class="dialog-stage centered">
-      <div class="os-dialog-card" role="dialog">
-        <div class="os-provenance-strip">PROPOSED OS DIALOG (createWriteRequest) — RUNTIME UNTESTED</div>
-        <div class="os-dialog-title">Allow Atlas to modify 42 photos?</div>
-        <div class="os-dialog-body">Exact deduplicated URI plan bound to Internal storage DCIM/Trips to DCIM/Summer 2026. Revalidated before consent; cap at most 2,000 items.</div>
-        <div class="os-thumb-row">
-          <div class="os-thumb">{art_svg(1, 100, 100)}</div>
-          <div class="os-thumb">{art_svg(2, 100, 100)}</div>
-          <div class="os-thumb">{art_svg(3, 100, 100)}</div>
-          <div class="os-thumb more-count">+39</div>
-        </div>
-        <div class="os-actions">
-          <button class="os-btn secondary" data-hit="true" data-label="Deny Android consent">{focus_badge(1)}<span>Deny</span></button>
-          <button class="os-btn primary" data-hit="true" data-label="Allow Android consent">{focus_badge(2)}<span>Allow</span></button>
-        </div>
-      </div>
-    </div>
-    """
-    frames.append({
-        "id": "F09",
-        "slug": "F09-android-write-consent-dark-100",
-        "title": "Conceptual Android write consent (createWriteRequest)",
-        "theme": "dark",
-        "font_scale": 1.0,
-        "landscape": False,
-        "os_dialog": True,
-        "spec_ref": "Spec rev 2 · API 30+ createWriteRequest · No duplicate Atlas confirm",
-        "states": ["PROPOSED OS DIALOG (not drawn by Atlas)", "Exact deduplicated count (42 photos)", "No extra Atlas confirmation before OS prompt", "Activity recreation recovers verified state without reissuing stale consent"],
-        "focus_order": [
-            "1 Deny (OS button, ≥ 48 dp)",
-            "2 Allow (OS button, ≥ 48 dp)",
-        ],
-        "notes": "Conceptual representation only: actual dialog chrome is rendered by Android MediaStore on API 30+. No writes happen before Allow succeeds.",
-        "body": f09_body,
-    })
-
-    # F10: Denied consent, Over-cap & Partial failure recovery (Light 100%)
-    f10_body = f"""
-    <div class="screen-pad">
-      <div class="top-header">
-        <div class="header-left">
-          <button class="icon-btn" data-hit="true" data-label="Back">{focus_badge(1)}{icon_svg("back", "var(--ink)", 66)}</button>
-          <div class="page-title-stack">
-            <h1 class="screen-title compact">Summer 2026</h1>
-            <div class="page-sub">39 photos moved, 3 stayed in Trips</div>
-          </div>
-        </div>
-      </div>
-      <div class="photo-grid-3">{"".join(f'<div class="photo-tile">{art_svg(i + 2, 220, 220)}</div>' for i in range(6))}</div>
-
-      <div class="recovery-cards">
-        <div class="recovery-card">
-          <div class="recovery-label">Denied consent outcome</div>
-          <div class="snackbar-preview">
-            <span>Rename cancelled. All 42 photos stayed in Trips.</span>
-          </div>
-        </div>
-        <div class="recovery-card">
-          <div class="recovery-label">Over-cap (&gt; 2,000 exact URIs) outcome</div>
-          <div class="snackbar-preview">
-            <span>This album has 2,410 items. Android allows up to 2,000 per request; no photos were changed.</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="snackbar-dock above-slab">
-      <div class="atlas-snackbar" role="status">
-        <span class="snackbar-msg">Moved 39 of 42 photos to Summer 2026. 3 could not be moved.</span>
-        <button class="snackbar-action" data-hit="true" data-label="Retry 3 unmoved photos">{focus_badge(2)}<span>Retry 3</span></button>
-      </div>
-    </div>
-    <div class="bottom-dock">{bottom_slab_html("collections", include_focus=False)}</div>
-    """
-    frames.append({
-        "id": "F10",
-        "slug": "F10-consent-denied-partial-light-100",
-        "title": "Partial failure recovery, denied consent & over-cap feedback",
-        "theme": "light",
-        "font_scale": 1.0,
-        "landscape": False,
-        "os_dialog": False,
-        "spec_ref": "Spec rev 2 · Non-transactional RELATIVE_PATH verification & retry",
-        "states": ["Honest partial-failure snackbar above slab ('Moved 39 of 42…' + Retry 3)", "Denied consent leaves all items at source", "Over-cap (>2,000 URIs) refuses silent truncation/chunking", "Retry targets only still-unmoved items after fresh validation"],
-        "focus_order": [
-            "1 Back (48×48 dp)",
-            "2 Retry 3 snackbar action (≥ 48 dp)",
-        ],
-        "notes": "Shared snackbar sits above the bottom slab (no toast, no extra error screen). Verifies real per-item destination and readability rather than claiming a transaction.",
-        "body": f10_body,
-    })
-
-    # F11: Delete to Trash (Conceptual OS createTrashRequest + Undo snackbar) (Dark 100%)
-    f11_body = f"""
-    <div class="screen-pad">
-      <div class="top-header">
-        <div class="header-left">
-          <button class="icon-btn" data-hit="true" data-label="Back">{focus_badge(1)}{icon_svg("back", "var(--ink)", 66)}</button>
-          <h1 class="screen-title">Albums</h1>
-        </div>
-      </div>
-      <div class="album-list compact-list">
-        {album_row_html("Camera", "4.812 photos, System", [0, 1, 2, 3], badge="Internal")}
-      </div>
-
-      <div class="state-section-label">Step 1: Conceptual Android Trash consent (no extra Atlas confirm)</div>
-      <div class="os-dialog-card inline-os">
-        <div class="os-provenance-strip">PROPOSED OS DIALOG (createTrashRequest) — RUNTIME UNTESTED</div>
-        <div class="os-dialog-title">Allow Atlas to move 42 photos to Trash?</div>
-        <div class="os-dialog-body">Items remain recoverable in Trash (#1188). No permanent deletion fallback on API 29 or denied consent.</div>
-        <div class="os-actions">
-          <button class="os-btn secondary" data-hit="true" data-label="Deny Trash">{focus_badge(2)}<span>Deny</span></button>
-          <button class="os-btn primary" data-hit="true" data-label="Allow Trash">{focus_badge(3)}<span>Allow</span></button>
-        </div>
-      </div>
-    </div>
-
-    <div class="snackbar-dock above-slab">
-      <div class="atlas-snackbar" role="status">
-        <span class="snackbar-msg">Moved 42 photos to Trash.</span>
-        <button class="snackbar-action" data-hit="true" data-label="Undo move to Trash">{focus_badge(4)}<span>Undo</span></button>
-      </div>
-    </div>
-    <div class="bottom-dock">{bottom_slab_html("collections", include_focus=False)}</div>
-    """
-    frames.append({
-        "id": "F11",
-        "slug": "F11-delete-trash-consent-undo-dark-100",
-        "title": "Delete album to Trash: OS consent & Undo snackbar",
-        "theme": "dark",
-        "font_scale": 1.0,
-        "landscape": False,
-        "os_dialog": True,
-        "spec_ref": "Spec rev 2 · createTrashRequest + Undo / #1188 Trash restore",
-        "states": ["PROPOSED OS DIALOG (createTrashRequest) with exact count (42)", "Zero extra Atlas confirmation before OS prompt", "Post-delete snackbar above slab with Undo", "No permanent deletion fallback; links #1188 Trash recovery"],
-        "focus_order": [
-            "1 Back (48×48 dp)",
-            "2 Deny (OS button, ≥ 48 dp)",
-            "3 Allow (OS button, ≥ 48 dp)",
-            "4 Undo snackbar action (≥ 48 dp)",
-        ],
-        "notes": "Requeries actual trashed flags after OS result before reporting count. Never mutates unrelated or hidden items.",
-        "body": f11_body,
-    })
-
-    # F12: Viewer More -> Add to album -> Copy / Move sheet (Dark 100%)
-    f12_overlay = f"""
-    <div class="menu-popover viewer-more-menu" role="menu">
-      <button class="menu-item" data-hit="true" data-label="Details">{icon_svg("info", "#F2F3F8", 54)}<span>Details</span></button>
-      <button class="menu-item selected-item" data-hit="true" data-label="Add to album">{focus_badge(7)}{icon_svg("folder_plus", "#8C9BFF", 54)}<span class="brand-accent">Add to album</span></button>
-      <button class="menu-item" data-hit="true" data-label="Find this person">{icon_svg("person", "#F2F3F8", 54)}<span>Find this person</span></button>
-      <button class="menu-item" data-hit="true" data-label="Find similar">{icon_svg("search", "#F2F3F8", 54)}<span>Find similar</span></button>
-      <button class="menu-item" data-hit="true" data-label="Edit with AI">{icon_svg("sparkle", "#F2F3F8", 54)}<span>Edit with AI</span></button>
-      <button class="menu-item" data-hit="true" data-label="Swap person">{icon_svg("person", "#F2F3F8", 54)}<span>Swap person</span></button>
-      <button class="menu-item" data-hit="true" data-label="Set as wallpaper">{icon_svg("image", "#F2F3F8", 54)}<span>Set as wallpaper</span></button>
-      <button class="menu-item" data-hit="true" data-label="Hide">{icon_svg("hide", "#F2F3F8", 54)}<span>Hide</span></button>
-    </div>
-    <div class="copy-move-callout" role="dialog">
-      <div class="callout-title">Step 2: Add to album sheet</div>
-      <div class="callout-row">
-        <button class="sheet-choice" data-hit="true" data-label="Copy to album">{focus_badge(8)}{icon_svg("copy", "#8C9BFF", 54)}<div><strong>Copy</strong><span>Keep original here</span></div></button>
-        <button class="sheet-choice" data-hit="true" data-label="Move to album">{focus_badge(9)}{icon_svg("move", "#8C9BFF", 54)}<div><strong>Move</strong><span>Remove from this album</span></div></button>
-      </div>
-    </div>
-    """
-    f12_body = viewer_shell_html(overlay_html=f12_overlay)
-    frames.append({
-        "id": "F12",
-        "slug": "F12-viewer-more-add-to-album-dark-100",
-        "title": "Viewer More → Add to album → Copy or Move",
-        "theme": "dark",
-        "font_scale": 1.0,
-        "landscape": False,
-        "os_dialog": False,
-        "spec_ref": "Spec rev 2 · ONE-8 #1224 · #584 / #142 coordination",
-        "states": ["Viewer #000000 ground & #3448E0 lapis slab (Favourite, Edit, Share, Delete)", "Filmstrip with #8C9BFF sphere + 2 dp white ring", "Viewer More in exact ONE-8 #1224 order", "Add to album → Copy / Move choice sheet"],
-        "focus_order": [
-            "1 Back (48×48 dp)",
-            "2 More options — expanded (48×48 dp)",
-            "3–6 Slab: Favourite, Edit, Share, Delete (≥ 48 dp)",
-            "7 Add to album menu item (≥ 48 dp)",
-            "8–9 Copy / Move sheet choices (≥ 56 dp)",
-        ],
-        "notes": "Uses One Atlas vocabulary ('Add to album', then Copy or Move). Retains every other More action in #1224 order and coordinates with #584/#142.",
-        "body": f12_body,
-    })
-
-    # F13: Viewer Album Picker + Cancel / Same album / Collision / Failure / Last item (Light 100%)
-    f13_body = f"""
-    <div class="screen-pad">
-      <div class="top-header">
-        <div class="header-left">
-          <button class="icon-btn" data-hit="true" data-label="Cancel picker">{focus_badge(1)}{icon_svg("back", "var(--ink)", 66)}</button>
+          <button class="icon-btn" data-hit="true" data-label="Cancel, back to photo">{fc.b()}{icon_svg("back", "var(--ink)", 66)}</button>
           <div class="page-title-stack">
             <h1 class="screen-title compact">Move to album</h1>
-            <div class="page-sub">1 photo selected, IMG_4021.jpg</div>
+            <div class="page-sub">IMG_4021.jpg, now in Trips</div>
           </div>
         </div>
         <div class="header-actions">
-          <button class="text-btn compact-btn" data-hit="true" data-label="New album">{focus_badge(2)}<span>New album</span></button>
+          <button class="text-btn compact-btn" data-hit="true" data-label="New album">{fc.b()}<span>New album</span></button>
         </div>
       </div>
-
       <div class="picker-list">
-        <button class="picker-row current-album" data-hit="true" data-label="Current album Trips">
+        <button class="picker-row current-album" data-hit="true" data-label="Trips, current album">
+          {fc.b()}
           <div class="picker-thumb">{art_svg(2, 120, 120)}</div>
           <div class="picker-info">
             <div class="picker-name">Trips <span class="volume-badge">Current album</span></div>
             <div class="picker-sub">42 photos, Internal DCIM/Trips</div>
           </div>
-          {focus_badge(3)}
         </button>
-        <button class="picker-row" data-hit="true" data-label="Destination Summer 2026 empty">
+        <button class="picker-row" data-hit="true" data-label="Summer 2026, empty album">
+          {fc.b()}
           <div class="picker-thumb empty-thumb">0</div>
           <div class="picker-info">
             <div class="picker-name">Summer 2026 <span class="volume-badge">Empty</span></div>
             <div class="picker-sub">0 photos, Internal Pictures/Summer 2026</div>
           </div>
-          {focus_badge(4)}
         </button>
-        <button class="picker-row" data-hit="true" data-label="Destination Trips SD card">
+        <button class="picker-row" data-hit="true" data-label="Trips, SD card">
+          {fc.b()}
           <div class="picker-thumb">{art_svg(5, 120, 120)}</div>
           <div class="picker-info">
             <div class="picker-name">Trips <span class="volume-badge">SD card</span></div>
             <div class="picker-sub">18 photos, SD card DCIM/Trips</div>
           </div>
-          {focus_badge(5)}
         </button>
       </div>
-
-      <div class="outcome-matrix">
-        <div class="scope-card-title">Viewer return &amp; edge-case outcomes (Spec rev 2)</div>
-        <div class="outcome-item"><strong>Cancel:</strong> Returns to IMG_4021.jpg unchanged.</div>
-        <div class="outcome-item"><strong>Same album:</strong> No-op snackbar “Already in Trips. Nothing was changed.”</div>
-        <div class="outcome-item"><strong>Collision:</strong> No overwrite; saved as “IMG_4021 (1).jpg” per transfer policy.</div>
-        <div class="outcome-item"><strong>Failure:</strong> Original preserved; “Could not move photo. Original stayed in Trips.”</div>
-        <div class="outcome-item"><strong>Last item moved:</strong> Deterministic return to empty source album (or previous surviving photo).</div>
-      </div>
     </div>
     """
-    frames.append({
-        "id": "F13",
-        "slug": "F13-viewer-picker-outcomes-light-100",
-        "title": "Album picker & Copy/Move edge outcomes",
-        "theme": "light",
-        "font_scale": 1.0,
-        "landscape": False,
-        "os_dialog": False,
-        "spec_ref": "Spec rev 2 · Viewer picker contract, empty destination & last-item nav",
-        "states": ["Existing picker with durable empty album as valid destination", "Cancel leaves current photo", "Same-album no-op", "Non-destructive collision naming", "Failure preserves source", "Last-item moved returns safely"],
-        "focus_order": [
-            "1 Back / Cancel (48×48 dp)",
-            "2 New album shortcut (≥ 48 dp)",
-            "3 Trips — Current album (≥ 64 dp row)",
-            "4 Summer 2026 — Empty album (≥ 64 dp row)",
-            "5 Trips — SD card (≥ 64 dp row)",
-        ],
-        "notes": "Operates on the exact current URI. On Copy, viewer stays on the same item; on Move, advances to next surviving item, previous if last, or safe empty-album return.",
-        "body": f13_body,
-    })
+    fr.append(frame(
+        "F13", "F13-viewer-picker-light-100", "Album picker (existing picker)", "light", body,
+        spec_ref="Spec rev 2 · Existing picker, empty destination",
+        sequence="Viewer · Move · picker",
+        states=["Durable empty album is a valid destination", "Same-name albums told apart by volume", "Current album marked"],
+        focus_note="Reading order: Cancel, New album, then albums top to bottom.",
+        notes="Outcomes, each on its real screen: Cancel F13B, same album F13C, name clash F13D, failure F13E, last item F13F, only item F13G.",
+    ))
 
-    # F14: Details single-file rename (DISPLAY_NAME) — dialog, success & error (Dark 100%)
-    f14_body = f"""
-    <div class="screen-pad">
-      <div class="top-header">
-        <div class="header-left">
-          <button class="icon-btn" data-hit="true" data-label="Back">{focus_badge(1)}{icon_svg("back", "var(--ink)", 66)}</button>
-          <h1 class="screen-title compact">Details</h1>
-        </div>
-      </div>
+    fc = Focus()
+    fr.append(frame(
+        "F13B", "F13B-viewer-picker-cancelled-dark-100", "Picker cancelled: same photo, unchanged", "dark",
+        viewer_shell_html(fc), viewer=True,
+        spec_ref="Spec rev 2 · Cancel leaves current photo",
+        sequence="Viewer · Move · result: Cancel",
+        states=["Back on IMG_4021.jpg in Trips", "No snackbar, nothing changed"],
+        focus_note="Closed viewer reading order: Back, More options, then the slab.",
+        notes="Cancel never writes and keeps the filmstrip position.",
+    ))
 
-      <div class="details-card">
-        <div class="details-row">
-          <div>
-            <div class="details-label">File name</div>
-            <div class="details-value">IMG_4021.jpg</div>
-            <div class="details-sub">Internal DCIM/Trips, 4.2 MB, 4000 × 3000</div>
-          </div>
-          <button class="secondary-pill-btn" data-hit="true" data-label="Rename file">{focus_badge(2)}{icon_svg("rename", "var(--brand-text)", 50)}<span>Rename</span></button>
-        </div>
-      </div>
+    fc = Focus()
+    fr.append(frame(
+        "F13C", "F13C-viewer-same-album-dark-100", "Picked the current album: no-op", "dark",
+        viewer_shell_html(fc, snackbar=("Already in Trips. Nothing was changed.",)), viewer=True,
+        spec_ref="Spec rev 2 · Same-album no-op",
+        sequence="Viewer · Move · result: same album",
+        states=["Same photo shown", "Shared snackbar above filmstrip and slab"],
+        focus_note="Snackbar without an action is announced, not focused.",
+        notes="Same volume and relative path is a no-op; no consent is requested.",
+    ))
 
-      <div class="state-section-label">Single-file rename dialog (extension preserved)</div>
-      <div class="atlas-dialog inline-dialog">
-        <div class="dialog-title">Rename file</div>
-        <div class="rename-split-field">
-          <div class="text-input focused grow" data-hit="true" data-label="Base file name">
-            {focus_badge(3)}<span>sunset_harbour</span><span class="caret"></span>
-          </div>
-          <div class="ext-lock" aria-label="Locked extension">.jpg</div>
-        </div>
-        <div class="field-helper">Extension “.jpg” is preserved. API 30+ write consent runs if needed.</div>
-        <div class="dialog-actions">
-          <button class="text-btn" data-hit="true" data-label="Cancel rename">{focus_badge(4)}<span>Cancel</span></button>
-          <button class="primary-btn" data-hit="true" data-label="Save file name">{focus_badge(5)}<span>Save</span></button>
-        </div>
-      </div>
+    fc = Focus()
+    fr.append(frame(
+        "F13D", "F13D-viewer-copy-name-clash-dark-100", "Copy with a name clash: saved under a new name", "dark",
+        viewer_shell_html(fc, snackbar=("Copied to Trips (SD card) as IMG_4021(1).jpg.",)), viewer=True,
+        spec_ref="Spec rev 2 · Collision naming per existing transfer policy",
+        sequence="Viewer · Copy · result: name clash",
+        states=["Copy stays on the same photo", "No overwrite; new name shown"],
+        focus_note="Snackbar without an action is announced, not focused.",
+        notes="Naming follows freeDisplayName in AlbumTransferPlan.kt (IMG.jpg becomes IMG(1).jpg). The copy counts only once it is published and verified.",
+    ))
 
-      <div class="recovery-cards">
-        <div class="recovery-card">
-          <div class="recovery-label">Success (stable viewer identity, Details refreshed)</div>
-          <div class="snackbar-preview success-snk"><span>Renamed to sunset_harbour.jpg.</span></div>
-        </div>
-        <div class="recovery-card">
-          <div class="recovery-label">Collision / error (original IMG_4021.jpg unchanged)</div>
-          <div class="snackbar-preview error-snk"><span>A file named sunset_harbour.jpg already exists in Trips. Original was not changed.</span></div>
-        </div>
-      </div>
-    </div>
-    """
-    frames.append({
-        "id": "F14",
-        "slug": "F14-details-file-rename-dark-100",
-        "title": "Details single-file rename (DISPLAY_NAME) — success & error",
-        "theme": "dark",
-        "font_scale": 1.0,
-        "landscape": False,
-        "os_dialog": False,
-        "spec_ref": "Spec rev 2 · Details DISPLAY_NAME rename · Preserved extension",
-        "states": ["Details Rename entry (no new permanent viewer action)", "Editable base name + locked '.jpg' extension", "Success snackbar with stable viewer identity", "Collision / error preserves original file"],
-        "focus_order": [
-            "1 Back (48×48 dp)",
-            "2 Rename button in Details (≥ 48 dp)",
-            "3 Base filename field (≥ 52 dp)",
-            "4 Cancel (≥ 48 dp)",
-            "5 Save (≥ 48 dp)",
-        ],
-        "notes": "Edits DISPLAY_NAME with extension/MIME type preserved, rejects invalid components and collisions, verifies actual name and readability after consent/write.",
-        "body": f14_body,
-    })
+    fc = Focus()
+    fr.append(frame(
+        "F13E", "F13E-viewer-move-failed-dark-100", "Move failed: original kept", "dark",
+        viewer_shell_html(fc, snackbar=("Couldn't move IMG_4021.jpg. It's still in Trips.", "Retry", "Retry move")), viewer=True,
+        spec_ref="Spec rev 2 · Failure preserves source",
+        sequence="Viewer · Move · result: failure",
+        states=["Same photo shown, still in Trips", "Retry in the shared snackbar"],
+        notes="Retry revalidates and asks Android again if needed.",
+    ))
 
-    # F15: Viewer at 200% font scale (portrait, Dark 200%)
-    f15_body = viewer_shell_html(
-        font_scale=2.0,
-        date_line="14 November 2026",
-        place_line="Trips, Rotterdam Harbour",
-        snackbar_html='<div class="atlas-snackbar viewer-snk"><span class="snackbar-msg">Copied to Summer 2026.</span></div>',
-    )
-    frames.append({
-        "id": "F15",
-        "slug": "F15-viewer-slab-font200-dark",
-        "title": "Viewer named slab & top chrome at 200% font scale",
-        "theme": "dark",
-        "font_scale": 2.0,
-        "landscape": False,
-        "os_dialog": False,
-        "spec_ref": "Spec rev 2 · ONE-8 #1224 · 200% accessibility font check",
-        "states": ["Viewer at 200% font scale", "All four named slab actions (Favourite, Edit, Share, Delete) visible without dropping labels", "Snackbar sits above filmstrip/slab", "Top date/place wraps without colliding with Back/More"],
-        "focus_order": [
-            "1 Back (48×48 dp)",
-            "2 More options (48×48 dp)",
-            "3–6 Slab actions: Favourite, Edit, Share, Delete (≥ 48 dp)",
-        ],
-        "notes": "Meets ONE-8 #1224 accessibility rule: names do not drop or truncate at 200% font scale; the slab scales cleanly to keep all four labels legible.",
-        "body": f15_body,
-    })
+    fc = Focus()
+    fr.append(frame(
+        "F13F", "F13F-viewer-last-item-moved-dark-100", "Moved the last photo in order: previous photo shown", "dark",
+        viewer_shell_html(fc, snackbar=("Moved to Summer 2026.",), date_line="12 November 2026", place_line="Trips, Delft",
+                          art_seed=5, current_index=6), viewer=True,
+        spec_ref="Spec rev 2 · Move navigation",
+        sequence="Viewer · Move · result: last in order",
+        states=["Moved photo was last in Trips order", "Viewer shows the previous surviving photo"],
+        focus_note="Snackbar without an action is announced, not focused.",
+        notes="Move keeps the item if still in source scope, else next surviving item, previous if it was last, else F13G.",
+    ))
 
-    # F16: Rotated Viewer (Landscape 2340x1080 / 780x360 dp, Dark 100%)
-    f16_overlay = f"""
-    <div class="menu-popover landscape-more-menu" role="menu">
-      <button class="menu-item" data-hit="true" data-label="Details">{icon_svg("info", "#F2F3F8", 50)}<span>Details</span></button>
-      <button class="menu-item selected-item" data-hit="true" data-label="Add to album">{focus_badge(7)}{icon_svg("folder_plus", "#8C9BFF", 50)}<span class="brand-accent">Add to album</span></button>
-      <button class="menu-item" data-hit="true" data-label="Edit with AI">{icon_svg("sparkle", "#F2F3F8", 50)}<span>Edit with AI</span></button>
-      <button class="menu-item" data-hit="true" data-label="Hide">{icon_svg("hide", "#F2F3F8", 50)}<span>Hide</span></button>
-    </div>
-    """
-    f16_body = viewer_shell_html(
-        landscape=True,
-        overlay_html=f16_overlay,
-        snackbar_html='<div class="atlas-snackbar landscape-snk"><span class="snackbar-msg">Moved to Summer 2026.</span></div>',
-    )
-    frames.append({
-        "id": "F16",
-        "slug": "F16-viewer-rotated-landscape-dark-100",
-        "title": "Rotated Viewer (landscape 2340×1080) with More → Add to album",
-        "theme": "dark",
-        "font_scale": 1.0,
-        "landscape": True,
-        "os_dialog": False,
-        "spec_ref": "Spec rev 2 · Rotated viewer · S24+ 2340×1080 (780×360 dp)",
-        "states": ["Landscape 2340×1080 px (780×360 dp @ 3×)", "Top bar + More menu clear display cutout/insets", "Bottom #3448E0 slab keeps all 4 named actions ≥ 48 dp", "Snackbar sits clear of slab and More menu"],
-        "focus_order": [
-            "1 Back (48×48 dp)",
-            "2 More options — expanded (48×48 dp)",
-            "3–6 Slab: Favourite, Edit, Share, Delete (≥ 48 dp)",
-            "7 Add to album menu item (≥ 48 dp)",
-        ],
-        "notes": "Proves viewer chrome, More → Add to album, snackbar, and named bottom slab stay non-overlapping in S24+ landscape orientation.",
-        "body": f16_body,
-    })
+    fc = Focus()
+    fr.append(frame(
+        "F13G", "F13G-album-emptied-by-move-light-100", "Moved the only photo: back to the empty album", "light",
+        album_page_html(fc, "Trips", "0 photos, Internal DCIM/Trips", empty=True, snackbar=("Moved to Summer 2026. Trips is now empty.",)),
+        spec_ref="Spec rev 2 · Safe return to empty source",
+        sequence="Viewer · Move · result: only item",
+        states=["Viewer closed safely", "Empty source album with plain empty state"],
+        focus_note="Snackbar without an action is announced, not focused.",
+        notes="Focus lands on Back of the album page.",
+    ))
 
-    return frames
+    # ---- Details file rename --------------------------------------------------------
+    fc = Focus()
+    fr.append(frame(
+        "F14", "F14-details-file-rename-dark-100", "Details: Rename file dialog", "dark",
+        details_html(OFF, "IMG_4021.jpg", inert=True) + file_rename_dialog_html(fc, "sunset_harbour"),
+        spec_ref="Spec rev 2 · DISPLAY_NAME rename · ending kept",
+        sequence="Details rename · typing",
+        states=["Entry in Details, no new permanent viewer action", "Base name editable, .jpg locked"],
+        focus_note=DIALOG_FOCUS_NOTE,
+        notes="Edits DISPLAY_NAME only; extension and type preserved. API 30+ write consent runs when needed.",
+    ))
+
+    fc = Focus()
+    fr.append(frame(
+        "F14B", "F14B-details-file-renamed-dark-100", "Details: renamed", "dark",
+        details_html(fc, "sunset_harbour.jpg", snackbar=("Renamed to sunset_harbour.jpg.",)),
+        spec_ref="Spec rev 2 · Verified new name",
+        sequence="Details rename · result: success",
+        states=["Details refreshed with the verified name", "Same item identity in the viewer"],
+        focus_note="Snackbar without an action is announced, not focused.",
+        notes="Name and readability are re-read from the provider before reporting success.",
+    ))
+
+    fc = Focus()
+    fr.append(frame(
+        "F14C", "F14C-details-file-name-clash-dark-100", "Details: name already used", "dark",
+        details_html(OFF, "IMG_4021.jpg", inert=True) + file_rename_dialog_html(
+            fc, "sunset_harbour", error="A file with this name already exists in Trips", save_disabled=True),
+        spec_ref="Spec rev 2 · Reject collision",
+        sequence="Details rename · name clash",
+        states=["Inline error, Save disabled", "Original IMG_4021.jpg untouched"],
+        focus_note=DIALOG_FOCUS_NOTE + " The error is announced when it appears.",
+        notes="Single-file rename never auto-numbers; the person picks another name.",
+    ))
+
+    fc = Focus()
+    fr.append(frame(
+        "F14D", "F14D-details-file-rename-failed-dark-100", "Details: rename failed", "dark",
+        details_html(fc, "IMG_4021.jpg", snackbar=("Couldn't rename. IMG_4021.jpg is unchanged.", "Retry", "Retry rename")),
+        spec_ref="Spec rev 2 · Failure keeps original",
+        sequence="Details rename · result: failure",
+        states=["Original name shown", "Retry in the shared snackbar"],
+        notes="Shown only after the provider confirms the original name is intact.",
+    ))
+
+    fc = Focus()
+    fr.append(frame(
+        "F14E", "F14E-details-file-rename-unknown-dark-100", "Details: rename result unknown", "dark",
+        details_html(fc, "IMG_4021.jpg", snackbar=("Couldn't confirm the rename. Showing the name Android reports now.",)),
+        spec_ref="Spec rev 2 · Unknown provider outcome",
+        sequence="Details rename · result: unknown",
+        states=["Name re-read from Android, not assumed", "Unknown reported honestly"],
+        focus_note="Snackbar without an action is announced, not focused.",
+        notes="No guess either way; Details shows whatever the provider returns.",
+    ))
+
+    # ---- 200% and rotation ----------------------------------------------------------
+    fc = Focus()
+    fr.append(frame(
+        "F15", "F15-viewer-slab-font200-dark", "Viewer at 200% font", "dark",
+        viewer_shell_html(fc, font_scale=2.0, place_line="Trips, Rotterdam Harbour", snackbar=("Copied to Summer 2026.",)),
+        viewer=True, font_scale=2.0,
+        spec_ref="Spec rev 2 · ONE-8 #1224 · 200% font",
+        sequence="Viewer · after Copy",
+        states=["Font scale 200% via the AOSP nonlinear table (assumed, not measured)",
+                "All four slab names kept (slab wraps to two rows)", "Snackbar above filmstrip and slab"],
+        focus_note="Snackbar without an action is announced, not focused.",
+        notes="Names wrap or the slab grows; labels are never dropped. Runtime layout at 200% is untested.",
+    ))
+
+    def landscape_menu(fc: Focus, scrolled: bool) -> str:
+        items = menu_html(fc, VIEWER_MORE_ITEMS, cls="landscape-more-menu-inner", dark_viewer=True)
+        items = items.replace(' role="menu" data-modal="true"', "")
+        pos = "end" if scrolled else "start"
+        return (
+            f'<div class="menu-popover landscape-more-menu" role="menu" data-modal="true" data-scroll="true">'
+            f'<div class="menu-scroll {pos}">{items}</div>'
+            f'<div class="scroll-thumb {pos}" aria-hidden="true"></div></div>'
+        )
+
+    fc = Focus()
+    fr.append(frame(
+        "F16", "F16-viewer-rotated-more-top-dark-100", "Rotated viewer: More open, top of list", "dark",
+        viewer_shell_html(OFF, inert=True, landscape=True) + landscape_menu(fc, False),
+        landscape=True, viewer=True,
+        spec_ref="Spec rev 2 · Rotated viewer · S24+ 2340×1080 (780×360 dp)",
+        sequence="Rotated viewer · More open, scrolled to top",
+        states=["Same photo as F12: all eight #1224 actions present", "Menu scrolls because 780×360 dp cannot show eight 48 dp rows at once",
+                "Items below the fold are reachable by scroll and TalkBack (see F16B)"],
+        focus_note=MENU_FOCUS_NOTE + " TalkBack scrolls the list as focus moves past the edge.",
+        notes="Menu stays clear of the cutout/status and gesture insets.",
+    ))
+
+    fc = Focus()
+    fr.append(frame(
+        "F16B", "F16B-viewer-rotated-more-end-dark-100", "Rotated viewer: More open, scrolled to end", "dark",
+        viewer_shell_html(OFF, inert=True, landscape=True) + landscape_menu(fc, True),
+        landscape=True, viewer=True,
+        spec_ref="Spec rev 2 · Rotated viewer reach",
+        sequence="Rotated viewer · More open, scrolled to end",
+        states=["Swap person, Set as wallpaper and Hide reached by scrolling", "Scroll thumb shows position"],
+        focus_note=MENU_FOCUS_NOTE,
+        notes="Same eligibility fixture as F12; nothing is dropped for the landscape layout.",
+    ))
+
+    fc = Focus()
+    fr.append(frame(
+        "F16C", "F16C-viewer-rotated-copied-dark-100", "Rotated viewer: after Copy", "dark",
+        viewer_shell_html(fc, landscape=True, snackbar=("Copied to Summer 2026.",)),
+        landscape=True, viewer=True,
+        spec_ref="Spec rev 2 · Rotated viewer feedback",
+        sequence="Rotated viewer · after Copy",
+        states=["Shared snackbar clear of the slab", "Named slab keeps all four actions"],
+        focus_note="Snackbar without an action is announced, not focused.",
+        notes="Insets read at runtime on device; shown values are synthetic.",
+    ))
+
+    return fr
 
 
 def render_annotation_rail(spec: dict[str, Any], tok: dict[str, str]) -> str:
@@ -1229,7 +1394,25 @@ def render_annotation_rail(spec: dict[str, Any], tok: dict[str, str]) -> str:
         for name, dot_hex, fg, bg in swatches
     )
     states_li = "".join(f"<li>{html.escape(s)}</li>" for s in spec["states"])
-    focus_li = "".join(f"<li>{html.escape(f)}</li>" for f in spec["focus_order"])
+    seq = f'<div class="anno-seq">{html.escape(spec["sequence"])}</div>' if spec.get("sequence") else ""
+    focus_note = f'<div class="anno-note">{html.escape(spec["focus_note"])}</div>' if spec.get("focus_note") else ""
+    font_card = ""
+    if spec["font_scale"] >= 1.8:
+        pairs = ", ".join(
+            f"{int(a)}→{b:g}" for a, b in zip(FONT_SCALE_2_FROM_SP, FONT_SCALE_2_TO_DP) if a <= 30
+        )
+        font_card = f"""
+      <div class="anno-card">
+        <div class="anno-head">200% font mapping (assumed)</div>
+        <div class="anno-note first">AOSP FontScaleConverterFactory 2.0 table, sp→dp: {pairs}. Interpolated between points. Not measured on a device; runtime untested.</div>
+      </div>"""
+    ime_card = ""
+    if "ime-panel" in spec["body"]:
+        ime_card = f"""
+      <div class="anno-card">
+        <div class="anno-head">Keyboard inset (assumed)</div>
+        <div class="anno-note first">{IME_INSET_DP} dp is a fixed synthetic inset, not a runtime measurement. Real IME height varies by keyboard and font scale and is read from WindowInsets on device.</div>
+      </div>"""
 
     return f"""
     <aside class="anno-rail {'landscape-rail' if landscape else ''}">
@@ -1237,6 +1420,7 @@ def render_annotation_rail(spec: dict[str, Any], tok: dict[str, str]) -> str:
         {prov_badge}
         <div class="anno-id">{spec["id"]} · {theme.upper()} · {scale_str} FONT</div>
         <h2 class="anno-title">{html.escape(spec["title"])}</h2>
+        {seq}
         <div class="anno-meta">{html.escape(spec["spec_ref"])}</div>
         <div class="anno-meta">Viewport: {vp_str}</div>
       </div>
@@ -1248,9 +1432,12 @@ def render_annotation_rail(spec: dict[str, Any], tok: dict[str, str]) -> str:
 
       <div class="anno-card">
         <div class="anno-head">TalkBack Focus &amp; 48 dp Targets</div>
-        <ul class="anno-list">{focus_li}</ul>
+        <ol class="anno-list focus-list" id="focus-list"></ol>
+        <div class="anno-note" id="excluded-note"></div>
+        {focus_note}
       </div>
-
+      {font_card}
+      {ime_card}
       <div class="anno-card">
         <div class="anno-head">Quiet Frame v3 Tokens (WCAG 2.1)</div>
         <div class="swatch-grid">{swatch_html}</div>
@@ -1268,16 +1455,19 @@ def build_html_document(spec: dict[str, Any], font_css: str) -> str:
     phone_w = 2340 if landscape else 1080
     phone_h = 1080 if landscape else 2340
 
-    # Type scale at 3x density (1 sp = 3 px)
-    title_px = round(38 * DENSITY * (1.45 if fs >= 1.8 else 1.0))
-    title_lh = round(44 * DENSITY * (1.45 if fs >= 1.8 else 1.0))
-    compact_title_px = round(28 * DENSITY * (1.35 if fs >= 1.8 else 1.0))
-    sec_px = round(18 * DENSITY * (1.5 if fs >= 1.8 else 1.0))
-    body_px = round(15 * DENSITY * fs)
-    body_lh = round(22 * DENSITY * fs)
-    sub_px = round(14 * DENSITY * (1.65 if fs >= 1.8 else 1.0))
-    sub_lh = round(20 * DENSITY * (1.65 if fs >= 1.8 else 1.0))
-    nav_px = round(14 * DENSITY * (1.45 if fs >= 1.8 else 1.0))
+    # Type scale at 3x density. Every sp size goes through sp_to_dp (AOSP nonlinear table at 200%).
+    def sp(v: float) -> int:
+        return round(sp_to_dp(v, fs) * DENSITY)
+
+    title_px = sp(38)
+    title_lh = sp(44)
+    compact_title_px = sp(28)
+    sec_px = sp(18)
+    body_px = sp(15)
+    body_lh = sp(22)
+    sub_px = sp(14)
+    sub_lh = sp(20)
+    nav_px = sp(14)
 
     rail_html = render_annotation_rail(spec, tok)
 
@@ -1614,7 +1804,7 @@ body {{
 }}
 .slab-tab {{
   min-height: 144px;
-  padding: 0 46px;
+  padding: 0 {46 if fs < 1.8 else 20}px;
   border-radius: 60px;
   border: none;
   background: transparent;
@@ -1936,7 +2126,7 @@ body {{
 }}
 .dialog-title {{
   font-family: 'Funnel Display', 'Funnel Sans', sans-serif;
-  font-size: {round(24 * DENSITY * (1.35 if fs >= 1.8 else 1.0))}px;
+  font-size: {sp(24)}px;
   font-weight: 700;
   color: var(--ink);
 }}
@@ -2259,7 +2449,7 @@ body {{
   min-width: 0;
 }}
 .viewer-date {{
-  font-size: {round(16 * DENSITY * (1.45 if fs >= 1.8 else 1.0))}px;
+  font-size: {sp(16)}px;
   font-weight: 600;
   color: #FFFFFF;
 }}
@@ -2336,7 +2526,7 @@ body {{
   background: transparent;
   color: #FFFFFF;
   font-family: inherit;
-  font-size: {round(13 * DENSITY * (1.55 if fs >= 1.8 else 1.0))}px;
+  font-size: {sp(13)}px;
   font-weight: 600;
   display: flex;
   flex-direction: column;
@@ -2630,11 +2820,96 @@ body {{
   padding-top: 12px;
   border-top: 2px solid var(--rail-border);
 }}
+.menu-footer {{
+  padding: 18px 32px 12px;
+  font-size: {sub_px}px;
+  line-height: {sub_lh}px;
+  color: var(--ink-secondary);
+  border-top: 2px solid var(--border);
+  max-width: 640px;
+}}
+.menu-popover.landscape-more-menu {{
+  top: 84px;
+  bottom: 76px;
+  right: 60px;
+  padding: 20px 40px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}}
+.menu-scroll {{
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}}
+.menu-scroll.start {{ justify-content: flex-start; }}
+.menu-scroll.end {{ justify-content: flex-end; }}
+.menu-popover.landscape-more-menu-inner {{
+  position: static;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  background: transparent;
+  min-width: 0;
+  flex-shrink: 0;
+}}
+.scroll-thumb {{
+  position: absolute;
+  right: 14px;
+  width: 10px;
+  height: 46%;
+  border-radius: 999px;
+  background: #8C9BFF;
+  opacity: 0.8;
+}}
+.scroll-thumb.start {{ top: 24px; }}
+.scroll-thumb.end {{ bottom: 24px; }}
+.snackbar-dock.bottom-only {{
+  position: absolute;
+  left: 40px;
+  right: 40px;
+  bottom: 96px;
+  z-index: 40;
+}}
+.details-value.small {{
+  font-size: {sub_px}px;
+  margin-bottom: 18px;
+}}
+.sheet-item > span {{
+  text-align: left;
+}}
+.sheet-item span small {{
+  display: block;
+  font-size: {sub_px}px;
+  color: var(--ink-secondary);
+  font-weight: 400;
+}}
+.sheet-cancel {{
+  align-self: flex-end;
+}}
+.anno-seq {{
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--ink);
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--rail-bg);
+  border: 2px solid var(--rail-border);
+}}
+.anno-note.first {{
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}}
+.focus-list li.clipped {{
+  color: var(--ink-secondary);
+}}
 </style>
 </head>
 <body>
   <div class="plate">
-    <div class="phone-frame {'viewer-frame' if spec['id'] in ('F12', 'F15', 'F16') else ''}" data-frame-id="{spec['id']}">
+    <div class="phone-frame {'viewer-frame' if spec['viewer'] else ''}" data-frame-id="{spec['id']}">
       {status_bar_html(theme, landscape=landscape)}
       {spec["body"]}
       {gesture_bar_html(landscape=landscape)}
@@ -2647,10 +2922,90 @@ body {{
 
 
 def find_chrome() -> str | None:
-    for candidate in ("/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"):
+    env_path = os.environ.get("CHROME_PATH")
+    if env_path and os.path.exists(env_path):
+        return env_path
+    for candidate in ("/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/opt/pw-browsers/chromium"):
         if os.path.exists(candidate):
             return candidate
     return shutil.which("google-chrome") or shutil.which("chromium")
+
+
+COLLECT_JS = """() => {
+  const frame = document.querySelector('.phone-frame');
+  const fr = frame.getBoundingClientRect();
+  const hits = Array.from(frame.querySelectorAll('[data-hit="true"]')).map(el => {
+    const r = el.getBoundingClientRect();
+    const badge = el.querySelector('.focus-badge');
+    const scroller = el.closest('[data-scroll="true"]');
+    let clipped = false;
+    if (scroller) {
+      const sr = scroller.getBoundingClientRect();
+      clipped = r.top < sr.top - 1 || r.bottom > sr.bottom + 1;
+    }
+    return {
+      label: el.getAttribute('data-label') || el.innerText.trim().slice(0, 40),
+      focus: badge ? parseInt(badge.textContent, 10) : null,
+      inert: !!el.closest('[data-inert="true"]'),
+      inModal: !!el.closest('[data-modal="true"]'),
+      clipped,
+      x: Math.round(r.left - fr.left),
+      y: Math.round(r.top - fr.top),
+      width: Math.round(r.width),
+      height: Math.round(r.height),
+      widthDp: Math.round((r.width / 3) * 10) / 10,
+      heightDp: Math.round((r.height / 3) * 10) / 10,
+      insideFrame: (
+        r.left >= fr.left - 2 &&
+        r.right <= fr.right + 2 &&
+        r.top >= fr.top - 2 &&
+        r.bottom <= fr.bottom + 2
+      ),
+    };
+  });
+  const ime = frame.querySelector('[data-inset="ime"]');
+  const imeClearEl = frame.querySelector('[data-ime-clear="true"]');
+  let imeClearancePx = null;
+  if (ime && imeClearEl) {
+    imeClearancePx = Math.round(ime.getBoundingClientRect().top - imeClearEl.getBoundingClientRect().bottom);
+  }
+  const imeLabelEl = frame.querySelector('[data-ime-label="true"]');
+  const status = frame.querySelector('[data-inset="status"]');
+  const gesture = frame.querySelector('[data-inset="gesture"]');
+
+  // Fill the rail's focus list from the rendered targets, so the annotation cannot drift.
+  const list = document.getElementById('focus-list');
+  const focused = hits.filter(h => h.focus !== null).sort((a, b) => a.focus - b.focus);
+  list.innerHTML = '';
+  for (const h of focused) {
+    const li = document.createElement('li');
+    li.value = h.focus;
+    li.textContent = `${h.label} (${Math.round(h.widthDp)}×${Math.round(h.heightDp)} dp)` + (h.clipped ? ', scroll to reach' : '');
+    if (h.clipped) li.className = 'clipped';
+    list.appendChild(li);
+  }
+  const excluded = hits.filter(h => h.inert).length;
+  document.getElementById('excluded-note').textContent = excluded
+    ? `${excluded} controls behind the open ${frame.querySelector('[data-os-dialog]') ? 'system dialog' : 'menu, sheet or dialog'} are excluded from focus.`
+    : 'No modal open: every visible control is in the focus order.';
+
+  const plateBox = document.querySelector('.plate').getBoundingClientRect();
+  return {
+    plateWidth: Math.round(plateBox.width),
+    plateHeight: Math.round(plateBox.height),
+    phoneWidth: Math.round(fr.width),
+    phoneHeight: Math.round(fr.height),
+    statusInsetPx: status ? Math.round(status.getBoundingClientRect().height) : 0,
+    gestureInsetPx: gesture ? Math.round(gesture.getBoundingClientRect().height) : 0,
+    imeHeightPx: ime ? Math.round(ime.getBoundingClientRect().height) : 0,
+    imeInsetSource: ime ? ime.getAttribute('data-ime-source') : null,
+    imeLabel: imeLabelEl ? imeLabelEl.textContent : null,
+    imeClearancePx,
+    modalCount: frame.querySelectorAll('[data-modal="true"]').length,
+    snackbarCount: frame.querySelectorAll('[data-snackbar="true"]').length,
+    hitTargets: hits,
+  };
+}"""
 
 
 def main() -> None:
@@ -2660,12 +3015,15 @@ def main() -> None:
     chrome_path = find_chrome()
 
     geometry_report: dict[str, Any] = {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "unit": "LPStruiksma/atlas-gallery#1261",
         "parentSpec": "LPStruiksma/atlas-gallery#1190 (Spec rev 2)",
         "provenance": "synthetic-html-playwright-chrome",
         "runtimeTested": False,
         "density": DENSITY,
+        "imeInsetDp": IME_INSET_DP,
+        "imeInsetSource": "assumed-synthetic",
+        "fontScaleMapping": FONT_SCALE_MAPPING,
         "tokens": {
             theme: {
                 "ground_ink_contrast": contrast_ratio(t["ink"], t["ground"]),
@@ -2679,6 +3037,12 @@ def main() -> None:
         },
         "frames": [],
     }
+
+    wanted = {f"{spec['slug']}.png" for spec in specs}
+    for stale in PNG_DIR.glob("*.png"):
+        if stale.name not in wanted:
+            stale.unlink()
+            print(f"Removed stale {stale.name}")
 
     with sync_playwright() as p:
         launch_kwargs: dict[str, Any] = {"headless": True, "args": ["--no-sandbox"]}
@@ -2696,61 +3060,18 @@ def main() -> None:
             html_doc = build_html_document(spec, font_css)
             page.set_content(html_doc, wait_until="load")
             page.evaluate("() => document.fonts.ready")
+            metrics = page.evaluate(COLLECT_JS)
 
             plate = page.locator(".plate")
             out_png = PNG_DIR / f"{spec['slug']}.png"
             plate.screenshot(path=str(out_png))
-
-            metrics = page.evaluate(
-                """() => {
-                  const frame = document.querySelector('.phone-frame');
-                  const fr = frame.getBoundingClientRect();
-                  const hits = Array.from(frame.querySelectorAll('[data-hit="true"]')).map(el => {
-                    const r = el.getBoundingClientRect();
-                    return {
-                      label: el.getAttribute('data-label') || el.innerText.trim().slice(0, 40),
-                      x: Math.round(r.left - fr.left),
-                      y: Math.round(r.top - fr.top),
-                      width: Math.round(r.width),
-                      height: Math.round(r.height),
-                      widthDp: Math.round((r.width / 3) * 10) / 10,
-                      heightDp: Math.round((r.height / 3) * 10) / 10,
-                      insideFrame: (
-                        r.left >= fr.left - 2 &&
-                        r.right <= fr.right + 2 &&
-                        r.top >= fr.top - 2 &&
-                        r.bottom <= fr.bottom + 2
-                      ),
-                    };
-                  });
-                  const ime = frame.querySelector('[data-inset="ime"]');
-                  const imeClearEl = frame.querySelector('[data-ime-clear="true"]');
-                  let imeClearancePx = null;
-                  if (ime && imeClearEl) {
-                    imeClearancePx = Math.round(ime.getBoundingClientRect().top - imeClearEl.getBoundingClientRect().bottom);
-                  }
-                  const status = frame.querySelector('[data-inset="status"]');
-                  const gesture = frame.querySelector('[data-inset="gesture"]');
-                  const plateBox = document.querySelector('.plate').getBoundingClientRect();
-                  return {
-                    plateWidth: Math.round(plateBox.width),
-                    plateHeight: Math.round(plateBox.height),
-                    phoneWidth: Math.round(fr.width),
-                    phoneHeight: Math.round(fr.height),
-                    statusInsetPx: status ? Math.round(status.getBoundingClientRect().height) : 0,
-                    gestureInsetPx: gesture ? Math.round(gesture.getBoundingClientRect().height) : 0,
-                    imeHeightPx: ime ? Math.round(ime.getBoundingClientRect().height) : 0,
-                    imeClearancePx,
-                    hitTargets: hits,
-                  };
-                }"""
-            )
 
             geometry_report["frames"].append({
                 "id": spec["id"],
                 "slug": spec["slug"],
                 "png": f"png/{spec['slug']}.png",
                 "title": spec["title"],
+                "sequence": spec["sequence"],
                 "theme": spec["theme"],
                 "fontScale": spec["font_scale"],
                 "landscape": landscape,
@@ -2759,11 +3080,13 @@ def main() -> None:
                 "states": spec["states"],
                 **metrics,
             })
-            print(f"Rendered {out_png.name} ({metrics['plateWidth']}x{metrics['plateHeight']} px, phone {metrics['phoneWidth']}x{metrics['phoneHeight']} px, {len(metrics['hitTargets'])} hit targets)")
+            focus_n = sum(1 for h in metrics["hitTargets"] if h["focus"] is not None)
+            print(f"Rendered {out_png.name} ({metrics['plateWidth']}x{metrics['plateHeight']} px, "
+                  f"{len(metrics['hitTargets'])} targets, {focus_n} in focus order)")
 
         browser.close()
 
-    GEOMETRY_PATH.write_text(json.dumps(geometry_report, indent=2) + "\n", encoding="utf-8")
+    GEOMETRY_PATH.write_text(json.dumps(geometry_report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Wrote {GEOMETRY_PATH} ({len(geometry_report['frames'])} frames)")
 
 
