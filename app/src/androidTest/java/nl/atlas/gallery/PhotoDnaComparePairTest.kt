@@ -9,6 +9,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.featurecuration.PhotoDnaCopy
 import nl.atlas.gallery.testkit.tap
 import org.junit.Rule
 import org.junit.Test
@@ -38,12 +39,12 @@ class PhotoDnaComparePairTest {
         compose.waitForNode(hasTestTag("atlas-albums-menu-photo-dna"))
         compose.tap(hasTestTag("atlas-albums-menu-photo-dna"))
         compose.waitForNode(hasTestTag("photo-dna-list"))
-        compose.onNodeWithTag("photo-dna-provenance-heading").assertDoesNotExist()
 
         val pair = hasTestTag("photo-dna-visual-pair") and
             hasAnyDescendant(hasText(CompareFixtures.NEAR_SMALL)) and
             hasAnyDescendant(hasText(CompareFixtures.NEAR_LARGE))
         compose.waitForNode(pair, 60_000L)
+        compose.onNodeWithTag("photo-dna-provenance-heading").assertDoesNotExist()
         compose.onNodeWithTag("photo-dna-list").performScrollToNode(pair)
         val small = compose.onNode(hasText(CompareFixtures.NEAR_SMALL) and hasAnyAncestor(pair))
             .fetchSemanticsNode().boundsInRoot
@@ -53,7 +54,7 @@ class PhotoDnaComparePairTest {
             else CompareFixtures.NEAR_LARGE
         val right = if (left == CompareFixtures.NEAR_SMALL) CompareFixtures.NEAR_LARGE
             else CompareFixtures.NEAR_SMALL
-        val compare = hasText("Compare") and hasAnyAncestor(pair)
+        val compare = hasText(PhotoDnaCopy.COMPARE) and hasAnyAncestor(pair)
         compose.tap(compare)
         compose.waitForNode(hasTestTag("atlas-photo-counter") and hasText("1 of 2"))
         compose.waitForNode(hasContentDescription("Photo viewer: $left"))
@@ -68,6 +69,7 @@ class PhotoDnaComparePairTest {
 
         compose.tap(hasTestTag("atlas-back"))
         compose.waitForNode(hasTestTag("atlas-photo-dna-title"))
+        compose.waitForNode(pair)
         compose.onNode(pair).assertIsDisplayed()
         compose.onNode(compare).assertIsDisplayed()
         compose.onNodeWithTag("atlas-photo-counter").assertDoesNotExist()
