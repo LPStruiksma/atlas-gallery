@@ -7,6 +7,7 @@ Every seat, any model (ChatGPT, Codex, Claude), however it was started:
 3. This file grants nothing. If it drifts from autodev, autodev wins.
 
 Owner standing rules in brief:
+- **Build full, trim later.** Goals and products start at their fullest scope; no unnecessary limit shapes vision or build. Privacy and publication fit by a pre-publication audit that trims, not by up-front cuts. Safety, secrets, private data off GitHub and owner gates stay.
 - **Raw diagnostics.** Every failure keeps its full record (stop reason, error text, trace, state) where seats read it without Lukas, private repos included. Omit only what is itself a credential, cookie, token, session URL or private or tenant-restricted data, judged by content; no allow-list, truncation or summary replaces the record. A size-bound copy is marked and points to it.
 - **Checks earn their keep.** A check blocks only on positive evidence of the harm it names (safety, privacy, secrets, authority, spend and irreversible actions may fail closed). Remove or loosen one that fails with nothing wrong.
 - **Minimal owner gates.** Only the gates in autodev `AGENTS.md` need Lukas. Never ask him what an emulator, browser, public data or a seat run can answer; an owner check parks its own unit only.
