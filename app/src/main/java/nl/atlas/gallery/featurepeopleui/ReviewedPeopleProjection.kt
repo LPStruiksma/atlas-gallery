@@ -2,6 +2,16 @@ package nl.atlas.gallery.featurepeopleui
 
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.PersonEntry
+import nl.atlas.gallery.featurealbums.AlbumBucketKey
+
+/** Collections-only metadata, from the same authorized visible full-photo membership. */
+data class ReviewedPersonCollectionRow(
+    val personId: Long,
+    val name: String,
+    val accessiblePhotos: Int,
+    val latestAtMillis: Long?,
+    val photos: List<MediaRecord>
+)
 
 /**
  * Already-permitted input only. The caller must explicitly establish that the
@@ -15,7 +25,9 @@ class ReviewedPeopleProjection(
     val profiles: List<PeopleProfileUi>,
     val ambiguousPathCount: Int,
     /** At most four distinct authorized full-photo records per reviewed person. */
-    val recentPhotosByPersonId: Map<Long, List<MediaRecord>> = emptyMap()
+    val recentPhotosByPersonId: Map<Long, List<MediaRecord>> = emptyMap(),
+    val collectionRows: List<ReviewedPersonCollectionRow> = emptyList(),
+    val collectionHiddenAlbums: Set<AlbumBucketKey> = emptySet()
 ) {
     init { require(permissionEpoch.isNotBlank()) }
 }
@@ -36,11 +48,25 @@ fun currentReviewedPeopleCollectionStripsOrNull(
     projection: ReviewedPeopleProjection?,
     media: List<MediaRecord>,
     people: List<PersonEntry>,
-    permissionEpoch: String?
+    permissionEpoch: String?,
+    hiddenAlbums: Set<AlbumBucketKey> = emptySet()
 ): Map<Long, List<MediaRecord>>? =
     projection?.takeIf {
-        currentReviewedPeopleProjectionOrNull(it, media, people, permissionEpoch) != null
+        it.collectionHiddenAlbums == hiddenAlbums &&
+            currentReviewedPeopleProjectionOrNull(it, media, people, permissionEpoch) != null
     }?.recentPhotosByPersonId
+
+/** Never reuse a previous collection row after a hidden-set or grant change. */
+fun currentReviewedPeopleCollectionRowsOrNull(
+    projection: ReviewedPeopleProjection?,
+    media: List<MediaRecord>,
+    people: List<PersonEntry>,
+    permissionEpoch: String?,
+    hiddenAlbums: Set<AlbumBucketKey>
+): List<ReviewedPersonCollectionRow>? = projection?.takeIf {
+    it.collectionHiddenAlbums == hiddenAlbums &&
+        currentReviewedPeopleProjectionOrNull(it, media, people, permissionEpoch) != null
+}?.collectionRows
 
 /**
  * One inventory pass; restrict to the exact reviewed V4 paths and current
@@ -55,6 +81,7 @@ fun buildReviewedPeopleProjection(
     people: List<PersonEntry>,
     permissionEpoch: String,
     isAuthorizedPrimaryImage: (MediaRecord) -> Boolean,
+    collectionHiddenAlbums: Set<AlbumBucketKey> = emptySet(),
     cancellationCheckpoint: () -> Unit = {}
 ): ReviewedPeopleProjection {
     require(permissionEpoch.isNotBlank())
@@ -66,7 +93,8 @@ fun buildReviewedPeopleProjection(
         // under the same stable ID. Search applies the same no-winner rule.
         if (!distinctPeopleIds.add(person.id)) return ReviewedPeopleProjection(
             source = media, people = people, permissionEpoch = permissionEpoch,
-            profiles = emptyList(), ambiguousPathCount = 0
+            profiles = emptyList(), ambiguousPathCount = 0,
+            collectionHiddenAlbums = collectionHiddenAlbums.toSet()
         )
         wanted.addAll(person.imagePaths)
     }
@@ -88,6 +116,9 @@ fun buildReviewedPeopleProjection(
     cancellationCheckpoint()
 
     val recentPhotosByPersonId = HashMap<Long, List<MediaRecord>>(people.size)
+    val collectionRows = ArrayList<ReviewedPersonCollectionRow>(people.size)
+    val hiddenByVolume = collectionHiddenAlbums.groupBy({ it.volumeName }, { it.relativePath })
+        .mapValues { (_, folders) -> folders.toHashSet() }
     val newestFirst = compareByDescending<MediaRecord> { it.takenAtMillis }
         .thenByDescending { it.id }.thenBy { it.uri }
     val profiles = people.mapIndexed { index, person ->
@@ -97,9 +128,18 @@ fun buildReviewedPeopleProjection(
         // Keep only four references while scanning, including duplicate-URI
         // aliases; never sort or retain a whole second per-person album.
         val strip = ArrayList<MediaRecord>(4)
+        val distinctVisibleUris = HashSet<String>()
+        var latestVisible: Long? = null
         matched.forEachIndexed { photoIndex, path ->
             if ((photoIndex and 511) == 0) cancellationCheckpoint()
             val photo = unique.getValue(path)
+            // Resolve ambiguity against the entire authorized inventory first.
+            // Removing hidden candidates before resolution could pick a false winner.
+            if (hiddenByVolume[photo.volumeName]?.contains(photo.relativePath) == true)
+                return@forEachIndexed
+            distinctVisibleUris.add(photo.uri)
+            if (photo.takenAtMillis > 0L)
+                latestVisible = maxOf(latestVisible ?: 0L, photo.takenAtMillis)
             val duplicate = strip.indexOfFirst { it.hasSameUri(photo) }
             if (duplicate >= 0) {
                 if (newestFirst.compare(photo, strip[duplicate]) >= 0) return@forEachIndexed
@@ -112,7 +152,10 @@ fun buildReviewedPeopleProjection(
                 strip.add(insertion, photo)
             }
         }
-        recentPhotosByPersonId[person.id] = strip.toList()
+        val boundedPhotos = strip.toList()
+        recentPhotosByPersonId[person.id] = boundedPhotos
+        collectionRows.add(ReviewedPersonCollectionRow(person.id, person.name,
+            distinctVisibleUris.size, latestVisible, boundedPhotos))
         PeopleProfileUi(
             personId = person.id,
             name = person.name,
@@ -127,6 +170,8 @@ fun buildReviewedPeopleProjection(
     return ReviewedPeopleProjection(
         source = media, people = people, permissionEpoch = permissionEpoch,
         profiles = profiles, ambiguousPathCount = ambiguous.size,
-        recentPhotosByPersonId = recentPhotosByPersonId
+        recentPhotosByPersonId = recentPhotosByPersonId,
+        collectionRows = collectionRows,
+        collectionHiddenAlbums = collectionHiddenAlbums.toSet()
     )
 }
