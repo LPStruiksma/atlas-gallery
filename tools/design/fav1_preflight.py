@@ -648,7 +648,7 @@ def back_after_last() -> Screen:
 # ---------------------------------------------------------------------------
 def _search_page(s: Screen, query: str, chips, keyboard: bool, results: int, empty_text=None):
     """Search destination: results above, filter chips, query bar, keyboard (L7 conventions)."""
-    bottom = s.keyboard(hint_keys=["beach", "beaches", "beachy"]) if keyboard else s.slab("Pictures", search=True)[1]
+    bottom = s.keyboard(hint_keys=["beach", "beaches", "beachy"]) if keyboard else s.slab(None, search=True)[1]
     s.ime = keyboard
     bar_h = max(px(52), s.line_h("body") + px(24))
     chip_h = max(px(48), s.line_h("nav") + px(14))
@@ -702,7 +702,16 @@ def _search_page(s: Screen, query: str, chips, keyboard: bool, results: int, emp
     if empty_text:
         L.message(s, top + px(12), empty_text[0], empty_text[1], empty_text[2] if len(empty_text) > 2 else None)
     elif results:
-        _grid(s, top, chips_top, results, cols=4, seed=FAV_SEED + 31, videos=(1,), header=f"{results} results")
+        # Result kinds follow the selected kind chip: Photos -> no video, Videos -> only videos, neither -> mixed.
+        selected = {c for c, on in chips if on}
+        if "Photos" in selected:
+            kinds = ()
+        elif "Videos" in selected:
+            kinds = tuple(range(results))
+        else:
+            kinds = (1,)
+        _grid(s, top, chips_top, results, cols=4, seed=FAV_SEED + 31, videos=kinds, header=f"{results} results")
+        s.result_videos = [k for k, _ in s.items if k in kinds]
     s.status_bar()
     s.gesture_bar()
 
@@ -1071,8 +1080,14 @@ def validate(board: Board, image: Image.Image) -> list[str]:
         problems.append("just-unfavourited frame must drop key 5 and keep its neighbour")
     if codes["B3"].menu[:1] != ["Select"]:
         problems.append("Select must be first in the page More menu")
-    if FAV not in getattr(codes["D1"], "chips", []):
-        problems.append("search frame lacks the explicit Favourites filter")
+    for code in ("D1", "D2"):
+        chips = getattr(codes[code], "chips", [])
+        if FAV not in chips:
+            problems.append(f"{code}: search frame lacks the explicit Favourites filter")
+        if "Photos" in chips and getattr(codes[code], "result_videos", None) != []:
+            problems.append(f"{code}: Photos filter selected but a video result is drawn")
+        if not codes[code].items:
+            problems.append(f"{code}: no results drawn")
     if [n for n, v in codes["A1"].album_cards if v] != [FAV] or codes["A1"].album_cards[0] != (FAV, True):
         problems.append("A1 must pin exactly one virtual Favourites card first")
     if (FAV, False) not in codes["A1"].album_cards:

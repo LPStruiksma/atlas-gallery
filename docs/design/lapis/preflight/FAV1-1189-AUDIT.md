@@ -7,7 +7,7 @@
 | [fav1-1189.png](fav1-1189.png) | The sheet: 2 full-scale hero frames, 29 half-scale state frames, 7 tables and notes |
 | [fav1-1189-manifest.json](fav1-1189-manifest.json) | Size, SHA-256, panel codes, font hashes, Pillow version (dedicated; the shared `manifest.json` is untouched) |
 | [`tools/design/fav1_preflight.py`](../../../../tools/design/fav1_preflight.py) | Deterministic generator and `--check` invariants (reuses `lapis_kit`, `lapis_screens`, `lapis_board` without editing them) |
-| [`tools/design/tests/test_fav1_preflight.py`](../../../../tools/design/tests/test_fav1_preflight.py) | 10 layout invariants on a fallback-font render |
+| [`tools/design/tests/test_fav1_preflight.py`](../../../../tools/design/tests/test_fav1_preflight.py) | 11 layout invariants on a fallback-font render |
 
 ## Reproduce
 
@@ -19,7 +19,7 @@ python3 -m unittest tools.design.tests.test_fav1_preflight
 sha256sum docs/design/lapis/preflight/fav1-1189.png
 ```
 
-Result at commit time: `fav1-1189.png` is 3480 × 18369 px, palette PNG, SHA-256 `c5104209d484f354b3fdb6bd8fb18978ff71f524a9b8b027d4ada7446a6ca0ea`. Two consecutive renders produced byte-identical files. Every device frame is asserted to be 1080 × 2340 before it is placed (31 frames). The whole `tools/design/tests` suite (120 tests) passes.
+Result at commit time: `fav1-1189.png` is 3480 × 18369 px, palette PNG, SHA-256 `fbfabb49b56cb3e411cc0a1d55d905013bcea636cee21948ba57e362e5f5f3fc`. Two consecutive renders produced byte-identical files. Every device frame is asserted to be 1080 × 2340 before it is placed (31 frames). The whole `tools/design/tests` suite (121 tests) passes. Review fix (PR #1287 receipt): D1/D2 results now follow the selected kind chip (Photos selected, so no video badge), checked by `--check` and `test_search_results_match_the_selected_kind`; the Search slab highlights no place.
 
 ## Two navigation variants, never mixed
 

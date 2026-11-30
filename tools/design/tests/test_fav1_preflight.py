@@ -62,6 +62,15 @@ class Fav1Preflight(unittest.TestCase):
     def test_search_filter_is_explicit(self):
         self.assertIn(fav.FAV, self.frames["D1"].chips)
         self.assertTrue(self.frames["D1"].ime)
+        self.assertFalse(self.frames["D2"].ime)
+
+    def test_search_results_match_the_selected_kind(self):
+        # Favourites AND Photos AND text: no result may carry a video badge (review of PR #1287).
+        for code in ("D1", "D2"):
+            s = self.frames[code]
+            self.assertEqual(set(s.chips), {fav.FAV, "Photos"}, code)
+            self.assertTrue(s.items, code)
+            self.assertEqual(s.result_videos, [], code)
 
     def test_targets_inside_frame_and_at_least_48dp(self):
         for code, s in self.frames.items():
