@@ -42,6 +42,7 @@ AUTH = "nl.atlas.gallery.share"
 PRODUCT = "nl.atlas.gallery"
 PRODUCT_PROVIDER = PRODUCT + ".featureshare.ShareDerivativeProvider"
 PRODUCT_CONTROL = PRODUCT + ".featureshare.ShareProofControlActivity"
+PRODUCT_PERMISSION = PRODUCT + ".shareproof.CONTROL"
 API = int(os.environ["ATLAS_EMULATOR_API"])
 HEAD = os.environ["EXPECTED_HEAD"]
 NS = "{http://schemas.android.com/apk/res/android}"
@@ -351,6 +352,39 @@ def equivalence_controls():
     rejected(lambda: equal_provider_manifest(normal, proof))
     receipt["providerEquivalenceControls"] = "passed"
 
+def product_recipient_permission(root):
+    code = "provider-phases-missing"
+    declared = [node for node in root.findall("uses-permission")
+                if node.get(NS+"name") == PRODUCT_PERMISSION]
+    need(root.get("package") == R and len(declared) == 1
+         and declared[0].get(NS+"maxSdkVersion") is None
+         and not any(node.get(NS+"name") == PRODUCT_PERMISSION for node in root.findall("permission")),
+         code, "recipient fixed product control permission missing, capped or redeclared")
+
+def product_permission_controls():
+    root = ET.Element("manifest", {"package": R})
+    def rejected():
+        try:
+            product_recipient_permission(root)
+        except Failed as error:
+            need(str(error).startswith("provider-phases-missing:"), "provider-phases-missing",
+                 "permission control wrong failure")
+        else:
+            fail("provider-phases-missing", "permission negative control accepted")
+    rejected()
+    node = ET.SubElement(root, "uses-permission", {NS+"name": PRODUCT_PERMISSION})
+    product_recipient_permission(root)
+    node.set(NS+"maxSdkVersion", "29")
+    rejected()
+    del node.attrib[NS+"maxSdkVersion"]
+    duplicate = ET.SubElement(root, "uses-permission", {NS+"name": PRODUCT_PERMISSION})
+    rejected()
+    root.remove(duplicate)
+    definition = ET.SubElement(root, "permission", {NS+"name": PRODUCT_PERMISSION})
+    rejected()
+    root.remove(definition)
+    product_recipient_permission(root)
+
 def select_product_variant(normal_manifest, normal_classes, ephemeral_digest, source_product, normal_apk):
     # Only the actual debug APK registration selects product mode; the fixture
     # capability and controls have already run. No product APK is installed yet.
@@ -387,7 +421,7 @@ def select_product_variant(normal_manifest, normal_classes, ephemeral_digest, so
     permission = controls[0].get(NS+"permission")
     declarations = [node for node in root.findall("permission")
                     if node.get(NS+"name") == permission]
-    need(permission and len(declarations) == 1
+    need(permission == PRODUCT_PERMISSION and len(declarations) == 1
          and declarations[0].get(NS+"protectionLevel") == "signature",
          "provider-phases-missing", "product control signature permission missing")
     need(not any(component_name(normal_manifest, node) == PRODUCT_CONTROL
@@ -807,7 +841,10 @@ try:
     product_grant_controls()
     receipt["productGrantParserControls"] = {"canonicalAccepted": True, "noncanonicalRejected": True}
     normal_classes = defined_classes(normal_apk)
-    ordinary_artifact(app_manifest, normal_classes)
+    product_permission_controls()
+    product_recipient_permission(manifest(BASE / "recipient/build/outputs/apk/debug/recipient-debug.apk"))
+    receipt["productRecipientPermission"] = {"fixedPermissionRequested": True, "manifestControlsPassed": True}
+    ordinary_artifact(app_manifest, normal_classes, PRODUCT_PERMISSION)
     receipt["normalDebugArtifactIsolation"] = {"definedClassCount": len(normal_classes),
                                                 "fixedProofClassesAndManifestAbsent": True}
     need(app_manifest.get("package") == PRODUCT, "provider-detection-invalid", "unexpected debug APK package")
@@ -1363,7 +1400,7 @@ try:
             "productUid": product_uid, "recipientUid": recipient_uid,
             "bothProcessesAbsent": True, "grantAndRecordsAbsent": True, "sameBoot": True}
         # Installing a verified APK and validating a parser are not runtime proof.
-        fail("provider-phases-missing", "product runtime preflight passed; phase transport not implemented")
+        fail("provider-phases-missing", "product runtime preflight passed; host product grant join and lifecycle not implemented")
     receipt["outcome"] = "record-integrity-probe-pass"
 except Failed as e:
     receipt["outcome"] = "failed"

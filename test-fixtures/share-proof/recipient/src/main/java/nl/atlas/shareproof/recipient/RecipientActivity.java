@@ -27,6 +27,13 @@ import org.json.JSONObject;
 public final class RecipientActivity extends Activity {
     private static final String PUBLISHER = "nl.atlas.shareproof.publisher";
     private static final Uri EXPECTED = Uri.parse("content://nl.atlas.shareproof.publisher.proof/probe");
+    private static final String PRODUCT = "nl.atlas.gallery";
+    private static final String PRODUCT_CONTROL = PRODUCT + ".featureshare.ShareProofControlActivity";
+    private static final String PRODUCT_PERMISSION = PRODUCT + ".shareproof.CONTROL";
+    private static final String PRODUCT_MIME = "image/png";
+    private static final String PRODUCT_DIGEST = "4258699ba0181027db1c32e7d9360339ccf87658015a24cd1424a0a5bd1b329c";
+    private static final int PRODUCT_LENGTH = 69;
+    private boolean productCase;
     private static final String COMMAND = "nl.atlas.shareproof.recipient.COMMAND";
     private static final int REQUEST = 17;
     private static final int COMMAND_REJECTED = 41;
@@ -53,7 +60,7 @@ public final class RecipientActivity extends Activity {
                 || !command.getExtras().keySet().equals(new java.util.HashSet<>(java.util.Arrays.asList("caseNonce", "invocationId", "phase")))
                 || command.getData() != null || command.getClipData() != null
                 || (command.getFlags() & GRANT_FLAGS) != 0 || awaiting) return false;
-        if (initial ? !("grant".equals(p) || "send".equals(p) || "revoke-grant".equals(p) || "stage-uncommitted".equals(p) || "cold-ungranted".equals(p)) : !n.equals(nonce)
+        if (initial ? !("grant".equals(p) || "send".equals(p) || "revoke-grant".equals(p) || "stage-uncommitted".equals(p) || "cold-ungranted".equals(p) || "product-grant".equals(p)) : productCase || !n.equals(nonce)
                 || !new java.util.HashSet<>(java.util.Arrays.asList("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder",
                         "publisher-reject-phase", "publisher-reject-extra", "publisher-reject-invocation",
                         "publisher-reject-replay", "publisher-reject-second-grant", "caller-control",
@@ -64,10 +71,11 @@ public final class RecipientActivity extends Activity {
                 && !revokeCase) return false;
         if (!seen.add(i)) return false;
         if (initial) {
+            productCase = "product-grant".equals(p);
             revokeCase = "revoke-grant".equals(p);
             cancelCase = "stage-uncommitted".equals(p);
         }
-        nonce = n; invocation = i; phase = p;
+        nonce = n; invocation = i; phase = productCase ? "grant" : p;
         return true;
     }
 
@@ -285,9 +293,49 @@ public final class RecipientActivity extends Activity {
         publish(mime, null, null, error, true);
     }
 
+    // Product mode has one fixed component and phase in this substage, never a
+    // caller-selected package, URI, payload or arbitrary phase. No raw URI is published.
+    private static boolean canonicalProductUri(Uri uri) {
+        if (uri == null) return false;
+        String raw = uri.toString();
+        String prefix = "content://nl.atlas.gallery.share/v1/";
+        if (!raw.startsWith(prefix)) return false;
+        String token = raw.substring(prefix.length());
+        if (!token.matches("[A-Za-z0-9_-]{22}")) return false;
+        int flags = android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING;
+        try {
+            byte[] decoded = android.util.Base64.decode(token, flags);
+            return decoded.length == 16 && token.equals(android.util.Base64.encodeToString(decoded, flags));
+        } catch (IllegalArgumentException malformed) { return false; }
+    }
+
+    private static boolean productUriControls() {
+        String prefix = "content://nl.atlas.gallery.share/v1/";
+        String good = "AAAAAAAAAAAAAAAAAAAAAA";
+        return canonicalProductUri(Uri.parse(prefix + good))
+                && !canonicalProductUri(Uri.parse(prefix + "AAAAAAAAAAAAAAAAAAAAAB"))
+                && !canonicalProductUri(Uri.parse(prefix + good + "="))
+                && !canonicalProductUri(Uri.parse(prefix + good + "?x=1"))
+                && !canonicalProductUri(Uri.parse(prefix + good + "/"))
+                && !canonicalProductUri(Uri.parse(prefix + "%41" + good.substring(1)))
+                && !canonicalProductUri(Uri.parse("content://nl.atlas.gallery.share.other/v1/" + good));
+    }
+
     private void requestPublisher() {
         awaiting = true;
-        Intent request = new Intent().setComponent(new ComponentName(PUBLISHER, PUBLISHER + ".FixtureActivity"));
+        if (productCase) {
+            if (!productUriControls()
+                    || checkSelfPermission(PRODUCT_PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    || getPackageManager().checkSignatures(getPackageName(), PRODUCT)
+                        != android.content.pm.PackageManager.SIGNATURE_MATCH) {
+                awaiting = false;
+                failure("ProductControlPermissionInvalid");
+                return;
+            }
+        }
+        Intent request = new Intent().setComponent(productCase
+                ? new ComponentName(PRODUCT, PRODUCT_CONTROL)
+                : new ComponentName(PUBLISHER, PUBLISHER + ".FixtureActivity"));
         String publisherPhase = phase;
         String publisherInvocation = invocation;
         if ("grant".equals(phase)) grantInvocation = invocation;
@@ -337,6 +385,22 @@ public final class RecipientActivity extends Activity {
             return;
         }
         if (resultCode != RESULT_OK || data == null) { failure("PublisherRejected"); return; }
+        if (productCase) {
+            if (!"grant".equals(phase) || !Intent.ACTION_SEND.equals(data.getAction())
+                    || data.getData() != null || !PRODUCT_MIME.equals(data.getType())
+                    || data.getClipData() == null || data.getClipData().getItemCount() != 1
+                    || !canonicalProductUri(data.getClipData().getItemAt(0).getUri())
+                    || (data.getFlags() & GRANT_FLAGS) != Intent.FLAG_GRANT_READ_URI_PERMISSION) {
+                failure("InvalidGrant"); return;
+            }
+            retained = data.getClipData().getItemAt(0).getUri();
+            if (checkUriPermission(retained, Process.myPid(), Process.myUid(),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                failure("InvalidGrant"); return;
+            }
+            read();
+            return;
+        }
         if ("grant".equals(phase) || "revoke-grant".equals(phase)) {
             if (!Intent.ACTION_SEND.equals(data.getAction()) || data.getClipData() == null
                     || data.getClipData().getItemCount() != 1
@@ -361,8 +425,10 @@ public final class RecipientActivity extends Activity {
         String hash = null;
         String error = null;
         try {
-            if (!EXPECTED.equals(retained)) throw new SecurityException("wrong resource");
+            if (!(productCase ? canonicalProductUri(retained) : EXPECTED.equals(retained)))
+                throw new SecurityException("wrong resource");
             mime = getContentResolver().getType(retained); // first resolver call of this invocation
+            if (productCase && !PRODUCT_MIME.equals(mime)) throw new IllegalStateException("product MIME");
             if ("post-kill".equals(phase)) {
                 // After the cold resolver call, independently exercise a direct
                 // grant-bearing client transaction, with actual Binder UID evidence.
@@ -375,8 +441,8 @@ public final class RecipientActivity extends Activity {
             try (Cursor cursor = getContentResolver().query(retained,
                     new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
                 if (cursor == null || !cursor.moveToFirst() || cursor.getCount() != 1
-                        || !"synthetic.bin".equals(cursor.getString(0))
-                        || cursor.getLong(1) != 21) throw new IllegalStateException("metadata");
+                        || !(productCase ? "share.png" : "synthetic.bin").equals(cursor.getString(0))
+                        || cursor.isNull(1) || cursor.getLong(1) != (productCase ? PRODUCT_LENGTH : 21)) throw new IllegalStateException("metadata");
             }
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             int total = 0;
@@ -394,6 +460,8 @@ public final class RecipientActivity extends Activity {
             StringBuilder sb = new StringBuilder();
             for (byte b : digest.digest()) sb.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
             hash = sb.toString();
+            if (productCase && (total != PRODUCT_LENGTH || !PRODUCT_DIGEST.equals(hash)))
+                throw new IllegalStateException("product synthetic payload mismatch");
             if ("send".equals(phase)) explicitSendDenials();
         } catch (Exception e) { error = e.getClass().getSimpleName(); }
         publish(mime, length, hash, error, true);
