@@ -1,11 +1,50 @@
 package nl.atlas.gallery.featurespeech
 
+import ai.onnxruntime.OrtException
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.nio.file.Files
+import java.nio.file.Path
+
+// Exercise the real session-open failure paths on a temporary directory, using
+// the same checked model JSON and encoder as the benchmark. No model copies.
+private fun verifyModelFailures(model: File) {
+    val temp = Files.createTempDirectory("speech1-invalid-model-").toFile()
+    try {
+        for (name in listOf("tokenizer.json", "generation_config.json", "preprocessor_config.json")) {
+            Files.createSymbolicLink(temp.toPath().resolve(name), model.toPath().resolve(name).toAbsolutePath())
+        }
+        val onnx = File(temp, "onnx")
+        check(onnx.mkdir())
+        fun expectOrtFailure(label: String) {
+            try {
+                WhisperOrtDecoder.open(temp).use { error("Unexpected successful model open: $label") }
+            } catch (expected: OrtException) {
+                // Both failures must reach the native adapter. A missing JSON,
+                // wrong path or other exception is not the expected test case.
+                System.err.println("Expected model rejection ($label):")
+                expected.printStackTrace(System.err)
+            }
+        }
+        expectOrtFailure("missing encoder")
+        Files.createSymbolicLink(
+            onnx.toPath().resolve("encoder_model_quantized.onnx"),
+            model.toPath().resolve("onnx/encoder_model_quantized.onnx").toAbsolutePath()
+        )
+        File(onnx, "decoder_model_merged_quantized.onnx").writeText("not an ONNX graph")
+        // The valid encoder is already open when the corrupt decoder fails.
+        expectOrtFailure("corrupt decoder after encoder open")
+    } finally {
+        // Do not traverse or delete any linked source artifact.
+        Files.walk(temp.toPath()).use { paths ->
+            paths.sorted(Comparator.reverseOrder<Path>()).forEach { Files.delete(it) }
+        }
+    }
+}
 
 // Invoke only through a scorer that captures stdout: these transient
 // hypotheses are not a report and must not be printed into CI logs.
@@ -33,8 +72,18 @@ fun main(args: Array<String>) {
         "nl" -> SpeechLanguage.NL
         else -> error("Unexpected language")
     }
+    val model = File(args[0]).absoluteFile
+    verifyModelFailures(model)
+    // These use the actual factory; digital silence and empty input must not
+    // require a model. Nonzero/noisy no-speech is not covered by this check.
+    val local = localSpeechEngine(model)
+    for (lang in SpeechLanguage.entries) {
+        check(local.transcribe(emptySequence(), lang).isEmpty())
+        check(local.transcribe(sequenceOf(FloatArray(480001)), lang).isEmpty())
+    }
     val loadStart = System.nanoTime()
-    WhisperOrtDecoder.open(File(args[0])).use { decoder ->
+    val opened = WhisperOrtDecoder.open(model)
+    opened.use { decoder ->
         val loadSeconds = (System.nanoTime() - loadStart) / 1e9
         // Warm both languages, then reuse the model for measured inference.
         // Borrowing is host-only: outer use owns actual native session closure.
@@ -63,7 +112,14 @@ fun main(args: Array<String>) {
                 .put("lang", entry.getString("lang")).put("samples", audio.size)
                 .put("wall_s", elapsed).put("hypothesis", hypothesis).toString())
         }
-        println(JSONObject().put("kind", "metadata").put("model_load_s", loadSeconds)
+        decoder.close()
+        decoder.close() // idempotent native-session close contract
+        val afterClose = runCatching { decoder.decode(FloatArray(1), SpeechLanguage.EN) }.exceptionOrNull()
+        check(afterClose is IllegalStateException && afterClose.message == "Whisper decoder is closed") {
+            "Closed decoder did not reject inference"
+        }
+        println(JSONObject().put("kind", "metadata").put("model_failure_smoke", "passed")
+            .put("digital_silence_smoke", "passed").put("close_contract_smoke", "passed").put("model_load_s", loadSeconds)
             .put("java", System.getProperty("java.version"))
             .put("os", System.getProperty("os.name"))
             .put("arch", System.getProperty("os.arch")).toString())
