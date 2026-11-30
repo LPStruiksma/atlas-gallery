@@ -3,6 +3,7 @@
 #
 #   bash scripts/ci_ui_evidence.sh pull      # every screenshot on the device; none fails
 #   bash scripts/ci_ui_evidence.sh pull-some # every screenshot on the device; none is fine
+#   bash scripts/ci_ui_evidence.sh pull-on-exit # pull-some for an EXIT trap: never fails (#1075)
 #   bash scripts/ci_ui_evidence.sh verify    # declared set present + base64 log groups
 #
 # Pulling discovers the screenshots by listing the device's evidence directory,
@@ -87,6 +88,17 @@ mkdir -p ui-evidence
 case "$mode" in
   pull) pull_discovered 1 ;;
   pull-some) pull_discovered 0 ;;
+  # #1075: for the emulator script's EXIT trap. A failing test or later phase
+  # must not hide the rendered proof, and the pull must never change the
+  # job's exit status: any failure here is logged and swallowed.
+  pull-on-exit)
+    if ( set +e; timeout 300 bash "${BASH_SOURCE[0]}" pull-some ); then
+      :
+    else
+      echo "::warning::UI-evidence pull on exit failed; the job's own exit status is unchanged"
+    fi
+    exit 0
+    ;;
   verify)
     UI_EVIDENCE_DECLARED_DIR="$declared_dir" UI_EVIDENCE_NAME_RE="$name_re" python3 -c '
 import os, re, sys
@@ -144,7 +156,7 @@ print(f"PASS: {len(declared)} real PNG screenshots")
     done
     ;;
   *)
-    echo "usage: $0 pull|pull-some|verify" >&2
+    echo "usage: $0 pull|pull-some|pull-on-exit|verify" >&2
     exit 2
     ;;
 esac
