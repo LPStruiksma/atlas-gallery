@@ -2,7 +2,7 @@
 
 Unit: [#937](https://github.com/LPStruiksma/atlas-gallery/issues/937) · Feasibility: [QUALITY-0](QUALITY_0.md) · Human preference: [#1089](https://github.com/LPStruiksma/atlas-gallery/issues/1089)
 
-**Status: benchmark implemented; measured results NOT MEASURED pending exact-head CI evidence.** The host benchmark is not a phone benchmark or calibration of keeper thresholds.
+**Status: MEASURED on a GitHub-hosted JVM; final PR-head verification is separate.** The host benchmark is not a phone benchmark or calibration of keeper thresholds.
 
 ## Method
 
@@ -22,11 +22,21 @@ gradle :app:testDebugUnitTest --tests 'nl.atlas.gallery.featurecuration.quality.
 
 | ARGB input | Warmups | Samples | p50 ms | p95 ms | Mean allocated bytes/call |
 |---|---:|---:|---|---|---|
-| 512×384 | 20 | 50 | NOT MEASURED | NOT MEASURED | NOT MEASURED |
-| 1024×768 | 20 | 50 | NOT MEASURED | NOT MEASURED | NOT MEASURED |
-| 2048×1536 | 20 | 50 | NOT MEASURED | NOT MEASURED | NOT MEASURED |
+| 512×384 | 20 | 50 | 4.759181 | 4.939965 | 394584.0 |
+| 1024×768 | 20 | 50 | 4.764536 | 4.812049 | 394584.0 |
+| 2048×1536 | 20 | 50 | 4.781753 | 4.921071 | 394584.0 |
 
-Evidence path: the benchmark prints all three lines and, when `GITHUB_STEP_SUMMARY` is set, appends the same lines as one fenced text block to the GitHub Actions step summary after completing the assertions. Default Gradle logging may suppress successful-test stdout. Before accepting #937, obtain all three lines from the benchmark head's GitHub-hosted CI, identify the head SHA and run URL, and replace the placeholders above. The summary path is unverified until the first successful run. If it is unavailable, route to Strategy for a separately authorised evidence-path change; do not manufacture measurements. If documenting the values changes the PR head, rerun CI at the final head and attach its lines to the PR, identifying the measured source revision and final evidence separately.
+Measured 2026-11-29 on the disposable evidence-only [PR #1104](https://github.com/LPStruiksma/atlas-gallery/pull/1104), exact head `47bf979c3ab685c1cfe93ea258584b9a06a0f0a0`: [successful run 46322811261](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46322811261), [raw build log](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46322811261/job/141534645938), [measurement receipt](https://github.com/LPStruiksma/atlas-gallery/pull/1104#issuecomment-7269183649). The build executed `:app:testDebugUnitTest` on ubuntu-24.04, Temurin JDK 17; actual runtime OpenJDK 64-Bit Server VM 17.0.21.1, Linux 7.0.0-1018-aws, amd64.
+
+The measurement candidate and this benchmark branch have identical benchmark test blob `42a5c344155811292420b7db9b4a97d09a27b59f` and scorer blob `f22a20259e0f9ff1fa1f770b89915ebbc6627315`; the scorer also matches integrated main `b3b99b261afefa32edd85999d806a30f6ea79818`. The disposable candidate used a narrowly scoped Gradle stdout listener (helper blob `257543ff96c67a5c8c1e78f37b449948f2295498` versus original `7578aefe90a3bb8792b0b66f4caf83d86c3ad4f3`) to expose only this test's prefixed lines; the listener is not included in this PR. No claim is made that the figures were measured at this report's final head or on a phone. Final-head required CI and independent Review remain separate acceptance checks. The existing test also prints to stdout and attempts to append the same lines to the step summary when available.
+
+Raw records (verbatim):
+
+```text
+QUALITY_EVAL_1 {"environment":"host-JVM","os":"Linux","os_version":"7.0.0-1018-aws","arch":"amd64","jvm":"OpenJDK 64-Bit Server VM","java_version":"17.0.21.1","width":512,"height":384,"warmups":20,"samples":50,"p50_ms":4.759181,"p95_ms":4.939965,"mean_allocated_bytes_per_call":394584.0}
+QUALITY_EVAL_1 {"environment":"host-JVM","os":"Linux","os_version":"7.0.0-1018-aws","arch":"amd64","jvm":"OpenJDK 64-Bit Server VM","java_version":"17.0.21.1","width":1024,"height":768,"warmups":20,"samples":50,"p50_ms":4.764536,"p95_ms":4.812049,"mean_allocated_bytes_per_call":394584.0}
+QUALITY_EVAL_1 {"environment":"host-JVM","os":"Linux","os_version":"7.0.0-1018-aws","arch":"amd64","jvm":"OpenJDK 64-Bit Server VM","java_version":"17.0.21.1","width":2048,"height":1536,"warmups":20,"samples":50,"p50_ms":4.781753,"p95_ms":4.921071,"mean_allocated_bytes_per_call":394584.0}
+```
 
 ## Boundaries
 

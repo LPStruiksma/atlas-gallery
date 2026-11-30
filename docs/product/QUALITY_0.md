@@ -2,7 +2,7 @@
 
 Unit: [#668](https://github.com/LPStruiksma/atlas-gallery/issues/668) · Goal: [#102](https://github.com/LPStruiksma/atlas-gallery/issues/102)
 
-**Status: FEASIBILITY SLICE.** This document records the bounded, non-production prototype accepted by [QUALITY-0 #668](https://github.com/LPStruiksma/atlas-gallery/issues/668): pure Kotlin signal mechanics, synthetic tests, nullable/abstaining keeper behavior, licence notes, and estimates labelled as estimates. It is not production wiring or a disposal decision. Human-preference agreement and full Kotlin host-cost validation are separate acceptance requirements tracked by [QUALITY-EVAL-1B #1089](https://github.com/LPStruiksma/atlas-gallery/issues/1089) and [QUALITY-EVAL-1 #937](https://github.com/LPStruiksma/atlas-gallery/issues/937), respectively; neither is claimed as measured here. See the [full Kotlin host benchmark report](QUALITY_EVAL_1.md) for its method and evidence status.
+**Status: FEASIBILITY SLICE.** This document records the bounded, non-production prototype accepted by [QUALITY-0 #668](https://github.com/LPStruiksma/atlas-gallery/issues/668): pure Kotlin signal mechanics, synthetic tests, nullable/abstaining keeper behavior, licence notes, and estimates labelled as estimates. It is not production wiring or a disposal decision. Human-preference agreement and full Kotlin host-cost validation are separate acceptance requirements tracked by [QUALITY-EVAL-1B #1089](https://github.com/LPStruiksma/atlas-gallery/issues/1089) and [QUALITY-EVAL-1 #937](https://github.com/LPStruiksma/atlas-gallery/issues/937), respectively; the host benchmark is measured on synthetic fixtures, while human-preference agreement is not measured here. See the [full Kotlin host benchmark report](QUALITY_EVAL_1.md) for its method and evidence status.
 
 ## Contract and algorithms
 
@@ -47,7 +47,7 @@ The Python harness generates luminance through a fixed LCG and times only an ana
 
 Human best-shot agreement: **NOT MEASURED**. No verified licensed, human-labelled pair set or completed protocol is claimed. Pair count, annotators, inclusion criteria, split/leakage control, class balance, confidence interval and pairwise accuracy remain **NOT MEASURED**. This is deliberately outside #668's feasibility-only acceptance and is owned by [QUALITY-EVAL-1B #1089](https://github.com/LPStruiksma/atlas-gallery/issues/1089). Synthetic tests must not be interpreted as human agreement.
 
-Full Kotlin host cost/photo is also **NOT MEASURED**: the Python harness above times only a Laplacian-loop analogue, not `PhotoQualitySignals.analyseArgb8888`. The [full Kotlin host benchmark report](QUALITY_EVAL_1.md) describes the actual Kotlin-path JUnit harness and tracks the exact-head CI measurements required by [#937](https://github.com/LPStruiksma/atlas-gallery/issues/937).
+Full Kotlin host cost/photo is **MEASURED** for the three synthetic predecoded ARGB fixture sizes on a GitHub-hosted JVM: p50 4.759181–4.781753 ms, p95 4.812049–4.939965 ms and mean current-thread allocation 394,584 bytes/call (includes measurement overhead). The [full Kotlin host benchmark report](QUALITY_EVAL_1.md) records exact values, method, measured diagnostic SHA, source/test equivalence and limitations for [#937](https://github.com/LPStruiksma/atlas-gallery/issues/937). The Python analogue above is not this measurement.
 
 ### S24+ estimate (not measured)
 
@@ -61,7 +61,7 @@ Full Kotlin host cost/photo is also **NOT MEASURED**: the Python harness above t
 | Determinism/abstention mechanics | MEASURED | synthetic JVM assertions only |
 | Host Python loop timing | MEASURED | recorded analogue only; not Android/Kotlin and not a substitute for the #937 host-JVM benchmark |
 | S24+ batch cost | ESTIMATED | broad arithmetic range above; device benchmark missing |
-| Full Kotlin host benchmark | NOT MEASURED | [actual Kotlin benchmark report](QUALITY_EVAL_1.md); exact-head CI evidence required by #937 | 
+| Full Kotlin host benchmark | MEASURED | [actual Kotlin benchmark report](QUALITY_EVAL_1.md); successful diagnostic-head CI with identical scorer/test blobs; final-head CI separate | 
 | S24+ p50/p95, energy, memory | NOT MEASURED | representative-device benchmark not part of this feasibility slice |
 | Human pairwise accuracy/CI | NOT MEASURED | licensed labelled pairs and protocol owned by [#1089](https://github.com/LPStruiksma/atlas-gallery/issues/1089) |
 | Aesthetic model/head | BLOCKED | per-asset/label/weight licence chain and evaluation missing |
