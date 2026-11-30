@@ -65,7 +65,9 @@ public final class RecipientActivity extends Activity {
                         "publisher-reject-phase", "publisher-reject-extra", "publisher-reject-invocation",
                         "publisher-reject-replay", "publisher-reject-second-grant", "caller-control",
                         "revoke", "revoked-deny", "finish-revoked", "cancel-uncommitted", "canceled-post-kill", "finish-canceled")).contains(p)) return false;
-        if (!initial && productCase && !("reread".equals(p) || "post-kill".equals(p) || "status".equals(p))) return false;
+        if (!initial && productCase && !("reread".equals(p) || "post-kill".equals(p) || "status".equals(p)
+                || "holder".equals(p) || "finish-owner".equals(p) || "deny".equals(p)
+                || "finish-holder".equals(p))) return false;
         if (!initial && cancelCase != ("cancel-uncommitted".equals(p) || "canceled-post-kill".equals(p) || "finish-canceled".equals(p))) return false;
         if (!initial && cancelCase && (canceled != !"cancel-uncommitted".equals(p))) return false;
         if (!initial && ("revoke".equals(p) || "revoked-deny".equals(p) || "finish-revoked".equals(p))
@@ -137,7 +139,7 @@ public final class RecipientActivity extends Activity {
                         break;
                     case "deny":
                         if (!ownerFinished || !holderReady()) { failure("InvalidPhase"); return; }
-                        denyRead();
+                        if (productCase) denyProductTerminal(); else denyRead();
                         break;
                     case "finish-holder":
                         if (!ownerFinished || !holderReady()) { failure("InvalidPhase"); return; }
@@ -292,6 +294,16 @@ public final class RecipientActivity extends Activity {
         try { queryDenied(retained); } catch (Exception e) { error = "UnexpectedQueryOutcome"; }
         if (anonymousFailed) error = "UnexpectedAnonymousMime";
         publish(mime, null, null, error, true);
+    }
+
+    // Terminal product proof is query/read only. MIME mediation is a separate
+    // phase, not inferred from a missing URI grant.
+    private void denyProductTerminal() {
+        if (!canonicalProductUri(retained)) { failure("InvalidPhase"); return; }
+        String error = "SecurityException";
+        try { queryDenied(retained); } catch (Exception e) { error = "UnexpectedQueryOutcome"; }
+        try { readDenied(retained); } catch (Exception e) { error = "UnexpectedReadOutcome"; }
+        publish(null, null, null, error, true);
     }
 
     // Product mode has one fixed component and bounded phases, never a

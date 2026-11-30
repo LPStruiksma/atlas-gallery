@@ -725,6 +725,37 @@ def product_positive_controls():
         else:
             fail("provider-phase-grant-lost", "product positive negative control accepted")
 
+def product_terminal_record(rr, phase):
+    need(phase in ("holder", "finish-owner", "deny", "finish-holder")
+         and rr["released"] is True
+         and rr["ownerFinished"] is (phase != "holder")
+         and all(rr[k] is None for k in ("mime", "length", "sha256"))
+         and rr["exceptionClass"] == ("SecurityException" if phase == "deny" else None),
+         "provider-phase-grant-lost", "product terminal phase failed")
+
+def product_terminal_controls():
+    holder = {"released": True, "ownerFinished": False, "mime": None,
+              "length": None, "sha256": None, "exceptionClass": None}
+    finished = dict(holder, ownerFinished=True)
+    denied = dict(finished, exceptionClass="SecurityException")
+    for value, phase in ((holder, "holder"), (finished, "finish-owner"),
+                         (denied, "deny"), (finished, "finish-holder")):
+        product_terminal_record(value, phase)
+    for value, phase in ((holder, "finish-owner"), (finished, "holder"),
+                         (finished, "deny"), (denied, "finish-holder"),
+                         (dict(denied, exceptionClass="UnexpectedQueryOutcome"), "deny"),
+                         (dict(denied, released=False), "deny"),
+                         (dict(denied, length=1), "deny"),
+                         (dict(denied, mime="image/png"), "deny"),
+                         (finished, "status")):
+        try:
+            product_terminal_record(value, phase)
+        except Failed as error:
+            need(str(error).startswith("provider-phase-grant-lost:"),
+                 "provider-phase-grant-lost", "product terminal control wrong failure")
+        else:
+            fail("provider-phase-grant-lost", "product terminal negative control accepted")
+
 def canonical_product_uri(uri):
     # Shape alone is not randomness or authorization. The future product phase
     # must join the actual returned URI and the sole framework-owned grant.
@@ -906,7 +937,9 @@ try:
     product_grant_controls()
     product_witness_controls()
     product_positive_controls()
+    product_terminal_controls()
     receipt["productPositiveRecordControls"] = "passed"
+    receipt["productTerminalRecordControls"] = "passed"
     receipt["productGrantParserControls"] = {"canonicalAccepted": True, "noncanonicalRejected": True, "invocationWitnessControlsPassed": True}
     normal_classes = defined_classes(normal_apk)
     product_permission_controls()
@@ -1505,7 +1538,7 @@ try:
         first_product = rr
         old_product_pid = pp["publisherPid"]
         def product_command(phase):
-            need(phase in ("reread", "post-kill", "status"),
+            need(phase in ("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder"),
                  "provider-phases-missing", "unsupported product command")
             inv = uuid.uuid4().hex
             rn, pn = slot(R, inv), slot(PRODUCT, inv)
@@ -1517,7 +1550,10 @@ try:
             status = record(PRODUCT, inv, phase, 1, pn) if phase == "status" else None
             recipient_actor(result, recipient_uid, "product-" + phase + "-recipient")
             same_owner(first_product, result)
-            product_positive_record(result, phase)
+            if phase in ("holder", "finish-owner", "deny", "finish-holder"):
+                product_terminal_record(result, phase)
+            else:
+                product_positive_record(result, phase)
             if status is not None:
                 need(status["publisherUid"] == product_uid
                      and process(PRODUCT, product_uid, "product-status-publisher", status["publisherPid"]) == status["publisherPid"]
@@ -1526,8 +1562,12 @@ try:
                      "actor-mismatch", "product status identity or grant count")
             need(files(PRODUCT) == expected[PRODUCT] and files(R) == expected[R] and not witness_files(),
                  "duplicate-extra-result", "unexpected product record or witness")
-            need(grant(result, publisher=PRODUCT, product_mode=True) == snapshot,
-                 "provider-phase-grant-lost", "product grant or owner changed")
+            # Finishing the owner is asynchronous; only the explicit bounded
+            # terminal predicate may accept grant removal. All earlier phases
+            # still require the identical sole owner and exact URI grant.
+            if phase not in ("finish-owner", "deny", "finish-holder"):
+                need(grant(result, publisher=PRODUCT, product_mode=True) == snapshot,
+                     "provider-phase-grant-lost", "product grant or owner changed")
             return result, status
 
         read_again, _ = product_command("reread")
@@ -1572,8 +1612,42 @@ try:
             "newPublisherPid": new_product_pid, "recipientPid": reopened["pid"],
             "sameOwner": True, "sameGrant": True, "sameBoot": True,
             "grantCount": 1, "positiveRereadAndDigest": True}
-        # Positive reconstruction is not terminal, expiry, revocation or denial proof.
-        fail("provider-phases-missing", "product positive lifecycle joined; terminal and negative phases not implemented")
+        product_holder, _ = product_command("holder")
+        product_holder_record = poll(lambda: holder_state(first_product, snapshot[1]),
+                                     "recipient-cached", "product holder not top in original task", 15)
+        need(grant(product_holder, publisher=PRODUCT, product_mode=True) == snapshot,
+             "provider-phase-grant-lost", "product holder added or changed grant")
+        product_command("finish-owner")
+
+        def product_terminal_ready():
+            current = holder_state(first_product, snapshot[1], require_removed=True)
+            if current is None or not no_grant():
+                return None
+            need(current == product_holder_record,
+                 "recipient-grant-owner-lost", "product holder changed")
+            return current
+
+        poll(product_terminal_ready, "recipient-cached",
+             "product owner/grant removal and top holder not observed", 15)
+        need(product_terminal_ready() == product_holder_record,
+             "recipient-cached", "product immediate terminal readiness recheck")
+        denied_product, _ = product_command("deny")
+        need(product_terminal_ready() == product_holder_record,
+             "recipient-grant-owner-lost", "product holder or grant changed after denial")
+        need(process(PRODUCT, product_uid, "product-terminal-publisher", new_product_pid) == new_product_pid
+             and shell("cat", "/proc/sys/kernel/random/boot_id") == receipt["bootId"],
+             "provider-phase-runner-unsupported", "product terminal publisher or boot changed")
+        receipt["productTerminal"] = {"ownerFinished": True, "holderSameTask": True,
+            "holderTop": True, "holderIdentitySha256": hashlib.sha256(product_holder_record.encode()).hexdigest(),
+            "grantRemoved": True, "recipientPid": denied_product["pid"],
+            "actualReadDenied": True, "actualQueryDenied": True,
+            "grantCountAtLastStatus": after_status["grantIssuedCount"], "sameBoot": True}
+        product_command("finish-holder")
+        poll(lambda: no_grant() and product_holder_record not in shell("dumpsys", "activity", "activities"),
+             "recipient-grant-owner-lost", "product terminal holder or grant remained", 15)
+        receipt["productTerminal"]["holderRemoved"] = True
+        # Terminal owner removal is not explicit revoke, expiry or MIME mediation proof.
+        fail("provider-phases-missing", "product terminal lifecycle joined; other negative phases not implemented")
     receipt["outcome"] = "record-integrity-probe-pass"
 except Failed as e:
     receipt["outcome"] = "failed"
