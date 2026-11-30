@@ -42,7 +42,7 @@ class BenchmarkInstrumentedSuiteTest {
     private fun exists(tag: String): Boolean =
         compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
-    private fun waitForTag(tag: String) {
+    fun awaitTag(tag: String) {
         compose.awaitThat("benchmark UI node $tag is available", timeoutMs = 30_000L) { exists(tag) }
         compose.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
     }
@@ -59,7 +59,7 @@ class BenchmarkInstrumentedSuiteTest {
         repeat(6) {
             if (exists("atlas-nav-photos")) {
                 compose.tap(hasTestTag("atlas-nav-photos"))
-                waitForTag("atlas-timeline-grid")
+                awaitTag("atlas-timeline-grid")
                 setColumns(4)
                 return
             }
@@ -90,7 +90,7 @@ class BenchmarkInstrumentedSuiteTest {
         val tag = "atlas-timeline-media-$id"
         compose.onNodeWithTag("atlas-timeline-grid")
             .performScrollToNode(hasTestTag(tag))
-        waitForTag(tag)
+        awaitTag(tag)
     }
 
     private fun openPhoto(id: Long, name: String) {
@@ -121,9 +121,9 @@ class BenchmarkInstrumentedSuiteTest {
                 openPhoto(selection.firstId, selection.firstName)
             UsageAction.A10 -> {
                 compose.tap(hasTestTag("atlas-nav-albums"))
-                waitForTag("atlas-collections-people")
+                awaitTag("atlas-collections-people")
                 compose.tap(hasTestTag("atlas-collections-people"))
-                waitForTag("atlas-native-person-album")
+                awaitTag("atlas-native-person-album")
                 compose.onNode(hasTestTag("atlas-native-person-album") and
                     hasText(person.name, substring = true)).assertIsDisplayed()
             }
