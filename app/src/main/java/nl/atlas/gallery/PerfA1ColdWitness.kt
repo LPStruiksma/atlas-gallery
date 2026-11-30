@@ -2,7 +2,7 @@ package nl.atlas.gallery
 
 import android.os.Process
 import android.os.SystemClock
-import android.util.Base64
+import java.util.Base64
 import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -33,6 +33,9 @@ internal class ColdLaunchWitness(
     }
 }
 
+internal fun coldWitnessTraceChunks(error: Throwable): List<String> =
+    Base64.getEncoder().encodeToString(error.stackTraceToString().toByteArray(Charsets.UTF_8)).chunked(2000)
+
 /** Enabled solely by MainActivity's existing synthetic debug-emulator marker. */
 internal object PerfA1ColdWitness {
     @Volatile
@@ -58,8 +61,14 @@ internal object PerfA1ColdWitness {
         // the complete Java trace, including messages, causes and suppressed
         // exceptions. This opt-in runs only with the hosted synthetic fixture;
         // it does not log MediaRecord fields or run in an ordinary app session.
-        val encoded = Base64.encodeToString(error.stackTraceToString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        val chunks = encoded.chunked(2000)
+        val chunks = try {
+            coldWitnessTraceChunks(error)
+        } catch (_: Throwable) {
+            // The original outcome/error type was already emitted. Record
+            // transport failure if allocation permits, without masking it.
+            Log.i("ATLAS_PERF_A1", "event=cold_witness_trace_unavailable $identity error_id=$errorId")
+            return
+        }
         chunks.forEachIndexed { index, chunk ->
             Log.i("ATLAS_PERF_A1", "event=cold_witness_error $identity error_id=$errorId part=${index + 1} parts=${chunks.size} trace_b64=$chunk")
         }
