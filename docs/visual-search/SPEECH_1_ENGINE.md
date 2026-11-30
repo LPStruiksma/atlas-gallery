@@ -29,3 +29,19 @@ The log-mel implementation uses the SPEECH-0 400-point periodic Hann, 160-sample
 - Update the spoken-words row of ATLAS_VISION with actual evidence once proved; no completed capability claim yet. Device timing (#1242 extension or equivalent) precedes indexing/search. No scanner, extraction, index, UI or manifest change here.
 
 Tests were authored but not executed by the connector seat. There is no exact-head real inference, licence or WER result yet.
+
+## Host proof scaffold (not executed)
+
+`tools/speech_bench/prepare_speech1_fixtures.py` reproduces the original seeded selection, checks all 60 IDs and 653/696 normalized reference words against the committed baseline, validates full independently supplied parquet SHA-256 pins (also cross-checking the older prefixes), and writes finite little-endian float32 PCM and references to a fresh directory outside the checkout. Only aggregate provenance is printed. The full parquet pins still need to be established from the pinned upstream artifacts, not computed from an unchecked download and treated as independent evidence.
+
+`tools/speech_bench/jvm` is a standalone Gradle application compiling the four production feature files directly, with desktop ORT 1.23.2 and JVM org.json. The host runner warms each language, checks repeatability, and exercises the window engine with a borrowed warmed decoder; the outer scope owns actual native session closure. The companion `compare_host.py` verifies all five artifact hashes against supplied pins, runs the launcher via a captured hypothesis pipe (never invoke the launcher directly into CI logs), scores both implementations using the existing Python normalizer and the same PCM, and reports aggregate WER, timing, RSS and provenance. It enforces the specified ceilings and no more than two points Kotlin regression against the same artifact Python result. The host CLI/build and comparator have not yet been executed; additional actual missing/corrupt, silence and native cleanup proof is required.
+
+Suggested runner commands after establishing the licensed artifact, full input pins and pinned dependencies (all paths under runner temp except sources):
+
+```sh
+python tools/speech_bench/prepare_speech1_fixtures.py --en-parquet "$EN_PQ" --nl-parquet "$NL_PQ" --en-sha256 "$EN_SHA" --nl-sha256 "$NL_SHA" --out "$RUNNER_TEMP/speech-fixtures" > "$RUNNER_TEMP/speech-fixtures-report.json"
+gradle -p tools/speech_bench/jvm installDist --no-daemon
+python tools/speech_bench/jvm/compare_host.py --model "$MODEL_DIR" --model-pins "$MODEL_PINS" --fixtures "$RUNNER_TEMP/speech-fixtures" --fixture-report "$RUNNER_TEMP/speech-fixtures-report.json" --launcher tools/speech_bench/jvm/build/install/speech1-host/bin/speech1-host --out "$RUNNER_TEMP/speech-proof.json"
+```
+
+Pinned conversion licence remains unresolved: the current ONNX community model card identifies the OpenAI source but does not state a licence, and the pinned conversion tree and FLEURS parquet metadata requests were inaccessible through this seat's web reader. The OpenAI small card shows Apache-2.0 metadata, not a pinned licence text. No licence clearance, full input pins, actual export or real inference is claimed. Next: verify pinned upstream licence texts and independent full hashes or complete reproducible export, add actual host failure/silence/cleanup checks, wire the isolated protected proof workflow and run exact-head proof; update vision only with measured evidence. No weakening of acceptance.
