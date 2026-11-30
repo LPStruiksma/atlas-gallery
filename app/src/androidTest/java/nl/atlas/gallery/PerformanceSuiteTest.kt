@@ -1,7 +1,6 @@
 package nl.atlas.gallery
 
 import android.app.Activity
-import android.os.Build
 import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -11,13 +10,10 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.typeText
-import org.junit.rules.RuleChain
-import org.junit.rules.TestRule
-import org.junit.runners.model.Statement
 
 /**
  * Disjoint BENCH-RUN-1 action bindings. Not a discovered JUnit test yet:
- * Fixture ownership/reset, runner orchestration and the host A1 join are outstanding.
+ * Concrete reset, discovered entry and the host A1 join are outstanding.
  * The final suite must validate [bindings] with BenchmarkRunner.requireCoverage
  * before measuring and never publish a partial canonical report.
  */
@@ -34,29 +30,8 @@ internal class PerformanceSuiteTest(
         const val VIDEO_NAME = BenchmarkSelection.VIDEO
         val fixture = BenchmarkFixture(1, FIXTURE_COUNT)
 
-        /** The outer guard runs before any MediaStore insert or cache mutation. */
-        fun fixtureRule(): TestRule {
-            val emulator = TestRule { base, _ ->
-                object : Statement() {
-                    override fun evaluate() {
-                        check(Build.VERSION.SDK_INT == 35 &&
-                            (Build.HARDWARE.contains("ranchu", true) ||
-                                Build.HARDWARE.contains("goldfish", true)) &&
-                            (Build.FINGERPRINT.contains("generic", true) ||
-                                Build.PRODUCT.contains("sdk", true))) {
-                            "BENCH-RUN-1 requires a disposable API 35 emulator"
-                        }
-                        base.evaluate()
-                    }
-                }
-            }
-            return RuleChain.outerRule(emulator).around(SyntheticHeaderFixtures(
-                sizes = List(PHOTO_COUNT) { 96 to 72 },
-                folderOf = { FIXTURE_FOLDER },
-                nameOf = { step, _ -> "IMG_BENCH_1241_${step}.png" },
-                takenOf = { step, _ -> 1_800_000_000_000L - step * 60_000L }
-            )).around(BenchmarkVideoFixture())
-        }
+        /** Owns the inserted IDs and guards all fixture writes before activity launch. */
+        fun fixtureRule() = BenchmarkOwnedFixtures()
     }
 
     private val gridTag = "atlas-timeline-grid"

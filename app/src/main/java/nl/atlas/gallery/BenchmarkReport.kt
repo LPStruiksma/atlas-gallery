@@ -166,6 +166,15 @@ internal data class BenchmarkSelection(val first: MediaRecord, val second: Media
         const val FOLDER = "ATLAS-Bench-1241-v1"
         const val VIDEO = "VID_BENCH_1241.mp4"
 
+        /** Preserve the raw insert count before converting to the tile-ID set. */
+        fun requireOwnedIds(inserted: List<Long>, expected: Int): Set<Long> {
+            require(expected > 0 && inserted.size == expected &&
+                inserted.all { it > 0 } && inserted.toSet().size == expected) {
+                "Missing, invalid or ambiguous inserted benchmark IDs"
+            }
+            return inserted.toSet()
+        }
+
         fun fromNewestPublication(items: List<MediaRecord>, ownedIds: Set<Long>,
                                   photoCount: Int): BenchmarkSelection {
             require(photoCount >= 2 && ownedIds.size == photoCount + 1)

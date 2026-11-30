@@ -129,6 +129,15 @@ class BenchmarkReportTest {
         MediaRecord(id, "content://media/external/images/media/$id", name,
             "Pictures/ATLAS-Bench-1241-v1/", 100L, date, false)
 
+    @Test fun fixtureOwnershipRejectsMissingInvalidAndDuplicateInsertIds() {
+        assertEquals(setOf(7L, 8L, 9L), BenchmarkSelection.requireOwnedIds(listOf(7L, 8L, 9L), 3))
+        rejects { BenchmarkSelection.requireOwnedIds(listOf(7L, 8L), 3) }
+        rejects { BenchmarkSelection.requireOwnedIds(listOf(7L, 8L, 8L), 3) }
+        rejects { BenchmarkSelection.requireOwnedIds(listOf(7L, 8L, 0L), 3) }
+        rejects { BenchmarkSelection.requireOwnedIds(listOf(7L, 8L, -1L), 3) }
+        rejects { BenchmarkSelection.requireOwnedIds(listOf(7L, 8L, 9L, 10L), 3) }
+    }
+
     @Test fun fixtureSelectionUsesActualAdjacentPhotosInFullViewerOrder() {
         val a = fixturePhoto(1, "IMG_BENCH_1241_1.png", 50)
         val b = fixturePhoto(2, "IMG_BENCH_1241_2.png", 30)

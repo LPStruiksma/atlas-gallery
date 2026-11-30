@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import android.app.Activity
+import android.content.ContentUris
 import android.content.ContentValues
 import android.graphics.Color
 import android.media.Image
@@ -20,6 +21,8 @@ import java.io.File
 /** Synthetic red-to-blue H.264 clip. Run only inside the API35 emulator guard.
  * Encoder adapted from ViewerVideoChromeJourneyTest; existing witness unchanged. */
 internal class BenchmarkVideoFixture : TestRule {
+    var publishedId: Long? = null
+        private set
     override fun apply(base: Statement, description: Description): Statement =
         object : Statement() {
             override fun evaluate() {
@@ -36,7 +39,7 @@ internal class BenchmarkVideoFixture : TestRule {
                         put(MediaStore.Video.Media.DATE_TAKEN, 1_799_999_900_000L)
                         put(MediaStore.MediaColumns.IS_PENDING, 1)
                     }
-                    val uri = requireNotNull(resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values))
+                    val uri = requireNotNull(resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values))
                     inserted = uri
                     temp.inputStream().use { input ->
                         requireNotNull(resolver.openOutputStream(uri)).use { output -> input.copyTo(output) }
@@ -44,8 +47,10 @@ internal class BenchmarkVideoFixture : TestRule {
                     check(resolver.update(uri, ContentValues().apply {
                         put(MediaStore.MediaColumns.IS_PENDING, 0)
                     }, null, null) == 1) { "Synthetic benchmark video not published: $uri" }
+                    publishedId = ContentUris.parseId(uri)
                     base.evaluate()
                 } finally {
+                    publishedId = null
                     try {
                         inserted?.let { check(resolver.delete(it, null, null) == 1) {
                             "Synthetic benchmark video cleanup failed: $it"
