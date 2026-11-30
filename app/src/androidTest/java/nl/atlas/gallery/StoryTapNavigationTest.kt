@@ -10,6 +10,9 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.provider.MediaStore
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -21,7 +24,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.click
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -30,7 +33,7 @@ import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
-import nl.atlas.gallery.featurestories.StoryMomentTransition
+import nl.atlas.gallery.featurestories.LocalStoryCompletionObserver
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -68,6 +71,8 @@ class StoryTapNavigationTest {
     private var opened: String? = null
     private var backs = 0
     private var released = 0
+    private var completion: (() -> Unit)? = null
+    private val observeCompletion: (() -> Unit) -> Unit = { completion = it }
     private var dispatcher: OnBackPressedDispatcher? = null
 
     @Before fun createMedia() {
@@ -121,6 +126,11 @@ class StoryTapNavigationTest {
         await(hasTestTag("atlas-story-video-first-frame"))
         await(hasTestTag("atlas-story-video-is-playing"))
         evidence("video-playing", mode)
+        // Both bars must exclude window-dispatched touches over the active TextureView.
+        barTap("atlas-story-top-bar", 0.1f, 0.1f)
+        barTap("atlas-story-bottom-bar", 0.5f, 0.04f)
+        expect(1, true)
+        compose.runOnIdle { assertEquals(1, released) }
         stageTap(0.15f)
         expect(0, true)
         compose.runOnIdle { assertEquals(2, released) }
@@ -199,23 +209,67 @@ class StoryTapNavigationTest {
         }
     }
 
-    @Test fun timerAndTapCommitOnlyOnceInEitherOrder() {
-        // Both event sources use this exact one-shot gate in StoryPlayback.
-        for (tapFirst in listOf(true, false)) {
-            val generation = StoryMomentTransition()
-            var steps = 0
-            val tap = { generation.commit { steps++ } }
-            val automatic = { generation.commit { steps++ } }
-            if (tapFirst) { tap(); automatic() } else { automatic(); tap() }
-            assertEquals(1, steps)
-            val next = StoryMomentTransition()
-            next.commit { steps++ }
-            generation.commit { steps++ }
-            assertEquals(2, steps)
+    @Test fun photoTapWinsBeforeTimerCompletion() {
+        mount(false)
+        compose.tap(hasTestTag("atlas-story-manual"))
+        expect(0, true)
+        val departing = compose.runOnIdle { requireNotNull(completion) }
+        val stage = compose.onNodeWithTag("atlas-story-tap-stage")
+        compose.mainClock.autoAdvance = false
+        try {
+            stage.performTouchInput { down(Offset(width * 0.8f, height * 0.5f)) }
+            stage.performTouchInput { up() }
+            compose.mainClock.advanceTimeByFrame()
+            // Deliver the outgoing timer callback even if its coroutine was cancelled.
+            compose.runOnIdle {
+                assertEquals(1, playback.position?.index)
+                departing()
+                assertEquals(1, playback.position?.index)
+            }
+            compose.mainClock.advanceTimeBy(5_100L)
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
-        val revoked = StoryMomentTransition()
-        revoked.invalidate()
-        revoked.commit { error("revoked generation committed") }
+        expect(1, true)
+        await(hasTestTag("atlas-story-video-first-frame"))
+        compose.runOnIdle { assertEquals(0, released) }
+    }
+
+    @Test fun videoCompletionWinsWhileFingerIsDown() = videoRace(tapFirst = false)
+    @Test fun videoTapWinsBeforeCompletion() = videoRace(tapFirst = true)
+
+    private fun videoRace(tapFirst: Boolean) {
+        mount(false)
+        compose.tap(hasTestTag("atlas-story-manual"))
+        stageTap(0.8f)
+        expect(1, true)
+        await(hasTestTag("atlas-story-video-first-frame"))
+        await(hasTestTag("atlas-story-video-is-playing"))
+        val departing = compose.runOnIdle { requireNotNull(completion) }
+        val stage = compose.onNodeWithTag("atlas-story-tap-stage")
+        // A left tap and automatic forward advance have distinguishable destinations.
+        // Inject the exact completion callback supplied to Media3, not a second gate.
+        val expected = if (tapFirst) 0 else 2
+        compose.mainClock.autoAdvance = false
+        try {
+            stage.performTouchInput { down(Offset(width * 0.15f, height * 0.5f)) }
+            if (!tapFirst) {
+                compose.runOnIdle { departing() }
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+            stage.performTouchInput { up() }
+            compose.mainClock.advanceTimeByFrame()
+            compose.runOnIdle {
+                assertEquals(expected, playback.position?.index)
+                departing() // stale callback from the disposed video generation
+                assertEquals(expected, playback.position?.index)
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        expect(expected, true)
+        compose.runOnIdle { assertEquals(1, released) }
     }
 
     private fun expect(index: Int, playing: Boolean) {
@@ -229,8 +283,24 @@ class StoryTapNavigationTest {
 
     private fun barTap(tag: String, x: Float, y: Float) {
         await(hasTestTag(tag))
-        compose.onNodeWithTag(tag).performTouchInput {
-            click(Offset(width * x, height * y))
+        val node = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+        val bounds = node.boundsInRoot
+        val root = (node.root as ViewRootForTest).view
+        val origin = IntArray(2)
+        compose.runOnIdle { root.getLocationOnScreen(origin) }
+        assertTrue("empty touch target $tag: $bounds", bounds.width > 0 && bounds.height > 0)
+        val px = origin[0] + bounds.left + bounds.width * x
+        val py = origin[1] + bounds.top + bounds.height * y
+        val downAt = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, px, py, 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            try {
+                assertTrue("window touch refused: $tag action=$action at $px,$py",
+                    InstrumentationRegistry.getInstrumentation().uiAutomation.injectInputEvent(event, true))
+            } finally {
+                event.recycle()
+            }
         }
         compose.waitForIdle()
     }
@@ -255,7 +325,10 @@ class StoryTapNavigationTest {
             dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             AtlasEvidenceHarness(dark = dark) {
                 val density = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density.density, fontScale),
+                    LocalStoryCompletionObserver provides observeCompletion
+                ) {
                 AtlasStoriesScreen(
                     deck = deck, currentGrantEpoch = grant,
                     currentCatalogRevision = REVISION,
