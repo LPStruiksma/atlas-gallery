@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -63,6 +64,8 @@ import nl.atlas.gallery.GalleryViewModel
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.collectAsIdentityState
+import nl.atlas.gallery.featurealbums.AlbumBucketKey
+import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.featurealbums.AlbumMediaFilter
 import nl.atlas.gallery.featurealbums.AlbumRoute
 import nl.atlas.gallery.featurealbums.AlbumSort
@@ -138,10 +141,25 @@ internal fun ExternalPickerHost(
     }
     // Same start as the library: show the cached catalogue at once and bind a
     // fresh scan to the current grant; a narrowed or lost grant drops the list.
+    val hiddenStore = remember(context) { HiddenAlbums.preferences(context) }
+    var hidden by remember(hiddenStore) { mutableStateOf(HiddenAlbums.read(hiddenStore)) }
+    fun refreshHidden() {
+        val current = HiddenAlbums.read(hiddenStore)
+        hidden = current
+        // Revoke the stored route as well as the offer; unhiding must not reopen it.
+        pick.albumRoute = pickerVisibleAlbumRoute(pick.albumRoute, current)
+    }
+    DisposableEffect(hiddenStore) {
+        val listener = HiddenAlbums.listener { refreshHidden() }
+        hiddenStore.registerOnSharedPreferenceChangeListener(listener)
+        refreshHidden()
+        onDispose { hiddenStore.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     val lifecycle = LocalLifecycleOwner.current
-    DisposableEffect(lifecycle, vm) {
+    DisposableEffect(lifecycle, vm, hiddenStore) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                refreshHidden()
                 val current = readGalleryMediaGrant(context)
                 grants = current
                 when {
@@ -157,16 +175,21 @@ internal fun ExternalPickerHost(
     }
 
     val filter = request.filter
-    // Only the requested kind, newest first; 150k rows are filtered off the main thread.
-    val offered by produceState<List<MediaRecord>?>(null, inventory.items, filter) {
+    val source = inventory.items
+    val hiddenSnapshot = hidden
+    // Also guard the rendered route during initial composition or preference refresh.
+    val visibleRoute = pickerVisibleAlbumRoute(pick.albumRoute, hiddenSnapshot)
+    // Revoke the old offer immediately, even while a replacement is computing.
+    val result by produceState<PickerOffer?>(null, PickerSourceKey(source), filter, hiddenSnapshot) {
         value = withContext(Dispatchers.Default) {
             val job = coroutineContext
-            inventory.items.filterIndexed { index, record ->
-                if ((index and 1023) == 0) job.ensureActive()
-                filter.offers(record.isVideo)
-            }.sortedWith(compareByDescending<MediaRecord> { it.takenAtMillis }.thenByDescending { it.id })
+            PickerOffer(source, filter, hiddenSnapshot,
+                pickerOfferedMedia(source, filter, hiddenSnapshot) { job.ensureActive() })
         }
     }
+    val offered = result?.takeIf {
+        it.source === source && it.filter == filter && it.hidden == hiddenSnapshot
+    }?.items
     // A chosen item that disappears (deleted, grant narrowed) leaves the choice.
     LaunchedEffect(offered) {
         val now = offered ?: return@LaunchedEffect
@@ -182,12 +205,31 @@ internal fun ExternalPickerHost(
     }
     fun done() {
         val chosen = pick.chosen
-        if (resolving || !PickResultPlanner.doneEnabled(request, chosen.size)) return
+        if (offered == null || resolving || !PickResultPlanner.doneEnabled(request, chosen.size)) return
         resolving = true
         scope.launch {
             val resolver = context.applicationContext.contentResolver
-            val usable = withContext(Dispatchers.IO) { chosen.filter { usableForCaller(resolver, it, filter) } }
+            val currentHidden = HiddenAlbums.read(hiddenStore)
+            val currentSource = vm.publishedInventory.value.items
+            val allowed = withContext(Dispatchers.Default) {
+                val job = coroutineContext
+                val selected = chosen.toHashSet()
+                val records = currentSource.filterIndexed { index, record ->
+                    if ((index and 1023) == 0) job.ensureActive()
+                    record.uri in selected && filter.offers(record.isVideo)
+                }
+                HiddenAlbums.filterPhotos(records, currentHidden).mapTo(HashSet()) { it.uri }
+            }
+            val usable = withContext(Dispatchers.IO) {
+                chosen.filter { it in allowed && usableForCaller(resolver, it, filter) }
+            }
             resolving = false
+            // Do not return an offer checked against a superseded privacy state.
+            if (HiddenAlbums.read(hiddenStore) != currentHidden ||
+                vm.publishedInventory.value.items !== currentSource || pick.chosen != chosen) {
+                pick.error = PickCopy.SOME_UNAVAILABLE
+                return@launch
+            }
             if (usable.size != chosen.size) {
                 // Keep the picker open with what still works; never return a partial set.
                 pick.chosen = usable
@@ -200,7 +242,7 @@ internal fun ExternalPickerHost(
 
     BackHandler {
         when {
-            pick.albumRoute != null -> pick.albumRoute = null
+            visibleRoute != null -> pick.albumRoute = null
             else -> onFinish(null)
         }
     }
@@ -210,7 +252,7 @@ internal fun ExternalPickerHost(
         hasAccess = grants.hasAny,
         albumsTab = pick.albumsTab,
         error = pick.error,
-        chosenCount = pick.chosen.size,
+        chosenCount = if (offered == null) 0 else pick.chosen.size,
         resolving = resolving,
         onAllowAccess = { permission.launch(necessaryPermissions()) },
         onAlbumsTab = {
@@ -220,31 +262,63 @@ internal fun ExternalPickerHost(
         onCancel = { onFinish(null) },
         onDone = ::done
     ) {
-        val items = offered
-        when {
-            items == null || (items.isEmpty() && (busy || inventory.fromCache)) ->
-                AtlasGalleryLoading(bottomInset = 0.dp)
-            items.isEmpty() -> PickerEmpty(filter)
-            pick.albumsTab && pick.albumRoute == null -> PickerAlbums(items) { pick.albumRoute = it }
-            else -> {
-                val route = pick.albumRoute
-                PickerGrid(
-                    items = items,
-                    route = route,
-                    epoch = inventory.epoch,
-                    chosen = pick.chosen,
-                    allowMultiple = request.allowMultiple,
-                    onToggle = ::toggle,
-                    onReplace = { newSet, shown ->
-                        pick.error = null
-                        pick.chosen = PickSelection.replaced(pick.chosen, newSet, shown, request.allowMultiple)
-                    },
-                    onAlbumBack = { pick.albumRoute = null }
-                )
+        key(hiddenSnapshot) {
+            val items = offered
+            when {
+                items == null || (items.isEmpty() && (busy || inventory.fromCache)) ->
+                    AtlasGalleryLoading(bottomInset = 0.dp)
+                items.isEmpty() -> PickerEmpty(filter)
+                pick.albumsTab && visibleRoute == null -> PickerAlbums(items) {
+                    // A callback from an old card must not restore a just-hidden route.
+                    pick.albumRoute = pickerVisibleAlbumRoute(it, HiddenAlbums.read(hiddenStore))
+                }
+                else -> {
+                    PickerGrid(
+                        items = items,
+                        route = visibleRoute,
+                        epoch = inventory.epoch,
+                        chosen = pick.chosen,
+                        allowMultiple = request.allowMultiple,
+                        onToggle = ::toggle,
+                        onReplace = { newSet, shown ->
+                            pick.error = null
+                            pick.chosen = PickSelection.replaced(pick.chosen, newSet, shown, request.allowMultiple)
+                        },
+                        onAlbumBack = { pick.albumRoute = null }
+                    )
+                }
             }
         }
     }
 }
+
+private class PickerSourceKey(private val source: List<MediaRecord>) {
+    override fun equals(other: Any?): Boolean = other is PickerSourceKey && other.source === source
+    override fun hashCode(): Int = System.identityHashCode(source)
+}
+
+private class PickerOffer(
+    val source: List<MediaRecord>,
+    val filter: PickMediaFilter,
+    val hidden: Set<AlbumBucketKey>,
+    val items: List<MediaRecord>
+)
+
+/** A hidden bucket must not expose even an empty album's header. */
+internal fun pickerVisibleAlbumRoute(route: AlbumRoute?, hidden: Set<AlbumBucketKey>): AlbumRoute? =
+    route?.takeIf { AlbumBucketKey(it.volumeName, it.relativePath) !in hidden }
+
+/** One offer feeds Pictures and Albums. Call from a background dispatcher. */
+internal fun pickerOfferedMedia(
+    source: List<MediaRecord>,
+    filter: PickMediaFilter,
+    hidden: Set<AlbumBucketKey>,
+    checkpoint: () -> Unit = {}
+): List<MediaRecord> = HiddenAlbums.filterPhotos(source, hidden, checkpoint)
+    .filterIndexed { index, record ->
+        if ((index and 1023) == 0) checkpoint()
+        filter.offers(record.isVideo)
+    }.sortedWith(compareByDescending<MediaRecord> { it.takenAtMillis }.thenByDescending { it.id })
 
 /**
  * The picker's chrome around [body]: title and Cancel, the access prompt or the
