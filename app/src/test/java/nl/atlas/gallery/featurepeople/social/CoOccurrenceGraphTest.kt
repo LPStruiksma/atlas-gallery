@@ -98,8 +98,8 @@ class CoOccurrenceGraphTest {
         val displayNames = mutableMapOf("a" to "Old name")
         displayNames["a"] = "New name"
         assertEquals(1, exact(original, "a", "b").size)
-        val replacement = graph(listOf(base.copy(token = next), row("p", "split", revision = 2, stamp = next)
-            .copy(revision = 1)), next)
+        val replacement = graph(listOf(base.copy(token = next, revision = 2),
+            row("p", "split", revision = 2, stamp = next)), next)
         assertTrue(available(replacement.exact(next, setOf("a", "b"))).isEmpty())
         assertEquals(1, available(replacement.exact(next, setOf("a", "split"))).size)
         assertEquals(CoOccurrenceResult.Unavailable, replacement.pairs(token, "a"))
