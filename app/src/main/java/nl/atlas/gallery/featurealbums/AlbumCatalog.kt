@@ -381,3 +381,78 @@ private fun normalizedAlbumKey(s: String): String = buildString {
         }
     }
 }
+
+/** A virtual destination has no volume, path, physical cover preference or folder mutation. */
+object FavouritesRoute
+
+/** A flag that the current provider actually supports and reported. */
+fun MediaRecord.isKnownFavourite(): Boolean = favoriteKnown && isFavorite
+
+/** One off-main projection of the current authorized, visible Pictures source. */
+class FavouritesProjection(
+    val source: List<MediaRecord>,
+    val accessEpoch: Long,
+    val items: List<MediaRecord>,
+    val photoCount: Int,
+    val videoCount: Int,
+    val cover: MediaRecord?,
+    val recentMedia: List<MediaRecord>,
+    val latestAtMillis: Long
+)
+
+/** Never reuse a previous publication's membership, cover or count. */
+fun currentFavouritesProjectionOrNull(
+    snapshot: FavouritesProjection?,
+    source: List<MediaRecord>,
+    accessEpoch: Long
+): FavouritesProjection? = snapshot?.takeIf {
+    it.source === source && it.accessEpoch == accessEpoch
+}
+
+/**
+ * Caller supplies the same grant-scoped, hidden-filtered publication as Pictures.
+ * Preserve its order for the detail grid. Keep only four recent cover candidates
+ * per media kind, preferring stills and falling back to videos when no stills exist.
+ * No private flag state, provider lookup, or fallback to an unrestricted inventory.
+ */
+fun buildFavouritesProjection(
+    source: List<MediaRecord>,
+    accessEpoch: Long,
+    checkActive: () -> Unit = {}
+): FavouritesProjection {
+    val items = ArrayList<MediaRecord>()
+    val stills = ArrayList<MediaRecord>(4)
+    val videos = ArrayList<MediaRecord>(4)
+    var photoCount = 0
+    var videoCount = 0
+    var latest: MediaRecord? = null
+    fun includeRecent(list: MutableList<MediaRecord>, media: MediaRecord) {
+        val duplicate = list.indexOfFirst { it.hasSameUri(media) }
+        if (duplicate >= 0) {
+            if (!newer(media, list[duplicate])) return
+            list.removeAt(duplicate)
+        }
+        val insertion = list.indexOfFirst { newer(media, it) }
+            .let { if (it < 0) list.size else it }
+        if (insertion >= 4) return
+        if (list.size == 4) list.removeAt(3)
+        list.add(insertion, media)
+    }
+    source.forEachIndexed { index, media ->
+        if ((index and 511) == 0) checkActive()
+        if (!media.isKnownFavourite()) return@forEachIndexed
+        items.add(media)
+        if (newer(media, latest)) latest = media
+        if (media.isVideo) {
+            videoCount++
+            includeRecent(videos, media)
+        } else {
+            photoCount++
+            includeRecent(stills, media)
+        }
+    }
+    checkActive()
+    val recent = (if (stills.isNotEmpty()) stills else videos).toList()
+    return FavouritesProjection(source, accessEpoch, items, photoCount, videoCount,
+        recent.firstOrNull(), recent, latest?.takenAtMillis ?: 0L)
+}

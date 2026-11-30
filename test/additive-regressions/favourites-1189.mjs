@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const base = 'app/src/main/java/nl/atlas/gallery/';
+const albums = readFileSync(base + 'featurealbums/AlbumCatalog.kt', 'utf8');
+const search = readFileSync(base + 'featuresearch/LocalFacetedSearch.kt', 'utf8');
+assert.match(albums, /object FavouritesRoute/);
+assert.match(albums, /fun buildFavouritesProjection/);
+assert.match(albums, /it\.source === source && it\.accessEpoch == accessEpoch/);
+assert.match(search, /val favouritesOnly: Boolean = false/);
+assert.match(search, /filters\.favouritesOnly && !item\.isKnownFavourite\(\)/);
+console.log('FAV-1 catalogue/facet contract passed');
