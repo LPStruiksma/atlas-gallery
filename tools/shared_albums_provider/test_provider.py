@@ -348,6 +348,17 @@ class ProviderTest(unittest.TestCase):
         result=self.denied(self.b.request("command",d),409)
         self.assertIn("diagnostic",result)
         self.assertEqual(self.snap(self.a,album)["providerTotal"],1)
+    def test_base_http_rejection_keeps_specific_reason(self):
+        conn=http.client.HTTPConnection("127.0.0.1",self.server.server_port,timeout=5)
+        try:
+            conn.request("PUT","/v1/albums",headers={"Authorization":"Bearer "+self.a.token})
+            response=conn.getresponse()
+            result=json.loads(response.read())
+        finally:
+            conn.close()
+        self.assertEqual(response.status,501)
+        self.assertEqual(result["diagnostic"]["reason"],"Unsupported method ('PUT')")
+        self.assertNotIn(self.a.token,json.dumps(result))
 
 if __name__=="__main__":
     start=time.monotonic()

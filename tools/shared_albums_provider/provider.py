@@ -521,8 +521,13 @@ class Handler(BaseHTTPRequestHandler):
         # Base HTTP access logs echo arbitrary paths; no credentials in access logs.
         pass
     def send_error(self,code,message=None,explain=None):
-        # Base HTTP errors can echo raw request line (possibly containing a credential).
-        self.respond(failure(code,"invalid HTTP request framing"))
+        # Keep the base handler's specific reason (raw diagnostics). Credentials travel
+        # only in the Authorization header or JSON bodies, never in these texts.
+        reason=message or "HTTP request rejected by base handler"
+        value=failure(code,reason)
+        if explain:
+            value[2]["diagnostic"]["explain"]=explain
+        self.respond(value)
     def do_GET(self):
         self.dispatch("GET")
     def do_POST(self):
