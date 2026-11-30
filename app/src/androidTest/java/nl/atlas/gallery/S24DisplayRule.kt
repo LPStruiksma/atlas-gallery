@@ -13,35 +13,52 @@ import org.junit.runners.model.Statement
 
 /**
  * Renders at the owner's Galaxy S24+ size (1080×2340, density 450) for the
- * test, then restores the emulator's own display. Shared by evidence tests.
- * [landscape] turns the phone sideways (2340×1080).
+ * test. Shared by evidence tests. [landscape] turns the phone sideways
+ * (2340×1080).
  *
- * #968: the emulator's launcher owns the navigation bar. After `wm density`
- * it rebuilds that bar on its own schedule, about 1.4 s later, and until then
+ * The emulator's launcher owns the navigation bar and rebuilds it after
+ * every display change, on its own schedule, 0.4 to 3.4 s later. Until then
  * the bar keeps its old pixel height (126 px = 48 dp at 420 dpi; 135 px at
- * 450). A test that started measuring in between saw its content area move
- * by 3.2 dp. The rule therefore waits for that one event, the bar reaching
- * its height at the new density, before the test starts.
+ * 450), and a test that measures in between sees its content area move by
+ * 3.2 dp (#968). Each rebuild also destroys a render context, which on this
+ * emulator can block for good and takes the launcher down (#1110).
+ *
+ * So the display is changed as rarely as possible. The CI shard script puts
+ * the emulator at 1080×2340, 450 dpi once, before the suite; the rule then
+ * finds the display it wants and touches nothing. Only when the display is
+ * something else (the landscape tests, a local run) does the rule change it,
+ * wait for the navigation bar to reach its height at the new density, and
+ * afterwards put back exactly what it found, waiting again.
  */
 internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule {
     override fun apply(base: Statement, description: Description): Statement =
         object : Statement() {
             override fun evaluate() {
-                changeDisplay(
-                    "wm size ${if (landscape) "2340x1080" else "1080x2340"}", "wm density 450")
+                val wanted = DisplayMode(if (landscape) "2340x1080" else "1080x2340", 450)
+                val found = runCatching { display() }.getOrNull()
+                if (found?.mode == wanted) {
+                    Log.i(TAG, "display already $wanted, navigation bar ${navigationBar()}; not changed")
+                    base.evaluate()
+                    return
+                }
+                changeDisplay("wm size ${wanted.size}", "wm density ${wanted.density}")
                 try {
                     base.evaluate()
                 } finally {
                     // Awaited too: the next test must not start on a bar that is
                     // still on its way back (run 46357275671: reset at 43.9 s,
-                    // next change at 44.1 s, bar 126 px until 45.3 s).
-                    changeDisplay("wm size reset", "wm density reset")
+                    // next change at 44.1 s, old bar until 45.3 s).
+                    changeDisplay(
+                        found?.takeIf { it.sizeOverridden }?.let { "wm size ${it.mode.size}" }
+                            ?: "wm size reset",
+                        found?.takeIf { it.densityOverridden }?.let { "wm density ${it.mode.density}" }
+                            ?: "wm density reset")
                 }
             }
         }
 
     private fun changeDisplay(vararg commands: String) {
-        val displayBefore = runCatching { display() }.getOrNull()
+        val displayBefore = runCatching { display()?.mode }.getOrNull()
         val barBefore = navigationBar()
         commands.forEach { shell(it) }
         runCatching { awaitNavigationBarRescaled(displayBefore, barBefore) }
@@ -57,7 +74,7 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
      * density ratio.
      */
     private fun awaitNavigationBarRescaled(displayBefore: DisplayMode?, barBefore: Insets?) {
-        val displayNow = display()
+        val displayNow = display()?.mode
         val start = SystemClock.uptimeMillis()
         if (displayBefore == null || displayNow == null) {
             Log.w(TAG, "navigation bar not awaited: display $displayBefore -> $displayNow, bar $barBefore")
@@ -65,8 +82,8 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
         }
         if (displayBefore == displayNow) return
         val known = settled[displayNow]
-        // Only the very first reading is trusted as settled: the display has
-        // been at rest since boot. Recorded before the wait, so a launcher
+        // Only the very first reading is trusted as settled: no rule has
+        // changed the display yet. Recorded before the wait, so a launcher
         // that is already hung cannot make the next target scale from a
         // stale bar (run 46462001524 computed 118 px that way).
         if (settled.isEmpty()) barBefore?.longestSide()?.takeIf { it > 0 }
@@ -84,7 +101,6 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
             val now = last?.longestSide()
             if (now != null && kotlin.math.abs(now - expected) <= 1) {
                 settled[displayNow] = now
-                missedInARow = 0
                 Log.i(TAG, "navigation bar rescaled: display $displayBefore -> $displayNow, " +
                     "bar $barBefore -> $last, target=$expected " +
                     "(${if (known != null) "seen before" else "scaled from $basis"}), " +
@@ -98,50 +114,24 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
         // still 135 px at 420 dpi) turned every later reset wait into a no-op.
         Log.w(TAG, "navigation bar did not reach $expected px in $TIMEOUT_MS ms: " +
             "display $displayBefore -> $displayNow, bar $barBefore -> $last")
-        missedInARow++
-        if (missedInARow >= MISSES_BEFORE_RESTART) restartHungLauncher()
     }
 
-    /**
-     * #1110: in run 46462001524 the launcher's main thread logged its last
-     * line at 16:44:45 and never ran again. No ANR was raised, every later
-     * bar rebuild was missed, activities stopped reaching DESTROYED and the
-     * shard ran into its 50 minute limit at test 201 of 413. One missed
-     * rebuild happens on a healthy launcher (twice in run 46416148985); two
-     * in a row is the hang. Android starts a new launcher after the stop.
-     */
-    private fun restartHungLauncher() {
-        missedInARow = 0
-        val start = SystemClock.uptimeMillis()
-        val pidBefore = shell("pidof $LAUNCHER").trim()
-        val focus = shell("dumpsys window displays").lineSequence()
-            .filter { it.contains("mCurrentFocus") || it.contains("mFocusedApp") }
-            .joinToString(" | ") { it.trim() }
-        Log.w(TAG, "launcher missed $MISSES_BEFORE_RESTART navigation bar rebuilds in a row; " +
-            "restarting it. pid before: $pidBefore, focus before: $focus")
-        shell("am force-stop $LAUNCHER")
-        var pidAfter = ""
-        var bar: Insets? = null
-        while (SystemClock.uptimeMillis() - start < RESTART_TIMEOUT_MS) {
-            pidAfter = shell("pidof $LAUNCHER").trim()
-            bar = navigationBar()
-            if (pidAfter.isNotEmpty() && pidAfter != pidBefore && (bar?.longestSide() ?: 0) > 0) break
-            SystemClock.sleep(POLL_MS)
-        }
-        Log.w(TAG, "launcher restarted: pid $pidBefore -> $pidAfter, bar $bar, " +
-            "after_ms=${SystemClock.uptimeMillis() - start}")
-    }
-
-    /** The size and density in force: the override when there is one, else the physical one. */
-    private fun display(): DisplayMode? {
-        val size = Regex("""size:\s*(\d+x\d+)""").findAll(shell("wm size")).lastOrNull()
-            ?.groupValues?.get(1)
-        val density = Regex("""density:\s*(\d+)""").findAll(shell("wm density")).lastOrNull()
-            ?.groupValues?.get(1)?.toIntOrNull()
-        return if (size == null || density == null || density == 0) null else DisplayMode(size, density)
+    /** What `wm size` and `wm density` report: the mode in force and whether it is an override. */
+    private fun display(): DisplayState? {
+        val sizes = Regex("""size:\s*(\d+x\d+)""").findAll(shell("wm size"))
+            .map { it.groupValues[1] }.toList()
+        val densities = Regex("""density:\s*(\d+)""").findAll(shell("wm density"))
+            .mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
+        val size = sizes.lastOrNull() ?: return null
+        val density = densities.lastOrNull()?.takeIf { it > 0 } ?: return null
+        return DisplayState(DisplayMode(size, density), sizes.size > 1, densities.size > 1)
     }
 
     private data class DisplayMode(val size: String, val density: Int)
+
+    private data class DisplayState(
+        val mode: DisplayMode, val sizeOverridden: Boolean, val densityOverridden: Boolean
+    )
 
     /** The navigation bar inset the system reports for the display right now. */
     private fun navigationBar(): Insets? = runCatching {
@@ -166,13 +156,8 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
     private companion object {
         /** Navigation bar height, in px, seen settled for a display in this process. */
         val settled = mutableMapOf<DisplayMode, Int>()
-        /** Waits in a row that ended without the bar arriving. */
-        var missedInARow = 0
-        const val MISSES_BEFORE_RESTART = 2
-        const val RESTART_TIMEOUT_MS = 15_000L
-        const val LAUNCHER = "com.android.launcher3"
         const val TAG = "ATLAS_S24_DISPLAY"
-        /** The slowest rebuild in run 46416148985 took 2.2 s (631 waits); a skipped one never comes. */
+        /** The slowest rebuild in runs 46416148985 to 46479977805 took 3.4 s (1,300 waits). */
         const val TIMEOUT_MS = 4_000L
         const val POLL_MS = 50L
     }

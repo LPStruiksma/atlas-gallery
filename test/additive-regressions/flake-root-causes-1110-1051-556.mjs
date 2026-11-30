@@ -149,7 +149,7 @@ test('album proportions: only a tile that is whole on screen is pixel-checked', 
   assert.match(album, /every fixture shape must have been checked/, 'a skipped tile must still be checked later');
 });
 
-test('#968: the S24 display rule waits for the navigation bar at the new density', () => {
+test('#968: one display for the suite; the rule changes it only when it must, and waits', () => {
   const rule = readFileSync(
     new URL('../../app/src/androidTest/java/nl/atlas/gallery/S24DisplayRule.kt', import.meta.url),
     'utf8',
@@ -158,41 +158,44 @@ test('#968: the S24 display rule waits for the navigation bar at the new density
     rule.indexOf('override fun evaluate()'),
     rule.indexOf('private fun changeDisplay'),
   );
-  // Both the change and the reset go through the awaited path.
+  // A display that is already the wanted one is left alone: no change, no reset.
+  const untouched = evaluate.slice(evaluate.indexOf('if (found?.mode == wanted)'), evaluate.indexOf('changeDisplay('));
+  assert.match(untouched, /base\.evaluate\(\)\s+return/);
+  assert.doesNotMatch(untouched, /shell\(/);
+  // Otherwise both the change and the way back go through the awaited path,
+  // and the way back restores what was found, not a blanket reset.
   assert.equal(evaluate.match(/changeDisplay\(/g).length, 2);
   assert.doesNotMatch(evaluate, /shell\(/);
+  assert.match(evaluate, /found\?\.takeIf \{ it\.sizeOverridden \}/);
+  assert.match(evaluate, /found\?\.takeIf \{ it\.densityOverridden \}/);
   const change = rule.slice(
     rule.indexOf('private fun changeDisplay'),
     rule.indexOf('* Never fails a test'),
   );
-  // The display and the bar are read before the commands run, and the wait follows them.
   assert.ok(change.indexOf('display()') < change.indexOf('commands.forEach'));
   assert.ok(change.indexOf('navigationBar()') < change.indexOf('commands.forEach'));
   assert.ok(change.indexOf('commands.forEach') < change.indexOf('awaitNavigationBarRescaled('));
   // It waits for the event (the bar at its rescaled height), not for quiet time,
-  // and it never fails a test by itself.
+  // it never fails a test by itself, and a timeout teaches it nothing.
   assert.match(rule, /basis\.toFloat\(\) \* displayNow\.density \/ displayBefore\.density/);
   const wait = rule.slice(
     rule.indexOf('private fun awaitNavigationBarRescaled'),
-    rule.indexOf('private fun restartHungLauncher'),
+    rule.indexOf('private fun display()'),
   );
   assert.doesNotMatch(wait, /throw |error\(|check\(|assert/);
   assert.match(wait, /navigation bar did not reach/);
-  // #1110: one missed rebuild is tolerated; the launcher is restarted only after two
-  // in a row, and an arrival clears the count.
-  assert.match(rule, /const val MISSES_BEFORE_RESTART = 2/);
-  assert.match(wait, /missedInARow\+\+\s+if \(missedInARow >= MISSES_BEFORE_RESTART\) restartHungLauncher\(\)/);
-  assert.match(wait, /settled\[displayNow\] = now\s+missedInARow = 0/);
-  const restart = rule.slice(
-    rule.indexOf('private fun restartHungLauncher'),
-    rule.indexOf('private fun display()'),
-  );
-  assert.match(restart, /am force-stop \$LAUNCHER/);
-  // Only the first reading of the process is trusted as a settled height.
-  assert.match(wait, /if \(settled\.isEmpty\(\)\)/);
-  assert.doesNotMatch(restart, /throw |error\(|check\(|assert/);
-  // A timeout teaches nothing: only an observed arrival sets a settled height.
   assert.equal(wait.match(/settled\[displayNow\] = /g).length, 1);
-  assert.equal(rule.match(/settled\[display(Now|Before)\] = /g).length, 2);
   assert.ok(wait.indexOf('settled[displayNow] = now') < wait.indexOf('SystemClock.sleep(POLL_MS)'));
+  assert.match(wait, /if \(settled\.isEmpty\(\)\)/);
+
+  // The shard script sets the display once around the connected suite and puts it back.
+  const script = readFileSync(
+    new URL('../../scripts/ci_android_upgrade_emulator.sh', import.meta.url),
+    'utf8',
+  );
+  const set = script.indexOf('\ns24_display_968 set\n');
+  const suite = script.indexOf('gradle :app:connectedDebugAndroidTest');
+  const reset = script.indexOf('\ns24_display_968 reset\n');
+  assert.ok(set > 0 && set < suite && suite < reset);
+  assert.match(script, /adb shell wm size 1080x2340 \|\| true\n\s+adb shell wm density 450 \|\| true/);
 });

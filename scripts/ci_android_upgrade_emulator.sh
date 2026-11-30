@@ -446,8 +446,30 @@ if [[ "$SHARD_COUNT" -gt 1 ]]; then
   shard_args=(-Pandroid.testInstrumentationRunnerArguments.numShards="$SHARD_COUNT"
     -Pandroid.testInstrumentationRunnerArguments.shardIndex="$SHARD_INDEX")
 fi
+# #968 / #1110: one display for the whole connected suite. S24DisplayRule used
+# to switch to 1080x2340 at 450 dpi and back around each of 275 tests. The
+# emulator's launcher rebuilds the navigation bar 0.4 to 3.4 s after every
+# such change: a test that measured in between saw its content area move by
+# 3.2 dp (run 46357275671), and each rebuild destroys a render context, which
+# took the launcher down five times in one shard (run 46479977805,
+# ReferenceQueueDaemon timed out on HardwareRenderer$DestroyContextRunnable).
+# Set here, the rule finds the display it wants and changes nothing. Gradle
+# needs over a minute to install and start, so the bar is settled before the
+# first test. The steps after the suite keep the emulator's own display.
+s24_display_968() {
+  if [[ "$1" == set ]]; then
+    adb shell wm size 1080x2340 || true
+    adb shell wm density 450 || true
+  else
+    adb shell wm size reset || true
+    adb shell wm density reset || true
+  fi
+  echo "#968 display ($1): $(adb shell wm size 2>&1 | tr -d '\r' | tr '\n' ' ')| $(adb shell wm density 2>&1 | tr -d '\r' | tr '\n' ' ')"
+}
+s24_display_968 set
 gradle :app:connectedDebugAndroidTest "${shard_args[@]}" --no-daemon --stacktrace || connected_status=$?
 launcher_anr_report_1110 "after the suite"
+s24_display_968 reset
 echo "::group::ATLAS_PERF10 synthetic MediaStore observer acceptance"
 # Synthetic-only metrics/flag categories from GalleryMediaStoreObserverJourneyTest.
 # Keep the bounded query even on a failed test so review can read the p50.
