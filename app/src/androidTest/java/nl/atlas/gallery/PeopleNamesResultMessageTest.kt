@@ -114,7 +114,13 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
     @Test fun exportAndInvalidPreviewExpireAcrossGalleryHomes() {
         compose.openPeopleSection()
         compose.waitForNode(hasTestTag("atlas-people-home"))
-        compose.tap(hasText("Discover faces"))
+        if (compose.exists(hasText("Discover faces"))) {
+            compose.tap(hasText("Discover faces"))
+        } else {
+            compose.tap(hasTestTag("atlas-header-more"))
+            compose.waitForNode(hasTestTag("atlas-people-start"))
+            compose.tap(hasTestTag("atlas-people-start"))
+        }
         compose.awaitThat("People scan session", 60_000L) { liveEpoch() != null }
         // Run the same worker batches as the other synthetic People journeys.
         var done = false
@@ -174,6 +180,14 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
 
             compose.openPeopleSection()
             openSettings()
+            // Valid preview + explicit consent exercises the third native producer.
+            withDocumentResult(Intent.ACTION_OPEN_DOCUMENT, document) {
+                compose.tap(hasTestTag("atlas-people-names-import"))
+                compose.awaitWindowSettled()
+                compose.waitForNode(hasText("Import People names?"))
+                compose.tap(hasText("Import"))
+                awaitMessage("Names import: 0 applied, 0 skipped")
+            }
             requireNotNull(target.contentResolver.openOutputStream(document, "wt")).use {
                 it.write("not an atlas names backup".encodeToByteArray())
             }
@@ -182,6 +196,7 @@ abstract class PeopleNamesResultJourney(dark: Boolean, fontScale: Float, private
                 compose.awaitWindowSettled()
                 awaitMessage("That file is not a People names backup")
             }
+            compose.onAllNodes(hasText("Names import: 0 applied, 0 skipped")).assertCountEquals(0)
             capture("failure")
             compose.advanceVirtualTime(8_500L)
             assertGone("That file is not a People names backup")
