@@ -1916,6 +1916,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 Toast.LENGTH_SHORT).show()
         }
     }
+    // Keep diagnostics separate from the user-facing result. A SAF document URI
+    // can contain a private filename; omit that exact reference from the trace.
+    fun logNamesFailure(operation: String, document: Uri, failure: Throwable) {
+        if (failure is kotlinx.coroutines.CancellationException) throw failure
+        val trace = failure.stackTraceToString()
+            .replace(document.toString(), "[selected document]")
+            .replace(Uri.decode(document.toString()), "[selected document]")
+        Log.w("ATLAS_PEOPLE_NAMES", "$operation failed\n$trace")
+    }
     // #62: Android owns destination and source selection. The old path-bearing
     // V4 export format is NOT used here; only the native names codec may leave.
     val exportNamesLauncher = rememberLauncherForActivityResult(
@@ -1931,8 +1940,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             selectionResults.show(outcome.fold(
                 onSuccess = { "Exported ${it.names} People names and ${it.reviewDecisions} reviews" },
                 onFailure = {
-                    if (it is kotlinx.coroutines.CancellationException) throw it
-                    Log.w("ATLAS_PEOPLE_NAMES", "Export failed", it)
+                    logNamesFailure("Export", uri, it)
                     "Couldn’t export People names"
                 }
             ))
@@ -1947,8 +1955,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
             preview.onSuccess { pendingNamesImport = uri to it }
                 .onFailure {
-                    if (it is kotlinx.coroutines.CancellationException) throw it
-                    Log.w("ATLAS_PEOPLE_NAMES", "Preview failed", it)
+                    logNamesFailure("Preview", uri, it)
                     selectionResults.show(
                         if (it is IllegalArgumentException) "That file is not a People names backup"
                         else "Couldn’t open the People names backup"
@@ -1999,8 +2006,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         selectionResults.show(outcome.fold(
                             onSuccess = { "Names import: ${it.applied} applied, ${it.skipped} skipped" },
                             onFailure = {
-                                if (it is kotlinx.coroutines.CancellationException) throw it
-                                Log.w("ATLAS_PEOPLE_NAMES", "Import failed", it)
+                                logNamesFailure("Import", selected.first, it)
                                 "Couldn’t import People names"
                             }
                         ))
