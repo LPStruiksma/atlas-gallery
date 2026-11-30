@@ -1,3 +1,8 @@
+import org.gradle.api.tasks.testing.Test
+import org.gradle.api.tasks.testing.TestOutputEvent
+import org.gradle.api.tasks.testing.TestOutputListener
+import java.io.File
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -82,6 +87,37 @@ android {
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
+}
+
+// EDIT-6 evidence carrier #1282 only: never merge this listener.
+tasks.withType<Test>().configureEach {
+    val benchmarkLogger = logger
+    val benchmarkJava = javaLauncher
+    addTestOutputListener(TestOutputListener { descriptor, event ->
+        if (descriptor.className == "nl.atlas.gallery.featureeditor.auto.AutoBenchmarkTest" &&
+            event.destination == TestOutputEvent.Destination.StdOut
+        ) {
+            event.message.lineSequence()
+                .filter { it.startsWith("AUTO benchmark ") }
+                .forEach { line ->
+                    if (line.startsWith("AUTO benchmark straighten:")) {
+                        val cpu = runCatching {
+                            File("/proc/cpuinfo").useLines { lines ->
+                                lines.firstOrNull { it.substringBefore(':').trim() == "model name" }
+                                    ?.substringAfter(':')?.trim()
+                            }
+                        }.getOrNull() ?: "unavailable"
+                        val jdk = benchmarkJava.get().metadata
+                        benchmarkLogger.lifecycle(
+                            "AUTO benchmark host: cpu=$cpu arch=${System.getProperty("os.arch")} " +
+                                "os=${System.getProperty("os.name")} " +
+                                "jdk=${jdk.javaRuntimeVersion} vendor=${jdk.vendor}"
+                        )
+                    }
+                    benchmarkLogger.lifecycle(line)
+                }
+        }
+    })
 }
 
 kotlin {
