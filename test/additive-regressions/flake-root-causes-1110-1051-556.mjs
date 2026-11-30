@@ -148,3 +148,27 @@ test('album proportions: only a tile that is whole on screen is pixel-checked', 
   assert.match(album, /throw AssertionError\("IMG_HEADER_FIXTURE_\$step is not one colour after 30 s: \$detail", timeout\)/);
   assert.match(album, /every fixture shape must have been checked/, 'a skipped tile must still be checked later');
 });
+
+test('#968: the S24 display rule waits for the navigation bar at the new density', () => {
+  const rule = readFileSync(
+    new URL('../../app/src/androidTest/java/nl/atlas/gallery/S24DisplayRule.kt', import.meta.url),
+    'utf8',
+  );
+  const evaluate = rule.slice(rule.indexOf('override fun evaluate()'), rule.indexOf('try {'));
+  // Both values are read before the display changes, and the wait sits
+  // between the change and the test body.
+  assert.ok(evaluate.indexOf('density()') < evaluate.indexOf('shell("wm size'));
+  assert.ok(evaluate.indexOf('navigationBar()') < evaluate.indexOf('shell("wm size'));
+  assert.ok(
+    evaluate.indexOf('shell("wm density 450")') < evaluate.indexOf('awaitNavigationBarRescaled('),
+  );
+  // It waits for the event (the bar at its rescaled height), not for quiet time,
+  // and it never fails a test by itself.
+  assert.match(rule, /before\.toFloat\(\) \* densityNow \/ densityBefore/);
+  const wait = rule.slice(
+    rule.indexOf('private fun awaitNavigationBarRescaled'),
+    rule.indexOf('private fun density()'),
+  );
+  assert.doesNotMatch(wait, /throw |error\(|check\(|assert/);
+  assert.match(wait, /navigation bar did not reach/);
+});
