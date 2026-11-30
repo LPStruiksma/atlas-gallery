@@ -175,6 +175,13 @@ internal data class BenchmarkSelection(val first: MediaRecord, val second: Media
             return inserted.toSet()
         }
 
+        /** Only validated owned photos may be seeded into the named person. */
+        fun ownedPhotos(items: List<MediaRecord>, ownedIds: Set<Long>,
+                        photoCount: Int): List<MediaRecord> {
+            fromNewestPublication(items, ownedIds, photoCount)
+            return items.filter { it.id in ownedIds && !it.isVideo }
+        }
+
         fun fromNewestPublication(items: List<MediaRecord>, ownedIds: Set<Long>,
                                   photoCount: Int): BenchmarkSelection {
             require(photoCount >= 2 && ownedIds.size == photoCount + 1)

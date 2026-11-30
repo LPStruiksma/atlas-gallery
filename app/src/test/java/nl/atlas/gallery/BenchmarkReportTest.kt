@@ -150,6 +150,12 @@ class BenchmarkReportTest {
         assertEquals(2L, result.first.id)
         assertEquals(3L, result.second.id)
         assertEquals(4L, result.video.id)
+        assertEquals(setOf(1L, 2L, 3L), BenchmarkSelection.ownedPhotos(
+            listOf(c, other, b, video, a), setOf(1L, 2L, 3L, 4L), 3).map { it.id }.toSet())
+        rejects { BenchmarkSelection.ownedPhotos(
+            listOf(a, b, c, video, other.copy(id = 1L)), setOf(1L, 2L, 3L, 4L), 3) }
+        rejects { BenchmarkSelection.ownedPhotos(
+            listOf(a, b, c, video.copy(name = "unowned.mp4")), setOf(1L, 2L, 3L, 4L), 3) }
         // Foreign rows between owned photos must not be filtered away before
         // checking adjacency; numeric IDs must not ambiguously identify tiles.
         rejects { BenchmarkSelection.fromNewestPublication(

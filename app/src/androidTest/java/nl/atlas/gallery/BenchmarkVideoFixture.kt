@@ -30,6 +30,7 @@ internal class BenchmarkVideoFixture : TestRule {
                 val resolver = context.contentResolver
                 val temp = File.createTempFile("bench-1241-", ".mp4", context.cacheDir)
                 var inserted: Uri? = null
+                var failure: Throwable? = null
                 try {
                     encodeSolidColourVideo(temp)
                     val values = ContentValues().apply {
@@ -49,13 +50,29 @@ internal class BenchmarkVideoFixture : TestRule {
                     }, null, null) == 1) { "Synthetic benchmark video not published: $uri" }
                     publishedId = ContentUris.parseId(uri)
                     base.evaluate()
+                } catch (error: Throwable) {
+                    failure = error
+                    throw error
                 } finally {
                     publishedId = null
+                    var cleanupFailure: Throwable? = null
                     try {
                         inserted?.let { check(resolver.delete(it, null, null) == 1) {
                             "Synthetic benchmark video cleanup failed: $it"
                         } }
-                    } finally { temp.delete() }
+                    } catch (error: Throwable) {
+                        cleanupFailure = error
+                    }
+                    try {
+                        check(!temp.exists() || temp.delete()) { "Synthetic benchmark temp cleanup failed: $temp" }
+                    } catch (error: Throwable) {
+                        val original = cleanupFailure
+                        if (original == null) cleanupFailure = error else original.addSuppressed(error)
+                    }
+                    cleanupFailure?.let { error ->
+                        val original = failure
+                        if (original == null) throw error else original.addSuppressed(error)
+                    }
                 }
             }
         }
