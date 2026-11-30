@@ -197,5 +197,108 @@ test('#968: one display for the suite; the rule changes it only when it must, an
   const suite = script.indexOf('gradle :app:connectedDebugAndroidTest');
   const reset = script.indexOf('\ns24_display_968 reset\n');
   assert.ok(set > 0 && set < suite && suite < reset);
-  assert.match(script, /adb shell wm size 1080x2340 \|\| true\n\s+adb shell wm density 450 \|\| true/);
+  assert.match(script, /adb shell wm size 1080x2340 && adb shell wm density 450/);
+  // A display that did not take is said out loud, with the commands' own output.
+  const fn = script.slice(script.indexOf('s24_display_968() {'), set);
+  const dir = mkdtempSync(join(tmpdir(), 'atlas-968-display-'));
+  mkdirSync(join(dir, 'bin'));
+  const stub = (body) => writeFileSync(join(dir, 'bin', 'adb'), '#!/bin/bash\n' + body + '\n', { mode: 0o755 });
+  const run = (arg) => spawnSync('bash', ['-euo', 'pipefail', '-c', fn + `\ns24_display_968 ${arg}`],
+    { encoding: 'utf8', env: { ...process.env, PATH: join(dir, 'bin') + ':' + process.env.PATH } });
+  stub(`case "$*" in
+  "shell wm size") echo "Physical size: 1080x2400"; echo "Override size: 1080x2340" ;;
+  "shell wm density") echo "Physical density: 420"; echo "Override density: 450" ;;
+esac`);
+  const ok = run('set');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /#968 display \(set\): exit=0 state: Physical size: 1080x2400 Override size: 1080x2340/);
+  assert.doesNotMatch(ok.stdout, /::warning::/);
+  stub(`case "$*" in
+  "shell wm size 1080x2340") echo "error: device offline" >&2; exit 1 ;;
+  "shell wm size") echo "Physical size: 1080x2400" ;;
+  "shell wm density") echo "Physical density: 420" ;;
+esac`);
+  const bad = run('set');
+  assert.equal(bad.status, 0, bad.stderr);
+  assert.match(bad.stdout, /exit=1 output: error: device offline/);
+  assert.match(bad.stdout, /::warning::#968 the suite display is not 1080x2340 at 450 dpi/);
+});
+
+// The real guard, with a stub adb on PATH: an unreadable window list or font
+// scale is reported as unknown, never as "no dialog" or as a guessed value.
+function runGuard(adbBody) {
+  const dir = mkdtempSync(join(tmpdir(), 'atlas-1110-guard-'));
+  mkdirSync(join(dir, 'bin'));
+  writeFileSync(join(dir, 'bin', 'adb'), '#!/bin/bash\n' + adbBody + '\n', { mode: 0o755 });
+  const start = shell.indexOf('ANR_DIALOG=""');
+  const body = shell.slice(start, shell.indexOf('\nlauncher_anr_guard_1110\n', start));
+  const r = spawnSync('bash', ['-euo', 'pipefail', '-c', `
+SHARD_INDEX=7
+launcher_anr_report_1110() { :; }
+sleep() { :; }
+${body}
+launcher_anr_guard_1110
+`], { encoding: 'utf8', cwd: dir, env: { ...process.env, PATH: join(dir, 'bin') + ':' + process.env.PATH } });
+  let reads = '';
+  try { reads = readFileSync(join(dir, 'ui-evidence/diag-1110-launcher-shard7-window-reads.txt'), 'utf8'); } catch {}
+  let calls = '';
+  try { calls = readFileSync(join(dir, 'calls.txt'), 'utf8'); } catch {}
+  return { status: r.status, out: r.stdout + r.stderr, reads, calls };
+}
+const adbLog = 'echo "$*" >> calls.txt\n';
+const healthyWindows = `echo "WINDOW MANAGER WINDOWS (dumpsys window windows)"; echo "  Window #0 Window{1 u0 NavigationBar0}:"`;
+
+test('#1110 guard: a window list that cannot be read is unknown, not "no dialog"', () => {
+  const failed = runGuard(adbLog + `
+case "$*" in
+  *"settings get system font_scale"*) echo 1.0 ;;
+  *"dumpsys window windows"*) echo "error: device offline" >&2; exit 1 ;;
+esac`);
+  assert.equal(failed.status, 0, failed.out);
+  assert.match(failed.out, /window list could not be read before the suite \(unread:exit_1\)/);
+  assert.doesNotMatch(failed.out, /no system 'not responding' dialog|dialog gone/);
+  assert.match(failed.reads, /error: device offline\n===== exit=1/);
+
+  const empty = runGuard(adbLog + `
+case "$*" in
+  *"settings get system font_scale"*) echo 1.0 ;;
+  *"dumpsys window windows"*) : ;;
+esac`);
+  assert.match(empty.out, /could not be read before the suite \(unread:no_window_list\)/);
+  assert.doesNotMatch(empty.out, /no system 'not responding' dialog/);
+
+  const clean = runGuard(adbLog + `
+case "$*" in
+  *"settings get system font_scale"*) echo 1.0 ;;
+  *"dumpsys window windows"*) ${healthyWindows} ;;
+esac`);
+  assert.match(clean.out, /no system 'not responding' dialog on screen before the suite/);
+  assert.match(clean.reads, /Window #0[\s\S]*===== exit=0/);
+});
+
+test('#1110 guard: after a restart, a failed read never reports the dialog as gone', () => {
+  const r = runGuard(adbLog + `
+case "$*" in
+  *"settings get system font_scale"*) echo 1.0 ;;
+  *"dumpsys window windows"*)
+    if [[ -e restarted ]]; then echo "error: closed" >&2; exit 1; fi
+    ${healthyWindows}; echo "  Window #1 Window{2 u0 Application Not Responding: com.android.launcher3}:" ;;
+  *"am force-stop com.android.launcher3"*) touch restarted ;;
+esac`);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /restarting the launcher once/);
+  assert.match(r.out, /could not be read after the launcher restart \(unread:exit_1\); whether the dialog is gone is unknown/);
+  assert.doesNotMatch(r.out, /dialog gone/);
+});
+
+test('#1110 guard: the font scale is restored to what was read, deleted when unset, untouched when unreadable', () => {
+  const windows = `*"dumpsys window windows"*) ${healthyWindows} ;;`;
+  const set = runGuard(adbLog + `case "$*" in *"settings get system font_scale"*) echo 1.3 ;; ${windows} esac`);
+  assert.match(set.calls, /settings put system font_scale 1\.01\n[\s\S]*settings put system font_scale 1\.3\n/);
+  const unset = runGuard(adbLog + `case "$*" in *"settings get system font_scale"*) echo null ;; ${windows} esac`);
+  assert.match(unset.calls, /settings put system font_scale 1\.01\n[\s\S]*settings delete system font_scale\n/);
+  assert.doesNotMatch(unset.calls, /font_scale 1\.0\n/);
+  const unreadable = runGuard(adbLog + `case "$*" in *"settings get system font_scale"*) echo "cmd: failure" >&2; exit 20 ;; ${windows} esac`);
+  assert.match(unreadable.out, /font_scale could not be read \(exit 20\): cmd: failure; the font scale is left untouched/);
+  assert.doesNotMatch(unreadable.calls, /settings (put|delete) system font_scale/);
 });

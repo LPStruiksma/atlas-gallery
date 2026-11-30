@@ -155,35 +155,82 @@ launcher_anr_report_1110() {
   sed -n '/^===== last ANR/,/^===== exit=/p' "$full" | head -42 || true
   echo "::endgroup::"
 }
-launcher_anr_guard_1110() {
-  local scale windows waited=0
-  adb shell settings put global hide_error_dialogs 1 || true
-  # Android re-reads that setting only when the configuration changes.
-  scale="$(adb shell settings get system font_scale 2>/dev/null | tr -d '\r' || true)"
-  [[ "$scale" =~ ^[0-9]+([.][0-9]+)?$ ]] || scale=1.0
-  adb shell settings put system font_scale 1.01 || true
-  sleep 1
-  adb shell settings put system font_scale "$scale" || true
-  launcher_anr_report_1110 "before the suite"
-  windows="$(timeout 30 adb shell dumpsys window windows 2>/dev/null | tr -d '\r' || true)"
-  if grep -Eqi "Application Not Responding|isn't responding" <<<"$windows"; then
-    echo "::warning::#1110 a system 'not responding' dialog was on screen before any ATLAS test; restarting the launcher once"
-    grep -Ei "Application Not Responding|isn't responding" <<<"$windows" | head -4 || true
-    adb shell am force-stop com.android.launcher3 || true
-    adb shell input keyevent KEYCODE_HOME || true
-    while (( waited < 30 )); do
-      windows="$(timeout 30 adb shell dumpsys window windows 2>/dev/null | tr -d '\r' || true)"
-      grep -Eqi "Application Not Responding|isn't responding" <<<"$windows" || break
-      sleep 1; waited=$((waited + 1))
-    done
-    if (( waited >= 30 )); then
-      echo "::warning::#1110 the dialog is still on screen after a launcher restart"
-    else
-      echo "#1110 dialog gone ${waited}s after the launcher restart"
-    fi
+# anr_dialog_state_1110 <label>: reads the window list once, keeps the whole
+# output with stderr and exit status in the shard's #1110 record, and sets
+# ANR_DIALOG to present, absent, or unread:<why>. A read that failed or came
+# back empty is never taken for "no dialog".
+ANR_DIALOG=""
+ANR_DIALOG_LINES=""
+anr_dialog_state_1110() {
+  local out status=0
+  local full="ui-evidence/diag-1110-launcher-shard${SHARD_INDEX}-window-reads.txt"
+  out="$(timeout 30 adb shell dumpsys window windows 2>&1)" || status=$?
+  out="$(tr -d '\r' <<<"$out")"
+  mkdir -p "$(dirname "$full")"
+  {
+    echo "===== $1: adb shell dumpsys window windows"
+    printf '%s\n' "$out"
+    echo "===== exit=$status"
+  } >>"$full" || true
+  ANR_DIALOG_LINES=""
+  if [[ "$status" -ne 0 ]]; then
+    ANR_DIALOG="unread:exit_$status"
+  elif ! grep -q 'Window #' <<<"$out"; then
+    ANR_DIALOG="unread:no_window_list"
+  elif grep -Eqi "Application Not Responding|isn't responding" <<<"$out"; then
+    ANR_DIALOG="present"
+    ANR_DIALOG_LINES="$(grep -Ei "Application Not Responding|isn't responding" <<<"$out" | head -4 || true)"
   else
-    echo "#1110 no system 'not responding' dialog on screen before the suite"
+    ANR_DIALOG="absent"
   fi
+}
+launcher_anr_guard_1110() {
+  local scale scale_status=0 waited=0
+  local reads="ui-evidence/diag-1110-launcher-shard${SHARD_INDEX}-window-reads.txt"
+  adb shell settings put global hide_error_dialogs 1 || true
+  # Android re-reads that setting only when the configuration changes. Nudge
+  # the font scale and put back exactly what was read; when it cannot be read,
+  # nothing is guessed and nothing is written (the display change before the
+  # connected suite is a configuration change too).
+  scale="$(adb shell settings get system font_scale 2>&1)" || scale_status=$?
+  scale="$(tr -d '\r' <<<"$scale")"
+  if [[ "$scale_status" -eq 0 && "$scale" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+    adb shell settings put system font_scale 1.01 || true
+    sleep 1
+    adb shell settings put system font_scale "$scale" || true
+  elif [[ "$scale_status" -eq 0 && "$scale" == null ]]; then
+    adb shell settings put system font_scale 1.01 || true
+    sleep 1
+    adb shell settings delete system font_scale || true
+  else
+    echo "::warning::#1110 font_scale could not be read (exit $scale_status): $scale; the font scale is left untouched"
+  fi
+  launcher_anr_report_1110 "before the suite"
+  anr_dialog_state_1110 "before the suite"
+  case "$ANR_DIALOG" in
+    absent)
+      echo "#1110 no system 'not responding' dialog on screen before the suite"
+      ;;
+    present)
+      echo "::warning::#1110 a system 'not responding' dialog was on screen before any ATLAS test; restarting the launcher once"
+      echo "$ANR_DIALOG_LINES"
+      adb shell am force-stop com.android.launcher3 || true
+      adb shell input keyevent KEYCODE_HOME || true
+      while (( waited < 30 )); do
+        anr_dialog_state_1110 "after the launcher restart, ${waited}s"
+        [[ "$ANR_DIALOG" == present ]] || break
+        sleep 1; waited=$((waited + 1))
+      done
+      case "$ANR_DIALOG" in
+        absent) echo "#1110 dialog gone ${waited}s after the launcher restart" ;;
+        present) echo "::warning::#1110 the dialog is still on screen after a launcher restart" ;;
+        *) echo "::warning::#1110 the window list could not be read after the launcher restart ($ANR_DIALOG); whether the dialog is gone is unknown. Full output: $reads" ;;
+      esac
+      ;;
+    *)
+      echo "::warning::#1110 the window list could not be read before the suite ($ANR_DIALOG); whether a 'not responding' dialog is on screen is unknown. Full output: $reads"
+      ;;
+  esac
 }
 launcher_anr_guard_1110
 if [[ "$SHARD_COUNT" -gt 1 && "${ATLAS_SYNTHETIC_MISMATCH:-0}" == "1" ]]; then
@@ -457,14 +504,18 @@ fi
 # needs over a minute to install and start, so the bar is settled before the
 # first test. The steps after the suite keep the emulator's own display.
 s24_display_968() {
+  local out status=0 state
   if [[ "$1" == set ]]; then
-    adb shell wm size 1080x2340 || true
-    adb shell wm density 450 || true
+    out="$( { adb shell wm size 1080x2340 && adb shell wm density 450; } 2>&1)" || status=$?
   else
-    adb shell wm size reset || true
-    adb shell wm density reset || true
+    out="$( { adb shell wm size reset && adb shell wm density reset; } 2>&1)" || status=$?
   fi
-  echo "#968 display ($1): $(adb shell wm size 2>&1 | tr -d '\r' | tr '\n' ' ')| $(adb shell wm density 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  state="$( { adb shell wm size; adb shell wm density; } 2>&1 | tr -d '\r' | tr '\n' ' ' )" || true
+  echo "#968 display ($1): exit=$status ${out:+output: $out }state: $state"
+  if [[ "$1" == set ]] && ! { [[ "$state" == *"Override size: 1080x2340"* ]] && [[ "$state" == *"Override density: 450"* ]]; }; then
+    echo "::warning::#968 the suite display is not 1080x2340 at 450 dpi; S24DisplayRule will change it around each test again"
+  fi
+  return 0
 }
 s24_display_968 set
 gradle :app:connectedDebugAndroidTest "${shard_args[@]}" --no-daemon --stacktrace || connected_status=$?
