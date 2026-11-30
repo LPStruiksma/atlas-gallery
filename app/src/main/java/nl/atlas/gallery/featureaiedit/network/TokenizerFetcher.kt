@@ -36,12 +36,12 @@ internal class TokenizerFetcher(
 
     init {
         require(connectTimeoutMs in 1..120_000 && readTimeoutMs in 1..120_000)
-        require(totalTimeoutMs in 1..120_000)
+        require(totalTimeoutMs in 1L..120_000L)
     }
 
-    suspend fun fetch(part: File, onProgress: (Long) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun fetch(part: File, onProgress: (Long) -> Unit): Unit = withContext(Dispatchers.IO) {
         withTimeout(totalTimeoutMs) {
-            coroutineScope {
+            coroutineScope<Unit> {
                 val connection = connectionFactory(URL(MODEL_URL))
                 val watcher = WorkerStopWatcher(this) { connection.disconnect() }
                 try {
@@ -78,6 +78,7 @@ internal class TokenizerFetcher(
                             if (declared >= 0 && total != declared) {
                                 throw IOException("Tokenizer Content-Length $declared differs from $total bytes read")
                             }
+                            Unit
                         }
                     }
                 } finally {
