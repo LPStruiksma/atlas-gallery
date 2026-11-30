@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.featuregrid.LARGER_TILES_ACTION
 import nl.atlas.gallery.featuregrid.SMALLER_TILES_ACTION
+import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.tap
 import org.junit.Rule
 import org.junit.Test
@@ -42,7 +43,7 @@ class BenchmarkInstrumentedSuiteTest {
         compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     private fun waitForTag(tag: String) {
-        compose.waitUntil(30_000L) { exists(tag) }
+        compose.awaitThat("benchmark UI node $tag is available", timeoutMs = 30_000L) { exists(tag) }
         compose.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
     }
 
@@ -95,7 +96,7 @@ class BenchmarkInstrumentedSuiteTest {
     private fun openPhoto(id: Long, name: String) {
         showTile(id)
         compose.tap(hasTestTag("atlas-timeline-media-$id"))
-        compose.waitUntil(30_000L) {
+        compose.awaitThat("benchmark photo viewer opens", timeoutMs = 30_000L) {
             compose.onAllNodes(hasContentDescription("Photo viewer: $name"))
                 .fetchSemanticsNodes().isNotEmpty()
         }
@@ -104,7 +105,7 @@ class BenchmarkInstrumentedSuiteTest {
     private fun openVideo(id: Long) {
         showTile(id)
         compose.tap(hasTestTag("atlas-timeline-media-$id"))
-        compose.waitUntil(30_000L) {
+        compose.awaitThat("benchmark video viewer opens", timeoutMs = 30_000L) {
             compose.onAllNodes(hasContentDescription("Video viewer: ${PerformanceSuiteTest.VIDEO_NAME}"))
                 .fetchSemanticsNodes().isNotEmpty()
         }
