@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.displayAspectRatioOrNull
@@ -48,7 +49,8 @@ internal fun CollectionMemberRow(
             .padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(name, style = MaterialTheme.typography.titleMedium)
+        Text(name, style = MaterialTheme.typography.titleMedium,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(
             listOfNotNull(countLabel, latestDateLabel).joinToString(" · "),
             style = MaterialTheme.typography.bodyMedium,
@@ -86,7 +88,7 @@ internal fun CollectionPhotoStrip(
                     preview(photo, Modifier
                         .width(height * ratios[index])
                         .height(height)
-                        .clip(RoundedCornerShape(8.dp)))
+                        .clip(RoundedCornerShape(AtlasTokens.Radii.CollectionStrip)))
                 }
             }
         }
