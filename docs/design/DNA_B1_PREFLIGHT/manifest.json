@@ -1,0 +1,1520 @@
+{
+  "synthetic": true,
+  "selectedCount": 248,
+  "estimatedBytesToTrash": 496000000,
+  "requestCap": 200,
+  "members": [
+    {
+      "id": "A001",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "keep"
+    },
+    {
+      "id": "A002",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "protected"
+    },
+    {
+      "id": "A003",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A004",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A005",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A006",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A007",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A008",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A009",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A010",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A011",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A012",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A013",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A014",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A015",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A016",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A017",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A018",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A019",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A020",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A021",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A022",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A023",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A024",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A025",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A026",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A027",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A028",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A029",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A030",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A031",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A032",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A033",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A034",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A035",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A036",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A037",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A038",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A039",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A040",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A041",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A042",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A043",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A044",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A045",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A046",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A047",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A048",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A049",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A050",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A051",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A052",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A053",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A054",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A055",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A056",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A057",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A058",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A059",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A060",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A061",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A062",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A063",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A064",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A065",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A066",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A067",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A068",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A069",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A070",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A071",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A072",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A073",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A074",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A075",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A076",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A077",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A078",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A079",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A080",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A081",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A082",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A083",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A084",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A085",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A086",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A087",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A088",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A089",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A090",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A091",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A092",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A093",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A094",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A095",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A096",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A097",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A098",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A099",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A100",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A101",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A102",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A103",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A104",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A105",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A106",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A107",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A108",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A109",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A110",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A111",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A112",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A113",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A114",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A115",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A116",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A117",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A118",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A119",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A120",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A121",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A122",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A123",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A124",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A125",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A126",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A127",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A128",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A129",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A130",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A131",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A132",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A133",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A134",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A135",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A136",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A137",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A138",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A139",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A140",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A141",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A142",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A143",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A144",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A145",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A146",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A147",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A148",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A149",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A150",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A151",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A152",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A153",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A154",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A155",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A156",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A157",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A158",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A159",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A160",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A161",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A162",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A163",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A164",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A165",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A166",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A167",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A168",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A169",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A170",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A171",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A172",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A173",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A174",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A175",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A176",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A177",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A178",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A179",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A180",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A181",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A182",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A183",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A184",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A185",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A186",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A187",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A188",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A189",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A190",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A191",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A192",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A193",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A194",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A195",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A196",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A197",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A198",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A199",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A200",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A201",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A202",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A203",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A204",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A205",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A206",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A207",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A208",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A209",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A210",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A211",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A212",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A213",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A214",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A215",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A216",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A217",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A218",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A219",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A220",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A221",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A222",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A223",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A224",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A225",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A226",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A227",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A228",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A229",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A230",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A231",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A232",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A233",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A234",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A235",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A236",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A237",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A238",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A239",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A240",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A241",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A242",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A243",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A244",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A245",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A246",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A247",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A248",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A249",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "A250",
+      "group": "A",
+      "bytes": 2000000,
+      "state": "selected"
+    },
+    {
+      "id": "B01",
+      "group": "B",
+      "bytes": 2400000,
+      "state": "keep"
+    },
+    {
+      "id": "B02",
+      "group": "B",
+      "bytes": 2400000,
+      "state": "protected"
+    }
+  ]
+}
