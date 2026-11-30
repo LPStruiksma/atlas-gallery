@@ -2,7 +2,7 @@
 
 Tracking: [#1241](https://github.com/LPStruiksma/atlas-gallery/issues/1241) and [performance goal #119](https://github.com/LPStruiksma/atlas-gallery/issues/119).
 
-**Implementation status:** report model, fixed artifact transport and partial instrumented runner bindings; complete runner integration, host A1 join and repeatability proof are still outstanding. Nothing in this document is a measured baseline.
+**Implementation status:** report model, fixed artifact transport, partial instrumented runner bindings and a discovered AndroidJUnitRunner entry point are present. Exact-head Android compilation and emulator execution remain unverified; host A1 join and repeatability proof are still outstanding. Nothing in this document is a measured baseline.
 
 ## Schema 1
 
@@ -30,14 +30,14 @@ four and seven columns, person-scroll frames, and body/viewer recompositions.
 Frame percent rows represent per-repetition skipped-vsync percentage (interval greater than 1.5 active refresh periods, matching PERF-A2A rather than render-duration timing).
 Uninstrumented counters remain explicit, never a manufactured zero.
 
-## Transport and pending runner integration
+## Transport and pending A1 host integration
 
 The existing collector recognizes only the two fixed names in the shell-owned
 evidence directory and copies them into the existing per-shard artifact. A half
 pair, malformed JSON, empty text or failed copy fails collection. A shard without
 either file remains valid for unrelated jobs. The PNG-only aggregate is unchanged.
 
-The pending host integration must make shard 0 the only owner of the canonical pair,
+The discovered `BenchmarkInstrumentedSuiteTest` is guarded by the instrumentation runner's `shardIndex=0` argument and writes no report. It connects the same owned fixture and isolated People rules before `MainActivity`, waits for the authoritative grant-scoped publication, seeds the named person from exact owned photo IDs, and invokes every non-A1 `CONTRACT_READY` binding for five repetitions with caller resets plus five seven-column captures. It logs partial rows only. Confirm in emulator CI that the runner assigns and executes this class on shard 0; a non-zero shard skips it. The pending host integration must make shard 0 the only owner of the canonical pair,
 require it on that shard, and verify that the other shards do not produce it. Invoke
 the synthetic runner once in the existing emulator gate (not once per shard).
 Use the actual validated A1 samples from the existing force-stop/completed-frame
@@ -58,7 +58,7 @@ A9/A10/A11 require a caller-owned named synthetic person with more than 30 known
 
 A14 checks playback progress and actual blue display pixels (the interval includes the deliberate two-second playback). The seven-column capture verifies density and synthetic tile advancement; both need caller reset and runtime validation.
 
-The non-A1 orchestrator checks runtime registry coverage, resets before every action through a caller-supplied callback, and invokes the seven-column capture once per repetition. Extra rows require all three measured frame series and explicitly mark the six remaining counters unavailable. JVM regressions cover adjacency, foreign intervening rows, missing/ambiguous ownership and missing/duplicate/wrong-count frame rows. No canonical output is written. Still required: connect the fixture owner/publication helper to the discovered test, isolated named People fixture seeding/reset, concrete density/action reset callbacks (including visible adjacent photo/video selection), discovered instrumentation entry point, shard ownership and A1 join.
+The non-A1 orchestrator checks runtime registry coverage, resets before every action through a caller-supplied callback, and invokes the seven-column capture once per repetition. Extra rows require all three measured frame series and explicitly mark the six remaining counters unavailable. JVM regressions cover adjacency, foreign intervening rows, missing/ambiguous ownership and missing/duplicate/wrong-count frame rows. No canonical output is written. Still required: exact-head Android compilation, execution of the discovered suite on shard 0, validation of fixture cleanup and every action reset on the emulator, actual runner coverage/People/video/scroll behavior, the existing process-cold A1 join and exclusive canonical artifact ownership.
 Do not invoke or publish the partial suite as a completed run.
 
 ## Repeatability proof (not yet run)
