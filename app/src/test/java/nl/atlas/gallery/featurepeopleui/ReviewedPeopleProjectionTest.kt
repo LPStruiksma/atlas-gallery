@@ -126,7 +126,7 @@ class ReviewedPeopleProjectionTest {
         val video = image(9, "video.mp4", video = true).copy(takenAtMillis = 10000)
         val ambiguous = records.last().copy(id = 10,
             uri = "content://media/external/images/media/10")
-        val duplicate = records[5].copy(displayName = "alias.jpg")
+        val duplicate = records[5].copy(name = "alias.jpg")
         val source = records.reversed() + listOf(denied, video, ambiguous, duplicate)
         val person = PersonEntry(1, "Synthetic person",
             source.map { it.absolutePath }.toSet())
@@ -137,7 +137,10 @@ class ReviewedPeopleProjectionTest {
             projection.recentPhotosByPersonId.getValue(1L).map { it.id })
         assertEquals(4, projection.recentPhotosByPersonId.getValue(1L)
             .map { it.uri }.distinct().size)
-        assertNull(currentReviewedPeopleProjectionOrNull(projection, source, roster, "grant2"))
+        assertEquals(projection.recentPhotosByPersonId,
+            currentReviewedPeopleCollectionStripsOrNull(projection, source, roster, "grant1"))
+        assertNull(currentReviewedPeopleCollectionStripsOrNull(projection, source, roster, "grant2"))
+        assertNull(currentReviewedPeopleCollectionStripsOrNull(projection, source.toList(), roster, "grant1"))
         val reduced = listOf(records.first())
         val refreshed = buildReviewedPeopleProjection(reduced, roster, "grant2",
             isAuthorizedPrimaryImage = { true })
