@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featuresearch
 
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featurealbums.isKnownFavourite
 import nl.atlas.gallery.PersonEntry
 import nl.atlas.gallery.featurepeopleui.IndexedFaceCount
 import java.util.TimeZone
@@ -45,14 +46,16 @@ data class LocalSearchFacets(
      * #554: native People the user picked from a name suggestion (opaque
      * PersonKey values). AND: every picked person must be in the photo.
      */
-    val nativePersonKeys: Set<String> = emptySet()
+    val nativePersonKeys: Set<String> = emptySet(),
+    /** Explicit AND facet; only provider-known marked records qualify. */
+    val favouritesOnly: Boolean = false
 )
 
 /** A facet is active independently of the entered lexical search words. */
 fun LocalSearchFacets.hasActiveFilterFacets(): Boolean =
     confirmedPersonIds.isNotEmpty() || kind != SearchMediaKind.ALL ||
         albumPaths.isNotEmpty() || albumLocations.isNotEmpty() ||
-        onlyTheseIndexedFaces || dateWindow != null
+        onlyTheseIndexedFaces || dateWindow != null || favouritesOnly
 
 /** Explicit date clear must keep the query and every other chosen facet. */
 fun LocalSearchFacets.clearDateFilter(): LocalSearchFacets = copy(dateWindow = null)
@@ -184,6 +187,7 @@ fun searchWithFacets(
     val output = ArrayList<MediaRecord>()
     media.forEachIndexed { index, item ->
         if ((index and 511) == 0) cancellationCheckpoint()
+        if (filters.favouritesOnly && !item.isKnownFavourite()) return@forEachIndexed
         if (!matchesSearchDateFacet(item.takenAtMillis, filters.dateWindow)) return@forEachIndexed
         if (pickedPersonUris.any { item.uri !in it }) return@forEachIndexed
         if (filters.kind == SearchMediaKind.PHOTOS && item.isVideo) return@forEachIndexed
