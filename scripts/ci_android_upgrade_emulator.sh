@@ -655,7 +655,7 @@ run_perf_a1_cached_frame() (
     # the following #31 / #43 test lanes, even on a failing benchmark.
     adb shell pm clear "$pkg" >/dev/null || status=1
     if [[ "$status" == "0" ]]; then
-      echo "PASS: PERF-A1A completed-frame witness, synthetic cached Pictures, five distinct cold PIDs, warm control, refresh and cleanup"
+      echo "PASS: PERF-A1A completed-frame witness, synthetic cached Pictures, five distinct cold PIDs, five same-PID warm returns, refresh and cleanup"
     fi
     exit "$status"
   }
@@ -749,7 +749,10 @@ run_perf_a1_cached_frame() (
       fi
       sleep 0.5
     done
-    [[ "$stopped" == "1" ]] || { echo "::error::Warm return did not observe Activity stop"; exit 1; }
+    [[ "$stopped" == "1" ]] || {
+      printf '%s\n' "$capture"
+      echo "::error::Warm return did not observe Activity stop"; exit 1;
+    }
     adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
     [[ "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
       echo "::error::Warm return unexpectedly relaunched the process"; exit 1;
@@ -764,7 +767,7 @@ run_perf_a1_cached_frame() (
       warm_ms="${BASH_REMATCH[2]}"
     else
       echo "::error::Warm return has no completed grid frame"
-      printf '%s\n' "$capture" | grep -E "^event=(frame_diag|cached_draw|vsync_match) pid=$pid( |$)" | tail -6 || true
+      printf '%s\n' "$capture"
       exit 1
     fi
     [[ "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
@@ -835,7 +838,336 @@ if [[ "$SHARD_INDEX" == "0" ]]; then
   adb shell am force-stop nl.atlas.gallery
   run_relaunch_phase verify verifyAfterForceStop
   readiness="$(timeout 30 adb logcat -d -v raw -s ATLAS_READINESS1045:I | tr -d '\r' |
-    grep -E '^people_ms=[0-9]+ settings_ms=[0-9]+$' | tail -1 || true)"
+    grep -E '^people_ms=[0-9]+ settings_ms=[0-9]+
+  fi
+  run_relaunch_phase cleanup cleanupAfterForceStop
+  # Reset only the disposable app data of this verified emulator. Public
+  # synthetic screenshot PNGs stay available for the evidence pull.
+  adb shell pm clear nl.atlas.gallery
+  echo "PASS: #31 separate-process People, visual, Settings, Photos and Albums relaunch"
+
+  # #620: a true Android photo-grant loss. Revoking a runtime permission kills
+  # the app process, so seed and verify are separate instrumentation runs with
+  # a real `pm revoke` between them. Invented PNGs and app-private data only.
+  # Re-grant and cleanup run even when verify fails, so nothing after this
+  # block inherits a revoked grant; then the phase failure fails the shard.
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_VIDEO
+  run_grant_loss_phase() {
+    local phase="$1" method="$2"
+    local capture="/tmp/atlas-grantloss620-$phase.txt"
+    adb shell am instrument -w -r -e atlasGrantLossPhase "$phase" \
+      -e class "nl.atlas.gallery.PeopleVisualResumeRetentionTest#$method" "$RUNNER" \
+      > "$capture" 2>&1 || true
+    cat "$capture"
+    if ! grep -Fq 'OK (1 test)' "$capture"; then
+      echo "::error::#620 grant-loss $phase instrumentation failed"
+      timeout 30 adb logcat -d -b crash -t 500 || true
+      return 1
+    fi
+  }
+  adb logcat -c || true
+  grant_loss_status=0
+  run_grant_loss_phase seed grantLossSeed || grant_loss_status=1
+  if [[ "$grant_loss_status" == "0" ]]; then
+    # Each revoke kills the app process, as on a phone.
+    adb shell pm revoke nl.atlas.gallery android.permission.READ_MEDIA_IMAGES
+    adb shell pm revoke nl.atlas.gallery android.permission.READ_MEDIA_VIDEO
+    run_grant_loss_phase verify grantLossVerify || grant_loss_status=1
+  fi
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_VIDEO
+  run_grant_loss_phase cleanup grantLossCleanup || grant_loss_status=1
+  echo "::group::ATLAS_RESUME620 grant-loss phases"
+  timeout 30 adb logcat -d -s ATLAS_RESUME620:I || echo "ATLAS_RESUME620 logcat unavailable (device gone or timed out)"
+  echo "::endgroup::"
+  adb shell pm clear nl.atlas.gallery
+  if [[ "$grant_loss_status" != "0" ]]; then
+    echo "::error::#620 true grant-loss phases failed"; exit 1
+  fi
+  echo "PASS: #620 a real photo-grant revoke hides prior People, visual and gallery data"
+
+  # #43: real process death mid-scan. The seed opts in through the app's own
+  # host while unplugged (chain enqueued, nothing scanned). Charging lets
+  # WorkManager start the app process for the worker; it is killed with
+  # SIGKILL (like LMK/OOM; not force-stop, which cancels jobs) mid-run, and
+  # WorkManager must start it again and carry on, with no Activity at all.
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_VIDEO
+  run_kill_phase() {
+    local phase="$1" method="$2"
+    local capture="/tmp/atlas-kill43-$phase.txt"
+    adb shell am instrument -w -r -e atlasKillPhase "$phase" \
+      -e class "nl.atlas.gallery.PeopleScanProcessKillTest#$method" "$RUNNER" \
+      > "$capture" 2>&1 || true
+    cat "$capture"
+    if ! grep -Fq 'OK (1 test)' "$capture"; then
+      echo "::error::#43 $phase real-process instrumentation failed"
+      timeout 30 adb logcat -d -b crash -t 500 || true
+      return 1
+    fi
+  }
+  app_pid() { adb shell pidof nl.atlas.gallery 2>/dev/null | tr -d '\r' || true; }
+  face_log() { timeout 30 adb logcat -d -v brief -s ATLAS_FACE:I || true; }
+  restore_pids() {
+    face_log | grep 'background_restore armed=true' |
+      sed -E 's/^[^(]*\( *([0-9]+)\).*/\1/' | sort -u
+  }
+  force_jobs() {
+    # Android 35 reports WorkManager jobs as:
+    # JOB androidx.work.systemjobscheduler:u0a150/4: ... @androidx.work.systemjobscheduler@nl.atlas.gallery/...
+    # Jobs registered in that namespace cannot be run via the default (null)
+    # namespace: cmd jobscheduler run -f nl.atlas.gallery 4 is a no-op.
+    local job namespace id result
+    while IFS= read -r job; do
+      namespace="${job#JOB }"
+      namespace="${namespace%%:*}"
+      id="${job#*/}"
+      id="${id%%:*}"
+      if [[ "$namespace" == androidx.work.systemjobscheduler ]]; then
+        result="$(adb shell cmd jobscheduler run -f --namespace "$namespace" nl.atlas.gallery "$id" 2>&1)" || {
+          echo "::warning::#43 could not run WorkManager job $namespace/$id: $result" >&2
+          continue
+        }
+      else
+        result="$(adb shell cmd jobscheduler run -f nl.atlas.gallery "$id" 2>&1)" || {
+          echo "::warning::#43 could not run WorkManager job $id: $result" >&2
+          continue
+        }
+      fi
+    done < <(adb shell dumpsys jobscheduler | tr -d '\r' |
+      grep -E '^ *JOB (androidx[.]work[.]systemjobscheduler:|#)[^[:space:]]*/[0-9]+: [0-9a-f]+ @?[^[:space:]]*nl[.]atlas[.]gallery/' |
+      sed -E 's/^ *//')
+  }
+  kill_app() {
+    local pid; pid="$(app_pid)"
+    [[ -z "$pid" ]] && return 0
+    adb shell run-as nl.atlas.gallery kill -9 "$pid" || true
+    for _ in $(seq 1 20); do [[ -z "$(app_pid)" ]] && return 0; sleep 0.5; done
+    echo "::error::#43 could not kill pid $pid"; return 1
+  }
+  wait_restore_in_new_pid() {
+    local known="$1"
+    for _ in $(seq 1 24); do
+      force_jobs
+      for _ in $(seq 1 5); do
+        local p; for p in $(restore_pids); do
+          if ! grep -qx "$p" <<<"$known"; then echo "$p"; return 0; fi
+        done
+        sleep 1
+      done
+    done
+    return 1
+  }
+  # #343: WorkManager logs which worker each JobScheduler job is for. The
+  # scan worker, not the 6 h re-arm (PeopleScanRearmWorker), is what #43 needs.
+  # Capture first: grep -q exiting early would SIGPIPE adb, and pipefail
+  # would then report a found line as missing.
+  scan_scheduled() {
+    local out
+    out="$(timeout 30 adb logcat -d -v brief -s WM-SystemJobScheduler:D || true)"
+    grep -q 'featureface[.]work[.]PeopleScanWorker)' <<<"$out"
+  }
+  # #343 follow-up: the WorkManager job id of the scheduled scan worker.
+  scan_job_id() {
+    local out
+    out="$(timeout 30 adb logcat -d -v brief -s WM-SystemJobScheduler:D || true)"
+    sed -nE 's/.*featureface[.]work[.]PeopleScanWorker\), Job ID ([0-9]+).*/\1/p' <<<"$out" | tail -1
+  }
+  scan_job_pending() {
+    local id="$1" out
+    [[ -n "$id" ]] || return 1
+    out="$(adb shell dumpsys jobscheduler | tr -d '\r' || true)"
+    grep -qE "^ *JOB androidx[.]work[.]systemjobscheduler:u0a[0-9]+/$id: .*nl[.]atlas[.]gallery/" <<<"$out"
+  }
+  # #372: JobScheduler keeps listing a job after WorkManager's GreedyScheduler
+  # ran the same work in-process, so a pending entry does not prove the scan is
+  # unfinished. WorkManager's own result line for that work ID does. Match the
+  # ID, not the class: a first PeopleScanWorker run can finish (photos=0) and
+  # chain a new one, which is the job #43 kills. Read it while frozen, when no
+  # new line can appear. Capture first (SIGPIPE).
+  scan_work_id() {
+    local out
+    out="$(timeout 30 adb logcat -d -v brief -s WM-SystemJobScheduler:D || true)"
+    sed -nE 's/.*Scheduling work ID ([0-9a-f-]+) \(nl[.]atlas[.]gallery[.]featureface[.]work[.]PeopleScanWorker\), Job ID ([0-9]+).*/\1 \2/p' <<<"$out" | tail -1
+  }
+  scan_work_finished() {
+    local id="$1" out
+    [[ -n "$id" ]] || return 1
+    out="$(timeout 30 adb logcat -d -v brief -s WM-WorkerWrapper:I || true)"
+    grep -qE "Worker result [A-Z]+ for Work \[ id=$id," <<<"$out"
+  }
+  # What the first process did before the kill. The log is cleared after
+  # the kill, so a later failure prints this capture as well.
+  prekill_log=/tmp/atlas-kill43-prekill.txt
+  : > "$prekill_log"
+  kill43_diagnostics() {
+    if [[ -s "$prekill_log" ]]; then
+      echo "--- #43 before the kill (ATLAS_FACE and WorkManager) ---"
+      cat "$prekill_log"
+      echo "--- #43 after the kill ---"
+    fi
+    face_log | tail -50
+    adb shell dumpsys battery | head -12 || true
+    adb shell dumpsys jobscheduler | tr -d '\r' | grep -A6 'nl[.]atlas[.]gallery/' | head -60 || true
+    # #343: leave out force_jobs' own retry churn, which otherwise fills the
+    # tail and hides how the launch enqueued (or rescheduled) its work.
+    timeout 30 adb logcat -d -v brief | grep -iE 'ATLAS_FACE|WM-' |
+      grep -vE 'before schedule|is ENQUEUED; not doing|executed on JobScheduler|executed; reschedule|onStartJob|processing WorkGenerationalId|Cancelling work ID' |
+      tail -80 || true
+  }
+  adb shell dumpsys battery unplug
+  # #372 root cause (run 44291919363 prekill dump: "status: 2" while unplugged):
+  # `unplug` clears ac/usb but leaves the emulator's status at CHARGING, and
+  # WorkManager's in-process BatteryChargingTracker reads that status. So the
+  # charging-constrained scan ran in-process (GreedyScheduler) while
+  # "unplugged", finished and chained, racing the kill. Report DISCHARGING so
+  # the scan stays a pending JobScheduler job until the replug below.
+  adb shell dumpsys battery set status 3
+  adb logcat -c || true
+  run_kill_phase seed seedBeforeKill
+  adb logcat -c || true
+  # A finished instrumentation force-stops its target package, which cancels
+  # its jobs (and --no-restart cannot start one). So the user's next open
+  # arms the scan, as on a phone: launch ATLAS once (still unplugged), wait
+  # for its gallery publication to enqueue the chain, go Home, and SIGKILL
+  # that process. From here on no Activity may start.
+  adb shell am start -W -n nl.atlas.gallery/.MainActivity >/dev/null
+  for _ in $(seq 1 60); do
+    face_log | grep -q 'publication_done' && break
+    sleep 1
+  done
+  face_log | grep 'publication_done' || {
+    kill43_diagnostics; echo "::error::#43 the app never published its catalogue"; exit 1; }
+  # #343: publication_done is logged just before the host arms the scan, and
+  # WorkManager enqueues on its own background executor, which a loaded
+  # emulator can hold for seconds. A fixed 2 s wait sometimes killed the app
+  # before the scan job existed (only the 6 h re-arm was left), so wait for
+  # the scan worker's job itself. Never kill without it: that fails here.
+  for _ in $(seq 1 60); do
+    scan_scheduled && break
+    sleep 0.5
+  done
+  scan_scheduled || {
+    kill43_diagnostics; echo "::error::#43 the app published but never scheduled the scan worker"; exit 1; }
+  sleep 1 # let WorkManager finish persisting the enqueue
+  adb shell input keyevent KEYCODE_HOME
+  # Fail here, not after the kill, if the scan job is already gone (ran,
+  # was cancelled or replaced) while the app was still alive and unplugged.
+  scan_job="$(scan_job_id)"
+  timeout 30 adb logcat -d -v brief | grep -iE 'ATLAS_FACE|WM-' |
+    grep -vE 'before schedule|is ENQUEUED; not doing|executed on JobScheduler|executed; reschedule|onStartJob|processing WorkGenerationalId' |
+    tail -80 > "$prekill_log" || true
+  scan_job_pending "$scan_job" || {
+    kill43_diagnostics
+    echo "::error::#43 the scan worker's job ${scan_job:-?} was no longer pending before the kill"; exit 1; }
+  # #372: JobScheduler may still show a pending job after GreedyScheduler
+  # has already completed it. Freeze the process before the final pending
+  # check so the worker cannot finish between that check and SIGKILL.
+  prekill_pid="$(app_pid)"
+  [[ -n "$prekill_pid" ]] || {
+    kill43_diagnostics; echo "::error::#43 no live app process to freeze"; exit 1; }
+  adb shell run-as nl.atlas.gallery kill -STOP "$prekill_pid" || {
+    kill43_diagnostics; echo "::error::#43 could not freeze pid $prekill_pid"; exit 1; }
+  [[ "$(app_pid)" == "$prekill_pid" ]] || {
+    kill43_diagnostics; echo "::error::#43 app process changed during freeze"; exit 1; }
+  # #372 (runs 44280551540, 44284361706): while the gallery is still pending
+  # each PeopleScanWorker run ends at once (photos=0) and chains the next one
+  # under a new work ID and Job ID, so the job seen above can finish before
+  # the freeze. Re-read the newest scan job now that nothing can change: that
+  # is the work #43 kills. It must still be pending in JobScheduler, and
+  # WorkManager must not have logged a result for its work ID.
+  scan_job="$(scan_job_id)"
+  scan_work="$(scan_work_id)"
+  [[ "${scan_work##* }" == "$scan_job" ]] || {
+    adb shell run-as nl.atlas.gallery kill -CONT "$prekill_pid" || true
+    kill43_diagnostics; echo "::error::#43 no WorkManager work ID for frozen scan job ${scan_job:-?}"; exit 1; }
+  scan_work="${scan_work%% *}"
+  # An already finished scan is a precondition miss, not a restore failure.
+  # Both signals are read frozen; only this branch resumes the process.
+  if ! scan_job_pending "$scan_job" || scan_work_finished "$scan_work"; then
+    adb shell run-as nl.atlas.gallery kill -CONT "$prekill_pid" || true
+    kill43_diagnostics
+    echo "::error::#43 scan work $scan_work (job $scan_job) finished before the process was frozen; re-seed required"
+    exit 1
+  fi
+  echo "#43: scan worker job $scan_job frozen in pid $prekill_pid; SIGKILL unplugged app"
+  adb shell run-as nl.atlas.gallery kill -9 "$prekill_pid"
+  for _ in $(seq 1 20); do
+    [[ -z "$(app_pid)" ]] && break
+    sleep 0.5
+  done
+  [[ -z "$(app_pid)" ]] || {
+    kill43_diagnostics; echo "::error::#43 frozen app process survived SIGKILL"; exit 1; }
+  adb logcat -c || true
+  adb shell dumpsys battery set ac 1
+  adb shell dumpsys battery set status 2
+  first="$(wait_restore_in_new_pid "")" || {
+    kill43_diagnostics; echo "::error::#43 WorkManager never restored the scan"; exit 1; }
+  # Mid-run: the worker has finished at least one batch, not its run.
+  for _ in $(seq 1 120); do
+    face_log | grep -qE "\( *$first\).*scan_batch photos=[1-9]" && break
+    sleep 0.5
+  done
+  face_log | grep -E "\( *$first\).*scan_batch photos=[1-9]" ||
+    { echo "::error::#43 the first worker process scanned nothing"; exit 1; }
+  if face_log | grep -E "\( *$first\).*scan_rate"; then
+    echo "::error::#43 the first worker run ended before the kill; not mid-scan"; exit 1
+  fi
+  [[ "$(app_pid)" == "$first" ]] || { echo "::error::#43 worker pid $first gone before kill"; exit 1; }
+  echo "#43: SIGKILL worker process $first mid-run"
+  kill_app
+  second="$(wait_restore_in_new_pid "$first")" || {
+    kill43_diagnostics; echo "::error::#43 no restore after the kill"; exit 1; }
+  echo "#43: WorkManager restarted the scan in process $second"
+  for _ in $(seq 1 120); do
+    face_log | grep -qE "\( *$second\).*scan_batch photos=[1-9]" && break
+    sleep 1
+  done
+  face_log | grep -E "\( *$second\).*scan_batch photos=[1-9]" || {
+    echo "::error::#43 the restarted worker scanned nothing"; exit 1; }
+  adb shell dumpsys battery unplug
+  kill_app
+  if timeout 30 adb logcat -d | grep -E 'START u0 .*cmp=nl[.]atlas[.]gallery/'; then
+    echo "::error::#43 an Activity was started; the resume must not need one"; exit 1
+  fi
+  if timeout 30 adb logcat -d -b crash -t 500 |
+    grep -E 'FATAL EXCEPTION|Process nl[.]atlas[.]gallery.*crashed'; then
+    echo "::error::#43 the worker process crashed"; exit 1
+  fi
+  run_kill_phase verify verifyAfterKill
+  adb shell dumpsys battery reset
+  run_kill_phase cleanup cleanupAfterKill
+  adb shell pm clear nl.atlas.gallery
+  echo "PASS: #43 a face scan killed mid-run (SIGKILL) resumed in a new worker process without the Activity"
+fi
+
+# The candidate UI tests above assert three-column geometry and exercise
+# Albums menus. Run only the paired theme capture here with the same synthetic
+# fixture as the baseline. Shard 1 owns the candidate captures; shard 0 owns
+# the pre-upgrade baseline captures. In an unsharded run both happen here.
+if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
+  ( "$SHARD_INDEX" == "1" || "$SHARD_COUNT" == "1" ) ]]; then
+  adb install -r "$NEW"
+  adb install -r "$TEST"
+  capture_albums_grid "after" "light"
+  capture_albums_grid "after" "dark"
+  for mode in light dark; do
+    for scale in 100 200; do capture_brand_l2 after "$mode" "$scale"; done
+  done
+fi
+
+# UI evidence (#588, #586): discovery and checks live in scripts/ci_ui_evidence.sh;
+# the expected names are declared per feature in scripts/ui-evidence.d/.
+# A shard pulls only its own screenshots; the aggregate emulator-ui job
+# checks that the shards together saved the whole set.
+if [[ "$SHARD_COUNT" -gt 1 ]]; then
+  bash scripts/ci_ui_evidence.sh pull-some
+else
+  bash scripts/ci_ui_evidence.sh pull
+  bash scripts/ci_ui_evidence.sh verify
+fi
+ | tail -1 || true)"
   [[ -n "$readiness" ]] || { echo "::error::Missing People/Settings readable-state timing"; exit 1; }
   echo "ATLAS_READINESS1045 $readiness (synthetic emulator, one readable-state observation each)"
   if timeout 30 adb logcat -d -b crash -t 500 |
