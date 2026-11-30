@@ -223,8 +223,15 @@ internal object GalleryInventoryCacheCodec {
  * encoder cannot publish after access loss. The lock protects both the
  * final rename and deletion (including the temporary file).
  */
-internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
+internal class GalleryInventoryCacheFile private constructor(
+    fileProvider: () -> File,
+    private val openForRead: (File) -> InputStream
+) {
+    constructor(fileProvider: () -> File) : this(fileProvider, { it.inputStream() })
     constructor(file: File) : this({ file })
+    // Test seam for the existing open/use/close boundary, not a second read.
+    internal constructor(file: File, openForRead: (File) -> InputStream) :
+        this({ file }, openForRead)
 
     /**
      * #435: resolved on first IO, never in the constructor. Reading
@@ -273,7 +280,7 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
                         sink.report(stage, outcome, error)
                     }
                 }
-                val result = file.inputStream().use {
+                val result = openForRead(file).use {
                     GalleryInventoryCacheCodec.decode(it, decoder, checkActive)
                 }
                 // Only report terminal success/null after close succeeded.
