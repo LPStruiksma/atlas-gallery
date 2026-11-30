@@ -13,7 +13,9 @@ class ReviewedPeopleProjection(
     val people: List<PersonEntry>,
     val permissionEpoch: String,
     val profiles: List<PeopleProfileUi>,
-    val ambiguousPathCount: Int
+    val ambiguousPathCount: Int,
+    /** At most four distinct authorized full-photo records per reviewed person. */
+    val recentPhotosByPersonId: Map<Long, List<MediaRecord>> = emptyMap()
 ) {
     init { require(permissionEpoch.isNotBlank()) }
 }
@@ -28,6 +30,17 @@ fun currentReviewedPeopleProjectionOrNull(
         it.permissionEpoch == permissionEpoch &&
         it.source === media && it.people === people
 }?.profiles
+
+/** The strip shares the same exact source, roster and grant publication fence. */
+fun currentReviewedPeopleCollectionStripsOrNull(
+    projection: ReviewedPeopleProjection?,
+    media: List<MediaRecord>,
+    people: List<PersonEntry>,
+    permissionEpoch: String?
+): Map<Long, List<MediaRecord>>? =
+    projection?.takeIf {
+        currentReviewedPeopleProjectionOrNull(it, media, people, permissionEpoch) != null
+    }?.recentPhotosByPersonId
 
 /**
  * One inventory pass; restrict to the exact reviewed V4 paths and current
@@ -74,9 +87,32 @@ fun buildReviewedPeopleProjection(
     }
     cancellationCheckpoint()
 
+    val recentPhotosByPersonId = HashMap<Long, List<MediaRecord>>(people.size)
+    val newestFirst = compareByDescending<MediaRecord> { it.takenAtMillis }
+        .thenByDescending { it.id }.thenBy { it.uri }
     val profiles = people.mapIndexed { index, person ->
         if ((index and 31) == 0) cancellationCheckpoint()
         val matched = person.imagePaths.distinct().filter { it in unique }
+        // Use the exact same path resolution as the existing reviewed profile.
+        // Keep only four references while scanning, including duplicate-URI
+        // aliases; never sort or retain a whole second per-person album.
+        val strip = ArrayList<MediaRecord>(4)
+        matched.forEachIndexed { photoIndex, path ->
+            if ((photoIndex and 511) == 0) cancellationCheckpoint()
+            val photo = unique.getValue(path)
+            val duplicate = strip.indexOfFirst { it.hasSameUri(photo) }
+            if (duplicate >= 0) {
+                if (newestFirst.compare(photo, strip[duplicate]) >= 0) return@forEachIndexed
+                strip.removeAt(duplicate)
+            }
+            val insertion = strip.indexOfFirst { newestFirst.compare(photo, it) < 0 }
+                .let { if (it < 0) strip.size else it }
+            if (insertion < 4) {
+                if (strip.size == 4) strip.removeAt(3)
+                strip.add(insertion, photo)
+            }
+        }
+        recentPhotosByPersonId[person.id] = strip.toList()
         PeopleProfileUi(
             personId = person.id,
             name = person.name,
@@ -90,6 +126,7 @@ fun buildReviewedPeopleProjection(
     cancellationCheckpoint()
     return ReviewedPeopleProjection(
         source = media, people = people, permissionEpoch = permissionEpoch,
-        profiles = profiles, ambiguousPathCount = ambiguous.size
+        profiles = profiles, ambiguousPathCount = ambiguous.size,
+        recentPhotosByPersonId = recentPhotosByPersonId
     )
 }
