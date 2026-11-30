@@ -165,8 +165,8 @@ class SharedContractTest {
             "revision" to "10", "invite" to "secret-value")
         val diagnostic = Diagnostic.from(record, setOf("secret-value"))
         assertEquals("timeout [omitted]", diagnostic.entries.toMap()["reason"])
-        assertEquals("raw trace 123", diagnostic.fields["novel"])
-        assertEquals("10", diagnostic.fields["revision"])
+        assertEquals("raw trace 123", diagnostic.entries.toMap()["novel"])
+        assertEquals("10", diagnostic.entries.toMap()["revision"])
         assertFalse(diagnostic.toString().contains("secret-value"))
     }
 }
