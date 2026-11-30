@@ -11,6 +11,9 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.net.Uri
+import android.os.BatteryManager
+import android.os.Build
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
@@ -38,12 +41,16 @@ import nl.atlas.gallery.featureface.embed.FaceEmbeddingPipeline
 import nl.atlas.gallery.featureface.onnx.FaceOnnxThreads
 import nl.atlas.gallery.featureface.onnx.OnnxFaceDetector
 import nl.atlas.gallery.featureface.onnx.OnnxFaceEmbedder
+import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featureface.onnx.SyntheticFace
+import nl.atlas.gallery.featureface.toDurableFaceKey
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
 import nl.atlas.gallery.featureface.work.PeopleScanWorkScheduler
 import nl.atlas.gallery.featureface.work.runPeopleScanBatch
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
+import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,13 +66,22 @@ import org.junit.runner.RunWith
  * End-to-end runs over the same photos, each on a fresh private store:
  *  - `in_process.<config>`: the worker's batch function in a loop, with
  *    per-stage timers around decode, YuNet and SFace (the rest is claim,
- *    guards and the store write): `warmup` (discarded: the first run pays
- *    cold caches), `before` (the old fixed 2 ORT threads), `after` (the
- *    production thread budget) and `before_again` (drift check);
+ *    guards and the store write); ONNX session creation is timed apart as
+ *    `model_load_ms` (inside the wall time, like the worker);
+ *  - PERF-4A (#1058): `warmup_1t` and `warmup_2t` (discarded), then three
+ *    matched 1 -> 2 -> 1 intra-op thread groups, quality on. Each group's
+ *    gain is the 2-thread rate over the mean of its two bracketing 1-thread
+ *    rates; a group whose 1-thread rates drift more than 5% is invalid.
+ *  - COVER-0b: quality off/on/off at the production thread budget;
  *  - `workmanager`: the production scheduler and setup, so the run includes
  *    the WorkManager hand-over between bounded batches.
- * Prints one JSON object on logcat `ATLAS_SCALE` (CI dumps that tag) and
- * `ATLAS_FACE scan_rate`. Timings never fail the test.
+ * Every quality-on run must process all 24 photos (0 failed, queued or
+ * running, 48 faces, the batch loop ending on NO_PENDING) and persist exactly
+ * the same observations and embeddings as `g1_1t_a`: per source and ordinal,
+ * raw float bits of box, quality and vector, frame, quality version, source
+ * revision and model. Those are asserted; timings never fail the test.
+ * Logcat `ATLAS_SCALE`: one `face_threads_run` line per run and one summary
+ * line (aggregates only: no vector, pixel or media value is logged).
  */
 @RunWith(AndroidJUnit4::class)
 class FaceScanThroughputBenchmarkTest {
@@ -77,6 +93,8 @@ class FaceScanThroughputBenchmarkTest {
         private const val FOLDER = "Pictures/ATLAS-Bench-552/"
         /** Measurement-only switch for a PR head; the merged default is opt-in. */
         private const val RUN_BY_DEFAULT = false
+        /** Seeded fixture: photos carry 1, 2, 3 drawn faces in turn. */
+        private const val EXPECTED_FACES = 48
     }
 
     private val target = InstrumentationRegistry.getInstrumentation().targetContext
@@ -88,10 +106,11 @@ class FaceScanThroughputBenchmarkTest {
 
     private val production = Setup(FaceOnnxThreads.intraOp)
     private val setups = linkedMapOf(
-        "warmup" to Setup(2),
-        "before" to Setup(2),
-        "after" to production,
-        "before_again" to Setup(2),
+        "warmup_1t" to Setup(1),
+        "warmup_2t" to Setup(2),
+        "g1_1t_a" to Setup(1), "g1_2t" to Setup(2), "g1_1t_b" to Setup(1),
+        "g2_1t_a" to Setup(1), "g2_2t" to Setup(2), "g2_1t_b" to Setup(1),
+        "g3_1t_a" to Setup(1), "g3_2t" to Setup(2), "g3_1t_b" to Setup(1),
         // COVER-0b: same ORT threads, same synthetic source, separate fresh
         // stores; off/on/off order exposes thermal or cache drift.
         "quality_off" to Setup(FaceOnnxThreads.intraOp, quality = false),
@@ -103,20 +122,42 @@ class FaceScanThroughputBenchmarkTest {
         val decodeNs = AtomicLong()
         val yunetNs = AtomicLong()
         val sfaceNs = AtomicLong()
+        val loadNs = AtomicLong()
+        val loads = AtomicLong()
         val faces = AtomicLong()
         val photos = AtomicLong()
     }
 
+    /** One persisted face, compared by source ordinal and face ordinal; raw bits, never rounded. */
+    private data class StoredFace(
+        val boxBits: List<Int>, val frameMs: Long?, val qualityBits: Int?,
+        val qualityVersion: Int?, val belowFloor: Boolean?,
+        val revision: String, val model: String, val vectorBits: List<Int>
+    )
+
+    /** A run's timing JSON, its persisted faces per source and any validity problems. */
+    private class Run(val json: JSONObject, val faces: List<List<StoredFace>>, val problems: List<String>)
+
     @Test fun measureFaceScanThroughput() {
         assumeTrue("opt-in: -e $ARG true", enabled)
         val rows = insertSyntheticPhotos()
-        val report = JSONObject().put("bench", "face_scan_552").put("photos", rows.size)
-            .put("source_px", "${WIDTH}x$HEIGHT")
+        val report = JSONObject().put("bench", "face_scan_552").put("unit", "perf_4a_1058")
+            .put("photos", rows.size).put("source_px", "${WIDTH}x$HEIGHT")
+        val problems = ArrayList<String>()
         try {
             report.put("cpus", Runtime.getRuntime().availableProcessors())
                 .put("intra_op_threads", FaceOnnxThreads.intraOp)
+                .put("api", Build.VERSION.SDK_INT).put("abi", Build.SUPPORTED_ABIS.firstOrNull())
+                .put("cpu_model", cpuModel()).put("device", "${Build.MANUFACTURER}/${Build.MODEL}")
+                .put("power_start", powerState())
+            val results = LinkedHashMap<String, Run>()
+            for ((name, setup) in setups) {
+                val run = inProcess(rows, setup, name)
+                results[name] = run
+                Log.i("ATLAS_SCALE", "face_threads_run " + run.json)
+            }
             val runs = JSONObject()
-            for ((name, setup) in setups) runs.put(name, inProcess(rows, setup).put("setup", setup.toString()))
+            for ((name, run) in results) runs.put(name, run.json)
             report.put("in_process", runs)
             val offA = runs.getJSONObject("quality_off").getDouble("photos_per_s_exact")
             val offB = runs.getJSONObject("quality_off_again").getDouble("photos_per_s_exact")
@@ -124,18 +165,118 @@ class FaceScanThroughputBenchmarkTest {
             val baseline = (offA + offB) / 2.0
             val regression = if (baseline > 0.0) 100.0 * (1.0 - on / baseline)
                 else Double.NaN
-            report.put("quality_regression_percent", regression)
+            report.put("quality_regression_percent", finite(regression))
                 .put("quality_within_5pct", regression.isFinite() && regression <= 5.0)
                 .put("quality_off_drift_percent",
-                    if (offA > 0.0) 100.0 * (offB / offA - 1.0) else Double.NaN)
-            report.put("workmanager", workManager(rows, production))
+                    finite(if (offA > 0.0) 100.0 * (offB / offA - 1.0) else Double.NaN))
+            // Validity of every run; exact persisted equality for every quality-on run.
+            val reference = checkNotNull(results["g1_1t_a"])
+            val equality = JSONObject()
+            for ((name, run) in results) {
+                problems += run.problems.map { "$name: $it" }
+                if (!setups.getValue(name).quality) continue
+                val diff = firstDifference(reference.faces, run.faces)
+                equality.put(name, diff ?: "equal")
+                if (diff != null) problems += "$name differs from g1_1t_a: $diff"
+            }
+            report.put("equality_vs_g1_1t_a", equality)
+                .put("equality_all", equality.keys().asSequence().all { equality.get(it) == "equal" })
+            report.put("thread_gate", threadGate(results))
+            val wm = workManager(rows, production)
+            report.put("workmanager", wm)
+            if (wm.optBoolean("timed_out")) problems += "workmanager: timed out"
+            if (wm.optInt("failed") != 0) problems += "workmanager: ${wm.optInt("failed")} failed"
+            report.put("power_end", powerState())
         } finally {
             for (row in rows) target.contentResolver.delete(Uri.parse(row.uri), null, null)
         }
+        report.put("problems", JSONArray(problems))
         val text = report.toString()
-        Log.i("ATLAS_SCALE", text)
-        Log.i("ATLAS_FACE", "scan_rate $text")
+        // Logcat cuts a line near 4 KB: print the summary in chunks a reader can join.
+        text.chunked(3000).forEachIndexed { i, part -> Log.i("ATLAS_SCALE", "face_threads_summary $i $part") }
+        Log.i("ATLAS_FACE", "scan_rate ${report.optJSONObject("thread_gate")}")
         println(text)
+        assertTrue("PERF-4A validity/equality: $problems", problems.isEmpty())
+    }
+
+    /**
+     * #1058 timing verdict, reported only. photos/min = processed x 60000 / wall_ms.
+     * A group is valid when its three runs are valid and its 1-thread rates
+     * drift at most 5%; the candidate threshold is a median paired gain of at
+     * least 30% over at least three valid groups.
+     */
+    private fun threadGate(results: Map<String, Run>): JSONObject {
+        val groups = JSONArray()
+        val gains = ArrayList<Double>()
+        for (g in 1..3) {
+            val a = results.getValue("g${g}_1t_a"); val two = results.getValue("g${g}_2t")
+            val b = results.getValue("g${g}_1t_b")
+            val ra = a.json.getDouble("photos_per_min"); val r2 = two.json.getDouble("photos_per_min")
+            val rb = b.json.getDouble("photos_per_min")
+            val base = (ra + rb) / 2.0
+            val gain = if (base > 0.0) 100.0 * (r2 / base - 1.0) else Double.NaN
+            val drift = if (ra > 0.0) 100.0 * (rb / ra - 1.0) else Double.NaN
+            val valid = a.problems.isEmpty() && two.problems.isEmpty() && b.problems.isEmpty() &&
+                drift.isFinite() && Math.abs(drift) <= 5.0 && gain.isFinite()
+            if (valid) gains += gain
+            groups.put(JSONObject().put("group", g).put("one_thread_a_per_min", ra)
+                .put("two_thread_per_min", r2).put("one_thread_b_per_min", rb)
+                .put("baseline_per_min", base).put("gain_percent", finite(gain))
+                .put("baseline_drift_percent", finite(drift)).put("valid", valid))
+        }
+        val median = gains.sorted().let { if (it.isEmpty()) Double.NaN
+            else if (it.size % 2 == 1) it[it.size / 2] else (it[it.size / 2 - 1] + it[it.size / 2]) / 2.0 }
+        val verdict = when {
+            gains.size < 3 -> "inconclusive"
+            median >= 30.0 -> "meets_30pct"
+            else -> "below_30pct"
+        }
+        return JSONObject().put("groups", groups).put("valid_groups", gains.size)
+            .put("median_gain_percent", finite(median)).put("verdict", verdict)
+    }
+
+    private fun firstDifference(a: List<List<StoredFace>>, b: List<List<StoredFace>>): String? {
+        if (a.size != b.size) return "source count ${a.size} vs ${b.size}"
+        for (i in a.indices) {
+            if (a[i].size != b[i].size) return "source $i faces ${a[i].size} vs ${b[i].size}"
+            for (j in a[i].indices) {
+                val x = a[i][j]; val y = b[i][j]
+                val field = when {
+                    x.boxBits != y.boxBits -> "box"
+                    x.frameMs != y.frameMs -> "frame"
+                    x.qualityBits != y.qualityBits -> "quality_score"
+                    x.qualityVersion != y.qualityVersion -> "quality_version"
+                    x.belowFloor != y.belowFloor -> "quality_floor"
+                    x.revision != y.revision -> "revision"
+                    x.model != y.model -> "model"
+                    x.vectorBits.size != y.vectorBits.size -> "vector_dimension"
+                    x.vectorBits != y.vectorBits ->
+                        "vector (${x.vectorBits.indices.count { x.vectorBits[it] != y.vectorBits[it] }} components)"
+                    else -> null
+                }
+                if (field != null) return "source $i face $j $field"
+            }
+        }
+        return null
+    }
+
+    /** Android's JSONObject refuses NaN: keep the reason as text instead. */
+    private fun finite(x: Double): Any = if (x.isFinite()) x else "not_finite:$x"
+
+    private fun cpuModel(): String? = try {
+        File("/proc/cpuinfo").readLines().firstOrNull {
+            it.startsWith("model name") || it.startsWith("Hardware") || it.startsWith("CPU part")
+        }?.substringAfter(':')?.trim()
+    } catch (e: java.io.IOException) { "unreadable: ${e.javaClass.simpleName}: ${e.message}" }
+
+    /** Thermal status, headroom and charging, so a hot or unplugged pass shows in the record. */
+    private fun powerState(): JSONObject {
+        val pm = target.getSystemService(PowerManager::class.java)
+        val bm = target.getSystemService(BatteryManager::class.java)
+        return JSONObject().put("thermal_status", pm.currentThermalStatus)
+            .put("thermal_headroom_10s", finite(pm.getThermalHeadroom(10).toDouble()))
+            .put("charging", bm.isCharging)
+            .put("battery_percent", bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
     }
 
     /** Synthetic camera-sized JPEGs with 1-3 drawn faces each, in this app's own folder. */
@@ -204,9 +345,12 @@ class FaceScanThroughputBenchmarkTest {
 
     /** The production pipeline, with stage timers; the drawn face scores ~0.91. */
     private fun timedPipeline(t: Timers, setup: Setup): FaceEmbeddingPipeline {
+        val l0 = System.nanoTime()
         val detector = OnnxFaceDetector.fromAssets(target.assets, scoreThreshold = 0.6f,
             intraOpThreads = setup.threads)
         val embedder = OnnxFaceEmbedder.fromAssets(target.assets, intraOpThreads = setup.threads)
+        t.loadNs.addAndGet(System.nanoTime() - l0)
+        t.loads.incrementAndGet()
         return FaceEmbeddingPipeline(detector.detectorVersion, embedder.embedderVersion) { frame ->
             val bitmap = (frame as AndroidBitmapFaceFrame).bitmap
             val d0 = System.nanoTime()
@@ -265,20 +409,26 @@ class FaceScanThroughputBenchmarkTest {
         val photos = t.photos.get().coerceAtLeast(1)
         fun ms(ns: Long) = Math.round(ns / 1e5) / 10.0
         val decode = ms(t.decodeNs.get()); val yunet = ms(t.yunetNs.get()); val sface = ms(t.sfaceNs.get())
+        val load = ms(t.loadNs.get())
         return JSONObject()
             .put("processed", processed)
             .put("faces", t.faces.get())
             .put("wall_ms", Math.round(wallMs))
+            .put("wall_ms_exact", wallMs)
+            .put("photos_per_min", processed * 60_000.0 / wallMs.coerceAtLeast(1.0))
+            .put("model_load_ms", load).put("model_loads", t.loads.get())
+            .put("photos_per_min_excl_model_load",
+                processed * 60_000.0 / (wallMs - load).coerceAtLeast(1.0))
             .put("photos_per_s", Math.round(processed * 10_000.0 / wallMs) / 10.0)
             .put("photos_per_s_exact", processed * 1000.0 / wallMs.coerceAtLeast(1.0))
             .put("decode_ms_per_photo", Math.round(decode * 10 / photos) / 10.0)
             .put("yunet_ms_per_photo", Math.round(yunet * 10 / photos) / 10.0)
             .put("sface_ms_per_face", Math.round(sface * 10 / t.faces.get().coerceAtLeast(1)) / 10.0)
-            .put("other_ms_per_photo",
-                Math.round((wallMs - decode - yunet - sface) * 10 / photos) / 10.0)
+            .put("residual_ms_per_photo",
+                Math.round((wallMs - load - decode - yunet - sface) * 10 / photos) / 10.0)
     }
 
-    private fun inProcess(rows: List<FaceVisibleMedia>, setup: Setup): JSONObject {
+    private fun inProcess(rows: List<FaceVisibleMedia>, setup: Setup, name: String): Run {
         val dir = File(target.cacheDir, "bench-552-a-" + UUID.randomUUID())
         val t = Timers()
         val (host, store) = host(dir, t, setup, object : PeopleScanScheduling {
@@ -290,16 +440,55 @@ class FaceScanThroughputBenchmarkTest {
         try {
             host.start("bench-grant-a", rows)
             val epoch = checkNotNull(host.displayEpoch("bench-grant-a"))
+            val thermalBefore = powerState()
+            val stops = LinkedHashMap<String, Int>()
+            var ended = "guard"
             val start = SystemClock.elapsedRealtimeNanos()
             var guard = 0
             while (guard++ < 200) {
                 val batch = runBlocking { runPeopleScanBatch(target, thermalAllowed = { true }) { false } }
-                    ?: break
-                if (batch.stop == FaceBatchStop.NO_PENDING) break
+                if (batch == null) { ended = "null_batch"; break }
+                stops.merge(batch.stop.name, 1, Int::plus)
+                if (batch.stop == FaceBatchStop.NO_PENDING) { ended = "NO_PENDING"; break }
             }
             val wallMs = (SystemClock.elapsedRealtimeNanos() - start) / 1e6
             val progress = checkNotNull(store.progress(epoch))
-            return summary(t, wallMs, progress.processed)
+            val faces = rows.map { row ->
+                val key = row.toDurableFaceKey().canonicalMediaKey
+                val vectors = store.embeddingRecords(epoch, key).associateBy { it.nativeFaceUid }
+                store.observationRecords(epoch, key).map { o ->
+                    val e = vectors[o.nativeFaceUid]
+                    val v = e?.vector ?: FloatArray(0)
+                    StoredFace(
+                        listOf(o.box.left, o.box.top, o.box.right, o.box.bottom).map { it.toRawBits() },
+                        o.frameMs, o.quality?.score?.toRawBits(), o.quality?.qualityVersion,
+                        o.quality?.belowSizeFloor, e?.mediaRevision ?: "missing",
+                        e?.modelVersion ?: "missing", v.map { it.toRawBits() })
+                }
+            }
+            val problems = ArrayList<String>()
+            if (ended != "NO_PENDING") problems += "batch loop ended on $ended (stops $stops)"
+            if (progress.processed != rows.size) problems += "processed ${progress.processed} of ${rows.size}"
+            if (progress.failed != 0) problems += "failed ${progress.failed}"
+            if (progress.pending != 0) problems += "queued ${progress.pending}"
+            if (progress.running != 0) problems += "running ${progress.running}"
+            if (progress.observations != EXPECTED_FACES) problems += "observations ${progress.observations}"
+            val stored = faces.sumOf { it.size }
+            if (stored != EXPECTED_FACES) problems += "readable faces $stored"
+            val missing = faces.sumOf { s -> s.count { it.model == "missing" } }
+            if (setup.quality && missing != 0) problems += "faces without embedding $missing"
+            val badVectors = faces.sumOf { s -> s.count { f -> f.model != "missing" &&
+                (f.vectorBits.size != SFaceModel.DIMENSION ||
+                    f.vectorBits.any { !Float.fromBits(it).isFinite() }) } }
+            if (badVectors != 0) problems += "vectors with wrong dimension or non-finite values $badVectors"
+            val json = summary(t, wallMs, progress.processed).put("name", name)
+                .put("setup", setup.toString()).put("failed", progress.failed)
+                .put("queued", progress.pending).put("running", progress.running)
+                .put("observations", progress.observations).put("embeddings", stored - missing)
+                .put("batch_stops", JSONObject(stops as Map<*, *>)).put("ended", ended)
+                .put("power_before", thermalBefore).put("power_after", powerState())
+                .put("valid", problems.isEmpty())
+            return Run(json, faces, problems)
         } finally {
             host.revoke()
             PeopleScanWorkRuntime.clear()
@@ -323,14 +512,18 @@ class FaceScanThroughputBenchmarkTest {
             val epoch = checkNotNull(host.displayEpoch("bench-grant-b"))
             val deadline = SystemClock.elapsedRealtime() + 240_000
             var processed = 0
+            var failed = 0
             while (SystemClock.elapsedRealtime() < deadline) {
                 val p = store.progress(epoch)
-                processed = (p?.processed ?: 0) + (p?.failed ?: 0)
-                if (processed >= rows.size) break
+                processed = p?.processed ?: 0
+                failed = p?.failed ?: 0
+                if (processed + failed >= rows.size) break
                 Thread.sleep(50)
             }
             val wallMs = (SystemClock.elapsedRealtimeNanos() - start) / 1e6
-            return summary(t, wallMs, processed).put("timed_out", processed < rows.size)
+            // #1058: only successful rows count as throughput; failures are reported apart.
+            return summary(t, wallMs, processed).put("failed", failed)
+                .put("timed_out", processed + failed < rows.size)
         } finally {
             PeopleScanWorkScheduler.cancel(target)
             host.revoke()
