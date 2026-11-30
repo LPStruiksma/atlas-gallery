@@ -16,6 +16,11 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.toSize
+import android.os.SystemClock
+import android.util.Log
+import android.view.View
+import android.view.ViewTreeObserver
+import android.view.WindowInsets
 import kotlin.math.abs
 
 /**
@@ -72,7 +77,32 @@ fun ComposeTestRule.tap(
 /** Sends the checked pointer tap and returns the point it went to, in root px. */
 private fun ComposeTestRule.pointerTap(matcher: SemanticsMatcher, useUnmergedTree: Boolean): Offset {
     val target = awaitTappable(matcher, useUnmergedTree)
-    val before = target.fetchSemanticsNode().wholeInRoot()
+    // #1323 diagnostic trace (throwaway branch only): passive reads, no waits
+    // or shell calls inside the DOWN..UP interval.
+    val traceViews = rootViews()
+    val traceId = "${SystemClock.uptimeMillis()}"
+    val layouts = java.util.Collections.synchronizedList(ArrayList<String>())
+    val listeners = onMainThread {
+        traceViews.map { v ->
+            val l = ViewTreeObserver.OnGlobalLayoutListener {
+                layouts += "t=${SystemClock.uptimeMillis()} ${v.traceState()}"
+            }
+            v.viewTreeObserver.addOnGlobalLayoutListener(l)
+            v to l
+        }
+    }
+    fun trace(phase: String, node: SemanticsNode?) {
+        val views = runCatching { onMainThread { traceViews.map { it.traceState() } } }.getOrNull()
+        Log.i(TEST_KIT_LOG_TAG, "TRACE1323 $traceId $phase ${matcher.description} " +
+            "t=${SystemClock.uptimeMillis()} clock=${mainClock.currentTime} " +
+            "auto=${mainClock.autoAdvance} line=${testLine()} " +
+            "node=${node?.wholeInRoot()?.px()} parent=${node?.parent?.wholeInRoot()?.px()} " +
+            "root=${node?.let { generateSequence(it) { n -> n.parent }.last().wholeInRoot().px() }} " +
+            "views=$views")
+    }
+    val beforeNode = target.fetchSemanticsNode()
+    trace("before", beforeNode)
+    val before = beforeNode.wholeInRoot()
     // The click advances the Compose clock by one frame between DOWN and UP.
     // Hold the clock otherwise, so the position read after UP is the one the
     // pointer met and not yet the result of the click itself.
@@ -84,6 +114,13 @@ private fun ComposeTestRule.pointerTap(matcher: SemanticsMatcher, useUnmergedTre
     } finally {
         mainClock.autoAdvance = autoAdvance
     }
+    trace("after", runCatching { target.fetchSemanticsNode() }.getOrNull())
+    // Post-UP: passive frame samples, read after the assertion inputs are fixed.
+    runCatching { sampleOnFrames(6) { traceViews.map { it.traceState() } } }.getOrNull()
+        ?.forEachIndexed { i, v -> Log.i(TEST_KIT_LOG_TAG, "TRACE1323 $traceId postframe$i t=${SystemClock.uptimeMillis()} views=$v") }
+    trace("post", runCatching { target.fetchSemanticsNode() }.getOrNull())
+    onMainThread { listeners.forEach { (v, l) -> v.viewTreeObserver.removeOnGlobalLayoutListener(l) } }
+    synchronized(layouts) { layouts.forEach { Log.i(TEST_KIT_LOG_TAG, "TRACE1323 $traceId layout $it") } }
     if (after != null && after != before) {
         throw AssertionError("tap(${matcher.description}): the node moved while the pointer " +
             "was down, from ${before.px()} to ${after.px()}. The touch may have missed it. " +
@@ -197,3 +234,21 @@ internal fun SemanticsNode.label(): String {
 
 private fun Rect.px(): String =
     "${left.toInt()},${top.toInt()}..${right.toInt()},${bottom.toInt()} px"
+
+/** #1323 diagnostic: window identity, size, place and raw insets of a Compose root view. */
+private fun View.traceState(): String {
+    val insets = rootWindowInsets
+    fun t(type: Int) = insets?.getInsets(type)?.toString() ?: "-"
+    val loc = IntArray(2).also { getLocationOnScreen(it) }
+    val win = IntArray(2).also { getLocationInWindow(it) }
+    val cfg = resources.configuration
+    return "[view@${Integer.toHexString(System.identityHashCode(this))} " +
+        "root@${Integer.toHexString(System.identityHashCode(rootView))} " +
+        "size=${width}x$height rootSize=${rootView.width}x${rootView.height} " +
+        "screen=${loc[0]},${loc[1]} inWindow=${win[0]},${win[1]} " +
+        "nav=${t(WindowInsets.Type.navigationBars())} status=${t(WindowInsets.Type.statusBars())} " +
+        "ime=${t(WindowInsets.Type.ime())} cutout=${t(WindowInsets.Type.displayCutout())} " +
+        "gestures=${t(WindowInsets.Type.systemGestures())} focus=${hasWindowFocus()} " +
+        "dpi=${resources.displayMetrics.densityDpi} cfgDpi=${cfg.densityDpi} " +
+        "cfg=${cfg.screenWidthDp}x${cfg.screenHeightDp}dp layoutReq=$isLayoutRequested]"
+}

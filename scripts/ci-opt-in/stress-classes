@@ -1,0 +1,5 @@
+# #1323 diagnostic: each original failing test right after its suite predecessor
+1 nl.atlas.gallery.StoriesHostRouteTest#hoistedPlaybackSurvivesTheViewerRouteButNotANewRevision
+1 nl.atlas.gallery.StoriesJourneyTest#hiddenAlbumMomentsDisappearAndRemainingMomentsOpen
+1 nl.atlas.gallery.SettingsBackNavigationJourneyTest#systemBackClosesSettingsOnEveryOriginTabWithoutChangingIt
+1 nl.atlas.gallery.SettingsBackNavigationJourneyTest#diagnosticsIsDismissedBeforeSettingsAndHeaderBackKeepsPeople
