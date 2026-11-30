@@ -725,6 +725,27 @@ def product_positive_controls():
         else:
             fail("provider-phase-grant-lost", "product positive negative control accepted")
 
+def product_direct_denial_record(rr):
+    need(rr["released"] is True and rr["ownerFinished"] is False
+         and rr["exceptionClass"] == "SecurityException"
+         and all(rr[k] is None for k in ("mime", "length", "sha256")),
+         "provider-phase-grant-lost", "product direct denials failed")
+
+def product_direct_denial_controls():
+    good = {"released": True, "ownerFinished": False, "exceptionClass": "SecurityException",
+            "mime": None, "length": None, "sha256": None}
+    product_direct_denial_record(good)
+    for value in (dict(good, released=False), dict(good, ownerFinished=True),
+                  dict(good, exceptionClass=None), dict(good, exceptionClass="UnexpectedDirectDenialOutcome"),
+                  dict(good, mime="image/png"), dict(good, length=69), dict(good, sha256="unexpected")):
+        try:
+            product_direct_denial_record(value)
+        except Failed as error:
+            need(str(error).startswith("provider-phase-grant-lost:"),
+                 "provider-phase-grant-lost", "product direct denial control wrong failure")
+        else:
+            fail("provider-phase-grant-lost", "product direct denial negative control accepted")
+
 def product_revoke_record(rr, phase):
     need(phase in ("revoke", "revoked-deny", "finish-revoked")
          and rr["released"] is True and rr["ownerFinished"] is False
@@ -966,6 +987,8 @@ try:
     product_positive_controls()
     product_terminal_controls()
     product_revoke_controls()
+    product_direct_denial_controls()
+    receipt["productDirectDenialRecordControls"] = "passed"
     receipt["productPositiveRecordControls"] = "passed"
     receipt["productTerminalRecordControls"] = "passed"
     receipt["productGrantParserControls"] = {"canonicalAccepted": True, "noncanonicalRejected": True, "invocationWitnessControlsPassed": True}
@@ -1570,7 +1593,7 @@ try:
         old_product_pid = pp["publisherPid"]
         def product_command(phase, grant_required=True):
             need(phase in ("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder",
-                           "revoke", "revoked-deny", "finish-revoked"),
+                           "revoke", "revoked-deny", "finish-revoked", "direct-denials"),
                  "provider-phases-missing", "unsupported product command")
             inv = uuid.uuid4().hex
             rn, pn = slot(R, inv), slot(PRODUCT, inv)
@@ -1584,6 +1607,8 @@ try:
             same_owner(first_product, result)
             if phase in ("holder", "finish-owner", "deny", "finish-holder"):
                 product_terminal_record(result, phase)
+            elif phase == "direct-denials":
+                product_direct_denial_record(result)
             elif phase in ("revoke", "revoked-deny", "finish-revoked"):
                 product_revoke_record(result, phase)
             else:
@@ -1605,10 +1630,19 @@ try:
                      "provider-phase-grant-lost", "product grant or owner changed")
             return result, status
 
+        # Direct denials while the original exact read grant is still held.
+        need(grant(first_product, publisher=PRODUCT, product_mode=True) == snapshot,
+             "provider-phase-grant-lost", "product pre-denial grant changed")
+        denied_product, _ = product_command("direct-denials")
         read_again, _ = product_command("reread")
         _, before_status = product_command("status")
         need(before_status["publisherPid"] == old_product_pid,
              "actor-mismatch", "product publisher changed before kill")
+        receipt["productDirectDenials"] = {
+            "otherCanonicalTokenQueryReadDenied": True, "malformedAndTraversalQueryReadDenied": True,
+            "exactWritableDescriptorDenied": True, "sameExactReadGrant": True,
+            "positiveRereadAfterDenials": True, "grantCount": 1,
+            "recipientPid": denied_product["pid"], "publisherPid": old_product_pid}
         def product_eligible():
             need(process(PRODUCT, product_uid, "product-pre-kill-publisher", old_product_pid) == old_product_pid
                  and process(R, recipient_uid, "product-pre-kill-recipient", first_product["pid"]) == first_product["pid"],

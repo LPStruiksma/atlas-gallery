@@ -64,15 +64,15 @@ public final class RecipientActivity extends Activity {
                 || !new java.util.HashSet<>(java.util.Arrays.asList("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder",
                         "publisher-reject-phase", "publisher-reject-extra", "publisher-reject-invocation",
                         "publisher-reject-replay", "publisher-reject-second-grant", "caller-control",
-                        "revoke", "revoked-deny", "finish-revoked", "cancel-uncommitted", "canceled-post-kill", "finish-canceled")).contains(p)) return false;
+                        "revoke", "revoked-deny", "finish-revoked", "cancel-uncommitted", "canceled-post-kill", "finish-canceled", "direct-denials")).contains(p)) return false;
         if (!initial && productCase) {
             if (revokeCase) {
                 if (!("status".equals(p) || "revoke".equals(p) || "revoked-deny".equals(p)
                         || "finish-revoked".equals(p))) return false;
             } else if (!("reread".equals(p) || "post-kill".equals(p) || "status".equals(p)
                     || "holder".equals(p) || "finish-owner".equals(p) || "deny".equals(p)
-                    || "finish-holder".equals(p))) return false;
-        }
+                    || "finish-holder".equals(p) || "direct-denials".equals(p))) return false;
+        } else if (!initial && "direct-denials".equals(p)) return false;
         if (!initial && cancelCase != ("cancel-uncommitted".equals(p) || "canceled-post-kill".equals(p) || "finish-canceled".equals(p))) return false;
         if (!initial && cancelCase && (canceled != !"cancel-uncommitted".equals(p))) return false;
         if (!initial && ("revoke".equals(p) || "revoked-deny".equals(p) || "finish-revoked".equals(p))
@@ -157,7 +157,9 @@ public final class RecipientActivity extends Activity {
                         break;
                     default:
                         if (ownerFinished || holder != null) { failure("InvalidPhase"); return; }
-                        if ("cancel-uncommitted".equals(phase) || "canceled-post-kill".equals(phase)) {
+                        if ("direct-denials".equals(phase)) {
+                            productDirectDenials();
+                        } else if ("cancel-uncommitted".equals(phase) || "canceled-post-kill".equals(phase)) {
                             requestPublisher();
                         } else if ("finish-canceled".equals(phase)) {
                             publish(null, null, null, null, true);
@@ -253,6 +255,32 @@ public final class RecipientActivity extends Activity {
                 // Acquiring even an unused writable descriptor is a failure.
             }
         });
+    }
+
+    // Only the canonical retained synthetic grant and fixed derived alternatives.
+    // These are direct access denials, not provider-internal or MIME witnesses.
+    private void productDirectDenials() {
+        if (!productCase || !canonicalProductUri(retained)) { failure("InvalidPhase"); return; }
+        String prefix = "content://nl.atlas.gallery.share/v1/";
+        String token = retained.toString().substring(prefix.length());
+        String other = token.equals("AAAAAAAAAAAAAAAAAAAAAA")
+                ? "BAAAAAAAAAAAAAAAAAAAAA" : "AAAAAAAAAAAAAAAAAAAAAA";
+        Uri[] alternatives = {Uri.parse(prefix + other), Uri.parse(prefix + token + "/"),
+                Uri.parse(prefix + "../v1/" + token)};
+        boolean denied = true;
+        for (Uri alternative : alternatives) {
+            try { queryDenied(alternative); } catch (Exception e) { denied = false; }
+            try { readDenied(alternative); } catch (Exception e) { denied = false; }
+        }
+        try {
+            requireDenied(() -> {
+                try (android.os.ParcelFileDescriptor ignored =
+                             getContentResolver().openFileDescriptor(retained, "w")) {
+                    // Merely acquiring a writable descriptor is a failure.
+                }
+            });
+        } catch (Exception e) { denied = false; }
+        publish(null, null, null, denied ? "SecurityException" : "UnexpectedDirectDenialOutcome", true);
     }
 
     // Independent fresh-install control. No publisher Activity, grant or URI extra.
