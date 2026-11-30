@@ -59,6 +59,17 @@ class PerformanceAggregates(
     private var restored = false
     private var flushAfterRestore = false
 
+    /** Optional housekeeping must never prevent loading existing history. Called off Main. */
+    internal fun restoreFromStore(prune: () -> Unit, onPruneFailure: (Exception) -> Unit) {
+        val target = store ?: return
+        try {
+            prune()
+        } catch (failure: Exception) {
+            onPruneFailure(failure)
+        }
+        restore(target.load())
+    }
+
     /** Merge prior history ahead of new samples; called off Main. */
     fun restore(saved: Map<String, List<Double>>) {
         val flushRequested = synchronized(this) {
@@ -224,8 +235,12 @@ internal object PerformanceSession {
      */
     fun restoreSaved() {
         val installed = store ?: return
-        installed.pruneOldVersions(keepVersions = 10)
-        aggregate.restore(installed.load())
+        aggregate.restoreFromStore(
+            prune = { installed.pruneOldVersions(keepVersions = 10) },
+            onPruneFailure = { failure ->
+                android.util.Log.e("AtlasPerf", "Optional version prune failed", failure)
+            }
+        )
     }
 
     fun flush() {
