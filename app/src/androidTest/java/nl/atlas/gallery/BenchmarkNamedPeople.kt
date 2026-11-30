@@ -122,7 +122,7 @@ internal class BenchmarkNamedPeople : TestRule {
                 val revision = checkNotNull(revisions[key]) { "Owned benchmark photo ${photo.id} not staged" }
                 val uid = "%032x".format(index + 1)
                 db.execSQL("UPDATE catalog SET state='processed',taken_ms=? WHERE media_key=?",
-                    arrayOf(photo.takenAtMillis, key))
+                    arrayOf<Any?>(photo.takenAtMillis, key))
                 db.execSQL("INSERT INTO faces(media_key,ordinal,face_uid,l,t,r,b) VALUES(?,0,?,0.1,0.1,0.5,0.5)",
                     arrayOf(key, uid))
                 db.execSQL("INSERT INTO embeddings(face_uid,source_revision,model_version,vector) VALUES(?,?,?,X'00')",
