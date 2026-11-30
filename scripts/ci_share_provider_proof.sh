@@ -271,7 +271,87 @@ def variant_apk(variant):
     need(len(apks) == 1, "provider-phases-missing", variant + " APK missing or ambiguous")
     return apks[0]
 
-def select_product_variant(normal_manifest, normal_classes, ephemeral_digest):
+PRODUCT_STORE = PRODUCT + ".featureshare.ShareDerivativeStore"
+EQUIVALENCE_ERROR = "product-provider-equivalence-invalid"
+
+def source_equivalence(paths, manifest_paths):
+    main = pathlib.Path("app/src/main/java/nl/atlas/gallery/featureshare")
+    for name in ("ShareDerivativeProvider", "ShareDerivativeStore"):
+        candidates = {path for path in paths if path.name in (name + ".kt", name + ".java")}
+        need(candidates == {main / (name + ".kt")}, EQUIVALENCE_ERROR,
+             "missing or alternate source for " + name)
+    need(set(manifest_paths) == {pathlib.Path("app/src/main/AndroidManifest.xml")},
+         EQUIVALENCE_ERROR, "missing or alternate provider registration source")
+
+def provider_class_family(classes):
+    family = set()
+    for root in (PRODUCT_PROVIDER, PRODUCT_STORE):
+        need(root in classes, EQUIVALENCE_ERROR, "missing defined class " + root)
+        family.update(name for name in classes if name == root or name == root + "Kt"
+                      or name.startswith(root + "$") or name.startswith(root + "Kt$"))
+    return family
+
+def manifest_shape(node):
+    return (node.tag, tuple(sorted(node.attrib.items())), (node.text or "").strip(),
+            tuple(manifest_shape(child) for child in node))
+
+def equal_provider_manifest(normal, proof):
+    left, right = registration(normal), registration(proof)
+    need(left is not None and right is not None
+         and manifest_shape(left) == manifest_shape(right),
+         EQUIVALENCE_ERROR, "provider merged manifest declaration differs")
+
+def class_code(output, name):
+    descriptor = "L" + name.replace(".", "/") + ";"
+    rows = [line.strip() for line in output.splitlines() if line.strip().startswith(".class ")]
+    need(len(rows) == 1 and rows[0].split()[-1] == descriptor
+         and any(line.strip().startswith(".super ") for line in output.splitlines()),
+         EQUIVALENCE_ERROR, "missing or unexpected disassembly for " + name)
+    return output.strip()
+
+def compare_provider_code(normal_classes, proof_classes, read_normal, read_proof):
+    family = provider_class_family(normal_classes)
+    need(family == provider_class_family(proof_classes), EQUIVALENCE_ERROR,
+         "provider/store defined class families differ")
+    for name in sorted(family):
+        need(class_code(read_normal(name), name) == class_code(read_proof(name), name),
+             EQUIVALENCE_ERROR, "provider/store disassembly differs for " + name)
+    return len(family)
+
+def equivalence_controls():
+    main = pathlib.Path("app/src/main/java/nl/atlas/gallery/featureshare")
+    paths = {main / "ShareDerivativeProvider.kt", main / "ShareDerivativeStore.kt"}
+    manifests = {pathlib.Path("app/src/main/AndroidManifest.xml")}
+    classes = {PRODUCT_PROVIDER, PRODUCT_STORE, PRODUCT_STORE + "$Entry"}
+    def code(name):
+        return ".class public L" + name.replace(".", "/") + ";\n.super Ljava/lang/Object;\n"
+    def rejected(check):
+        try:
+            check()
+        except Failed as error:
+            need(str(error).startswith(EQUIVALENCE_ERROR + ":"), EQUIVALENCE_ERROR,
+                 "equivalence negative control wrong failure")
+        else:
+            fail(EQUIVALENCE_ERROR, "equivalence negative control accepted")
+    source_equivalence(paths, manifests)
+    rejected(lambda: source_equivalence(paths | {pathlib.Path("app/src/shareProof/java/ShareDerivativeStore.kt")}, manifests))
+    rejected(lambda: source_equivalence(paths - {main / "ShareDerivativeProvider.kt"}, manifests))
+    rejected(lambda: source_equivalence(paths, manifests | {pathlib.Path("app/src/shareProof/AndroidManifest.xml")}))
+    need(compare_provider_code(classes, classes, code, code) == 3, EQUIVALENCE_ERROR, "positive code control")
+    rejected(lambda: compare_provider_code(classes, classes - {PRODUCT_STORE + "$Entry"}, code, code))
+    rejected(lambda: compare_provider_code(classes, classes, code, lambda name: ""))
+    rejected(lambda: compare_provider_code(classes, classes, code,
+                                          lambda name: code(name) + ".field public changed:I\n"))
+    normal = ET.Element("manifest", {"package": PRODUCT})
+    app = ET.SubElement(normal, "application")
+    ET.SubElement(app, "provider", {NS+"name": PRODUCT_PROVIDER, NS+"authorities": AUTH, NS+"exported": "false"})
+    proof = ET.fromstring(ET.tostring(normal))
+    equal_provider_manifest(normal, proof)
+    proof.find("application/provider").set(NS+"exported", "true")
+    rejected(lambda: equal_provider_manifest(normal, proof))
+    receipt["providerEquivalenceControls"] = "passed"
+
+def select_product_variant(normal_manifest, normal_classes, ephemeral_digest, source_product, normal_apk):
     # Only the actual debug APK registration selects product mode; the fixture
     # capability and controls have already run. No product APK is installed yet.
     args = ["gradle", "--init-script", str(pathlib.Path.cwd() / "scripts/ci/central-mirror.init.gradle"),
@@ -334,6 +414,18 @@ def select_product_variant(normal_manifest, normal_classes, ephemeral_digest):
         classes = defined_classes(ordinary)
         ordinary_artifact(manifest(ordinary), classes, permission, proof_only)
         counts[variant] = len(classes)
+    # Compare actual debug/proof declarations and all defined provider/store
+    # class-family disassemblies, not just class names or source filenames.
+    source_equivalence(pathlib.Path("app/src").rglob("*"), source_product)
+    equal_provider_manifest(normal_manifest, root)
+    def read_code(artifact, name):
+        return run("apkanalyzer", "dex", "code", "--class", name, str(artifact), timeout=180)
+    compared = compare_provider_code(normal_classes, proof_classes,
+                                     lambda name: read_code(normal_apk, name),
+                                     lambda name: read_code(apk, name))
+    receipt["productProviderEquivalence"] = {
+        "mainSourcePathsOnly": True, "mergedProviderDeclarationEqual": True,
+        "debugAndProofClassFamilyCount": compared, "classDisassembliesEqual": True}
     receipt["productArtifactIsolation"] = {
         "ordinaryVariants": counts, "proofClassCount": len(proof_classes),
         "proofOnlyProductClassCount": len(proof_only),
@@ -672,6 +764,7 @@ try:
     app_manifest = manifest(normal_apk)
     registration_controls()
     artifact_isolation_controls()
+    equivalence_controls()
     normal_classes = defined_classes(normal_apk)
     ordinary_artifact(app_manifest, normal_classes)
     receipt["normalDebugArtifactIsolation"] = {"definedClassCount": len(normal_classes),
@@ -1197,9 +1290,9 @@ try:
         "observedBinderUids": [row[2] for row in calls], "mime": cold["mime"],
         "sameBoot": True}
     if product is not None:
-        select_product_variant(app_manifest, normal_classes, ephemeral_digest)
+        select_product_variant(app_manifest, normal_classes, ephemeral_digest, source_product, normal_apk)
         # Artifact and signing inspection is not execution or provider/store equivalence evidence.
-        fail("provider-phases-missing", "product variant selected; runtime and provider/store equivalence not implemented")
+        fail("provider-phases-missing", "product variant selected; runtime phases not implemented")
     receipt["outcome"] = "record-integrity-probe-pass"
 except Failed as e:
     receipt["outcome"] = "failed"
