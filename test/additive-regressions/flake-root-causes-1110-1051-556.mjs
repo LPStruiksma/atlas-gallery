@@ -178,4 +178,7 @@ test('#968: the S24 display rule waits for the navigation bar at the new density
   );
   assert.doesNotMatch(wait, /throw |error\(|check\(|assert/);
   assert.match(wait, /navigation bar did not reach/);
+  // A timeout teaches nothing: only an observed arrival sets a settled height.
+  assert.equal(wait.match(/settled\[displayNow\] = /g).length, 1);
+  assert.ok(wait.indexOf('settled[displayNow] = now') < wait.indexOf('SystemClock.sleep(POLL_MS)'));
 });

@@ -87,8 +87,9 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
             }
             SystemClock.sleep(POLL_MS)
         }
-        // After this long the bar is where it will stay: wait for that height next time.
-        last?.longestSide()?.takeIf { it > 0 }?.let { settled[displayNow] = it }
+        // Nothing is learned from a timeout. Run 46416148985 did record the
+        // height then on screen, and one launcher that skipped a rebuild (bar
+        // still 135 px at 420 dpi) turned every later reset wait into a no-op.
         Log.w(TAG, "navigation bar did not reach $expected px in $TIMEOUT_MS ms: " +
             "display $displayBefore -> $displayNow, bar $barBefore -> $last")
     }
@@ -128,7 +129,8 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
         /** Navigation bar height, in px, seen settled for a display in this process. */
         val settled = mutableMapOf<DisplayMode, Int>()
         const val TAG = "ATLAS_S24_DISPLAY"
-        const val TIMEOUT_MS = 10_000L
+        /** The slowest rebuild in run 46416148985 took 2.2 s (631 waits); a skipped one never comes. */
+        const val TIMEOUT_MS = 4_000L
         const val POLL_MS = 50L
     }
 }
