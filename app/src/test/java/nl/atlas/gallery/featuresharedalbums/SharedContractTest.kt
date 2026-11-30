@@ -12,7 +12,7 @@ class SharedContractTest {
         SharedItem(id, "alice", entitled, time, still)
     private fun snapshot(items: List<SharedItem> = emptyList(), complete: Boolean = true, revision: String = "10",
                          roles: List<Member> = listOf(Member("alice", Role.OWNER))) =
-        Snapshot(revision, roles, true, items, complete, 999)
+        Snapshot(alice, album, revision, roles, true, items, complete, 999)
     @Test fun currentRequestAndIncarnationNotRevisionOrder() {
         val session = SharedSession()
         session.switchAccount(alice)
@@ -23,7 +23,7 @@ class SharedContractTest {
         assertFalse(session.publish(second, snapshot(listOf(item("duplicate", 3)))))
         val recreated = session.beginRead(other)!!
         assertEquals(Availability.UNAVAILABLE, session.projection(album).availability)
-        assertTrue(session.publish(recreated, snapshot(revision = "1")))
+        assertTrue(session.publish(recreated, snapshot(revision = "1").copy(album = other)))
         assertEquals(Availability.EMPTY, session.projection(other).availability)
         assertNull(session.beginRead(other.copy(incarnation = "")))
         session.switchAccount(bob)
@@ -41,7 +41,7 @@ class SharedContractTest {
         val row = session.projection(album)
         assertNull(row.count)
         assertTrue(row.provisional)
-        assertEquals(9L, row.latestContribution)
+        assertEquals(9L, row.latestContribution!!)
         assertEquals(listOf("a", "b", "e", "f"), row.stills.map { it.item.id })
         assertEquals(0.5, row.stills.first().aspect, 0.0001)
         assertTrue(row.stills[1].poster)
@@ -96,7 +96,7 @@ class SharedContractTest {
         assertTrue(session.publish(request, snapshot()))
         val cmd = session.command(album, Kind.CONTRIBUTE, "op", "10",
             Payload(selected = listOf("photo")))!!
-        val authority = Authority(alice, album, "10", Role.OWNER, true)
+        val authority = Authority(alice, album, "10", Role.OWNER, true, providerAllows = true, authorizedPayload = cmd.payload)
         assertEquals(Decision.ALLOW, session.authorize(cmd, authority, mapOf("photo" to true)))
         assertEquals(Decision.DENY, session.authorize(cmd, authority, mapOf("photo" to false)))
         assertEquals(Decision.CONFLICT, session.authorize(cmd.copy(payload = Payload(selected = listOf("other"))),
@@ -108,6 +108,41 @@ class SharedContractTest {
         assertEquals(Decision.DENY, session.authorize(cmd, authority, mapOf("photo" to true)))
         session.switchAccount(null)
         assertFalse(session.admitOutcome(cmd))
+    }
+    @Test fun mismatchedSnapshotAndScopedRevocation() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        val key = session.beginRead(album)!!
+        assertFalse(session.publish(key, snapshot().copy(principal = bob)))
+        val next = session.beginRead(album)!!
+        assertTrue(session.publish(next, snapshot()))
+        val cmd = session.command(album, Kind.REMOVE_OWN_ITEM, "remove", "10", Payload(target = "a"))!!
+        val authority = Authority(alice, album, "10", Role.OWNER, true, providerAllows = true,
+            targetContributor = "alice", authorizedPayload = cmd.payload)
+        assertEquals(Decision.DENY, session.authorize(cmd, authority.copy(providerAllows = false)))
+        assertEquals(Decision.DENY, session.authorize(cmd, authority.copy(authorizedPayload = Payload(target = "b"))))
+        assertEquals(Decision.DENY, session.authorize(cmd, authority.copy(targetContributor = "bob")))
+        assertEquals(Decision.ALLOW, session.authorize(cmd, authority))
+        session.invalidate(album)
+        assertFalse(session.admitOutcome(cmd))
+        assertEquals(Decision.DENY, session.authorize(cmd, authority))
+    }
+    @Test fun providerAuthoritativeInviteAndUnknownSelection() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        val accept = session.command(null, Kind.ACCEPT, "accept", null, Payload(target = "invite-ref"))!!
+        val authority = Authority(alice, null, null, Role.NONMEMBER, null, providerAllows = true,
+            inviteValid = false, authorizedPayload = accept.payload)
+        assertEquals(Decision.DENY, session.authorize(accept, authority))
+        assertEquals(Decision.ALLOW, session.authorize(accept, authority.copy(inviteValid = true)))
+        val key = session.beginRead(album)!!
+        assertTrue(session.publish(key, snapshot()))
+        val contribute = session.command(album, Kind.CONTRIBUTE, "select", "10",
+            Payload(selected = listOf("photo", "video")))!!
+        val grant = Authority(alice, album, "10", Role.OWNER, true, providerAllows = true,
+            authorizedPayload = contribute.payload)
+        assertEquals(Decision.DENY, session.authorize(contribute, grant, mapOf("photo" to true)))
+        assertEquals(Decision.ALLOW, session.authorize(contribute, grant, mapOf("photo" to true, "video" to true)))
     }
     @Test fun diagnosticPreservesUnknownFieldsAndOnlyOmitsSensitiveValues() {
         val record = mapOf("reason" to "timeout secret-value", "novel" to "raw trace 123",
