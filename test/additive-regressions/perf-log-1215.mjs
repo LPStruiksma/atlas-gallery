@@ -10,3 +10,9 @@ test('scroll recorder uses primitive rings and flushes at callback disposal (#12
   assert.match(read('MainActivity.kt'), /choreographer\.removeFrameCallback\(callback\)\s+android\.os\.Trace\.endSection\(\)\s+PerformanceSession\.scrollEnded\(\)/);
   assert.match(read('PerformancePrefsStore.kt'), /override fun saveBatch[\s\S]*?edit\.commit\(\)/);
 });
+
+test('optional prune failure is logged and cannot gate startup restore (#1215)', () => {
+  const aggregate = read('PerformanceAggregates.kt');
+  assert.match(aggregate, /fun restoreFromStore\([\s\S]*?catch \(failure: Exception\)\s*\{\s*onPruneFailure\(failure\)\s*\}\s*restore\(target\.load\(\)\)/);
+  assert.match(aggregate, /fun restoreSaved\(\)[\s\S]*?aggregate\.restoreFromStore\([\s\S]*?installed\.pruneOldVersions\(keepVersions = 10\)[\s\S]*?Log\.e\("AtlasPerf", "Optional version prune failed", failure\)/);
+});

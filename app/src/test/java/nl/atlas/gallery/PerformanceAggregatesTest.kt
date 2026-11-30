@@ -151,6 +151,31 @@ class PerformanceAggregatesTest {
         assertEquals(2 + PerformanceAggregates.SAVE_EVERY * 2, store.saved["viewer_ms"]!!.size)
     }
 
+    @Test fun failedOptionalPruneStillRestoresAndPersistsSamples() {
+        val store = FakeStore(mapOf("viewer_ms" to listOf(1.0, 2.0)))
+        val samples = PerformanceAggregates(store = store)
+        val pruneFailure = IllegalStateException("atlas_perf version prune failed")
+        val failures = mutableListOf<Exception>()
+        samples.record("viewer_ms", 3.0)
+        samples.flush() // Pause before startup restore: must not overwrite history.
+        assertFalse(store.saved.containsKey("viewer_ms"))
+
+        samples.restoreFromStore(
+            prune = { throw pruneFailure },
+            onPruneFailure = { failures.add(it) }
+        )
+        assertEquals(listOf(pruneFailure), failures)
+        assertEquals(listOf(1.0, 2.0, 3.0), store.saved["viewer_ms"])
+        assertEquals(3, samples.snapshot("viewer_ms").count)
+
+        repeat(PerformanceAggregates.SAVE_EVERY) { samples.record("viewer_ms", 4.0) }
+        assertEquals(3 + PerformanceAggregates.SAVE_EVERY, store.saved["viewer_ms"]!!.size)
+        samples.recordGridFrame(8.0, 16.0)
+        samples.flush()
+        assertEquals(listOf(8.0), store.saved["grid_frame_ms"])
+        assertEquals(listOf(8.0), store.saved["action_a2_ms"])
+    }
+
     @Test fun gridFramesPersistOnceAtScrollEndWithIdenticalNewestSamples() {
         var saves = 0
         var strings = 0
