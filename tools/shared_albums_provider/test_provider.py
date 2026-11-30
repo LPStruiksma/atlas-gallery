@@ -1,6 +1,5 @@
 import base64
 import concurrent.futures
-import contextlib
 import http.client
 import json
 import sqlite3
@@ -180,8 +179,7 @@ class ProviderTest(unittest.TestCase):
     def test_races_and_operation_binding(self):
         album=self.create()
         invitation=self.invite(album)
-        outcomes=self.race([lambda:c.request("redeem",{"bearer":invitation["bearer"]})
-                            for c in []] or [lambda:self.b.request("redeem",{"bearer":invitation["bearer"]}),
+        outcomes=self.race([lambda:self.b.request("redeem",{"bearer":invitation["bearer"]}),
                                              lambda:self.c.request("redeem",{"bearer":invitation["bearer"]})])
         self.assertEqual(sorted(x[0] for x in outcomes),[200,403])
         winner=self.b if outcomes[0][0]==200 else self.c
@@ -197,12 +195,17 @@ class ProviderTest(unittest.TestCase):
         changed={**d,"payload":{"selected":["different"]}}
         self.denied(winner.request("command",changed),409)
         self.restart()
-        token=self.provider.credential("bob" if winner is self.b else "carol")
+        winner_id="bob" if winner is self.b else "carol"
+        token=self.provider.credential(winner_id)
         self.denied(winner.request("receipt",receipt),401)
         winner=Client(self,token)
         self.assertEqual(self.ok(winner.request("receipt",receipt))["outcome"],committed)
-        self.ok(self.send(self.a,"REMOVE_MEMBER",album,self.rev(album),
-                         {"target":"bob" if winner.token==token and outcomes[0][0]==200 else "carol"}))
+        # No downgrade endpoint exists in SHARED-A; change the synthetic fixture
+        # through SQLite to exercise defensive current-role authorization.
+        with sqlite3.connect(self.path) as db:
+            db.execute("UPDATE members SET role='VIEWER' WHERE album=? AND principal=?",(album["id"],winner_id))
+        self.denied(winner.request("receipt",receipt))
+        self.ok(self.send(self.a,"REMOVE_MEMBER",album,self.rev(album),{"target":winner_id}))
         self.denied(winner.request("receipt",{"command":d,"revision":self.rev(album)}))
     def test_role_matrix_and_close(self):
         album=self.create()
@@ -280,6 +283,61 @@ class ProviderTest(unittest.TestCase):
         self.denied(self.b.request("albums"),401)
         self.b=Client(self,self.provider.credential("bob"))
         self.assertGreater(self.ok(self.b.request("albums"))["principal"]["generation"],generation)
+
+    def test_receipt_scope_and_revoke_read_race(self):
+        d=self.cmd("CREATE",payload={"title":"Synthetic"})
+        created=self.ok(self.a.request("command",d))
+        album=created["outcome"]["album"]
+        self.assertEqual(created["authority"]["authorizedPayload"]["title"],"Synthetic")
+        invitation=self.invite(album)
+        # A receipt is read-only and never delivers the bearer again.
+        self.join(album,self.b)
+        self.ok(self.b.request("command",self.contribution(self.b,album)))
+        item=self.snap(self.a,album)["items"][0]["id"]
+        path="albums/"+album["id"]+"/"+album["incarnation"]+"/media/"+item
+        self.denied(self.c.request(path))
+        remove=self.cmd("REMOVE_MEMBER",album,self.rev(album),{"target":"bob"})
+        race=self.race([lambda:self.b.request(path,raw=True),lambda:self.a.request("command",remove)])
+        self.assertIn(race[0][0],(200,403))
+        self.assertEqual(race[1][0],200)
+        self.denied(self.b.request(path))
+        self.denied(self.b.request("receipt",{"command":d,"revision":self.rev(album)}))
+        self.assertEqual(self.ok(self.a.request("receipt",{"command":d,"revision":self.rev(album)}))["outcome"],
+                         created["outcome"])
+        # Inspect the DB for credential verifiers instead of raw bearer strings.
+        with sqlite3.connect(self.path) as db:
+            rows=list(db.iterdump())
+        self.assertFalse(any(invitation["bearer"] in row or self.a.token in row for row in rows))
+        self.provider.revoke("alice")
+        self.restart()
+        self.denied(self.a.request("albums"),401)
+    def test_jpeg_and_authority_fields(self):
+        # Framed synthetic JPEG with little-endian EXIF orientation 6.
+        def segment(marker,body):
+            return b"\xff"+bytes([marker])+struct.pack(">H",len(body)+2)+body
+        tiff=b"II"+struct.pack("<HIH",42,8,1)+struct.pack("<HHI",274,3,1)+struct.pack("<H",6)+b"\0\0"+b"\0"*4
+        image=(b"\xff\xd8"+segment(0xe1,b"Exif\0\0"+tiff)+
+               segment(0xc0,b"\x08"+struct.pack(">HH",2,3)+b"\x01\x01\x11\x00")+
+               segment(0xda,b"\x01\x01\x00\x00\x3f\x00")+b"\x01\xff\xd9")
+        album=self.create()
+        d=self.contribution(self.a,album,[media(image,"image/jpeg")])
+        r=self.ok(self.a.request("command",d))
+        self.assertEqual(r["authority"]["principal"],r["principal"])
+        self.assertEqual(r["authority"]["revision"],d["expectedRevision"])
+        self.assertEqual(r["authority"]["role"],"OWNER")
+        self.assertTrue(r["authority"]["providerAllows"])
+        self.assertEqual(self.snap(self.a,album)["items"][0]["still"],
+                         {"width":3,"height":2,"orientation":90,"poster":False})
+        self.denied(self.a.request("command",self.contribution(self.a,album,[media(image+b"x","image/jpeg")])),400)
+    def test_invite_receipt_never_reissues_bearer(self):
+        album=self.create()
+        d=self.cmd("INVITE",album,self.rev(album),{"target":self.key(),"inviteRole":"VIEWER"})
+        result=self.ok(self.a.request("command",d))["outcome"]
+        self.denied(self.a.request("command",d),409)
+        receipt=self.ok(self.a.request("receipt",{"command":d,"revision":self.rev(album)}))
+        self.assertNotIn("bearer",receipt["outcome"])
+        self.assertEqual(receipt["outcome"],{k:v for k,v in result.items() if k!="bearer"})
+        self.assertNotIn("authority",receipt)
 
 if __name__=="__main__":
     start=time.monotonic()
