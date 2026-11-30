@@ -137,19 +137,94 @@ def registration_controls():
             fail("provider-detection-invalid", "registration negative control accepted")
     receipt["registrationControls"] = "passed"
 
-def select_product_variant(normal_manifest):
+def proof_class(name):
+    return (name.startswith("nl.atlas.shareproof.")
+            or name.startswith(PRODUCT + ".featureshare.ShareProof"))
+
+def defined_classes(apk):
+    # SDK APK Analyzer examines all classes*.dex, not source or references.
+    output = run("apkanalyzer", "dex", "packages", "--defined-only", str(apk), timeout=180)
+    classes = set()
+    for line in output.splitlines():
+        fields = line.split(maxsplit=5)
+        if not fields or fields[0] != "C":
+            continue
+        need(len(fields) == 6 and fields[1] in ("d", "r"),
+             "product-artifact-isolation-invalid", "unrecognized DEX class row")
+        if fields[1] == "d":
+            need(fields[5] and not any(c.isspace() for c in fields[5]),
+                 "product-artifact-isolation-invalid", "unrecognized DEX class name")
+            classes.add(fields[5])
+    need(any(name.startswith(PRODUCT + ".") for name in classes),
+         "product-artifact-isolation-invalid", "missing defined product classes")
+    return classes
+
+def ordinary_artifact(root, classes, permission=None, proof_only=()):
+    code = "product-artifact-isolation-invalid"
+    need(root.get("package") == PRODUCT and root.find("application") is not None,
+         code, "unexpected ordinary artifact manifest")
+    need(not any(proof_class(name) for name in classes)
+         and not set(proof_only).intersection(classes),
+         code, "proof class defined in ordinary artifact")
+    for node in root.iter():
+        for attribute in ("name", "targetActivity", "permission", "readPermission", "writePermission"):
+            value = node.get(NS + attribute)
+            if value:
+                # Resolve abbreviated component names and reject proof permission
+                # declarations, uses and references, including activity aliases.
+                resolved = component_name(root, node) if attribute == "name" else (
+                    PRODUCT + value if value.startswith(".") else value)
+                need(not proof_class(resolved) and not (permission and value == permission),
+                     code, "proof name or permission in ordinary manifest")
+        authorities = node.get(NS + "authorities", "").split(";")
+        need(not any(a.startswith("nl.atlas.shareproof.") for a in authorities),
+             code, "fixture authority in ordinary manifest")
+
+def artifact_isolation_controls():
+    root = ET.Element("manifest", {"package": PRODUCT})
+    app = ET.SubElement(root, "application")
+    regular = {PRODUCT + ".MainActivity"}
+    ordinary_artifact(root, regular)
+    def rejected(check):
+        try:
+            check()
+        except Failed as error:
+            need(str(error).startswith("product-artifact-isolation-invalid:"),
+                 "product-artifact-isolation-invalid", "negative control wrong failure")
+        else:
+            fail("product-artifact-isolation-invalid", "negative control accepted")
+    rejected(lambda: ordinary_artifact(root, regular | {PRODUCT_CONTROL + "$Companion"}))
+    rejected(lambda: ordinary_artifact(root, regular | {R + ".RecipientActivity"}))
+    rejected(lambda: ordinary_artifact(root, regular | {PRODUCT + ".UnexpectedHelper"},
+                                       proof_only={PRODUCT + ".UnexpectedHelper"}))
+    alias = ET.SubElement(app, "activity-alias", {NS+"targetActivity": PRODUCT_CONTROL})
+    rejected(lambda: ordinary_artifact(root, regular))
+    app.remove(alias)
+    permission = PRODUCT + ".CONTROL_EXAMPLE"
+    use = ET.SubElement(root, "uses-permission", {NS+"name": permission})
+    rejected(lambda: ordinary_artifact(root, regular, permission))
+    root.remove(use)
+    ordinary_artifact(root, regular, permission)
+    receipt["artifactIsolationControls"] = "passed"
+
+def variant_apk(variant):
+    apks = list(pathlib.Path("app/build/outputs/apk", variant).glob("*.apk"))
+    need(len(apks) == 1, "provider-phases-missing", variant + " APK missing or ambiguous")
+    return apks[0]
+
+def select_product_variant(normal_manifest, normal_classes):
     # Only the actual debug APK registration selects product mode; the fixture
     # capability and controls have already run. No product APK is installed yet.
     args = ["gradle", "--init-script", str(pathlib.Path.cwd() / "scripts/ci/central-mirror.init.gradle"),
-            ":app:assembleShareProof", "--no-daemon", "--stacktrace"]
+            ":app:assembleShareProof", ":app:assembleRelease", ":app:assembleNonMinifiedRelease",
+            "--no-daemon", "--stacktrace"]
     try:
         # Gradle's complete output stays in the hosted CI job log.
         subprocess.run(args, check=True, timeout=600)
     except (OSError, subprocess.SubprocessError) as error:
         fail("provider-phases-missing", "shareProof build failed: " + str(error))
-    apks = list(pathlib.Path("app/build/outputs/apk/shareProof").glob("*.apk"))
-    need(len(apks) == 1, "provider-phases-missing", "shareProof APK missing or ambiguous")
-    root = manifest(apks[0])
+    apk = variant_apk("shareProof")
+    root = manifest(apk)
     provider = registration(root)
     need(root.get("package") == PRODUCT and provider is not None
          and component_name(root, provider) == PRODUCT_PROVIDER
@@ -183,7 +258,26 @@ def select_product_variant(normal_manifest):
                                    "explicitControl": PRODUCT_CONTROL,
                                    "signaturePermissionDeclared": True,
                                    "normalDebugManifestControlAbsent": True}
-    return apks[0]
+    proof_classes = defined_classes(apk)
+    need(PRODUCT_CONTROL in proof_classes and PRODUCT_PROVIDER in proof_classes,
+         "product-artifact-isolation-invalid", "proof entry point or provider class not defined")
+    # Include any additional product-namespace classes present only in the
+    # proof artifact, not just classes following the fixed proof naming rule.
+    proof_only = {name for name in proof_classes - normal_classes
+                  if name.startswith(PRODUCT + ".")}
+    ordinary_artifact(normal_manifest, normal_classes, permission, proof_only)
+    counts = {"debug": len(normal_classes)}
+    for variant in ("release", "nonMinifiedRelease"):
+        ordinary = variant_apk(variant)
+        classes = defined_classes(ordinary)
+        ordinary_artifact(manifest(ordinary), classes, permission, proof_only)
+        counts[variant] = len(classes)
+    receipt["productArtifactIsolation"] = {
+        "ordinaryVariants": counts, "proofClassCount": len(proof_classes),
+        "proofOnlyProductClassCount": len(proof_only),
+        "controlAndProviderDefinedInProof": True,
+        "ordinaryManifestAndDefinedClassesChecked": True}
+    return apk
 
 def packages():
     result = {}
@@ -504,8 +598,14 @@ try:
          "provider-phase-runner-unsupported", "image/API mismatch")
     receipt["image"] = shell("getprop", "ro.build.fingerprint")
     receipt["bootId"] = shell("cat", "/proc/sys/kernel/random/boot_id")
-    app_manifest = manifest(pathlib.Path("app/build/outputs/apk/debug/app-debug.apk"))
+    normal_apk = pathlib.Path("app/build/outputs/apk/debug/app-debug.apk")
+    app_manifest = manifest(normal_apk)
     registration_controls()
+    artifact_isolation_controls()
+    normal_classes = defined_classes(normal_apk)
+    ordinary_artifact(app_manifest, normal_classes)
+    receipt["normalDebugArtifactIsolation"] = {"definedClassCount": len(normal_classes),
+                                                "fixedProofClassesAndManifestAbsent": True}
     need(app_manifest.get("package") == PRODUCT, "provider-detection-invalid", "unexpected debug APK package")
     product = registration(app_manifest)
     source_product = []
@@ -1027,10 +1127,9 @@ try:
         "observedBinderUids": [row[2] for row in calls], "mime": cold["mime"],
         "sameBoot": True}
     if product is not None:
-        select_product_variant(app_manifest)
-        # Selection is not execution or isolation evidence. Never allow a
-        # fixture-only receipt to stand in for registered product phases.
-        fail("provider-phases-missing", "product variant selected; product runtime and artifact isolation not implemented")
+        select_product_variant(app_manifest, normal_classes)
+        # Artifact inspection is not execution, signing or provider/store equivalence evidence.
+        fail("provider-phases-missing", "product variant selected; runtime, signing and provider/store equivalence not implemented")
     receipt["outcome"] = "record-integrity-probe-pass"
 except Failed as e:
     receipt["outcome"] = "failed"
