@@ -21,7 +21,7 @@ data class Still(val width: Int, val height: Int, val orientation: Int, val post
 }
 data class SharedItem(val id: String, val contributor: String, val entitled: Boolean?,
                       val contributionTime: Long?, val still: Still?)
-data class Snapshot(val revision: String, val members: List<Member>, val completeMembers: Boolean,
+data class Snapshot(val principal: Principal, val album: AlbumId, val revision: String, val members: List<Member>, val completeMembers: Boolean,
                     val items: List<SharedItem>, val completeItems: Boolean, val providerTotal: Int? = null)
 enum class Availability { LOADING, EMPTY, READY, ERROR, OFFLINE, REVOKED, UNAVAILABLE }
 data class StillReference(val item: ItemId, val width: Int, val height: Int, val orientation: Int,
@@ -50,9 +50,9 @@ data class Command internal constructor(val principal: Principal, val album: Alb
                                         val sessionEpoch: Long, val kind: Kind, val operation: String,
                                         val expectedRevision: String?, val payload: Payload)
 data class Authority(val principal: Principal, val album: AlbumId?, val revision: String?, val role: Role,
-                     val otherOwner: Boolean?, val providerAllows: Boolean = true,
+                     val otherOwner: Boolean?, val providerAllows: Boolean,
                      val inviteValid: Boolean = false, val targetContributor: String? = null,
-                     val targetRole: Role? = null)
+                     val targetRole: Role? = null, val authorizedPayload: Payload)
 enum class Decision { ALLOW, DENY, CONFLICT }
 enum class CommandStatus { SUCCEEDED, DENIED, CONFLICT, ERROR, OFFLINE }
 data class CommandOutcome(val command: Command, val status: CommandStatus, val revision: String?,
@@ -60,16 +60,18 @@ data class CommandOutcome(val command: Command, val status: CommandStatus, val r
 
 // Adapter supplies the exact sensitive values identified at its trust boundary, including
 // credentials/private data embedded in raw error text. Keep every other field verbatim.
-class Diagnostic private constructor(val fields: Map<String, String>) {
+class Diagnostic private constructor(val entries: List<Pair<String, String>>) {
+    // List retains every field even when two sensitive field names redact identically.
+    val fields: Map<String, String> get() = entries.toMap()
     companion object {
         fun from(raw: Map<String, String>, sensitiveValues: Set<String>): Diagnostic {
             val values = sensitiveValues.filter { it.isNotEmpty() }.sortedByDescending { it.length }
             val pattern = values.takeIf { it.isNotEmpty() }?.joinToString("|") { Regex.escape(it) }?.let(::Regex)
             fun redact(value: String) = pattern?.replace(value) { "[omitted]" } ?: value
-            return Diagnostic(raw.entries.associate { redact(it.key) to redact(it.value) })
+            return Diagnostic(raw.entries.map { redact(it.key) to redact(it.value) })
         }
     }
-    override fun toString() = fields.toString()
+    override fun toString() = entries.toString()
 }
 
 /**
@@ -128,6 +130,10 @@ class SharedSession {
         val scope = scopes[key.album] ?: return false
         if (principal != key.principal || scope.pending != key || scope.epoch != key.epoch) return false
         scope.pending = null
+        if (snapshot.principal != key.principal || snapshot.album != key.album) {
+            invalidate(key.album)
+            return false
+        }
         val conflicting = snapshot.members.groupBy { it.id }.values.any { rows -> rows.map { it.role }.distinct().size > 1 }
         val role = snapshot.members.firstOrNull { it.id == key.principal.id }?.role
         if (snapshot.revision.isBlank() || conflicting || role !in setOf(Role.OWNER, Role.CONTRIBUTOR, Role.VIEWER)) {
@@ -146,14 +152,14 @@ class SharedSession {
             if (item.contributionTime == null) return@mapNotNull null
             StillReference(ItemId(key.album, item.id), still.width, still.height, still.orientation, still.aspect(), still.poster)
         }.take(4)
-        val ambiguous = snapshot.items.groupBy { it.id }.values.any { it.distinct().size > 1 || it.first().entitled == null }
+        val ambiguous = snapshot.items.groupBy { it.id }.values.any { it.distinct().size > 1 || it.first().entitled == null || (it.first().id.isBlank() && it.first().entitled == true) }
         val complete = snapshot.completeItems && !ambiguous
         scope.projection = Projection(
             availability = if (entitled.isEmpty() && complete) Availability.EMPTY else Availability.READY,
             items = ordered.map { ItemId(key.album, it.id) },
             count = if (complete) entitled.size else null,
             latestContribution = entitled.mapNotNull { it.contributionTime }.maxOrNull(),
-            provisional = !complete, stills = refs)
+            provisional = !complete || entitled.any { it.contributionTime == null }, stills = refs)
         return true
     }
 
@@ -184,6 +190,7 @@ class SharedSession {
         val operation = operation(command)
         val previous = operations[operation]?.command
         if (previous != null && previous != command) return Decision.CONFLICT
+        if (authority.authorizedPayload != command.payload) return Decision.DENY
         if (command.album != null && (command.expectedRevision.isNullOrBlank() ||
                     command.expectedRevision != authority.revision)) return Decision.CONFLICT
         val payload = command.payload
