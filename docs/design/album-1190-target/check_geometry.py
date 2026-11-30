@@ -28,9 +28,9 @@ ROOT = Path(__file__).resolve().parent
 GEOMETRY_PATH = ROOT / "geometry.json"
 
 REQUIRED_IDS = [
-    "F01", "F01B", "F02", "F02B", "F03", "F04", "F05", "F06",
+    "F01", "F01B", "F02", "F02B", "F03", "F04", "F05", "F05B", "F05C", "F05D", "F06",
     "F07", "F07B", "F07C", "F07D", "F07E", "F08", "F09",
-    "F10", "F10B", "F10C", "F10D", "F11", "F11B", "F11C",
+    "F10", "F10B", "F10C", "F10D", "F11", "F11B", "F11C", "F11D", "F11E", "F11F",
     "F12", "F12B", "F13", "F13B", "F13C", "F13D", "F13E", "F13F", "F13G",
     "F14", "F14B", "F14C", "F14D", "F14E", "F15", "F16", "F16B", "F16C",
 ]

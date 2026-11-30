@@ -896,9 +896,53 @@ def build_frame_specs() -> list[dict[str, Any]]:
         spec_ref="Spec rev 2 · Scope eligibility",
         sequence="Album Camera · menu state",
         states=["System album Camera: Rename and Delete album left out", "Plain reason shown inside the menu",
-                "Same rule (no whole-album Rename or Delete): Screenshots, Downloads; virtual Favourites, Recent, Videos; hidden or excluded members; limited photo access; populated albums on Android 10 (API 29)"],
+                "Same system rule for Screenshots and Downloads", "Other unavailable scopes, each with its own reason: virtual F05B, incomplete access F05C, Android 10 F05D"],
         focus_note=MENU_FOCUS_NOTE + " The reason line is read after the last action.",
         notes="Unsafe whole-album actions are absent rather than disabled. A stale or changed selection stops and refreshes instead of silently widening scope; API 29 never falls back to permanent deletion.",
+    ))
+
+    fc = Focus()
+    body = album_page_html(OFF, "Favourites", "312 photos from 41 folders", inert=True, more_active=True, seed0=4) + menu_html(
+        fc, [("Select", "check_box", "")],
+        footer="Favourites gathers photos from many folders, so it can't be renamed, deleted or hidden as one album.",
+    )
+    fr.append(frame(
+        "F05B", "F05B-album-scopes-virtual-dark-100", "Virtual album: only Select", "dark", body,
+        spec_ref="Spec rev 2 · Scope eligibility · virtual albums",
+        sequence="Album Favourites · menu state",
+        states=["Virtual album Favourites (same rule for Recent and Videos)", "Rename, Change cover photo, Hide album and Delete album left out",
+                "Reason names why: photos come from many folders"],
+        focus_note=MENU_FOCUS_NOTE + " The reason line is read after the last action.",
+        notes="A virtual album has no single volume and relative path, so no whole-album mutation can bind to it. Select still lets the person act on chosen photos.",
+    ))
+
+    fc = Focus()
+    body = album_page_html(OFF, "Holiday", "27 of 31 photos shown, Internal DCIM/Holiday", inert=True, more_active=True, seed0=1) + menu_html(
+        fc, [("Select", "check_box", ""), ("Change cover photo", "image", ""), ("Hide album", "hide", "")],
+        footer="4 photos in this folder are hidden or outside Atlas's access, so Rename and Delete album aren't available.",
+    )
+    fr.append(frame(
+        "F05C", "F05C-album-scopes-incomplete-light-100", "Physical album with incomplete access", "light", body,
+        spec_ref="Spec rev 2 · Hidden/excluded membership and limited access",
+        sequence="Album Holiday · menu state",
+        states=["Normal-looking physical album, Internal DCIM/Holiday", "Header shows 27 of 31: not every item is visible to Atlas",
+                "Rename and Delete album left out, reason differs from the system-album reason (F05)"],
+        focus_note=MENU_FOCUS_NOTE + " The reason line is read after the last action.",
+        notes="Covers hidden or excluded members and Android limited photo access. A whole-album rename or trash would touch items the person cannot see, so it is not offered; Select on the visible items still works.",
+    ))
+
+    fc = Focus()
+    body = album_page_html(OFF, "Trips", "42 photos, Internal DCIM/Trips", inert=True, more_active=True) + menu_html(
+        fc, [("Select", "check_box", ""), ("Change cover photo", "image", ""), ("Hide album", "hide", "")],
+        footer="On Android 10, Atlas can't rename or delete a whole album that has photos in it. Copying photos still works.",
+    )
+    fr.append(frame(
+        "F05D", "F05D-album-scopes-api29-light-100", "Android 10 (API 29): populated album", "light", body,
+        spec_ref="Spec rev 2 · API 29 unavailable paths, no permanent fallback",
+        sequence="Album Trips on Android 10 · menu state",
+        states=["Same eligible album as F03, on API 29", "Rename and Delete album left out", "Copy still offered elsewhere; empty-album rename and delete still work (F07C, F07D)"],
+        focus_note=MENU_FOCUS_NOTE + " The reason line is read after the last action.",
+        notes="API 29 has no batch write or trash request, so Atlas never falls back to permanent deletion or per-file prompts.",
     ))
 
     # ---- New album / validation / empty lifecycle -----------------------------------
@@ -1090,6 +1134,40 @@ def build_frame_specs() -> list[dict[str, Any]]:
         states=["Trips (Internal DCIM/Trips) back with 42 photos", "Restore destination named in the snackbar"],
         focus_note="Snackbar without an action is announced, not focused.",
         notes="Restore result is requeried, as for trash; a partial restore reports its real count.",
+    ))
+
+    fc = Focus()
+    body = album_page_html(fc, "Trips", "42 photos, Internal DCIM/Trips", snackbar=("Delete cancelled. Nothing was moved to Trash.",))
+    fr.append(frame(
+        "F11D", "F11D-delete-trash-denied-dark-100", "Delete album Trips: after Deny", "dark", body,
+        spec_ref="Spec rev 2 · Denied trash consent",
+        sequence="Delete album Trips · result: Deny",
+        states=["Back on Trips with all 42 photos", "Album still listed, nothing trashed"],
+        focus_note="Snackbar without an action is announced, not focused.",
+        notes="Deny changes nothing; there is no Atlas retry prompt and no permanent-delete fallback.",
+    ))
+
+    fc = Focus()
+    body = album_page_html(fc, "Trips", "3 photos, Internal DCIM/Trips", tiles=3,
+                           snackbar=("Moved 39 of 42 photos to Trash. 3 stayed in Trips.", "Undo", "Undo, restore the 39 trashed photos to Trips"))
+    fr.append(frame(
+        "F11E", "F11E-delete-trash-partial-dark-100", "Delete album Trips: partly trashed", "dark", body,
+        spec_ref="Spec rev 2 · Requeried trashed flags, partial outcome",
+        sequence="Delete album Trips · result: partial",
+        states=["Requery finds 39 trashed, 3 not", "Trips survives with its 3 remaining photos", "Undo covers only the 39 actually trashed"],
+        notes="Counts come from the IS_TRASHED requery, never from the request size. The album is removed from Albums only when every item is verified trashed (F11B).",
+    ))
+
+    fc = Focus()
+    body = albums_list_html(fc, [ROW_CAMERA, ("Trips", "40 photos, Internal DCIM/Trips", [2, 4, 5, 1], "Internal", False), ROW_TRIPS_SD, ROW_SUMMER_EMPTY],
+                            subtitle="248 albums, 12.303 photos and 45 videos",
+                            snackbar=("Restored 40 of 42 photos to Trips. 2 are still in Trash.", "Retry 2", "Retry restoring the 2 photos still in Trash"))
+    fr.append(frame(
+        "F11F", "F11F-delete-trash-restore-partial-dark-100", "Delete album Trips: Undo partly restored", "dark", body,
+        spec_ref="Spec rev 2 · Undo restore, partial outcome",
+        sequence="Delete album Trips · after Undo: partial",
+        states=["Requery finds 40 restored, 2 still trashed", "Trips back with 40 photos", "Retry targets only the 2 still in Trash"],
+        notes="Restore uses the existing path; anything left in Trash stays recoverable there (#1188).",
     ))
 
     # ---- Viewer Add to album --------------------------------------------------------
