@@ -434,4 +434,49 @@ class GalleryInventoryCacheTest {
             CacheReadDiagnostic { _, _, error -> if (error != null) errors.add(error) }))
         assertTrue(errors.single() === original)
     }
+
+    @Test fun witnessRetainsDecodeAndCloseFailuresAndFinalFileOutcomeWins() {
+        val dir = Files.createTempDirectory("atlas-cache-close-witness-").toFile()
+        try {
+            val file = java.io.File(dir, "inventory.bin")
+            file.writeBytes(roundTrip(full, listOf(record(1))))
+            val decodeError = java.io.IOException("synthetic decode")
+            val closeError = java.io.IOException("synthetic close")
+            val events = mutableListOf<Triple<String, String, Throwable?>>()
+            val sink = CacheReadDiagnostic { stage, outcome, error ->
+                events.add(Triple(stage, outcome, error))
+            }
+            val both = GalleryInventoryCacheFile(file) {
+                object : java.io.InputStream() {
+                    override fun read(): Int = throw decodeError
+                    override fun close() { throw closeError }
+                }
+            }
+            assertNull(both.read())
+            assertNull(both.read(sink))
+            assertTrue(events.any { it.first == "decode" && it.second == "decode_exception" && it.third === decodeError })
+            assertEquals(Triple("read", "file_exception", closeError),
+                events.single { it.first == "read" })
+            events.clear()
+
+            val hitThenClose = GalleryInventoryCacheFile(file) {
+                object : java.io.FilterInputStream(ByteArrayInputStream(file.readBytes())) {
+                    override fun close() { throw closeError }
+                }
+            }
+            assertNull(hitThenClose.read(sink))
+            assertTrue(events.any { it.first == "decode" && it.second == "hit" })
+            assertEquals(Triple("read", "file_exception", closeError),
+                events.single { it.first == "read" })
+            events.clear()
+
+            val openError = java.io.IOException("synthetic open")
+            val openFails = GalleryInventoryCacheFile(file) { throw openError }
+            assertNull(openFails.read())
+            assertNull(openFails.read(sink))
+            assertEquals(listOf(Triple("read", "file_exception", openError)), events)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
