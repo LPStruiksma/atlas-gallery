@@ -17,6 +17,7 @@ import android.util.Log
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -30,9 +31,12 @@ import nl.atlas.gallery.featureface.onnx.OnnxFaceDetector
 import nl.atlas.gallery.featureface.onnx.SyntheticFace
 import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.DisplayPrefsRule
+import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.captureWhole
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.visibilityProblem
 import nl.atlas.gallery.waitForNode
 import org.json.JSONArray
 import org.json.JSONObject
@@ -93,9 +97,45 @@ abstract class SwapChoosePhotosBaseline(
 
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private fun shot(name: String) {
+    /**
+     * Real thumbnails decode after Compose reports idle (run 46385182187 captured a blank grid),
+     * so wait for drawn content first: [tiles] waits until a fully visible chooser tile has real
+     * pixels, then the whole screen must hold still. An empty chooser is captured as it is.
+     */
+    private fun shot(name: String, tiles: Boolean = false) {
         compose.waitForIdle()
+        if (tiles) {
+            // Polled outside waitUntil: a node capture waits for idle itself. Only tiles already
+            // fully on screen are captured, because capturing a clipped one would scroll the grid.
+            val deadline = SystemClock.uptimeMillis() + 30_000L
+            while (!anyTileDrawn()) {
+                check(SystemClock.uptimeMillis() < deadline) { "no chooser tile drew its photo within 30 s before $name" }
+                SystemClock.sleep(200L)
+                compose.waitForIdle()
+            }
+        }
+        compose.awaitScreenStill(name)
         saveUiEvidence("p1e-$scenario-$name.png")
+    }
+
+    private fun anyTileDrawn(): Boolean {
+        val tiles = compose.onAllNodes(hasTestTag("swap-choose-photo"))
+        return tiles.fetchSemanticsNodes().withIndex().filter { it.value.visibilityProblem() == null }.any { (i, _) ->
+            runCatching { drawn(tiles[i].captureWhole().asAndroidBitmap()) }.getOrDefault(false)
+        }
+    }
+
+    /**
+     * More than a flat fill in the tile's centre (away from the corner selection circle): a drawn
+     * synthetic face has background, skin, hair and eye colours there; an undrawn tile has one.
+     */
+    private fun drawn(bitmap: android.graphics.Bitmap): Boolean {
+        val colours = HashSet<Int>()
+        val w = bitmap.width
+        val h = bitmap.height
+        for (y in h / 4 until h * 3 / 4 step maxOf(1, h / 24))
+            for (x in w / 4 until w * 3 / 4 step maxOf(1, w / 24)) colours += bitmap.getPixel(x, y) and 0xE0E0E0
+        return colours.size >= 3
     }
 
     private fun tile(uri: Uri) = hasTestTag("atlas-timeline-media-${ContentUris.parseId(uri)}")
@@ -168,7 +208,7 @@ abstract class SwapChoosePhotosBaseline(
         chooser.put("photosAppeared", loaded)
         chooser.put("loadMillis", SystemClock.uptimeMillis() - opened)
         assertTrue("the real chooser sheet is open", compose.exists(hasTestTag("swap-choose-sheet")))
-        shot("chooser-top")
+        shot("chooser-top", tiles = loaded)
 
         val files = pickFiles()
         chooser.put("pickFiles", files.size)
@@ -191,7 +231,7 @@ abstract class SwapChoosePhotosBaseline(
         if (files.isNotEmpty()) {
             chooser.put("scrollToLastOk", runCatching { grid.performScrollToIndex(files.size - 1) }.isSuccess)
         }
-        shot("chooser-end")
+        shot("chooser-end", tiles = loaded && files.isNotEmpty())
         chooser.put("scrollPastLastOk", runCatching { grid.performScrollToIndex(files.size) }.isSuccess)
         report.put("chooser", chooser)
         // The date order the host sorted by, read again now (a media rescan could change it).

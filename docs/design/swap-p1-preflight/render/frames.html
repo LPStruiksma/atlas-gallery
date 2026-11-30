@@ -27,8 +27,8 @@ html,body{width:384px;height:832px;overflow:hidden;background:var(--ground);colo
 .search .q{flex:1;color:var(--ink)}
 .search .ph{flex:1}
 .caret{display:inline-block;width:2px;height:1.1em;background:var(--fill);vertical-align:-3px;margin-left:1px}
-.tabs{flex:none;display:flex;gap:8px;margin:0 16px 8px;padding:4px;background:var(--mist);border-radius:26px}
-.tab{flex:1;min-height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:calc(14px*var(--f));color:var(--ink2)}
+.tabs{flex:none;display:flex;gap:8px;margin:0 16px 8px;padding:0;background:var(--mist);border-radius:26px}
+.tab{flex:1;min-height:48px;border-radius:22px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:calc(14px*var(--f));color:var(--ink2)}
 .tab.on{background:var(--fill);color:var(--on)}
 .body{flex:1;min-height:0;overflow:hidden;position:relative}
 .sec{display:flex;align-items:baseline;justify-content:space-between;padding:12px 16px 8px;gap:8px}
@@ -48,13 +48,13 @@ html,body{width:384px;height:832px;overflow:hidden;background:var(--ground);colo
 .sph{position:absolute;left:6px;top:6px;width:26px;height:26px;border-radius:13px;border:2px solid #fff;background:rgba(14,16,48,.35)}
 .sel .sph{background:var(--fill);color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
 .sk{background:var(--mist);aspect-ratio:1}
-.scrub{position:absolute;right:6px;width:46px;height:46px;border-radius:23px;background:var(--fill);color:var(--on);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;font-weight:700;line-height:1.1;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.scrub{position:absolute;right:5px;width:46px;height:46px;border-radius:23px;outline:1px solid transparent;background:var(--fill);color:var(--on);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;font-weight:700;line-height:1.1;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 .years{position:absolute;right:58px;top:8px;bottom:8px;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;font-size:12px;font-weight:600;color:var(--ink2)}
 .years span{background:var(--ground);padding:1px 6px;border-radius:8px}
 .years .cur{color:var(--on);background:var(--fill)}
 .bar{flex:none;border-top:1px solid var(--line);background:var(--ground);padding:8px 16px 8px;display:flex;flex-direction:column;gap:6px}
-.tray{display:flex;gap:6px;overflow:hidden;min-height:44px}
-.tray .t{width:44px;height:44px;flex:none;border-radius:8px}
+.tray{display:flex;gap:6px;overflow:hidden;min-height:48px}
+.tray .t{width:48px;height:48px;flex:none;border-radius:8px}
 .tray .x{position:absolute;right:0;top:0;width:18px;height:18px;border-radius:9px;background:rgba(14,16,48,.7);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center}
 .row{display:flex;align-items:center;gap:12px}
 .count{flex:1;font-size:calc(14px*var(--f));line-height:1.4;color:var(--ink2)}
@@ -126,7 +126,7 @@ function img(seed,kind){const r=rng(seed+7);const bg=BG[r()*BG.length|0];let g=`
  else if(kind==='ana'){g=`<rect width="100" height="100" fill="${bg}"/>`;const sk='#C68863';g+=`<ellipse cx="50" cy="40" rx="27" ry="27" fill="#2B1D14"/><ellipse cx="50" cy="50" rx="19" ry="25" fill="${sk}"/><ellipse cx="43" cy="46" rx="2.6" ry="2" fill="#222"/><ellipse cx="57" cy="46" rx="2.6" ry="2" fill="#222"/><path d="M44 61 Q50 66 56 61" stroke="#7A3B3B" stroke-width="2" fill="none"/><rect x="24" y="76" width="52" height="40" rx="16" fill="#E05A47"/>`}
  else g+=face(r,50,52,44);
  return `<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">${g}</svg>`}
-function kindOf(i){const k=i%11;return k===3||k===8?'scene':k===5?'group':k===9?'small':'face'}
+function kindOf(i){if(ANA_IDS.has(i))return 'ana';const k=i%11;return k===3||k===8?'scene':k===5?'group':k===9?'small':'face'}
 function tile(i,o={}){const cls=['t',o.sel?'sel':'',o.dim?'dim':'',o.flag?'flag':'',o.cls||''].join(' ');
  return `<div class="${cls}" ${o.a?`data-ann="${o.a}"`:''}>${img(i,o.kind||kindOf(i))}${o.noSph?'':`<div class="sph">${o.sel||''}</div>`}</div>`}
 function grid(start,n,sel={},o={}){let s='<div class="grid">';for(let i=0;i<n;i++){const id=start+i;s+=tile(id,{sel:sel[id],dim:o.dimAll&&!sel[id],flag:o.flag===id,a:o.ann&&o.ann[id],kind:o.kinds&&o.kinds[id]})}return s+'</div>'}
@@ -137,6 +137,11 @@ function topBar(o={}){return `<div class="top"><div class="icon tt" data-ann="${
 function search(q,o={}){return `<div class="search tt" data-ann="${o.a||''}"><span>⌕</span>${q?`<span class="q">${q}${o.caret?'<i class="caret"></i>':''}</span><div class="icon" aria-label="Clear">✕</div>`:`<span class="ph">Search photos, places, dates</span>`}</div>`}
 function tabs(active,a){return `<div class="tabs" data-ann="${a||''}"><div class="tab tt ${active==='photos'?'on':''}">Photos</div><div class="tab tt ${active==='albums'?'on':''}">Albums</div></div>`}
 const SEL={2:1,14:2,23:3};
+// Photos of Ana from People: the SAME photo ids (same rendering) as in All photos and the tray,
+// so one photo carries one pick number wherever it appears (stable identity, counted once).
+const ANA=[2,14,23,6];
+// Every photo of Ana drawn as Ana (one synthetic person); picks in every frame are her photos.
+const ANA_IDS=new Set([...ANA,0,1,4,7,10,11,12,13,301,402,405]);
 function bar(sel,o={}){const ids=Object.keys(sel).sort((a,b)=>sel[a]-sel[b]);const n=ids.length;
  const tray=ids.map(id=>`<div class="t">${img(+id,kindOf(+id))}<div class="x">✕</div></div>`).join('');
  const can=n>=3&&n<=12;
@@ -151,7 +156,7 @@ if(!ANN)document.write('<style>.tt{outline:none}</style>');
 // ---- frames ----
 function home(o={}){const sel=o.sel||SEL;return `<div class="screen">${status}${topBar({backAnn:o.a?1:'',sortAnn:o.a?4:''})}${search('',{a:o.a?2:''})}${tabs('photos',o.a?3:'')}
  <div class="body"><div class="sec" ${o.a?'data-ann="5"':''}><b>Photos of Ana</b><span>From People, 214</span></div>
- <div class="strip">${[1,2,3,4].map(i=>tile(900+i,{kind:'ana',sel:i===2?sel[2]:0,cls:''})).join('')}</div>
+ <div class="strip">${ANA.map(id=>tile(id,{sel:sel[id]})).join('')}</div>
  <div class="sec" ${o.a?'data-ann="6"':''}><b>All photos</b><span>Date taken, newest first</span></div>
  <div class="date" ${o.a?'data-ann="7"':''}>November 2026</div>${grid(0,9,sel,{ann:o.a?{2:8}:null})}
  <div class="date">October 2026</div>${grid(9,12,sel)}
