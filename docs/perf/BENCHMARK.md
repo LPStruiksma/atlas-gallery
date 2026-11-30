@@ -15,7 +15,7 @@ fixture version/size, raw numeric samples and nearest-rank p50/p90/p95. The text
 also shows sample count. Multiple frame intervals per repetition can contribute
 to a frame row; a run count is not a frame count. A1 is explicitly HOST_A1, not
 instrumented activity recreation. Its existing six-image fixture is reported separately
-from the 2,000-image suite.
+from the 2,000-item suite.
 
 Catalog-unavailable actions are explicit with CATALOG_UNAVAILABLE. Only additional
 counters may use COUNTER_NOT_INSTRUMENTED. A missing catalog-ready row, incomplete
@@ -43,12 +43,12 @@ the synthetic runner once in the existing emulator gate (not once per shard).
 Use the actual validated A1 samples from the existing force-stop/completed-frame
 lane; do not time Activity recreation or infer latency from am start. Preserve all
 existing witness checks, distinct PIDs, failures and cleanup. The report model alone
-cannot certify A1 provenance or actual runner implementation coverage. The pure runner coverage validator rejects missing, stale and duplicate bindings, with JVM negative tests. The final JVM regression must exercise the actual full Android binding registry; the partial draft is not proof of sync.
+cannot certify A1 provenance or actual runner implementation coverage. The pure runner coverage validator rejects missing, stale and duplicate bindings, with JVM negative tests. A JVM source regression compares actual Android map registration keys against the catalog in both directions. Runtime coverage must also be checked before measuring.
 
 ## Partial runner checkpoint
 
-The draft has an emulator-only fixture rule (2,000 synthetic PNGs, version 1)
-and actual Compose control bindings for A2/A3/A4/A7/A9/A10/A11/A12/A15/A16/A20/A22.
+The draft has an emulator-only fixture rule (1,999 synthetic PNGs and one generated red/blue H.264 clip, version 1)
+and actual Compose control bindings for A2/A3/A4/A7/A9/A10/A11/A12/A14/A15/A16/A20/A22.
 The caller must supply the synthetic inventory IDs, the adjacent viewer items
 and the reset to the correct start state before each repetition.
 The measured interval includes the action and its UI completion/idle, not fixture
@@ -57,9 +57,9 @@ and postcondition contract and discards failed samples. No report is emitted.
 
 A9/A10/A11 require a caller-owned named synthetic person with more than 30 known fixture media IDs; visible person/search results are checked against that set. A2 at four columns and A10 person scroll now capture real-uptime injected gestures and Choreographer intervals, with pooled raw interval and per-run percentage rows. The caller must enforce matching fixture membership, stable starting layouts and five repetitions. These bindings have not run yet.
 
-Still required: isolated named People fixture seeding/reset, generated video
-(A14; update fixture composition/provenance accordingly), seven-column frame capture and additional counter rows, the complete discovered instrumentation
-entry point, actual binding-registry JVM sync, shard ownership and the A1 join.
+A14 checks playback progress and actual blue display pixels (the interval includes the deliberate two-second playback). The seven-column capture verifies density and synthetic tile advancement; both need caller reset and runtime validation.
+
+Still required: isolated named People fixture seeding/reset, actual publication-based selection including video, density and action reset, seven-column repetitions and extra counter rows, discovered instrumentation entry point, shard ownership and A1 join.
 Do not invoke or publish the partial suite as a completed run.
 
 ## Repeatability proof (not yet run)

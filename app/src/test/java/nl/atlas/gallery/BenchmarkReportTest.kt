@@ -86,6 +86,15 @@ class BenchmarkReportTest {
         source.clear()
         assertEquals(before, result.json())
     }
+    @Test fun actualAndroidBindingsMatchCatalogInBothDirections() {
+        val relative = "src/androidTest/java/nl/atlas/gallery/PerformanceSuiteTest.kt"
+        val source = listOf(java.io.File(relative), java.io.File("app/$relative"))
+            .firstOrNull { it.isFile } ?: error("Missing Android runner source: $relative")
+        val ids = Regex("""(?m)^\s*UsageAction\.(A\d+) to \{\s*$""")
+            .findAll(source.readText()).map { UsageAction.valueOf(it.groupValues[1]) }.toList()
+        BenchmarkRunner.requireCoverage(ids)
+    }
+
     @Test fun runnerCoverageRejectsMissingUnexpectedAndDuplicateBindings() {
         val ready = BenchmarkActionCatalog.steps
             .filter { it.availability == BenchmarkAvailability.CONTRACT_READY }

@@ -17,7 +17,7 @@ import org.junit.runners.model.Statement
 
 /**
  * Disjoint BENCH-RUN-1 action bindings. Not a discovered JUnit test yet:
- * Fixture ownership/reset, video, complete frame counters and the host A1 join are outstanding.
+ * Fixture ownership/reset, runner orchestration and the host A1 join are outstanding.
  * The final suite must validate [bindings] with BenchmarkRunner.requireCoverage
  * before measuring and never publish a partial canonical report.
  */
@@ -30,6 +30,8 @@ internal class PerformanceSuiteTest(
     companion object {
         const val FIXTURE_FOLDER = "ATLAS-Bench-1241-v1"
         const val FIXTURE_COUNT = 2000
+        const val PHOTO_COUNT = FIXTURE_COUNT - 1
+        const val VIDEO_NAME = "VID_BENCH_1241.mp4"
         val fixture = BenchmarkFixture(1, FIXTURE_COUNT)
 
         /** The outer guard runs before any MediaStore insert or cache mutation. */
@@ -49,11 +51,11 @@ internal class PerformanceSuiteTest(
                 }
             }
             return RuleChain.outerRule(emulator).around(SyntheticHeaderFixtures(
-                sizes = List(FIXTURE_COUNT) { 96 to 72 },
+                sizes = List(PHOTO_COUNT) { 96 to 72 },
                 folderOf = { FIXTURE_FOLDER },
                 nameOf = { step, _ -> "IMG_BENCH_1241_${step}.png" },
                 takenOf = { step, _ -> 1_800_000_000_000L - step * 60_000L }
-            ))
+            )).around(BenchmarkVideoFixture())
         }
     }
 
@@ -154,14 +156,29 @@ internal class PerformanceSuiteTest(
             }
         }
 
+    /** Extra seven-column series: reset density and scroll position outside capture. */
+    fun captureSevenColumnFling() {
+        show(tag(gridTag) and SemanticsMatcher.expectValue(
+            SemanticsProperties.StateDescription, "7 columns"))
+        val before = scroll()
+        val oldIds = visibleIds()
+        check(oldIds.isNotEmpty())
+        val frames = recordScroll()
+        compose.awaitThat("seven-column fling advances synthetic tiles", timeoutMs = 30_000L) {
+            scroll() > before && (visibleIds() - oldIds).isNotEmpty()
+        }
+        keep(BenchmarkMetric.GRID_7_FRAME, frames)
+    }
+
     /** Caller restores the starting surface before each repetition. */
     data class Selection(val firstId: Long, val firstName: String,
-                         val secondId: Long, val secondName: String)
+                         val secondId: Long, val secondName: String, val videoId: Long)
 
     fun bindings(selection: Selection, person: NamedPerson): Map<UsageAction, () -> BenchmarkStepPort> {
         val firstTile = tile(selection.firstId)
         val secondTile = tile(selection.secondId)
-        require(selection.firstId != selection.secondId)
+        require(setOf(selection.firstId, selection.secondId, selection.videoId).size == 3)
+        require(selection.videoId in syntheticIds)
         require(person.mediaIds.all { it in syntheticIds })
         val personCard = tag("atlas-native-person-album") and hasText(person.name, substring = true)
         val peopleSection = tag("atlas-collections-people")
@@ -266,6 +283,33 @@ internal class PerformanceSuiteTest(
                     }
                     show(tag(gridTag) and three)
                 }, { show(tag(gridTag) and three) })
+            },
+            UsageAction.A14 to {
+                val video = hasContentDescription("Video viewer: $VIDEO_NAME")
+                val play = tag("atlas-video-play-pause") and hasContentDescription("Play video")
+                val seek = "atlas-video-seek"
+                fun progress(): Float = node(seek).fetchSemanticsNode()
+                    .config[SemanticsProperties.ProgressBarRangeInfo].current
+                var start = 0f
+                port({
+                    show(video)
+                    show("atlas-viewer-video-player")
+                    show(play)
+                    show(seek)
+                    node(seek).assertIsEnabled()
+                    start = progress()
+                    check(start < .1f) { "A14 must start with the synthetic clip reset: $start" }
+                }, {
+                    click(play)
+                    show(tag("atlas-video-play-pause") and hasContentDescription("Pause video"))
+                    compose.awaitThat("synthetic playback advances to rendered blue frame", timeoutMs = 15_000L) {
+                        progress() > .5f && BenchmarkVideoFixture.blueFrameVisible(activity,
+                            compose.onNode(video).fetchSemanticsNode().boundsInWindow)
+                    }
+                }, {
+                    show(video)
+                    check(progress() > start)
+                })
             },
             UsageAction.A15 to {
                 val album = tag("atlas-album-card") and hasText(FIXTURE_FOLDER, substring = true)
