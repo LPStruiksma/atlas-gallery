@@ -728,7 +728,28 @@ def product_grant_controls():
         else:
             fail("provider-phase-grant-lost", "product grant negative control accepted")
 
-def grant(rr):
+def product_witness_matches(uri, nonce, inv, witness):
+    digest = hashlib.sha256((nonce + ":" + inv + ":" + uri).encode("utf-8")).hexdigest()
+    need(re.fullmatch(r"[a-f0-9]{64}", witness) is not None and witness == digest,
+         "provider-phase-grant-lost", "returned product URI differs from framework grant")
+
+def product_witness_controls():
+    uri = "content://" + AUTH + "/v1/AAAAAAAAAAAAAAAAAAAAAA"
+    other = "content://" + AUTH + "/v1/BAAAAAAAAAAAAAAAAAAAAA"
+    n, i = "a" * 32, "b" * 32
+    witness = hashlib.sha256((n + ":" + i + ":" + uri).encode("utf-8")).hexdigest()
+    product_witness_matches(uri, n, i, witness)
+    for args in ((other, n, i, witness), (uri, "c" * 32, i, witness),
+                 (uri, n, "c" * 32, witness), (uri, n, i, "")):
+        try:
+            product_witness_matches(*args)
+        except Failed as error:
+            need(str(error).startswith("provider-phase-grant-lost:"),
+                 "provider-phase-grant-lost", "witness negative control wrong failure")
+        else:
+            fail("provider-phase-grant-lost", "witness negative control accepted")
+
+def grant(rr, publisher=P, product_mode=False):
     dump = shell("dumpsys", "activity", "permissions")
     need("ACTIVITY MANAGER URI PERMISSIONS" in dump, "provider-phase-runner-unsupported",
          "permissions header missing")
@@ -737,11 +758,15 @@ def grant(rr):
     need(len(matching) == 1, "provider-phase-grant-lost", "recipient grant absent or ambiguous")
     block = matching[0]
     entries = re.findall(r"(?m)^\s*UriPermission\{[^\n]+\}\s*$", block)
-    need(len(entries) == 1 and URI + " [user 0]" in entries[0] and "[prefix]" not in entries[0],
-         "provider-phase-grant-lost", "not one exact URI grant")
+    need(len(entries) == 1, "provider-phase-grant-lost", "not one exact URI grant")
+    if product_mode:
+        product_grant_entry(entries[0])
+    else:
+        need(URI + " [user 0]" in entries[0] and "[prefix]" not in entries[0],
+             "provider-phase-grant-lost", "not one exact URI grant")
     modes = re.findall(r"mode=0x([0-9a-f]+) owned=0x([0-9a-f]+) global=0x([0-9a-f]+) persistable=0x([0-9a-f]+) persisted=0x([0-9a-f]+)", block)
     need(modes == [("1", "1", "0", "0", "0")] and "writeOwners:" not in block
-         and "sourcePkg=" + P + " targetPkg=" + R in block,
+         and "sourcePkg=" + publisher + " targetPkg=" + R in block,
          "provider-phase-runner-unsupported", "grant mode or source/target")
     owners = re.findall(r"(?m)^\s*\* (ActivityRecord\{[^\n]+\})\s*$", block)
     need(len(owners) == 1 and R + "/.RecipientActivity" in owners[0]
@@ -839,7 +864,8 @@ try:
     artifact_isolation_controls()
     equivalence_controls()
     product_grant_controls()
-    receipt["productGrantParserControls"] = {"canonicalAccepted": True, "noncanonicalRejected": True}
+    product_witness_controls()
+    receipt["productGrantParserControls"] = {"canonicalAccepted": True, "noncanonicalRejected": True, "invocationWitnessControlsPassed": True}
     normal_classes = defined_classes(normal_apk)
     product_permission_controls()
     product_recipient_permission(manifest(BASE / "recipient/build/outputs/apk/debug/recipient-debug.apk"))
@@ -1399,8 +1425,47 @@ try:
             "fixturePublisherAbsent": True, "freshRecipientAndProofInstall": True,
             "productUid": product_uid, "recipientUid": recipient_uid,
             "bothProcessesAbsent": True, "grantAndRecordsAbsent": True, "sameBoot": True}
-        # Installing a verified APK and validating a parser are not runtime proof.
-        fail("provider-phases-missing", "product runtime preflight passed; host product grant join and lifecycle not implemented")
+        # A fresh case/ledger; the earlier fixture records remain in the receipt.
+        NONCE = uuid.uuid4().hex
+        expected = {PRODUCT: set(), R: set()}
+        inv = uuid.uuid4().hex
+        rn, pn = slot(R, inv), slot(PRODUCT, inv)
+        witness_name = NONCE + "-" + inv + ".grant-witness"
+        def witness_files():
+            return {f for f in shell("run-as", R, "ls", "-1", "files").splitlines()
+                    if f.endswith(".grant-witness")}
+        reply = shell("am", "start", "-n", R + "/.RecipientActivity",
+                      "--es", "caseNonce", NONCE, "--es", "invocationId", inv,
+                      "--es", "phase", "product-grant")
+        need("Error" not in reply, "missing-result", "product recipient start failed")
+        rr = record(R, inv, "grant", 2, rn)
+        pp = record(PRODUCT, inv, "grant", 1, pn)
+        recipient_actor(rr, recipient_uid, "product-grant-recipient")
+        need(rr["released"] is True and rr["ownerFinished"] is False
+             and rr["exceptionClass"] is None and rr["mime"] == "image/png"
+             and rr["length"] == 69
+             and rr["sha256"] == "4258699ba0181027db1c32e7d9360339ccf87658015a24cd1424a0a5bd1b329c",
+             "provider-phase-grant-lost", "product recipient type/read/digest failed")
+        need(pp["publisherUid"] == product_uid
+             and process(PRODUCT, product_uid, "product-grant-publisher", pp["publisherPid"]) == pp["publisherPid"]
+             and pp["verifiedCallerPackage"] == R and pp["outcome"] == "ok" and pp["grantIssuedCount"] == 1,
+             "actor-mismatch", "product publisher identity/status/grant count")
+        need(files(PRODUCT) == expected[PRODUCT] and files(R) == expected[R]
+             and witness_files() == {witness_name},
+             "duplicate-extra-result", "product grant record or witness ledger")
+        snapshot = grant(rr, publisher=PRODUCT, product_mode=True)
+        witness = shell("run-as", R, "cat", "files/" + witness_name)
+        product_witness_matches(product_grant_entry(snapshot[0]), NONCE, inv, witness)
+        del witness
+        shell("run-as", R, "rm", "files/" + witness_name)
+        need(not witness_files(), "duplicate-extra-result", "product witness cleanup")
+        need(shell("cat", "/proc/sys/kernel/random/boot_id") == receipt["bootId"],
+             "provider-phase-runner-unsupported", "boot changed in product grant")
+        receipt["productInitialGrant"] = {"recipient": rr, "publisher": pp,
+            "exactReturnedUriMatchesFramework": True, "soleReadOnlyActivityOwner": True,
+            "privateWitnessRemoved": True, "sameBoot": True}
+        # Initial read and grant ownership are not the complete lifecycle proof.
+        fail("provider-phases-missing", "product initial grant joined; product lifecycle not implemented")
     receipt["outcome"] = "record-integrity-probe-pass"
 except Failed as e:
     receipt["outcome"] = "failed"

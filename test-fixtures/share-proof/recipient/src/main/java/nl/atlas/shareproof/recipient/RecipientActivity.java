@@ -469,6 +469,15 @@ public final class RecipientActivity extends Activity {
     private void failure(String code) { publish(null, null, null, code, true); }
     private void publish(String mime, Integer length, String hash, String error, boolean released) {
         try {
+            if (productCase && "grant".equals(phase) && error == null) {
+                // Bind the retained result URI to this invocation without persisting the URI.
+                byte[] digest = MessageDigest.getInstance("SHA-256").digest(
+                        (nonce + ":" + invocation + ":" + retained.toString()).getBytes(StandardCharsets.UTF_8));
+                StringBuilder hex = new StringBuilder();
+                for (byte b : digest) hex.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
+                writePrivate(new File(getFilesDir(), nonce + "-" + invocation + ".grant-witness"),
+                        hex.toString().getBytes(StandardCharsets.UTF_8));
+            }
             JSONObject record = new JSONObject();
             record.put("schemaVersion", 2).put("caseNonce", nonce).put("invocationId", invocation)
                     .put("phase", phase).put("api", Build.VERSION.SDK_INT)
@@ -480,15 +489,19 @@ public final class RecipientActivity extends Activity {
                     .put("exceptionClass", error == null ? JSONObject.NULL : error)
                     .put("released", released).put("ownerFinished", ownerFinished);
             File target = new File(getFilesDir(), nonce + "-" + invocation + ".json");
-            if (target.exists()) throw new IllegalStateException("duplicate result");
-            File tmp = File.createTempFile("proof-", ".tmp", getFilesDir());
-            try {
-                try (FileOutputStream stream = new FileOutputStream(tmp)) {
-                    stream.write(record.toString().getBytes(StandardCharsets.UTF_8)); stream.getFD().sync();
-                }
-                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
-            } finally { tmp.delete(); }
+            writePrivate(target, record.toString().getBytes(StandardCharsets.UTF_8));
         } catch (Exception failure) { finish(); }
+    }
+
+    private void writePrivate(File target, byte[] bytes) throws Exception {
+        if (target.exists()) throw new IllegalStateException("duplicate result");
+        File tmp = File.createTempFile("proof-", ".tmp", getFilesDir());
+        try {
+            try (FileOutputStream stream = new FileOutputStream(tmp)) {
+                stream.write(bytes); stream.getFD().sync();
+            }
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        } finally { tmp.delete(); }
     }
 
     @Override protected void onDestroy() {
