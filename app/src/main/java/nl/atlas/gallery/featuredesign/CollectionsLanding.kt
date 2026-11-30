@@ -47,6 +47,7 @@ internal fun CollectionsLanding(
     onHideAlbums: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    onRequestAccess: (() -> Unit)? = null,
     preview: @Composable (MediaRecord, Modifier) -> Unit
 ) {
     Column(modifier.fillMaxSize().testTag("atlas-collections-landing")) {
@@ -64,7 +65,7 @@ internal fun CollectionsLanding(
         )
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.weight(1f).fillMaxWidth().testTag("atlas-collections-list"),
             contentPadding = PaddingValues(
                 start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
                 bottom = AtlasSpace.Section + LocalAtlasBottomChrome.current
@@ -75,6 +76,9 @@ internal fun CollectionsLanding(
                     Text("Collections need photo access",
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(vertical = 12.dp))
+                    onRequestAccess?.let { request ->
+                        TextButton(onClick = request) { Text("Allow access") }
+                    }
                 }
             } else {
                 if (access == CollectionAccess.PARTIAL) {
