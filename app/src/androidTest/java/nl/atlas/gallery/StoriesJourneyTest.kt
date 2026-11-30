@@ -6,7 +6,10 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.tap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -102,47 +105,54 @@ class StoriesJourneyTest {
 
     @Test fun hiddenAlbumMomentsDisappearAndRemainingMomentsOpen() {
         waitFor(hasTestTag("atlas-nav-albums"))
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
-        compose.onNodeWithTag("atlas-header-more").performClick()
+        compose.tap(hasTestTag("atlas-nav-albums"))
+        compose.tap(hasTestTag("atlas-header-more"))
         waitFor(hasTestTag("atlas-albums-menu-hide"))
-        compose.onNodeWithTag("atlas-albums-menu-hide").performClick()
+        compose.tap(hasTestTag("atlas-albums-menu-hide"))
         val hiddenAlbum = hasContentDescription("ATLAS-Stories-Hidden", substring = true)
         waitFor(hiddenAlbum)
-        compose.onNode(hiddenAlbum).performClick()
+        val shown = hiddenAlbum and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Shown")
+        val hidden = hiddenAlbum and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Hidden")
+        waitFor(shown)
+        compose.tap(shown) { compose.exists(hidden) }
         pressBack()
         waitFor(hasTestTag("atlas-header-more"))
-        compose.onNodeWithTag("atlas-header-more").performClick()
+        compose.tap(hasTestTag("atlas-header-more"))
         waitFor(hasTestTag("atlas-albums-menu-stories"))
-        compose.onNodeWithTag("atlas-albums-menu-stories").performClick()
+        compose.tap(hasTestTag("atlas-albums-menu-stories"))
         waitFor(hasTestTag("atlas-story-on_this_day"))
-        compose.onNodeWithTag("atlas-story-on_this_day").performClick()
+        compose.tap(hasTestTag("atlas-story-on_this_day"))
         waitFor(hasTestTag("atlas-story-player"))
-        compose.onNodeWithTag("atlas-story-pause").performClick()
+        compose.tap(hasTestTag("atlas-story-pause"))
         for (index in 1..3) {
             waitFor(hasContentDescription("Moment $index of 3", substring = true))
-            compose.onNodeWithTag("atlas-story-open-gallery").performClick()
+            compose.tap(hasTestTag("atlas-story-open-gallery"))
             waitFor(hasTestTag("atlas-photo-counter"))
-            compose.onNodeWithTag("atlas-back").performClick()
+            compose.tap(hasTestTag("atlas-back"))
             waitFor(hasTestTag("atlas-story-player"))
-            if (index < 3) compose.onNodeWithTag("atlas-story-next").performClick()
+            compose.onNodeWithTag("atlas-photo-counter").assertDoesNotExist()
+            waitFor(hasContentDescription("Moment $index of 3", substring = true))
+            compose.onNodeWithContentDescription("Resume slideshow").assertExists()
+            if (index < 3) compose.tap(hasTestTag("atlas-story-next"))
         }
         // Unhide through the real menu; the same publication must replan.
         pressBack()
         waitFor(hasTestTag("atlas-stories-grid"))
         pressBack()
         waitFor(hasTestTag("atlas-header-more"))
-        compose.onNodeWithTag("atlas-header-more").performClick()
+        compose.tap(hasTestTag("atlas-header-more"))
         waitFor(hasTestTag("atlas-albums-menu-hide"))
-        compose.onNodeWithTag("atlas-albums-menu-hide").performClick()
+        compose.tap(hasTestTag("atlas-albums-menu-hide"))
         waitFor(hiddenAlbum)
-        compose.onNode(hiddenAlbum).performClick()
+        waitFor(hidden)
+        compose.tap(hidden) { compose.exists(shown) }
         pressBack()
         waitFor(hasTestTag("atlas-header-more"))
-        compose.onNodeWithTag("atlas-header-more").performClick()
+        compose.tap(hasTestTag("atlas-header-more"))
         waitFor(hasTestTag("atlas-albums-menu-stories"))
-        compose.onNodeWithTag("atlas-albums-menu-stories").performClick()
+        compose.tap(hasTestTag("atlas-albums-menu-stories"))
         waitFor(hasTestTag("atlas-story-on_this_day"))
-        compose.onNodeWithTag("atlas-story-on_this_day").performClick()
+        compose.tap(hasTestTag("atlas-story-on_this_day"))
         waitFor(hasContentDescription("Moment 1 of 4", substring = true))
     }
 

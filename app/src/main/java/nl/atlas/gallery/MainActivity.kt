@@ -845,28 +845,85 @@ internal object SelectionRepublicationSeam {
 internal class HiddenAlbumFilterSnapshot(
     private val source: List<MediaRecord>,
     private val hidden: Set<AlbumBucketKey>,
-    private val filtered: List<MediaRecord>
+    private val filtered: List<MediaRecord>,
+    checkpoint: () -> Unit = {}
 ) {
+    // The filter preserves input order and references. Index only excluded
+    // rows, once per membership change, not the whole visible inventory.
+    private val excluded = if (filtered === source) null else
+        java.util.Collections.newSetFromMap(java.util.IdentityHashMap<MediaRecord, Boolean>()).apply {
+            var next = 0
+            source.forEachIndexed { index, record ->
+                if ((index and 1023) == 0) checkpoint()
+                if (next < filtered.size && filtered[next] === record) next++
+                else add(record)
+            }
+        }
+
     fun currentOrNull(source: List<MediaRecord>, hidden: Set<AlbumBucketKey>): List<MediaRecord>? =
-        filtered.takeIf { this.source === source && this.hidden == hidden }
+        filtered.takeIf { matches(source, hidden) }
+
+    fun matches(source: List<MediaRecord>, hidden: Set<AlbumBucketKey>): Boolean =
+        this.source === source && this.hidden == hidden
+
+    val unfiltered: Boolean get() = excluded == null
+
+    // Sorting is independent of membership. Keep the existing full sort for
+    // opened albums/People/Search, and derive Photos in that same order.
+    fun orderedPhotos(sorted: List<MediaRecord>, checkpoint: () -> Unit = {}): List<MediaRecord> {
+        val drop = excluded ?: return sorted
+        val out = ArrayList<MediaRecord>(filtered.size)
+        sorted.forEachIndexed { index, record ->
+            if ((index and 1023) == 0) checkpoint()
+            if (record !in drop) out.add(record)
+        }
+        return out
+    }
 }
 
 @Composable
-internal fun rememberAsyncHiddenAlbumFilter(
-    sorted: List<MediaRecord>, hidden: Set<AlbumBucketKey>
-): List<MediaRecord>? {
-    if (hidden.isEmpty()) return sorted
+internal fun rememberAsyncHiddenAlbumProjection(
+    source: List<MediaRecord>, hidden: Set<AlbumBucketKey>
+): HiddenAlbumFilterSnapshot? {
+    if (hidden.isEmpty()) return remember(CatalogSourceKey(source)) {
+        HiddenAlbumFilterSnapshot(source, hidden, source)
+    }
     val result by produceState<HiddenAlbumFilterSnapshot?>(
-        initialValue = null, key1 = CatalogSourceKey(sorted), key2 = hidden
+        initialValue = null, key1 = CatalogSourceKey(source), key2 = hidden
     ) {
         value = null
         value = withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
-            HiddenAlbumFilterSnapshot(sorted, hidden,
-                HiddenAlbums.filterPhotos(sorted, hidden) { worker.ensureActive() })
+            val filtered = HiddenAlbums.filterPhotos(source, hidden) { worker.ensureActive() }
+            HiddenAlbumFilterSnapshot(source, hidden, filtered) { worker.ensureActive() }
         }
     }
-    return result?.currentOrNull(sorted, hidden)
+    return result?.takeIf { it.matches(source, hidden) }
+}
+
+private class OrderedVisiblePhotosSnapshot(
+    val projection: HiddenAlbumFilterSnapshot,
+    val sorted: List<MediaRecord>,
+    val photos: List<MediaRecord>
+)
+
+@Composable
+private fun rememberAsyncOrderedVisiblePhotos(
+    projection: HiddenAlbumFilterSnapshot?, sorted: List<MediaRecord>?
+): List<MediaRecord>? {
+    if (projection == null || sorted == null) return null
+    if (projection.unfiltered) return sorted
+    val result by produceState<OrderedVisiblePhotosSnapshot?>(
+        initialValue = null, key1 = projection, key2 = CatalogSourceKey(sorted)
+    ) {
+        value = null
+        value = withContext(Dispatchers.Default) {
+            val worker = currentCoroutineContext()
+            OrderedVisiblePhotosSnapshot(projection, sorted,
+                projection.orderedPhotos(sorted) { worker.ensureActive() })
+        }
+    }
+    return result?.takeIf { it.projection === projection && it.sorted === sorted }?.photos
 }
 
 /**
@@ -1611,11 +1668,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val matchingSort = currentSortedCatalogOrNull(catalogSort, media, sort, randomSeed)
     val sortPending = media.isNotEmpty() && matchingSort == null
     val sorted = matchingSort.orEmpty()
-    // #1186: one off-main hidden-album projection shared by Photos, Stories
-    // and Photo DNA. Never plan against a pending sort/filter or an old hidden set.
-    val photosShown = rememberAsyncHiddenAlbumFilter(sorted, hiddenAlbums)
-    val curationSource = photosShown.takeUnless { sortPending }
+    // #1186: membership is keyed only by publication source and hidden set.
+    // Pictures sort/shuffle cannot invalidate Stories or Photo DNA tokens.
+    val hiddenProjection = rememberAsyncHiddenAlbumProjection(media, hiddenAlbums)
+    val curationSource = hiddenProjection?.currentOrNull(media, hiddenAlbums)
     val curationRecords = curationSource.orEmpty()
+    val photosShown = rememberAsyncOrderedVisiblePhotos(hiddenProjection, matchingSort)
     // Stories (#439) plan only while Albums is shown, once per grant/catalogue/day.
     // Minted in remember(): no plain field is written during composition (#451).
     val storyRevision = rememberStoryCatalogRevision(curationRecords)
