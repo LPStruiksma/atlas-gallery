@@ -1,0 +1,138 @@
+package nl.atlas.gallery
+
+import kotlin.math.ceil
+
+/** Synthetic benchmark output only; not a replacement for raw failure diagnostics. */
+enum class BenchmarkUnit { MS, COUNT, PERCENT }
+enum class BenchmarkSource { HOST_A1, INSTRUMENTED }
+enum class BenchmarkUnavailable { CATALOG_UNAVAILABLE, COUNTER_NOT_INSTRUMENTED }
+
+enum class BenchmarkMetric(
+    val unit: BenchmarkUnit = BenchmarkUnit.MS,
+    val source: BenchmarkSource = BenchmarkSource.INSTRUMENTED
+) {
+    A1(source = BenchmarkSource.HOST_A1),
+    A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, A15, A16, A17, A18, A19, A20, A21, A22,
+    THUMBNAIL_DECODES_NO_CHANGE(BenchmarkUnit.COUNT),
+    THUMBNAIL_DECODES_ONE_INSERT(BenchmarkUnit.COUNT),
+    PEOPLE_PUBLICATION_ONE_INSERT,
+    PEOPLE_ROWS_STAGED_ONE_INSERT(BenchmarkUnit.COUNT),
+    GRID_4_FRAME,
+    GRID_4_OVER_BUDGET(BenchmarkUnit.PERCENT),
+    GRID_7_FRAME,
+    GRID_7_OVER_BUDGET(BenchmarkUnit.PERCENT),
+    PERSON_SCROLL_FRAME,
+    PERSON_SCROLL_OVER_BUDGET(BenchmarkUnit.PERCENT),
+    BODY_RECOMPOSITIONS_PEOPLE_TICK(BenchmarkUnit.COUNT),
+    VIEWER_RECOMPOSITIONS_PINCH(BenchmarkUnit.COUNT)
+}
+
+data class BenchmarkFixture(val version: Int, val size: Int) {
+    init { require(version > 0 && size > 0) }
+}
+
+class BenchmarkRow private constructor(
+    val metric: BenchmarkMetric,
+    val fixture: BenchmarkFixture?,
+    val runs: Int,
+    samples: List<Double>,
+    val reason: BenchmarkUnavailable?
+) {
+    private val values = samples.toList()
+    val samples: List<Double> get() = values.toList()
+
+    init {
+        if (reason == null) {
+            require(fixture != null && runs > 0 && values.size >= runs)
+            require(values.all { it.isFinite() && it >= 0.0 })
+            if (metric.unit == BenchmarkUnit.COUNT) require(values.all { it % 1.0 == 0.0 })
+            if (metric.unit == BenchmarkUnit.PERCENT) require(values.all { it <= 100.0 })
+        } else {
+            require(fixture == null && runs == 0 && values.isEmpty())
+        }
+    }
+
+    /** Nearest rank, including small sample sets; no fabricated zero for absence. */
+    fun percentile(percent: Int): Double {
+        require(percent in 1..100 && values.isNotEmpty())
+        val index = ceil(percent / 100.0 * values.size).toInt() - 1
+        return values.sorted()[index]
+    }
+
+    internal fun json(): String {
+        val prefix = """{"id":"${metric.name}","source":"${metric.source.name}","unit":"${metric.unit.name}","runs":$runs"""
+        val missing = reason
+        if (missing != null) return "$prefix,\"reason\":\"${missing.name}\"}"
+        val f = requireNotNull(fixture)
+        return "$prefix,\"fixture_version\":${f.version},\"fixture_size\":${f.size}," +
+            "\"samples\":${values.joinToString(",", "[", "]")},\"p50\":${percentile(50)}," +
+            "\"p90\":${percentile(90)},\"p95\":${percentile(95)}}"
+    }
+
+    internal fun pasteLine(): String {
+        val prefix = "${metric.name} | ${metric.source.name} | ${metric.unit.name}"
+        val missing = reason
+        if (missing != null) return "$prefix | - | - | 0 | 0 | - | - | - | ${missing.name}"
+        val f = requireNotNull(fixture)
+        return "$prefix | ${f.version} | ${f.size} | $runs | ${values.size} | " +
+            "${percentile(50)} | ${percentile(90)} | ${percentile(95)} | MEASURED"
+    }
+
+    companion object {
+        fun measured(metric: BenchmarkMetric, fixture: BenchmarkFixture, runs: Int,
+                     samples: List<Double>) = BenchmarkRow(metric, fixture, runs, samples, null)
+        fun unavailable(metric: BenchmarkMetric, reason: BenchmarkUnavailable) =
+            BenchmarkRow(metric, null, 0, emptyList(), reason)
+    }
+}
+
+/**
+ * Immutable complete synthetic suite report. The host must supply verified A1
+ * samples from the process-cold completed-frame lane; this type does not itself
+ * prove their origin. No arbitrary labels, search terms or media identifiers.
+ */
+class BenchmarkReport(
+    private val appVersionCode: Long,
+    private val commit: String,
+    private val api: Int,
+    private val fixture: BenchmarkFixture,
+    private val repetitions: Int,
+    rows: List<BenchmarkRow>
+) {
+    private val ordered = rows.sortedBy { it.metric.ordinal }
+
+    init {
+        require(appVersionCode > 0 && commit.matches(Regex("[0-9a-f]{40}")))
+        require(api > 0 && repetitions > 0)
+        require(ordered.map { it.metric } == BenchmarkMetric.entries.toList()) {
+            "Missing or duplicate benchmark rows"
+        }
+        BenchmarkActionCatalog.validate()
+        val byMetric = ordered.associateBy { it.metric }
+        for (step in BenchmarkActionCatalog.steps) {
+            val row = byMetric.getValue(BenchmarkMetric.valueOf(step.action.name))
+            if (step.availability == BenchmarkAvailability.CONTRACT_READY) {
+                require(row.reason == null && row.runs == repetitions)
+                require(row.samples.size == repetitions)
+                if (row.metric != BenchmarkMetric.A1) require(row.fixture == fixture)
+            } else {
+                require(row.reason == BenchmarkUnavailable.CATALOG_UNAVAILABLE)
+            }
+        }
+        ordered.filter { row -> BenchmarkActionCatalog.steps.none { it.action.name == row.metric.name } }
+            .forEach { row ->
+                require(row.reason != BenchmarkUnavailable.CATALOG_UNAVAILABLE)
+                if (row.reason == null) require(row.runs == repetitions && row.fixture == fixture)
+            }
+    }
+
+    fun json(): String =
+        """{"schema":1,"app_version_code":$appVersionCode,"commit":"$commit","catalog_version":${BenchmarkActionCatalog.VERSION},"api":$api,"fixture_version":${fixture.version},"fixture_size":${fixture.size},"repetitions":$repetitions,"rows":""" +
+            ordered.joinToString(",", "[", "]") { it.json() } + "}\n"
+
+    fun pasteText(): String = buildString {
+        appendLine("ATLAS_BENCHMARK | schema=1 | app_version_code=$appVersionCode | commit=$commit | catalog_version=${BenchmarkActionCatalog.VERSION} | api=$api | fixture_version=${fixture.version} | fixture_size=${fixture.size} | repetitions=$repetitions")
+        appendLine("ID | SOURCE | UNIT | FIXTURE_VERSION | FIXTURE_SIZE | RUNS | SAMPLES | P50 | P90 | P95 | STATUS")
+        ordered.forEach { appendLine(it.pasteLine()) }
+    }
+}
