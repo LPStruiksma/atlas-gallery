@@ -68,7 +68,7 @@ class LocalEraseInstrumentedTest {
         .firstOrNull { it.startsWith("VmHWM:") }?.split(Regex("\\s+"))?.getOrNull(1)?.toLongOrNull() ?: -1
 
     // Bounded, synchronous diagnostics for the 50 MP synthetic test only. Do not log
-    // paths, pixels or raw proc lines. The separate tag is not an ATLAS_SCALE result.
+    // paths, pixels or raw proc lines. Lines start with ERASE-PHASE on the ATLAS_SCALE tag, the only tag CI dumps (the earlier ATLAS_ERASE_PHASE tag never reached the CI log).
     private fun erasePhase(startMs: Long, phase: String, bandY: Int? = null) {
         val elapsedMs = SystemClock.elapsedRealtime() - startMs
         var rss: Long? = null
@@ -87,9 +87,9 @@ class LocalEraseInstrumentedTest {
                 }
             }
         } catch (e: IOException) {
-            Log.w("ATLAS_ERASE_PHASE", "process status unavailable", e)
+            Log.w("ATLAS_SCALE", "ERASE-PHASE process status unavailable", e)
         } catch (e: SecurityException) {
-            Log.w("ATLAS_ERASE_PHASE", "process status unavailable", e)
+            Log.w("ATLAS_SCALE", "ERASE-PHASE process status unavailable", e)
         }
         // System-wide pressure distinguishes a crowded shard from this process's
         // own resident pages. Missing proc access is not a test failure.
@@ -109,12 +109,12 @@ class LocalEraseInstrumentedTest {
                 }
             }
         } catch (e: IOException) {
-            Log.w("ATLAS_ERASE_PHASE", "meminfo unavailable", e)
+            Log.w("ATLAS_SCALE", "ERASE-PHASE meminfo unavailable", e)
         } catch (e: SecurityException) {
-            Log.w("ATLAS_ERASE_PHASE", "meminfo unavailable", e)
+            Log.w("ATLAS_SCALE", "ERASE-PHASE meminfo unavailable", e)
         }
         val heap = Runtime.getRuntime()
-        Log.i("ATLAS_ERASE_PHASE", "test=aie22_erase_50mp phase=$phase " +
+        Log.i("ATLAS_SCALE", "ERASE-PHASE test=aie22_erase_50mp phase=$phase " +
             "pid=${android.os.Process.myPid()} elapsed_ms=$elapsedMs " +
             "rss_kb=${rss ?: "unknown"} swap_kb=${swap ?: "unknown"} hwm_kb=${hwm ?: "unknown"}" +
             " mem_available_kb=${available ?: "unknown"} swap_total_kb=${swapTotal ?: "unknown"} swap_free_kb=${swapFree ?: "unknown"}" +
