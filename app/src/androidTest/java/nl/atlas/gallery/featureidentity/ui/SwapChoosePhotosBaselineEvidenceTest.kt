@@ -104,16 +104,8 @@ abstract class SwapChoosePhotosBaseline(
      */
     private fun shot(name: String, tiles: Boolean = false) {
         compose.waitForIdle()
-        if (tiles) {
-            // Polled outside waitUntil: a node capture waits for idle itself. Only tiles already
-            // fully on screen are captured, because capturing a clipped one would scroll the grid.
-            val deadline = SystemClock.uptimeMillis() + 30_000L
-            while (!anyTileDrawn()) {
-                check(SystemClock.uptimeMillis() < deadline) { "no chooser tile drew its photo within 30 s before $name" }
-                SystemClock.sleep(200L)
-                compose.waitForIdle()
-            }
-        }
+        // Only tiles already fully on screen are captured: capturing a clipped one would scroll the grid.
+        if (tiles) compose.awaitThat("a chooser tile drawn with its photo before $name", timeoutMs = 30_000L) { anyTileDrawn() }
         compose.awaitScreenStill(name)
         saveUiEvidence("p1e-$scenario-$name.png")
     }
