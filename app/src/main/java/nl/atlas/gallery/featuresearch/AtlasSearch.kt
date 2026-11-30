@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -127,6 +128,16 @@ fun AtlasSearch(
     // could otherwise consume all width and leave Close with no tappable bounds.
     val singleRow = !persistentInline && showQueryField && showScopeChips &&
         atlasSearchSingleRow(windowHeightDp, imeBottomDp)
+    // DIAG #1318 (throwaway branch, never merged): log the exact values the
+    // host decision consumed, once per host composition while not inline.
+    if (!persistentInline) SideEffect {
+        android.util.Log.i("ATLAS_WINDOWS", "DIAG1318 host-decision t=${android.os.SystemClock.uptimeMillis()} " +
+            "view=${System.identityHashCode(hostView)} expanded=$expanded " +
+            "rawIme=${hostView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.ime())?.bottom} " +
+            "viewH=${hostView.height} hostHeightPx=$hostHeightPx density=${density.density} " +
+            "composeImeDp=$imeBottomDp windowHeightDp=$windowHeightDp " +
+            "cfgH=${hostView.resources.configuration.screenHeightDp} singleRow=$singleRow")
+    }
     val queryField: @Composable (Modifier) -> Unit = { fieldModifier ->
         OutlinedTextField(
             value = query,
@@ -168,6 +179,15 @@ fun AtlasSearch(
         )
     }
     val contents: @Composable () -> Unit = {
+        // DIAG #1318: the singleRow value this committed popup/inline content used.
+        val contentView = LocalView.current
+        SideEffect {
+            android.util.Log.i("ATLAS_WINDOWS", "DIAG1318 content-commit t=${android.os.SystemClock.uptimeMillis()} " +
+                "contentView=${System.identityHashCode(contentView)} hostView=${System.identityHashCode(hostView)} " +
+                "singleRow=$singleRow viewSize=${contentView.width}x${contentView.height} " +
+                "rawIme=${contentView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.ime())?.bottom} " +
+                "focus=${contentView.hasWindowFocus()}")
+        }
         Column(
             (if (singleRow) Modifier else Modifier.widthIn(max = 360.dp))
                 .testTag("atlas-search-expanded"),
