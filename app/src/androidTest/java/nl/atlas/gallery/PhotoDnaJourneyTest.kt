@@ -28,7 +28,7 @@ import java.io.ByteArrayOutputStream
 /**
  * E2b (#442) end to end in the real Activity: two byte-identical invented PNGs
  * and one different PNG. Albums → Photo DNA → identical group → open a copy in
- * the viewer → Back to Photo DNA → system Back to Albums. Nothing is trashed.
+ * the viewer → Back to Photo DNA → system Back to Collections. Nothing is trashed.
  * Fixtures are inserted by this app, emulator only, and deleted afterwards.
  */
 @RunWith(AndroidJUnit4::class)
@@ -72,6 +72,7 @@ class PhotoDnaJourneyTest {
         saveUiEvidence("photo-dna-681.png")
 
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor(hasTestTag("atlas-collections-landing"))
         waitFor(hasTestTag("atlas-header-more"))
         compose.onNodeWithTag("atlas-photo-dna").assertDoesNotExist()
         compose.onNodeWithTag("atlas-header-more").assertExists()
