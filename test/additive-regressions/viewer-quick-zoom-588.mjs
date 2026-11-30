@@ -11,7 +11,7 @@ const manifest = read('scripts/ui-evidence.d/zoom-1-588.txt');
 
 test('quick zoom runs in the Initial pass with platform double-tap timing (#588)', () => {
   assert.match(viewer, /ViewerQuickScaleTracker\(viewConfiguration\.doubleTapTimeoutMillis,\s*viewConfiguration\.doubleTapMinTimeMillis, viewConfiguration\.touchSlop\)/);
-  assert.match(viewer, /awaitFirstDown\(requireUnconsumed = false,\s*pass = PointerEventPass\.Initial\)\s*quick\.down\(/);
+  assert.match(viewer, /awaitFirstDown\(requireUnconsumed = false,\s*pass = PointerEventPass\.Initial\)\s*(?:try\s*\{\s*)?quickScale\.pending = quick\.down\(/);
   assert.match(viewer, /awaitPointerEvent\(PointerEventPass\.Initial\)/);
   assert.match(quick, /const val DP_PER_DOUBLING = 240f/);
   assert.match(quick, /const val VERTICAL_DOMINANCE = 1\.4f/);
@@ -24,9 +24,12 @@ test('the outer close/Details drag stands down on every move and on release (#58
 });
 
 test('pan loop, edge paging and the tap toggle yield to a claimed quick zoom (#588)', () => {
-  assert.match(viewer, /if \(quickScale\.active\) continue/);
+  assert.match(viewer, /if \(quickScale\.pending\) \{\s*deferredPan \+= event\.calculatePan\(\)\s*continue/);
+  assert.match(viewer, /if \(quickScale\.active\) \{\s*deferredPan = Offset\.Zero\s*continue/);
+  assert.match(viewer, /val pan = event\.calculatePan\(\) \+ deferredPan/);
+  assert.match(viewer, /quickScale\.pending = quick\.pending/);
   assert.match(viewer, /if \(!multiTouch && quickScale\.claims == quickClaimsAtDown\)/);
-  assert.match(viewer, /onTap = \{ if \(!quickScale\.active\) latestToggleChrome\(\) \}/);
+  assert.match(viewer, /onTap = \{ if \(!quickScale\.active && !quickScale\.pending\) latestToggleChrome\(\) \}/);
   // The released double-tap path is unchanged: same handler, same 2.5x target.
   assert.match(viewer, /onDoubleTap = \{ tap ->\s*doubleTapZoom\[0\]\?\.cancel\(\)/);
 });
@@ -46,7 +49,9 @@ test('proof: JVM arbitration and allocation tests, emulator journey, light/dark 
     assert.match(jvm, new RegExp(`fun ${name}\\(`));
   }
   for (const name of ['holdAndDragUpZoomsInAroundTheSecondTouchAndKeepsTheLevel', 'holdAndDragDownAtFitNeverClosesPagesOrOpensDetails',
-    'plainDownSwipeStillClosesTheViewer', 'zoomInAndZoomOutAccessibilityActions']) {
+    'plainDownSwipeStillClosesTheViewer', 'zoomInAndZoomOutAccessibilityActions',
+    'gradualSecondContactAtMagnificationKeepsPivotAndChrome', 'gradualHorizontalRejectionReturnsFullTravelToPan',
+    'gradualReleasedSecondTapStillDoubleTapsAtMagnification']) {
     assert.match(journey, new RegExp(`fun ${name}\\(`));
   }
   for (const shot of ['588-viewer-fit-light', '588-viewer-fit-dark', '588-viewer-quick-zoom-in-light', '588-viewer-quick-zoom-in-dark']) {

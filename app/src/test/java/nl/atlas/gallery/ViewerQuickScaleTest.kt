@@ -32,6 +32,7 @@ class ViewerQuickScaleTest {
         assertEquals(ViewerQuickScaleStep.NONE, q.move(552f, 1182f, 1))
         assertEquals(ViewerQuickScaleStep.NONE, q.move(560f, 1170f, 1))
         assertFalse(q.scaling)
+        assertTrue(q.pending)
     }
 
     @Test fun releasedInsideSlopIsTodaysDoubleTapUntouched() {
@@ -41,6 +42,7 @@ class ViewerQuickScaleTest {
         assertEquals(ViewerQuickScaleStep.NONE, q.move(548f, 1160f, 1))
         assertEquals(ViewerQuickScaleStep.NONE, q.up(320, 548f, 1160f))
         assertFalse(q.scaling)
+        assertFalse(q.pending)
         // A third tap starts afresh: it is a first tap, not another candidate.
         assertFalse(q.down(400, 540f, 1170f))
     }
@@ -53,6 +55,7 @@ class ViewerQuickScaleTest {
             assertEquals(ViewerQuickScaleStep.NONE, q.move(540f, 1170f + direction * 20f, 1))
             assertEquals(ViewerQuickScaleStep.CLAIM, q.move(545f, 1170f + direction * 23f, 1))
             assertTrue(q.scaling)
+            assertFalse(q.pending)
             assertEquals(ViewerQuickScaleStep.SCALE, q.move(545f, 1170f + direction * 200f, 1))
             // Owns the gesture even if it later turns horizontal.
             assertEquals(ViewerQuickScaleStep.SCALE, q.move(900f, 1170f + direction * 200f, 1))
@@ -67,6 +70,7 @@ class ViewerQuickScaleTest {
             q.tap(0)
             assertTrue(q.down(200, 540f, 1170f))
             assertEquals("($dx,$dy)", ViewerQuickScaleStep.NONE, q.move(540f + dx, 1170f + dy, 1))
+            assertFalse(q.pending)
             // Rejected for the rest of the gesture, however vertical it becomes.
             assertEquals(ViewerQuickScaleStep.NONE, q.move(540f + dx, 1170f + 600f, 1))
             assertFalse(q.scaling)
@@ -127,6 +131,7 @@ class ViewerQuickScaleTest {
         assertEquals(ViewerQuickScaleStep.CLAIM, q.move(540f, 1140f, 1))
         assertEquals(ViewerQuickScaleStep.END, q.move(540f, 1130f, 2))
         assertFalse(q.scaling)
+        assertFalse(q.pending)
         assertEquals(ViewerQuickScaleStep.NONE, q.move(540f, 1000f, 1))
         assertEquals(ViewerQuickScaleStep.NONE, q.up(600, 540f, 1000f))
     }
@@ -193,8 +198,9 @@ class ViewerQuickScaleTest {
     }
 
     /**
-     * PERF-14 (#221) constraint: the pointer path allocates nothing. 10 000
-     * synthetic move events through a claimed quick zoom plus its scale math.
+     * PERF-14 (#221): 10 000 synthetic move events through the quick-scale
+     * tracker and targetScale only. This isolates added state/math overhead;
+     * the shared viewerZoomGesture pose math and Compose dispatch are excluded.
      * JVM allocation counter (HotSpot), not an Android-device measurement.
      */
     @Test fun pointerPathAllocatesNothingOver10kEvents() {
@@ -227,7 +233,7 @@ class ViewerQuickScaleTest {
         val (empty, _) = measured(0)
         val (full, sink) = measured(10_000)
         val bytes = full - empty
-        println("ZOOM-1 quick-scale pointer path: 10000 events, allocated $bytes bytes " +
+        println("ZOOM-1 quick-scale tracker and targetScale: 10000 events, allocated $bytes bytes " +
             "beyond an empty run ($full total, $empty empty; sink $sink)")
         assertTrue(sink > 0f)
         // One object per event would be >= 160 000 bytes. CI (run 46292144790) caught a

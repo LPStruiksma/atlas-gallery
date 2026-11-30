@@ -62,6 +62,71 @@ class ViewerQuickScaleJourneyTest {
         assertUntouchedViewer()
     }
 
+    @Test fun gradualSecondContactAtMagnificationKeepsPivotAndChrome() {
+        open(dark = false)
+        quickScale(touchPoint(), dyPx = -DOUBLING_PX)
+        val before = pose()
+        val touch = touchPoint() + Offset(-35f, 60f)
+        // Do not hit the 1x clamp: check the focal point in the magnified
+        // image, not just the final scale of an already clamped pose.
+        quickScale(touch, dyPx = DOUBLING_PX / 2f, gradual = true)
+        val after = pose()
+        assertEquals(before.scale / kotlin.math.sqrt(2f), after.scale, .06f)
+        val size = rule.onNode(hasPose).fetchSemanticsNode().size
+        val centre = Offset(size.width / 2f, size.height / 2f)
+        val source = (touch - centre - Offset(before.translationX, before.translationY)) / before.scale
+        val projected = centre + source * after.scale + Offset(after.translationX, after.translationY)
+        assertTrue("magnified second-touch pixel drifted to $projected from $touch",
+            abs(projected.x - touch.x) <= 8f && abs(projected.y - touch.y) <= 8f)
+        assertUntouchedViewer()
+        rule.waitForIdle()
+        assertEquals("release keeps the complete pose", after, pose())
+    }
+
+    @Test fun gradualHorizontalRejectionReturnsFullTravelToPan() {
+        open(dark = false)
+        val touch = touchPoint()
+        quickScale(touch, dyPx = -DOUBLING_PX)
+        val before = pose()
+        rule.onNode(hasPose).performTouchInput {
+            down(touch)
+            advanceEventTime(50)
+            up()
+            advanceEventTime(170)
+            down(touch)
+            moveBy(Offset(5f, 0f))
+            moveBy(Offset(5f, 0f))
+            moveBy(Offset(20f, 0f))
+            moveBy(Offset(40f, 0f))
+            up()
+        }
+        rule.waitForIdle()
+        val after = pose()
+        assertEquals(before.scale, after.scale, .001f)
+        assertEquals("rejection restores pending pan travel", before.translationX + 70f,
+            after.translationX, 2f)
+        assertEquals(before.translationY, after.translationY, 2f)
+    }
+
+    @Test fun gradualReleasedSecondTapStillDoubleTapsAtMagnification() {
+        open(dark = false)
+        val touch = touchPoint()
+        quickScale(touch, dyPx = -DOUBLING_PX)
+        rule.onNode(hasPose).performTouchInput {
+            down(touch)
+            advanceEventTime(50)
+            up()
+            advanceEventTime(170)
+            down(touch)
+            moveBy(Offset(0f, 5f))
+            moveBy(Offset(0f, 5f))
+            up()
+        }
+        rule.waitForIdle()
+        assertEquals(ViewerZoomPosition(), pose())
+        assertUntouchedViewer()
+    }
+
     @Test fun darkThemeQuickZoomDrawsNothingNew() {
         open(dark = true, evidence = true)
         quickScale(touchPoint(), dyPx = -DOUBLING_PX)
@@ -108,7 +173,7 @@ class ViewerQuickScaleJourneyTest {
      * Tap, then within the double-tap window touch down again at [at], cross
      * slop with a vertical 30 px step (the claim), then drag [dyPx] more.
      */
-    private fun quickScale(at: Offset, dyPx: Float) {
+    private fun quickScale(at: Offset, dyPx: Float, gradual: Boolean = false) {
         val claimStep = if (dyPx < 0f) -30f else 30f
         val steps = 25
         rule.onNode(hasPose).performTouchInput {
@@ -117,7 +182,14 @@ class ViewerQuickScaleJourneyTest {
             up()
             advanceEventTime(170)
             down(at)
-            moveBy(Offset(0f, claimStep))
+            if (gradual) {
+                val direction = if (dyPx < 0f) -1f else 1f
+                moveBy(Offset(0f, direction * 5f))
+                moveBy(Offset(0f, direction * 5f))
+                moveBy(Offset(0f, direction * 20f))
+            } else {
+                moveBy(Offset(0f, claimStep))
+            }
             repeat(steps) { moveBy(Offset(0f, dyPx / steps)) }
             up()
         }

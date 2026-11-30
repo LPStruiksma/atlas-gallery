@@ -14,6 +14,7 @@ import kotlin.math.sqrt
  *
  * Arbitration rule (one owner per gesture):
  * - A second down inside the platform double-tap window is only a candidate.
+ *   Reserve sub-slop travel from the magnified pan loop until it resolves.
  *   Released inside touch slop it is today's double-tap, untouched.
  * - The candidate claims the gesture once its travel reaches touch slop and is
  *   vertically dominant (|dy| >= 1.4 |dx|) with one pointer down. From then on
@@ -51,6 +52,8 @@ internal enum class ViewerQuickScaleStep {
  * gesture.
  */
 internal class ViewerQuickScaleOwner {
+    /** Second contact is reserved until slop resolves; do not pan or cancel the tap. */
+    @JvmField var pending: Boolean = false
     /** True while a quick zoom is scaling. */
     @JvmField var active: Boolean = false
     /** Increments once per claimed quick zoom; never reset. */
@@ -88,6 +91,7 @@ internal class ViewerQuickScaleTracker(
         private set
 
     val scaling: Boolean get() = phase == SCALING
+    val pending: Boolean get() = phase == CANDIDATE
 
     /** First pointer of a gesture went down. True when it may become quick zoom. */
     fun down(uptimeMs: Long, x: Float, y: Float, enabled: Boolean = true): Boolean {
