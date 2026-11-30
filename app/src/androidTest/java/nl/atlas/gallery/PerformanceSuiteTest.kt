@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.app.Activity
 import android.os.Build
 import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
@@ -7,20 +8,24 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.typeText
 import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
 import org.junit.runners.model.Statement
 
 /**
  * Disjoint BENCH-RUN-1 action bindings. Not a discovered JUnit test yet:
- * People, Search, video, frame counters and the host A1 join are outstanding.
+ * Fixture ownership/reset, video, complete frame counters and the host A1 join are outstanding.
  * The final suite must validate [bindings] with BenchmarkRunner.requireCoverage
  * before measuring and never publish a partial canonical report.
  */
 internal class PerformanceSuiteTest(
     private val compose: ComposeTestRule,
     private val syntheticIds: Set<Long>,
-    private val back: () -> Unit
+    private val back: () -> Unit,
+    private val activity: Activity
 ) {
     companion object {
         const val FIXTURE_FOLDER = "ATLAS-Bench-1241-v1"
@@ -87,8 +92,50 @@ internal class PerformanceSuiteTest(
     private fun photo(name: String) = hasContentDescription("Photo viewer: $name")
     private fun click(value: String) {
         show(value)
-        node(value).performClick()
+        compose.tap(tag(value))
     }
+    private fun click(matcher: SemanticsMatcher) {
+        show(matcher)
+        compose.tap(matcher)
+    }
+
+    /** Collect only from successful real scroll actions; setup/reset is untimed. */
+    private val captures = mutableMapOf<BenchmarkMetric, MutableList<BenchmarkFrameRun>>()
+
+    fun frameRows(): List<BenchmarkRow> = captures.flatMap { (metric, runs) ->
+        val over = when (metric) {
+            BenchmarkMetric.GRID_4_FRAME -> BenchmarkMetric.GRID_4_OVER_BUDGET
+            BenchmarkMetric.GRID_7_FRAME -> BenchmarkMetric.GRID_7_OVER_BUDGET
+            BenchmarkMetric.PERSON_SCROLL_FRAME -> BenchmarkMetric.PERSON_SCROLL_OVER_BUDGET
+            else -> error("Not a scroll metric: $metric")
+        }
+        val (frames, percentage) = BenchmarkRunner.frameRows(metric, over, fixture, runs)
+        listOf(frames, percentage)
+    }
+
+    private fun recordScroll(): BenchmarkFrameRun {
+        val bounds = node(gridTag).fetchSemanticsNode().boundsInWindow
+        return BenchmarkRealScroll.capture(activity, bounds)
+    }
+
+    private fun keep(metric: BenchmarkMetric, run: BenchmarkFrameRun) {
+        captures.getOrPut(metric) { mutableListOf() }.add(run)
+    }
+
+    data class NamedPerson(val name: String, val mediaIds: Set<Long>) {
+        init { require(name.startsWith("Synthetic Bench ") && mediaIds.size > 30) }
+    }
+
+    private fun personTiles(person: NamedPerson): Set<Long> =
+        compose.onAllNodes(SemanticsMatcher("synthetic person media tile") { n ->
+            val t = n.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
+            t.startsWith(tilePrefix) || t.startsWith("atlas-grid-media-")
+        }).fetchSemanticsNodes().mapNotNull { n ->
+            n.config.getOrNull(SemanticsProperties.TestTag)?.substringAfterLast('-')?.toLongOrNull()
+        }.toSet().also { ids ->
+            check(ids.all { it in person.mediaIds }) { "Unexpected person/search tile IDs: ${ids - person.mediaIds}" }
+        }
+
     private fun port(before: () -> Unit, action: () -> Unit, after: () -> Unit): BenchmarkStepPort =
         object : BenchmarkStepPort {
             override fun assertPrecondition(step: BenchmarkStep): Boolean {
@@ -111,34 +158,40 @@ internal class PerformanceSuiteTest(
     data class Selection(val firstId: Long, val firstName: String,
                          val secondId: Long, val secondName: String)
 
-    fun bindings(selection: Selection): Map<UsageAction, () -> BenchmarkStepPort> {
+    fun bindings(selection: Selection, person: NamedPerson): Map<UsageAction, () -> BenchmarkStepPort> {
         val firstTile = tile(selection.firstId)
         val secondTile = tile(selection.secondId)
         require(selection.firstId != selection.secondId)
+        require(person.mediaIds.all { it in syntheticIds })
+        val personCard = tag("atlas-native-person-album") and hasText(person.name, substring = true)
+        val peopleSection = tag("atlas-collections-people")
         val firstPhoto = photo(selection.firstName)
         val secondPhoto = photo(selection.secondName)
         return mapOf(
             UsageAction.A2 to {
                 var oldScroll = 0f
                 var oldIds = emptySet<Long>()
+                lateinit var frames: BenchmarkFrameRun
                 port({
-                    show(gridTag)
+                    show(tag(gridTag) and SemanticsMatcher.expectValue(
+                        SemanticsProperties.StateDescription, "4 columns"))
                     oldScroll = scroll()
                     oldIds = visibleIds()
                     check(oldIds.isNotEmpty())
                 }, {
-                    node(gridTag).performTouchInput { swipeUp(durationMillis = 200L) }
-                    compose.waitUntil(30_000L) {
+                    frames = recordScroll()
+                    compose.awaitThat("Pictures fling advances synthetic tiles", timeoutMs = 30_000L) {
                         scroll() > oldScroll && (visibleIds() - oldIds).isNotEmpty()
                     }
                 }, {
                     check(scroll() > oldScroll)
                     check((visibleIds() - oldIds).isNotEmpty())
+                    keep(BenchmarkMetric.GRID_4_FRAME, frames)
                 })
             },
             UsageAction.A3 to {
                 port({ show(firstTile) }, {
-                    node(firstTile).performClick()
+                    click(firstTile)
                     show(firstPhoto)
                 }, { show(firstPhoto) })
             },
@@ -150,9 +203,55 @@ internal class PerformanceSuiteTest(
             },
             UsageAction.A7 to {
                 port({ show(firstPhoto) }, {
-                    node("atlas-back").performClick()
+                    click("atlas-back")
                     show(firstTile)
                 }, { show(firstTile) })
+            },
+            UsageAction.A9 to {
+                port({ show("atlas-nav-albums") }, {
+                    click("atlas-nav-albums")
+                    click(peopleSection)
+                    show("atlas-people-home")
+                    show(personCard)
+                }, { show("atlas-people-home"); show(personCard) })
+            },
+            UsageAction.A10 to {
+                var oldIds = emptySet<Long>()
+                var oldScroll = 0f
+                lateinit var frames: BenchmarkFrameRun
+                port({ show(personCard) }, {
+                    click(personCard)
+                    show("atlas-person-page")
+                    show(gridTag)
+                    show(hasText(person.name, substring = true))
+                    compose.awaitThat("named synthetic person's first tiles") { personTiles(person).isNotEmpty() }
+                    oldIds = personTiles(person)
+                    oldScroll = scroll()
+                    frames = recordScroll()
+                    compose.awaitThat("person scroll advances synthetic tiles", timeoutMs = 30_000L) {
+                        scroll() > oldScroll && (personTiles(person) - oldIds).isNotEmpty()
+                    }
+                }, {
+                    show("atlas-person-page")
+                    check(scroll() > oldScroll && (personTiles(person) - oldIds).isNotEmpty())
+                    keep(BenchmarkMetric.PERSON_SCROLL_FRAME, frames)
+                })
+            },
+            UsageAction.A11 to {
+                val suggestion = tag("atlas-search-person-suggestion") and hasText(person.name, substring = true)
+                port({ show("atlas-nav-search") }, {
+                    click("atlas-nav-search")
+                    show("atlas-search-field")
+                    compose.typeText(tag("atlas-search-field"), person.name)
+                    click(suggestion)
+                    show("atlas-search-person-chip")
+                    compose.awaitThat("named search returns synthetic person media") {
+                        personTiles(person).isNotEmpty()
+                    }
+                }, {
+                    show("atlas-search-person-chip")
+                    check(personTiles(person).isNotEmpty())
+                })
             },
             UsageAction.A12 to {
                 val four = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4 columns")
@@ -174,7 +273,7 @@ internal class PerformanceSuiteTest(
                 port({ show("atlas-nav-albums") }, {
                     click("atlas-nav-albums")
                     show(album)
-                    compose.onNode(album).performClick()
+                    click(album)
                     show(title)
                     compose.waitForNode(tileMatcher)
                 }, {
@@ -187,7 +286,7 @@ internal class PerformanceSuiteTest(
                 port({ show(firstTile); show(secondTile) }, {
                     node(firstTile).performTouchInput { longClick() }
                     show(tag("atlas-selection-count") and hasText("1 selected"))
-                    node(secondTile).performClick()
+                    click(secondTile)
                     show(count)
                 }, {
                     show(count)
@@ -220,7 +319,7 @@ internal class PerformanceSuiteTest(
                     click("atlas-photos-sort")
                     show("atlas-photos-sort-sheet")
                     back()
-                    compose.waitUntil(30_000L) { !exists(tag("atlas-photos-sort-sheet")) }
+                    compose.awaitThat("sort sheet closes", timeoutMs = 30_000L) { !exists(tag("atlas-photos-sort-sheet")) }
                     click("atlas-header-more")
                     click("atlas-library-status")
                     show(settings)

@@ -27,7 +27,7 @@ job logs and the full diagnostic record.
 Extra metrics cover thumbnail decodes (no change and one insert), People publication
 milliseconds and staged row counts, frame timings and percentage over budget at
 four and seven columns, person-scroll frames, and body/viewer recompositions.
-Frame percent rows represent per-repetition percentage over the active refresh budget.
+Frame percent rows represent per-repetition skipped-vsync percentage (interval greater than 1.5 active refresh periods, matching PERF-A2A rather than render-duration timing).
 Uninstrumented counters remain explicit, never a manufactured zero.
 
 ## Transport and pending runner integration
@@ -48,16 +48,17 @@ cannot certify A1 provenance or actual runner implementation coverage. The pure 
 ## Partial runner checkpoint
 
 The draft has an emulator-only fixture rule (2,000 synthetic PNGs, version 1)
-and actual Compose control bindings for A2/A3/A4/A7/A12/A15/A16/A20/A22.
+and actual Compose control bindings for A2/A3/A4/A7/A9/A10/A11/A12/A15/A16/A20/A22.
 The caller must supply the synthetic inventory IDs, the adjacent viewer items
 and the reset to the correct start state before each repetition.
 The measured interval includes the action and its UI completion/idle, not fixture
 insertion or the next repetition's setup. The runner uses the catalog's pre-
 and postcondition contract and discards failed samples. No report is emitted.
 
-Still required: isolated named People fixture (A9/A10/A11), generated video
-(A14; update fixture composition/provenance accordingly), real scroll frame
-sampling and additional counter rows, the complete discovered instrumentation
+A9/A10/A11 require a caller-owned named synthetic person with more than 30 known fixture media IDs; visible person/search results are checked against that set. A2 at four columns and A10 person scroll now capture real-uptime injected gestures and Choreographer intervals, with pooled raw interval and per-run percentage rows. The caller must enforce matching fixture membership, stable starting layouts and five repetitions. These bindings have not run yet.
+
+Still required: isolated named People fixture seeding/reset, generated video
+(A14; update fixture composition/provenance accordingly), seven-column frame capture and additional counter rows, the complete discovered instrumentation
 entry point, actual binding-registry JVM sync, shard ownership and the A1 join.
 Do not invoke or publish the partial suite as a completed run.
 

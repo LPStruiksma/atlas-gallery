@@ -137,8 +137,37 @@ class BenchmarkReport(
     }
 }
 
+/**
+ * Actual Choreographer frame-to-frame timestamps, not Compose virtual time.
+ * The 1.5-period threshold matches the existing PERF-A2A skipped-vsync
+ * witness and tolerates timestamp rounding; it is not render duration.
+ */
+class BenchmarkFrameRun(stamps: List<Long>, refreshHz: Double) {
+    val intervalsMs: List<Double>
+    val overBudgetPercent: Double
+    init {
+        require(refreshHz.isFinite() && refreshHz > 0.0)
+        require(stamps.size >= 4 && stamps.first() > 0L) { "Insufficient real frame timestamps: $stamps" }
+        require(stamps.zipWithNext().all { (a, b) -> b > a }) { "Non-increasing frame timestamps: $stamps" }
+        intervalsMs = stamps.zipWithNext().map { (a, b) -> (b - a) / 1_000_000.0 }
+        val thresholdMs = 1500.0 / refreshHz
+        overBudgetPercent = 100.0 * intervalsMs.count { it > thresholdMs } / intervalsMs.size
+    }
+}
+
 /** Instrumented runner orchestration. A1 is exclusively supplied by the host. */
 object BenchmarkRunner {
+    fun frameRows(frame: BenchmarkMetric, over: BenchmarkMetric, fixture: BenchmarkFixture,
+                  captures: List<BenchmarkFrameRun>): Pair<BenchmarkRow, BenchmarkRow> {
+        require((frame to over) in setOf(
+            BenchmarkMetric.GRID_4_FRAME to BenchmarkMetric.GRID_4_OVER_BUDGET,
+            BenchmarkMetric.GRID_7_FRAME to BenchmarkMetric.GRID_7_OVER_BUDGET,
+            BenchmarkMetric.PERSON_SCROLL_FRAME to BenchmarkMetric.PERSON_SCROLL_OVER_BUDGET))
+        require(captures.isNotEmpty())
+        return BenchmarkRow.measured(frame, fixture, captures.size, captures.flatMap { it.intervalsMs }) to
+            BenchmarkRow.measured(over, fixture, captures.size, captures.map { it.overBudgetPercent })
+    }
+
     fun requireCoverage(bindings: Collection<UsageAction>) {
         val expected = BenchmarkActionCatalog.steps
             .filter { it.availability == BenchmarkAvailability.CONTRACT_READY }

@@ -97,6 +97,25 @@ class BenchmarkReportTest {
         rejects { BenchmarkRunner.requireCoverage(ready + ready.first()) }
     }
 
+    @Test fun frameRowsKeepRawIntervalsAndPerRunBudgetPercentages() {
+        val captures = listOf(
+            BenchmarkFrameRun(listOf(10L, 10_000_010L, 40_000_010L, 50_000_010L), 60.0),
+            BenchmarkFrameRun(listOf(10L, 20_000_010L, 40_000_010L, 60_000_010L), 60.0)
+        )
+        val (frames, over) = BenchmarkRunner.frameRows(
+            BenchmarkMetric.GRID_4_FRAME, BenchmarkMetric.GRID_4_OVER_BUDGET, suite, captures)
+        assertEquals(2, frames.runs)
+        assertEquals(listOf(10.0, 30.0, 10.0, 20.0, 20.0, 20.0), frames.samples)
+        assertEquals(listOf(100.0 / 3.0, 0.0), over.samples)
+        rejects { BenchmarkFrameRun(listOf(1L, 2L), 60.0) }
+        rejects { BenchmarkFrameRun(listOf(1L, 3L, 2L, 4L), 60.0) }
+        rejects { BenchmarkFrameRun(listOf(1L, 2L, 3L, 4L), 0.0) }
+        rejects { BenchmarkRunner.frameRows(BenchmarkMetric.GRID_4_FRAME,
+            BenchmarkMetric.GRID_7_OVER_BUDGET, suite, captures) }
+        rejects { BenchmarkRunner.frameRows(BenchmarkMetric.GRID_4_FRAME,
+            BenchmarkMetric.GRID_4_OVER_BUDGET, suite, emptyList()) }
+    }
+
     @Test fun runnerKeepsActualRepetitionsAndRejectsFailedControls() {
         val events = mutableListOf<String>()
         val port = object : BenchmarkStepPort {
