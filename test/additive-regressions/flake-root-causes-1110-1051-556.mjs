@@ -159,15 +159,30 @@ test('#968: one display for the suite; the rule changes it only when it must, an
     rule.indexOf('private fun changeDisplay'),
   );
   // A display that is already the wanted one is left alone: no change, no reset.
-  const untouched = evaluate.slice(evaluate.indexOf('if (found?.mode == wanted)'), evaluate.indexOf('changeDisplay('));
+  const untouched = evaluate.slice(evaluate.indexOf('if (found.mode == wanted)'), evaluate.indexOf('changeDisplay('));
   assert.match(untouched, /base\.evaluate\(\)\s+return/);
   assert.doesNotMatch(untouched, /shell\(/);
   // Otherwise both the change and the way back go through the awaited path,
   // and the way back restores what was found, not a blanket reset.
   assert.equal(evaluate.match(/changeDisplay\(/g).length, 2);
   assert.doesNotMatch(evaluate, /shell\(/);
-  assert.match(evaluate, /found\?\.takeIf \{ it\.sizeOverridden \}/);
-  assert.match(evaluate, /found\?\.takeIf \{ it\.densityOverridden \}/);
+  assert.match(evaluate, /if \(found\.sizeOverridden\) "wm size \$\{found\.mode\.size\}" else "wm size reset"/);
+  assert.match(evaluate, /if \(found\.densityOverridden\) "wm density \$\{found\.mode\.density\}"/);
+  // A display whose state could not be read is neither changed nor reset.
+  const unknown = evaluate.slice(evaluate.indexOf('if (found == null)'), evaluate.indexOf('if (found.mode == wanted)'));
+  assert.match(unknown, /base\.evaluate\(\)\s+return/);
+  assert.doesNotMatch(unknown, /changeDisplay|shell\(/);
+  // The unreadable case keeps both commands' whole output and the failure in the log,
+  // and the parser has its own failed, empty and malformed cases on the device.
+  const read = rule.slice(rule.indexOf('private fun readDisplay'), rule.indexOf('/** The navigation bar inset'));
+  assert.match(read, /output <<\$it>>/);
+  assert.match(read, /failed: \$it/);
+  assert.doesNotMatch(rule, /runCatching \{ display\(\)/);
+  const parseTest = readFileSync(new URL(
+    '../../app/src/androidTest/java/nl/atlas/gallery/S24DisplayStateParseTest.kt', import.meta.url), 'utf8');
+  for (const name of ['aFailedReadIsUnknown', 'anEmptyReadIsUnknown', 'aMalformedReadIsUnknown']) {
+    assert.ok(parseTest.includes(`fun ${name}()`), name);
+  }
   const change = rule.slice(
     rule.indexOf('private fun changeDisplay'),
     rule.indexOf('* Never fails a test'),
@@ -180,7 +195,7 @@ test('#968: one display for the suite; the rule changes it only when it must, an
   assert.match(rule, /basis\.toFloat\(\) \* displayNow\.density \/ displayBefore\.density/);
   const wait = rule.slice(
     rule.indexOf('private fun awaitNavigationBarRescaled'),
-    rule.indexOf('private fun display()'),
+    rule.indexOf('* What `wm size` and `wm density` report'),
   );
   assert.doesNotMatch(wait, /throw |error\(|check\(|assert/);
   assert.match(wait, /navigation bar did not reach/);
