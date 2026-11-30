@@ -773,6 +773,27 @@ def product_revoke_controls():
         else:
             fail("provider-phase-grant-lost", "product revoke negative control accepted")
 
+def product_command_phase_controls():
+    # Exercise the actual host dispatcher guard even in fixture-only mode.
+    for phase in ("reread", "post-kill", "status", "holder", "finish-owner", "deny",
+                  "ungranted-mime", "finish-holder", "revoke", "revoked-deny",
+                  "finish-revoked", "direct-denials"):
+        validate_product_command_phase(phase)
+    for phase in ("grant", "product-grant", "stage-uncommitted", "unknown", "", None):
+        try:
+            validate_product_command_phase(phase)
+        except Failed as error:
+            need(str(error).startswith("provider-phases-missing:"),
+                 "provider-phases-missing", "product command guard wrong failure")
+        else:
+            fail("provider-phases-missing", "unsupported product command accepted")
+
+def validate_product_command_phase(phase):
+    need(phase in ("reread", "post-kill", "status", "holder", "finish-owner", "deny",
+                   "finish-holder", "revoke", "revoked-deny", "finish-revoked",
+                   "direct-denials", "ungranted-mime"),
+         "provider-phases-missing", "unsupported product command")
+
 def product_ungranted_mime_record(rr, api):
     need(rr["released"] is True and rr["ownerFinished"] is True
          and rr["exceptionClass"] is None
@@ -1017,6 +1038,8 @@ try:
     product_revoke_controls()
     product_direct_denial_controls()
     product_ungranted_mime_controls()
+    product_command_phase_controls()
+    receipt["productCommandPhaseControls"] = "passed"
     receipt["productDirectDenialRecordControls"] = "passed"
     receipt["productPositiveRecordControls"] = "passed"
     receipt["productTerminalRecordControls"] = "passed"
@@ -1621,9 +1644,7 @@ try:
         first_product = rr
         old_product_pid = pp["publisherPid"]
         def product_command(phase, grant_required=True):
-            need(phase in ("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder",
-                           "revoke", "revoked-deny", "finish-revoked", "direct-denials"),
-                 "provider-phases-missing", "unsupported product command")
+            validate_product_command_phase(phase)
             inv = uuid.uuid4().hex
             rn, pn = slot(R, inv), slot(PRODUCT, inv)
             reply = shell("am", "broadcast", "-a", R + ".COMMAND", "-p", R,
