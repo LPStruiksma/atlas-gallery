@@ -1,5 +1,6 @@
 import base64
 import concurrent.futures
+import contextlib
 import http.client
 import json
 import sqlite3
@@ -202,7 +203,7 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(self.ok(winner.request("receipt",receipt))["outcome"],committed)
         # No downgrade endpoint exists in SHARED-A; change the synthetic fixture
         # through SQLite to exercise defensive current-role authorization.
-        with sqlite3.connect(self.path) as db:
+        with contextlib.closing(sqlite3.connect(self.path,isolation_level=None)) as db:
             db.execute("UPDATE members SET role='VIEWER' WHERE album=? AND principal=?",(album["id"],winner_id))
         self.denied(winner.request("receipt",receipt))
         self.ok(self.send(self.a,"REMOVE_MEMBER",album,self.rev(album),{"target":winner_id}))
@@ -253,13 +254,13 @@ class ProviderTest(unittest.TestCase):
         self.denied(self.b.request("command",{**denied,"payload":{"target":"other"}}),409)
         invitation=self.invite(album,"VIEWER")
         ref=self.redeem(self.c,invitation)
-        with sqlite3.connect(self.path) as db:
+        with contextlib.closing(sqlite3.connect(self.path,isolation_level=None)) as db:
             db.execute("CREATE TRIGGER reject_accept BEFORE INSERT ON members WHEN NEW.principal='carol' BEGIN SELECT RAISE(ABORT,'synthetic rollback marker'); END")
         accept=self.cmd("ACCEPT",payload={"target":ref})
         result=self.denied(self.c.request("command",accept),503)
         self.assertIn("synthetic rollback marker",json.dumps(result))
         self.assertNotIn(invitation["bearer"],json.dumps(result))
-        with sqlite3.connect(self.path) as db:
+        with contextlib.closing(sqlite3.connect(self.path,isolation_level=None)) as db:
             db.execute("DROP TRIGGER reject_accept")
         self.ok(self.c.request("command",accept))
         self.assertEqual(self.snap(self.a,album)["providerTotal"],0)
@@ -305,7 +306,7 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(self.ok(self.a.request("receipt",{"command":d,"revision":self.rev(album)}))["outcome"],
                          created["outcome"])
         # Inspect the DB for credential verifiers instead of raw bearer strings.
-        with sqlite3.connect(self.path) as db:
+        with contextlib.closing(sqlite3.connect(self.path,isolation_level=None)) as db:
             rows=list(db.iterdump())
         self.assertFalse(any(invitation["bearer"] in row or self.a.token in row for row in rows))
         self.provider.revoke("alice")
@@ -338,6 +339,15 @@ class ProviderTest(unittest.TestCase):
         self.assertNotIn("bearer",receipt["outcome"])
         self.assertEqual(receipt["outcome"],{k:v for k,v in result.items() if k!="bearer"})
         self.assertNotIn("authority",receipt)
+    def test_stale_revision_conflicts_without_mutation(self):
+        album=self.create()
+        self.join(album,self.b)
+        stale=self.rev(album)
+        self.ok(self.b.request("command",self.contribution(self.b,album)))
+        d=self.cmd("CONTRIBUTE",album,stale,{"selected":["local-1"]},uploads=[media()])
+        result=self.denied(self.b.request("command",d),409)
+        self.assertIn("diagnostic",result)
+        self.assertEqual(self.snap(self.a,album)["providerTotal"],1)
 
 if __name__=="__main__":
     start=time.monotonic()
