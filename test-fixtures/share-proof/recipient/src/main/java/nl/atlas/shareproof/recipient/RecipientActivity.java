@@ -60,25 +60,30 @@ public final class RecipientActivity extends Activity {
                 || !command.getExtras().keySet().equals(new java.util.HashSet<>(java.util.Arrays.asList("caseNonce", "invocationId", "phase")))
                 || command.getData() != null || command.getClipData() != null
                 || (command.getFlags() & GRANT_FLAGS) != 0 || awaiting) return false;
-        if (initial ? !("grant".equals(p) || "send".equals(p) || "revoke-grant".equals(p) || "stage-uncommitted".equals(p) || "cold-ungranted".equals(p) || "product-grant".equals(p)) : !n.equals(nonce)
+        if (initial ? !("grant".equals(p) || "send".equals(p) || "revoke-grant".equals(p) || "stage-uncommitted".equals(p) || "cold-ungranted".equals(p) || "product-grant".equals(p) || "product-revoke-grant".equals(p)) : !n.equals(nonce)
                 || !new java.util.HashSet<>(java.util.Arrays.asList("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder",
                         "publisher-reject-phase", "publisher-reject-extra", "publisher-reject-invocation",
                         "publisher-reject-replay", "publisher-reject-second-grant", "caller-control",
                         "revoke", "revoked-deny", "finish-revoked", "cancel-uncommitted", "canceled-post-kill", "finish-canceled")).contains(p)) return false;
-        if (!initial && productCase && !("reread".equals(p) || "post-kill".equals(p) || "status".equals(p)
-                || "holder".equals(p) || "finish-owner".equals(p) || "deny".equals(p)
-                || "finish-holder".equals(p))) return false;
+        if (!initial && productCase) {
+            if (revokeCase) {
+                if (!("status".equals(p) || "revoke".equals(p) || "revoked-deny".equals(p)
+                        || "finish-revoked".equals(p))) return false;
+            } else if (!("reread".equals(p) || "post-kill".equals(p) || "status".equals(p)
+                    || "holder".equals(p) || "finish-owner".equals(p) || "deny".equals(p)
+                    || "finish-holder".equals(p))) return false;
+        }
         if (!initial && cancelCase != ("cancel-uncommitted".equals(p) || "canceled-post-kill".equals(p) || "finish-canceled".equals(p))) return false;
         if (!initial && cancelCase && (canceled != !"cancel-uncommitted".equals(p))) return false;
         if (!initial && ("revoke".equals(p) || "revoked-deny".equals(p) || "finish-revoked".equals(p))
                 && !revokeCase) return false;
         if (!seen.add(i)) return false;
         if (initial) {
-            productCase = "product-grant".equals(p);
-            revokeCase = "revoke-grant".equals(p);
+            productCase = "product-grant".equals(p) || "product-revoke-grant".equals(p);
+            revokeCase = "revoke-grant".equals(p) || "product-revoke-grant".equals(p);
             cancelCase = "stage-uncommitted".equals(p);
         }
-        nonce = n; invocation = i; phase = "product-grant".equals(p) ? "grant" : p;
+        nonce = n; invocation = i; phase = ("product-grant".equals(p) || "product-revoke-grant".equals(p)) ? "grant" : p;
         return true;
     }
 
@@ -159,8 +164,9 @@ public final class RecipientActivity extends Activity {
                             finish();
                         } else if ("revoked-deny".equals(phase) || "finish-revoked".equals(phase)) {
                             if (!revoked) { failure("InvalidPhase"); return; }
-                            if ("revoked-deny".equals(phase)) denyRead();
-                            else { publish(null, null, null, null, true); finish(); }
+                            if ("revoked-deny".equals(phase)) {
+                                if (productCase) denyProductTerminal(); else denyRead();
+                            } else { publish(null, null, null, null, true); finish(); }
                         } else if ("revoke".equals(phase)) {
                             if (revoked) { failure("InvalidPhase"); return; }
                             requestPublisher();
@@ -399,10 +405,11 @@ public final class RecipientActivity extends Activity {
         }
         if (resultCode != RESULT_OK || data == null) { failure("PublisherRejected"); return; }
         if (productCase) {
-            if ("status".equals(phase)) {
+            if ("status".equals(phase) || "revoke".equals(phase)) {
                 if (data.getData() != null || data.getClipData() != null || (data.getFlags() & GRANT_FLAGS) != 0) {
                     failure("UnexpectedGrant"); return;
                 }
+                if ("revoke".equals(phase)) revoked = true;
                 publish(null, null, null, null, true);
                 return;
             }

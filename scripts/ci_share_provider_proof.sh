@@ -725,6 +725,33 @@ def product_positive_controls():
         else:
             fail("provider-phase-grant-lost", "product positive negative control accepted")
 
+def product_revoke_record(rr, phase):
+    need(phase in ("revoke", "revoked-deny", "finish-revoked")
+         and rr["released"] is True and rr["ownerFinished"] is False
+         and all(rr[k] is None for k in ("mime", "length", "sha256"))
+         and rr["exceptionClass"] == ("SecurityException" if phase == "revoked-deny" else None),
+         "provider-phase-grant-lost", "product revoke phase failed")
+
+def product_revoke_controls():
+    ok = {"released": True, "ownerFinished": False, "mime": None,
+          "length": None, "sha256": None, "exceptionClass": None}
+    denied = dict(ok, exceptionClass="SecurityException")
+    for value, phase in ((ok, "revoke"), (denied, "revoked-deny"), (ok, "finish-revoked")):
+        product_revoke_record(value, phase)
+    for value, phase in ((ok, "revoked-deny"), (denied, "revoke"),
+                         (dict(denied, ownerFinished=True), "revoked-deny"),
+                         (dict(denied, released=False), "revoked-deny"),
+                         (dict(denied, mime="image/png"), "revoked-deny"),
+                         (dict(denied, exceptionClass="UnexpectedReadOutcome"), "revoked-deny"),
+                         (ok, "status")):
+        try:
+            product_revoke_record(value, phase)
+        except Failed as error:
+            need(str(error).startswith("provider-phase-grant-lost:"),
+                 "provider-phase-grant-lost", "product revoke control wrong failure")
+        else:
+            fail("provider-phase-grant-lost", "product revoke negative control accepted")
+
 def product_terminal_record(rr, phase):
     need(phase in ("holder", "finish-owner", "deny", "finish-holder")
          and rr["released"] is True
@@ -938,6 +965,7 @@ try:
     product_witness_controls()
     product_positive_controls()
     product_terminal_controls()
+    product_revoke_controls()
     receipt["productPositiveRecordControls"] = "passed"
     receipt["productTerminalRecordControls"] = "passed"
     receipt["productGrantParserControls"] = {"canonicalAccepted": True, "noncanonicalRejected": True, "invocationWitnessControlsPassed": True}
@@ -1503,42 +1531,46 @@ try:
         # A fresh case/ledger; the earlier fixture records remain in the receipt.
         NONCE = uuid.uuid4().hex
         expected = {PRODUCT: set(), R: set()}
-        inv = uuid.uuid4().hex
-        rn, pn = slot(R, inv), slot(PRODUCT, inv)
-        witness_name = NONCE + "-" + inv + ".grant-witness"
         def witness_files():
             return {f for f in shell("run-as", R, "ls", "-1", "files").splitlines()
                     if f.endswith(".grant-witness")}
-        reply = shell("am", "start", "-n", R + "/.RecipientActivity",
-                      "--es", "caseNonce", NONCE, "--es", "invocationId", inv,
-                      "--es", "phase", "product-grant")
-        need("Error" not in reply, "missing-result", "product recipient start failed")
-        rr = record(R, inv, "grant", 2, rn)
-        pp = record(PRODUCT, inv, "grant", 1, pn)
-        recipient_actor(rr, recipient_uid, "product-grant-recipient")
-        product_positive_record(rr, "grant")
-        need(pp["publisherUid"] == product_uid
-             and process(PRODUCT, product_uid, "product-grant-publisher", pp["publisherPid"]) == pp["publisherPid"]
-             and pp["verifiedCallerPackage"] == R and pp["outcome"] == "ok" and pp["grantIssuedCount"] == 1,
-             "actor-mismatch", "product publisher identity/status/grant count")
-        need(files(PRODUCT) == expected[PRODUCT] and files(R) == expected[R]
-             and witness_files() == {witness_name},
-             "duplicate-extra-result", "product grant record or witness ledger")
-        snapshot = grant(rr, publisher=PRODUCT, product_mode=True)
-        witness = shell("run-as", R, "cat", "files/" + witness_name)
-        product_witness_matches(product_grant_entry(snapshot[0]), NONCE, inv, witness)
-        del witness
-        shell("run-as", R, "rm", "files/" + witness_name)
-        need(not witness_files(), "duplicate-extra-result", "product witness cleanup")
-        need(shell("cat", "/proc/sys/kernel/random/boot_id") == receipt["bootId"],
-             "provider-phase-runner-unsupported", "boot changed in product grant")
-        receipt["productInitialGrant"] = {"recipient": rr, "publisher": pp,
-            "exactReturnedUriMatchesFramework": True, "soleReadOnlyActivityOwner": True,
-            "privateWitnessRemoved": True, "sameBoot": True}
+        def start_product_grant(selector, receipt_key):
+            inv = uuid.uuid4().hex
+            rn, pn = slot(R, inv), slot(PRODUCT, inv)
+            witness_name = NONCE + "-" + inv + ".grant-witness"
+            reply = shell("am", "start", "-n", R + "/.RecipientActivity",
+                          "--es", "caseNonce", NONCE, "--es", "invocationId", inv,
+                          "--es", "phase", selector)
+            need("Error" not in reply, "missing-result", "product recipient start failed")
+            rr = record(R, inv, "grant", 2, rn)
+            pp = record(PRODUCT, inv, "grant", 1, pn)
+            recipient_actor(rr, recipient_uid, "product-grant-recipient")
+            product_positive_record(rr, "grant")
+            need(pp["publisherUid"] == product_uid
+                 and process(PRODUCT, product_uid, "product-grant-publisher", pp["publisherPid"]) == pp["publisherPid"]
+                 and pp["verifiedCallerPackage"] == R and pp["outcome"] == "ok" and pp["grantIssuedCount"] == 1,
+                 "actor-mismatch", "product publisher identity/status/grant count")
+            need(files(PRODUCT) == expected[PRODUCT] and files(R) == expected[R]
+                 and witness_files() == {witness_name},
+                 "duplicate-extra-result", "product grant record or witness ledger")
+            snapshot = grant(rr, publisher=PRODUCT, product_mode=True)
+            witness = shell("run-as", R, "cat", "files/" + witness_name)
+            product_witness_matches(product_grant_entry(snapshot[0]), NONCE, inv, witness)
+            del witness
+            shell("run-as", R, "rm", "files/" + witness_name)
+            need(not witness_files(), "duplicate-extra-result", "product witness cleanup")
+            need(shell("cat", "/proc/sys/kernel/random/boot_id") == receipt["bootId"],
+                 "provider-phase-runner-unsupported", "boot changed in product grant")
+            receipt[receipt_key] = {"recipient": rr, "publisher": pp,
+                "exactReturnedUriMatchesFramework": True, "soleReadOnlyActivityOwner": True,
+                "privateWitnessRemoved": True, "sameBoot": True}
+            return rr, pp, snapshot
+        rr, pp, snapshot = start_product_grant("product-grant", "productInitialGrant")
         first_product = rr
         old_product_pid = pp["publisherPid"]
-        def product_command(phase):
-            need(phase in ("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder"),
+        def product_command(phase, grant_required=True):
+            need(phase in ("reread", "post-kill", "status", "holder", "finish-owner", "deny", "finish-holder",
+                           "revoke", "revoked-deny", "finish-revoked"),
                  "provider-phases-missing", "unsupported product command")
             inv = uuid.uuid4().hex
             rn, pn = slot(R, inv), slot(PRODUCT, inv)
@@ -1547,17 +1579,20 @@ try:
                           "--es", "phase", phase)
             need("Broadcast completed" in reply, "missing-result", "product command delivery failed")
             result = record(R, inv, phase, 2, rn)
-            status = record(PRODUCT, inv, phase, 1, pn) if phase == "status" else None
+            status = record(PRODUCT, inv, phase, 1, pn) if phase in ("status", "revoke") else None
             recipient_actor(result, recipient_uid, "product-" + phase + "-recipient")
             same_owner(first_product, result)
             if phase in ("holder", "finish-owner", "deny", "finish-holder"):
                 product_terminal_record(result, phase)
+            elif phase in ("revoke", "revoked-deny", "finish-revoked"):
+                product_revoke_record(result, phase)
             else:
                 product_positive_record(result, phase)
             if status is not None:
                 need(status["publisherUid"] == product_uid
                      and process(PRODUCT, product_uid, "product-status-publisher", status["publisherPid"]) == status["publisherPid"]
-                     and status["verifiedCallerPackage"] == R and status["outcome"] == "ok"
+                     and status["verifiedCallerPackage"] == R
+                     and status["outcome"] == ("revoked" if phase == "revoke" else "ok")
                      and status["grantIssuedCount"] == 1,
                      "actor-mismatch", "product status identity or grant count")
             need(files(PRODUCT) == expected[PRODUCT] and files(R) == expected[R] and not witness_files(),
@@ -1565,7 +1600,7 @@ try:
             # Finishing the owner is asynchronous; only the explicit bounded
             # terminal predicate may accept grant removal. All earlier phases
             # still require the identical sole owner and exact URI grant.
-            if phase not in ("finish-owner", "deny", "finish-holder"):
+            if grant_required and phase not in ("finish-owner", "deny", "finish-holder"):
                 need(grant(result, publisher=PRODUCT, product_mode=True) == snapshot,
                      "provider-phase-grant-lost", "product grant or owner changed")
             return result, status
@@ -1646,8 +1681,53 @@ try:
         poll(lambda: no_grant() and product_holder_record not in shell("dumpsys", "activity", "activities"),
              "recipient-grant-owner-lost", "product terminal holder or grant remained", 15)
         receipt["productTerminal"]["holderRemoved"] = True
-        # Terminal owner removal is not explicit revoke, expiry or MIME mediation proof.
-        fail("provider-phases-missing", "product terminal lifecycle joined; other negative phases not implemented")
+        # A separate grant owner and case, retaining the immutable record ledger.
+        NONCE = uuid.uuid4().hex
+        prior_owner = first_product
+        first_product, revoke_publisher, snapshot = start_product_grant(
+            "product-revoke-grant", "productRevokeInitialGrant")
+        need(first_product["activityInstanceId"] != prior_owner["activityInstanceId"],
+             "recipient-grant-owner-lost", "product revoke reused prior owner")
+        revoke_pid = revoke_publisher["publisherPid"]
+
+        def product_revoke_ready():
+            need(process(R, recipient_uid, "product-revoke-recipient", first_product["pid"]) == first_product["pid"]
+                 and process(PRODUCT, product_uid, "product-revoke-publisher", revoke_pid) == revoke_pid,
+                 "actor-mismatch", "product revoke actor changed")
+            dump = shell("dumpsys", "activity", "activities")
+            resumed = set(re.findall(r"(?m)^\s*(?:mResumedActivity|topResumedActivity|ResumedActivity):?\s*[=:]?\s*(ActivityRecord\{[^\n]+\})\s*$", dump))
+            need(snapshot[1] in dump, "recipient-grant-owner-lost", "product revoke owner removed")
+            state = shell("am", "get-uid-state", str(recipient_uid))
+            match = re.fullmatch(r"(\d+)(?:\s*\([^)]*\))?", state)
+            need(state in ("TOP", "PROCESS_STATE_TOP") or match is not None,
+                 "provider-phase-runner-unsupported", "unparseable product revoke UID state")
+            top = state in ("TOP", "PROCESS_STATE_TOP") or int(match[1]) == 2
+            return snapshot[1] in resumed and top and no_grant()
+
+        need(grant(first_product, publisher=PRODUCT, product_mode=True) == snapshot,
+             "provider-phase-grant-lost", "product pre-revoke grant changed")
+        _, revoke_action = product_command("revoke", grant_required=False)
+        need(revoke_action["publisherPid"] == revoke_pid,
+             "actor-mismatch", "product revoke action changed publisher PID")
+        poll(product_revoke_ready, "provider-phase-grant-lost", "product live-owner revoke not observed", 15)
+        need(product_revoke_ready(), "provider-phase-grant-lost", "product immediate revoke readiness changed")
+        revoke_denied, _ = product_command("revoked-deny", grant_required=False)
+        need(product_revoke_ready(), "provider-phase-grant-lost", "product owner or grant changed after denial")
+        _, revoke_count = product_command("status", grant_required=False)
+        need(revoke_count["publisherPid"] == revoke_pid and revoke_count["grantIssuedCount"] == 1,
+             "provider-phase-grant-lost", "product post-revoke status changed publisher or count")
+        poll(product_revoke_ready, "provider-phase-grant-lost", "product post-revoke owner/grant changed", 15)
+        need(shell("cat", "/proc/sys/kernel/random/boot_id") == receipt["bootId"],
+             "provider-phase-runner-unsupported", "product revoke boot changed")
+        product_command("finish-revoked", grant_required=False)
+        poll(lambda: no_grant() and snapshot[1] not in shell("dumpsys", "activity", "activities"),
+             "recipient-grant-owner-lost", "product revoked owner or grant remained", 15)
+        receipt["productExplicitRevoke"] = {"actualReadDenied": True, "actualQueryDenied": True,
+            "ownerStillTopAtDenial": True, "grantRemoved": True, "ownerRemovedAfterDenial": True,
+            "grantCount": 1, "publisherPid": revoke_pid, "recipientPid": revoke_denied["pid"],
+            "sameBoot": True}
+        # Explicit revoke is not expiry or MIME mediation proof.
+        fail("provider-phases-missing", "product explicit revoke joined; other negative phases not implemented")
     receipt["outcome"] = "record-integrity-probe-pass"
 except Failed as e:
     receipt["outcome"] = "failed"
