@@ -172,13 +172,12 @@ class LargeSelectionCapabilityProbeTest {
         val pending = try {
             create()
         } catch (e: Exception) {
-            record("operation=$operation n=$n construction=ERROR\n${e.stackTraceToString()}")
+            record("operation=$operation n=$n construction=ERROR launch=NOT_LAUNCHED\n${e.stackTraceToString()}")
             return
         }
-        record("operation=$operation n=$n construction=RETURNED creator=${pending.creatorPackage}")
-        // Discard the unlaunched token, NOT a native consent cancellation.
-        pending.cancel()
-        record("operation=$operation n=$n unlaunchedTokenDiscarded=true")
+        // MediaProvider owns the token; neither send nor cancel it. Let the local reference go out of scope.
+        record("operation=$operation n=$n construction=RETURNED " +
+            "creator=${pending.creatorPackage} creatorUid=${pending.creatorUid} launch=NOT_LAUNCHED")
     }
 
     private fun record(message: String) {

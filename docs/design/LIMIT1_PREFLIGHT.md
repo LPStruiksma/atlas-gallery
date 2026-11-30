@@ -10,7 +10,7 @@ Android [MediaStore reference](https://developer.android.com/reference/android/p
 
 ## Reproducible matrix
 
-`LargeSelectionCapabilityProbeTest` uses current target context, prints actual API, target SDK, image identity, UID/package and grants. On disposable emulators only, it inserts uniquely named, independently readable synthetic PNGs, validates ownership and active state, grows a distinct URI list to each requested size, constructs each request without sending it, discards unlaunched tokens, re-queries the active sentinel and each fixture row, and cleans only exact returned URIs in finally. Reuses fixtures only across nonmutating construction cases. Setup/cleanup failures fail the test and retain trace; request errors are recorded as observations. No permission changes. No real photos. No simulated consent.
+`LargeSelectionCapabilityProbeTest` uses current target context, prints actual API, target SDK, image identity, UID/package and grants. On disposable emulators only, it inserts uniquely named, independently readable synthetic PNGs, validates ownership and active state, grows a distinct URI list to each requested size, constructs each request without sending or canceling it, records the returned token's creator package/UID and `launch=NOT_LAUNCHED`, lets the local reference go out of scope, re-queries the active sentinel and each fixture row, and cleans only exact returned URIs in finally. Reuses fixtures only across nonmutating construction cases. Setup/cleanup failures fail the test and retain trace; request errors are recorded as observations. No permission changes. No real photos. No simulated consent.
 
 Run on the already-authorized disposable emulator with test APK installed:
 ```sh
@@ -29,7 +29,7 @@ For CI use the normal PR build and independent Review's `emulator:run` label. In
 | 2001 | not run | not run | pending |
 | 5000 | not run | not run | pending |
 
-T/F/W = createTrashRequest / createFavoriteRequest / createWriteRequest. For every cell record request returned or exact exception/trace; native launch, native approve/cancel and independently queried mutation result are **NOT RUN** on every row in this checkpoint. The post-query active rows are a nonmutation control, not consent evidence. Ownership is Atlas-created only. Do not infer cross-app access. No per-operation/API safe round size can be asserted.
+T/F/W = createTrashRequest / createFavoriteRequest / createWriteRequest. For every cell record request returned with creator package/UID or exact exception/trace, and `launch=NOT_LAUNCHED`; dropping a local reference is not cancellation of a provider-owned token. Native launch, native approve/cancel and independently queried mutation result are **NOT RUN** on every row in this checkpoint. The post-query active rows are a nonmutation control, not consent evidence. Ownership is Atlas-created only. Do not infer cross-app access. No per-operation/API safe round size can be asserted.
 
 | Missing measurement | Status / next |
 |---|---|
