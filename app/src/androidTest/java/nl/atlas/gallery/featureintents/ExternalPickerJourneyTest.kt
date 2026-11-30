@@ -144,16 +144,39 @@ class ExternalPickerJourneyTest(private val dark: Boolean) {
                         !compose.exists(hasContentDescription(PickerMedia.ALBUM, substring = true))
                 }
                 HiddenAlbums.write(store, before - bucket)
-                compose.tap(hasTestTag(ExternalPickerTags.TAB_PICTURES))
+                compose.awaitThat("unhidden album can be opened") {
+                    compose.exists(hasContentDescription(PickerMedia.ALBUM, substring = true))
+                }
+                compose.tap(hasContentDescription(PickerMedia.ALBUM, substring = true))
+                compose.awaitThat("opened album header") {
+                    compose.exists(hasTestTag(ExternalPickerTags.ALBUM_BACK)) &&
+                        compose.exists(hasText(PickerMedia.ALBUM))
+                }
                 compose.tapTile(media.first)
                 compose.onNodeWithTag(ExternalPickerTags.DONE).assertTextEquals("Done (1)")
                 HiddenAlbums.write(store, before + bucket)
-                compose.awaitThat("newly hidden choice dropped") {
-                    compose.exists(hasTestTag(media.tileTag(visible))) &&
+                compose.awaitThat("hidden album route and choice revoked; visible album list restored") {
+                    compose.exists(hasContentDescription(PickerMedia.VISIBLE_ALBUM, substring = true)) &&
+                        !compose.exists(hasContentDescription(PickerMedia.ALBUM, substring = true)) &&
+                        !compose.exists(hasText(PickerMedia.ALBUM)) &&
+                        !compose.exists(hasTestTag(ExternalPickerTags.ALBUM_BACK)) &&
                         !compose.exists(hasTestTag(media.tileTag(media.first))) &&
                         compose.exists(hasTestTag(ExternalPickerTags.DONE) and hasText("Done"))
                 }
                 compose.onNodeWithTag(ExternalPickerTags.DONE).assertIsNotEnabled()
+                // Unhiding must not resurrect the revoked route.
+                HiddenAlbums.write(store, before - bucket)
+                compose.awaitThat("unhidden album returns as a card, not an open route") {
+                    compose.exists(hasContentDescription(PickerMedia.ALBUM, substring = true)) &&
+                        !compose.exists(hasTestTag(ExternalPickerTags.ALBUM_BACK))
+                }
+                HiddenAlbums.write(store, before + bucket)
+                compose.tap(hasTestTag(ExternalPickerTags.TAB_PICTURES))
+                compose.awaitThat("visible control and no newly hidden photos") {
+                    compose.exists(hasTestTag(media.tileTag(visible))) &&
+                        !compose.exists(hasTestTag(media.tileTag(media.first))) &&
+                        !compose.exists(hasTestTag(media.tileTag(media.second)))
+                }
                 compose.tapTile(visible)
                 compose.tap(hasTestTag(ExternalPickerTags.DONE))
                 assertEquals(Activity.RESULT_OK, scenario.result.resultCode)

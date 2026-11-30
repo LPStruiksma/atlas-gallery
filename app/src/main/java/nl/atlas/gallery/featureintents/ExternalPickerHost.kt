@@ -143,17 +143,23 @@ internal fun ExternalPickerHost(
     // fresh scan to the current grant; a narrowed or lost grant drops the list.
     val hiddenStore = remember(context) { HiddenAlbums.preferences(context) }
     var hidden by remember(hiddenStore) { mutableStateOf(HiddenAlbums.read(hiddenStore)) }
+    fun refreshHidden() {
+        val current = HiddenAlbums.read(hiddenStore)
+        hidden = current
+        // Revoke the stored route as well as the offer; unhiding must not reopen it.
+        pick.albumRoute = pickerVisibleAlbumRoute(pick.albumRoute, current)
+    }
     DisposableEffect(hiddenStore) {
-        val listener = HiddenAlbums.listener { hidden = HiddenAlbums.read(hiddenStore) }
+        val listener = HiddenAlbums.listener { refreshHidden() }
         hiddenStore.registerOnSharedPreferenceChangeListener(listener)
-        hidden = HiddenAlbums.read(hiddenStore)
+        refreshHidden()
         onDispose { hiddenStore.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     val lifecycle = LocalLifecycleOwner.current
     DisposableEffect(lifecycle, vm, hiddenStore) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                hidden = HiddenAlbums.read(hiddenStore)
+                refreshHidden()
                 val current = readGalleryMediaGrant(context)
                 grants = current
                 when {
@@ -171,6 +177,8 @@ internal fun ExternalPickerHost(
     val filter = request.filter
     val source = inventory.items
     val hiddenSnapshot = hidden
+    // Also guard the rendered route during initial composition or preference refresh.
+    val visibleRoute = pickerVisibleAlbumRoute(pick.albumRoute, hiddenSnapshot)
     // Revoke the old offer immediately, even while a replacement is computing.
     val result by produceState<PickerOffer?>(null, PickerSourceKey(source), filter, hiddenSnapshot) {
         value = withContext(Dispatchers.Default) {
@@ -234,7 +242,7 @@ internal fun ExternalPickerHost(
 
     BackHandler {
         when {
-            pick.albumRoute != null -> pick.albumRoute = null
+            visibleRoute != null -> pick.albumRoute = null
             else -> onFinish(null)
         }
     }
@@ -260,12 +268,14 @@ internal fun ExternalPickerHost(
                 items == null || (items.isEmpty() && (busy || inventory.fromCache)) ->
                     AtlasGalleryLoading(bottomInset = 0.dp)
                 items.isEmpty() -> PickerEmpty(filter)
-                pick.albumsTab && pick.albumRoute == null -> PickerAlbums(items) { pick.albumRoute = it }
+                pick.albumsTab && visibleRoute == null -> PickerAlbums(items) {
+                    // A callback from an old card must not restore a just-hidden route.
+                    pick.albumRoute = pickerVisibleAlbumRoute(it, HiddenAlbums.read(hiddenStore))
+                }
                 else -> {
-                    val route = pick.albumRoute
                     PickerGrid(
                         items = items,
-                        route = route,
+                        route = visibleRoute,
                         epoch = inventory.epoch,
                         chosen = pick.chosen,
                         allowMultiple = request.allowMultiple,
@@ -293,6 +303,10 @@ private class PickerOffer(
     val hidden: Set<AlbumBucketKey>,
     val items: List<MediaRecord>
 )
+
+/** A hidden bucket must not expose even an empty album's header. */
+internal fun pickerVisibleAlbumRoute(route: AlbumRoute?, hidden: Set<AlbumBucketKey>): AlbumRoute? =
+    route?.takeIf { AlbumBucketKey(it.volumeName, it.relativePath) !in hidden }
 
 /** One offer feeds Pictures and Albums. Call from a background dispatcher. */
 internal fun pickerOfferedMedia(
