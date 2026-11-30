@@ -79,6 +79,12 @@ class SharedContractTest {
         val next = session.beginRead(album)!!
         assertFalse(session.publish(next, snapshot(roles = emptyList())))
         assertTrue(session.projection(album).items.isEmpty())
+        val entitled = session.beginRead(album)!!
+        assertTrue(session.publish(entitled, snapshot(listOf(item("unknown", 99).copy(entitled = null)))))
+        assertTrue(session.projection(album).items.isEmpty())
+        assertNull(session.projection(album).count)
+        assertNull(session.projection(album).latestContribution)
+        assertTrue(session.projection(album).stills.isEmpty())
     }
     @Test fun roleMatrixAndInviteClock() {
         val expected = mapOf(
@@ -159,6 +165,55 @@ class SharedContractTest {
             authorizedPayload = contribute.payload)
         assertEquals(Decision.DENY, session.authorize(contribute, grant, mapOf("photo" to true)))
         assertEquals(Decision.ALLOW, session.authorize(contribute, grant, mapOf("photo" to true, "video" to true)))
+    }
+    @Test fun acceptInFlightCannotSurviveScopedRevocation() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        val accept = session.command(null, Kind.ACCEPT, "accept-old", null, Payload(target = "invite-ref"))!!
+        val authority = Authority(alice, null, null, Role.NONMEMBER, null, providerAllows = true,
+            inviteValid = true, authorizedPayload = accept.payload)
+        assertEquals(Decision.ALLOW, session.authorize(accept, authority))
+        assertTrue(session.admitOutcome(accept))
+        // There need not have been an album read or membership before the invitation.
+        session.invalidate(album)
+        assertFalse(session.admitOutcome(CommandOutcome(accept, CommandStatus.SUCCEEDED, "11")))
+        assertEquals(Decision.DENY, session.authorize(accept, authority))
+        val fresh = session.command(null, Kind.ACCEPT, "accept-fresh", null, accept.payload)!!
+        assertEquals(Decision.DENY, session.authorize(fresh, authority.copy(inviteValid = false)))
+        assertFalse(session.admitOutcome(fresh))
+        assertEquals(Decision.ALLOW, session.authorize(fresh, authority))
+        assertTrue(session.admitOutcome(fresh))
+    }
+    @Test fun deniedFirstSubmissionStillBindsOperationPayload() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        assertTrue(session.publish(session.beginRead(album)!!, snapshot()))
+        val original = session.command(album, Kind.CONTRIBUTE, "retry", "10",
+            Payload(selected = listOf("photo-a")))!!
+        val authority = Authority(alice, album, "10", Role.OWNER, true, providerAllows = true,
+            authorizedPayload = original.payload)
+        assertEquals(Decision.DENY, session.authorize(original, authority, mapOf("photo-a" to false)))
+        assertFalse(session.admitOutcome(original))
+        val changed = original.copy(payload = Payload(selected = listOf("photo-b")))
+        assertEquals(Decision.CONFLICT, session.authorize(changed,
+            authority.copy(authorizedPayload = changed.payload), mapOf("photo-b" to true)))
+        assertFalse(session.admitOutcome(changed))
+        assertEquals(Decision.DENY, session.authorize(original, authority, mapOf("photo-a" to false)))
+        assertEquals(Decision.ALLOW, session.authorize(original, authority, mapOf("photo-a" to true)))
+        assertTrue(session.admitOutcome(original))
+    }
+    @Test fun wrongActorAndStaleSubmissionCannotReserveOperation() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        val old = session.command(null, Kind.CREATE, "create", null, Payload(title = "Old"))!!
+        val authority = Authority(alice, null, null, Role.NONMEMBER, null, providerAllows = true,
+            authorizedPayload = old.payload)
+        assertEquals(Decision.DENY, session.authorize(old, authority.copy(principal = bob)))
+        session.switchAccount(null)
+        session.switchAccount(alice)
+        assertEquals(Decision.DENY, session.authorize(old, authority))
+        val fresh = session.command(null, Kind.CREATE, "create", null, Payload(title = "Fresh"))!!
+        assertEquals(Decision.ALLOW, session.authorize(fresh, authority.copy(authorizedPayload = fresh.payload)))
     }
     @Test fun diagnosticPreservesUnknownFieldsAndOnlyOmitsSensitiveValues() {
         val record = mapOf("reason" to "timeout secret-value", "novel" to "raw trace 123",
