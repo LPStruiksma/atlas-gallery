@@ -48,10 +48,26 @@ class SharedContractTest {
         assertEquals(setOf("a","b","c","d","e","f"), row.items.map { it.id }.toSet())
         val next = session.beginRead(album)!!
         assertTrue(session.publish(next, snapshot(items)))
-        assertEquals(6, session.projection(album).count)
+        assertEquals(6, session.projection(album).count!!)
         session.invalidate(album, Availability.OFFLINE)
         assertTrue(session.projection(album).items.isEmpty())
         assertFalse(session.publish(next, snapshot(items)))
+    }
+    @Test fun duplicateTitlesAndItemIdsRemainScopedToAlbum() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        val secondAlbum = album.copy(id = "another")
+        val key = session.beginRead(album)!!
+        val secondKey = session.beginRead(secondAlbum)!!
+        val firstSnapshot = snapshot(listOf(item("same", 1))).copy(title = "Trips")
+        assertTrue(session.publish(key, firstSnapshot))
+        assertTrue(session.publish(secondKey, firstSnapshot.copy(album = secondAlbum)))
+        assertEquals("Trips", session.projection(album).title)
+        assertEquals("Trips", session.projection(secondAlbum).title)
+        assertNotEquals(session.projection(album).items.single(), session.projection(secondAlbum).items.single())
+        session.invalidate(album)
+        assertTrue(session.projection(album).items.isEmpty())
+        assertEquals(1, session.projection(secondAlbum).items.size)
     }
     @Test fun conflictingMembershipAndUnknownEntitlementDeny() {
         val session = SharedSession()
@@ -148,7 +164,7 @@ class SharedContractTest {
         val record = mapOf("reason" to "timeout secret-value", "novel" to "raw trace 123",
             "revision" to "10", "invite" to "secret-value")
         val diagnostic = Diagnostic.from(record, setOf("secret-value"))
-        assertEquals("timeout [omitted]", diagnostic.fields["reason"])
+        assertEquals("timeout [omitted]", diagnostic.entries.toMap()["reason"])
         assertEquals("raw trace 123", diagnostic.fields["novel"])
         assertEquals("10", diagnostic.fields["revision"])
         assertFalse(diagnostic.toString().contains("secret-value"))
