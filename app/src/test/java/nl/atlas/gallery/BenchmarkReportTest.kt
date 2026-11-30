@@ -1,0 +1,89 @@
+package nl.atlas.gallery
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class BenchmarkReportTest {
+    private val head = "0123456789abcdef0123456789abcdef01234567"
+    private val suite = BenchmarkFixture(1, 2000)
+    private val cold = BenchmarkFixture(1, 6)
+
+    private fun rows(): List<BenchmarkRow> = BenchmarkMetric.entries.map { metric ->
+        val step = BenchmarkActionCatalog.steps.find { it.action.name == metric.name }
+        when {
+            step?.availability == BenchmarkAvailability.CONTRACT_READY ->
+                BenchmarkRow.measured(metric, if (metric == BenchmarkMetric.A1) cold else suite,
+                    5, listOf(50.0, 10.0, 40.0, 20.0, 30.0))
+            step != null -> BenchmarkRow.unavailable(metric, BenchmarkUnavailable.CATALOG_UNAVAILABLE)
+            else -> BenchmarkRow.unavailable(metric, BenchmarkUnavailable.COUNTER_NOT_INSTRUMENTED)
+        }
+    }
+
+    private fun report(rows: List<BenchmarkRow> = rows(), commit: String = head) =
+        BenchmarkReport(123, commit, 35, suite, 5, rows)
+
+    private fun rejects(block: () -> Unit) {
+        try {
+            block()
+            fail("Expected invalid report to be rejected")
+        } catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun nearestRankIsComputedFromActualUnsortedSamples() {
+        val row = rows().first { it.metric == BenchmarkMetric.A1 }
+        assertEquals(5, row.samples.size)
+        assertEquals(30.0, row.percentile(50), 0.0)
+        assertEquals(50.0, row.percentile(90), 0.0)
+        assertEquals(50.0, row.percentile(95), 0.0)
+    }
+
+    @Test fun completeReportIsDeterministicAndKeepsHostFixtureSeparate() {
+        val result = report()
+        assertEquals(result.json(), report(rows().reversed()).json())
+        val json = result.json()
+        assertTrue(json.contains("\"commit\":\"$head\""))
+        assertTrue(json.contains("\"id\":\"A1\",\"source\":\"HOST_A1\",\"unit\":\"MS\""))
+        assertTrue(json.contains("\"fixture_size\":6"))
+        assertTrue(json.contains("\"fixture_size\":2000"))
+        assertTrue(json.contains("\"reason\":\"COUNTER_NOT_INSTRUMENTED\""))
+        assertTrue(result.pasteText().contains("A1 | HOST_A1 | MS | 1 | 6 | 5 | 5 | 30.0 | 50.0 | 50.0"))
+        assertFalse(json.contains("Open app to cached grid"))
+        assertFalse(result.pasteText().contains("Open app to cached grid"))
+    }
+
+    @Test fun incompleteOrInvalidReportsDoNotMasqueradeAsCompletedSuite() {
+        rejects { report(rows().dropLast(1)) }
+        rejects { report(rows() + rows().first()) }
+        rejects { report(commit = "private/path") }
+        rejects { report(rows().map {
+            if (it.metric == BenchmarkMetric.A1)
+                BenchmarkRow.unavailable(it.metric, BenchmarkUnavailable.COUNTER_NOT_INSTRUMENTED)
+            else it
+        }) }
+        rejects { report(rows().map {
+            if (it.metric == BenchmarkMetric.A1)
+                BenchmarkRow.measured(it.metric, cold, 4, listOf(1.0, 2.0, 3.0, 4.0))
+            else it
+        }) }
+        rejects { BenchmarkRow.measured(BenchmarkMetric.A1, cold, 5,
+            listOf(1.0, 2.0, Double.NaN, 4.0, 5.0)) }
+        rejects { BenchmarkRow.measured(BenchmarkMetric.A1, cold, 5,
+            listOf(1.0, 2.0, -3.0, 4.0, 5.0)) }
+    }
+
+    @Test fun actionIdsMatchCatalogInBothDirections() {
+        assertEquals(BenchmarkActionCatalog.steps.map { it.action.name }.toSet(),
+            BenchmarkMetric.entries.filter { it.name.matches(Regex("A[0-9]+")) }.map { it.name }.toSet())
+    }
+
+    @Test fun reportCannotBeChangedByMutatingInputSamplesOrRows() {
+        val samples = mutableListOf(1.0, 2.0, 3.0, 4.0, 5.0)
+        val row = BenchmarkRow.measured(BenchmarkMetric.A1, cold, 5, samples)
+        val source = rows().map { if (it.metric == BenchmarkMetric.A1) row else it }.toMutableList()
+        val result = report(source)
+        val before = result.json()
+        samples.clear()
+        source.clear()
+        assertEquals(before, result.json())
+    }
+}
