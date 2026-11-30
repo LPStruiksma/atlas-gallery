@@ -19,8 +19,19 @@ for module in ("publisher", "recipient"):
     if value(root / "app/build.gradle.kts", sdk) != value(fixture / module / "build.gradle.kts", sdk):
         sys.exit("version-drift")
 PY
-gradle -p test-fixtures/share-proof --init-script "$PWD/scripts/ci/central-mirror.init.gradle" :publisher:assembleDebug :recipient:assembleDebug --no-daemon --stacktrace
-gradle --init-script "$PWD/scripts/ci/central-mirror.init.gradle" :app:assembleDebug --no-daemon --stacktrace
+# Isolate the default debug signer from all ordinary or owner builds.
+for var in ATLAS_STABLE_SIGNING_PATH ATLAS_STABLE_SIGNING_STORE_PASSWORD ATLAS_STABLE_SIGNING_KEY_ALIAS ATLAS_STABLE_SIGNING_KEY_PASSWORD; do
+    if [[ -n "${!var:-}" ]]; then
+        echo "product-signing-invalid: stable signing configuration present" >&2
+        exit 1
+    fi
+done
+SHARE_PROOF_ANDROID_HOME="$(mktemp -d)"
+export SHARE_PROOF_ANDROID_HOME
+trap 'rm -rf -- "$SHARE_PROOF_ANDROID_HOME"' EXIT
+test ! -e "$SHARE_PROOF_ANDROID_HOME/debug.keystore"
+ANDROID_USER_HOME="$SHARE_PROOF_ANDROID_HOME" gradle -p test-fixtures/share-proof --init-script "$PWD/scripts/ci/central-mirror.init.gradle" :publisher:assembleDebug :recipient:assembleDebug --no-daemon --stacktrace
+ANDROID_USER_HOME="$SHARE_PROOF_ANDROID_HOME" gradle --init-script "$PWD/scripts/ci/central-mirror.init.gradle" :app:assembleDebug --no-daemon --stacktrace
 python3 - <<'PY'
 import hashlib, json, os, pathlib, re, subprocess, sys, time, uuid, xml.etree.ElementTree as ET
 P = "nl.atlas.shareproof.publisher"
@@ -207,12 +218,60 @@ def artifact_isolation_controls():
     ordinary_artifact(root, regular, permission)
     receipt["artifactIsolationControls"] = "passed"
 
+def require_signer(output, expected_digest):
+    rows = [line.strip() for line in output.splitlines()
+            if re.match(r"^\s*Signer #\d+ certificate SHA-256 digest:", line)]
+    match = re.fullmatch(r"Signer #1 certificate SHA-256 digest: ([0-9a-fA-F]{64})",
+                         rows[0]) if len(rows) == 1 else None
+    need(match is not None and match[1].lower() == expected_digest,
+         "product-signing-invalid", "APK signer count, digest or ephemeral match invalid")
+
+def signing_controls():
+    good = "Signer #1 certificate SHA-256 digest: " + "a" * 64
+    require_signer(good, "a" * 64)
+    for invalid in ("", good + "\nSigner #2 certificate SHA-256 digest: " + "a" * 64,
+                    good[:-1], good.replace("a" * 64, "b" * 64)):
+        try:
+            require_signer(invalid, "a" * 64)
+        except Failed as error:
+            need(str(error).startswith("product-signing-invalid:"),
+                 "product-signing-invalid", "signer negative control wrong failure")
+        else:
+            fail("product-signing-invalid", "signer negative control accepted")
+    receipt["signerControls"] = "passed"
+
+def ephemeral_certificate():
+    # Gradle generates its conventional debug identity in the fresh directory.
+    # Export only its public certificate using the public Android debug defaults.
+    store = pathlib.Path(os.environ["SHARE_PROOF_ANDROID_HOME"]) / "debug.keystore"
+    need(store.is_file() and not store.is_symlink(),
+         "product-signing-invalid", "fresh debug keystore not generated")
+    try:
+        result = subprocess.run(["keytool", "-exportcert", "-keystore", str(store),
+                                 "-alias", "androiddebugkey", "-storepass", "android"],
+                                capture_output=True, timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        fail("product-signing-invalid", "debug certificate export unavailable")
+    need(result.returncode == 0 and bool(result.stdout),
+         "product-signing-invalid", "debug certificate export failed")
+    return hashlib.sha256(result.stdout).hexdigest()
+
+def verify_apk_signer(apk, expected_digest):
+    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    need(bool(sdk), "product-signing-invalid", "Android SDK location missing")
+    tool = pathlib.Path(sdk) / "build-tools/36.0.0/apksigner"
+    try:
+        output = run(str(tool), "verify", "--print-certs", str(apk), timeout=120)
+    except Failed:
+        fail("product-signing-invalid", "APK signature verification failed")
+    require_signer(output, expected_digest)
+
 def variant_apk(variant):
     apks = list(pathlib.Path("app/build/outputs/apk", variant).glob("*.apk"))
     need(len(apks) == 1, "provider-phases-missing", variant + " APK missing or ambiguous")
     return apks[0]
 
-def select_product_variant(normal_manifest, normal_classes):
+def select_product_variant(normal_manifest, normal_classes, ephemeral_digest):
     # Only the actual debug APK registration selects product mode; the fixture
     # capability and controls have already run. No product APK is installed yet.
     args = ["gradle", "--init-script", str(pathlib.Path.cwd() / "scripts/ci/central-mirror.init.gradle"),
@@ -220,10 +279,13 @@ def select_product_variant(normal_manifest, normal_classes):
             "--no-daemon", "--stacktrace"]
     try:
         # Gradle's complete output stays in the hosted CI job log.
-        subprocess.run(args, check=True, timeout=600)
+        subprocess.run(args, check=True, timeout=600,
+                       env={**os.environ, "ANDROID_USER_HOME": os.environ["SHARE_PROOF_ANDROID_HOME"]})
     except (OSError, subprocess.SubprocessError) as error:
         fail("provider-phases-missing", "shareProof build failed: " + str(error))
     apk = variant_apk("shareProof")
+    verify_apk_signer(apk, ephemeral_digest)
+    receipt["ephemeralSigning"]["shareProofMatches"] = True
     root = manifest(apk)
     provider = registration(root)
     need(root.get("package") == PRODUCT and provider is not None
@@ -599,6 +661,14 @@ try:
     receipt["image"] = shell("getprop", "ro.build.fingerprint")
     receipt["bootId"] = shell("cat", "/proc/sys/kernel/random/boot_id")
     normal_apk = pathlib.Path("app/build/outputs/apk/debug/app-debug.apk")
+    signing_controls()
+    ephemeral_digest = ephemeral_certificate()
+    verify_apk_signer(normal_apk, ephemeral_digest)
+    for module in ("publisher", "recipient"):
+        verify_apk_signer(BASE / module / "build/outputs/apk/debug" / (module + "-debug.apk"),
+                          ephemeral_digest)
+    receipt["ephemeralSigning"] = {"freshDebugStore": True, "normalDebugMatches": True,
+                                   "publisherMatches": True, "recipientMatches": True}
     app_manifest = manifest(normal_apk)
     registration_controls()
     artifact_isolation_controls()
@@ -1127,9 +1197,9 @@ try:
         "observedBinderUids": [row[2] for row in calls], "mime": cold["mime"],
         "sameBoot": True}
     if product is not None:
-        select_product_variant(app_manifest, normal_classes)
-        # Artifact inspection is not execution, signing or provider/store equivalence evidence.
-        fail("provider-phases-missing", "product variant selected; runtime, signing and provider/store equivalence not implemented")
+        select_product_variant(app_manifest, normal_classes, ephemeral_digest)
+        # Artifact and signing inspection is not execution or provider/store equivalence evidence.
+        fail("provider-phases-missing", "product variant selected; runtime and provider/store equivalence not implemented")
     receipt["outcome"] = "record-integrity-probe-pass"
 except Failed as e:
     receipt["outcome"] = "failed"
