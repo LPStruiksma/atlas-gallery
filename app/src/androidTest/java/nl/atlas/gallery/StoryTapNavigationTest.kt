@@ -11,6 +11,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -22,6 +23,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import nl.atlas.gallery.testkit.assertFullyVisible
+import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -59,6 +64,7 @@ class StoryTapNavigationTest {
     private lateinit var video: Uri
     private lateinit var last: Uri
     private var grant: String? by mutableStateOf(GRANT)
+    private var fontScale by mutableStateOf(1f)
     private val playback = StoryPlaybackState()
     private var opened: String? = null
     private var backs = 0
@@ -89,6 +95,15 @@ class StoryTapNavigationTest {
         stageTap(0.15f)
         expect(0, false)
         evidence("first-left", mode)
+        assertStageGeometry()
+        compose.runOnIdle { fontScale = 2f }
+        compose.waitForIdle()
+        assertStageGeometry()
+        barTap("atlas-story-top-bar", 0.1f, 0.1f)
+        expect(0, false)
+        compose.runOnIdle { fontScale = 1f }
+        compose.waitForIdle()
+        assertStageGeometry()
         barTap("atlas-story-top-bar", 0.1f, 0.1f)
         barTap("atlas-story-bottom-bar", 0.04f, 0.5f)
         expect(0, false)
@@ -143,6 +158,48 @@ class StoryTapNavigationTest {
         compose.awaitThat("explicit close") { playback.position == null }
     }
 
+    @Test fun photoTimerWinsWhileFingerIsDown() {
+        mount(false)
+        compose.tap(hasTestTag("atlas-story-manual"))
+        expect(0, true)
+        val stage = compose.onNodeWithTag("atlas-story-tap-stage")
+        // Split a pointer stream across a deterministic Compose timer expiry.
+        compose.mainClock.autoAdvance = false
+        try {
+            stage.performTouchInput { down(Offset(width * 0.8f, height * 0.5f)) }
+            compose.mainClock.advanceTimeBy(5_100L)
+            compose.waitForIdle()
+            stage.performTouchInput { up() }
+            compose.mainClock.advanceTimeByFrame()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        expect(1, true)
+        await(hasTestTag("atlas-story-video-first-frame"))
+        compose.runOnIdle { grant = null }
+        compose.onNodeWithTag("atlas-stories-empty").assertExists()
+        compose.runOnIdle { assertEquals(1, released) }
+    }
+
+    private fun assertStageGeometry() {
+        fun bounds(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val player = bounds("atlas-story-player")
+        val top = bounds("atlas-story-top-bar")
+        val bottom = bounds("atlas-story-bottom-bar")
+        val stage = bounds("atlas-story-tap-stage")
+        assertTrue("stage=$stage, top=$top, bottom=$bottom, player=$player",
+            kotlin.math.abs(stage.top - top.bottom) <= 1f &&
+                kotlin.math.abs(stage.bottom - bottom.top) <= 1f &&
+                kotlin.math.abs(stage.left - player.left) <= 1f &&
+                kotlin.math.abs(stage.right - player.right) <= 1f &&
+                stage.height > 0)
+        for (tag in listOf("atlas-story-pause", "atlas-story-close",
+            "atlas-story-previous", "atlas-story-next", "atlas-story-open-gallery")) {
+            compose.onNodeWithTag(tag).assertFullyVisible()
+        }
+    }
+
     @Test fun timerAndTapCommitOnlyOnceInEitherOrder() {
         // Both event sources use this exact one-shot gate in StoryPlayback.
         for (tapFirst in listOf(true, false)) {
@@ -181,6 +238,7 @@ class StoryTapNavigationTest {
 
     private fun evidence(state: String, mode: String) {
         // Avoid waiting for a still frame during actively decoded video.
+        if (state != "video-playing") compose.awaitScreenStill("Story $state")
         saveUiEvidence("story-tap-1288-$state-$mode.png")
     }
 
@@ -197,6 +255,8 @@ class StoryTapNavigationTest {
         compose.setContent {
             dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             AtlasEvidenceHarness(dark = dark) {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
                 AtlasStoriesScreen(
                     deck = deck, currentGrantEpoch = grant,
                     currentCatalogRevision = REVISION,
@@ -205,6 +265,7 @@ class StoryTapNavigationTest {
                     onOpenMedia = { opened = it },
                     onVideoPlayerReleased = { released++ }
                 )
+                }
             }
         }
     }
