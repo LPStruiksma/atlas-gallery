@@ -89,17 +89,19 @@ class AlbumCopyMetadataTest {
             for ((name, bytes) in listOf(jpgName to jpeg, pngName to png)) {
                 val path = "/sdcard/DCIM/Camera/$name"
                 paths += path
-                val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                assertEquals("OK", shell("mkdir -p /sdcard/DCIM/Camera && " +
-                    "echo '$encoded' | base64 -d > '$path' && " +
-                    "touch -t 202001020304.05 '$path' && echo OK").trim())
+                // UiAutomation executes a command directly; nested sh -c quoting
+                // did not create the fixture on the first API35 run. Feed dd raw
+                // bytes through its stdin and verify the actual file before scanning.
+                shell("mkdir -p /sdcard/DCIM/Camera")
+                shell("dd of=$path", bytes)
+                shell("touch -t 202001020304.05 $path")
+                assertArrayEquals("Shell source bytes must match the generated fixture", bytes,
+                    Base64.decode(shell("base64 $path"), Base64.DEFAULT))
                 val uri = scan(path)
                 sources += uri
-                val owner = shell("content query --uri '$uri' --projection owner_package_name")
+                val owner = shell("content query --uri $uri --projection owner_package_name")
                 assertTrue("Expected a visible foreign owner row: $owner",
                     owner.contains("owner_package_name=") && !owner.contains("owner_package_name=${context.packageName}"))
-                assertArrayEquals("Shell source bytes must match the generated fixture", bytes,
-                    Base64.decode(shell("base64 '$path'"), Base64.DEFAULT))
             }
 
             val jpgSource = record(sources[0])
@@ -127,8 +129,8 @@ class AlbumCopyMetadataTest {
                 "copyDate=${copiedDate?.takenAtMillis} copyBasis=${copiedDate?.dateSource}")
             assertTrue("JPEG copy should publish; gpsLost=$gpsLost", jpgOk && jpgCopy != null)
             assertTrue("PNG copy should publish; dateChanged=$dateChanged", pngOk && pngCopy != null)
-            assertArrayEquals(jpeg, Base64.decode(shell("base64 '${paths[0]}'"), Base64.DEFAULT))
-            assertArrayEquals(png, Base64.decode(shell("base64 '${paths[1]}'"), Base64.DEFAULT))
+            assertArrayEquals(jpeg, Base64.decode(shell("base64 ${paths[0]}"), Base64.DEFAULT))
+            assertArrayEquals(png, Base64.decode(shell("base64 ${paths[1]}"), Base64.DEFAULT))
         } finally {
             // Only our uniquely named destination rows and source fixture paths.
             resolver.query(images, arrayOf(MediaStore.MediaColumns._ID),
@@ -137,16 +139,32 @@ class AlbumCopyMetadataTest {
                     resolver.delete(ContentUris.withAppendedId(images, cursor.getLong(0)), null, null)
                 }
             }
-            sources.forEach { shell("content delete --uri '$it'") }
-            paths.forEach { shell("rm -f '$it'") }
+            sources.forEach { shell("content delete --uri $it") }
+            paths.forEach { shell("rm -f $it") }
             temp.delete()
         }
     }
 
-    private fun shell(command: String): String =
-        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(
-            "sh -c \"" + command.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$") + "\""
-        )).bufferedReader().use { it.readText() }
+    private fun shell(command: String, input: ByteArray? = null): String {
+        // API35 fixture only. Rwe returns stdout, stdin, stderr in that order.
+        val pipes = instrumentation.uiAutomation.executeShellCommandRwe(command)
+        val stdout: String
+        val stderr: String
+        ParcelFileDescriptor.AutoCloseInputStream(pipes[0]).use { out ->
+            ParcelFileDescriptor.AutoCloseInputStream(pipes[2]).use { err ->
+                ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).use { stdin ->
+                    if (input != null) stdin.write(input)
+                }
+                stdout = out.bufferedReader().readText()
+                stderr = err.bufferedReader().readText()
+            }
+        }
+        // dd prints its transfer statistics on stderr even on success.
+        // Its output is verified byte-for-byte by the caller instead.
+        Log.i("ATLAS_PERF10", "COPY-1 shell command=$command stdout=$stdout stderr=$stderr")
+        if (input == null) assertTrue("Shell command failed: $command; stdout=$stdout; stderr=$stderr", stderr.isBlank())
+        return stdout
+    }
 
     private fun scan(path: String): Uri {
         val done = CountDownLatch(1)
