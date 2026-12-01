@@ -471,7 +471,7 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
           "$stress_out" | cut -c1-600 | head -60 || true
       fi
       echo "::group::STRESS $stress_target run $stress_run logcat"
-      timeout 30 adb logcat -d -v time -s ATLAS_TESTKIT:V ATLAS_PERF602:V ATLAS_PINCH:V ATLAS_GROUP_IME:V ATLAS_EDIT2:V \
+      timeout 30 adb logcat -d -v time -s ATLAS_TESTKIT:V ATLAS_EVIDENCE:V ATLAS_PERF602:V ATLAS_PINCH:V ATLAS_GROUP_IME:V ATLAS_EDIT2:V \
         ATLAS_TOUCH1:V ATLAS_WINDOWS:V AtlasSystemWindows:V AtlasUiWait:E ImeTracker:I || true
       echo "::endgroup::"
     done
@@ -548,6 +548,10 @@ echo "::group::ATLAS_SCALE synthetic SQLite measurements"
 # Bounded (run 43076916972): if the device died with the tests, plain `adb logcat` blocks on
 # "- waiting for device -" until the job cap and turns a red shard into a cancel.
 timeout 30 adb logcat -d -s ATLAS_SCALE:I || echo "ATLAS_SCALE logcat unavailable (device gone or timed out)"
+echo "::endgroup::"
+echo "::group::ATLAS_EVIDENCE blank-frame retry diagnostics (#1371)"
+# UiEvidenceHarness blank-frame retry timings and idle-wait diagnostics; printed even when the suite failed.
+timeout 30 adb logcat -d -v time -s ATLAS_EVIDENCE:I || echo "ATLAS_EVIDENCE logcat unavailable (device gone or timed out)"
 echo "::endgroup::"
 # #417 PERF-7a: debug StrictMode baseline on shard 1 (or an unsharded run).
 # Report-only: a violation never fails the shard, and a missing report is a

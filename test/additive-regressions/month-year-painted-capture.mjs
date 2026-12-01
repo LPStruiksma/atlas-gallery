@@ -28,8 +28,16 @@ test('all Month/Year and original captures require real painted synthetic tile p
   assert.match(source, /savePaintedEvidence\("zoom-16-\$theme-original\.png"/);
 });
 
-test('the real blank-frame guard and ten-second retry deadline stay enabled', () => {
-  assert.match(capture, /val deadline = android\.os\.SystemClock\.uptimeMillis\(\) \+ 10_000L/);
-  assert.match(capture, /val problem = uiEvidenceProblem\(bitmap\) \?: break/);
+const harness = readFileSync(
+  new URL('../../app/src/androidTest/java/nl/atlas/gallery/UiEvidenceHarness.kt', import.meta.url),
+  'utf8',
+);
+
+test('the real blank-frame guard and bounded capture retry deadline stay enabled', () => {
+  assert.match(capture, /val bitmap = captureNonBlankUiEvidence\(/);
+  assert.match(capture, /beforeLook = beforeLook/);
+  assert.match(capture, /onRetry = \{ redrawResumedWindows\(\) \}/);
+  assert.match(harness, /internal const val BLANK_WAIT_TIMEOUT_MS = 5_000L/);
+  assert.match(harness, /val problem = uiEvidenceProblem\(bitmap\)/);
   assert.match(source, /10_000L - \(android\.os\.SystemClock\.uptimeMillis\(\) - startedAt\)/);
 });

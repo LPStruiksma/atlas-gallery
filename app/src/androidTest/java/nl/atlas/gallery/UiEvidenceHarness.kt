@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
@@ -23,6 +25,7 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.awaitThat
 
@@ -114,67 +117,205 @@ internal fun uiEvidenceProblem(bitmap: Bitmap): String? {
 
 private const val BLANK_STRIDE = 6
 private const val BLANK_RATIO = 2_000
-private const val BLANK_WAIT_TIMEOUT_MS = 5_000L
-private const val UI_EVIDENCE_LOG_TAG = "ATLAS_EVIDENCE"
+internal const val BLANK_WAIT_TIMEOUT_MS = 5_000L
+private const val BLANK_RETRY_IDLE_WINDOW_MS = 50L
+private const val BLANK_RETRY_IDLE_TIMEOUT_MS = 250L
+private const val BLANK_RETRY_FRAME_WAIT_TIMEOUT_MS = 1_500L
+private const val BLANK_RETRY_FRAME_COUNT = 2
+internal const val UI_EVIDENCE_LOG_TAG = "ATLAS_EVIDENCE"
 
 /**
- * Waits for [frames] display frames via [Choreographer] and returns the
- * observed inter-frame intervals in milliseconds. Never throws if the display
- * stalls; returns whatever intervals completed within [timeoutMs].
+ * Core frame-wait loop with synchronized cancellation and an immutable result
+ * snapshot. Parameterized on [scheduleNextFrame] so timeout and late-callback
+ * races can be verified deterministically as well as against [Choreographer].
  */
-internal fun awaitDrawnFrames(frames: Int = 2, timeoutMs: Long = 1_500L): List<Long> {
-    if (frames <= 0) return emptyList()
+internal fun awaitDrawnFramesWithScheduler(
+    frames: Int,
+    timeoutMs: Long,
+    nowNanos: () -> Long = { System.nanoTime() },
+    scheduleNextFrame: (onFrame: (Long) -> Unit) -> () -> Unit
+): List<Long> {
+    if (frames <= 0 || timeoutMs <= 0L) return emptyList()
+    val lock = Any()
     val intervalsMs = ArrayList<Long>(frames)
     val done = CountDownLatch(1)
-    var lastFrameNanos = System.nanoTime()
-    val callback = object : Choreographer.FrameCallback {
-        override fun doFrame(frameTimeNanos: Long) {
-            if (done.count == 0L) return
-            val deltaMs = ((frameTimeNanos - lastFrameNanos) / 1_000_000L).coerceAtLeast(0L)
-            lastFrameNanos = frameTimeNanos
-            intervalsMs += deltaMs
-            if (intervalsMs.size >= frames) done.countDown()
-            else Choreographer.getInstance().postFrameCallback(this)
+    var cancelled = false
+    var lastFrameNanos = nowNanos()
+    var pendingCancel: (() -> Unit)? = null
+    var scheduleGen = 0
+    var activeGen = 0
+
+    lateinit var onFrame: (Long) -> Unit
+    fun registerNextFrame() {
+        val gen = synchronized(lock) {
+            if (cancelled) return
+            ++scheduleGen
+        }
+        val cancel = scheduleNextFrame(onFrame)
+        val cancelNow = synchronized(lock) {
+            if (cancelled) {
+                true
+            } else if (gen > activeGen) {
+                activeGen = gen
+                pendingCancel = cancel
+                false
+            } else {
+                false
+            }
+        }
+        if (cancelNow) {
+            cancel()
         }
     }
-    InstrumentationRegistry.getInstrumentation().runOnMainSync {
-        Choreographer.getInstance().postFrameCallback(callback)
+
+    onFrame = { frameTimeNanos ->
+        val scheduleAgain = synchronized(lock) {
+            if (cancelled) {
+                false
+            } else {
+                val deltaMs = ((frameTimeNanos - lastFrameNanos) / 1_000_000L).coerceAtLeast(0L)
+                lastFrameNanos = frameTimeNanos
+                intervalsMs += deltaMs
+                if (intervalsMs.size >= frames) {
+                    cancelled = true
+                    pendingCancel = null
+                    done.countDown()
+                    false
+                } else {
+                    true
+                }
+            }
+        }
+        if (scheduleAgain) {
+            registerNextFrame()
+        }
     }
+
+    registerNextFrame()
+
     done.await(timeoutMs, TimeUnit.MILLISECONDS)
-    return intervalsMs
+
+    val cancelToRun: (() -> Unit)?
+    val snapshot = synchronized(lock) {
+        cancelled = true
+        cancelToRun = pendingCancel
+        pendingCancel = null
+        intervalsMs.toList()
+    }
+    cancelToRun?.invoke()
+    return snapshot
 }
 
 /**
- * Waits for UI idle, triggers [onRedraw] if provided, and waits for at least
- * two newly drawn display frames before logging one line with wait time and
- * frame timing.
+ * Waits for [frames] display frames via [Choreographer] and returns an
+ * immutable snapshot of the observed inter-frame intervals in milliseconds.
+ * Never throws if the display stalls; cancels outstanding callbacks under a
+ * lock on timeout so late frames cannot mutate the returned list.
+ */
+internal fun awaitDrawnFrames(
+    frames: Int = BLANK_RETRY_FRAME_COUNT,
+    timeoutMs: Long = BLANK_RETRY_FRAME_WAIT_TIMEOUT_MS
+): List<Long> {
+    if (frames <= 0 || timeoutMs <= 0L) return emptyList()
+    val mainHandler = Handler(Looper.getMainLooper())
+    return awaitDrawnFramesWithScheduler(frames = frames, timeoutMs = timeoutMs) { onFrame ->
+        val callbackCancelled = AtomicBoolean(false)
+        val callback = Choreographer.FrameCallback { frameTimeNanos ->
+            if (!callbackCancelled.get()) {
+                onFrame(frameTimeNanos)
+            }
+        }
+        mainHandler.post {
+            if (!callbackCancelled.get()) {
+                Choreographer.getInstance().postFrameCallback(callback)
+            }
+        }
+        val cancel: () -> Unit = {
+            if (callbackCancelled.compareAndSet(false, true)) {
+                mainHandler.post {
+                    Choreographer.getInstance().removeFrameCallback(callback)
+                }
+            }
+        }
+        cancel
+    }
+}
+
+/**
+ * Waits for UI idle (logging the full throwable before continuing if idle-wait
+ * fails), triggers [onRedraw] if provided, and waits for at least two newly
+ * drawn display frames within the remaining [deadlineMs] budget, logging one
+ * [UI_EVIDENCE_LOG_TAG] line per retry with wait time, frame timing, idle
+ * status, and blank problem.
  */
 internal fun waitForBlankRetry(
     filename: String,
     retry: Int,
     startedAtMs: Long,
+    deadlineMs: Long,
     problem: String,
-    onRedraw: (() -> Unit)? = null
-) {
-    val retryStartMs = SystemClock.uptimeMillis()
-    val instrumentation = InstrumentationRegistry.getInstrumentation()
-    runCatching { instrumentation.uiAutomation.waitForIdle(50L, 250L) }
+    onRedraw: (() -> Unit)? = null,
+    clockMs: () -> Long = { SystemClock.uptimeMillis() },
+    waitForIdle: (idleWindowMs: Long, timeoutMs: Long) -> Unit = { idleWindowMs, timeoutMs ->
+        InstrumentationRegistry.getInstrumentation()
+            .uiAutomation.waitForIdle(idleWindowMs, timeoutMs)
+    },
+    awaitFrames: (frames: Int, timeoutMs: Long) -> List<Long> = ::awaitDrawnFrames,
+    logInfo: (tag: String, message: String) -> Unit = { tag, msg -> Log.i(tag, msg) },
+    logWarn: (tag: String, message: String, error: Throwable) -> Unit = { tag, msg, err ->
+        Log.w(tag, msg, err)
+    }
+): String {
+    val retryStartMs = clockMs()
+    val idleTimeoutMs = minOf(
+        BLANK_RETRY_IDLE_TIMEOUT_MS,
+        (deadlineMs - retryStartMs).coerceAtLeast(0L)
+    )
+    var idleStatus = "ok"
+    if (idleTimeoutMs > 0L) {
+        val idleWindowMs = minOf(BLANK_RETRY_IDLE_WINDOW_MS, idleTimeoutMs)
+        try {
+            waitForIdle(idleWindowMs, idleTimeoutMs)
+        } catch (error: Exception) {
+            idleStatus = "error(${error.javaClass.name}: ${error.message})"
+            logWarn(
+                UI_EVIDENCE_LOG_TAG,
+                "$filename retry=$retry waitForIdle(${idleWindowMs}ms, ${idleTimeoutMs}ms) " +
+                    "failed before redraw/frame fallback: ${error.javaClass.name}: ${error.message}",
+                error
+            )
+        }
+    } else {
+        idleStatus = "skipped(remainingMs=0)"
+    }
     onRedraw?.invoke()
-    val frameIntervalsMs = awaitDrawnFrames(frames = 2, timeoutMs = 1_500L)
-    val nowMs = SystemClock.uptimeMillis()
-    val waitMs = nowMs - retryStartMs
-    val elapsedMs = nowMs - startedAtMs
+    val frameWaitBudgetMs = minOf(
+        BLANK_RETRY_FRAME_WAIT_TIMEOUT_MS,
+        (deadlineMs - clockMs()).coerceAtLeast(0L)
+    )
+    val frameIntervalsMs = if (frameWaitBudgetMs > 0L) {
+        awaitFrames(BLANK_RETRY_FRAME_COUNT, frameWaitBudgetMs)
+    } else {
+        emptyList()
+    }
+    val nowMs = clockMs()
+    val waitMs = (nowMs - retryStartMs).coerceAtLeast(0L)
+    val elapsedMs = (nowMs - startedAtMs).coerceAtLeast(0L)
     val frameTiming = if (frameIntervalsMs.isEmpty()) "none"
     else frameIntervalsMs.joinToString(",") { "${it}ms" }
-    Log.i(UI_EVIDENCE_LOG_TAG,
-        "$filename retry=$retry waitMs=$waitMs elapsedMs=$elapsedMs " +
-            "frameMs=$frameTiming problem=$problem")
+    val line = "$filename retry=$retry waitMs=$waitMs elapsedMs=$elapsedMs " +
+        "frameMs=$frameTiming idle=$idleStatus problem=$problem"
+    logInfo(UI_EVIDENCE_LOG_TAG, line)
+    return line
 }
 
 /**
- * Captures a frame and checks [uiEvidenceProblem]. If the first capture is
- * blank, waits for idle and at least two new drawn frames (retrying up to
- * [timeoutMs], default 5 s), logging one line per retry with wait time and
+ * Captures a frame and checks [uiEvidenceProblem]. Runs [beforeLook] before
+ * every look (logging retries), clears any obstructing system ANR dialogs, and
+ * if the capture is blank waits for idle, invokes [onRetry] (such as redrawing
+ * resumed windows), and waits for at least two new drawn frames within
+ * [timeoutMs] (default 5 s). Every retry wait is capped to the remaining
+ * deadline budget and logs one [UI_EVIDENCE_LOG_TAG] line with wait time and
  * frame timing. Fails only if the capture is still blank after [timeoutMs],
  * keeping the first blank frame's numbers in the failure message.
  */
@@ -185,27 +326,86 @@ internal fun captureNonBlankUiEvidence(
     onRetry: (() -> Unit)? = null,
     takeScreenshot: () -> Bitmap? = {
         InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
-    }
+    },
+    clockMs: () -> Long = { SystemClock.uptimeMillis() },
+    clearAnrObstruction: () -> Pair<Int, Boolean> = {
+        clearSystemAnrDialogs() to (visibleSystemAnrRoot() != null)
+    },
+    awaitFrames: (frames: Int, timeoutMs: Long) -> List<Long> = ::awaitDrawnFrames,
+    waitForIdle: (idleWindowMs: Long, timeoutMs: Long) -> Unit = { idleWindowMs, timeout ->
+        InstrumentationRegistry.getInstrumentation()
+            .uiAutomation.waitForIdle(idleWindowMs, timeout)
+    },
+    logInfo: (tag: String, message: String) -> Unit = { tag, msg -> Log.i(tag, msg) },
+    logWarn: (tag: String, message: String, error: Throwable) -> Unit = { tag, msg, err ->
+        Log.w(tag, msg, err)
+    },
+    describeFailureFocus: () -> String = ::describeFocus
 ): Bitmap {
-    val startedAtMs = SystemClock.uptimeMillis()
-    val deadline = startedAtMs + timeoutMs
+    var startedAtMs: Long? = null
+    var deadlineMs = 0L
     var firstBlankProblem: String? = null
+    var looks = 0
     var retries = 0
     while (true) {
-        beforeLook?.invoke()
+        if (beforeLook != null) {
+            if (looks > 0) {
+                logInfo(
+                    UI_EVIDENCE_LOG_TAG,
+                    "$filename look ${looks + 1}: waiting for the captured state again"
+                )
+            }
+            beforeLook()
+        }
+        looks++
+        if (startedAtMs == null) {
+            val captureStart = clockMs()
+            startedAtMs = captureStart
+            deadlineMs = captureStart + timeoutMs
+        }
+        val (cleared, anrVisible) = clearAnrObstruction()
+        if (anrVisible) {
+            val nowMs = clockMs()
+            check(nowMs < deadlineMs) {
+                "System ANR dialog obstructs UI evidence $filename after $cleared " +
+                    "recovery actions; ${describeFailureFocus()}"
+            }
+            val waitBudgetMs = minOf(
+                BLANK_RETRY_IDLE_TIMEOUT_MS,
+                (deadlineMs - nowMs).coerceAtLeast(0L)
+            )
+            if (waitBudgetMs > 0L) {
+                awaitFrames(BLANK_RETRY_FRAME_COUNT, waitBudgetMs)
+            }
+            continue
+        }
         val bitmap = requireNotNull(takeScreenshot()) { "Screenshot acquisition failed" }
         val problem = uiEvidenceProblem(bitmap)
         if (problem == null) return bitmap
         bitmap.recycle()
         if (firstBlankProblem == null) firstBlankProblem = problem
-        val nowMs = SystemClock.uptimeMillis()
-        if (nowMs >= deadline) {
-            val elapsedMs = nowMs - startedAtMs
-            error("UI evidence $filename $problem (first blank: $firstBlankProblem) " +
-                "after $retries retries in ${elapsedMs}ms; ${describeFocus()}")
+        val nowMs = clockMs()
+        if (nowMs >= deadlineMs) {
+            val elapsedMs = (nowMs - startedAtMs).coerceAtLeast(0L)
+            error(
+                "UI evidence $filename $problem (first blank: $firstBlankProblem) " +
+                    "after $retries retries in ${elapsedMs}ms; ${describeFailureFocus()}"
+            )
         }
         retries++
-        waitForBlankRetry(filename, retries, startedAtMs, problem, onRetry)
+        waitForBlankRetry(
+            filename = filename,
+            retry = retries,
+            startedAtMs = startedAtMs,
+            deadlineMs = deadlineMs,
+            problem = problem,
+            onRedraw = onRetry,
+            clockMs = clockMs,
+            waitForIdle = waitForIdle,
+            awaitFrames = awaitFrames,
+            logInfo = logInfo,
+            logWarn = logWarn
+        )
     }
 }
 

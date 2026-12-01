@@ -178,55 +178,19 @@ internal fun uiEvidenceDisplayName(filename: String): String = UI_EVIDENCE_PREFI
  * could not reach the screen without a Compose sync fits that.
  */
 internal fun saveUiEvidence(filename: String, beforeLook: (() -> Unit)? = null) {
-    val instrumentation = InstrumentationRegistry.getInstrumentation()
-    val target = instrumentation.targetContext
     // Never publish obscured evidence. A slow CI emulator sometimes shows a
     // system "isn't responding" dialog for another process (Quickstep): press
     // its Wait button and look again; fail only if it keeps coming back.
-    // #645: never publish a blank or wrong-size frame either. A capture taken
-    // before the first draw is one flat colour; look again until it has
-    // content, and fail rather than publish one that never does.
-    val startedAtMs = android.os.SystemClock.uptimeMillis()
-    val deadline = android.os.SystemClock.uptimeMillis() + 10_000L
-    var bitmap: Bitmap
-    var looks = 0
-    var firstBlankProblem: String? = null
-    while (true) {
-        if (beforeLook != null) {
-            if (looks > 0) android.util.Log.i("ATLAS_EVIDENCE",
-                "$filename look ${looks + 1}: waiting for the captured state again")
-            beforeLook()
-        }
-        looks++
-        // UiAutomation's Wait click may be asynchronous on a loaded emulator.
-        // Never capture a frame through an ANR window, but allow the bounded
-        // window to disappear before deciding the evidence is obstructed.
-        val cleared = clearSystemAnrDialogs()
-        if (visibleSystemAnrRoot() != null) {
-            check(android.os.SystemClock.uptimeMillis() < deadline) {
-                "System ANR dialog obstructs UI evidence $filename after $cleared " +
-                    "recovery actions; ${describeFocus()}"
-            }
-            Thread.sleep(250L)
-            continue
-        }
-        bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot()) {
-            "Screenshot acquisition failed"
-        }
-        val problem = uiEvidenceProblem(bitmap) ?: break
-        bitmap.recycle()
-        if (firstBlankProblem == null) firstBlankProblem = problem
-        check(android.os.SystemClock.uptimeMillis() < deadline) {
-            "UI evidence $filename $problem (first blank: $firstBlankProblem) " +
-                "after ${looks - 1} retries; ${describeFocus()}"
-        }
-        // #570: an idle app posts no new frame, so a buffer the loaded
-        // emulator's GPU lost ("Failed to find ColorBuffer") stays on screen
-        // as a flat window ground however long we wait, while the composition
-        // behind it is complete. Ask the resumed window to draw again and wait
-        // for idle + at least two new drawn frames before capturing again.
-        waitForBlankRetry(filename, looks, startedAtMs, problem) { redrawResumedWindows() }
-    }
+    // #645/#1371: never publish a blank or wrong-size frame either. A capture
+    // taken before the first draw is one flat colour; ask the resumed window to
+    // draw again (#570), wait for idle + at least two new drawn frames within
+    // the shared 5 s budget, and fail keeping the first blank frame's numbers
+    // if it never draws.
+    val bitmap = captureNonBlankUiEvidence(
+        filename = filename,
+        beforeLook = beforeLook,
+        onRetry = { redrawResumedWindows() }
+    )
     val png = try {
         java.io.ByteArrayOutputStream().also {
             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) { "Screenshot encoding failed" }
