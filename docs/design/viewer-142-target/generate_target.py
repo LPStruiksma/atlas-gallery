@@ -501,7 +501,10 @@ def occluders(els):
     if "video-play" in els:
         rs.append(els["video-play"]["visible"])
         tr = els["video-seek"]["track"]
-        rs.append(rect(tr["left"], (tr["top"] + tr["bottom"]) / 2 - 8, tr["right"], (tr["top"] + tr["bottom"]) / 2 + 8))
+        cy = (tr["top"] + tr["bottom"]) / 2   # as drawn: a 4 dp track plus one 16 dp thumb at the 40% seek position
+        rs.append(tr)
+        tx = tr["left"] + tr["width"] * 0.4
+        rs.append(rect(tx - 8, cy - 8, tx + 8, cy + 8))
         for k in ("video-elapsed", "video-duration"):
             b = els[k]["box"]
             rs.append(rect(b["left"] - 4, b["top"], b["right"] + 4, b["bottom"]))   # 60% local label scrim
@@ -522,15 +525,16 @@ def feature_visibility(W, H, rects, step=GRID):
                     covered += 1
                 x += step
             y += step
-        out[name] = r2(1 - covered / total) if total else 0.0
+        out[name] = (1 - covered / total) if total else 0.0   # unrounded: verdicts use this, displays round it
     return out
 
 
 def media_proof_for(vp, els, free):
     W, H = vp["W"], vp["H"]
     sl, st, sr, sb = vp["envelope"]
-    vis = feature_visibility(W, H, occluders(els))
-    ok = {k: v >= FEATURE_MIN_VISIBLE for k, v in vis.items()}
+    raw = feature_visibility(W, H, occluders(els))
+    ok = {k: v >= FEATURE_MIN_VISIBLE for k, v in raw.items()}
+    vis = {k: r2(v) for k, v in raw.items()}   # display only
     n = sum(ok.values())
     return {"unobstructed_width": r2(W - sl - sr), "unobstructed_height": r2(free),
             "unobstructed_area": r2(max(0, W - sl - sr) * max(0, free)),

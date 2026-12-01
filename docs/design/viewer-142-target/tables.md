@@ -84,9 +84,9 @@
 | landscape-3button | photo-no-place | 0 | inline-1-line | 739.56×139.82 / 103405.28 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
 | landscape-3button | photo-no-date | 0 | none (no date) | 739.56×139.82 / 103405.28 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
 | landscape-3button | photo-1-top-action | 0 | inline-1-line | 739.56×139.82 / 103405.28 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
-| landscape-3button | video-short | 0 | inline-1-line | 739.56×79.82 / 59031.68 | 5/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ |  |
-| landscape-3button | video-long | 0 | inline-1-line | 739.56×79.82 / 59031.68 | 5/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ |  |
-| landscape-3button | video-long-font200 | 0 | inline-1-line-ellipsized | 739.56×79.82 / 59031.68 | 4/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ | landscape metadata ellipsized inline at 416.0 dp (estimate 626.4 dp) |
+| landscape-3button | video-short | 0 | inline-1-line | 739.56×79.82 / 59031.68 | 6/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ |  |
+| landscape-3button | video-long | 0 | inline-1-line | 739.56×79.82 / 59031.68 | 6/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ |  |
+| landscape-3button | video-long-font200 | 0 | inline-1-line-ellipsized | 739.56×79.82 / 59031.68 | 5/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ | landscape metadata ellipsized inline at 416.0 dp (estimate 626.4 dp) |
 | landscape-3button | hidden | — | — | full screen | context only | — | — | — | — | — | — | — | — | — | Chrome hidden: media only; status and navigation bars hidden with it. |
 | portrait-gesture | photo | 0 | below-row-2-lines | 324.26×478.18 / 155054.65 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
 | portrait-gesture | photo-font200 | 0 | below-row-2-lines | 324.26×436.18 / 141435.73 | 5/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | metadata ellipsized at 300.26 dp (estimate 435.0 dp) |
@@ -114,8 +114,8 @@
 | landscape-narrow-computed | photo-no-place | 0 | inline-1-line | 547.56×115.82 / 63418.4 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
 | landscape-narrow-computed | photo-no-date | 0 | none (no date) | 547.56×115.82 / 63418.4 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
 | landscape-narrow-computed | photo-1-top-action | 0 | inline-1-line | 547.56×115.82 / 63418.4 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
-| landscape-narrow-computed | video-short | 0 | inline-2-lines | 547.56×55.82 / 30564.8 | 4/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ |  |
-| landscape-narrow-computed | video-long | 0 | inline-2-lines | 547.56×55.82 / 30564.8 | 4/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ |  |
+| landscape-narrow-computed | video-short | 0 | inline-2-lines | 547.56×55.82 / 30564.8 | 5/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ |  |
+| landscape-narrow-computed | video-long | 0 | inline-2-lines | 547.56×55.82 / 30564.8 | 5/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ |  |
 | landscape-narrow-computed | video-long-font200 | 0 | inline-1-line-ellipsized | 547.56×55.82 / 30564.8 | 4/6 (subject ✓) PASS | 12.0 | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | ✓ | landscape metadata ellipsized inline at 224.0 dp (estimate 626.4 dp) |
 | landscape-narrow-computed | hidden | — | — | full screen | context only | — | — | — | — | — | — | — | — | — | Chrome hidden: media only; status and navigation bars hidden with it. |
 | landscape-narrow-gesture-computed | photo | 0 | inline-2-lines | 565.69×83.82 / 47416.14 | 4/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |  |
@@ -141,24 +141,24 @@ A feature is *discernible* when at least **60%** of its box is not under chrome 
 | portrait-3button | video-long-font200 | 0 | 100% | 100% | 100% | 71% | 71% | 41% | 5/6 PASS (ladder L0 5/6) |
 | landscape-3button | photo | 0 | 100% | 100% | 100% | 80% | 80% | 79% | 6/6 PASS (ladder L0 6/6) |
 | landscape-3button | photo-font200-longplace | 0 | 100% | 100% | 100% | 80% | 80% | 72% | 6/6 PASS (ladder L0 6/6) |
-| landscape-3button | video-long | 0 | 89% | 58% | 67% | 74% | 74% | 79% | 5/6 PASS (ladder L0 5/6) |
-| landscape-3button | video-long-font200 | 0 | 89% | 58% | 43% | 74% | 62% | 72% | 4/6 PASS (ladder L0 4/6) |
+| landscape-3button | video-long | 0 | 94% | 89% | 74% | 80% | 80% | 79% | 6/6 PASS (ladder L0 6/6) |
+| landscape-3button | video-long-font200 | 0 | 94% | 89% | 43% | 80% | 63% | 72% | 5/6 PASS (ladder L0 5/6) |
 | portrait-gesture | photo | 0 | 100% | 100% | 100% | 100% | 100% | 98% | 6/6 PASS (ladder L0 6/6) |
 | portrait-gesture | photo-font200-longplace | 0 | 100% | 100% | 100% | 100% | 100% | 19% | 5/6 PASS (ladder L0 5/6) |
 | portrait-gesture | video-long | 0 | 100% | 100% | 100% | 100% | 100% | 98% | 6/6 PASS (ladder L0 6/6) |
 | portrait-gesture | video-long-font200 | 0 | 100% | 100% | 100% | 83% | 83% | 19% | 5/6 PASS (ladder L0 5/6) |
 | landscape-gesture | photo | 0 | 85% | 100% | 100% | 31% | 31% | 89% | 4/6 PASS (ladder L0 4/6) |
 | landscape-gesture | photo-font200-longplace | 0 | 85% | 100% | 100% | 31% | 31% | 69% | 4/6 PASS (ladder L0 4/6) |
-| landscape-gesture | video-long | 0 | 74% | 92% | 68% | 31% | 31% | 89% | 4/6 PASS (ladder L0 4/6) |
-| landscape-gesture | video-long-font200 | 1 | 89% | 100% | 100% | 61% | 53% | 69% | 5/6 PASS (ladder L0 3/6; L1 5/6) |
+| landscape-gesture | video-long | 0 | 79% | 100% | 74% | 31% | 31% | 89% | 4/6 PASS (ladder L0 4/6) |
+| landscape-gesture | video-long-font200 | 1 | 96% | 100% | 100% | 67% | 55% | 69% | 5/6 PASS (ladder L0 3/6; L1 5/6) |
 | landscape-narrow-computed | photo | 0 | 98% | 100% | 100% | 67% | 67% | 64% | 6/6 PASS (ladder L0 6/6) |
 | landscape-narrow-computed | photo-font200-longplace | 0 | 98% | 100% | 100% | 67% | 67% | 64% | 6/6 PASS (ladder L0 6/6) |
-| landscape-narrow-computed | video-long | 0 | 86% | 56% | 49% | 67% | 67% | 64% | 4/6 PASS (ladder L0 4/6) |
-| landscape-narrow-computed | video-long-font200 | 0 | 86% | 60% | 23% | 64% | 58% | 64% | 4/6 PASS (ladder L0 4/6) |
+| landscape-narrow-computed | video-long | 0 | 91% | 89% | 49% | 67% | 67% | 64% | 5/6 PASS (ladder L0 5/6) |
+| landscape-narrow-computed | video-long-font200 | 0 | 92% | 90% | 23% | 64% | 58% | 64% | 4/6 PASS (ladder L0 4/6) |
 | landscape-narrow-gesture-computed | photo | 0 | 78% | 95% | 96% | 17% | 17% | 64% | 4/6 PASS (ladder L0 4/6) |
 | landscape-narrow-gesture-computed | photo-font200-longplace | 0 | 78% | 95% | 96% | 17% | 17% | 64% | 4/6 PASS (ladder L0 4/6) |
-| landscape-narrow-gesture-computed | video-long | 0 | 66% | 95% | 79% | 17% | 17% | 64% | 4/6 PASS (ladder L0 4/6) |
-| landscape-narrow-gesture-computed | video-long-font200 | 0 | 66% | 95% | 66% | 17% | 17% | 64% | 4/6 PASS (ladder L0 4/6) |
+| landscape-narrow-gesture-computed | video-long | 0 | 71% | 95% | 79% | 17% | 17% | 64% | 4/6 PASS (ladder L0 4/6) |
+| landscape-narrow-gesture-computed | video-long-font200 | 0 | 74% | 95% | 66% | 17% | 17% | 64% | 4/6 PASS (ladder L0 4/6) |
 
 Negative controls (832×384 scene, same measurement): the proof can fail.
 
