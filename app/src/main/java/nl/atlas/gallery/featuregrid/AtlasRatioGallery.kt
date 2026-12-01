@@ -230,9 +230,11 @@ fun AtlasRatioGallery(
                 // BRAND-L8: the pinched photo keeps its height under the fingers.
                 val target = computed.scrollTarget(pinched.mediaIndex, pinched.fractionY,
                     pinched.focusY)
-                state.scrollToItem(target.firstRowIndex, target.firstRowScrollOffsetPx)
+                // Deferred: the new rows are not mounted yet, so an immediate scroll would
+                // clamp against the old row count and lose the pinched photo.
+                state.requestScrollToItem(target.firstRowIndex, target.firstRowScrollOffsetPx)
             } else if (anchor != null && anchor.first < computed.mediaCount) {
-                state.scrollToItem(computed.rowIndexOf(anchor.first), anchor.second)
+                state.requestScrollToItem(computed.rowIndexOf(anchor.first), anchor.second)
             }
         }
         val ready = plan
