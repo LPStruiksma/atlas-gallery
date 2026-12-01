@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.SystemClock
+import android.util.Log
+import android.view.Choreographer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.awaitThat
 
@@ -109,6 +114,100 @@ internal fun uiEvidenceProblem(bitmap: Bitmap): String? {
 
 private const val BLANK_STRIDE = 6
 private const val BLANK_RATIO = 2_000
+private const val BLANK_WAIT_TIMEOUT_MS = 5_000L
+private const val UI_EVIDENCE_LOG_TAG = "ATLAS_EVIDENCE"
+
+/**
+ * Waits for [frames] display frames via [Choreographer] and returns the
+ * observed inter-frame intervals in milliseconds. Never throws if the display
+ * stalls; returns whatever intervals completed within [timeoutMs].
+ */
+internal fun awaitDrawnFrames(frames: Int = 2, timeoutMs: Long = 1_500L): List<Long> {
+    if (frames <= 0) return emptyList()
+    val intervalsMs = ArrayList<Long>(frames)
+    val done = CountDownLatch(1)
+    var lastFrameNanos = System.nanoTime()
+    val callback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (done.count == 0L) return
+            val deltaMs = ((frameTimeNanos - lastFrameNanos) / 1_000_000L).coerceAtLeast(0L)
+            lastFrameNanos = frameTimeNanos
+            intervalsMs += deltaMs
+            if (intervalsMs.size >= frames) done.countDown()
+            else Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+        Choreographer.getInstance().postFrameCallback(callback)
+    }
+    done.await(timeoutMs, TimeUnit.MILLISECONDS)
+    return intervalsMs
+}
+
+/**
+ * Waits for UI idle, triggers [onRedraw] if provided, and waits for at least
+ * two newly drawn display frames before logging one line with wait time and
+ * frame timing.
+ */
+internal fun waitForBlankRetry(
+    filename: String,
+    retry: Int,
+    startedAtMs: Long,
+    problem: String,
+    onRedraw: (() -> Unit)? = null
+) {
+    val retryStartMs = SystemClock.uptimeMillis()
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    runCatching { instrumentation.uiAutomation.waitForIdle(50L, 250L) }
+    onRedraw?.invoke()
+    val frameIntervalsMs = awaitDrawnFrames(frames = 2, timeoutMs = 1_500L)
+    val nowMs = SystemClock.uptimeMillis()
+    val waitMs = nowMs - retryStartMs
+    val elapsedMs = nowMs - startedAtMs
+    val frameTiming = if (frameIntervalsMs.isEmpty()) "none"
+    else frameIntervalsMs.joinToString(",") { "${it}ms" }
+    Log.i(UI_EVIDENCE_LOG_TAG,
+        "$filename retry=$retry waitMs=$waitMs elapsedMs=$elapsedMs " +
+            "frameMs=$frameTiming problem=$problem")
+}
+
+/**
+ * Captures a frame and checks [uiEvidenceProblem]. If the first capture is
+ * blank, waits for idle and at least two new drawn frames (retrying up to
+ * [timeoutMs], default 5 s), logging one line per retry with wait time and
+ * frame timing. Fails only if the capture is still blank after [timeoutMs],
+ * keeping the first blank frame's numbers in the failure message.
+ */
+internal fun captureNonBlankUiEvidence(
+    filename: String,
+    timeoutMs: Long = BLANK_WAIT_TIMEOUT_MS,
+    beforeLook: (() -> Unit)? = null,
+    onRetry: (() -> Unit)? = null,
+    takeScreenshot: () -> Bitmap? = {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+    }
+): Bitmap {
+    val startedAtMs = SystemClock.uptimeMillis()
+    val deadline = startedAtMs + timeoutMs
+    var firstBlankProblem: String? = null
+    var retries = 0
+    while (true) {
+        beforeLook?.invoke()
+        val bitmap = requireNotNull(takeScreenshot()) { "Screenshot acquisition failed" }
+        val problem = uiEvidenceProblem(bitmap)
+        if (problem == null) return bitmap
+        bitmap.recycle()
+        if (firstBlankProblem == null) firstBlankProblem = problem
+        val nowMs = SystemClock.uptimeMillis()
+        if (nowMs >= deadline) {
+            val elapsedMs = nowMs - startedAtMs
+            error("UI evidence $filename $problem (first blank: $firstBlankProblem) " +
+                "after $retries retries in ${elapsedMs}ms; ${describeFocus()}")
+        }
+        retries++
+        waitForBlankRetry(filename, retries, startedAtMs, problem, onRetry)
+    }
+}
 
 /**
  * #366: SystemUI redraws the status-bar icons some time after the window asks

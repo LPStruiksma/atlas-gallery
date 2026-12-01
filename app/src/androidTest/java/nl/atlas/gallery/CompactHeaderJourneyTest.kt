@@ -186,9 +186,11 @@ internal fun saveUiEvidence(filename: String, beforeLook: (() -> Unit)? = null) 
     // #645: never publish a blank or wrong-size frame either. A capture taken
     // before the first draw is one flat colour; look again until it has
     // content, and fail rather than publish one that never does.
+    val startedAtMs = android.os.SystemClock.uptimeMillis()
     val deadline = android.os.SystemClock.uptimeMillis() + 10_000L
     var bitmap: Bitmap
     var looks = 0
+    var firstBlankProblem: String? = null
     while (true) {
         if (beforeLook != null) {
             if (looks > 0) android.util.Log.i("ATLAS_EVIDENCE",
@@ -213,15 +215,17 @@ internal fun saveUiEvidence(filename: String, beforeLook: (() -> Unit)? = null) 
         }
         val problem = uiEvidenceProblem(bitmap) ?: break
         bitmap.recycle()
+        if (firstBlankProblem == null) firstBlankProblem = problem
         check(android.os.SystemClock.uptimeMillis() < deadline) {
-            "UI evidence $filename $problem; ${describeFocus()}"
+            "UI evidence $filename $problem (first blank: $firstBlankProblem) " +
+                "after ${looks - 1} retries; ${describeFocus()}"
         }
         // #570: an idle app posts no new frame, so a buffer the loaded
         // emulator's GPU lost ("Failed to find ColorBuffer") stays on screen
         // as a flat window ground however long we wait, while the composition
-        // behind it is complete. Ask the resumed window to draw again.
-        redrawResumedWindows()
-        Thread.sleep(250L)
+        // behind it is complete. Ask the resumed window to draw again and wait
+        // for idle + at least two new drawn frames before capturing again.
+        waitForBlankRetry(filename, looks, startedAtMs, problem) { redrawResumedWindows() }
     }
     val png = try {
         java.io.ByteArrayOutputStream().also {
