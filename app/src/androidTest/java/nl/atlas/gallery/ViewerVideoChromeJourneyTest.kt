@@ -250,13 +250,18 @@ class ViewerVideoChromeJourneyTest {
         // The window turns landscape before the rotated insets are dispatched: a single
         // read right after width > height saw Insets{0,0,0,0} (run 44287993296). Wait
         // for the side cutout, then for Compose to lay out with it.
-        runCatching {
+        val sideInsetWait = runCatching {
             compose.waitUntil(10_000L) {
                 cutoutInsets(window)?.let { it.left > 0 || it.right > 0 } == true
             }
         }
         compose.waitForIdle()
-        forensics.capture("after-existing-10-second-side-inset-wait", window, insetSample)
+        forensics.capture(
+            "after-existing-10-second-side-inset-wait",
+            window,
+            insetSample,
+            sideInsetWait.exceptionOrNull()
+        )
         val insets = cutoutInsets(window)
             ?: error("Landscape display-cutout insets unavailable")
         assertTrue("Pixel emulator profile must expose a landscape cutout: $insets",
@@ -507,7 +512,7 @@ private class LandscapeCutoutForensics {
             .put("phase", phase)
             .put("captured_at_epoch_millis", startedAtMillis)
             .put("captured_at_elapsed_realtime_nanos", startedAtElapsedNanos)
-            .put("failure_at_boundary", failure?.let { exceptionText(it) } ?: JSONObject.NULL)
+            .put("phase_exception", failure?.let { exceptionText(it) } ?: JSONObject.NULL)
 
         if (insetSample == null) {
             frame.put("compose_probe", JSONObject().put("state", "NULL_AT_CAPTURE"))
