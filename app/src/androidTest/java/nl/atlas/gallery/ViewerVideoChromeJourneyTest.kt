@@ -113,7 +113,7 @@ class ViewerVideoChromeJourneyTest {
 
                 var landscapeFailure: Throwable? = null
                 try {
-                    cutoutForensics.capture("pre-rotation", window, insetSample)
+                    cutoutForensics.capture("pre-rotation", window, insetSample, theme = theme)
                     rotateViewerEvidenceLandscape()
                     compose.waitUntil(10_000L) {
                         compose.onNodeWithTag("atlas-viewer").fetchSemanticsNode().boundsInRoot
@@ -125,19 +125,31 @@ class ViewerVideoChromeJourneyTest {
                         "after-landscape-rotation-and-viewer-geometry",
                         window,
                         insetSample,
-                        viewerBounds = landscapeViewerBounds
+                        viewerBounds = landscapeViewerBounds,
+                        theme = theme
                     )
                     assertVideoControlsClearLandscapeCutout(
-                        requireNotNull(window), cutoutForensics, insetSample
+                        requireNotNull(window), cutoutForensics, theme) { insetSample }
                     )
                     saveUiEvidence("viewer-142-video-landscape-cutout-$theme.png")
                     recorder.capture("video/short/$theme/landscape/shown",
                         "viewer-142-video-landscape-cutout-$theme.png", insetSample)
                 } catch (failure: Throwable) {
                     landscapeFailure = failure
-                    throw failure
+                    runCatching {
+                        cutoutForensics.capture("failure-cleanup-boundary", window, insetSample, failure, theme = theme)
+                    }
+                    // The Gradle test report keeps the failure message; the emulator-side
+                    // JSON file is not pulled when the run is red (Review of #1358).
+                    throw AssertionError(
+                        failure.message + "\nATLAS_CUTOUT_FORENSICS_JSON=" + cutoutForensics.json(),
+                        failure
+                    )
                 } finally {
-                    cutoutForensics.capture("failure-cleanup-boundary", window, insetSample, landscapeFailure)
+                    if (landscapeFailure == null) runCatching {
+                        cutoutForensics.capture("failure-cleanup-boundary", window, insetSample, theme = theme)
+                        cutoutForensics.logJson()
+                    }
                     restoreViewerEvidencePortrait()
                 }
                 compose.waitUntil(10_000L) {
@@ -252,7 +264,8 @@ class ViewerVideoChromeJourneyTest {
     private fun assertVideoControlsClearLandscapeCutout(
         window: Window,
         forensics: LandscapeCutoutForensics,
-        insetSample: Viewer609InsetSample?
+        theme: String,
+        insetSample: () -> Viewer609InsetSample?
     ) {
         // The window turns landscape before the rotated insets are dispatched: a single
         // read right after width > height saw Insets{0,0,0,0} (run 44287993296). Wait
@@ -268,9 +281,10 @@ class ViewerVideoChromeJourneyTest {
         forensics.capture(
             "after-existing-10-second-side-inset-wait",
             window,
-            insetSample,
+            insetSample(),
             sideInsetWait.exceptionOrNull(),
-            viewerBounds
+            viewerBounds,
+            theme
         )
         val insets = cutoutInsets(window)
             ?: error("Landscape display-cutout insets unavailable")
@@ -476,11 +490,15 @@ private class LandscapeCutoutForensics {
     }
 
     private fun shell(command: String): JSONObject {
-        val wrapped = command +
-            " 2>&1; __atlas_cutout_status=\$?; printf '\\n__ATLAS_EXIT_STATUS__=%s\\n' \"\$__atlas_cutout_status\""
+        val script = command +
+            " 2>&1\n__atlas_cutout_status=\$?\nprintf '\\n__ATLAS_EXIT_STATUS__=%s\\n' \"\$__atlas_cutout_status\"\nexit\n"
         return try {
-            val descriptor = instrumentation.uiAutomation.executeShellCommand(wrapped)
-            val raw = android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor)
+            // executeShellCommand execs argv directly (no shell); run a real sh and feed it the script.
+            val (stdout, stdin) = instrumentation.uiAutomation.executeShellCommandRw("sh")
+                .let { it[0] to it[1] }
+            android.os.ParcelFileDescriptor.AutoCloseOutputStream(stdin)
+                .use { it.write(script.toByteArray(Charsets.UTF_8)) }
+            val raw = android.os.ParcelFileDescriptor.AutoCloseInputStream(stdout)
                 .use { it.readBytes().decodeToString() }
             val marker = "__ATLAS_EXIT_STATUS__="
             val markerAt = raw.lastIndexOf(marker)
@@ -510,17 +528,27 @@ private class LandscapeCutoutForensics {
         }
     }
 
+    fun json(): String = report.toString(2)
+
+    fun logJson() {
+        json().chunked(3000).forEachIndexed { i, part ->
+            android.util.Log.i("ATLAS_CUTOUT_FORENSICS_JSON", "part=$i $part")
+        }
+    }
+
     fun capture(
         phase: String,
         window: Window?,
         insetSample: Viewer609InsetSample?,
         failure: Throwable? = null,
-        viewerBounds: androidx.compose.ui.geometry.Rect? = null
+        viewerBounds: androidx.compose.ui.geometry.Rect? = null,
+        theme: String? = null
     ) {
         val startedAtMillis = System.currentTimeMillis()
         val startedAtElapsedNanos = SystemClock.elapsedRealtimeNanos()
         val frame = JSONObject()
             .put("phase", phase)
+            .put("theme", theme ?: JSONObject.NULL)
             .put("captured_at_epoch_millis", startedAtMillis)
             .put("captured_at_elapsed_realtime_nanos", startedAtElapsedNanos)
             .put("phase_exception", failure?.let { exceptionText(it) } ?: JSONObject.NULL)
