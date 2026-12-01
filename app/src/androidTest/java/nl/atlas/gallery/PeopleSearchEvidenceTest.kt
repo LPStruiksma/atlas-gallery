@@ -116,7 +116,8 @@ class PeopleSearchAppEvidenceTest {
         .around(fixtures).around(reviewedFixture).around(compose)
 
     @Test fun reviewedProfileAndSearchShortcutRecordA10() {
-        compose.tap(hasTestTag("atlas-nav-people"))
+        // BRAND-L4 (#657): People lives under Collections, not in the slab.
+        compose.openPeopleSection()
         val profile = hasTestTag("atlas-people-profile-$A10_FIXTURE_ID")
         compose.awaitThat("synthetic reviewed profile", 60_000L) {
             compose.exists(profile, useUnmergedTree = true)
@@ -134,11 +135,11 @@ class PeopleSearchAppEvidenceTest {
     }
 
     @Test fun peopleWholeLibraryEntriesRecordA11() {
-        compose.tap(hasTestTag("atlas-nav-people"))
+        compose.openPeopleSection()
         waitFor(compose, hasTestTag("atlas-people-home"))
         assertPeopleWholeLibraryA11("People home")
 
-        compose.tap(hasTestTag("atlas-nav-people"))
+        compose.openPeopleSection()
         waitFor(compose, hasTestTag("atlas-people-home"))
         compose.tap(hasTestTag("atlas-header-more"))
         waitFor(compose, hasTestTag("atlas-people-hidden-open"))
