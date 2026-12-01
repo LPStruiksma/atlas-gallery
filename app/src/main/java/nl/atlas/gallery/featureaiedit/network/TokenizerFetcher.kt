@@ -12,9 +12,23 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
-/** Raw HTTP status for the public, fixed tokenizer resource. */
-internal class TokenizerHttpException(val status: Int) :
-    IOException("Tokenizer GET returned HTTP $status")
+/**
+ * Raw HTTP failure for the public, fixed tokenizer resource: status, reason phrase, Location and the
+ * server's error body (read up to [ERROR_BODY_LIMIT] bytes; [truncated] marks a bounded copy).
+ */
+internal class TokenizerHttpException(
+    val status: Int,
+    val reason: String? = null,
+    val location: String? = null,
+    val errorBody: String = "",
+    val truncated: Boolean = false
+) : IOException(
+    "Tokenizer GET returned HTTP $status${reason?.let { " $it" }.orEmpty()}" +
+        "${location?.let { " Location: $it" }.orEmpty()}" +
+        (if (errorBody.isNotEmpty()) "\n$errorBody${if (truncated) "\n[truncated at $ERROR_BODY_LIMIT bytes]" else ""}" else "")
+) {
+    companion object { const val ERROR_BODY_LIMIT = 65_536 }
+}
 
 /**
  * The explicit setup transport lives inside the existing #191 network fence.
@@ -39,6 +53,31 @@ internal class TokenizerFetcher(
         require(totalTimeoutMs in 1L..120_000L)
     }
 
+    private fun httpFailure(connection: HttpURLConnection, status: Int): TokenizerHttpException {
+        val limit = TokenizerHttpException.ERROR_BODY_LIMIT
+        var truncated = false
+        val body = runCatching {
+            connection.errorStream?.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                while (out.size() <= limit) {
+                    val n = input.read(buf, 0, minOf(buf.size, limit + 1 - out.size()))
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                }
+                truncated = out.size() > limit
+                String(out.toByteArray(), 0, minOf(out.size(), limit), Charsets.UTF_8)
+            }
+        }.getOrNull().orEmpty()
+        return TokenizerHttpException(
+            status,
+            runCatching { connection.responseMessage }.getOrNull(),
+            runCatching { connection.getHeaderField("Location") }.getOrNull(),
+            body,
+            truncated
+        )
+    }
+
     suspend fun fetch(part: File, onProgress: (Long) -> Unit): Unit = withContext(Dispatchers.IO) {
         withTimeout(totalTimeoutMs) {
             coroutineScope<Unit> {
@@ -54,7 +93,7 @@ internal class TokenizerFetcher(
                     connection.setRequestProperty("Accept-Encoding", "identity")
                     connection.setRequestProperty("User-Agent", "ATLAS-Gallery")
                     val status = connection.responseCode
-                    if (status != 200) throw TokenizerHttpException(status)
+                    if (status != 200) throw httpFailure(connection, status)
                     val declared = connection.getHeaderFieldLong("Content-Length", -1)
                     if (declared > MAX_BYTES) {
                         throw IOException("Tokenizer Content-Length $declared exceeds $MAX_BYTES bytes")

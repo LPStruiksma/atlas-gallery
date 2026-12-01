@@ -40,13 +40,17 @@ class TokenizerFetcherTest {
         assertTrue(connection.disconnected)
     }
 
-    @Test fun redirectsAndHttpErrorsKeepStatusWithoutOpeningBody() = runBlocking {
+    @Test fun redirectsAndHttpErrorsKeepStatusReasonAndErrorBodyWithoutOpeningDataStream() = runBlocking {
         for (status in listOf(302, 503)) {
             var opens = 0
             val connection = FakeConnection(status, ByteArrayInputStream(byteArrayOf()), 0)
             val fetcher = TokenizerFetcher(connectionFactory = { opens++; connection })
             val error = runCatching { fetcher.fetch(part) {} }.exceptionOrNull() as TokenizerHttpException
             assertEquals(status, error.status)
+            assertEquals("reason-$status", error.reason)
+            assertEquals("server said no $status", error.errorBody)
+            assertFalse(error.truncated)
+            assertTrue(error.message!!.contains("server said no $status"))
             assertEquals(1, opens)
             assertEquals(0, connection.bodyReads)
             assertFalse(connection.instanceFollowRedirects)
@@ -106,6 +110,22 @@ class TokenizerFetcherTest {
         }
     }
 
+    @Test fun oversizedErrorBodyIsBoundedAndMarked() = runBlocking {
+        val big = ByteArray(TokenizerHttpException.ERROR_BODY_LIMIT + 10) { 'x'.code.toByte() }
+        val connection = object : HttpURLConnection(URL(TokenizerFetcher.MODEL_URL)) {
+            override fun getResponseCode() = 500
+            override fun getResponseMessage() = "boom"
+            override fun getErrorStream(): InputStream = ByteArrayInputStream(big)
+            override fun disconnect() = Unit
+            override fun usingProxy() = false
+            override fun connect() = Unit
+        }
+        val error = runCatching { TokenizerFetcher(connectionFactory = { connection }).fetch(part) {} }
+            .exceptionOrNull() as TokenizerHttpException
+        assertTrue(error.truncated)
+        assertEquals(TokenizerHttpException.ERROR_BODY_LIMIT, error.errorBody.length)
+    }
+
     private class FakeConnection(
         status: Int,
         private val body: InputStream,
@@ -121,6 +141,9 @@ class TokenizerFetcherTest {
         override fun getHeaderField(name: String?): String? =
             if (name.equals("Location", true)) "https://example.invalid/other" else null
         override fun getInputStream(): InputStream = body.also { bodyReads++ }
+        override fun getErrorStream(): InputStream? =
+            ByteArrayInputStream("server said no $code".toByteArray())
+        override fun getResponseMessage(): String = "reason-$code"
         override fun disconnect() { disconnected = true; onDisconnect() }
         override fun usingProxy() = false
         override fun connect() = Unit
