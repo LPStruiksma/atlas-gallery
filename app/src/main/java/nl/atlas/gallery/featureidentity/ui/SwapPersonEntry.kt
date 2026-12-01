@@ -7,6 +7,7 @@ import android.graphics.ImageDecoder
 import android.graphics.Rect
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Log
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -446,8 +447,16 @@ internal class AtlasSwapPersonHost(
      */
     override fun download(onProgress: (Float) -> Unit): Boolean {
         if (setupStatus() == SwapSetupStatus.Ready) return true
-        IdentityModelInstaller.get(app).startAndAwait { state -> InstallProgress.fraction(state)?.let(onProgress) }
-        return setupStatus() == SwapSetupStatus.Ready
+        val end = try {
+            IdentityModelInstaller.get(app).startAndAwait { state -> InstallProgress.fraction(state)?.let(onProgress) }
+        } catch (e: Exception) {
+            // The sheet shows one generic line; keep the full record (type, message, trace) in logcat.
+            Log.w(SETUP_LOG_TAG, "Swap person setup: installer threw", e)
+            throw e
+        }
+        val ready = setupStatus() == SwapSetupStatus.Ready
+        if (!ready) Log.w(SETUP_LOG_TAG, "Swap person setup: run settled as $end, models not ready")
+        return ready
     }
 
     // ---- S8 choose photos ----
@@ -675,3 +684,5 @@ internal class AtlasSwapPersonHost(
         const val NEW_PERSON_LABEL = "New person"
     }
 }
+
+private const val SETUP_LOG_TAG = "AtlasSwapSetup"
