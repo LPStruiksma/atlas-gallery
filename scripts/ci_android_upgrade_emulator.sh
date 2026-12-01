@@ -142,7 +142,7 @@ launcher_anr_report_1110() {
   diag_full_1110 "$full" "hide_error_dialogs" adb shell settings get global hide_error_dialogs
   echo "::group::#1110 launcher ANR record ($1): EXCERPT, full record in artifact file $full"
   grep -E '^===== ' "$full" || true
-  events="$(grep -E 'am_anr|am_kill.*com[.]android[.]launcher3|am_proc_died.*com[.]android[.]launcher3' "$full" || true)"
+  events="$(grep -E 'am_anr|am_crash.*com[.]android[.]launcher3|am_kill.*com[.]android[.]launcher3|am_proc_died.*com[.]android[.]launcher3' "$full" || true)"
   if [[ -n "$events" ]]; then
     echo "excerpt: last 20 of $(wc -l <<<"$events") launcher ANR, kill or death events"
     tail -20 <<<"$events"

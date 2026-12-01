@@ -35,8 +35,15 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
         object : Statement() {
             override fun evaluate() {
                 val wanted = DisplayMode(if (landscape) "2340x1080" else "1080x2340", 450)
-                val found = runCatching { display() }.getOrNull()
-                if (found?.mode == wanted) {
+                val found = readDisplay("before ${description.methodName}")
+                if (found == null) {
+                    // What cannot be read cannot be put back. The display is left
+                    // exactly as it is; readDisplay has logged the commands' output.
+                    Log.w(TAG, "display state unreadable; not changed, the test runs on the display as it is")
+                    base.evaluate()
+                    return
+                }
+                if (found.mode == wanted) {
                     Log.i(TAG, "display already $wanted, navigation bar ${navigationBar()}; not changed")
                     base.evaluate()
                     return
@@ -47,18 +54,18 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
                 } finally {
                     // Awaited too: the next test must not start on a bar that is
                     // still on its way back (run 46357275671: reset at 43.9 s,
-                    // next change at 44.1 s, old bar until 45.3 s).
+                    // next change at 44.1 s, old bar until 45.3 s). An override
+                    // that was there before is restored, not reset.
                     changeDisplay(
-                        found?.takeIf { it.sizeOverridden }?.let { "wm size ${it.mode.size}" }
-                            ?: "wm size reset",
-                        found?.takeIf { it.densityOverridden }?.let { "wm density ${it.mode.density}" }
-                            ?: "wm density reset")
+                        if (found.sizeOverridden) "wm size ${found.mode.size}" else "wm size reset",
+                        if (found.densityOverridden) "wm density ${found.mode.density}"
+                        else "wm density reset")
                 }
             }
         }
 
     private fun changeDisplay(vararg commands: String) {
-        val displayBefore = runCatching { display()?.mode }.getOrNull()
+        val displayBefore = readDisplay("before ${commands.joinToString("; ")}")?.mode
         val barBefore = navigationBar()
         commands.forEach { shell(it) }
         runCatching { awaitNavigationBarRescaled(displayBefore, barBefore) }
@@ -74,7 +81,7 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
      * density ratio.
      */
     private fun awaitNavigationBarRescaled(displayBefore: DisplayMode?, barBefore: Insets?) {
-        val displayNow = display()?.mode
+        val displayNow = readDisplay("after the change")?.mode
         val start = SystemClock.uptimeMillis()
         if (displayBefore == null || displayNow == null) {
             Log.w(TAG, "navigation bar not awaited: display $displayBefore -> $displayNow, bar $barBefore")
@@ -116,22 +123,23 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
             "display $displayBefore -> $displayNow, bar $barBefore -> $last")
     }
 
-    /** What `wm size` and `wm density` report: the mode in force and whether it is an override. */
-    private fun display(): DisplayState? {
-        val sizes = Regex("""size:\s*(\d+x\d+)""").findAll(shell("wm size"))
-            .map { it.groupValues[1] }.toList()
-        val densities = Regex("""density:\s*(\d+)""").findAll(shell("wm density"))
-            .mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
-        val size = sizes.lastOrNull() ?: return null
-        val density = densities.lastOrNull()?.takeIf { it > 0 } ?: return null
-        return DisplayState(DisplayMode(size, density), sizes.size > 1, densities.size > 1)
+    /**
+     * What `wm size` and `wm density` report. When either cannot be run or
+     * parsed, the whole output of both and the failure go to the log under
+     * [TAG], and the answer is null: unknown, never "the default display".
+     */
+    private fun readDisplay(moment: String): DisplayState? {
+        val size = runCatching { shell("wm size") }
+        val density = runCatching { shell("wm density") }
+        val state = parseDisplayState(size.getOrNull().orEmpty(), density.getOrNull().orEmpty())
+        if (state == null) {
+            Log.w(TAG, "display state unreadable ($moment). wm size: " +
+                "${size.fold({ "output <<$it>>" }, { "failed: $it" })}; wm density: " +
+                density.fold({ "output <<$it>>" }, { "failed: $it" }),
+                size.exceptionOrNull() ?: density.exceptionOrNull())
+        }
+        return state
     }
-
-    private data class DisplayMode(val size: String, val density: Int)
-
-    private data class DisplayState(
-        val mode: DisplayMode, val sizeOverridden: Boolean, val densityOverridden: Boolean
-    )
 
     /** The navigation bar inset the system reports for the display right now. */
     private fun navigationBar(): Insets? = runCatching {
@@ -161,4 +169,35 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
         const val TIMEOUT_MS = 4_000L
         const val POLL_MS = 50L
     }
+}
+
+internal data class DisplayMode(val size: String, val density: Int)
+
+/** The mode in force and whether each half of it is an override of the physical display. */
+internal data class DisplayState(
+    val mode: DisplayMode, val sizeOverridden: Boolean, val densityOverridden: Boolean
+)
+
+/**
+ * Reads the output of `wm size` and `wm density`. Each must hold a
+ * `Physical …:` line; an `Override …:` line, when present, is the value in
+ * force. Anything else (an error message, empty output, a size or density
+ * that is not a positive number) is null: the state is unknown.
+ */
+internal fun parseDisplayState(wmSize: String, wmDensity: String): DisplayState? {
+    fun value(output: String, kind: String, what: String, pattern: String): String? =
+        Regex("""(?m)^\s*$kind $what:\s*($pattern)\s*$""").find(output)?.groupValues?.get(1)
+    val physicalSize = value(wmSize, "Physical", "size", """[1-9]\d*x[1-9]\d*""") ?: return null
+    val overrideSize = value(wmSize, "Override", "size", """[1-9]\d*x[1-9]\d*""")
+    val physicalDensity = value(wmDensity, "Physical", "density", """[1-9]\d*""")?.toIntOrNull()
+        ?: return null
+    val overrideDensity = value(wmDensity, "Override", "density", """[1-9]\d*""")?.toIntOrNull()
+    // A line that names an override but did not parse is not "no override".
+    if (overrideSize == null && wmSize.contains("Override size")) return null
+    if (overrideDensity == null && wmDensity.contains("Override density")) return null
+    return DisplayState(
+        DisplayMode(overrideSize ?: physicalSize, overrideDensity ?: physicalDensity),
+        sizeOverridden = overrideSize != null,
+        densityOverridden = overrideDensity != null
+    )
 }
