@@ -59,18 +59,20 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
                 ).apply { setReferenceCounted(false) }
                 val history = CopyOnWriteArrayList<String>()
                 fun snapshot(event: String, activity: Activity? = null): String {
-                    val interactive = runCatching { power.isInteractive }
-                        .getOrElse { "ERROR:${it.javaClass.name}:${it.message}" }
-                    val focus = runCatching { activity?.window?.decorView?.hasWindowFocus() }
-                        .getOrElse { "ERROR:${it.javaClass.name}:${it.message}" }
+                    val interactive = runCatching { power.isInteractive }.fold(
+                        { it.toString() }, { "ERROR:${it.javaClass.name}:${it.message}" })
+                    val focus = runCatching { activity?.window?.decorView?.hasWindowFocus() }.fold(
+                        { it.toString() }, { "ERROR:${it.javaClass.name}:${it.message}" })
                     val ime = runCatching {
-                        activity?.window?.decorView?.rootWindowInsets
-                            ?.isVisible(WindowInsets.Type.ime())
-                    }.getOrElse { "ERROR:${it.javaClass.name}:${it.message}" }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            activity?.window?.decorView?.rootWindowInsets
+                                ?.isVisible(WindowInsets.Type.ime())
+                        } else false
+                    }.fold({ it.toString() }, { "ERROR:${it.javaClass.name}:${it.message}" })
                     val lifecycle = (activity as? LifecycleOwner)?.lifecycle?.currentState?.name
                         ?: "not-a-LifecycleOwner"
-                    val finishing = runCatching { activity?.isFinishing }
-                        .getOrElse { "ERROR:${it.javaClass.name}:${it.message}" }
+                    val finishing = runCatching { activity?.isFinishing }.fold(
+                        { it.toString() }, { "ERROR:${it.javaClass.name}:${it.message}" })
                     val windows = runCatching {
                         instrumentation.uiAutomation.windows.joinToString(
                             prefix = "[", postfix = "]", separator = ";"
@@ -141,7 +143,7 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
                 } catch (failure: Throwable) {
                     val detail = buildString {
                         append(snapshot("rule-failure"))
-                        append("\nWake-lock state: held=${wakeLock.isHeld}, interactive=${power.isInteractive}")
+                        append("\nWake-lock held=${wakeLock.isHeld}")
                         append("\nLifecycle history (${history.size} events):")
                         history.forEach { append("\n").append(it) }
                     }
