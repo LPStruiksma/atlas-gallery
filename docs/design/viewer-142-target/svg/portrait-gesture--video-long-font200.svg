@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 708.0 902.0" font-family="Inter, Arial, sans-serif" font-size="8">
+<title>PROPOSED Lapis Atlas viewer target — portrait-gesture — video-long-font200</title>
+<rect width="708.0" height="902.0" fill="#FFFFFF"/>
+<text x="8" y="16" font-size="12" font-weight="600" fill="#111318">PROPOSED Lapis Atlas viewer target — portrait-gesture — video-long-font200</text>
+<text x="8" y="30" font-size="8.5" fill="#4A4F59">Target concept, NOT a runtime capture. Insets/cutout copied from the measured frame named below; every other rectangle is proposed.</text>
+<g transform="translate(8,44)">
+<rect width="384.0" height="832.0" fill="#000000"/>
+<rect width="384.0" height="832.0" fill="#F5F7FF"/>
+<path d="M0 449.28 L69.12 232.96 L130.56 432.64 L215.04 166.4 L299.52 416.0 L384.0 257.92 V832.0 H0 Z" fill="#6D86B5"/>
+<rect y="482.56" width="384.0" height="349.44" fill="#8CC8E8"/>
+<circle cx="299.52" cy="183.04" r="26.88" fill="#FFD35A"/>
+<rect x="180.48" y="249.6" width="13.44" height="266.24" fill="#F6F0E8"/>
+<path d="M174.72 257.92 L193.92 257.92 L184.32 199.68 Z" fill="#C43A47"/>
+<path d="M84.48 565.76 l0 -133.12 l26.88 133.12 Z" fill="#FFF" opacity=".92"/>
+<path d="M261.12 565.76 l0 -133.12 l26.88 133.12 Z" fill="#FFF" opacity=".92"/>
+<rect x="7.68" y="399.36" width="84.48" height="18" rx="9" fill="#000" opacity=".65"/>
+<text x="49.92" y="411.36" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO · 00:42</text>
+<rect x="0" y="0" width="384.0" height="211.82" fill="#000" opacity="0.35"/>
+<rect x="0" y="0" width="384.0" height="44.44" fill="#6E7BFF" opacity="0.25"/>
+<rect x="0" y="807.82" width="384.0" height="24.18" fill="#6E7BFF" opacity="0.25"/>
+<rect x="0.0" y="0.0" width="29.87" height="832.0" fill="url(#hatch)" opacity="0.45"/>
+<rect x="354.13" y="0.0" width="29.87" height="832.0" fill="url(#hatch)" opacity="0.45"/>
+<rect x="0.0" y="0.0" width="384.0" height="55.82" fill="url(#hatch)" opacity="0.45"/>
+<rect x="0.0" y="800.0" width="384.0" height="32.0" fill="url(#hatch)" opacity="0.45"/>
+<rect x="29.87" y="55.82" width="324.26" height="744.18" fill="none" stroke="#BF5AF2" stroke-width="1.2"/>
+<rect x="170.67" y="0.0" width="40.89" height="44.44" fill="#FF3B30" opacity="0.55"/>
+<rect x="0.0" y="44.44" width="384.0" height="763.38" fill="none" stroke="#00C2A8" stroke-width="1" stroke-dasharray="4 3"/>
+<rect x="41.87" y="63.82" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="50.87" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="37.87" y="59.82" width="48.0" height="48.0" fill="none" stroke="#FF2D55" stroke-width="0.8" stroke-dasharray="2 1.5"/>
+<rect x="206.13" y="63.82" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="215.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="202.13" y="59.82" width="48.0" height="48.0" fill="none" stroke="#FF2D55" stroke-width="0.8" stroke-dasharray="2 1.5"/>
+<rect x="263.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="250.13" y="59.82" width="48.0" height="48.0" fill="none" stroke="#FF2D55" stroke-width="0.8" stroke-dasharray="2 1.5"/>
+<rect x="311.13" y="72.82" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="298.13" y="59.82" width="48.0" height="48.0" fill="none" stroke="#FF2D55" stroke-width="0.8" stroke-dasharray="2 1.5"/>
+<rect x="41.87" y="111.82" width="300.26" height="84.0" fill="#FFFFFF" opacity="0.18" stroke="#FFD60A" stroke-width="0.8"/>
+<rect x="33.87" y="107.82" width="316.26" height="92.0" rx="6" fill="#000" opacity="0.6"/>
+<text x="192.0" y="141.82" text-anchor="middle" fill="#F2F3F8" font-size="30.0">20 November 2026…</text>
+<text x="192.0" y="183.82" text-anchor="middle" fill="#F2F3F8" font-size="28.0">Utrecht</text>
+<rect x="29.87" y="648.0" width="324.26" height="76.0" fill="none" stroke="#FF9F0A" stroke-width="0.8" stroke-dasharray="3 2"/>
+<rect x="170.0" y="664.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+<rect x="167.5" y="661.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
+<rect x="169.0" y="663.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
+<circle cx="192.0" cy="656.0" r="5.0" fill="#000"/>
+<circle cx="192.0" cy="656.0" r="4.0" fill="#8C9BFF"/>
+<rect x="218.0" y="664.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="266.0" y="664.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+<rect x="122.0" y="664.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="74.0" y="664.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+<rect x="80.0" y="732.0" width="224.0" height="56.0" rx="24.0" fill="#3448E0"/>
+<rect x="97.0" y="749.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="84.0" y="736.0" width="48.0" height="48.0" fill="none" stroke="#FF2D55" stroke-width="0.8" stroke-dasharray="2 1.5"/>
+<rect x="153.0" y="749.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="140.0" y="736.0" width="48.0" height="48.0" fill="none" stroke="#FF2D55" stroke-width="0.8" stroke-dasharray="2 1.5"/>
+<rect x="209.0" y="749.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="196.0" y="736.0" width="48.0" height="48.0" fill="none" stroke="#FF2D55" stroke-width="0.8" stroke-dasharray="2 1.5"/>
+<rect x="265.0" y="749.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="252.0" y="736.0" width="48.0" height="48.0" fill="none" stroke="#FF2D55" stroke-width="0.8" stroke-dasharray="2 1.5"/>
+<rect x="41.87" y="592.0" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="50.87" y="601.0" width="22.0" height="22.0" rx="5" fill="none" stroke="#ECEDF0" stroke-width="1.6"/>
+<rect x="37.87" y="588.0" width="48.0" height="48.0" fill="none" stroke="#FF2D55" stroke-width="0.8" stroke-dasharray="2 1.5"/>
+<rect x="101.87" y="610.0" width="236.26" height="4" rx="2" fill="#ECEDF0" opacity="0.6"/>
+<rect x="101.87" y="610.0" width="94.5" height="4" rx="2" fill="#8C9BFF"/>
+<circle cx="196.37" cy="612.0" r="8" fill="#ECEDF0"/>
+<rect x="93.87" y="588.0" width="252.26" height="48.0" fill="none" stroke="#FF2D55" stroke-width="0.8" stroke-dasharray="2 1.5"/>
+<rect x="41.87" y="544.0" width="113.68" height="40.0" fill="none" stroke="#FFD60A" stroke-width="0.6"/>
+<rect x="37.87" y="544.0" width="121.68" height="40.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="98.71" y="573.8" text-anchor="middle" fill="#F2F3F8" font-size="28.0">0:33:30</text>
+<rect x="228.45" y="544.0" width="113.68" height="40.0" fill="none" stroke="#FFD60A" stroke-width="0.6"/>
+<rect x="224.45" y="544.0" width="121.68" height="40.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="285.29" y="573.8" text-anchor="middle" fill="#F2F3F8" font-size="28.0">1:23:45</text>
+<line x1="380.0" y1="636.0" x2="380.0" y2="648.0" stroke="#30D158" stroke-width="1.2"/>
+<text x="377.0" y="645.0" text-anchor="end" fill="#30D158" font-size="7">12.0 dp ≥ 8</text>
+</g>
+<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#FF9F0A" stroke-width="2"/></pattern></defs>
+<g font-size="8" fill="#111318">
+<rect x="408.0" y="45" width="9" height="9" fill="#00C2A8" opacity="0.8"/><text x="422.0" y="52">safeDrawing (measured)</text>
+<rect x="408.0" y="58" width="9" height="9" fill="#6E7BFF" opacity="0.8"/><text x="422.0" y="65">status / navigation bars (measured)</text>
+<rect x="408.0" y="71" width="9" height="9" fill="#FF3B30" opacity="0.8"/><text x="422.0" y="78">display cutout (measured)</text>
+<rect x="408.0" y="84" width="9" height="9" fill="#FF2D55" opacity="0.8"/><text x="422.0" y="91">semantic hit rect (proposed)</text>
+<rect x="408.0" y="97" width="9" height="9" fill="#FF9F0A" opacity="0.8"/><text x="422.0" y="104">filmstrip touch band (proposed)</text>
+<rect x="408.0" y="110" width="9" height="9" fill="#FFD60A" opacity="0.8"/><text x="422.0" y="117">text box (proposed, estimate)</text>
+<rect x="408.0" y="123" width="9" height="9" fill="#BF5AF2" opacity="0.8"/><text x="422.0" y="130">interactive-safe envelope (computed)</text>
+<rect x="408.0" y="136" width="9" height="9" fill="#FF9F0A" opacity="0.8"/><text x="422.0" y="143">hatch = system gesture zones (measured)</text>
+<text x="408.0" y="162">Viewport 384.0×832.0 dp · MEASURED #833 photo/portrait/shown (run 44869342120)</text>
+<text x="408.0" y="173.5">safeDrawing L/T/R/B [0.0, 44.44, 0.0, 24.18] dp · nav mode 2</text>
+<text x="408.0" y="185.0">systemGestures [29.87, 55.82, 29.87, 32.0] · mandatory [0.0, 55.82, 0.0, 32.0]</text>
+<text x="408.0" y="196.5">interactive-safe envelope (COMPUTED) [29.87, 55.82, 29.87, 32.0]</text>
+<text x="408.0" y="208.0">reflow level 0 (0 slab · 1 action rail · 2 rail + peek strip)</text>
+<text x="408.0" y="219.5">— proposed (dp, window coordinates) —</text>
+<text x="408.0" y="231.0">back: 41.9,63.8 → 81.9,103.8 (40.0×40.0)</text>
+<text x="408.0" y="242.5">top-group: 206.1,63.8 → 342.1,103.8 (136.0×40.0)</text>
+<text x="408.0" y="254.0">metadata [below-row-2-lines]: 41.9,111.8 → 342.1,195.8 (300.3×84.0)</text>
+<text x="408.0" y="265.5">filmstrip: 29.9,648.0 → 354.1,724.0 (324.3×76.0)</text>
+<text x="408.0" y="277.0">action-pill: 80.0,732.0 → 304.0,788.0 (224.0×56.0)</text>
+<text x="408.0" y="288.5">video-row [labels-above]: 29.9,544.0 → 354.1,636.0 (324.3×92.0)</text>
+<text x="408.0" y="300.0">back hit 37.9,59.8 → 85.9,107.8 (48.0×48.0)</text>
+<text x="408.0" y="311.5">favourite hit 84.0,736.0 → 132.0,784.0 (48.0×48.0)</text>
+<text x="408.0" y="323.0">seek hit 93.9,588.0 → 346.1,636.0 (252.3×48.0)</text>
+<text x="408.0" y="334.5">video row → strip gap 12.0 dp (rule ≥ 8)</text>
+<text x="408.0" y="346.0">free media band between chrome: 332.18 dp</text>
+<text x="408.0" y="357.5">scene features discernible: 5/6 (subject ✓; need 4 of 6 incl. subject) → PASS</text>
+<text x="408.0" y="369.0">— checks —</text>
+<text x="408.0" y="380.5">hit collisions: none</text>
+<text x="408.0" y="392.0">hits outside safeDrawing: none</text>
+<text x="408.0" y="403.5">hits outside envelope: none</text>
+<text x="408.0" y="415.0">hits over cutout: none</text>
+<text x="408.0" y="426.5">hits &lt; 44 dp: none</text>
+<text x="408.0" y="438.0">hits in any system zone: none</text>
+<text x="408.0" y="449.5">back clearance to safe edge L41.87 T19.38 R302.13 B704.0</text>
+<text x="408.0" y="461.0">top-group clearance to safe edge L206.13 T19.38 R41.87 B704.0</text>
+<text x="408.0" y="472.5">action-pill clearance to safe edge L80.0 T687.56 R80.0 B19.82</text>
+</g></svg>
