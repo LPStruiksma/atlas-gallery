@@ -21,15 +21,16 @@ import java.io.File
 import java.util.UUID
 
 /**
- * PRIV-3 baseline: seed disposable stand-ins for abandoned work before the real
+ * PRIV-3: seed disposable stand-ins for abandoned work before the real
  * MainActivity launches. Observe after the Photos catalogue is published.
- * These assertions describe the OLD behavior; invert them with the fix.
+ * The pre-fix observation (4 of 4 retained, run 46396614895 on #1322) is the before sample.
  * This is an Activity-launch probe, not a process cold-start timing benchmark.
  */
 @RunWith(AndroidJUnit4::class)
 class PrivateWorkFileSweepJourneyTest {
     private val id = UUID.randomUUID().toString()
     private val files = mutableListOf<File>()
+    private val retainedFiles = mutableListOf<File>()
     private val ownedDirectories = mutableListOf<File>()
     private val compose = createAndroidComposeRule<MainActivity>()
 
@@ -57,14 +58,15 @@ class PrivateWorkFileSweepJourneyTest {
             check(it.canonicalFile == it)
             check(it.isDirectory || it.mkdir())
         }
-        fun session(name: String): File = File(root(name), id).also {
+        fun session(name: String, child: String = id): File = File(root(name), child).also {
             check(it.mkdir())
             ownedDirectories += it
         }
-        fun fixture(parent: File, name: String) {
+        fun fixture(parent: File, name: String, retained: Boolean = false) {
             val file = File(parent, name)
-            check(file.createNewFile())
+            if (!file.exists()) check(file.createNewFile())
             files += file
+            if (retained) retainedFiles += file
             file.writeText("synthetic PRIV-3 fixture")
             check(file.setLastModified(old))
             check(file.lastModified() <= old + 1000L)
@@ -73,9 +75,17 @@ class PrivateWorkFileSweepJourneyTest {
         fixture(ai, "candidate-$id.png")
         fixture(ai, "request.json")
         check(ai.setLastModified(old))
+        // Mapped abandoned flow: folder name (flow id) differs from the caller session in the marker.
         val kept = session("atlas-identity-kept")
         fixture(kept, "version.png")
+        fixture(kept, PrivateWorkFileSweep.OWNER_MARKER)
+        File(kept, PrivateWorkFileSweep.OWNER_MARKER).writeText("abandoned-caller-$id")
+        check(File(kept, PrivateWorkFileSweep.OWNER_MARKER).setLastModified(old))
         check(kept.setLastModified(old))
+        // Legacy folder with no provable owner must survive.
+        val legacy = session("atlas-identity-kept", "legacy-$id")
+        fixture(legacy, "version.png", retained = true)
+        check(legacy.setLastModified(old))
         val hex = id.replace("-", "")
         fixture(root("atlas-identity-avatars"), "$hex$hex.jpg")
     }
@@ -88,16 +98,17 @@ class PrivateWorkFileSweepJourneyTest {
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(cleanup).around(media).around(compose)
 
-    @Test fun abandonedPrivateFilesSurviveGalleryLaunchOnBaseline() {
+    @Test fun abandonedPrivateFilesAreSweptAfterGalleryLaunchAndLegacyOwnerlessFolderSurvives() {
         compose.awaitThat("Photos grid published with synthetic media") {
             compose.exists(hasTestTag("atlas-timeline-grid")) &&
                 compose.exists(hasText("photos & videos", substring = true))
         }
-        compose.waitForIdle()
-        assertTrue("Expected all four seeded synthetic files", files.size == 4)
-        val retained = files.count { it.isFile }
-        Log.i("ATLAS_PRIV3", "baseline fixture files retained=$retained of ${files.size}")
-        assertTrue("Baseline retained $retained of ${files.size} abandoned files",
-            files.all { it.isFile })
+        compose.awaitThat("abandoned synthetic files swept; ownerless legacy folder kept") {
+            files.filter { it !in retainedFiles }.none { it.isFile } && retainedFiles.all { it.isFile }
+        }
+        val gone = files.count { !it.isFile }
+        Log.i("ATLAS_PRIV3", "after fix: swept=$gone of ${files.size}, retained legacy=${retainedFiles.size}")
+        assertTrue(files.filter { it !in retainedFiles }.none { it.isFile })
+        assertTrue(retainedFiles.all { it.isFile })
     }
 }

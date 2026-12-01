@@ -1,0 +1,111 @@
+package nl.atlas.gallery
+
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.security.MessageDigest
+
+/**
+ * PRIV-3 (#1238): app-private working files that outlive their use are removed, never a file a
+ * restored draft or flow can still reach. Touches only three named roots below `cacheDir`;
+ * never follows a symlink; everything else in the cache is left alone.
+ *
+ * - `atlas-ai-edit/<session>`: deleted when [Keep.aiEditSessions] lacks the session and nothing
+ *   in it changed for [MAX_AGE_MS].
+ * - `atlas-identity-kept/<flowId>`: the folder is named by SwapPersonViewModel's saved KEY_FLOW,
+ *   not by the caller session. [recordSwapOwner] writes the positive flow-to-caller mapping into
+ *   the folder; a folder without one is legacy/ambiguous and is always retained.
+ * - `atlas-identity-avatars/<epochPrefix>-<face>.jpg`: only files of the current People epoch
+ *   survive; with no epoch (People off, grant lost) they are all purged. Avatars are rebuilt on demand.
+ */
+internal object PrivateWorkFileSweep {
+    const val MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
+    const val AI_EDIT = "atlas-ai-edit"
+    const val KEPT = "atlas-identity-kept"
+    const val AVATARS = "atlas-identity-avatars"
+    const val OWNER_MARKER = "owner-session"
+
+    data class Keep(
+        val aiEditSessions: Set<String>,
+        val swapCallerSessions: Set<String>,
+        /** Current People epoch, or null when People is off or the photo grant is gone. */
+        val peopleEpoch: String?
+    )
+
+    data class Report(val deleted: List<String>, val retained: List<String>, val failures: List<String>)
+
+    fun avatarPrefix(epoch: String): String = sha(epoch).take(16)
+    fun avatarName(epoch: String, faceUid: String): String = avatarPrefix(epoch) + "-" + sha("$epoch|$faceUid").take(16) + ".jpg"
+
+    /** Positive mapping from the real kept-folder owner (flow id) to the caller session that restores it. */
+    fun recordSwapOwner(cacheDir: File, flowId: String, callerSession: String) {
+        val dir = File(File(cacheDir, KEPT), flowId)
+        check(dir.isDirectory || dir.mkdirs()) { "Cannot create kept folder $dir" }
+        File(dir, OWNER_MARKER).writeText(callerSession)
+    }
+
+    fun run(cacheDir: File, keep: Keep, now: Long = System.currentTimeMillis()): Report {
+        val deleted = ArrayList<String>()
+        val retained = ArrayList<String>()
+        val failures = ArrayList<String>()
+        val cache = cacheDir.canonicalFile
+        fun drop(path: File, label: String) {
+            try { if (deleteTree(path)) deleted += label else failures += "$label: not fully deleted" }
+            catch (e: Exception) { failures += "$label: $e" }
+        }
+        children(cache, AI_EDIT)?.forEach { dir ->
+            val name = dir.name
+            when {
+                !dir.isDirectory -> retained += "$AI_EDIT/$name (not a folder)"
+                name in keep.aiEditSessions -> retained += "$AI_EDIT/$name (live or restored)"
+                now - newest(dir) < MAX_AGE_MS -> retained += "$AI_EDIT/$name (recent)"
+                else -> drop(dir, "$AI_EDIT/$name")
+            }
+        }
+        children(cache, KEPT)?.forEach { dir ->
+            val name = dir.name
+            val label = "$KEPT/$name"
+            val owner = runCatching { File(dir, OWNER_MARKER).takeIf { it.isFile && !isLink(it) }?.readText() }.getOrNull()
+            when {
+                !dir.isDirectory -> retained += "$label (not a folder)"
+                owner == null -> retained += "$label (legacy, no provable owner)"
+                owner in keep.swapCallerSessions -> retained += "$label (live or restored)"
+                now - newest(dir) < MAX_AGE_MS -> retained += "$label (recent)"
+                else -> drop(dir, label)
+            }
+        }
+        val prefix = keep.peopleEpoch?.let { avatarPrefix(it) + "-" }
+        children(cache, AVATARS)?.forEach { file ->
+            val label = "$AVATARS/${file.name}"
+            if (prefix != null && file.name.startsWith(prefix)) retained += "$label (current epoch)" else drop(file, label)
+        }
+        return Report(deleted, retained, failures)
+    }
+
+    private fun isLink(f: File) = Files.isSymbolicLink(f.toPath())
+
+    /** Direct children of a named root, only when the root is a real folder directly under the cache. */
+    private fun children(cache: File, root: String): List<File>? {
+        val dir = File(cache, root)
+        if (isLink(dir) || !dir.isDirectory || dir.canonicalFile != File(cache, root)) return null
+        return dir.listFiles()?.filter { !isLink(it) }
+    }
+
+    private fun newest(dir: File): Long {
+        var t = dir.lastModified()
+        dir.listFiles()?.forEach { c ->
+            t = maxOf(t, c.lastModified())
+            if (c.isDirectory && !isLink(c)) t = maxOf(t, newest(c))
+        }
+        return t
+    }
+
+    private fun deleteTree(f: File): Boolean {
+        if (isLink(f)) return f.delete()
+        if (f.isDirectory) f.listFiles()?.forEach { deleteTree(it) }
+        return f.delete()
+    }
+
+    private fun sha(text: String): String =
+        MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+}
