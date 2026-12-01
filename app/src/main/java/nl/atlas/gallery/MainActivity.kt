@@ -2335,16 +2335,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // display frame timestamps without scheduling Compose animations.
             val choreographer = android.view.Choreographer.getInstance()
             var previousFrameNs = 0L
+            val usageAction = usageScrollAction(tab, personFilter != null, album != null)
             val callback = object : android.view.Choreographer.FrameCallback {
                 override fun doFrame(frameTimeNanos: Long) {
                     if (previousFrameNs != 0L && frameTimeNanos > previousFrameNs) {
                         val frameMs = (frameTimeNanos - previousFrameNs) / 1_000_000.0
                         // Usage counts only the grid actually scrolled (#119: A2 Pictures, A10 person).
-                        val usageAction = usageScrollAction(tab, personFilter != null, album != null)
                         PerformanceSession.recordGridFrame(frameMs, scrollFrameBudgetMs,
-                            usageA2 = usageAction == UsageAction.A2)
-                        if (personFilter != null) {
-                            PerformanceSession.recordActionMs(10, frameMs, usage = false)
+                            usageA2 = usageAction == UsageAction.A2, person = usageAction == UsageAction.A10)
+                        if (usageAction == UsageAction.A10) {
                             UsageRecorder.scrollFrame(10, frameMs, frameMs > scrollFrameBudgetMs)
                         }
                     }
@@ -2359,6 +2358,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             } finally {
                 choreographer.removeFrameCallback(callback)
                 android.os.Trace.endSection()
+                PerformanceSession.scrollEnded()
             }
         }
     }
