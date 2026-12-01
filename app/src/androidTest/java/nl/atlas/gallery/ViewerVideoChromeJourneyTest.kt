@@ -136,19 +136,23 @@ class ViewerVideoChromeJourneyTest {
                         "viewer-142-video-landscape-cutout-$theme.png", insetSample)
                 } catch (failure: Throwable) {
                     landscapeFailure = failure
-                    runCatching {
+                    val boundaryError = runCatching {
                         cutoutForensics.capture("failure-cleanup-boundary", window, insetSample, failure, theme = theme)
-                    }
+                    }.exceptionOrNull()
+                    boundaryError?.let { failure.addSuppressed(it) }
                     // The Gradle test report keeps the failure message; the emulator-side
                     // JSON file is not pulled when the run is red (Review of #1358).
                     throw AssertionError(
-                        failure.message + "\nATLAS_CUTOUT_FORENSICS_JSON=" + cutoutForensics.json(),
+                        failure.message + "\nATLAS_CUTOUT_FORENSICS_JSON=" + cutoutForensics.json() +
+                            (boundaryError?.let { "\nBOUNDARY_CAPTURE_ERROR=" + android.util.Log.getStackTraceString(it) } ?: ""),
                         failure
                     )
                 } finally {
                     if (landscapeFailure == null) runCatching {
                         cutoutForensics.capture("failure-cleanup-boundary", window, insetSample, theme = theme)
                         cutoutForensics.logJson()
+                    }.onFailure {
+                        android.util.Log.e("ATLAS_CUTOUT_FORENSICS", "Boundary capture failed", it)
                     }
                     restoreViewerEvidencePortrait()
                 }
