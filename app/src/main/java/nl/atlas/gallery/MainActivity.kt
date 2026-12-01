@@ -1470,7 +1470,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // in a saved-instance Bundle (which Android can hand to other components).
     val albumOrderStore = remember(context) {
         // #435: application context, so the warmed-up file is reused without disk access.
-        context.applicationContext.getSharedPreferences("atlas_album_order", android.content.Context.MODE_PRIVATE)
+        HiddenAlbums.preferences(context)
     }
     var albumCustomOrder by remember {
         mutableStateOf(
@@ -1519,12 +1519,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // #568 Samsung hidden albums (GRID:A7): app-private, like the album order.
     var hiddenAlbums by remember {
-        mutableStateOf(HiddenAlbums.decode(albumOrderStore.getString("hidden", null)))
+        mutableStateOf(HiddenAlbums.read(albumOrderStore))
     }
     var hideAlbumsOpen by rememberSaveable { mutableStateOf(false) }
     fun toggleHiddenAlbum(album: AlbumBucketKey) {
         hiddenAlbums = HiddenAlbums.toggled(hiddenAlbums, album)
-        albumOrderStore.edit().putString("hidden", HiddenAlbums.encode(hiddenAlbums)).apply()
+        HiddenAlbums.write(albumOrderStore, hiddenAlbums)
     }
     // #568 selection More: which picker is open, and a move waiting for consent.
     var albumPicker by remember { mutableStateOf<AlbumTransferMode?>(null) }
@@ -2335,16 +2335,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // display frame timestamps without scheduling Compose animations.
             val choreographer = android.view.Choreographer.getInstance()
             var previousFrameNs = 0L
+            val usageAction = usageScrollAction(tab, personFilter != null, album != null)
             val callback = object : android.view.Choreographer.FrameCallback {
                 override fun doFrame(frameTimeNanos: Long) {
                     if (previousFrameNs != 0L && frameTimeNanos > previousFrameNs) {
                         val frameMs = (frameTimeNanos - previousFrameNs) / 1_000_000.0
                         // Usage counts only the grid actually scrolled (#119: A2 Pictures, A10 person).
-                        val usageAction = usageScrollAction(tab, personFilter != null, album != null)
                         PerformanceSession.recordGridFrame(frameMs, scrollFrameBudgetMs,
-                            usageA2 = usageAction == UsageAction.A2)
-                        if (personFilter != null) {
-                            PerformanceSession.recordActionMs(10, frameMs, usage = false)
+                            usageA2 = usageAction == UsageAction.A2, person = usageAction == UsageAction.A10)
+                        if (usageAction == UsageAction.A10) {
                             UsageRecorder.scrollFrame(10, frameMs, frameMs > scrollFrameBudgetMs)
                         }
                     }
@@ -2359,6 +2358,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             } finally {
                 choreographer.removeFrameCallback(callback)
                 android.os.Trace.endSection()
+                PerformanceSession.scrollEnded()
             }
         }
     }
