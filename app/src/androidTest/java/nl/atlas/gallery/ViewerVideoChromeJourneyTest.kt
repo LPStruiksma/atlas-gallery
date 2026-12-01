@@ -9,6 +9,10 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.view.Window
+import android.os.Build
+import android.os.SystemClock
+import android.view.WindowInsets
+import android.view.WindowManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +31,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.PrintWriter
+import java.io.StringWriter
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -64,6 +72,7 @@ class ViewerVideoChromeJourneyTest {
             var window: Window? = null
             var insetSample: Viewer609InsetSample? = null
             val recorder = Viewer609Recorder(compose) { window }
+            val cutoutForensics = LandscapeCutoutForensics()
             compose.setContent {
                 val view = LocalView.current
                 SideEffect { window = view.context.testActivityForVideoEvidence()?.window }
@@ -102,17 +111,26 @@ class ViewerVideoChromeJourneyTest {
                     androidx.compose.ui.semantics.SemanticsActions.OnClick)
                 compose.onNodeWithTag("atlas-filmstrip").assertExists()
 
+                var landscapeFailure: Throwable? = null
                 try {
+                    cutoutForensics.capture("pre-rotation", window, insetSample)
                     rotateViewerEvidenceLandscape()
                     compose.waitUntil(10_000L) {
                         compose.onNodeWithTag("atlas-viewer").fetchSemanticsNode().boundsInRoot
                             .let { it.width > it.height }
                     }
-                    assertVideoControlsClearLandscapeCutout(requireNotNull(window))
+                    cutoutForensics.capture("after-landscape-rotation-and-viewer-geometry", window, insetSample)
+                    assertVideoControlsClearLandscapeCutout(
+                        requireNotNull(window), cutoutForensics, insetSample
+                    )
                     saveUiEvidence("viewer-142-video-landscape-cutout-$theme.png")
                     recorder.capture("video/short/$theme/landscape/shown",
                         "viewer-142-video-landscape-cutout-$theme.png", insetSample)
+                } catch (failure: Throwable) {
+                    landscapeFailure = failure
+                    throw failure
                 } finally {
+                    cutoutForensics.capture("failure-cleanup-boundary", window, insetSample, landscapeFailure)
                     restoreViewerEvidencePortrait()
                 }
                 compose.waitUntil(10_000L) {
@@ -224,7 +242,11 @@ class ViewerVideoChromeJourneyTest {
     private fun cutoutInsets(window: Window) = ViewCompat.getRootWindowInsets(window.decorView)
         ?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout())
 
-    private fun assertVideoControlsClearLandscapeCutout(window: Window) {
+    private fun assertVideoControlsClearLandscapeCutout(
+        window: Window,
+        forensics: LandscapeCutoutForensics,
+        insetSample: Viewer609InsetSample?
+    ) {
         // The window turns landscape before the rotated insets are dispatched: a single
         // read right after width > height saw Insets{0,0,0,0} (run 44287993296). Wait
         // for the side cutout, then for Compose to lay out with it.
@@ -234,6 +256,7 @@ class ViewerVideoChromeJourneyTest {
             }
         }
         compose.waitForIdle()
+        forensics.capture("after-existing-10-second-side-inset-wait", window, insetSample)
         val insets = cutoutInsets(window)
             ?: error("Landscape display-cutout insets unavailable")
         assertTrue("Pixel emulator profile must expose a landscape cutout: $insets",
@@ -370,6 +393,203 @@ class ViewerVideoChromeJourneyTest {
                     values[index].toByte())
             }
         }
+    }
+}
+
+
+/**
+ * Capture-only investigation for atlas-gallery#1354. Each phase is written
+ * immediately so a later assertion failure cannot discard the evidence.
+ * Shell output is retained untrimmed with the appended command exit status.
+ */
+private class LandscapeCutoutForensics {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val phases = JSONArray()
+    private val report = JSONObject()
+        .put("schema", "atlas-landscape-cutout-forensics/1")
+        .put("issue", 1354)
+        .put("commands", JSONArray(listOf(
+            "wm size",
+            "wm density",
+            "cmd overlay list",
+            "dumpsys display",
+            "dumpsys window displays"
+        )))
+        .put("phases", phases)
+
+    private fun exceptionText(error: Throwable): String {
+        val output = StringWriter()
+        error.printStackTrace(PrintWriter(output))
+        return output.toString()
+    }
+
+    private fun sides(left: Int, top: Int, right: Int, bottom: Int) =
+        JSONObject().put("left", left).put("top", top)
+            .put("right", right).put("bottom", bottom)
+
+    private fun rect(rect: android.graphics.Rect) =
+        JSONObject().put("left", rect.left).put("top", rect.top)
+            .put("right", rect.right).put("bottom", rect.bottom)
+
+    private fun cutout(value: android.view.DisplayCutout?): JSONObject {
+        if (value == null) return JSONObject().put("state", "NULL_AT_CAPTURE")
+        val boxes = JSONArray()
+        value.boundingRects.forEach { boxes.put(rect(it)) }
+        return JSONObject()
+            .put("state", "READ")
+            .put("safe_insets_px", sides(
+                value.safeInsetLeft, value.safeInsetTop, value.safeInsetRight, value.safeInsetBottom
+            ))
+            .put("bounding_rects_px", boxes)
+    }
+
+    private fun platformInsets(value: WindowInsets?): JSONObject {
+        if (value == null) return JSONObject().put("state", "NULL_AT_CAPTURE")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return JSONObject().put("state", "API_NOT_SUPPORTED")
+                .put("api", Build.VERSION.SDK_INT)
+        }
+        val displayCutoutInsets = value.getInsetsIgnoringVisibility(WindowInsets.Type.displayCutout())
+        return JSONObject()
+            .put("state", "READ")
+            .put("to_string", value.toString())
+            .put("display_cutout_insets_ignoring_visibility_px", sides(
+                displayCutoutInsets.left, displayCutoutInsets.top,
+                displayCutoutInsets.right, displayCutoutInsets.bottom
+            ))
+            .put("display_cutout", cutout(value.displayCutout))
+    }
+
+    private fun shell(command: String): JSONObject {
+        val wrapped = command +
+            " 2>&1; __atlas_cutout_status=\\$?; printf '\\\\n__ATLAS_EXIT_STATUS__=%s\\\\n' \\"\\$__atlas_cutout_status\\""
+        return try {
+            val descriptor = instrumentation.uiAutomation.executeShellCommand(wrapped)
+            val raw = android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor)
+                .use { it.readBytes().decodeToString() }
+            val marker = "__ATLAS_EXIT_STATUS__="
+            val markerAt = raw.lastIndexOf(marker)
+            val status = if (markerAt >= 0) {
+                raw.substring(markerAt + marker.length).trimEnd('\\r', '\\n', ' ')
+            } else {
+                "STATUS_MARKER_MISSING"
+            }
+            JSONObject()
+                .put("command", command)
+                .put("raw_output", raw)
+                .put("exit_status", status)
+        } catch (failure: Throwable) {
+            JSONObject()
+                .put("command", command)
+                .put("execution_error", exceptionText(failure))
+        }
+    }
+
+    private fun recordState(into: JSONObject, key: String, read: () -> JSONObject) {
+        try {
+            into.put(key, read())
+        } catch (failure: Throwable) {
+            into.put(key, JSONObject()
+                .put("state", "READ_FAILED")
+                .put("exception", exceptionText(failure)))
+        }
+    }
+
+    fun capture(
+        phase: String,
+        window: Window?,
+        insetSample: Viewer609InsetSample?,
+        failure: Throwable? = null
+    ) {
+        val startedAtMillis = System.currentTimeMillis()
+        val startedAtElapsedNanos = SystemClock.elapsedRealtimeNanos()
+        val frame = JSONObject()
+            .put("phase", phase)
+            .put("captured_at_epoch_millis", startedAtMillis)
+            .put("captured_at_elapsed_realtime_nanos", startedAtElapsedNanos)
+            .put("failure_at_boundary", failure?.let { exceptionText(it) } ?: JSONObject.NULL)
+
+        if (insetSample == null) {
+            frame.put("compose_probe", JSONObject().put("state", "NULL_AT_CAPTURE"))
+        } else {
+            frame.put("compose_probe", JSONObject()
+                .put("state", "READ")
+                .put("pixels_per_dp", insetSample.pixelsPerDp.toDouble())
+                .put("safe_drawing_px", JSONArray(insetSample.safe.toList()))
+                .put("status_bars_px", JSONArray(insetSample.status.toList()))
+                .put("navigation_bars_px", JSONArray(insetSample.navigation.toList()))
+                .put("display_cutout_px", JSONArray(insetSample.cutout.toList())))
+        }
+
+        val commands = JSONArray()
+        listOf(
+            "wm size",
+            "wm density",
+            "cmd overlay list",
+            "dumpsys display",
+            "dumpsys window displays"
+        ).forEach { commands.put(shell(it)) }
+        frame.put("shell_commands", commands)
+
+        if (window == null) {
+            frame.put("window", JSONObject().put("state", "NULL_AT_CAPTURE"))
+        } else {
+            val decor = window.decorView
+            frame.put("window", JSONObject()
+                .put("state", "READ")
+                .put("decor", JSONObject()
+                    .put("attached_to_window", decor.isAttachedToWindow)
+                    .put("has_window_focus", decor.hasWindowFocus())
+                    .put("is_focused", decor.isFocused)
+                    .put("width_px", decor.width)
+                    .put("height_px", decor.height)
+                    .put("display_rotation", decor.display?.rotation ?: JSONObject.NULL)
+                    .put("configuration_orientation", decor.resources.configuration.orientation)
+                    .put("root_window_insets", platformInsets(decor.rootWindowInsets))
+                    .put("root_view_window_insets", platformInsets(decor.rootView.rootWindowInsets)))
+            )
+
+            recordState(frame, "current_window_metrics") {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                    JSONObject().put("state", "API_NOT_SUPPORTED")
+                        .put("api", Build.VERSION.SDK_INT)
+                } else {
+                    val manager = decor.context.getSystemService(WindowManager::class.java)
+                    val metrics = manager.currentWindowMetrics
+                    JSONObject()
+                        .put("state", "READ")
+                        .put("bounds_px", rect(metrics.bounds))
+                        .put("window_insets", platformInsets(metrics.windowInsets))
+                }
+            }
+
+            recordState(frame, "androidx_root_window_insets") {
+                val root = ViewCompat.getRootWindowInsets(decor)
+                if (root == null) {
+                    JSONObject().put("state", "NULL_AT_CAPTURE")
+                } else {
+                    val cutoutInsets = root.getInsetsIgnoringVisibility(
+                        WindowInsetsCompat.Type.displayCutout()
+                    )
+                    JSONObject()
+                        .put("state", "READ")
+                        .put("display_cutout_insets_ignoring_visibility_px", sides(
+                            cutoutInsets.left, cutoutInsets.top,
+                            cutoutInsets.right, cutoutInsets.bottom
+                        ))
+                }
+            }
+        }
+
+        phases.put(frame)
+        writeUiEvidenceFile(
+            "viewer-cutout-forensics.json",
+            (report.toString(2) + "\\n").toByteArray(Charsets.UTF_8)
+        )
+        android.util.Log.i(
+            "ATLAS_CUTOUT_FORENSICS",
+            "Captured phase=" + phase + " index=" + phases.length()
+        )
     }
 }
 
