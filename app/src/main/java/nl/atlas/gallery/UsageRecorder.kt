@@ -11,8 +11,17 @@ import java.time.LocalDate
 
 /** USAGE-0 (#173) Android edge: clock, SharedPreferences persistence, and the share-sheet export. */
 internal object SystemUsageClock : UsageClock {
-    override fun todayYmd(): Int =
-        LocalDate.now().let { it.year * 10000 + it.monthValue * 100 + it.dayOfMonth }
+    private var cachedDay = 0
+    private var dayCheckedAt = Long.MIN_VALUE
+
+    @Synchronized override fun todayYmd(): Int {
+        val now = System.currentTimeMillis()
+        if (cachedDay == 0 || now < dayCheckedAt || now - dayCheckedAt >= 1000L) {
+            cachedDay = LocalDate.now().let { it.year * 10000 + it.monthValue * 100 + it.dayOfMonth }
+            dayCheckedAt = now
+        }
+        return cachedDay
+    }
     override fun nowMs(): Long = android.os.SystemClock.elapsedRealtime()
 }
 
@@ -60,7 +69,6 @@ internal object UsageRecorder {
             synchronized(this) {
                 if (instance == null) {
                     val store = UsagePrefsStore(app)
-                    store.isEnabled() // forces the preferences file to load here, not on Main
                     instance = UsageLog(store, SystemUsageClock,
                         onBoundary = { credit ->
                             if (credit) dwell.checkpoint(SystemUsageClock.nowMs())

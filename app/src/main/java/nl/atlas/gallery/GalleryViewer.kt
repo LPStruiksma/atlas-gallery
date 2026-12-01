@@ -3,6 +3,7 @@ package nl.atlas.gallery
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.view.View
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -268,8 +269,14 @@ private fun GalleryViewerSnapshot(
     // Count concurrent programmatic LazyRow scrolls instead of letting a
     // canceled effect's finally clear a still-active sibling's Boolean.
     var controlledScrollDepth by remember { mutableIntStateOf(0) }
-    var currentZoom by remember { mutableFloatStateOf(1f) }
-    val latestZoom by rememberUpdatedState(currentZoom)
+    // Gesture callbacks read the holder directly; composition observes only
+    // whether the pager is allowed to scroll, not every pinch-frame scale.
+    val currentZoom = remember { mutableFloatStateOf(1f) }
+    val zoomAllowsPaging by remember { derivedStateOf { currentZoom.floatValue <= 1.01f } }
+    val bodyProbe = LocalViewerBodyRecompositionProbe.current
+    // Test-only legacy arm restores the old composition subscription on the same head.
+    val rawZoomForProbe = if (bodyProbe?.observeRawZoom == true) currentZoom.floatValue else null
+    if (bodyProbe != null) SideEffect { bodyProbe.onComposed(rawZoomForProbe) }
     // One cancelable explicit selection channel, with a source flag so a
     // thumbnail tap eases only the strip; scrub/edge selections stay instant.
     // A new immutable album snapshot resets it.
@@ -476,7 +483,7 @@ private fun GalleryViewerSnapshot(
         if (pagerState.currentPage != start) onEntryPage = false
         timingProbe?.pageEntered(pagerState.currentPage)
         onViewerTimingUpdated?.invoke()
-        currentZoom = 1f
+        currentZoom.floatValue = 1f
         // Do NOT recenter the strip here: a finished thumbnail fling commits
         // its own centred item; a pager swipe is reconciled above.
     }
@@ -660,7 +667,7 @@ private fun GalleryViewerSnapshot(
     }
     fun finishViewerDrag(velocityY: Float, gateOpen: Boolean) {
         when (viewerVerticalRelease(dragOffset.floatValue, velocityY, dragThresholdPx,
-                flingThresholdPx, latestZoom, gateOpen)) {
+                flingThresholdPx, currentZoom.floatValue, gateOpen)) {
             ViewerVerticalSwipe.CLOSE -> {
                 returnToGallery()
             }
@@ -716,7 +723,7 @@ private fun GalleryViewerSnapshot(
                             val event = awaitPointerEvent(pass = PointerEventPass.Main)
                             val change = event.changes.firstOrNull { it.id == down.id }
                                 ?: break
-                            if (event.changes.size != 1 || latestZoom > 1.01f) {
+                            if (event.changes.size != 1 || currentZoom.floatValue > 1.01f) {
                                 cancelViewerDrag()
                                 break
                             }
@@ -819,7 +826,7 @@ private fun GalleryViewerSnapshot(
             key = { index -> index },
             beyondViewportPageCount = 1,
             pageSpacing = 12.dp,
-            userScrollEnabled = currentZoom <= 1.01f && !stripState.isScrollInProgress &&
+            userScrollEnabled = zoomAllowsPaging && !stripState.isScrollInProgress &&
                 !detailsShown,
             modifier = Modifier.fillMaxSize().testTag("atlas-main-pager")
                 // Take ownership as soon as a finger touches the photo; a real
@@ -868,7 +875,7 @@ private fun GalleryViewerSnapshot(
                     forceFresh = editorReturn.mustReload(media.uri),
                     refreshRevision = editorReturn.revision,
                     onZoomChanged = { level ->
-                        if (focused) currentZoom = level
+                        if (focused) currentZoom.floatValue = level
                     },
                     onToggleChrome = {
                         if (detailsShownMedia != null) settleDetails(false)
@@ -1912,6 +1919,14 @@ internal val ViewerPhotoPreviewMemoryHitKey = SemanticsPropertyKey<Boolean>("Atl
 internal val ViewerZoomPoseKey = SemanticsPropertyKey<ViewerZoomPosition>("AtlasViewerZoomPose")
 internal val LocalViewerZoomPoseProbe = staticCompositionLocalOf { false }
 
+/** PERF-VIEW-5: opt-in emulator instrumentation; no observer in the real viewer. */
+internal class ViewerBodyRecompositionProbe(
+    val observeRawZoom: Boolean,
+    val onComposed: (Float?) -> Unit
+)
+internal val LocalViewerBodyRecompositionProbe =
+    staticCompositionLocalOf<ViewerBodyRecompositionProbe?> { null }
+
 /** Pause when leaving the foreground; never auto-resume on a later event. */
 internal fun viewerVideoMustPause(event: Lifecycle.Event): Boolean =
     event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP
@@ -2000,11 +2015,14 @@ internal fun VideoPage(
     }
     // Declared after the release effect, so it is disposed first.
     var firstFrameRendered by remember(player) { mutableStateOf(false) }
+    var actuallyPlaying by remember(player) { mutableStateOf(player.isPlaying) }
     DisposableEffect(player) {
         val listener = object : androidx.media3.common.Player.Listener {
             override fun onRenderedFirstFrame() { firstFrameRendered = true }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { actuallyPlaying = isPlaying }
         }
         player.addListener(listener)
+        actuallyPlaying = player.isPlaying
         onDispose { player.removeListener(listener) }
     }
 
@@ -2040,11 +2058,17 @@ internal fun VideoPage(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        AndroidView(factory = { PlayerView(it).apply {
+    val videoView = remember(player) {
+        PlayerView(context).apply {
             this.player = player
             useController = false
-        } }, modifier = Modifier.fillMaxSize())
+        }
+    }
+    PlaybackKeepScreenOn(videoView, actuallyPlaying)
+    Box(Modifier.fillMaxSize()) {
+        key(player) {
+            AndroidView(factory = { videoView }, modifier = Modifier.fillMaxSize())
+        }
         if (poster != null && viewerVideoLayers(focused = true, rapidlyChanging = false,
                 settled = true, firstFrameRendered = firstFrameRendered).poster) {
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-first-frame-poster")) {
@@ -2136,6 +2160,32 @@ internal fun VideoPage(
                         modifier = Modifier.padding(end = 8.dp))
                 }
             }
+        }
+    }
+}
+
+/** Keep only the playback host awake, never the whole Activity or a background player. */
+@Composable
+internal fun PlaybackKeepScreenOn(view: View, playing: Boolean) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(view, lifecycle, playing) {
+        fun reconcile() {
+            view.keepScreenOn = playing && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            // Clear synchronously even before the playback state recomposes.
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP ||
+                event == Lifecycle.Event.ON_DESTROY) {
+                view.keepScreenOn = false
+            } else {
+                reconcile()
+            }
+        }
+        lifecycle.addObserver(observer)
+        reconcile()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            view.keepScreenOn = false
         }
     }
 }
