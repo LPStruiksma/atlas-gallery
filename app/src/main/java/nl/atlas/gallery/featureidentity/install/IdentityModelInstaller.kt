@@ -2,6 +2,7 @@ package nl.atlas.gallery.featureidentity.install
 
 import android.content.Context
 import android.os.StatFs
+import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -49,6 +50,7 @@ class IdentityModelInstaller private constructor(
         const val OUTPUT_FAILURE = "failure"
         private const val PREFS = "identity_model_installer"
         private const val DISMISSED = "dismissed_work"
+        private const val LOG_TAG = "AtlasModelInstall"
 
         @Volatile private var instance: IdentityModelInstaller? = null
 
@@ -126,7 +128,17 @@ class IdentityModelInstaller private constructor(
      * dismissed run cannot end the wait at once. The work itself is WorkManager's: leaving the
      * sheet (or interrupting this thread) does not stop the download. Run off the main thread.
      */
-    fun startAndAwait(onState: (InstallState) -> Unit): InstallState {
+    fun startAndAwait(onState: (InstallState) -> Unit): InstallState = try {
+        awaitRun(onState).also {
+            // The sheet shows one generic line; keep the exact outcome where seats can read it.
+            if (it != InstallState.Installed) Log.w(LOG_TAG, "setup run settled as $it")
+        }
+    } catch (e: Exception) {
+        Log.w(LOG_TAG, "setup run threw", e)
+        throw e
+    }
+
+    private fun awaitRun(onState: (InstallState) -> Unit): InstallState {
         val id = startNow() ?: return install(context, entries).let { set ->
             when {
                 set.blocked() -> InstallState.Blocked
