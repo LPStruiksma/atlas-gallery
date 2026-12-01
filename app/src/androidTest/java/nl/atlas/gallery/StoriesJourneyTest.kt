@@ -6,7 +6,10 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.tap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -100,6 +103,59 @@ class StoriesJourneyTest {
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
     }
 
+    @Test fun hiddenAlbumMomentsDisappearAndRemainingMomentsOpen() {
+        waitFor(hasTestTag("atlas-nav-albums"))
+        compose.tap(hasTestTag("atlas-nav-albums"))
+        compose.tap(hasTestTag("atlas-header-more"))
+        waitFor(hasTestTag("atlas-albums-menu-hide"))
+        compose.tap(hasTestTag("atlas-albums-menu-hide"))
+        val hiddenAlbum = hasContentDescription("ATLAS-Stories-Hidden", substring = true)
+        waitFor(hiddenAlbum)
+        val shown = hiddenAlbum and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Shown")
+        val hidden = hiddenAlbum and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Hidden")
+        waitFor(shown)
+        compose.tap(shown) { compose.exists(hidden) }
+        pressBack()
+        waitFor(hasTestTag("atlas-header-more"))
+        compose.tap(hasTestTag("atlas-header-more"))
+        waitFor(hasTestTag("atlas-albums-menu-stories"))
+        compose.tap(hasTestTag("atlas-albums-menu-stories"))
+        waitFor(hasTestTag("atlas-story-on_this_day"))
+        compose.tap(hasTestTag("atlas-story-on_this_day"))
+        waitFor(hasTestTag("atlas-story-player"))
+        compose.tap(hasTestTag("atlas-story-pause"))
+        for (index in 1..3) {
+            waitFor(hasContentDescription("Moment $index of 3", substring = true))
+            compose.tap(hasTestTag("atlas-story-open-gallery"))
+            waitFor(hasTestTag("atlas-photo-counter"))
+            compose.tap(hasTestTag("atlas-back"))
+            waitFor(hasTestTag("atlas-story-player"))
+            compose.onNodeWithTag("atlas-photo-counter").assertDoesNotExist()
+            waitFor(hasContentDescription("Moment $index of 3", substring = true))
+            compose.onNodeWithContentDescription("Resume slideshow").assertExists()
+            if (index < 3) compose.tap(hasTestTag("atlas-story-next"))
+        }
+        // Unhide through the real menu; the same publication must replan.
+        pressBack()
+        waitFor(hasTestTag("atlas-stories-grid"))
+        pressBack()
+        waitFor(hasTestTag("atlas-header-more"))
+        compose.tap(hasTestTag("atlas-header-more"))
+        waitFor(hasTestTag("atlas-albums-menu-hide"))
+        compose.tap(hasTestTag("atlas-albums-menu-hide"))
+        waitFor(hiddenAlbum)
+        waitFor(hidden)
+        compose.tap(hidden) { compose.exists(shown) }
+        pressBack()
+        waitFor(hasTestTag("atlas-header-more"))
+        compose.tap(hasTestTag("atlas-header-more"))
+        waitFor(hasTestTag("atlas-albums-menu-stories"))
+        compose.tap(hasTestTag("atlas-albums-menu-stories"))
+        waitFor(hasTestTag("atlas-story-on_this_day"))
+        compose.tap(hasTestTag("atlas-story-on_this_day"))
+        waitFor(hasContentDescription("Moment 1 of 4", substring = true))
+    }
+
     private fun waitFor(matcher: SemanticsMatcher) = compose.waitForNode(matcher)
 }
 
@@ -117,11 +173,15 @@ private class SyntheticStoryFixtures : TestRule {
                     instrumentation.uiAutomation.grantRuntimePermission(target.packageName, it)
                 }
                 clearGalleryInventoryCacheForTest(target)
+                val preferences = target.getSharedPreferences("atlas_album_order", android.content.Context.MODE_PRIVATE)
+                val previousHidden = preferences.getString("hidden", null)
+                preferences.edit().remove("hidden").commit()
                 try {
                     insertAll(target)
                     base.evaluate()
                 } finally {
                     inserted.forEach { runCatching { target.contentResolver.delete(it, null, null) } }
+                    preferences.edit().putString("hidden", previousHidden).commit()
                 }
             }
         }
@@ -138,7 +198,8 @@ private class SyntheticStoryFixtures : TestRule {
                 put(MediaStore.Images.Media.DISPLAY_NAME,
                     "IMG_${day.format(stamp)}_10000${step}.png")
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ATLAS-Stories-Fixture/")
+                put(MediaStore.Images.Media.RELATIVE_PATH,
+                    if (step == 4L) "Pictures/ATLAS-Stories-Hidden/" else "Pictures/ATLAS-Stories-Fixture/")
                 put(MediaStore.Images.Media.DATE_TAKEN, taken)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }

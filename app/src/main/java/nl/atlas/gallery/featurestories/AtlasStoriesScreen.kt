@@ -54,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
@@ -67,6 +68,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import nl.atlas.gallery.PlaybackKeepScreenOn
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -412,6 +415,9 @@ private fun StoryPlayback(
                     }
                 )
             } else {
+                // The photo timer has no platform video view. Its Compose host
+                // owns the awake flag only while this slideshow moment plays.
+                PlaybackKeepScreenOn(LocalView.current, playing)
                 AsyncImage(
                     model = Uri.parse(item.uri),
                     contentDescription = "Moment " + (index + 1) + " of " + story.items.size,
@@ -612,11 +618,14 @@ private fun StoryVideoStage(
             player.pause()
         }
     }
+    PlaybackKeepScreenOn(textureView, isPlaying)
     Box(Modifier.fillMaxSize()) {
-        AndroidView(
-            factory = { textureView },
-            modifier = Modifier.fillMaxSize().testTag("atlas-story-video-surface")
-        )
+        key(uri) {
+            AndroidView(
+                factory = { textureView },
+                modifier = Modifier.fillMaxSize().testTag("atlas-story-video-surface")
+            )
+        }
         if (!playbackStarted) {
             // Same Fit letterbox as fitStoryVideoTexture, so the hand-over to
             // decoded frames does not shift the picture.

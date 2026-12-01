@@ -3,6 +3,7 @@ package nl.atlas.gallery
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.view.View
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -2014,11 +2015,14 @@ internal fun VideoPage(
     }
     // Declared after the release effect, so it is disposed first.
     var firstFrameRendered by remember(player) { mutableStateOf(false) }
+    var actuallyPlaying by remember(player) { mutableStateOf(player.isPlaying) }
     DisposableEffect(player) {
         val listener = object : androidx.media3.common.Player.Listener {
             override fun onRenderedFirstFrame() { firstFrameRendered = true }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { actuallyPlaying = isPlaying }
         }
         player.addListener(listener)
+        actuallyPlaying = player.isPlaying
         onDispose { player.removeListener(listener) }
     }
 
@@ -2054,11 +2058,17 @@ internal fun VideoPage(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        AndroidView(factory = { PlayerView(it).apply {
+    val videoView = remember(player) {
+        PlayerView(context).apply {
             this.player = player
             useController = false
-        } }, modifier = Modifier.fillMaxSize())
+        }
+    }
+    PlaybackKeepScreenOn(videoView, actuallyPlaying)
+    Box(Modifier.fillMaxSize()) {
+        key(player) {
+            AndroidView(factory = { videoView }, modifier = Modifier.fillMaxSize())
+        }
         if (poster != null && viewerVideoLayers(focused = true, rapidlyChanging = false,
                 settled = true, firstFrameRendered = firstFrameRendered).poster) {
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-first-frame-poster")) {
@@ -2150,6 +2160,32 @@ internal fun VideoPage(
                         modifier = Modifier.padding(end = 8.dp))
                 }
             }
+        }
+    }
+}
+
+/** Keep only the playback host awake, never the whole Activity or a background player. */
+@Composable
+internal fun PlaybackKeepScreenOn(view: View, playing: Boolean) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(view, lifecycle, playing) {
+        fun reconcile() {
+            view.keepScreenOn = playing && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            // Clear synchronously even before the playback state recomposes.
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP ||
+                event == Lifecycle.Event.ON_DESTROY) {
+                view.keepScreenOn = false
+            } else {
+                reconcile()
+            }
+        }
+        lifecycle.addObserver(observer)
+        reconcile()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            view.keepScreenOn = false
         }
     }
 }
