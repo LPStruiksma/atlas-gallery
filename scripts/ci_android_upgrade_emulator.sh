@@ -1392,6 +1392,95 @@ if [[ "$SHARD_INDEX" == "0" ]]; then
   echo "PASS: #43 a face scan killed mid-run (SIGKILL) resumed in a new worker process without the Activity"
 fi
 
+# #1379 (goal #31): parse optional recorded emulator cold-start median from BASELINE.md.
+# Returns a positive number when recorded, or "pending" while #1360 has not recorded one.
+read_persistence_baseline_cold_p50_1379() {
+  local file="${1:-docs/perf/BASELINE.md}" val=""
+  if [[ -f "$file" ]]; then
+    val="$(sed -nE 's/^[[:space:]-]*`?persistence_acceptance_cold_p50_ms:[[:space:]]*([0-9]+([.][0-9]+)?)`?([[:space:]].*)?$/\1/p' "$file" | head -1 || true)"
+  fi
+  if [[ "$val" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+    printf '%s\n' "$val"
+  else
+    printf 'pending\n'
+  fi
+}
+
+# #1379 (goal #31): automated 5x force-stop + 5x warm-resume persistence acceptance
+# check on synthetic fixtures. Runs on shard 1 (or shard 0 when unsharded) so shard 0
+# stays within its cap and remains disjoint from #1045/#1360's PERF-A1A block.
+run_persistence_acceptance_1379() (
+  set -euo pipefail
+  local pkg=nl.atlas.gallery
+  [[ "${GITHUB_ACTIONS:-}" == "true" &&
+    "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] || {
+    echo "::error::#1379 persistence acceptance requires isolated GitHub emulator"; exit 1
+  }
+  local head baseline_cold_p50 seeded=0 status=0 cycle
+  head="$(git rev-parse HEAD)"
+  baseline_cold_p50="$(read_persistence_baseline_cold_p50_1379 docs/perf/BASELINE.md)"
+
+  accept1379_phase() {
+    local phase="$1" method="$2"
+    shift 2
+    local capture="/tmp/atlas-accept1379-${phase}.txt"
+    adb shell am instrument -w -r -e atlasAccept31Phase "$phase" "$@" \
+      -e class "nl.atlas.gallery.PersistenceAcceptanceBenchmarkTest#$method" "$RUNNER" \
+      > "$capture" 2>&1 || true
+    cat "$capture"
+    if ! grep -Fq 'OK (1 test)' "$capture"; then
+      echo "::error::#1379 $phase instrumentation failed"
+      timeout 30 adb logcat -d -b crash -t 500 || true
+      return 1
+    fi
+  }
+
+  accept1379_finish() {
+    local rc="$?"
+    trap - EXIT
+    echo "::group::ATLAS_PERSIST31 #31 persistence acceptance benchmark (#1379)"
+    timeout 30 adb logcat -d -v raw -s ATLAS_PERSIST31:I || echo "ATLAS_PERSIST31 logcat unavailable"
+    timeout 30 adb logcat -d -v raw -s ATLAS_SCALE:I | grep 'event=persist31_summary' || true
+    echo "::endgroup::"
+    if [[ "$seeded" == "1" ]]; then
+      adb shell pm grant "$pkg" android.permission.READ_MEDIA_IMAGES || true
+      adb shell pm grant "$pkg" android.permission.READ_MEDIA_VIDEO || true
+      accept1379_phase cleanup cleanupPersistenceAcceptance || rc=1
+    fi
+    adb shell pm clear "$pkg" >/dev/null || rc=1
+    if [[ "$rc" == "0" ]]; then
+      echo "PASS: #1379 5x force-stop and 5x warm-resume #31 persistence acceptance (baseline_cold_p50_ms=$baseline_cold_p50)"
+    fi
+    exit "$rc"
+  }
+  trap accept1379_finish EXIT
+
+  adb shell pm clear "$pkg" >/dev/null
+  adb shell pm grant "$pkg" android.permission.READ_MEDIA_IMAGES
+  adb shell pm grant "$pkg" android.permission.READ_MEDIA_VIDEO
+  adb logcat -G 16M || true
+  adb logcat -c || true
+  seeded=1
+  accept1379_phase seed seedPartwayState
+
+  for cycle in 1 2 3 4 5; do
+    adb shell am force-stop nl.atlas.gallery
+    accept1379_phase forceStop verifyForceStopCycle -e atlasAccept31Cycle "$cycle"
+    if timeout 30 adb logcat -d -b crash -t 500 |
+      grep -E 'FATAL EXCEPTION|Process nl[.]atlas[.]gallery.*crashed'; then
+      echo "::error::#1379 force-stop cycle $cycle emitted a process crash"; exit 1
+    fi
+  done
+
+  accept1379_phase warmResume verifyWarmResumeCyclesAndSummary \
+    -e atlasAccept31BaselineColdP50Ms "$baseline_cold_p50" \
+    -e atlasAccept31Head "$head"
+  if timeout 30 adb logcat -d -b crash -t 500 |
+    grep -E 'FATAL EXCEPTION|Process nl[.]atlas[.]gallery.*crashed'; then
+    echo "::error::#1379 warm-resume phase emitted a process crash"; exit 1
+  fi
+)
+
 # The candidate UI tests above assert three-column geometry and exercise
 # Albums menus. Run only the paired theme capture here with the same synthetic
 # fixture as the baseline. Shard 1 owns the candidate captures; shard 0 owns
@@ -1405,6 +1494,7 @@ if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
   for mode in light dark; do
     for scale in 100 200; do capture_brand_l2 after "$mode" "$scale"; done
   done
+  run_persistence_acceptance_1379
 fi
 
 # UI evidence (#588, #586): discovery and checks live in scripts/ci_ui_evidence.sh;
