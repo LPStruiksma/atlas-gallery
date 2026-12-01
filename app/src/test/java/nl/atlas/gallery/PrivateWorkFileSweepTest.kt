@@ -23,7 +23,7 @@ class PrivateWorkFileSweepTest {
     private fun dir(root: String, name: String, at: Long, vararg files: String): File {
         val d = File(File(cache, root).apply { mkdirs() }, name).apply { mkdirs() }
         files.forEach { f -> File(d, f).apply { parentFile.mkdirs(); writeText("x"); setLastModified(at) } }
-        d.setLastModified(at)
+        d.walkTopDown().forEach { it.setLastModified(at) }
         return d
     }
     private fun keep(ai: Set<String> = emptySet(), swap: Set<String> = emptySet(), epoch: String? = "e1") =
@@ -94,7 +94,7 @@ class PrivateWorkFileSweepTest {
         val stale = dir("atlas-ai-edit", "stale", old, "candidate.png")
         try { Files.createSymbolicLink(File(stale, "link").toPath(), outside.toPath()) }
         catch (e: Exception) { assumeTrue("symlinks unavailable: $e", false) }
-        old.let { File(stale, "candidate.png").setLastModified(it) }
+        stale.walkTopDown().forEach { it.setLastModified(old) }
         // a linked AI Edit session folder must not be entered at all
         Files.createSymbolicLink(File(cache, "atlas-ai-edit/linked").toPath(), outside.toPath())
         run(keep())

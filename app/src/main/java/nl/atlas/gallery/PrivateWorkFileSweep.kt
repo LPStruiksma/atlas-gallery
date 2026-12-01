@@ -65,8 +65,11 @@ internal object PrivateWorkFileSweep {
         children(cache, KEPT)?.forEach { dir ->
             val name = dir.name
             val label = "$KEPT/$name"
-            val owner = runCatching { File(dir, OWNER_MARKER).takeIf { it.isFile && !isLink(it) }?.readText() }.getOrNull()
+            var unreadable = false
+            val owner = try { File(dir, OWNER_MARKER).takeIf { it.isFile && !isLink(it) }?.readText() }
+            catch (e: Exception) { unreadable = true; failures += "$label/$OWNER_MARKER unreadable, folder retained: $e"; null }
             when {
+                unreadable -> retained += "$label (owner marker unreadable, see failures)"
                 !dir.isDirectory -> retained += "$label (not a folder)"
                 owner == null -> retained += "$label (legacy, no provable owner)"
                 owner in keep.swapCallerSessions -> retained += "$label (live or restored)"
