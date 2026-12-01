@@ -554,7 +554,9 @@ private class LandscapeCutoutForensics {
                     JSONObject().put("state", "API_NOT_SUPPORTED")
                         .put("api", Build.VERSION.SDK_INT)
                 } else {
-                    val manager = decor.context.getSystemService(WindowManager::class.java)
+                    val manager = requireNotNull(decor.context.getSystemService(WindowManager::class.java)) {
+                        "WindowManager service unavailable during cutout diagnostics"
+                    }
                     val metrics = manager.currentWindowMetrics
                     JSONObject()
                         .put("state", "READ")
@@ -573,6 +575,7 @@ private class LandscapeCutoutForensics {
                     )
                     JSONObject()
                         .put("state", "READ")
+                        .put("to_string", root.toString())
                         .put("display_cutout_insets_ignoring_visibility_px", sides(
                             cutoutInsets.left, cutoutInsets.top,
                             cutoutInsets.right, cutoutInsets.bottom
