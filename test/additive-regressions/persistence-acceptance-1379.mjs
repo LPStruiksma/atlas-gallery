@@ -100,3 +100,45 @@ test('docs/perf/BASELINE.md documents #1379 persistence acceptance timings and b
   assert.match(baseline, /1\.5×|1\.5x/, 'must document 1.5x cold-start median budget');
   assert.match(baseline, /persistence_acceptance_cold_p50_ms:\s*(?:pending|[0-9]+(?:\.[0-9]+)?)/, 'must expose machine-readable cold-start baseline marker');
 });
+
+test('atlas_crash_in_log_1379 fails only on nl.atlas.gallery crashes, ignoring unrelated Launcher3 crashes', () => {
+  const ci = read('scripts/ci_android_upgrade_emulator.sh');
+  const fnMatch = ci.match(/atlas_crash_in_log_1379\(\)\s*\{[\s\S]*?\n\}/);
+  assert.ok(fnMatch, 'could not extract atlas_crash_in_log_1379');
+  const checkCrash = (text) => {
+    try {
+      execFileSync(
+        'bash',
+        ['-euo', 'pipefail', '-c', `${fnMatch[0]}\natlas_crash_in_log_1379 "$1"`, '--', text],
+        { encoding: 'utf8' }
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  assert.equal(
+    checkCrash(
+      '12-01 18:28:14.461  1222  1229 E AndroidRuntime: FATAL EXCEPTION: FinalizerWatchdogDaemon\n' +
+      '12-01 18:28:14.461  1222  1229 E AndroidRuntime: Process: com.android.launcher3, PID: 1222\n'
+    ),
+    false,
+    'unrelated Launcher3 crash must not fail #1379'
+  );
+  assert.equal(checkCrash(''), false, 'empty crash buffer must not fail');
+  assert.equal(
+    checkCrash(
+      '12-01 18:28:14.461 21852 21852 E AndroidRuntime: FATAL EXCEPTION: main\n' +
+      '12-01 18:28:14.461 21852 21852 E AndroidRuntime: Process: nl.atlas.gallery, PID: 21852\n'
+    ),
+    true,
+    'nl.atlas.gallery crash must fail #1379'
+  );
+  assert.equal(
+    checkCrash('Process nl.atlas.gallery (pid 21852) has crashed'),
+    true,
+    'process-crashed line for nl.atlas.gallery must fail #1379'
+  );
+});
+

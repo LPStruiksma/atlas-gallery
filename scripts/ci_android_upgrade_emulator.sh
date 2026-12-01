@@ -1406,6 +1406,13 @@ read_persistence_baseline_cold_p50_1379() {
   fi
 }
 
+# #1379 (goal #31): detect crashes belonging to nl.atlas.gallery only (never fail
+# on unrelated emulator Launcher3 FinalizerWatchdogDaemon crashes; see #1110).
+atlas_crash_in_log_1379() {
+  local log_text="$1"
+  grep -Eq 'Process:[[:space:]]*nl[.]atlas[.]gallery([[:space:],]|$)|Process[[:space:]]+nl[.]atlas[.]gallery.*crashed' <<<"$log_text"
+}
+
 # #1379 (goal #31): automated 5x force-stop + 5x warm-resume persistence acceptance
 # check on synthetic fixtures. Runs on shard 1 (or shard 0 when unsharded) so shard 0
 # stays within its cap and remains disjoint from #1045/#1360's PERF-A1A block.
@@ -1416,7 +1423,7 @@ run_persistence_acceptance_1379() (
     "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] || {
     echo "::error::#1379 persistence acceptance requires isolated GitHub emulator"; exit 1
   }
-  local head baseline_cold_p50 seeded=0 status=0 cycle
+  local head baseline_cold_p50 seeded=0 status=0 cycle crash_log=""
   head="$(git rev-parse HEAD)"
   baseline_cold_p50="$(read_persistence_baseline_cold_p50_1379 docs/perf/BASELINE.md)"
 
@@ -1432,6 +1439,20 @@ run_persistence_acceptance_1379() (
       echo "::error::#1379 $phase instrumentation failed"
       timeout 30 adb logcat -d -b crash -t 500 || true
       return 1
+    fi
+  }
+
+  check_atlas_crash_1379() {
+    local stage="$1"
+    crash_log="$(timeout 30 adb logcat -d -b crash -t 500 2>&1 || true)"
+    if atlas_crash_in_log_1379 "$crash_log"; then
+      echo "$crash_log"
+      echo "::error::#1379 $stage emitted an nl.atlas.gallery process crash"
+      return 1
+    fi
+    if grep -q 'FATAL EXCEPTION' <<<"$crash_log"; then
+      echo "::warning::#1379 $stage saw a non-ATLAS crash in logcat -b crash (ignored; not nl.atlas.gallery)"
+      grep -E 'FATAL EXCEPTION|Process:' <<<"$crash_log" | head -10 || true
     fi
   }
 
@@ -1466,19 +1487,13 @@ run_persistence_acceptance_1379() (
   for cycle in 1 2 3 4 5; do
     adb shell am force-stop nl.atlas.gallery
     accept1379_phase forceStop verifyForceStopCycle -e atlasAccept31Cycle "$cycle"
-    if timeout 30 adb logcat -d -b crash -t 500 |
-      grep -E 'FATAL EXCEPTION|Process nl[.]atlas[.]gallery.*crashed'; then
-      echo "::error::#1379 force-stop cycle $cycle emitted a process crash"; exit 1
-    fi
+    check_atlas_crash_1379 "force-stop cycle $cycle"
   done
 
   accept1379_phase warmResume verifyWarmResumeCyclesAndSummary \
     -e atlasAccept31BaselineColdP50Ms "$baseline_cold_p50" \
     -e atlasAccept31Head "$head"
-  if timeout 30 adb logcat -d -b crash -t 500 |
-    grep -E 'FATAL EXCEPTION|Process nl[.]atlas[.]gallery.*crashed'; then
-    echo "::error::#1379 warm-resume phase emitted a process crash"; exit 1
-  fi
+  check_atlas_crash_1379 "warm-resume phase"
 )
 
 # The candidate UI tests above assert three-column geometry and exercise
