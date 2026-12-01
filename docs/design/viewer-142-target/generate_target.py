@@ -822,7 +822,7 @@ def legend_for(vp, lay, chk):
     rows.append(f'free media band between chrome: {lay["free_media_band"]} dp')
     mp = lay["primary_media_proof"]
     rows.append(f'scene features discernible: {mp["discernible_features"]}/{mp["feature_count"]} '
-                f'(subject {"✓" if mp["subject_visible"] else "✗"}, need {mp["required"]}) → {"PASS" if mp["pass"] else "FAIL"}')
+                f'(subject {"✓" if mp["subject_visible"] else "✗"}; need {mp["required"]} of {mp["feature_count"]} incl. subject) → {"PASS" if mp["pass"] else "FAIL"}')
     rows.append("— checks —")
     rows.append(f'hit collisions: {len(chk["collisions"]) or "none"}')
     rows.append(f'hits outside safeDrawing: {", ".join(chk["outside_safe"]) or "none"}')
@@ -1263,7 +1263,7 @@ def write_tables(base, out):
     a("")
     a("### T3. Per-scenario checks (every viewport × scenario)")
     a("")
-    a("| Viewport | Scenario | Reflow level | Metadata mode | Unobstructed media W×H / area dp² | Scene features (subject; need ≥ 4 incl. subject) | Video gap to strip dp (≥8) | Hit collisions | Outside safe | Outside envelope | Over cutout | <44 dp (non-tile) | Over back-gesture zone | In mandatory zone | Seek endpoints in hit, clear of zones | Notes |")
+    a("| Viewport | Scenario | Reflow level | Metadata mode | Unobstructed media W×H / area dp² | Scene features (subject; need subject + ≥ 3 others = 4 of 6) | Video gap to strip dp (≥8) | Hit collisions | Outside safe | Outside envelope | Over cutout | <44 dp (non-tile) | Over back-gesture zone | In mandatory zone | Seek endpoints in hit, clear of zones | Notes |")
     a("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for e in out["viewports"]:
         v = e["viewport"]
@@ -1293,7 +1293,7 @@ def write_tables(base, out):
       f"at least {int(OCCLUDER_MIN_ALPHA * 100)}% (pills, slab/rail, filmstrip tiles with ring and sphere, the 60% metadata and label fields, "
       "play, seek track with thumb). The 35% top scrim dims but does not count as covering. Visibility is sampled on a "
       f"{GRID:g} dp grid inside each feature box, boxes come from the same numbers that draw the scene. The proof "
-      f"**passes** when the subject (lighthouse) is discernible and at least **{FEATURES_REQUIRED} of 6** features are; otherwise the "
+      f"**passes** when the subject (lighthouse) is discernible and so are at least **{FEATURES_REQUIRED - 1} of the other 5** features (**{FEATURES_REQUIRED} of 6 in total**, subject included); otherwise the "
       "generator tries the next reflow rung (level 1 action rail, level 2 rail + 48 dp peek filmstrip) and, if none passes, "
       "reports the best rung as **FAIL**. Hidden chrome is context only and never counts.")
     a("")

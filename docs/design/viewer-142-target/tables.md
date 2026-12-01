@@ -66,7 +66,7 @@
 
 ### T3. Per-scenario checks (every viewport × scenario)
 
-| Viewport | Scenario | Reflow level | Metadata mode | Unobstructed media W×H / area dp² | Scene features (subject; need ≥ 4 incl. subject) | Video gap to strip dp (≥8) | Hit collisions | Outside safe | Outside envelope | Over cutout | <44 dp (non-tile) | Over back-gesture zone | In mandatory zone | Seek endpoints in hit, clear of zones | Notes |
+| Viewport | Scenario | Reflow level | Metadata mode | Unobstructed media W×H / area dp² | Scene features (subject; need subject + ≥ 3 others = 4 of 6) | Video gap to strip dp (≥8) | Hit collisions | Outside safe | Outside envelope | Over cutout | <44 dp (non-tile) | Over back-gesture zone | In mandatory zone | Seek endpoints in hit, clear of zones | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | portrait-3button | photo | 0 | below-row-1-line | 384.0×493.56 / 189527.04 | 6/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — |  |
 | portrait-3button | photo-font200 | 0 | below-row-2-lines | 384.0×431.56 / 165719.04 | 5/6 (subject ✓) PASS | — | 0 | 0 | 0 | 0 | 0 | n/a (3-button) | 0 | — | metadata ellipsized at 360.0 dp (estimate 435.0 dp) |
@@ -131,7 +131,7 @@
 
 ### T6. Media-dominance proof (chrome shown; per scene feature, fraction of its box not under chrome)
 
-A feature is *discernible* when at least **60%** of its box is not under chrome that covers at least 60% (pills, slab/rail, filmstrip tiles with ring and sphere, the 60% metadata and label fields, play, seek track with thumb). The 35% top scrim dims but does not count as covering. Visibility is sampled on a 1 dp grid inside each feature box, boxes come from the same numbers that draw the scene. The proof **passes** when the subject (lighthouse) is discernible and at least **4 of 6** features are; otherwise the generator tries the next reflow rung (level 1 action rail, level 2 rail + 48 dp peek filmstrip) and, if none passes, reports the best rung as **FAIL**. Hidden chrome is context only and never counts.
+A feature is *discernible* when at least **60%** of its box is not under chrome that covers at least 60% (pills, slab/rail, filmstrip tiles with ring and sphere, the 60% metadata and label fields, play, seek track with thumb). The 35% top scrim dims but does not count as covering. Visibility is sampled on a 1 dp grid inside each feature box, boxes come from the same numbers that draw the scene. The proof **passes** when the subject (lighthouse) is discernible and so are at least **3 of the other 5** features (**4 of 6 in total**, subject included); otherwise the generator tries the next reflow rung (level 1 action rail, level 2 rail + 48 dp peek filmstrip) and, if none passes, reports the best rung as **FAIL**. Hidden chrome is context only and never counts.
 
 | Viewport | Scenario | Level | lighthouse | ridge-east | ridge-west | sailboat-east | sailboat-west | sun | Result |
 |---|---|---|---|---|---|---|---|---|---|

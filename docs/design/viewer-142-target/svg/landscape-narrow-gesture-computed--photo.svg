@@ -87,7 +87,7 @@
 <text x="664.0" y="288.5">back hit 52.4,28.2 → 100.4,76.2 (48.0×48.0)</text>
 <text x="664.0" y="300.0">favourite hit 219.3,264.0 → 267.3,312.0 (48.0×48.0)</text>
 <text x="664.0" y="311.5">free media band between chrome: 83.82 dp</text>
-<text x="664.0" y="323.0">scene features discernible: 4/6 (subject ✓, need 4) → PASS</text>
+<text x="664.0" y="323.0">scene features discernible: 4/6 (subject ✓; need 4 of 6 incl. subject) → PASS</text>
 <text x="664.0" y="334.5">— checks —</text>
 <text x="664.0" y="346.0">hit collisions: none</text>
 <text x="664.0" y="357.5">hits outside safeDrawing: none</text>

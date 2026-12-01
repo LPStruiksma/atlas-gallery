@@ -108,7 +108,7 @@
 <text x="856.0" y="323.0">seek hit 226.1,204.0 → 592.5,252.0 (366.3×48.0)</text>
 <text x="856.0" y="334.5">video row → strip gap 12.0 dp (rule ≥ 8)</text>
 <text x="856.0" y="346.0">free media band between chrome: 111.82 dp</text>
-<text x="856.0" y="357.5">scene features discernible: 5/6 (subject ✓, need 4) → PASS</text>
+<text x="856.0" y="357.5">scene features discernible: 5/6 (subject ✓; need 4 of 6 incl. subject) → PASS</text>
 <text x="856.0" y="369.0">— checks —</text>
 <text x="856.0" y="380.5">hit collisions: none</text>
 <text x="856.0" y="392.0">hits outside safeDrawing: none</text>
