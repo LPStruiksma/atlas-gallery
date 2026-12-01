@@ -371,15 +371,6 @@ class PersistenceAcceptanceBenchmarkTest {
             vm.publishedInventory.value.items.count { it.id in allFixtureIds } ==
                 SCANNED_PHOTOS + PENDING_PHOTOS
         }
-        compose.awaitThat("pending photos staged into partway face and visual queues", timeoutMs = 60_000L) {
-            val epoch = faces?.activeEpoch() ?: return@awaitThat false
-            val fp = faces?.progress(epoch) ?: return@awaitThat false
-            val ve = choices.loadPublishedVisual()?.epoch ?: return@awaitThat false
-            val vp = runCatching { visual?.progress(ve) }.getOrNull() ?: return@awaitThat false
-            fp.processed >= SCANNED_PHOTOS && fp.pending >= PENDING_PHOTOS &&
-                vp.done >= SCANNED_PHOTOS && vp.queued >= PENDING_PHOTOS
-        }
-
         // Verify the cached inventory file carries a usable cold-start checkpoint (reusing #602).
         compose.awaitThat("cached gallery inventory with usable checkpoint persisted", timeoutMs = 30_000L) {
             val snap = GalleryInventoryCacheFile(inventoryFile).read() ?: return@awaitThat false
@@ -388,11 +379,39 @@ class PersistenceAcceptanceBenchmarkTest {
                 coldDeltaCheckpointUsable(checkpoint)
         }
 
-        val faceEpoch = requireNotNull(faces?.activeEpoch()) { "Active face epoch missing after seed" }
-        val faceProgress = requireNotNull(faces?.progress(faceEpoch)) { "Face progress missing after seed" }
-        val visualEpoch = requireNotNull(choices.loadPublishedVisual()?.epoch) { "Visual epoch missing after seed" }
-        val visualProgress = requireNotNull(visual?.progress(visualEpoch)) { "Visual progress missing after seed" }
-        val home = requireNotNull(scanner.liveHomePeople(faceEpoch)) { "People home summary missing after seed" }
+        // Wait until the host finishes publishing both the partway queues and the People home summary.
+        var settledFaceEpoch: String? = null
+        var settledFaceProgress: nl.atlas.gallery.featurepersistence.IndexedFaceProgress? = null
+        var settledVisualEpoch: String? = null
+        var settledVisualProgress: nl.atlas.gallery.featurevisual.store.VisualIndexProgress? = null
+        var settledHome: nl.atlas.gallery.featurepeopleui.PeopleHomeSummary? = null
+        compose.awaitThat("pending photos staged and People home summary settled", timeoutMs = 60_000L) {
+            val fe = faces?.activeEpoch() ?: return@awaitThat false
+            val fp = faces?.progress(fe) ?: return@awaitThat false
+            val ve = choices.loadPublishedVisual()?.epoch ?: return@awaitThat false
+            val vp = runCatching { visual?.progress(ve) }.getOrNull() ?: return@awaitThat false
+            val home = scanner.liveHomePeople(fe) ?: return@awaitThat false
+            val rev = scanner.reviewState(fe) ?: return@awaitThat false
+            if (fp.processed >= SCANNED_PHOTOS && fp.pending >= PENDING_PHOTOS &&
+                vp.done >= SCANNED_PHOTOS && vp.queued >= PENDING_PHOTOS &&
+                home.people.isNotEmpty() && rev.names.values.contains(NAME)
+            ) {
+                settledFaceEpoch = fe
+                settledFaceProgress = fp
+                settledVisualEpoch = ve
+                settledVisualProgress = vp
+                settledHome = home
+                true
+            } else {
+                false
+            }
+        }
+
+        val faceEpoch = requireNotNull(settledFaceEpoch)
+        val faceProgress = requireNotNull(settledFaceProgress)
+        val visualEpoch = requireNotNull(settledVisualEpoch)
+        val visualProgress = requireNotNull(settledVisualProgress)
+        val home = requireNotNull(settledHome)
         assertTrue("at least one named People group must be formed in seed", home.people.isNotEmpty())
         assertTrue(
             "face scan must be partway at end of seed (processed=${faceProgress.processed}, pending=${faceProgress.pending})",
@@ -749,9 +768,35 @@ class PersistenceAcceptanceBenchmarkTest {
             status.ui.phase
         )
 
-        val epoch = requireNotNull(faces?.activeEpoch()) { "$label: active face epoch lost" }
-        val home = requireNotNull(scanner.liveHomePeople(epoch)) { "$label: People home summary lost" }
-        val review = requireNotNull(scanner.reviewState(epoch)) { "$label: People review state lost" }
+        var epochRef: String? = null
+        var homeRef: nl.atlas.gallery.featurepeopleui.PeopleHomeSummary? = null
+        var reviewRef: nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState? = null
+        var faceBeforeRef: nl.atlas.gallery.featurepersistence.IndexedFaceProgress? = null
+        var visualEpochRef: String? = null
+        var visualBeforeRef: nl.atlas.gallery.featurevisual.store.VisualIndexProgress? = null
+        compose.awaitThat("$label: settled People home and scan progress", timeoutMs = 15_000L) {
+            val fe = faces?.activeEpoch() ?: return@awaitThat false
+            val h = scanner.liveHomePeople(fe) ?: return@awaitThat false
+            val r = scanner.reviewState(fe) ?: return@awaitThat false
+            val fp = faces?.progress(fe) ?: return@awaitThat false
+            val ve = choices.loadPublishedVisual()?.epoch ?: return@awaitThat false
+            val vp = runCatching { visual?.progress(ve) }.getOrNull() ?: return@awaitThat false
+            epochRef = fe
+            homeRef = h
+            reviewRef = r
+            faceBeforeRef = fp
+            visualEpochRef = ve
+            visualBeforeRef = vp
+            true
+        }
+
+        val epoch = requireNotNull(epochRef)
+        val home = requireNotNull(homeRef)
+        val review = requireNotNull(reviewRef)
+        val faceBefore = requireNotNull(faceBeforeRef)
+        val visualEpoch = requireNotNull(visualEpochRef)
+        val visualBefore = requireNotNull(visualBeforeRef)
+
         assertTrue("$label: confirmed synthetic person lost", review.names.values.contains(NAME))
         assertEquals("$label: named People count changed", prior.peopleNamed, home.people.size)
         assertEquals("$label: unnamed People group count changed", prior.peopleUnnamed, home.unnamed.size)
@@ -761,13 +806,8 @@ class PersistenceAcceptanceBenchmarkTest {
             home.people.size + home.unnamed.size
         )
 
-        val faceBefore = requireNotNull(faces?.progress(epoch)) { "$label: face progress missing" }
         val visualStatusBefore = requireNotNull(scanner.visualStatus(epoch)) { "$label: visual status missing" }
         assertTrue("$label: visual index must remain enabled", visualStatusBefore.enabled)
-        val visualEpoch = requireNotNull(choices.loadPublishedVisual()?.epoch) {
-            "$label: published visual epoch lost"
-        }
-        val visualBefore = requireNotNull(visual?.progress(visualEpoch)) { "$label: visual progress missing" }
 
         assertTrue(
             "$label: face scan restarted or regressed (before=${faceBefore.processed}, expected>=${prior.faceProcessed})",
@@ -789,9 +829,30 @@ class PersistenceAcceptanceBenchmarkTest {
         // Advance one face item and one visual item through the real scan runtime to prove continuation.
         stepOneFaceAndOneVisual(label)
 
-        val faceAfter = requireNotNull(faces?.progress(epoch)) { "$label: face progress missing after step" }
-        val visualAfter = requireNotNull(visual?.progress(visualEpoch)) { "$label: visual progress missing after step" }
-        val homeAfter = requireNotNull(scanner.liveHomePeople(epoch)) { "$label: People home lost after step" }
+        var afterEpochRef: String? = null
+        var afterVisualEpochRef: String? = null
+        var faceAfterRef: nl.atlas.gallery.featurepersistence.IndexedFaceProgress? = null
+        var visualAfterRef: nl.atlas.gallery.featurevisual.store.VisualIndexProgress? = null
+        var homeAfterRef: nl.atlas.gallery.featurepeopleui.PeopleHomeSummary? = null
+        compose.awaitThat("$label: settled People home and scan progress after step", timeoutMs = 15_000L) {
+            val fe = faces?.activeEpoch() ?: return@awaitThat false
+            val h = scanner.liveHomePeople(fe) ?: return@awaitThat false
+            val fp = faces?.progress(fe) ?: return@awaitThat false
+            val ve = choices.loadPublishedVisual()?.epoch ?: return@awaitThat false
+            val vp = runCatching { visual?.progress(ve) }.getOrNull() ?: return@awaitThat false
+            afterEpochRef = fe
+            afterVisualEpochRef = ve
+            faceAfterRef = fp
+            visualAfterRef = vp
+            homeAfterRef = h
+            true
+        }
+
+        val afterEpoch = requireNotNull(afterEpochRef)
+        val afterVisualEpoch = requireNotNull(afterVisualEpochRef)
+        val faceAfter = requireNotNull(faceAfterRef)
+        val visualAfter = requireNotNull(visualAfterRef)
+        val homeAfter = requireNotNull(homeAfterRef)
 
         assertEquals(
             "$label: face scan did not continue from prior progress " +
@@ -822,11 +883,11 @@ class PersistenceAcceptanceBenchmarkTest {
 
         val next = prior.copy(
             lastPid = pid,
-            faceEpoch = epoch,
+            faceEpoch = afterEpoch,
             faceProcessed = faceAfter.processed,
             faceDone = faceAfter.processed + faceAfter.failed,
             facePending = faceAfter.pending,
-            visualEpoch = visualEpoch,
+            visualEpoch = afterVisualEpoch,
             visualIndexed = visualAfter.indexed,
             visualDone = visualAfter.done,
             visualQueued = visualAfter.queued
@@ -835,21 +896,32 @@ class PersistenceAcceptanceBenchmarkTest {
     }
 
     private fun stepOneFaceAndOneVisual(label: String) {
-        var stepped = false
+        var faceStepped = false
+        var visualStepped = false
         compose.awaitThat("$label: PeopleScanWorkRuntime session ready to advance 1 photo", timeoutMs = 30_000L) {
             val session = PeopleScanWorkRuntime.acquire(target) ?: return@awaitThat false
             session.use { s ->
-                val faceResult = FaceScanBatchPolicy(
-                    clockElapsedMs = { SystemClock.elapsedRealtime() },
-                    step = { s.engine.scanOne(s.epoch) }
-                ).run(FaceBatchBudget(maxPhotos = 1, maxElapsedMs = 15_000L))
-                visualEmbeddedInStep.set(0)
-                val visualResult = s.visualStage?.run { visualEmbeddedInStep.get() < 1 }
+                val faceResult = if (!faceStepped) {
+                    FaceScanBatchPolicy(
+                        clockElapsedMs = { SystemClock.elapsedRealtime() },
+                        step = { s.engine.scanOne(s.epoch) }
+                    ).run(FaceBatchBudget(maxPhotos = 1, maxElapsedMs = 15_000L)).also {
+                        if (it.photosIndexed == 1) faceStepped = true
+                    }
+                } else {
+                    nl.atlas.gallery.featureface.FaceBatchResult(0, 0, 0, FaceBatchStop.HELD)
+                }
+                val visualResult = if (!visualStepped) {
+                    visualEmbeddedInStep.set(0)
+                    s.visualStage?.run { visualEmbeddedInStep.get() < 1 }?.also {
+                        if (it.indexed + it.skipped == 1) visualStepped = true
+                    }
+                } else {
+                    null
+                }
                 s.afterBatch(faceResult, visualResult)
-                stepped = faceResult.photosIndexed == 1 &&
-                    ((visualResult?.indexed ?: 0) + (visualResult?.skipped ?: 0)) == 1
             }
-            stepped
+            faceStepped && visualStepped
         }
     }
 
