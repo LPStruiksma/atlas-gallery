@@ -1768,7 +1768,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             nativeFailed = nativeProjection == null
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            // Raw diagnostics: keep the full exception (type, message, trace) in logcat.
+            Log.w("AtlasCollections", "native People collections load failed", failure)
             worker.ensureActive()
             nativeFailed = true
         }
