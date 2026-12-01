@@ -112,7 +112,9 @@ import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import coil3.request.crossfade
+import android.os.Looper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -265,6 +267,32 @@ private fun GalleryViewerSnapshot(
     val videoPositions = remember(CatalogSourceKey(items)) { ViewerPlaybackPositions() }
     // The playing video's live position, read on main when "Find similar" is tapped.
     val livePlayback = remember(CatalogSourceKey(items)) { HashMap<String, () -> Long>() }
+    val videoTimingProbe = LocalViewerVideoTimingProbe.current
+    // PERF-VIDEO-1 (#1223): one lazy ExoPlayer for the viewer's lifetime, built
+    // off composition on first settled video landing and released on close or ON_STOP.
+    val videoPlayerHost = remember(CatalogSourceKey(items)) {
+        createAndroidViewerVideoPlayerHost(context.applicationContext, videoTimingProbe)
+    }
+    DisposableEffect(videoPlayerHost, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (viewerVideoMustPause(event)) {
+                videoPlayerHost.pauseIfActive()
+            }
+            if (event == Lifecycle.Event.ON_STOP) {
+                videoPlayerHost.releaseForBackground()
+            } else if (event == Lifecycle.Event.ON_START) {
+                videoPlayerHost.onForeground()
+            }
+        }
+        lifecycle.lifecycle.addObserver(observer)
+        if (!lifecycle.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            videoPlayerHost.releaseForBackground()
+        }
+        onDispose {
+            lifecycle.lifecycle.removeObserver(observer)
+            videoPlayerHost.release()
+        }
+    }
     val latestFindSimilar by rememberUpdatedState(findSimilar)
     // Count concurrent programmatic LazyRow scrolls instead of letting a
     // canceled effect's finally clear a still-active sibling's Boolean.
@@ -864,7 +892,8 @@ private fun GalleryViewerSnapshot(
                     onToggleChrome = {
                         if (detailsShownMedia != null) settleDetails(false)
                         else chromeVisible = !chromeVisible
-                    }
+                    },
+                    playerHost = videoPlayerHost
                 )
             } else {
                 PhotoPage(media, page, items.size, focused, focused && !rapidlyChanging,
@@ -1428,7 +1457,8 @@ private fun ViewerVideoPage(
     media: MediaRecord, focused: Boolean, rapidlyChanging: Boolean,
     chromeVisible: Boolean, resumePositionMs: Long,
     onSavePosition: (Long) -> Unit, onLivePosition: ((() -> Long)?) -> Unit,
-    onToggleChrome: () -> Unit
+    onToggleChrome: () -> Unit,
+    playerHost: ViewerVideoPlayerHost<ExoPlayer>? = null
 ) {
     var videoSettled by remember(media.uri, focused, rapidlyChanging) {
         mutableStateOf(false)
@@ -1465,7 +1495,8 @@ private fun ViewerVideoPage(
                     poster = {
                         MediaPreview(media, Modifier.fillMaxSize().clearAndSetSemantics {},
                             ContentScale.Fit, 700)
-                    })
+                    },
+                    playerHost = playerHost)
             }
         } else {
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-poster"),
@@ -1927,6 +1958,273 @@ internal class ViewerBodyRecompositionProbe(
 internal val LocalViewerBodyRecompositionProbe =
     staticCompositionLocalOf<ViewerBodyRecompositionProbe?> { null }
 
+/** PERF-VIDEO-1 (#1223): opt-in emulator timing probe; null in the real viewer. */
+internal class ViewerVideoTimingProbe {
+    data class LandingSample(
+        val index: Int,
+        val compositionMs: Double,
+        val playerBuildMs: Double,
+        val playerViewCreateMs: Double,
+        val attachSwapMs: Double,
+        val mountToFirstFrameMs: Double,
+        val createdPlayer: Boolean
+    )
+    data class SeekSample(
+        val step: Int,
+        val targetMs: Long,
+        val openMs: Double,
+        val fetchMs: Double,
+        val totalMs: Double,
+        val openedRetriever: Boolean,
+        val gotFrame: Boolean
+    )
+    private val landingsList = mutableListOf<LandingSample>()
+    private val seekList = mutableListOf<SeekSample>()
+    val playerCreateCount = java.util.concurrent.atomic.AtomicInteger(0)
+    val playerReleaseCount = java.util.concurrent.atomic.AtomicInteger(0)
+    val retrieverOpenCount = java.util.concurrent.atomic.AtomicInteger(0)
+    val retrieverReleaseCount = java.util.concurrent.atomic.AtomicInteger(0)
+    val staleFrameDropCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+    @Synchronized fun recordLanding(sample: LandingSample) { landingsList += sample }
+    @Synchronized fun snapshotLandings(): List<LandingSample> = landingsList.toList()
+    @Synchronized fun recordSeek(sample: SeekSample) { seekList += sample }
+    @Synchronized fun snapshotSeekSamples(): List<SeekSample> = seekList.toList()
+}
+internal val LocalViewerVideoTimingProbe =
+    staticCompositionLocalOf<ViewerVideoTimingProbe?> { null }
+
+/**
+ * PERF-VIDEO-1 (#1223): viewer-lifetime owner for a single lazily created video
+ * player. Construction and all player operations stay on the application main
+ * looper (never on a worker thread and never during composition).
+ */
+internal class ViewerVideoPlayerHost<P>(
+    private val createPlayer: () -> P,
+    private val loadMedia: (P, uri: String, startPositionMs: Long) -> Unit,
+    private val pausePlayer: (P) -> Unit,
+    private val stopAndClearPlayer: (P) -> Unit,
+    private val releasePlayer: (P) -> Unit,
+    private val checkMainThread: () -> Unit = {}
+) {
+    data class AcquireResult<P>(
+        val player: P,
+        val token: Long,
+        val created: Boolean,
+        val createNanos: Long,
+        val swapNanos: Long
+    )
+
+    private var player: P? = null
+    private var activeToken: Long = 0L
+    private var nextToken: Long = 0L
+    private var activeForceDetach: ((P) -> Unit)? = null
+    private var closed: Boolean = false
+    var isBackgrounded: Boolean by mutableStateOf(false)
+        private set
+    var foregroundEpoch: Int by mutableIntStateOf(0)
+        private set
+
+    fun hasPlayer(): Boolean = player != null
+    fun isOwner(token: Long): Boolean = token != 0L && activeToken == token && player != null
+
+    fun acquireAndLoad(
+        uri: String,
+        startPositionMs: Long,
+        beforePrepare: (P, Long) -> Unit = { _, _ -> },
+        onForceDetach: (P) -> Unit = {}
+    ): AcquireResult<P>? {
+        checkMainThread()
+        if (closed || isBackgrounded) return null
+        val existing = player
+        if (existing != null && activeToken != 0L) {
+            val previousDetach = activeForceDetach
+            activeToken = 0L
+            activeForceDetach = null
+            previousDetach?.invoke(existing)
+            stopAndClearPlayer(existing)
+        }
+        var created = false
+        var createNanos = 0L
+        val target = player ?: run {
+            val t0 = System.nanoTime()
+            val built = createPlayer()
+            createNanos = System.nanoTime() - t0
+            player = built
+            created = true
+            built
+        }
+        val token = ++nextToken
+        activeToken = token
+        activeForceDetach = onForceDetach
+        beforePrepare(target, token)
+        val swapStart = System.nanoTime()
+        loadMedia(target, uri, startPositionMs)
+        val swapNanos = System.nanoTime() - swapStart
+        return AcquireResult(target, token, created, createNanos, swapNanos)
+    }
+
+    fun detach(token: Long, onActiveDetach: (P) -> Unit = {}) {
+        checkMainThread()
+        val current = player
+        if (current == null || activeToken != token || token == 0L) return
+        activeToken = 0L
+        activeForceDetach = null
+        onActiveDetach(current)
+        stopAndClearPlayer(current)
+    }
+
+    fun pauseIfActive() {
+        checkMainThread()
+        player?.let(pausePlayer)
+    }
+
+    fun releaseForBackground() {
+        checkMainThread()
+        isBackgrounded = true
+        releaseCurrentPlayer()
+    }
+
+    fun onForeground() {
+        checkMainThread()
+        if (closed) return
+        if (isBackgrounded) {
+            isBackgrounded = false
+            foregroundEpoch++
+        }
+    }
+
+    fun release() {
+        checkMainThread()
+        if (closed) return
+        closed = true
+        releaseCurrentPlayer()
+    }
+
+    private fun releaseCurrentPlayer() {
+        val current = player ?: return
+        val detachHook = activeForceDetach
+        activeToken = 0L
+        activeForceDetach = null
+        player = null
+        detachHook?.invoke(current)
+        releasePlayer(current)
+    }
+}
+
+private fun createAndroidViewerVideoPlayerHost(
+    appContext: android.content.Context,
+    timingProbe: ViewerVideoTimingProbe? = null
+): ViewerVideoPlayerHost<ExoPlayer> = ViewerVideoPlayerHost(
+    createPlayer = {
+        android.os.Trace.beginSection("atlas_video_player_create")
+        try {
+            ExoPlayer.Builder(appContext)
+                .setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
+                .setHandleAudioBecomingNoisy(true)
+                .build()
+        } finally {
+            android.os.Trace.endSection()
+            timingProbe?.playerCreateCount?.incrementAndGet()
+        }
+    },
+    loadMedia = { player, uri, startPositionMs ->
+        android.os.Trace.beginSection("atlas_video_player_swap")
+        try {
+            player.playWhenReady = false
+            player.setMediaItem(MediaItem.fromUri(Uri.parse(uri)), startPositionMs.coerceAtLeast(0L))
+            player.prepare()
+        } finally {
+            android.os.Trace.endSection()
+        }
+    },
+    pausePlayer = { player -> player.pause() },
+    stopAndClearPlayer = { player ->
+        player.playWhenReady = false
+        player.stop()
+        player.clearMediaItems()
+    },
+    releasePlayer = { player ->
+        player.release()
+        timingProbe?.playerReleaseCount?.incrementAndGet()
+    },
+    checkMainThread = {
+        check(Looper.myLooper() == Looper.getMainLooper()) {
+            "ViewerVideoPlayerHost requires the application main looper"
+        }
+    }
+)
+
+/**
+ * PERF-VIDEO-1 (#1223): gesture-scoped seek-preview retriever session.
+ * All methods run on one serialized background worker so open, frame fetches,
+ * and release never overlap on native MediaMetadataRetriever.
+ */
+internal class ViewerSeekPreviewSession<R, F>(
+    private val open: () -> R,
+    private val decode: (R, Long) -> F?,
+    private val close: (R) -> Unit
+) {
+    data class OpenOutcome(
+        val openedNow: Boolean,
+        val openNanos: Long,
+        val error: Throwable? = null
+    )
+    data class FetchOutcome<F>(
+        val frame: F?,
+        val openedNow: Boolean,
+        val openNanos: Long,
+        val fetchNanos: Long,
+        val error: Throwable? = null
+    )
+
+    private var retriever: R? = null
+    private var openFailed: Boolean = false
+    private var closed: Boolean = false
+    var lastError: Throwable? = null
+        private set
+
+    fun ensureOpen(): OpenOutcome {
+        if (closed || openFailed || retriever != null) return OpenOutcome(false, 0L)
+        val t0 = System.nanoTime()
+        return try {
+            retriever = open()
+            OpenOutcome(true, System.nanoTime() - t0)
+        } catch (e: Exception) {
+            openFailed = true
+            lastError = e
+            OpenOutcome(false, System.nanoTime() - t0, error = e)
+        }
+    }
+
+    fun fetchFrame(timeMs: Long): FetchOutcome<F> {
+        if (closed || openFailed) {
+            return FetchOutcome(null, openedNow = false, openNanos = 0L, fetchNanos = 0L, error = lastError)
+        }
+        val opened = ensureOpen()
+        val active = retriever ?: return FetchOutcome(
+            null, openedNow = false, openNanos = opened.openNanos, fetchNanos = 0L, error = opened.error ?: lastError
+        )
+        val t0 = System.nanoTime()
+        return try {
+            val frame = decode(active, timeMs)
+            FetchOutcome(frame, opened.openedNow, opened.openNanos, System.nanoTime() - t0)
+        } catch (e: Exception) {
+            lastError = e
+            FetchOutcome(null, opened.openedNow, opened.openNanos, System.nanoTime() - t0, error = e)
+        }
+    }
+
+    fun closeSession(): Boolean {
+        if (closed) return false
+        closed = true
+        val active = retriever ?: return false
+        retriever = null
+        runCatching { close(active) }
+        return true
+    }
+}
+
 /** Pause when leaving the foreground; never auto-resume on a later event. */
 internal fun viewerVideoMustPause(event: Lifecycle.Event): Boolean =
     event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP
@@ -1949,8 +2247,9 @@ internal fun viewerVideoTimecode(positionMs: Long): String {
 /**
  * Media3 only renders the decoded surface. The small, gallery-owned control
  * row lives above the unchanged filmstrip and bottom action pill, at the same
- * position for every video. Scrub frames are extracted on IO, only while the
- * seek thumb is held; no thumbnails are persisted or added to MediaStore.
+ * position for every video. Scrub frames are extracted on a single serialized
+ * gesture-scoped retriever on IO, only while the seek thumb is held; no
+ * thumbnails are persisted or added to MediaStore.
  */
 @Composable
 internal fun VideoPage(
@@ -1961,29 +2260,162 @@ internal fun VideoPage(
     chromeVisible: Boolean = true,
     onToggleChrome: () -> Unit = {},
     /** Drawn over the video surface until Media3 renders its first frame. */
-    poster: (@Composable () -> Unit)? = null
+    poster: (@Composable () -> Unit)? = null,
+    /** Viewer-lifetime player host; null falls back to a page-scoped lazy host. */
+    playerHost: ViewerVideoPlayerHost<ExoPlayer>? = null
 ) {
+    val timingProbe = LocalViewerVideoTimingProbe.current
+    val composeStartNanos = if (timingProbe != null) System.nanoTime() else 0L
+    android.os.Trace.beginSection("atlas_video_page_compose")
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
-    val player = remember(uri) {
-        ExoPlayer.Builder(context)
-            .setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
-            .setHandleAudioBecomingNoisy(true)
-            .build().apply {
-                setMediaItem(MediaItem.fromUri(Uri.parse(uri)))
-                if (resumePositionMs > 0) seekTo(resumePositionMs)
-                prepare()
-                playWhenReady = false
-            }
+    val activeHost = playerHost ?: remember {
+        createAndroidViewerVideoPlayerHost(context.applicationContext, timingProbe)
     }
+    // Standalone callers (Declutter, isolated tests) own their lazy host here.
+    // Declared before the page detach effect so the page saves its checkpoint first.
+    if (playerHost == null) {
+        DisposableEffect(activeHost, lifecycle) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (viewerVideoMustPause(event)) {
+                    activeHost.pauseIfActive()
+                }
+                if (event == Lifecycle.Event.ON_STOP) {
+                    activeHost.releaseForBackground()
+                } else if (event == Lifecycle.Event.ON_START) {
+                    activeHost.onForeground()
+                }
+            }
+            lifecycle.lifecycle.addObserver(observer)
+            if (!lifecycle.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                activeHost.releaseForBackground()
+            }
+            onDispose {
+                lifecycle.lifecycle.removeObserver(observer)
+                activeHost.release()
+            }
+        }
+    }
+
     val latestSavePosition by rememberUpdatedState(onSavePosition)
+    val latestLivePosition by rememberUpdatedState(onLivePosition)
+    val landingRecorder = remember(uri) {
+        object {
+            val mountNanos = System.nanoTime()
+            var compositionNanos = 0L
+            var playerBuildNanos = 0L
+            var playerViewCreateNanos = 0L
+            var attachSwapNanos = 0L
+            var createdPlayer = false
+            var recordedComposition = false
+            var recordedFirstFrame = false
+        }
+    }
+
+    var boundPlayer by remember(uri, activeHost) { mutableStateOf<ExoPlayer?>(null) }
+    var activeOwnerToken by remember(uri, activeHost) { mutableLongStateOf(0L) }
+    var activeListener by remember(uri, activeHost) {
+        mutableStateOf<androidx.media3.common.Player.Listener?>(null)
+    }
+    var videoView by remember(uri, activeHost) { mutableStateOf<PlayerView?>(null) }
+    var localResumePositionMs by remember(uri) { mutableLongStateOf(resumePositionMs.coerceAtLeast(0L)) }
     // The visible position and play intent follow Media3 (including completion).
     // Reading the player only on main also keeps Find Similar's live reader safe.
-    var playbackPositionMs by remember(player) { mutableLongStateOf(resumePositionMs.coerceAtLeast(0L)) }
-    var durationMs by remember(player) { mutableLongStateOf(0L) }
-    var playing by remember(player) { mutableStateOf(false) }
-    LaunchedEffect(player) {
-        while (true) {
+    var playbackPositionMs by remember(uri) { mutableLongStateOf(resumePositionMs.coerceAtLeast(0L)) }
+    var durationMs by remember(uri) { mutableLongStateOf(0L) }
+    var playing by remember(uri) { mutableStateOf(false) }
+    var firstFrameRendered by remember(uri) { mutableStateOf(false) }
+    var actuallyPlaying by remember(uri) { mutableStateOf(false) }
+
+    fun detachPageState(player: ExoPlayer) {
+        latestLivePosition(null)
+        val checkpoint = viewerPlaybackCheckpoint(
+            player.currentPosition, player.duration,
+            player.playbackState == androidx.media3.common.Player.STATE_ENDED
+        )
+        localResumePositionMs = checkpoint
+        latestSavePosition(checkpoint)
+        activeListener?.let { player.removeListener(it) }
+        activeListener = null
+        videoView?.let { view ->
+            if (view.player === player) view.player = null
+        }
+        boundPlayer = null
+        activeOwnerToken = 0L
+        firstFrameRendered = false
+        actuallyPlaying = false
+        playing = false
+    }
+
+    // Lazily acquire or reuse the single viewer ExoPlayer off the composition
+    // path on the main looper, attaching the listener before prepare().
+    LaunchedEffect(uri, activeHost, activeHost.foregroundEpoch) {
+        if (activeHost.isBackgrounded) return@LaunchedEffect
+        firstFrameRendered = false
+        actuallyPlaying = false
+        playing = false
+        val result = activeHost.acquireAndLoad(
+            uri = uri,
+            startPositionMs = localResumePositionMs,
+            beforePrepare = { player, token ->
+                val listener = object : androidx.media3.common.Player.Listener {
+                    override fun onRenderedFirstFrame() {
+                        if (activeHost.isOwner(token)) {
+                            firstFrameRendered = true
+                            if (timingProbe != null && !landingRecorder.recordedFirstFrame) {
+                                landingRecorder.recordedFirstFrame = true
+                                timingProbe.recordLanding(
+                                    ViewerVideoTimingProbe.LandingSample(
+                                        index = timingProbe.snapshotLandings().size,
+                                        compositionMs = landingRecorder.compositionNanos / 1_000_000.0,
+                                        playerBuildMs = landingRecorder.playerBuildNanos / 1_000_000.0,
+                                        playerViewCreateMs = landingRecorder.playerViewCreateNanos / 1_000_000.0,
+                                        attachSwapMs = landingRecorder.attachSwapNanos / 1_000_000.0,
+                                        mountToFirstFrameMs = (System.nanoTime() - landingRecorder.mountNanos) / 1_000_000.0,
+                                        createdPlayer = landingRecorder.createdPlayer
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        if (activeHost.isOwner(token)) {
+                            actuallyPlaying = isPlaying
+                        }
+                    }
+                }
+                activeListener = listener
+                player.addListener(listener)
+                latestLivePosition {
+                    if (activeHost.isOwner(token)) player.currentPosition else localResumePositionMs
+                }
+            },
+            onForceDetach = { player -> detachPageState(player) }
+        ) ?: return@LaunchedEffect
+        landingRecorder.createdPlayer = result.created
+        landingRecorder.playerBuildNanos = result.createNanos
+        landingRecorder.attachSwapNanos = result.swapNanos
+        activeOwnerToken = result.token
+        boundPlayer = result.player
+        actuallyPlaying = result.player.isPlaying
+    }
+
+    DisposableEffect(uri, activeHost) {
+        onDispose {
+            val token = activeOwnerToken
+            if (token != 0L) {
+                activeHost.detach(token) { player -> detachPageState(player) }
+            } else {
+                latestLivePosition(null)
+                videoView?.player = null
+            }
+        }
+    }
+
+    LaunchedEffect(boundPlayer, activeOwnerToken) {
+        val player = boundPlayer ?: return@LaunchedEffect
+        val token = activeOwnerToken
+        while (activeHost.isOwner(token)) {
             playbackPositionMs = player.currentPosition.coerceAtLeast(0L)
             durationMs = player.duration.takeIf { it > 0L } ?: 0L
             playing = player.playWhenReady &&
@@ -1991,83 +2423,135 @@ internal fun VideoPage(
             delay(180)
         }
     }
-    // A user may start playback then background ATLAS, lock the phone, or
-    // open another activity. Pause before invisible; no automatic resume.
-    DisposableEffect(player, lifecycle) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (viewerVideoMustPause(event)) player.pause()
-        }
-        lifecycle.lifecycle.addObserver(observer)
-        if (!lifecycle.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-            player.pause()
-        onDispose { lifecycle.lifecycle.removeObserver(observer) }
-    }
-    val latestLivePosition by rememberUpdatedState(onLivePosition)
-    DisposableEffect(player) {
-        latestLivePosition { player.currentPosition }
-        onDispose {
-            latestLivePosition(null)
-            latestSavePosition(viewerPlaybackCheckpoint(
-                player.currentPosition, player.duration,
-                player.playbackState == androidx.media3.common.Player.STATE_ENDED))
-            player.release()
-        }
-    }
-    // Declared after the release effect, so it is disposed first.
-    var firstFrameRendered by remember(player) { mutableStateOf(false) }
-    var actuallyPlaying by remember(player) { mutableStateOf(player.isPlaying) }
-    DisposableEffect(player) {
-        val listener = object : androidx.media3.common.Player.Listener {
-            override fun onRenderedFirstFrame() { firstFrameRendered = true }
-            override fun onIsPlayingChanged(isPlaying: Boolean) { actuallyPlaying = isPlaying }
-        }
-        player.addListener(listener)
-        actuallyPlaying = player.isPlaying
-        onDispose { player.removeListener(listener) }
-    }
 
-    var seeking by remember(player) { mutableStateOf(false) }
-    var seekFraction by remember(player) { mutableFloatStateOf(0f) }
-    var resumeAfterSeeking by remember(player) { mutableStateOf(false) }
+    var seeking by remember(uri) { mutableStateOf(false) }
+    var seekFraction by remember(uri) { mutableFloatStateOf(0f) }
+    var resumeAfterSeeking by remember(uri) { mutableStateOf(false) }
     val progress = if (seeking) seekFraction else if (durationMs > 0L)
         (playbackPositionMs.toDouble() / durationMs.toDouble()).toFloat().coerceIn(0f, 1f)
         else 0f
     val targetMs = if (seeking) viewerVideoSeekPosition(durationMs, seekFraction) else null
     var seekPreview by remember(uri) { mutableStateOf<Bitmap?>(null) }
-    // Changing the target cancels the previous request; a bounded 240x135
-    // frame is decoded only after the finger has held its latest position.
-    LaunchedEffect(uri, targetMs) {
+    val latestTargetMs = rememberUpdatedState(targetMs)
+    val latestDurationMs = rememberUpdatedState(durationMs)
+    val latestSeekUri = rememberUpdatedState(uri)
+    val latestSeeking = rememberUpdatedState(seeking)
+    var seekGestureEpoch by remember { mutableLongStateOf(0L) }
+
+    // One MediaMetadataRetriever per seek gesture: opened once on drag start on
+    // a single serialized IO worker, reused across scrub positions, and released
+    // on that same serialized worker when the drag ends or the page/URI changes.
+    LaunchedEffect(uri, seeking) {
         seekPreview = null
-        val timeMs = targetMs ?: return@LaunchedEffect
-        if (durationMs <= 0L) return@LaunchedEffect
-        delay(100)
-        seekPreview = withContext(Dispatchers.IO) {
-            val retriever = MediaMetadataRetriever()
-            try {
-                retriever.setDataSource(context, Uri.parse(uri))
-                retriever.getScaledFrameAtTime(
-                    timeMs.coerceAtMost(Long.MAX_VALUE / 1_000L) * 1_000L,
-                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 135)
-            } catch (_: Exception) {
-                // Revoked or corrupt media: leave the preview empty, never
-                // expose a URI or interfere with Media3 playback.
-                null
-            } finally {
-                runCatching { retriever.release() }
+        if (!seeking) return@LaunchedEffect
+        val gestureId = ++seekGestureEpoch
+        val seekDispatcher = Dispatchers.IO.limitedParallelism(1)
+        val session = ViewerSeekPreviewSession<MediaMetadataRetriever, Bitmap>(
+            open = {
+                android.os.Trace.beginSection("atlas_video_seek_open")
+                try {
+                    MediaMetadataRetriever().apply {
+                        setDataSource(context, Uri.parse(uri))
+                    }
+                } finally {
+                    android.os.Trace.endSection()
+                }
+            },
+            decode = { retriever, timeMs ->
+                android.os.Trace.beginSection("atlas_video_seek_frame")
+                try {
+                    retriever.getScaledFrameAtTime(
+                        timeMs.coerceAtMost(Long.MAX_VALUE / 1_000L) * 1_000L,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 135
+                    )
+                } finally {
+                    android.os.Trace.endSection()
+                }
+            },
+            close = { retriever -> runCatching { retriever.release() } }
+        )
+        try {
+            val earlyOpen = withContext(seekDispatcher) { session.ensureOpen() }
+            if (earlyOpen.openedNow) {
+                timingProbe?.retrieverOpenCount?.incrementAndGet()
+            }
+            var pendingOpenNanos = if (earlyOpen.openedNow) earlyOpen.openNanos else 0L
+            var pendingOpenedFlag = earlyOpen.openedNow
+            snapshotFlow { latestTargetMs.value }
+                .distinctUntilChanged()
+                .collectLatest { requestedMs ->
+                    val timeMs = requestedMs ?: return@collectLatest
+                    if (latestDurationMs.value <= 0L) return@collectLatest
+                    delay(100)
+                    val outcome = withContext(seekDispatcher) {
+                        session.fetchFrame(timeMs)
+                    }
+                    val totalOpenNanos = pendingOpenNanos + outcome.openNanos
+                    val openedHere = pendingOpenedFlag || outcome.openedNow
+                    pendingOpenNanos = 0L
+                    pendingOpenedFlag = false
+                    if (outcome.openedNow) {
+                        timingProbe?.retrieverOpenCount?.incrementAndGet()
+                    }
+                    val stillValid = seekGestureEpoch == gestureId &&
+                        latestSeeking.value &&
+                        latestSeekUri.value == uri &&
+                        latestTargetMs.value == timeMs
+                    if (stillValid) {
+                        seekPreview = outcome.frame
+                        timingProbe?.recordSeek(
+                            ViewerVideoTimingProbe.SeekSample(
+                                step = timingProbe.snapshotSeekSamples().size,
+                                targetMs = timeMs,
+                                openMs = totalOpenNanos / 1_000_000.0,
+                                fetchMs = outcome.fetchNanos / 1_000_000.0,
+                                totalMs = (totalOpenNanos + outcome.fetchNanos) / 1_000_000.0,
+                                openedRetriever = openedHere,
+                                gotFrame = outcome.frame != null
+                            )
+                        )
+                    } else {
+                        timingProbe?.staleFrameDropCount?.incrementAndGet()
+                    }
+                }
+        } finally {
+            withContext(NonCancellable + seekDispatcher) {
+                if (session.closeSession()) {
+                    timingProbe?.retrieverReleaseCount?.incrementAndGet()
+                }
+            }
+            if (seekGestureEpoch == gestureId) {
+                seekPreview = null
             }
         }
     }
 
-    val videoView = remember(player) {
-        PlayerView(context).apply {
-            this.player = player
-            useController = false
-        }
-    }
-    PlaybackKeepScreenOn(videoView, actuallyPlaying)
+    videoView?.let { PlaybackKeepScreenOn(it, actuallyPlaying) }
     Box(Modifier.fillMaxSize()) {
-        key(player) {
-            AndroidView(factory = { videoView }, modifier = Modifier.fillMaxSize())
+        val activePlayer = boundPlayer
+        if (activePlayer != null) {
+            key(uri, activeOwnerToken) {
+                AndroidView(
+                    factory = { ctx ->
+                        val viewStart = System.nanoTime()
+                        PlayerView(ctx).apply {
+                            useController = false
+                            this.player = activePlayer
+                        }.also { view ->
+                            landingRecorder.playerViewCreateNanos = System.nanoTime() - viewStart
+                            videoView = view
+                        }
+                    },
+                    update = { view ->
+                        if (view.player !== activePlayer) view.player = activePlayer
+                    },
+                    onRelease = { view ->
+                        view.player = null
+                        if (videoView === view) videoView = null
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
         if (poster != null && viewerVideoLayers(focused = true, rapidlyChanging = false,
                 settled = true, firstFrameRendered = firstFrameRendered).poster) {
@@ -2113,6 +2597,7 @@ internal fun VideoPage(
                     .testTag("atlas-video-controls")) {
                     IconButton(
                         onClick = {
+                            val player = boundPlayer ?: return@IconButton
                             if (player.playWhenReady) player.pause()
                             else {
                                 if (player.playbackState ==
@@ -2130,6 +2615,7 @@ internal fun VideoPage(
                     Slider(
                         value = progress,
                         onValueChange = { value ->
+                            val player = boundPlayer ?: return@Slider
                             if (!seeking) {
                                 resumeAfterSeeking = player.playWhenReady
                                 player.pause()
@@ -2138,15 +2624,18 @@ internal fun VideoPage(
                             seekFraction = value.coerceIn(0f, 1f)
                         },
                         onValueChangeFinished = {
+                            val player = boundPlayer
                             if (seeking) {
-                                val atMs = viewerVideoSeekPosition(durationMs, seekFraction)
-                                player.seekTo(atMs)
-                                playbackPositionMs = atMs
-                                if (resumeAfterSeeking) player.play()
+                                if (player != null) {
+                                    val atMs = viewerVideoSeekPosition(durationMs, seekFraction)
+                                    player.seekTo(atMs)
+                                    playbackPositionMs = atMs
+                                    if (resumeAfterSeeking) player.play()
+                                }
                                 seeking = false
                             }
                         },
-                        enabled = durationMs > 0L,
+                        enabled = durationMs > 0L && boundPlayer != null,
                         colors = SliderDefaults.colors(
                             thumbColor = Color.White,
                             activeTrackColor = Color.White,
@@ -2162,6 +2651,11 @@ internal fun VideoPage(
             }
         }
     }
+    if (timingProbe != null && !landingRecorder.recordedComposition) {
+        landingRecorder.recordedComposition = true
+        landingRecorder.compositionNanos = System.nanoTime() - composeStartNanos
+    }
+    android.os.Trace.endSection()
 }
 
 /** Keep only the playback host awake, never the whole Activity or a background player. */
