@@ -130,7 +130,6 @@ class ViewerVideoChromeJourneyTest {
                     )
                     assertVideoControlsClearLandscapeCutout(
                         requireNotNull(window), cutoutForensics, theme) { insetSample }
-                    )
                     saveUiEvidence("viewer-142-video-landscape-cutout-$theme.png")
                     recorder.capture("video/short/$theme/landscape/shown",
                         "viewer-142-video-landscape-cutout-$theme.png", insetSample)
