@@ -91,10 +91,11 @@ case "$mode" in
   # must not hide the rendered proof, and the pull must never change the job's
   # exit status: any failure here is logged and swallowed.
   pull-on-exit)
-    if ( set +e; timeout 300 bash "${BASH_SOURCE[0]}" pull-some ); then
-      :
-    else
-      echo "::warning::UI-evidence pull on exit failed; the job's own exit status is unchanged"
+    pull_status=0
+    ( set +e; timeout 300 bash "${BASH_SOURCE[0]}" pull-some ) || pull_status=$?
+    if [ "$pull_status" -ne 0 ]; then
+      # 124 is timeout(1)'s own status: the pull hit the 300 s limit.
+      echo "::warning::UI-evidence pull on exit failed with status ${pull_status} (124 = 300 s timeout); the job's own exit status is unchanged"
     fi
     exit 0
     ;;

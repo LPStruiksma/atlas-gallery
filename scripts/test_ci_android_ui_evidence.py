@@ -275,6 +275,8 @@ class EvidenceCollectionTest(unittest.TestCase):
             with self.subTest(label):
                 proc, _, _ = self.run_script("pull-on-exit", **kwargs)
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                if label != "no directory":  # nothing to pull is not a failure
+                    self.assertRegex(proc.stdout + proc.stderr, r"failed with status [1-9][0-9]*")
 
     def test_emulator_script_pulls_evidence_on_any_exit(self):
         script = Path(__file__).with_name("ci_android_upgrade_emulator.sh").read_text()
