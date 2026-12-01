@@ -39,9 +39,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  *
  * The rule also keeps the test display awake until the inner Compose rule has
  * closed its ActivityScenario. Long Compose-only journeys may perform no
- * physical input for longer than the emulator's screen-off timeout; Android
- * then leaves the Activity PAUSED and ActivityScenario.close() cannot observe
- * DESTROYED. The wake lock is test-APK-only and released after inner-rule
+ * physical input for longer than the emulator's screen-off timeout; if the
+ * display sleeps, Android can leave the Activity PAUSED and teardown cannot
+ * observe DESTROYED. The wake lock is test-APK-only and released after inner-rule
  * teardown. Lifecycle, power, focus, IME and accessibility-window state are
  * retained in a thrown teardown diagnostic.
  */
@@ -222,9 +222,9 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
 
     /** What `wm size` and `wm density` report: the mode in force and whether it is an override. */
     private fun display(): DisplayState? {
-        val sizes = Regex("""size:\\s*(\\d+x\\d+)""").findAll(shell("wm size"))
+        val sizes = Regex("""size:\s*(\d+x\d+)""").findAll(shell("wm size"))
             .map { it.groupValues[1] }.toList()
-        val densities = Regex("""density:\\s*(\\d+)""").findAll(shell("wm density"))
+        val densities = Regex("""density:\s*(\d+)""").findAll(shell("wm density"))
             .mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
         val size = sizes.lastOrNull() ?: return null
         val density = densities.lastOrNull()?.takeIf { it > 0 } ?: return null
