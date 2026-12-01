@@ -124,6 +124,7 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
                     if (found?.mode == wanted) {
                         Log.i(TAG, "display already $wanted, navigation bar ${navigationBar()}; not changed")
                         base.evaluate()
+                        return
                     } else {
                         changeDisplay("wm size ${wanted.size}", "wm density ${wanted.density}")
                         try {
