@@ -53,8 +53,8 @@ These are static proposed-target checks, not runtime or device evidence. The exp
 |---|---|---|
 | MEASURED, three-button | [run 44627923073](https://github.com/LPStruiksma/atlas-gallery/actions/runs/44627923073), artifact `ATLAS-android-UI-evidence-shard-0`, `ui-evidence/viewer-609-photo.json` (13 frames) and `viewer-609-video.json` (16 frames); PNGs in `ATLAS-android-UI-evidence` | Window, density, insets, cutout and current semantic bounds |
 | MEASURED, gesture navigation (current viewer) | [run 44869342120](https://github.com/LPStruiksma/atlas-gallery/actions/runs/44869342120), evidence head `9600527142706cf8cc6d252d73a52a4af1fe8232`, copied to [`gesture-833-input.json`](gesture-833-input.json) | `*-gesture` viewports: side back zones, mandatory edges, safeDrawing and cutout. Emulator, not a physical S24+ |
-| COPIED extract | [`measured-baseline.json`](measured-baseline.json), written by [`extract_baseline.py`](extract_baseline.py) | The only measured input of the generator |
-| PROPOSED | [`generate_target.py`](generate_target.py) → [`target-geometry.json`](target-geometry.json), [`tables.md`](tables.md), [`svg/`](svg/) | Every target rectangle, check and diagram |
+| COPIED extract | [`measured-baseline.json`](measured-baseline.json), written by [`extract_baseline.py`](extract_baseline.py) | Measured three-button input of the generator (the other measured input is `gesture-833-input.json`, above) |
+| PROPOSED | [`generate_target.py`](generate_target.py) → [`target-geometry.json`](target-geometry.json), [`tables.md`](tables.md), [`GESTURE_NAV.md`](GESTURE_NAV.md), [`svg/`](svg/), [`boards/*.svg`](boards/) | Every target rectangle, check and diagram. `boards/*.png` are rendered from the board SVGs by [`render_boards.mjs`](render_boards.mjs), not by the generator |
 | Rules | #654 / #665 Quiet Frame v3 (look, structure), [Samsung parity §1/§6](../../product/SAMSUNG_PARITY_SPEC.md) (**features and behaviour only**), [OWNER_INTENT](../../OWNER_INTENT.md) | Constants below |
 
 Host for all measurements: GitHub API 35 x86_64 `pixel_6` emulator with

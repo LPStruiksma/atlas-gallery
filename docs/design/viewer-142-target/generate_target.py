@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""DESIGN-8T #627: proposed Lapis Atlas (Quiet Frame v3) viewer target geometry.
+"""DESIGN-8T #627 / DESIGN-8R3 #905: proposed Lapis Atlas (Quiet Frame v3) viewer target geometry.
 
 One geometry model produces every number, table and SVG in this folder, so the
 diagrams cannot drift from the tables. Run from anywhere:
 
     python3 docs/design/viewer-142-target/generate_target.py
 
-Inputs:  measured-baseline.json (copied from emulator artifacts by
-         extract_baseline.py; MEASURED values).
-Outputs: target-geometry.json, tables.md and svg/*.svg (PROPOSED values).
-
+Inputs (both MEASURED, current viewer only):
+         measured-baseline.json  three-button #616 frames, copied from emulator artifacts by
+                                 extract_baseline.py;
+         gesture-833-input.json  gesture-navigation #833 frames (px), with provenance.
+Outputs: target-geometry.json, tables.md, GESTURE_NAV.md, svg/*.svg and boards/*.svg (PROPOSED
+         values). boards/*.png are rendered from boards/*.svg separately by render_boards.mjs
+         (Playwright); this script does not write PNGs.
 Units are dp unless named px. Origin is the window's top-left corner.
 Everything the model *proposes* is a target, not an observation. Text widths
 are estimates (see TEXT_EM) and must be re-measured on the implementation PR.
