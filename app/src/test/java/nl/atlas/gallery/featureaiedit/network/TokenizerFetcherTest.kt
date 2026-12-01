@@ -3,6 +3,7 @@ package nl.atlas.gallery.featureaiedit.network
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
@@ -110,11 +111,33 @@ class TokenizerFetcherTest {
         }
     }
 
-    @Test fun oversizedErrorBodyIsBoundedAndMarked() = runBlocking {
-        val big = ByteArray(TokenizerHttpException.ERROR_BODY_LIMIT + 10) { 'x'.code.toByte() }
+    @Test fun errorBodyReadFailureKeepsPartialBytesAndOriginalException() = runBlocking {
+        val failure = IOException("stream reset")
         val connection = object : HttpURLConnection(URL(TokenizerFetcher.MODEL_URL)) {
             override fun getResponseCode() = 500
-            override fun getResponseMessage() = "boom"
+            override fun getResponseMessage(): String = throw IOException("no reason")
+            override fun getErrorStream(): InputStream = object : InputStream() {
+                var i = 0
+                override fun read(): Int = if (i < 4) "boom".toByteArray()[i++].toInt() else throw failure
+            }
+            override fun disconnect() = Unit
+            override fun usingProxy() = false
+            override fun connect() = Unit
+        }
+        val error = runCatching { TokenizerFetcher(connectionFactory = { connection }).fetch(part) {} }
+            .exceptionOrNull() as TokenizerHttpException
+        assertEquals(500, error.status)
+        assertEquals("boom", error.errorBody)
+        assertTrue(error.diagnosticFailures.contains(failure))
+        assertTrue(error.diagnosticFailures.any { it.message == "no reason" })
+        assertTrue(error.suppressed.contains(failure))
+        assertTrue(error.message!!.contains("stream reset"))
+    }
+
+    @Test fun largeErrorBodyIsKeptInFullUpToTheDownloadBound() = runBlocking {
+        val big = ByteArray(300_000) { 'x'.code.toByte() }
+        val connection = object : HttpURLConnection(URL(TokenizerFetcher.MODEL_URL)) {
+            override fun getResponseCode() = 500
             override fun getErrorStream(): InputStream = ByteArrayInputStream(big)
             override fun disconnect() = Unit
             override fun usingProxy() = false
@@ -122,8 +145,8 @@ class TokenizerFetcherTest {
         }
         val error = runCatching { TokenizerFetcher(connectionFactory = { connection }).fetch(part) {} }
             .exceptionOrNull() as TokenizerHttpException
-        assertTrue(error.truncated)
-        assertEquals(TokenizerHttpException.ERROR_BODY_LIMIT, error.errorBody.length)
+        assertFalse(error.truncated)
+        assertEquals(big.size, error.errorBody.length)
     }
 
     private class FakeConnection(
