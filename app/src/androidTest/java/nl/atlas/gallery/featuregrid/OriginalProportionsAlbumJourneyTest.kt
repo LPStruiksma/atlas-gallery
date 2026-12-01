@@ -113,7 +113,7 @@ class OriginalProportionsAlbumJourneyTest {
         val seen = mutableSetOf<Int>()
         waitFor(fixtureTile)
         compose.waitForIdle()
-        checkVisibleTiles(compose, seen)
+        checkVisibleTiles(compose, seen, requireAny = false)
         saveUiEvidence(evidence)
         // Anything below the fold: scroll each unchecked shape into view too.
         for (step in ALBUM_SIZES.indices.map { it + 1 }) {
@@ -260,7 +260,11 @@ private val fixtureTile = SemanticsMatcher("synthetic real-ratio tile") { node -
  * its row hit the height cap), and every sampled pixel, edge to edge, is the
  * photo's own colour. Rows other than the last fill the gallery width.
  */
-private fun checkVisibleTiles(compose: ComposeTestRule, seen: MutableSet<Int>) {
+private fun checkVisibleTiles(
+    compose: ComposeTestRule,
+    seen: MutableSet<Int>,
+    requireAny: Boolean = true
+) {
     val nodes = compose.onAllNodes(fixtureTile).fetchSemanticsNodes()
     val gallery = compose.onAllNodes(hasTestTag("atlas-ratio-gallery"))
         .fetchSemanticsNodes().single()
@@ -280,7 +284,9 @@ private fun checkVisibleTiles(compose: ComposeTestRule, seen: MutableSet<Int>) {
     // edge) and timed out on them. Only a tile whose whole layout size is on
     // screen is checked here; a cut one is scrolled into view by the caller.
     val visible = nodes.filter { it.boundsInRoot.isFullyInside(galleryBounds) && it.isWholeOnScreen() }
-    assertTrue("no fully visible fixture tiles", visible.isNotEmpty())
+    // BRAND-L8 (#661): a capped tall photo can leave no whole tile on the first look;
+    // the caller aligns each unchecked shape and asserts every shape was seen.
+    if (requireAny) assertTrue("no fully visible fixture tiles", visible.isNotEmpty())
     // BRAND-L8 (#661): one tall ORIGINAL photo can fill the viewport and sit
     // clipped at an edge; the per-shape loop aligns each one, and the caller
     // asserts every shape was checked.
