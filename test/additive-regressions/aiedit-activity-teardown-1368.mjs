@@ -71,6 +71,16 @@ test('S24 display rule retains full throwables from diagnostic snapshot failures
       `snapshot must read ${field} through captureField so failures retain full throwables`,
     );
   }
+  assert.match(
+    snapshotBody,
+    /interactiveUiAutomation\(\)\.windows/,
+    'snapshot must enable FLAG_RETRIEVE_INTERACTIVE_WINDOWS via interactiveUiAutomation() before reading windows',
+  );
+  assert.doesNotMatch(
+    snapshotBody,
+    /instrumentation\.uiAutomation\.windows/,
+    'bare instrumentation.uiAutomation.windows returns an empty list in a fresh process',
+  );
   const diagTest = read('app/src/androidTest/java/nl/atlas/gallery/S24DisplayRuleDiagnosticsTest.kt');
   assert.match(diagTest, /fun diagnosticSnapshotFailuresRetainFullThrowableCauseAndSuppressed\(\)/);
 });

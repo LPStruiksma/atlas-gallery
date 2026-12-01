@@ -87,7 +87,7 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
                     }
                     val finishing = captureField(event, "finishing") { activity?.isFinishing }
                     val windows = captureField(event, "windows") {
-                        instrumentation.uiAutomation.windows.joinToString(
+                        interactiveUiAutomation().windows.joinToString(
                             prefix = "[", postfix = "]", separator = ";"
                         ) { window ->
                             "type=${window.type},title=${window.title},active=${window.isActive}," +
