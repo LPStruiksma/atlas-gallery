@@ -9,6 +9,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,9 +18,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.featureaiedit.network.HttpsModelFetcher
 import nl.atlas.gallery.featureidentity.local.IdentityModelManifest
 import nl.atlas.gallery.featureidentity.local.IdentityModelStore
@@ -114,19 +119,23 @@ class IdentityModelInstaller private constructor(
         scope.launch(Dispatchers.IO) { startNow() }
     }
 
-    private fun startNow() {
+    /** The id of the unique work now queued or running for this set, or null when nothing was started. */
+    private fun startNow(): UUID? {
         val set = install(context, entries)
-        if (set.blocked() || set.installed()) { refused.value = null; diskTick.value++; return }
-        if (!set.enoughSpace()) { refused.value = InstallFailure.NOT_ENOUGH_SPACE; return }
+        if (set.blocked() || set.installed()) { refused.value = null; diskTick.value++; return null }
+        if (!set.enoughSpace()) { refused.value = InstallFailure.NOT_ENOUGH_SPACE; return null }
         refused.value = null
         prefs.edit().remove(DISMISSED).apply()
-        val request = OneTimeWorkRequestBuilder<IdentityModelInstallWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-            .addTag(workName)
-            .build()
-        workManager.enqueueUniqueWork(workName, ExistingWorkPolicy.KEEP, request)
+        // KEEP joins a queued or running install; a finished one is replaced by a new run.
+        workManager.enqueueUniqueWork(workName, ExistingWorkPolicy.KEEP, request()).result.get()
+        return latestInfo()?.id
     }
+
+    private fun request() = OneTimeWorkRequestBuilder<IdentityModelInstallWorker>()
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+        .addTag(workName)
+        .build()
 
     /**
      * The user's Cancel, whether the work is queued (waiting for a connection or a retry), running
