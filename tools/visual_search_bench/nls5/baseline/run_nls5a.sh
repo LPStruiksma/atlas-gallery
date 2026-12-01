@@ -45,6 +45,7 @@ $PY -m unittest discover -s "$HERE" -p 'test_*.py'
 if [ "${NLS5_REBUILD_SLICE:-0}" = 1 ]; then
   $PY "$B/nls5/crops/build_outfit_slice.py" --oi-dir "$C/data" --out-dir "$C/outfit_rebuilt"
   cmp "$C/outfit_rebuilt/outfit_manifest.csv" "$B/nls5/crops/data/outfit_manifest.csv"
+  cmp "$C/outfit_rebuilt/outfit_judgments.csv" "$B/nls5/crops/data/outfit_judgments.csv"
 fi
 $PY "$B/fetch_images.py" --manifest "$B/data/nls0_manifest.csv" \
   --metadata "$C/data/train-images-boxable-with-rotation.csv" \
