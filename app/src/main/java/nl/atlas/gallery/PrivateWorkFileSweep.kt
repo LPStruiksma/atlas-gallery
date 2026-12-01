@@ -34,6 +34,9 @@ internal object PrivateWorkFileSweep {
 
     data class Report(val deleted: List<String>, val retained: List<String>, val failures: List<String>)
 
+    /** A subtree whose contents could not be listed: the whole candidate is retained, never aged by its own mtime. */
+    private class Unenumerable(val path: String) : Exception("listFiles() returned null for $path")
+
     fun avatarPrefix(epoch: String): String = sha(epoch).take(16)
     fun avatarName(epoch: String, faceUid: String): String = avatarPrefix(epoch) + "-" + sha("$epoch|$faceUid").take(16) + ".jpg"
 
@@ -58,7 +61,7 @@ internal object PrivateWorkFileSweep {
             when {
                 !dir.isDirectory -> retained += "$AI_EDIT/$name (not a folder)"
                 name in keep.aiEditSessions -> retained += "$AI_EDIT/$name (live or restored)"
-                now - newest(dir) < MAX_AGE_MS -> retained += "$AI_EDIT/$name (recent)"
+                recentOrUnknown(dir, now, failures) -> retained += "$AI_EDIT/$name (recent or not fully readable)"
                 else -> drop(dir, "$AI_EDIT/$name")
             }
         }
@@ -73,7 +76,7 @@ internal object PrivateWorkFileSweep {
                 !dir.isDirectory -> retained += "$label (not a folder)"
                 owner == null -> retained += "$label (legacy, no provable owner)"
                 owner in keep.swapCallerSessions -> retained += "$label (live or restored)"
-                now - newest(dir) < MAX_AGE_MS -> retained += "$label (recent)"
+                recentOrUnknown(dir, now, failures) -> retained += "$label (recent or not fully readable)"
                 else -> drop(dir, label)
             }
         }
@@ -94,9 +97,17 @@ internal object PrivateWorkFileSweep {
         return dir.listFiles()?.filter { !isLink(it) }
     }
 
+    /** True (retain) when anything inside is recent, or a subtree could not be enumerated (recorded in [failures]). */
+    private fun recentOrUnknown(dir: File, now: Long, failures: MutableList<String>): Boolean = try {
+        now - newest(dir) < MAX_AGE_MS
+    } catch (e: Unenumerable) {
+        failures += "${dir.name}: retained, ${e.message}"; true
+    }
+
     private fun newest(dir: File): Long {
         var t = dir.lastModified()
-        dir.listFiles()?.forEach { c ->
+        val list = dir.listFiles() ?: throw Unenumerable(dir.path)
+        list.forEach { c ->
             t = maxOf(t, c.lastModified())
             if (c.isDirectory && !isLink(c)) t = maxOf(t, newest(c))
         }
