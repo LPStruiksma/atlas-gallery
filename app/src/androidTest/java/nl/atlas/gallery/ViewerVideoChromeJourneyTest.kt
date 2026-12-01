@@ -462,7 +462,7 @@ private class LandscapeCutoutForensics {
 
     private fun shell(command: String): JSONObject {
         val wrapped = command +
-            " 2>&1; __atlas_cutout_status=\\$?; printf '\\\\n__ATLAS_EXIT_STATUS__=%s\\\\n' \\"\\$__atlas_cutout_status\\""
+            " 2>&1; __atlas_cutout_status=\$?; printf '\\n__ATLAS_EXIT_STATUS__=%s\\n' \"\$__atlas_cutout_status\""
         return try {
             val descriptor = instrumentation.uiAutomation.executeShellCommand(wrapped)
             val raw = android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor)
@@ -470,7 +470,7 @@ private class LandscapeCutoutForensics {
             val marker = "__ATLAS_EXIT_STATUS__="
             val markerAt = raw.lastIndexOf(marker)
             val status = if (markerAt >= 0) {
-                raw.substring(markerAt + marker.length).trimEnd('\\r', '\\n', ' ')
+                raw.substring(markerAt + marker.length).trimEnd('\r', '\n', ' ')
             } else {
                 "STATUS_MARKER_MISSING"
             }
@@ -584,7 +584,7 @@ private class LandscapeCutoutForensics {
         phases.put(frame)
         writeUiEvidenceFile(
             "viewer-cutout-forensics.json",
-            (report.toString(2) + "\\n").toByteArray(Charsets.UTF_8)
+            (report.toString(2) + "\n").toByteArray(Charsets.UTF_8)
         )
         android.util.Log.i(
             "ATLAS_CUTOUT_FORENSICS",
