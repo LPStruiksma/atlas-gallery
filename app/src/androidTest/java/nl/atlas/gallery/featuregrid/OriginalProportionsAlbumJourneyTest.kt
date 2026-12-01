@@ -271,7 +271,13 @@ private fun checkVisibleTiles(compose: ComposeTestRule, seen: MutableSet<Int>) {
     }
     val maxRowPx = gallery.layoutInfo.density.run { 240f * density }
     val gapPx = gallery.layoutInfo.density.run { RATIO_GAP_DP * density }
-    val visible = nodes.filter { it.boundsInRoot.isFullyInside(galleryBounds) }
+    // boundsInRoot is the clipped rectangle: a tile half scrolled off the top
+    // of the list reports only its visible strip, and that strip lies "fully
+    // inside" the gallery (EMULATOR_TESTS.md rule 9). Runs 46293777032 and
+    // 46099621859 checked such strips (49 and 41 px of a tile at the list's top
+    // edge) and timed out on them. Only a tile whose whole layout size is on
+    // screen is checked here; a cut one is scrolled into view by the caller.
+    val visible = nodes.filter { it.boundsInRoot.isFullyInside(galleryBounds) && it.isWholeOnScreen() }
     assertTrue("no fully visible fixture tiles", visible.isNotEmpty())
     for (node in visible) {
         val step = stepOf(node)
@@ -290,13 +296,16 @@ private fun checkVisibleTiles(compose: ComposeTestRule, seen: MutableSet<Int>) {
                 tileIsOneColour(pixels)
             }
         } catch (timeout: ComposeTimeoutException) {
-            try {
+            // The job log shows only the exception message, so carry the
+            // geometry and the first wrong pixel in it, not only in logcat.
+            val detail = try {
                 captureOneColourTimeout(compose, step)
             } catch (diagnosticError: Throwable) {
                 timeout.addSuppressed(diagnosticError)
                 android.util.Log.e("ATLAS_RATIO_556", "diagnostic capture failed", diagnosticError)
+                "diagnostic capture failed: $diagnosticError"
             }
-            throw timeout
+            throw AssertionError("IMG_HEADER_FIXTURE_$step is not one colour after 30 s: $detail", timeout)
         }
         seen += step
     }
@@ -312,7 +321,7 @@ private fun checkVisibleTiles(compose: ComposeTestRule, seen: MutableSet<Int>) {
 }
 
 /** #556: preserve the timed-out rendered pixels and their exact chrome/scroll geometry. */
-private fun captureOneColourTimeout(compose: ComposeTestRule, step: Int) {
+private fun captureOneColourTimeout(compose: ComposeTestRule, step: Int): String {
     val stableTile = fixtureTile and
         hasContentDescription("IMG_HEADER_FIXTURE_$step.", substring = true)
     val tile = compose.onNode(stableTile).fetchSemanticsNode()
@@ -336,13 +345,15 @@ private fun captureOneColourTimeout(compose: ComposeTestRule, step: Int) {
     val after = afterAxis?.value()
     val pixels = tileCapture.toPixelMap()
     val mismatch = firstOneColourMismatch(pixels)
-    android.util.Log.e("ATLAS_RATIO_556", "timeout tile=IMG_HEADER_FIXTURE_$step " +
-        "tileBounds=${tile.boundsInRoot} galleryBounds=${gallery.boundsInRoot} " +
+    val detail = "timeout tile=IMG_HEADER_FIXTURE_$step " +
+        "tileBounds=${tile.boundsInRoot} tileSize=${tile.size} galleryBounds=${gallery.boundsInRoot} " +
         "pillBounds=${pill?.boundsInRoot ?: "absent"} pillTop=${pill?.boundsInRoot?.top ?: "absent"} " +
         "stickyDateHeaderBounds=${sticky?.boundsInRoot ?: "absent"} " +
         "scrollValue=$before scrollMax=${axis?.maxValue()} reverse=${axis?.reverseScrolling} " +
         "scrollAfterOneFrame=$after flingProgressing=${before != null && after != null && before != after} " +
-        "pixelMismatch=${mismatch ?: "none found in captured tile"}")
+        "pixelMismatch=${mismatch ?: "none found in captured tile"}"
+    android.util.Log.e("ATLAS_RATIO_556", detail)
+    return detail
 }
 
 private fun saveCapture(name: String, bitmap: android.graphics.Bitmap) {
@@ -365,6 +376,10 @@ private fun firstOneColourMismatch(pixels: PixelMap): String? {
     }
     return null
 }
+
+/** The clipped bounds are as large as the laid-out tile: nothing is cut by a scroll edge. */
+private fun SemanticsNode.isWholeOnScreen() =
+    abs(boundsInRoot.width - size.width) <= 1f && abs(boundsInRoot.height - size.height) <= 1f
 
 private fun Rect.isFullyInside(outer: Rect) =
     left >= outer.left - 0.5f && right <= outer.right + 0.5f &&
