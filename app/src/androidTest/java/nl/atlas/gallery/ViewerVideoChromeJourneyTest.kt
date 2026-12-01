@@ -119,7 +119,14 @@ class ViewerVideoChromeJourneyTest {
                         compose.onNodeWithTag("atlas-viewer").fetchSemanticsNode().boundsInRoot
                             .let { it.width > it.height }
                     }
-                    cutoutForensics.capture("after-landscape-rotation-and-viewer-geometry", window, insetSample)
+                    val landscapeViewerBounds = compose.onNodeWithTag("atlas-viewer")
+                        .fetchSemanticsNode().boundsInWindow
+                    cutoutForensics.capture(
+                        "after-landscape-rotation-and-viewer-geometry",
+                        window,
+                        insetSample,
+                        viewerBounds = landscapeViewerBounds
+                    )
                     assertVideoControlsClearLandscapeCutout(
                         requireNotNull(window), cutoutForensics, insetSample
                     )
@@ -256,11 +263,14 @@ class ViewerVideoChromeJourneyTest {
             }
         }
         compose.waitForIdle()
+        val viewerBounds = compose.onNodeWithTag("atlas-viewer")
+            .fetchSemanticsNode().boundsInWindow
         forensics.capture(
             "after-existing-10-second-side-inset-wait",
             window,
             insetSample,
-            sideInsetWait.exceptionOrNull()
+            sideInsetWait.exceptionOrNull(),
+            viewerBounds
         )
         val insets = cutoutInsets(window)
             ?: error("Landscape display-cutout insets unavailable")
@@ -504,7 +514,8 @@ private class LandscapeCutoutForensics {
         phase: String,
         window: Window?,
         insetSample: Viewer609InsetSample?,
-        failure: Throwable? = null
+        failure: Throwable? = null,
+        viewerBounds: androidx.compose.ui.geometry.Rect? = null
     ) {
         val startedAtMillis = System.currentTimeMillis()
         val startedAtElapsedNanos = SystemClock.elapsedRealtimeNanos()
@@ -513,6 +524,19 @@ private class LandscapeCutoutForensics {
             .put("captured_at_epoch_millis", startedAtMillis)
             .put("captured_at_elapsed_realtime_nanos", startedAtElapsedNanos)
             .put("phase_exception", failure?.let { exceptionText(it) } ?: JSONObject.NULL)
+
+        if (viewerBounds == null) {
+            frame.put("viewer_geometry", JSONObject().put("state", "NOT_SAMPLED_AT_PHASE"))
+        } else {
+            frame.put("viewer_geometry", JSONObject()
+                .put("state", "READ")
+                .put("left_px", viewerBounds.left.toDouble())
+                .put("top_px", viewerBounds.top.toDouble())
+                .put("right_px", viewerBounds.right.toDouble())
+                .put("bottom_px", viewerBounds.bottom.toDouble())
+                .put("width_px", viewerBounds.width.toDouble())
+                .put("height_px", viewerBounds.height.toDouble()))
+        }
 
         if (insetSample == null) {
             frame.put("compose_probe", JSONObject().put("state", "NULL_AT_CAPTURE"))
