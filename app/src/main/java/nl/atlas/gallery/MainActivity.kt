@@ -136,6 +136,14 @@ import nl.atlas.gallery.featuredesign.AtlasDestination
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
+import nl.atlas.gallery.featuredesign.AtlasPillEdge
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.ImageSearch
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.runtime.SideEffect
+import nl.atlas.gallery.featuresearch.AtlasBottomSearchPanel
+import nl.atlas.gallery.featuresearch.AtlasBottomSearchState
+import nl.atlas.gallery.featuresearch.LocalAtlasBottomSearch
 import nl.atlas.gallery.featuredesign.AtlasCollectionsSection
 import nl.atlas.gallery.featuredesign.AtlasCollectionsSections
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
@@ -3809,7 +3817,51 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         hiddenNeedsSplittingOpen = false
     }
 
-    CompositionLocalProvider(LocalSearchHistory provides searchHistory) {
+    // BRAND-L7 (#660): the sphere opens the current screen's search above the
+    // slab. A route change, a grant change or Settings dismisses it as its
+    // own Close would (the query is cleared, so no filter is left that nobody
+    // can see). The selection bar only hides it: selection is made on the
+    // filtered results, and the bar comes back with its query afterwards.
+    val bottomSearch = remember { AtlasBottomSearchState() }
+    // BRAND-L7 (#660): the bar's Details entry asks the Search tab to open its filters.
+    var searchFiltersRequested by remember { mutableStateOf(false) }
+    val bottomSearchRoute = "$overviewRoute:$searchGrant:$settingsOpen:$statusOpen:$declutterFolder:" +
+        "$hideAlbumsOpen:$hiddenPeopleOpen:$needsSplittingOpen:$hiddenNeedsSplittingOpen:" +
+        "${faceStep != null}:${similarStep != null}"
+    LaunchedEffect(bottomSearchRoute) { bottomSearch.dismissForRoute() }
+    // The full suite's entry points in every bar (#175), handed off to the
+    // existing flows: Search by face, Find similar, and the Search tab's filters.
+    // Not in Declutter: leaving it must go through its staged-choice confirmation.
+    SideEffect {
+        bottomSearch.entryActions = if (declutterFolder != null) emptyList() else listOf(
+            AtlasBottomSearchState.EntryAction("Faces", Icons.Filled.Face,
+                "atlas-bottom-search-faces") {
+                faceSession.clear()
+                faceOrigin = null
+                faceStep = FaceSearchStep.ChooseReference
+            },
+            AtlasBottomSearchState.EntryAction("With a picture", Icons.Filled.ImageSearch,
+                "atlas-bottom-search-picture") {
+                similarSession.clear()
+                similarOrigin = null
+                similarStep = FindSimilarStep.ChooseReference
+            },
+            AtlasBottomSearchState.EntryAction("Details", Icons.Filled.Tune,
+                "atlas-bottom-search-details") {
+                // Same handoff as Whole library; the Search tab opens its filters.
+                searchFiltersRequested = true
+                personFilter = null
+                album = null
+                albumVolume = null
+                albumReturnToAlbums = false
+                overviewQuery = ""
+                searchTabStartNs = android.os.SystemClock.elapsedRealtimeNanos()
+                tab = 3
+            }
+        )
+    }
+    CompositionLocalProvider(LocalSearchHistory provides searchHistory,
+        LocalAtlasBottomSearch provides bottomSearch) {
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = DeepBg,
@@ -3873,8 +3925,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         }
                     ) else emptyList())
                 )
-            } else {
+            } else Column(if (bottomSearch.open) Modifier.imePadding() else Modifier) {
+                // BRAND-L7: the bar sits right above the slab, which rides on the keyboard.
+                AtlasBottomSearchPanel(bottomSearch, edge = AtlasPillEdge)
                 AtlasGalleryNavigation(
+                searchOpen = bottomSearch.open,
                 selected = when (tab) {
                     1 -> AtlasDestination.ALBUMS
                     2 -> AtlasDestination.PEOPLE
@@ -3886,6 +3941,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     val entryNs = android.os.SystemClock.elapsedRealtimeNanos()
                     UsageRecorder.count(UsageAction.A15)
                     if (destination == AtlasDestination.PEOPLE) peopleTabStartNs = entryNs
+                    // BRAND-L7 (#660): the sphere grows into this screen's own search;
+                    // only a screen without one (global Search) still opens the tab.
+                    if (destination == AtlasDestination.SEARCH && bottomSearch.requestOpen()) {
+                        return@AtlasGalleryNavigation
+                    }
                     if (destination == AtlasDestination.SEARCH) searchTabStartNs = entryNs
                     // A slab tap always opens that place's unfiltered entry point;
                     // Collections opens on its Albums section (BRAND-L4).
@@ -4059,6 +4119,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             query = overviewQuery,
                             onQueryChange = { overviewQuery = it },
                             selectedScope = overviewScope,
+                            noResults = scopedActive && !scopedPending && visible.isEmpty(),
                             historyScope = when {
                                 personFilter != null -> SearchHistoryScope.PERSON
                                 album != null -> SearchHistoryScope.ALBUM
@@ -4569,6 +4630,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             currentCatalogRevision = storyTokens?.catalogRevision,
                             onBack = { storiesOpen = false },
                             playback = storyPlayback,
+                            // #824 B5: Stories leaves for the blank Search tab.
+                            onSearchWholeLibrary = {
+                                storiesOpen = false
+                                overviewQuery = ""
+                                searchTabStartNs = android.os.SystemClock.elapsedRealtimeNanos()
+                                tab = 3
+                            },
                             onOpenMedia = { uri ->
                                 // Re-check the live Android grant and publication at
                                 // click time, not only the last composed frame.
@@ -4678,6 +4746,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onScopeChange = { overviewScope = it },
                             textTool = {
                                 LocalSearchControls(
+                            openFiltersRequested = searchFiltersRequested,
+                            onFiltersRequestHandled = { searchFiltersRequested = false },
                             // #654: no title bar above Search (#644), so the field
                             // keeps a little air under the status bar.
                             modifier = Modifier.padding(top = 12.dp).imePadding(),

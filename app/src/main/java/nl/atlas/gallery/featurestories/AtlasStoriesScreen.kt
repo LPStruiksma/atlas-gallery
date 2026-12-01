@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import nl.atlas.gallery.featuresearch.AtlasSearch
+import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 
@@ -250,7 +251,13 @@ fun AtlasStoriesScreen(
     modifier: Modifier = Modifier,
     playback: StoryPlaybackState = rememberStoryPlaybackState(deck),
     /** Optional observer invoked after Media3 release (useful for lifecycle diagnostics). */
-    onVideoPlayerReleased: () -> Unit = {}
+    onVideoPlayerReleased: () -> Unit = {},
+    /**
+     * BRAND-L7 (#660, #824 B5): Whole library leaves Stories for the existing
+     * Search tab with a blank query. Stories clears its own query and closes
+     * playback first; the host routes.
+     */
+    onSearchWholeLibrary: (() -> Unit)? = null
 ) {
     var searchText by remember(currentGrantEpoch, currentCatalogRevision) { mutableStateOf("") }
     val cards = scopedNamedMatches(
@@ -305,7 +312,17 @@ fun AtlasStoriesScreen(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f).padding(start = 8.dp))
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
-                historyScope = SearchHistoryScope.STORIES)
+                historyScope = SearchHistoryScope.STORIES,
+                noResults = cards.isEmpty() &&
+                    currentStoryCardsOrEmpty(deck, currentGrantEpoch, currentCatalogRevision).isNotEmpty(),
+                noResultsNoun = "stories",
+                onScopeChange = { scope ->
+                    if (scope == AtlasSearchScope.LIBRARY && onSearchWholeLibrary != null) {
+                        searchText = ""
+                        playback.close()
+                        onSearchWholeLibrary()
+                    }
+                })
         }
         if (cards.isEmpty() &&
             playback.awaitingDeck(deck, currentGrantEpoch, currentCatalogRevision)) {

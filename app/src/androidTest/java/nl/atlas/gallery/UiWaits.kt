@@ -9,7 +9,9 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToString
+import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 
@@ -106,5 +108,28 @@ fun ComposeTestRule.openPeopleSection(timeoutMillis: Long = 60_000L) {
     // People keeps Collections current; its section pill turns selected.
     tap(people, timeoutMs = timeoutMillis) {
         exists(people and androidx.compose.ui.test.isSelected())
+    }
+}
+
+/**
+ * BRAND-L7 (#660): opens the global Search tab. The slab's search sphere first
+ * grows into the current screen's own search above the slab; its Whole
+ * library chip is the handoff to the Search tab (cleared query, as FIND-5).
+ * A screen without its own search (the Search tab itself) goes straight there.
+ */
+fun ComposeTestRule.openGlobalSearch() {
+    tap(androidx.compose.ui.test.hasTestTag("atlas-nav-search")) {
+        exists(androidx.compose.ui.test.hasTestTag("atlas-search-field")) ||
+            exists(androidx.compose.ui.test.hasTestTag("atlas-bottom-search"))
+    }
+    if (!exists(androidx.compose.ui.test.hasTestTag("atlas-search-field"))) {
+        // The bar opens with the keyboard, which lifts it, and the keyboard can
+        // arrive after the screen first holds still. A semantics click lands
+        // where the chip is at that moment, so a late lift can't break the tap.
+        awaitScreenStill("the search bar open")
+        onNode(androidx.compose.ui.test.hasTestTag("atlas-search-scope-library")).performClick()
+        waitUntil(10_000) { exists(androidx.compose.ui.test.hasTestTag("atlas-search-field")) }
+        // The bar and its keyboard leave; later taps on the slab need it settled.
+        awaitScreenStill("the Search tab open")
     }
 }

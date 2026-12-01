@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -105,7 +106,14 @@ fun LocalSearchControls(
     /** FIND-3a: the pill's ✕ (the caller offers Undo). */
     onRemoveRecent: (SearchHistoryEntry) -> Unit = {},
     /** FIND-3a: a submitted search as words plus picked people, for history. */
-    onSubmittedSearch: ((SearchHistoryEntry) -> Unit)? = null
+    onSubmittedSearch: ((SearchHistoryEntry) -> Unit)? = null,
+    /**
+     * BRAND-L7 (#660): the bottom bar's Details entry asked for the extra
+     * filters. They open as the ⋮ Filters item opens them, then
+     * [onFiltersRequestHandled] lets the caller drop the request.
+     */
+    openFiltersRequested: Boolean = false,
+    onFiltersRequestHandled: () -> Unit = {}
 ) {
     val submitted: (LocalSearchFacets) -> Unit = { next ->
         onSubmittedQuery(personSearchLabel(namedPeople, next))
@@ -120,6 +128,12 @@ fun LocalSearchControls(
     }
     val currentRecents = history.forGrant(currentPermissionEpoch)
     var extraFilters by remember { mutableStateOf(false) }
+    LaunchedEffect(openFiltersRequested) {
+        if (openFiltersRequested) {
+            extraFilters = true
+            onFiltersRequestHandled()
+        }
+    }
     var overflowOpen by remember { mutableStateOf(false) }
     Column(
         modifier = modifier.fillMaxWidth().testTag("atlas-local-search"),

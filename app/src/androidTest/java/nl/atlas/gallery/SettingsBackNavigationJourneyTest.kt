@@ -86,7 +86,10 @@ class SettingsBackNavigationJourneyTest {
             return
         }
         waitFor(hasTestTag("atlas-nav-$tab"))
-        compose.onNodeWithTag("atlas-nav-$tab").performClick()
+        // BRAND-L7 (#660): the sphere first opens the screen's own search
+        // above the slab; Whole library is the handoff to the Search tab.
+        if (tab == "search") compose.openGlobalSearch()
+        else compose.onNodeWithTag("atlas-nav-$tab").performClick()
         compose.onNodeWithTag("atlas-nav-$tab").assertIsSelected()
     }
 
