@@ -29,3 +29,17 @@ One network attempt only. No rerun, no relaxed allowlist, no second network head
 - The pinned checkpoint-format checks were not reached because the required grant check failed. The exact pinned original Meta SAM 2 Tiny checkpoint URL was **not requested**: the prerequisite refusal required an immediate stop, with no retry, temporary network test or relaxed guard.
 
 This is refusal evidence, not an acquisition receipt. No checkpoint body was read, written, loaded, unpickled, extracted, executed, committed or uploaded. It establishes no checkpoint identity and implies no production or redistribution clearance.
+
+## Cloud-seat acquisition (completed, hash record)
+
+Second distinct path: the Claude cloud Dev seat (Linux container, outbound HTTPS through its agent proxy, no allowlist change). Streamed to a scratch file outside the repository, measured, then deleted. No checkpoint bytes were committed, loaded, unpickled or executed.
+
+- Original URL (no redirect, no query): `https://dl.fbaipublicfiles.com/segment_anything_2/072824/sam2_hiera_tiny.pt`
+- Retrieval: started 2026-12-01T06:04:41Z, finished 2026-12-01T06:04:42Z UTC. HTTP 200 over HTTP/2.
+- Response headers: `content-type: application/vnd.snesdev-page-table`, `content-length: 155906050`, `accept-ranges: bytes`, `server: AmazonS3`, `last-modified: Sun, 28 Jul 2024 22:04:21 GMT`, `etag: "8e7eaccc0dfe5d10091947dc106fdfc7-19"`, `x-cache: Hit from cloudfront`.
+- Full byte count: 155906050 (equals `content-length`).
+- SHA-256: `65b50056e05bcb13694174f51bb6da89c894b57b75ccdf0ba6352c597c5d1125`
+- Format: opens as a ZIP archive (central directory read only); 472 entries, first `ckpt/data.pkl`, `ckpt/byteorder`, `ckpt/data/0`; every entry's CRC verified (`testzip()` returned none). This matches the PyTorch default ZIP serialization.
+- The served media type is the unexpected `application/vnd.snesdev-page-table` seen in the earlier hosted run; it is the origin's mislabel of a ZIP body, so a MIME allowlist alone cannot classify this file. Identity rests on host+path, byte count, hash and ZIP structure.
+
+This is byte provenance only. It is not an upstream-published hash match (none is published beside the checkpoint) and implies no production or redistribution clearance; #876 keeps its grant gate.
