@@ -119,6 +119,33 @@ class IdentityModelInstaller private constructor(
         scope.launch(Dispatchers.IO) { startNow() }
     }
 
+    /**
+     * #1203: the setup sheet's Download / Try again. Starts (or joins) the unique install work
+     * after the user's tap and blocks until that run settles ([InstallProgress.settled]),
+     * passing each state on. Follows the exact work id it enqueued, so an earlier failed or
+     * dismissed run cannot end the wait at once. The work itself is WorkManager's: leaving the
+     * sheet (or interrupting this thread) does not stop the download. Run off the main thread.
+     */
+    fun startAndAwait(onState: (InstallState) -> Unit): InstallState {
+        val id = startNow() ?: return install(context, entries).let { set ->
+            when {
+                set.blocked() -> InstallState.Blocked
+                set.installed() -> InstallState.Installed
+                else -> refused.value?.let { InstallState.Failed(it) } ?: InstallState.NotInstalled
+            }
+        }
+        return runBlocking {
+            workManager.getWorkInfoByIdFlow(id)
+                .map { info ->
+                    val set = install(context, entries)
+                    InstallStateMapper.map(info?.let(::snapshot), set.blocked(), set.installed(), set.doneBytes(), set.totalBytes)
+                }
+                .onEach { onState(it) }
+                .first { InstallProgress.settled(it) }
+                .also { diskTick.value++ }
+        }
+    }
+
     /** The id of the unique work now queued or running for this set, or null when nothing was started. */
     private fun startNow(): UUID? {
         val set = install(context, entries)
