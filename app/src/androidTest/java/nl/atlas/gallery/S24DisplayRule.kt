@@ -1,15 +1,22 @@
 package nl.atlas.gallery
 
+import android.app.Activity
+import android.app.Application
 import android.graphics.Insets
 import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import android.view.WindowInsets
 import android.view.WindowManager
+import androidx.lifecycle.LifecycleOwner
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.rules.TestRule
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Renders at the owner's Galaxy S24+ size (1080×2340, density 450) for the
@@ -28,31 +35,126 @@ import org.junit.runners.model.Statement
  * finds the display it wants and touches nothing. Only when the display is
  * something else (the landscape tests, a local run) does the rule change it,
  * wait for the navigation bar to reach its height at the new density, and
- * afterwards put back exactly what it found, waiting again.
+ * afterwards put back exactly what it found.
+ *
+ * The rule also keeps the test display awake until the inner Compose rule has
+ * closed its ActivityScenario. Long Compose-only journeys may perform no
+ * physical input for longer than the emulator's screen-off timeout; Android
+ * then leaves the Activity PAUSED and ActivityScenario.close() cannot observe
+ * DESTROYED. The wake lock is test-APK-only and released after inner-rule
+ * teardown. Lifecycle, power, focus, IME and accessibility-window state are
+ * retained in a thrown teardown diagnostic.
  */
 internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule {
+    @Suppress("DEPRECATION")
     override fun apply(base: Statement, description: Description): Statement =
         object : Statement() {
             override fun evaluate() {
-                val wanted = DisplayMode(if (landscape) "2340x1080" else "1080x2340", 450)
-                val found = runCatching { display() }.getOrNull()
-                if (found?.mode == wanted) {
-                    Log.i(TAG, "display already $wanted, navigation bar ${navigationBar()}; not changed")
-                    base.evaluate()
-                    return
+                val instrumentation = InstrumentationRegistry.getInstrumentation()
+                val application = instrumentation.targetContext.applicationContext as Application
+                val power = application.getSystemService(PowerManager::class.java)
+                val wakeLock = power.newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                    "nl.atlas.gallery:" + description.className + "." + description.methodName
+                ).apply { setReferenceCounted(false) }
+                val history = CopyOnWriteArrayList<String>()
+                fun snapshot(event: String, activity: Activity? = null): String {
+                    val interactive = runCatching { power.isInteractive }
+                        .getOrElse { "ERROR:${it.javaClass.name}:${it.message}" }
+                    val focus = runCatching { activity?.window?.decorView?.hasWindowFocus() }
+                        .getOrElse { "ERROR:${it.javaClass.name}:${it.message}" }
+                    val ime = runCatching {
+                        activity?.window?.decorView?.rootWindowInsets
+                            ?.isVisible(WindowInsets.Type.ime())
+                    }.getOrElse { "ERROR:${it.javaClass.name}:${it.message}" }
+                    val lifecycle = (activity as? LifecycleOwner)?.lifecycle?.currentState?.name
+                        ?: "not-a-LifecycleOwner"
+                    val finishing = runCatching { activity?.isFinishing }
+                        .getOrElse { "ERROR:${it.javaClass.name}:${it.message}" }
+                    val windows = runCatching {
+                        instrumentation.uiAutomation.windows.joinToString(
+                            prefix = "[", postfix = "]", separator = ";"
+                        ) { window ->
+                            "type=${window.type},title=${window.title},active=${window.isActive}," +
+                                "focused=${window.isFocused}"
+                        }
+                    }.getOrElse { "ERROR:${it.javaClass.name}:${it.message}" }
+                    return "event=$event test=${description.className}#${description.methodName} " +
+                        "pid=${Process.myPid()} interactive=$interactive wakeLockHeld=${wakeLock.isHeld} " +
+                        "activity=${activity?.javaClass?.name ?: "none"} lifecycle=$lifecycle " +
+                        "finishing=$finishing windowFocus=$focus imeVisible=$ime windows=$windows"
                 }
-                changeDisplay("wm size ${wanted.size}", "wm density ${wanted.density}")
+                fun record(event: String, activity: Activity) {
+                    if (activity is LifecycleOwner) {
+                        val line = snapshot(event, activity)
+                        history += line
+                        Log.i(TAG, line)
+                    }
+                }
+                val callbacks = object : Application.ActivityLifecycleCallbacks {
+                    override fun onActivityCreated(activity: Activity, state: Bundle?) =
+                        record("created", activity)
+                    override fun onActivityStarted(activity: Activity) =
+                        record("started", activity)
+                    override fun onActivityResumed(activity: Activity) =
+                        record("resumed", activity)
+                    override fun onActivityPaused(activity: Activity) =
+                        record("paused", activity)
+                    override fun onActivityStopped(activity: Activity) =
+                        record("stopped", activity)
+                    override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) =
+                        record("save-instance-state", activity)
+                    override fun onActivityDestroyed(activity: Activity) =
+                        record("destroyed", activity)
+                }
+
+                application.registerActivityLifecycleCallbacks(callbacks)
                 try {
-                    base.evaluate()
+                    wakeLock.acquire()
+                    check(wakeLock.isHeld) { "S24DisplayRule could not hold its screen wake lock" }
+                    Log.i(TAG, snapshot("rule-start") +
+                        " runner=${instrumentation.javaClass.name} args=${InstrumentationRegistry.getArguments()}")
+
+                    val wanted = DisplayMode(
+                        if (landscape) "2340x1080" else "1080x2340", 450
+                    )
+                    val found = runCatching { display() }.getOrNull()
+                    if (found?.mode == wanted) {
+                        Log.i(TAG, "display already $wanted, navigation bar ${navigationBar()}; not changed")
+                        base.evaluate()
+                    } else {
+                        changeDisplay("wm size ${wanted.size}", "wm density ${wanted.density}")
+                        try {
+                            base.evaluate()
+                        } finally {
+                            // Awaited too: the next test must not start on a bar that is
+                            // still on its way back (run 46357275671: reset at 43.9 s,
+                            // next change at 44.1 s, old bar until 45.3 s).
+                            changeDisplay(
+                                found?.takeIf { it.sizeOverridden }?.let { "wm size ${it.mode.size}" }
+                                    ?: "wm size reset",
+                                found?.takeIf { it.densityOverridden }?.let { "wm density ${it.mode.density}" }
+                                    ?: "wm density reset"
+                            )
+                        }
+                    }
+                } catch (failure: Throwable) {
+                    val detail = buildString {
+                        append(snapshot("rule-failure"))
+                        append("\nWake-lock state: held=${wakeLock.isHeld}, interactive=${power.isInteractive}")
+                        append("\nLifecycle history (${history.size} events):")
+                        history.forEach { append("\n").append(it) }
+                    }
+                    Log.e(TAG, "S24 display / ActivityScenario teardown failed: $detail", failure)
+                    throw AssertionError(
+                        "S24 display / ActivityScenario teardown diagnostics:\n$detail",
+                        failure
+                    )
                 } finally {
-                    // Awaited too: the next test must not start on a bar that is
-                    // still on its way back (run 46357275671: reset at 43.9 s,
-                    // next change at 44.1 s, old bar until 45.3 s).
-                    changeDisplay(
-                        found?.takeIf { it.sizeOverridden }?.let { "wm size ${it.mode.size}" }
-                            ?: "wm size reset",
-                        found?.takeIf { it.densityOverridden }?.let { "wm density ${it.mode.density}" }
-                            ?: "wm density reset")
+                    application.unregisterActivityLifecycleCallbacks(callbacks)
+                    if (wakeLock.isHeld) wakeLock.release()
+                    Log.i(TAG, snapshot("rule-end") +
+                        " wakeLockReleased=${!wakeLock.isHeld}")
                 }
             }
         }
@@ -118,9 +220,9 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
 
     /** What `wm size` and `wm density` report: the mode in force and whether it is an override. */
     private fun display(): DisplayState? {
-        val sizes = Regex("""size:\s*(\d+x\d+)""").findAll(shell("wm size"))
+        val sizes = Regex("""size:\\s*(\\d+x\\d+)""").findAll(shell("wm size"))
             .map { it.groupValues[1] }.toList()
-        val densities = Regex("""density:\s*(\d+)""").findAll(shell("wm density"))
+        val densities = Regex("""density:\\s*(\\d+)""").findAll(shell("wm density"))
             .mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
         val size = sizes.lastOrNull() ?: return null
         val density = densities.lastOrNull()?.takeIf { it > 0 } ?: return null
