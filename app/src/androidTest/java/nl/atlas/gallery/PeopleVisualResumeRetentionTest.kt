@@ -462,7 +462,7 @@ class PeopleVisualResumeRetentionTest {
         compose.onNodeWithTag("atlas-nav-photos").performClick()
         compose.awaitThat("$label Photos grid", timeoutMs = 60_000L) { has("atlas-timeline-grid") }
         compose.onNodeWithTag("atlas-first-scan").assertDoesNotExist()
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         compose.awaitThat("$label Albums first frame", timeoutMs = 60_000L) { has("atlas-album-card") }
         compose.openPeopleSection()
         compose.awaitThat("$label People again", timeoutMs = 60_000L) { has("atlas-native-person-album") }
