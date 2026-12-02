@@ -48,7 +48,7 @@ class FloatingTabBarJourneyTest {
         saveUiEvidence("nav-652-photos-under.png")
 
         // An album: scroll to its end; the last row must end above the pill.
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         // Assert the destination before looking for the fixture. A stale Photos
         // tree must fail at the navigation boundary, not look like missing media.
         waitFor(hasTestTag("atlas-album-grid"))

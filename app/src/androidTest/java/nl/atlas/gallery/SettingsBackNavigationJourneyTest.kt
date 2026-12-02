@@ -64,7 +64,10 @@ class SettingsBackNavigationJourneyTest {
         compose.onNodeWithTag("atlas-header-back").performClick()
         assertReturnedTo("people")
 
-        // Outside Settings, the ordinary tab Back action still returns to Photos.
+        // Outside Settings, People returns to Collections, then Photos.
+        systemBack()
+        waitFor(hasTestTag("atlas-collections-landing"))
+        compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
         systemBack()
         compose.onNodeWithTag("atlas-nav-photos").assertIsSelected()
     }
@@ -122,7 +125,10 @@ class SettingsBackNavigationJourneyTest {
         waitFor(hasTestTag("atlas-nav-$tab"))
         compose.onNodeWithTag("atlas-nav-$tab").assertIsSelected()
         compose.onNodeWithTag("atlas-nav-$tab").assertIsDisplayed()
-        // Search has no top-level header; the field proves actual route content.
+        // Prove actual route content, not merely the selected slab item.
+        if (tab == "albums") {
+            waitFor(hasTestTag("atlas-collections-landing"))
+        }
         if (tab == "search") {
             compose.onNodeWithTag("atlas-search-field").assertIsDisplayed()
         }
