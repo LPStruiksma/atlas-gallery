@@ -145,7 +145,7 @@ class SelectionMoreJourneyTest {
         waitFor(hasTestTag("atlas-nav-photos"))
 
         // 4. Albums ⋮ → Hide albums: the fixture album leaves Photos, then returns.
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         waitFor(hasText(FIXTURE_ALBUM))
         compose.onNodeWithTag("atlas-header-more").performClick()
         waitFor(hasTestTag("atlas-albums-menu-hide"))
