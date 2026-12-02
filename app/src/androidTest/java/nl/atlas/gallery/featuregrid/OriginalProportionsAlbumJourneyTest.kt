@@ -2,6 +2,7 @@ package nl.atlas.gallery.featuregrid
 
 import nl.atlas.gallery.waitForNode
 import nl.atlas.gallery.redrawResumedWindows
+import nl.atlas.gallery.openAlbumsSection
 import nl.atlas.gallery.S24DisplayRule
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -88,7 +89,7 @@ class OriginalProportionsAlbumJourneyTest {
 
     private fun openFixtureAlbum() {
         waitFor(hasTestTag("atlas-nav-albums"))
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         val card = hasTestTag("atlas-album-card") and
             hasText("ATLAS-Header-Fixture", substring = true)
         waitFor(card)

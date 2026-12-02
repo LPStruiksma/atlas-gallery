@@ -106,7 +106,7 @@ class CompactHeaderJourneyTest {
         waitFor(hasTestTag("atlas-header-title") and hasText("Pictures"))
 
         // Albums: slim header, an opened album shows its name with Back to All albums.
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         waitFor(hasTestTag("atlas-header-more"))
         assertSlimHeader()
         waitFor(hasTestTag("atlas-album-card") and hasText("ATLAS-Header-Fixture", substring = true))
