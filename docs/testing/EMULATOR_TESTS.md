@@ -147,6 +147,10 @@ Each line runs as its own instrumentation run, on both shards (two independent e
 
 For cross-branch failure triage, run `python3 scripts/emulator_flake_census.py` (last three UTC days), or pass `SINCE_ISO` and optional `--until` to reproduce a fixed window. `--json` emits machine-readable counts and `--test Class.method` adds matching run/job links. Counts are per distinct shard job from the latest run attempt; missing logs are reported separately and cause a nonzero exit, not an infrastructure-failure classification. The script uses public GitHub REST endpoints without credentials; anonymous API limits or unavailable logs can prevent a complete census. Run the offline regression with `python3 -m unittest discover -s scripts -p 'test_emulator_flake_census.py'`.
 
+## When JVM unit tests fail
+
+On a failed Actions run, open the `build` job's Artifacts section and download `ATLAS-jvm-test-report` for the HTML and XML test reports.
+
 ## When an emulator test fails
 
 1. Read the failing step's own message first: `awaitThat`, and `tap` print what was on screen and the device state.
