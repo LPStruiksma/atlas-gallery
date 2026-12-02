@@ -975,6 +975,53 @@ def no_grant():
     need(len(matching) <= 1, "provider-phase-runner-unsupported", "ambiguous recipient grant dump")
     return not matching
 
+def revoke_activity_observation(dump, owner):
+    lines = re.findall(r"(?m)^\s*(?:mResumedActivity|topResumedActivity|ResumedActivity):?\s*[=:]?\s*(ActivityRecord\{[^\n]+\})\s*$", dump)
+    return {"ownerPresent": owner in dump, "ownerResumed": owner in set(lines),
+            "resumedLineCount": len(lines), "distinctResumedCount": len(set(lines))}
+
+def revoke_uid_observation(state):
+    m = re.fullmatch(r"(\d+)(?:\s*\([^)]*\))?", state)
+    need(state in ("TOP", "PROCESS_STATE_TOP") or m is not None,
+         "provider-phase-runner-unsupported", "unparseable revoke UID state")
+    return {"uidTop": state in ("TOP", "PROCESS_STATE_TOP") or int(m[1]) == 2,
+            "uidState": state if m is None else int(m[1])}
+
+def revoke_predicate(sample):
+    return sample["ownerResumed"] and sample["uidTop"] and sample["noRecipientGrant"]
+
+def revoke_observation_controls():
+    owner = "ActivityRecord{synthetic-original t7}"
+    other = "ActivityRecord{synthetic-other t8}"
+    present = "history " + owner + "\n"
+    for resumed, top, absent in ((True, True, True), (False, True, True),
+                                 (True, False, True), (True, True, False),
+                                 (False, False, False)):
+        record = owner if resumed else other
+        sample = revoke_activity_observation(present + "mResumedActivity: " + record + "\n"
+                                             + "topResumedActivity=" + record + "\n", owner)
+        sample.update(revoke_uid_observation("2 (TOP)" if top else "5"))
+        sample["noRecipientGrant"] = absent
+        need(sample == {"ownerPresent": True, "ownerResumed": resumed,
+                        "resumedLineCount": 2, "distinctResumedCount": 1,
+                        "uidTop": top, "uidState": 2 if top else 5,
+                        "noRecipientGrant": absent}
+             and revoke_predicate(sample) == (resumed and top and absent),
+             "record-control-failed", "revoke observation predicate control")
+    missing = revoke_activity_observation("history " + other, owner)
+    need(not missing["ownerPresent"] and not missing["ownerResumed"]
+         and missing["resumedLineCount"] == 0
+         and revoke_uid_observation("TOP")["uidTop"]
+         and revoke_uid_observation("PROCESS_STATE_TOP")["uidTop"],
+         "record-control-failed", "revoke missing-owner or symbolic TOP control")
+    try:
+        revoke_uid_observation("invalid")
+    except Failed as error:
+        need(str(error) == "provider-phase-runner-unsupported: unparseable revoke UID state",
+             "record-control-failed", "revoke UID parse failure changed")
+    else:
+        fail("record-control-failed", "invalid revoke UID state accepted")
+
 def same_owner(first, later):
     need(all(first[k] == later[k] for k in ("uid", "pid", "taskId", "activityInstanceId")),
          "recipient-grant-owner-lost", "recipient owner changed")
@@ -1032,6 +1079,8 @@ try:
     artifact_isolation_controls()
     equivalence_controls()
     product_grant_controls()
+    revoke_observation_controls()
+    receipt["revokeObservationControls"] = "passed"
     product_witness_controls()
     product_positive_controls()
     product_terminal_controls()
@@ -1357,33 +1406,60 @@ try:
     need(rev_first["activityInstanceId"] != first["activityInstanceId"],
          "recipient-grant-owner-lost", "revoke reused terminal owner")
     rev_pid = rev_publisher["publisherPid"]
-    def revoke_ready():
-        need(process(R, recipient_uid, "revoke-recipient", rev_first["pid"]) == rev_first["pid"]
-             and process(P, publisher_uid, "revoke-publisher", rev_pid) == rev_pid,
-             "actor-mismatch", "revoke process continuity")
-        dump = shell("dumpsys", "activity", "activities")
-        resumed = set(re.findall(r"(?m)^\s*(?:mResumedActivity|topResumedActivity|ResumedActivity):?\s*[=:]?\s*(ActivityRecord\{[^\n]+\})\s*$", dump))
-        need(rev_snapshot[1] in dump, "recipient-grant-owner-lost", "revoke owner removed")
-        state = shell("am", "get-uid-state", str(recipient_uid))
-        m = re.fullmatch(r"(\d+)(?:\s*\([^)]*\))?", state)
-        need(state in ("TOP", "PROCESS_STATE_TOP") or m is not None,
-             "provider-phase-runner-unsupported", "unparseable revoke UID state")
-        top = state in ("TOP", "PROCESS_STATE_TOP") or int(m[1]) == 2
-        return rev_snapshot[1] in resumed and top and no_grant()
+    # One sequential snapshot per attempt; the three shell observations are
+    # not atomic. Preserve every attempt, including partial/failed observations.
+    revoke_samples = receipt["revokeReadinessSamples"] = []
+    revoke_started = time.monotonic()
+    def revoke_ready(stage, actor_record):
+        sample = {"stage": stage, "sample": len(revoke_samples) + 1,
+                  "invocationId": actor_record["invocationId"],
+                  "recipientUid": recipient_uid, "recipientPid": rev_first["pid"],
+                  "publisherPid": rev_pid, "taskId": rev_first["taskId"],
+                  "activityInstanceId": rev_first["activityInstanceId"],
+                  "startedMs": round((time.monotonic() - revoke_started) * 1000)}
+        revoke_samples.append(sample)
+        try:
+            need(process(R, recipient_uid, "revoke-recipient", rev_first["pid"]) == rev_first["pid"]
+                 and process(P, publisher_uid, "revoke-publisher", rev_pid) == rev_pid,
+                 "actor-mismatch", "revoke process continuity")
+            sample["processContinuity"] = True
+            sample.update(revoke_activity_observation(shell("dumpsys", "activity", "activities"), rev_snapshot[1]))
+            sample["activitiesMs"] = round((time.monotonic() - revoke_started) * 1000)
+            need(sample["ownerPresent"], "recipient-grant-owner-lost", "revoke owner removed")
+            sample.update(revoke_uid_observation(shell("am", "get-uid-state", str(recipient_uid))))
+            sample["uidStateMs"] = round((time.monotonic() - revoke_started) * 1000)
+            try:
+                sample["noRecipientGrant"] = no_grant()
+            except Failed as error:
+                sample["grantObservationFailure"] = str(error)
+                # Previously no_grant was short-circuited if either earlier
+                # conjunct was false; preserve that acceptance/failure behavior.
+                if sample["ownerResumed"] and sample["uidTop"]:
+                    raise
+                return False
+            finally:
+                sample["grantObservationMs"] = round((time.monotonic() - revoke_started) * 1000)
+            sample["ready"] = revoke_predicate(sample)
+            return sample["ready"]
+        except Failed as error:
+            sample["failure"] = str(error)
+            raise
+        finally:
+            sample["finishedMs"] = round((time.monotonic() - revoke_started) * 1000)
     revoked, rev_action = command("revoke", publisher=True)
     same_owner(rev_first, revoked)
     need(rev_action["publisherPid"] == rev_pid,
          "actor-mismatch", "revoke action changed publisher PID")
-    poll(revoke_ready, "provider-phase-grant-lost", "explicit revoke not observed on live owner", 15)
-    need(revoke_ready(), "provider-phase-grant-lost", "revoke readiness changed")
+    poll(lambda: revoke_ready("after-revoke", revoked), "provider-phase-grant-lost", "explicit revoke not observed on live owner", 15)
+    need(revoke_ready("before-denial", revoked), "provider-phase-grant-lost", "revoke readiness changed")
     rev_denied, _ = command("revoked-deny")
     same_owner(rev_first, rev_denied)
-    need(revoke_ready(), "provider-phase-grant-lost", "grant or owner changed after revoke denial")
+    need(revoke_ready("after-denial", rev_denied), "provider-phase-grant-lost", "grant or owner changed after revoke denial")
     rev_status, rev_count = command("status", publisher=True)
     same_owner(rev_first, rev_status)
     need(rev_count["publisherPid"] == rev_pid and rev_count["grantIssuedCount"] == 1,
          "provider-phase-grant-lost", "revoke status changed publisher or count")
-    poll(revoke_ready, "provider-phase-grant-lost", "post-revoke status changed grant or owner", 15)
+    poll(lambda: revoke_ready("after-status", rev_status), "provider-phase-grant-lost", "post-revoke status changed grant or owner", 15)
     receipt["explicitRevoke"] = {"actualReadDenied": True, "actualQueryDenied": True,
                                  "ownerStillTop": True, "grantRemoved": True,
                                  "grantCount": 1, "publisherPid": rev_pid,
@@ -1832,6 +1908,8 @@ try:
 except Failed as e:
     receipt["outcome"] = "failed"
     receipt["failure"] = str(e)
+    if "revokeReadinessSamples" in receipt:
+        receipt["failureBeforeCleanup"] = str(e)
 except Exception as e:
     receipt["outcome"] = "failed"
     receipt["failure"] = "provider-phase-runner-unsupported: " + type(e).__name__
@@ -1850,5 +1928,10 @@ if receipt["outcome"] != "record-integrity-probe-pass":
         key: receipt.get(key) for key in ("lastProcessObservation", "lastPostKillProcessObservation",
                                           "postKillTeardownSamples", "postKillAbsenceObserved")
     }, separators=(",", ":")))
+    if "revokeReadinessSamples" in receipt:
+        print("share-provider revoke diagnostics:", json.dumps({
+            "samples": receipt["revokeReadinessSamples"],
+            "failureBeforeCleanup": receipt.get("failureBeforeCleanup"),
+            "failure": receipt["failure"]}, separators=(",", ":")))
     sys.exit(receipt["failure"])
 PY
