@@ -72,8 +72,10 @@ import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.SharedPhotoOrigins
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import nl.atlas.gallery.featureorganization.DragSelectRange
@@ -577,39 +579,49 @@ fun AtlasFeatureGrid(
             } })
         ) {
             itemsIndexed(items, key = { index, _ -> gridLazySaveablePositionKey(index) }) { _, media ->
-                // Keep coordinates outside Compose state: scroll frames must not
-                // recompose every visible tile merely to track its rectangle.
-                val sourceBounds = remember(media.uri) { arrayOf<Rect?>(null) }
+                // Keep LayoutCoordinates outside Compose state and compute window
+                // bounds only on tap, not on every scroll frame (#1216).
+                val mediaUri = remember(media) { media.uri }
+                val tileCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
                 val selecting = selectedMediaUris != null && onMediaToggle != null
-                val isSelected = selecting && media.uri in selectedMediaUris.orEmpty()
+                val isSelected = selecting && mediaUri in selectedMediaUris.orEmpty()
+                val handleClick = {
+                    // Live state at click time: never open mid-selection.
+                    val toggle = toggleCurrent
+                    if (selectionCurrent != null && toggle != null) toggle(media)
+                    else {
+                        val bounds = tileCoordinates[0]?.takeIf { it.isAttached }?.boundsInWindow()
+                        SharedPhotoOrigins.offer(media, catalogueEpoch, bounds)
+                        currentOpen(media)
+                    }
+                }
                 Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(AtlasTokens.Radii.GridTile))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .onGloballyPositioned { sourceBounds[0] = it.boundsInWindow() }
+                    .onPlaced { tileCoordinates[0] = it }
                     // The pointer long press belongs to the grid's drag
                     // detector; TalkBack gets the same start as an action.
-                    .then(if (onSelectionChange != null && !selecting) Modifier.semantics {
-                        onLongClick("Select ${media.name}") {
-                            selectionChangeCurrent?.invoke(selectionCurrent.orEmpty() + media.uri)
+                    // Labels stay inside semantics so flings do not build them per frame (#1216).
+                    .semantics {
+                        onClick(label = if (selecting) "Select ${media.name}"
+                            else "Open ${media.name}") {
+                            handleClick()
                             true
                         }
-                    } else Modifier)
-                    .clickable(onClickLabel = if (selecting) "Select ${media.name}"
-                        else "Open ${media.name}") {
-                        // Live state at click time: never open mid-selection.
-                        val toggle = toggleCurrent
-                        if (selectionCurrent != null && toggle != null) toggle(media)
-                        else {
-                            SharedPhotoOrigins.offer(media, catalogueEpoch, sourceBounds[0])
-                            currentOpen(media)
+                        if (onSelectionChange != null && !selecting) {
+                            onLongClick("Select ${media.name}") {
+                                selectionChangeCurrent?.invoke(selectionCurrent.orEmpty() + mediaUri)
+                                true
+                            }
                         }
+                        if (selecting) selected = isSelected
                     }
-                    .then(if (selecting) Modifier.semantics { selected = isSelected }
-                        else Modifier)
+                    .clickable(onClick = handleClick)
                     .testTag("atlas-grid-media-${media.id}-${if (media.isVideo) "video" else "photo"}")) {
                     // Existing Coil media request and cache remain owned by the host.
                     // A fixed request size across 3/4/7 does not force extra decodes
                     // while the user is changing density.
-                    MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels, gridTile = true)
+                    MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
+                        gridTile = true, mediaUri = mediaUri)
                     if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd)
                         .padding(6.dp), style = MaterialTheme.typography.titleMedium)
                     // Samsung: every tile shows its circle while selecting.
