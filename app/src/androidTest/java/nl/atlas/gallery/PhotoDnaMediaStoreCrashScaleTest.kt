@@ -63,7 +63,7 @@ class PhotoDnaMediaStoreCrashScaleTest {
     }
 
     private fun journey() {
-        val crashBefore = LastCrashRecorder.read(context)
+        val crashBefore = LastCrashRecorder.readEvidence(context)
         val started = SystemClock.elapsedRealtime()
         compose.awaitThat("Albums nav", STEP_TIMEOUT_MS) { exists("atlas-nav-albums") }
         compose.openAlbumsSection(STEP_TIMEOUT_MS)
@@ -130,8 +130,9 @@ class PhotoDnaMediaStoreCrashScaleTest {
         compose.awaitThat("Visual index disabled", STEP_TIMEOUT_MS) {
             runCatching { compose.onNodeWithTag("atlas-visual-index-switch").assertIsOff() }.isSuccess
         }
-        assertEquals("no new handled/fatal exception during the routes",
-            crashBefore, LastCrashRecorder.read(context))
+        // Routine native/PSS sampling may change the display report without any crash.
+        assertEquals("no new handled/fatal exception or process exit during the routes",
+            crashBefore, LastCrashRecorder.readEvidence(context))
     }
 
     private fun exists(tag: String): Boolean =

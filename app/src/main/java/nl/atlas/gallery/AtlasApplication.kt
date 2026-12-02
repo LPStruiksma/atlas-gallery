@@ -21,6 +21,7 @@ class AtlasApplication : Application() {
         super.onCreate()
         // Keep performance samples for this app version across restarts (numbers only).
         PerformanceSession.install(this)
+        NativeMemoryMetrics.install(this)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching { PerformanceSession.restoreSaved() }
         }

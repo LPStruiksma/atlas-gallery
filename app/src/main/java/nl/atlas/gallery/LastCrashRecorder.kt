@@ -177,20 +177,28 @@ internal class CrashReportStore(private val fatalFile: File) {
     }
 }
 
+/** Complete redacted crash and exit evidence, independent of routine memory samples. */
+internal fun formatCrashEvidence(crash: String?, exits: List<ProcessExitFact>): String? =
+    listOfNotNull(crash, formatProcessExits(exits).takeIf { it.isNotEmpty() })
+        .takeIf { it.isNotEmpty() }?.joinToString("\n\n") { it.trimEnd('\n') }
+
+/** Memory is supplementary context, never a crash or exit by itself. */
+internal fun withCrashMemoryContext(evidence: String?, memory: () -> String?): String? {
+    if (evidence == null) return null
+    val sample = memory() ?: return evidence
+    return evidence + "\n\n" + sample.trimEnd('\n')
+}
+
 internal object LastCrashRecorder {
     private fun file(context: Context): File = File(context.filesDir, "crash/last.txt")
 
-    /** The last Java crash, then how the last few app processes ended; null when neither exists. */
-    fun read(context: Context): String? {
-        val crash = CrashReportStore(file(context)).read()
-        val exits = formatProcessExits(recentExits(context))
-        return when {
-            crash == null && exits.isEmpty() -> null
-            crash == null -> exits
-            exits.isEmpty() -> crash
-            else -> crash.trimEnd('\n') + "\n\n" + exits
-        }
-    }
+    /** Complete fatal/handled and historical-exit snapshot; excludes mutable memory context. */
+    fun readEvidence(context: Context): String? =
+        formatCrashEvidence(CrashReportStore(file(context)).read(), recentExits(context))
+
+    /** Display report: null when there is no crash or exit evidence. */
+    fun read(context: Context): String? =
+        withCrashMemoryContext(readEvidence(context)) { NativeMemoryMetrics.displaySample() }
 
     /** Android's own record of this app's ended processes (API 30+); empty when unavailable. */
     private fun recentExits(context: Context): List<ProcessExitFact> {
