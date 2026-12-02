@@ -55,7 +55,7 @@ Scope: removes per-frame work from visible grid tiles in `AtlasTimelineGallery`,
 - Replaces per-frame `.onGloballyPositioned { boundsInWindow() }` with `.onPlaced` coordinate retention and click-time `boundsInWindow()` computation for `SharedPhotoOrigins`.
 - Isolates `ThumbnailPipeline.fastScroll` observation inside `FastScrollSharpWaiter` so tiles that already requested their sharp layer do not subscribe or recompose on fast-scroll start/end; initial state is checked via `Snapshot.withoutReadObservation`.
 - Adds `contentType` to `AtlasTimelineGallery`'s `itemsIndexed` so date headers and photo tiles use separate Compose reuse pools.
-- Reads `MediaRecord.uri` once per tile composition, reuses the sharp tile's memory-cache key prefix for `microKey`, and builds `"Open …"` / `"Select …"` / `"Deselect …"` labels lazily inside `Modifier.semantics`.
+- Reads `MediaRecord.uri` once per tile composition; builds one canonical presentation prefix from that URI for the sharp request, timeline alternate-size fallback and in-memory micro key, and builds `"Open …"` / `"Select …"` / `"Deselect …"` labels lazily inside `Modifier.semantics`.
 
 ### Post-PERF-LOG-1 (`#1215`) emulator baseline on `main` (`PerfA2GridFlingFramesBenchmarkTest`, API 35 `sdk_phone64_x86_64`, 1080×2340@450, 60 Hz)
 
@@ -74,5 +74,5 @@ Scope: removes per-frame work from visible grid tiles in `AtlasTimelineGallery`,
 | 7-column `AtlasTimelineGallery` (70 visible tiles): start / end | 70 / 70 | **0 / 0** |
 | Mixed (8 already-sharp + 4 waiting during fling): start / end / 2nd start | 8 / 12 / 12 | **0 / 4 (0 already-sharp, 4 waiting woken) / 0** |
 
-Note: `GridThumbnailFlingBenchmarkTest` is the opt-in 20k-photo placeholder benchmark; 4- and 7-column fling frame timing (`fourColumnFling`, `sevenColumnFling`) lives in `PerfA2GridFlingFramesBenchmarkTest` and runs in every standard `emulator:run`. Paired legacy-vs-candidate fast-scroll recomposition counts are verified in JVM Compose (`PerfGrid3TileWorkTest`) and on the API 35 emulator (`PerfGrid3FlingRecompositionAndroidTest`, logging `ATLAS_SCALE: PERF-GRID-3`). Exact-head after-change emulator numbers are recorded from the PR's `emulator:run` rather than backfilled from JVM runs.
+Note: `GridThumbnailFlingBenchmarkTest` is the opt-in 20k-photo placeholder benchmark; 4- and 7-column fling frame timing (`fourColumnFling`, `sevenColumnFling`) lives in `PerfA2GridFlingFramesBenchmarkTest` and runs in every standard `emulator:run`. The legacy arm reproduces the old unconditional observation in the candidate build, not a full old-build frame benchmark. Paired legacy-vs-candidate fast-scroll recomposition counts are verified in JVM Compose (`PerfGrid3TileWorkTest`) and on the API 35 emulator (`PerfGrid3FlingRecompositionAndroidTest`, logging `ATLAS_SCALE: PERF-GRID-3`). Exact-head after-change emulator numbers are recorded from the PR's `emulator:run` rather than backfilled from JVM runs.
 

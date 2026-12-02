@@ -34,6 +34,7 @@ import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import nl.atlas.gallery.featuremedia.microThumbnailMemoryKey
 import nl.atlas.gallery.gridTileMicroMemoryKey
 import nl.atlas.gallery.presentationCacheKeyOrNull
+import nl.atlas.gallery.presentationCacheKeyPrefixOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -88,15 +89,15 @@ class PerfGrid3TileWorkTest {
         assertNotNull(sharpKey)
         assertEquals(
             microThumbnailMemoryKey(valid, 7L),
-            gridTileMicroMemoryKey(sharpKey, 400, valid, 7L)
+            gridTileMicroMemoryKey(valid.presentationCacheKeyPrefixOrNull(7L, mediaUri = valid.uri))
         )
 
         val unversioned = valid.copy(providerVersion = null)
         assertNull(unversioned.presentationCacheKeyOrNull(400, 7L))
-        assertNull(gridTileMicroMemoryKey(null, 400, unversioned, 7L))
+        assertNull(gridTileMicroMemoryKey(unversioned.presentationCacheKeyPrefixOrNull(7L, mediaUri = unversioned.uri)))
         assertEquals(
             microThumbnailMemoryKey(unversioned, 7L),
-            gridTileMicroMemoryKey(null, 400, unversioned, 7L)
+            gridTileMicroMemoryKey(unversioned.presentationCacheKeyPrefixOrNull(7L, mediaUri = unversioned.uri))
         )
     }
 
