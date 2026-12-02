@@ -181,8 +181,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
      * theme, through MainActivity with only invented fixture images.
      */
     @Test fun parityAlbumDetailAndHiddenPeopleRoutes() {
-        waitFor(hasTestTag("atlas-nav-albums"))
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         val fixtureAlbum = hasTestTag("atlas-album-card") and
             hasText("ATLAS-Theme-Fixture", substring = true)
         waitFor(fixtureAlbum)
