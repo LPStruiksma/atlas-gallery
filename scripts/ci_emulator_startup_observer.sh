@@ -17,6 +17,8 @@
 # These are observations, not proof of causal keycode identity; a permission
 # failure, timeout, buffer wrap or unsupported trace is an evidence gap.
 # Full dumps may themselves be expensive on a slow boot; no tight polling.
+# Like any adb client, get-state may initialize the host adb daemon if absent;
+# this does not launch or unlock a guest. The caller owns the runner daemon.
 # No environment dump. Output is for synthetic CI only, not real user data.
 
 set -u
@@ -77,9 +79,12 @@ capture_loop() {
     record "logcat supervisor pid=$BASHPID"
     while (( ! stopping )); do
         # Keep stdout AND stderr even on unsuccessful polls.
-        state=$(timeout --foreground -k 1s 3s "${adb[@]}" get-state 2>> "$out/adb-state.stderr")
+        timeout --foreground -k 1s 3s "${adb[@]}" get-state > "$out/adb-state.current" 2>> "$out/adb-state.stderr"
         rc=$?
-        printf '%s %s\n' "$(now)" "$state" >> "$out/adb-state.stdout"
+        printf 'host=%s exit=%s\n' "$(now)" "$rc" >> "$out/adb-state.stdout"
+        cat "$out/adb-state.current" >> "$out/adb-state.stdout"
+        state=$(cat "$out/adb-state.current")
+        rm -f -- "$out/adb-state.current"
         record "adb get-state exit=$rc"
         (( stopping )) && break
         if [[ $rc != 0 || $state != device ]]; then
