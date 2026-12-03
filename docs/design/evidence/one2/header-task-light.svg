@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 360 780" role="img" aria-labelledby="title description" data-font-scale="1" data-density="3" data-top-inset-dp="24" data-bottom-inset-dp="23"><title id="title">header-task light</title><desc id="description">Synthetic proposal. Task header with Close and existing action. 360x780 dp at illustrative 3 px/dp; top inset 24 dp, bottom 23 dp; font scale 100%.  Not a device capture.</desc><rect x="0" y="0" width="360" height="780" rx="0" fill="#FFFFFF" />
+<text x="16" y="17" fill="#5A5F7A" font-family="Funnel Sans, sans-serif" font-size="11" font-weight="600" text-anchor="start">9:41</text>
+<text x="344" y="17" fill="#5A5F7A" font-family="Funnel Sans, sans-serif" font-size="11" font-weight="400" text-anchor="end">100%</text>
+<g data-target-dp="48" aria-label="Close">
+<rect x="4" y="29" width="48" height="48" rx="0" fill="transparent" />
+<path d="M21 46L35 60" stroke="#0E1030" stroke-width="2" stroke-linecap="round" fill="none"/>
+<path d="M35 46L21 60" stroke="#0E1030" stroke-width="2" stroke-linecap="round" fill="none"/>
+</g>
+<g data-target-dp="48" aria-label="More">
+<rect x="308" y="29" width="48" height="48" rx="0" fill="transparent" />
+<circle cx="332" cy="47" r="2" fill="#0E1030" stroke="none" stroke-width="0"/>
+<circle cx="332" cy="53" r="2" fill="#0E1030" stroke="none" stroke-width="0"/>
+<circle cx="332" cy="59" r="2" fill="#0E1030" stroke="none" stroke-width="0"/>
+</g>
+<text x="58" y="67" fill="#2639C9" font-family="Funnel Display, sans-serif" font-size="24" font-weight="700" text-anchor="start" letter-spacing="-0.03em">Select photos</text>
+<text x="58" y="111" fill="#2639C9" font-family="Funnel Display, sans-serif" font-size="24" font-weight="700" text-anchor="start" letter-spacing="-0.03em">for the family album</text>
+<text x="58" y="133" fill="#5A5F7A" font-family="Funnel Sans, sans-serif" font-size="14" font-weight="400" text-anchor="start">2 photos selected</text>
+<rect x="2" y="160" width="147.51999999999998" height="84" rx="2" fill="#F2F3F8" />
+<path d="M6 232 l48.681599999999996 -30 l36.879999999999995 16 l36.879999999999995 -24" stroke="#5A5F7A" stroke-opacity=".35" stroke-width="2" fill="none"/>
+<circle cx="108.21439999999998" cy="182" r="7" fill="#5A5F7A" stroke="none" stroke-width="0"/>
+<circle cx="137.51999999999998" cy="172" r="8" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="151.51999999999998" y="160" width="87" height="84" rx="2" fill="#DCE1FF" />
+<path d="M155.51999999999998 232 l28.71 -30 l21.75 16 l21.75 -24" stroke="#5A5F7A" stroke-opacity=".35" stroke-width="2" fill="none"/>
+<circle cx="214.15999999999997" cy="182" r="7" fill="#5A5F7A" stroke="none" stroke-width="0"/>
+<rect x="240.51999999999998" y="160" width="115.48" height="84" rx="2" fill="#E3E5F0" />
+<path d="M244.51999999999998 232 l38.1084 -30 l28.87 16 l28.87 -24" stroke="#5A5F7A" stroke-opacity=".35" stroke-width="2" fill="none"/>
+<circle cx="323.6656" cy="182" r="7" fill="#5A5F7A" stroke="none" stroke-width="0"/>
+<rect x="2" y="248" width="147.51999999999998" height="84" rx="2" fill="#DCE1FF" />
+<path d="M6 320 l48.681599999999996 -30 l36.879999999999995 16 l36.879999999999995 -24" stroke="#5A5F7A" stroke-opacity=".35" stroke-width="2" fill="none"/>
+<circle cx="108.21439999999998" cy="270" r="7" fill="#5A5F7A" stroke="none" stroke-width="0"/>
+<rect x="151.51999999999998" y="248" width="87" height="84" rx="2" fill="#E3E5F0" />
+<path d="M155.51999999999998 320 l28.71 -30 l21.75 16 l21.75 -24" stroke="#5A5F7A" stroke-opacity=".35" stroke-width="2" fill="none"/>
+<circle cx="214.15999999999997" cy="270" r="7" fill="#5A5F7A" stroke="none" stroke-width="0"/>
+<rect x="240.51999999999998" y="248" width="115.48" height="84" rx="2" fill="#F2F3F8" />
+<path d="M244.51999999999998 320 l38.1084 -30 l28.87 16 l28.87 -24" stroke="#5A5F7A" stroke-opacity=".35" stroke-width="2" fill="none"/>
+<circle cx="323.6656" cy="270" r="7" fill="#5A5F7A" stroke="none" stroke-width="0"/>
+<rect x="2" y="336" width="147.51999999999998" height="84" rx="2" fill="#E3E5F0" />
+<path d="M6 408 l48.681599999999996 -30 l36.879999999999995 16 l36.879999999999995 -24" stroke="#5A5F7A" stroke-opacity=".35" stroke-width="2" fill="none"/>
+<circle cx="108.21439999999998" cy="358" r="7" fill="#5A5F7A" stroke="none" stroke-width="0"/>
+<rect x="151.51999999999998" y="336" width="87" height="84" rx="2" fill="#F2F3F8" />
+<path d="M155.51999999999998 408 l28.71 -30 l21.75 16 l21.75 -24" stroke="#5A5F7A" stroke-opacity=".35" stroke-width="2" fill="none"/>
+<circle cx="214.15999999999997" cy="358" r="7" fill="#5A5F7A" stroke="none" stroke-width="0"/>
+<rect x="240.51999999999998" y="336" width="115.48" height="84" rx="2" fill="#DCE1FF" />
+<path d="M244.51999999999998 408 l38.1084 -30 l28.87 16 l28.87 -24" stroke="#5A5F7A" stroke-opacity=".35" stroke-width="2" fill="none"/>
+<circle cx="323.6656" cy="358" r="7" fill="#5A5F7A" stroke="none" stroke-width="0"/>
+<rect x="2" y="424" width="147.51999999999998" height="84" rx="2" fill="#F2F3F8" />
+<path d="M6 496 l48.681599999999996 -30 l36.879999999999995 16 l36.879999999999995 -24" stroke="#5A5F7A" stroke-opacity=".35" stroke-width="2" fill="none"/>
+<circle cx="108.21439999999998" cy="446" r="7" fill="#5A5F7A" stroke="none" stroke-width="0"/>
+<rect x="151.51999999999998" y="424" width="87" height="84" rx="2" fill="#DCE1FF" />
+<path d="M155.51999999999998 496 l28.71 -30 l21.75 16 l21.75 -24" stroke="#5A5F7A" stroke-opacity=".35" stroke-width="2" fill="none"/>
+<circle cx="214.15999999999997" cy="446" r="7" fill="#5A5F7A" stroke="none" stroke-width="0"/>
+<rect x="240.51999999999998" y="424" width="115.48" height="84" rx="2" fill="#E3E5F0" />
+<path d="M244.51999999999998 496 l38.1084 -30 l28.87 16 l28.87 -24" stroke="#5A5F7A" stroke-opacity=".35" stroke-width="2" fill="none"/>
+<circle cx="323.6656" cy="446" r="7" fill="#5A5F7A" stroke="none" stroke-width="0"/>
+<rect x="2" y="512" width="147.51999999999998" height="84" rx="2" fill="#DCE1FF" />
+<path d="M6 584 l48.681599999999996 -30 l36.879999999999995 16 l36.879999999999995 -24" stroke="#5A5F7A" stroke-opacity=".35" stroke-width="2" fill="none"/>
+<circle cx="108.21439999999998" cy="534" r="7" fill="#5A5F7A" stroke="none" stroke-width="0"/>
+<rect x="151.51999999999998" y="512" width="87" height="84" rx="2" fill="#E3E5F0" />
+<path d="M155.51999999999998 584 l28.71 -30 l21.75 16 l21.75 -24" stroke="#5A5F7A" stroke-opacity=".35" stroke-width="2" fill="none"/>
+<circle cx="214.15999999999997" cy="534" r="7" fill="#5A5F7A" stroke="none" stroke-width="0"/>
+<rect x="240.51999999999998" y="512" width="115.48" height="84" rx="2" fill="#F2F3F8" />
+<path d="M244.51999999999998 584 l38.1084 -30 l28.87 16 l28.87 -24" stroke="#5A5F7A" stroke-opacity=".35" stroke-width="2" fill="none"/>
+<circle cx="323.6656" cy="534" r="7" fill="#5A5F7A" stroke="none" stroke-width="0"/>
+<rect x="16" y="693" width="328" height="56" rx="24" fill="#2639C9" />
+<text x="36" y="727" fill="#FFFFFF" font-family="Funnel Sans, sans-serif" font-size="14" font-weight="600" text-anchor="start">2 selected</text>
+<text x="324" y="727" fill="#FFFFFF" font-family="Funnel Sans, sans-serif" font-size="14" font-weight="600" text-anchor="end">Share</text>
+<rect x="138" y="770" width="84" height="4" rx="2" fill="#5A5F7A" /></svg>
