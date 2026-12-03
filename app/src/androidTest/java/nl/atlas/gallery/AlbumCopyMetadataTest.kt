@@ -30,12 +30,11 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * COPY-1 baseline characterization (#1185). Real API35 MediaProvider and the
+ * COPY-1 regression (#1185). Real API35 MediaProvider and the
  * production transfer function; no real photos or permission bypass in the copy.
- * The shell creates the sources so ATLAS is not their owner. This first stage
- * reports both suspected defects without assuming that either exists. The
- * implementation stage should turn the measured behavior into regression
- * assertions. No UI gesture or protected manifest change is included here.
+ * The shell creates sources so ATLAS is not their owner. Assert the observed
+ * denied/granted location behavior and the preserved displayed date. A missing
+ * permission grant is explicitly reported, never counted as granted-path proof.
  */
 @RunWith(AndroidJUnit4::class)
 class AlbumCopyMetadataTest {
@@ -44,7 +43,7 @@ class AlbumCopyMetadataTest {
     private val resolver = context.contentResolver
     private val images = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
-    @Test fun observeForeignPhotoGpsAndUndatedTimelineDate() = runBlocking {
+    @Test fun copyForeignPhotoGpsAndUndatedTimelineDate() = runBlocking {
         assumeTrue("COPY-1 synthetic shell fixture requires an API35 emulator",
             Build.VERSION.SDK_INT == 35 &&
                 (Build.HARDWARE.contains("ranchu", true) || Build.HARDWARE.contains("goldfish", true)) &&
@@ -110,8 +109,11 @@ class AlbumCopyMetadataTest {
                 MediaDateSource.MODIFIED, pngSource.dateSource)
             assertTrue("Fixture should predate 2021: ${pngSource.takenAtMillis}",
                 pngSource.takenAtMillis in 1_577_836_800_000L..1_609_459_200_000L)
-            val jpgOk = MediaStoreAlbumTransfer.copy(resolver, AlbumTransferStep(jpgSource, jpgName), target)
-            val pngOk = MediaStoreAlbumTransfer.copy(resolver, AlbumTransferStep(pngSource, pngName), target)
+            val locationGranted = context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val jpgResult = MediaStoreAlbumTransfer.copy(context, AlbumTransferStep(jpgSource, jpgName), target)
+            val pngResult = MediaStoreAlbumTransfer.copy(context, AlbumTransferStep(pngSource, pngName), target)
+            val jpgOk = jpgResult.published
+            val pngOk = pngResult.published
             val jpgCopy = findCopy(target, jpgName)
             val pngCopy = findCopy(target, pngName)
             val copiedGps = jpgCopy?.let { uri ->
@@ -126,9 +128,22 @@ class AlbumCopyMetadataTest {
                 "originalGps=$originalGps copiedGps=$copiedGps " +
                 "pngCopySucceeded=$pngOk dateChanged=$dateChanged " +
                 "sourceDate=${pngSource.takenAtMillis} sourceBasis=${pngSource.dateSource} " +
-                "copyDate=${copiedDate?.takenAtMillis} copyBasis=${copiedDate?.dateSource}")
+                "copyDate=${copiedDate?.takenAtMillis} copyBasis=${copiedDate?.dateSource} " +
+                "locationGranted=$locationGranted locationUnavailable=${jpgResult.locationUnavailable}")
             assertTrue("JPEG copy should publish; gpsLost=$gpsLost", jpgOk && jpgCopy != null)
             assertTrue("PNG copy should publish; dateChanged=$dateChanged", pngOk && pngCopy != null)
+            assertEquals("Preserve displayed timeline date", pngSource.takenAtMillis, copiedDate?.takenAtMillis)
+            assertEquals("Preserve old modified time, not an invented capture date",
+                MediaDateSource.MODIFIED, copiedDate?.dateSource)
+            assertEquals("Keep the original JPEG displayed date", jpgSource.takenAtMillis, record(requireNotNull(jpgCopy)).takenAtMillis)
+            if (locationGranted) {
+                assertEquals("Authorized copy must retain source GPS", originalGps, copiedGps)
+                assertFalse("Authorized copy must not warn", jpgResult.locationUnavailable)
+            } else {
+                assertTrue("Without location grant the foreign JPEG is redacted", gpsLost)
+                assertTrue("Successful redacted copy must report missing location", jpgResult.locationUnavailable)
+                Log.i("ATLAS_PERF10", "COPY-1 granted path not exercised: ACCESS_MEDIA_LOCATION not granted")
+            }
             assertArrayEquals(jpeg, Base64.decode(shell("base64 ${paths[0]}"), Base64.DEFAULT))
             assertArrayEquals(png, Base64.decode(shell("base64 ${paths[1]}"), Base64.DEFAULT))
         } finally {
