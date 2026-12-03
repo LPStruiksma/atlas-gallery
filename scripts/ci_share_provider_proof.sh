@@ -38,6 +38,7 @@ P = "nl.atlas.shareproof.publisher"
 R = "nl.atlas.shareproof.recipient"
 A = P + ".proof"
 URI = "content://" + A + "/probe"
+PUBLIC_SETTINGS_URI = "content://settings/system"
 AUTH = "nl.atlas.gallery.share"
 PRODUCT = "nl.atlas.gallery"
 PRODUCT_PROVIDER = PRODUCT + ".featureshare.ShareDerivativeProvider"
@@ -70,16 +71,27 @@ command_journal = []
 def diagnostic_text(value):
     if value is None:
         return None
-    value = repr(value) if isinstance(value, bytes) else str(value)
+    # TimeoutExpired carries bytes even for text-mode subprocesses. Decode
+    # reversibly before masking so real line breaks delimit URI identities.
+    # Default JSON ensure_ascii=True preserves surrogateescaped bytes.
+    value = value.decode("utf-8", errors="surrogateescape") if isinstance(value, bytes) else str(value)
     # Omit only sensitive values, preserving surrounding error/state text.
     for name in ("GH_TOKEN", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
                  "ATLAS_STABLE_SIGNING_STORE_PASSWORD", "ATLAS_STABLE_SIGNING_KEY_PASSWORD"):
         secret = os.environ.get(name)
         if secret:
             value = value.replace(secret, "[credential omitted]")
-    value = re.sub(r"(content://[^\s/'\"<>{}\[\]?#]+)[^\s'\"<>{}\[\]]*",
-                   r"\1/[URI omitted]", value)
-    return re.sub(r"((?:ActivityRecord|UriPermission|UriPermissionOwner)\{)[^\s{}]+",
+    # Keep the one fixed public directory transport endpoint intact. Other
+    # content URI identities stay excluded. Backslash also delimits escaped
+    # line breaks in exception repr/tracebacks; surrogateescaped bytes are
+    # not URI characters and must survive unchanged.
+    def omit_uri(match):
+        if match.group(0) == PUBLIC_SETTINGS_URI:
+            return match.group(0)
+        return match.group(1) + "/[URI omitted]"
+    value = re.sub(r"(content://[^\s/'\"<>{}\[\]?#\\\udc80-\udcff]+)[^\s'\"<>{}\[\]\\\udc80-\udcff]*",
+                   omit_uri, value)
+    return re.sub(r"((?:ActivityRecord|UriPermission|UriPermissionOwner)\{)[^\s{}\\\udc80-\udcff]+",
                   r"\1[identity omitted]", value)
 
 def exception_record(error):
@@ -135,9 +147,16 @@ def diagnostic_controls():
     journal = []
     def nonzero(args, **kwargs):
         return subprocess.CompletedProcess(args, 17, "original stdout\n", "original stderr\n")
+    restricted_uri = "content://" + AUTH + "/v1/AAAAAAAAAAAAAAAAAAAAAA"
+    partial_stdout = (b"partial stdout\n" + restricted_uri.encode("ascii")
+                      + b"\r\nNEXT_ERROR details\ninvalid:\xff\x80\n")
+    partial_stderr = (b"partial stderr\n" + PUBLIC_SETTINGS_URI.encode("ascii")
+                      + b"\nfollowing diagnostic \xfe\n")
+    expected_stdout = partial_stdout.replace(restricted_uri.encode("ascii"),
+                                               ("content://" + AUTH + "/[URI omitted]").encode("ascii"))
     def timed_out(args, **kwargs):
         raise subprocess.TimeoutExpired(args, kwargs["timeout"],
-                                        output=b"partial stdout\n", stderr=b"partial stderr\n")
+                                        output=partial_stdout, stderr=partial_stderr)
     target = {}
     try:
         run("synthetic-nonzero", runner=nonzero, journal=journal)
@@ -146,7 +165,7 @@ def diagnostic_controls():
     else:
         fail("record-control-failed", "nonzero diagnostic control accepted")
     try:
-        run("synthetic-timeout", timeout=3, runner=timed_out, journal=journal)
+        run("synthetic-timeout", PUBLIC_SETTINGS_URI, timeout=3, runner=timed_out, journal=journal)
     except Failed as error:
         record_failure(target, error, cleanup_package=P, journal=journal)
     else:
@@ -159,8 +178,13 @@ def diagnostic_controls():
          and journal[0]["stderr"] == "original stderr\n"
          and journal[1]["exception"]["type"] == "TimeoutExpired"
          and journal[1]["exception"]["timeout"] == 3
-         and "partial stdout" in journal[1]["exception"]["stdout"]
-         and "partial stderr" in journal[1]["exception"]["stderr"]
+         and journal[1]["argv"] == ["synthetic-timeout", PUBLIC_SETTINGS_URI]
+         and json.loads(json.dumps(journal[1]["exception"]["stdout"])).encode(
+             "utf-8", errors="surrogateescape") == expected_stdout
+         and json.loads(json.dumps(journal[1]["exception"]["stderr"])).encode(
+             "utf-8", errors="surrogateescape") == partial_stderr
+         and restricted_uri not in json.dumps(journal[1])
+         and PUBLIC_SETTINGS_URI in target["cleanupFailures"][0]["traceback"]
          and "TimeoutExpired" in target["cleanupFailures"][0]["traceback"]
          and "second cleanup reason" in target["cleanupFailures"][1]["message"]
          and target["failure"] == target["failureBeforeCleanup"] == target["primaryFailure"]["reason"]
@@ -178,6 +202,13 @@ def diagnostic_controls():
     need("AAAAAAAAAAAAAAAAAAAAAA" not in sample and "a1b2" not in sample
          and "before" in sample and "after" in sample and "t7" in sample and AUTH in sample,
          "record-control-failed", "diagnostic sensitive-value exclusion")
+    # Exception formatting may represent line breaks as literal escapes.
+    escaped = repr(partial_stdout)
+    expected_escaped = repr(expected_stdout)
+    need(diagnostic_text(escaped) == expected_escaped
+         and diagnostic_text(PUBLIC_SETTINGS_URI) == PUBLIC_SETTINGS_URI
+         and diagnostic_text(PUBLIC_SETTINGS_URI + "/private") == "content://settings/[URI omitted]",
+         "record-control-failed", "escaped timeout or public endpoint diagnostic loss")
     receipt["failureDiagnosticControls"] = "passed"
 def adb(*args, timeout=30):
     return run("adb", "-s", serial, *args, timeout=timeout)
@@ -1723,7 +1754,7 @@ try:
 
         def positive_shell_mime():
             # Fixed public Settings directory MIME only; no setting value is read.
-            result = shell_mime("content://settings/system")
+            result = shell_mime(PUBLIC_SETTINGS_URI)
             need(result.returncode == 0 and result.stdout.strip() == "Result: vnd.android.cursor.dir/system"
                  and not result.stderr.strip(),
                  "mime-witness-invalid", "shell positive MIME transport control failed")
