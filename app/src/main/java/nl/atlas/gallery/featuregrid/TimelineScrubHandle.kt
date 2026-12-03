@@ -261,9 +261,12 @@ internal fun TimelineFastScroller(
             // The full-height track: the old 28 dp strip at the edge.
             Box(
                 Modifier.align(Alignment.TopEnd).width(TrackTouchWidth).fillMaxHeight()
-                    .then(if (visible) Modifier.pointerInput(trackPx, thumbPx) {
-                        scrub(yOffset = { 0f }, onDown = {}, onUp = {})
-                    } else Modifier)
+                    // Unlike the always-laid-out sphere tag, this tag proves
+                    // the physical hit handler is installed right now.
+                    .then(if (visible) Modifier.testTag("atlas-fast-scroll-hit-active")
+                        .pointerInput(trackPx, thumbPx) {
+                            scrub(yOffset = { 0f }, onDown = {}, onUp = {})
+                        } else Modifier)
             )
             // The rest of the sphere's 48 dp target, only beside the thumb.
             Box(

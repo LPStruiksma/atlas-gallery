@@ -13,7 +13,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -254,17 +253,36 @@ abstract class PicturesAtlasMonthJourney(dark: Boolean, fontScale: Float) {
         assertTrue("exact January target is visible after jump", visibleBounds(januaryTarget).isNotEmpty())
         saveUiEvidence("l6-659-months-jump-$mode.png")
 
-        // A slow physical scroll towards July shows the sphere without a
-        // fling. Keep virtual time within the existing 1.5 s hide window
-        // (same clock pattern as LapisSlabJourneyTest).
+        // A physical scroll towards July must actually mount the sphere's
+        // hit handler. The sphere node itself exists even at alpha zero.
+        // Split the gesture around a frame with the finger still down, so
+        // isScrollInProgress can be observed before UP on the held clock.
         val autoAdvance = compose.mainClock.autoAdvance
         compose.mainClock.autoAdvance = false
         try {
+            val hitActive = hasTestTag("atlas-fast-scroll-hit-active")
             grid.performTouchInput {
-                swipeDown(startY = height * .35f, endY = height * .53f, durationMillis = 1_500L)
+                down(Offset(width * .45f, height * .35f))
+                advanceEventTime(300L)
+                moveTo(Offset(width * .45f, height * .47f))
+            }
+            try {
+                compose.mainClock.advanceTimeBy(250L)
+                compose.waitForIdle()
+                assertTrue("held physical scroll must install the fast-scroll hit handler",
+                    compose.exists(hitActive, useUnmergedTree = true))
+                grid.performTouchInput {
+                    advanceEventTime(600L)
+                    moveTo(Offset(width * .45f, height * .53f))
+                    advanceEventTime(300L)
+                }
+            } finally {
+                grid.performTouchInput { up() }
             }
             compose.mainClock.advanceTimeBy(250L)
             compose.waitForIdle()
+            assertTrue("fast-scroll hit handler must remain installed before the sphere tap",
+                compose.exists(hitActive, useUnmergedTree = true))
             val beforeSphere = gridAnchor()
             assertFalse("scroll must not open the atlas", exists("pictures-atlas-months"))
             compose.tap(hasTestTag("atlas-fast-scroll-sphere"), useUnmergedTree = true) {

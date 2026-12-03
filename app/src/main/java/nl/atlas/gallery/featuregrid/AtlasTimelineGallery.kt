@@ -428,12 +428,18 @@ fun AtlasTimelineGallery(
     // while the grid is off its top. Flips only when the grid crosses its top.
     val headerCollapsed by remember(gridState) { derivedStateOf { gridState.scrolledFromTop() } }
     val atlasAccess by rememberUpdatedState(picturesAtlasAccess)
-    val atlasEnabled = picturesAtlasAccess != null && !busy && selectedMediaUris == null && !pinHeader
-    val atlas = remember(sourceKey, atlasEnabled) {
+    val atlasHost = picturesAtlasAccess != null
+    val atlasEnabled = atlasHost && !busy && selectedMediaUris == null && !pinHeader
+    val atlasEnabledCurrent by rememberUpdatedState(atlasEnabled)
+    // A long press enters selection while the finger is still down. Removing
+    // an ancestor PointerInput node cancels its descendant grid drag hit path.
+    // Keep the observer mounted for this Pictures host; gate its actions
+    // rather than changing the hit path at the selection-bar transition.
+    val atlas = remember(sourceKey, atlasHost) {
         PicturesAtlasPullController(
             with(localDensity) { 232.dp.toPx() },
             prefs.getBoolean("pictures_atlas_used", false),
-            authorized = { atlasAccess?.invoke() == true },
+            authorized = { atlasEnabledCurrent && atlasAccess?.invoke() == true },
             markUsed = { prefs.edit().putBoolean("pictures_atlas_used", true).apply() }
         )
     }
@@ -446,6 +452,10 @@ fun AtlasTimelineGallery(
         derivedStateOf { atlasEnabled && atlas.fraction > 0f }
     }
     LaunchedEffect(sourceKey, atlasEnabled, atlasShowing, atlasNow, zone) {
+        if (!atlasEnabled) {
+            atlas.close()
+            return@LaunchedEffect
+        }
         if (!atlasShowing || atlasMonths != null || atlasAccess?.invoke() != true)
             return@LaunchedEffect
         val jobContext = coroutineContext
@@ -457,8 +467,8 @@ fun AtlasTimelineGallery(
             atlasMonths = result
         } else atlas.close()
     }
-    val atlasModifier = if (atlasEnabled) Modifier.picturesAtlasPull(atlas) {
-        !gridState.canScrollBackward && cross == null && draggingState.value == null
+    val atlasModifier = if (atlasHost) Modifier.picturesAtlasPull(atlas) {
+        atlasEnabledCurrent && !gridState.canScrollBackward && cross == null && draggingState.value == null
     } else Modifier
     Box(modifier.then(if (header != null) Modifier.clipToBounds() else Modifier).then(atlasModifier)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
