@@ -157,13 +157,12 @@ internal fun Modifier.picturesAtlasPull(
 }
 
 @Composable
-internal fun PicturesAtlasHint(controller: PicturesAtlasPullController) {
+internal fun PicturesAtlasHint() {
     Text("Pull down for your atlas",
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.labelMedium,
         modifier = Modifier.fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
-            .clickable(role = Role.Button) { controller.open() }
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .testTag("pictures-atlas-hint"))
 }

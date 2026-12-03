@@ -25,6 +25,39 @@ class PicturesAtlasTimelineTest {
         assertEquals(0f, atlasPull(0f, -50f, 200f).consumed, .001f)
     }
 
+    @Test fun controllerDoesNotTreatCancelledOrRevokedPullAsUse() {
+        var authorized = true
+        var uses = 0
+        val controller = PicturesAtlasPullController(200f, false, { authorized }, { uses++ })
+        controller.startPointer()
+        controller.drag(40f)
+        controller.cancelPointer()
+        assertEquals(0f, controller.fraction, .0001f)
+        assertFalse(controller.used)
+        controller.startPointer()
+        controller.drag(120f)
+        controller.onMultiTouch()
+        assertEquals(0f, controller.fraction, .0001f)
+        assertEquals(0f, controller.drag(200f), .0001f)
+        assertFalse(controller.used)
+        controller.startPointer()
+        controller.drag(150f)
+        authorized = false
+        controller.settle()
+        assertEquals(0f, controller.fraction, .0001f)
+        assertFalse(controller.used)
+        authorized = true
+        controller.startPointer()
+        controller.drag(150f)
+        assertTrue(controller.consumeFling())
+        assertEquals(1f, controller.fraction, .0001f)
+        assertTrue(controller.used)
+        assertEquals(1, uses)
+        controller.close()
+        controller.open()
+        assertEquals(1, uses)
+    }
+
     @Test fun monthTargetResolvesActualGroupedSlotNotMediaIndex() {
         val zone = ZoneId.of("UTC")
         val source = listOf(

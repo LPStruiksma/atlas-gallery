@@ -437,6 +437,9 @@ fun AtlasTimelineGallery(
             markUsed = { prefs.edit().putBoolean("pictures_atlas_used", true).apply() }
         )
     }
+    // A prior displayedPlan is retained for incremental re-anchoring. It
+    // must not authorize a jump while ready is null or a new plan is mounting.
+    val atlasMountedPlan = remember(sourceKey, atlasEnabled) { arrayOfNulls<TimelinePlan>(1) }
     val atlasNow = YearMonth.now(zone)
     var atlasMonths by remember(sourceKey, atlasNow, zone) { mutableStateOf<AtlasMonths?>(null) }
     val atlasShowing by remember(atlas, atlasEnabled) {
@@ -597,6 +600,7 @@ fun AtlasTimelineGallery(
                 // Keep the previous plan available only for capturing a new
                 // source's anchor. It is NEVER rendered after source change.
                 if (ready != null) displayedPlan = ready
+                atlasMountedPlan[0] = if (atlasEnabled) ready else null
                 if (ready != null && ready.source.isNotEmpty())
                     retainedIncrementalFocus[0] = null
                 val target = ready?.incrementalScrollTarget
@@ -1122,7 +1126,7 @@ fun AtlasTimelineGallery(
                         LocalAtlasHeaderCollapsed provides (headerCollapsed && !pinHeader)) { header() }
                     // Measure the hint with the header, rather than overlaying
                     // and stealing the first row's touch targets.
-                    if (atlasEnabled && !headerCollapsed && !atlas.used) PicturesAtlasHint(atlas)
+                    if (atlasEnabled && !headerCollapsed && !atlas.used) PicturesAtlasHint()
                 }
             }
         }
@@ -1157,7 +1161,7 @@ fun AtlasTimelineGallery(
                 topInset = with(localDensity) { shellHeaderPx.toDp() },
                 onMonth = { target ->
                     val info = gridState.layoutInfo
-                    val plan = displayedPlan?.takeIf {
+                    val plan = atlasMountedPlan[0]?.takeIf {
                         it.source === items && it.publication == sourceKey &&
                             it.density == density && it.sort == sort &&
                             it.bounds.matchesMeasuredViewport(info.viewportSize.width, info.viewportSize.height)
