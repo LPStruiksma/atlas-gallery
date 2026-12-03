@@ -392,6 +392,7 @@ private fun DeclutterReviewScreen(
         ) {
         AtlasGalleryHeader(
             title = if (reviewing) "Review your choices" else "Keep or delete, one by one",
+            wrapTitle = true,
             onBack = { requestLeave() },
             backDescription = "Back to Gallery",
             actions = {
