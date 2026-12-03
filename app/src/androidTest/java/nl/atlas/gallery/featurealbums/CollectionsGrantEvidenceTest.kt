@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.AtlasEvidenceHarness
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.GalleryMediaGrant
+import nl.atlas.gallery.GalleryPublishedInventory
 import nl.atlas.gallery.PersonEntry
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.featuredesign.CollectionAccess
@@ -45,17 +47,26 @@ class CollectionsGrantEvidenceTest {
             widthPixels = 800, heightPixels = 1200)
         val revoked = first.copy(id = 2L, uri = "content://media/external/images/media/2",
             name = "synthetic-revoked.jpg", takenAtMillis = 2000)
-        val source = mutableStateOf(listOf(first, revoked))
+        val full = GalleryMediaGrant(true, true, false)
+        val partial = GalleryMediaGrant(false, false, true)
+        val off = GalleryMediaGrant(false, false, false)
+        val publication = mutableStateOf(GalleryPublishedInventory(10L, listOf(first, revoked), full))
         val roster = listOf(PersonEntry(1L, "Synthetic grant member",
             setOf(first.absolutePath, revoked.absolutePath)))
-        val grant = mutableStateOf<String?>("full")
-        val access = mutableStateOf(CollectionAccess.FULL)
-        val projection = mutableStateOf(buildReviewedPeopleProjection(source.value, roster,
-            "full", isAuthorizedPrimaryImage = { true }))
+        val grant = mutableStateOf(full)
+        val requiredEpoch = mutableStateOf(0L)
+        val projection = mutableStateOf(buildReviewedPeopleProjection(publication.value.items, roster,
+            "10", isAuthorizedPrimaryImage = { true }))
 
         compose.setContent {
+            val currentToken = currentCollectionsGrant(publication.value, grant.value, requiredEpoch.value)
+            val access = when {
+                !grant.value.hasAny -> CollectionAccess.OFF
+                grant.value.selected && !grant.value.images -> CollectionAccess.PARTIAL
+                else -> CollectionAccess.FULL
+            }
             val current = currentReviewedPeopleCollectionRowsOrNull(
-                projection.value, source.value, roster, grant.value)
+                projection.value, publication.value.items, roster, currentToken)
             val load = if (current == null) CollectionLoad.LOADING else CollectionLoad.READY
             val scroll = rememberCollectionsScrollStates()
             AtlasEvidenceHarness(dark = false) {
@@ -66,8 +77,8 @@ class CollectionsGrantEvidenceTest {
                                 if (row.accessiblePhotos == 1) "" else "s",
                             null, row.photos, onOpen = {})
                     },
-                    access = access.value, load = load,
-                    listState = scroll.forContent(access.value != CollectionAccess.OFF &&
+                    access = access, load = load,
+                    listState = scroll.forContent(access != CollectionAccess.OFF &&
                         load == CollectionLoad.READY),
                     onCategory = {}, onSettings = {}, onPhotoDna = {},
                     onHideAlbums = {}, onRetry = {}
@@ -84,8 +95,8 @@ class CollectionsGrantEvidenceTest {
 
         // Changed grant, old publication still in memory. It must not render.
         compose.runOnIdle {
-            grant.value = "partial"
-            access.value = CollectionAccess.PARTIAL
+            grant.value = partial
+            requiredEpoch.value = 11L
         }
         preview(1).assertDoesNotExist()
         preview(2).assertDoesNotExist()
@@ -94,18 +105,24 @@ class CollectionsGrantEvidenceTest {
 
         // New authorized inventory; revoked URI cannot return from old projection.
         compose.runOnIdle {
-            source.value = listOf(first)
-            projection.value = buildReviewedPeopleProjection(source.value, roster,
-                "partial", isAuthorizedPrimaryImage = { it.id == first.id })
+            publication.value = GalleryPublishedInventory(11L, listOf(first), partial)
+            projection.value = buildReviewedPeopleProjection(publication.value.items, roster,
+                "11", isAuthorizedPrimaryImage = { it.id == first.id })
         }
         preview(1).assertExists()
         preview(2).assertDoesNotExist()
         compose.onNodeWithText("Synthetic grant member").assertHasClickAction()
         capture("partial-current")
 
+        // Android can replace a selected-photo set without changing permission bits.
+        // The outstanding request ticket is sufficient to hide the old strips.
+        compose.runOnIdle { requiredEpoch.value = 12L }
+        preview(1).assertDoesNotExist()
+        preview(2).assertDoesNotExist()
+        capture("same-bit-reselection-pending")
+
         compose.runOnIdle {
-            grant.value = null
-            access.value = CollectionAccess.OFF
+            grant.value = off
         }
         preview(1).assertDoesNotExist()
         preview(2).assertDoesNotExist()

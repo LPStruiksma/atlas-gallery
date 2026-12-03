@@ -63,6 +63,8 @@ import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.AtlasScrollAwayHeader
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.GalleryMediaGrant
+import nl.atlas.gallery.GalleryPublishedInventory
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuresearch.AtlasSearch
@@ -89,6 +91,19 @@ internal fun rememberCollectionsScrollStates(): CollectionsScrollStates {
     val ready = rememberLazyListState()
     val placeholder = rememberLazyListState()
     return remember(ready, placeholder) { CollectionsScrollStates(ready, placeholder) }
+}
+
+/**
+ * Collections strips name and may reuse decoded covers, unlike the permissive
+ * Pictures display snapshot. Reject the old scope before either building or
+ * rendering rows, including a same-bit selected-photo reselection.
+ */
+internal fun currentCollectionsGrant(
+    publication: GalleryPublishedInventory,
+    grant: GalleryMediaGrant,
+    requiredEpoch: Long
+): String? = publication.epoch.toString().takeIf {
+    publication.matchesGrantedScope(grant) && publication.satisfies(requiredEpoch)
 }
 
 private fun mediaSummary(album: AlbumSummary): String {
