@@ -96,6 +96,7 @@ import nl.atlas.gallery.SharedPhotoOrigins
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
@@ -243,7 +244,9 @@ fun AtlasTimelineGallery(
      * so a pinch or TalkBack step onto them goes through
      * [onOriginalProportionsRequested] with that stop as destination.
      */
-    realShapeDayStops: Boolean = false
+    realShapeDayStops: Boolean = false,
+    /** Only the Pictures host opts in; checked again on publication and jump. */
+    picturesAtlasAccess: (() -> Boolean)? = null
 ) {
     val context = LocalContext.current
     // #435: application context reuses the file StartupPreferenceWarmup loaded off Main.
@@ -424,7 +427,35 @@ fun AtlasTimelineGallery(
     // #641: the header stays pinned as a slim bar; its count line folds away
     // while the grid is off its top. Flips only when the grid crosses its top.
     val headerCollapsed by remember(gridState) { derivedStateOf { gridState.scrolledFromTop() } }
-    Box(modifier.then(if (header != null) Modifier.clipToBounds() else Modifier)) {
+    val atlasAccess by rememberUpdatedState(picturesAtlasAccess)
+    val atlasEnabled = picturesAtlasAccess != null && !busy && selectedMediaUris == null && !pinHeader
+    val atlas = remember(sourceKey, atlasEnabled) {
+        PicturesAtlasPullController(
+            with(localDensity) { 232.dp.toPx() },
+            prefs.getBoolean("pictures_atlas_used", false),
+            authorized = { atlasAccess?.invoke() == true },
+            markUsed = { prefs.edit().putBoolean("pictures_atlas_used", true).apply() }
+        )
+    }
+    val atlasNow = YearMonth.now(zone)
+    var atlasMonths by remember(sourceKey, atlasNow, zone) { mutableStateOf<AtlasMonths?>(null) }
+    val atlasShowing = atlasEnabled && atlas.fraction > 0f
+    LaunchedEffect(sourceKey, atlasEnabled, atlasShowing, atlasNow, zone) {
+        if (!atlasShowing || atlasMonths != null || atlasAccess?.invoke() != true)
+            return@LaunchedEffect
+        val jobContext = coroutineContext
+        val result = withContext(Dispatchers.Default) {
+            buildAtlasMonths(items, catalogueEpoch, atlasNow, zone) { jobContext.ensureActive() }
+        }
+        jobContext.ensureActive()
+        if (result.isCurrent(items, catalogueEpoch, atlasAccess?.invoke() == true)) {
+            atlasMonths = result
+        } else atlas.close()
+    }
+    val atlasModifier = if (atlasEnabled) Modifier.picturesAtlasPull(atlas) {
+        !gridState.canScrollBackward && cross == null && draggingState.value == null
+    } else Modifier
+    Box(modifier.then(if (header != null) Modifier.clipToBounds() else Modifier).then(atlasModifier)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val widthPx = with(localDensity) { maxWidth.roundToPx() }
             val heightPx = with(localDensity) { maxHeight.roundToPx() }
@@ -1108,7 +1139,34 @@ fun AtlasTimelineGallery(
                 draggingState = draggingState,
                 pendingScrubState = pendingScrubState,
                 alwaysShown = fastScrollAlwaysShown,
-                topInset = with(localDensity) { shellHeaderPx.toDp() }
+                topInset = with(localDensity) { shellHeaderPx.toDp() },
+                onThumbTap = if (atlasEnabled) ({ atlas.open() }) else null
+            )
+        }
+        if (atlasEnabled) {
+            PicturesAtlasMonthPanel(
+                controller = atlas,
+                months = atlasMonths,
+                topInset = with(localDensity) { shellHeaderPx.toDp() },
+                showHint = !headerCollapsed,
+                onMonth = { target ->
+                    val info = gridState.layoutInfo
+                    val plan = displayedPlan?.takeIf {
+                        it.source === items && it.publication == sourceKey &&
+                            it.density == density && it.sort == sort &&
+                            it.bounds.matchesMeasuredViewport(info.viewportSize.width, info.viewportSize.height)
+                    }
+                    val displayed = plan?.let {
+                        TimelineDisplayedSlots(items, catalogueEpoch, it.geometry.timeline)
+                    }
+                    val slot = resolveAtlasTimelineSlot(target, displayed, items,
+                        catalogueEpoch, atlasAccess?.invoke() == true, info.totalItemsCount)
+                    if (slot != null) {
+                        pendingScrub = null
+                        gridState.requestScrollToItem(slot)
+                        atlas.close()
+                    }
+                }
             )
         }
     }
@@ -1130,7 +1188,8 @@ private fun TimelineFastScrollLayer(
     draggingState: MutableState<Float?>,
     pendingScrubState: MutableState<TimelineScrubCommit?>,
     alwaysShown: Boolean,
-    topInset: androidx.compose.ui.unit.Dp
+    topInset: androidx.compose.ui.unit.Dp,
+    onThumbTap: (() -> Unit)? = null
 ) {
     val timelineForCurrent by rememberUpdatedState(timelineFor)
     val timeline by remember { derivedStateOf { timelineForCurrent(gridState.layoutInfo) } }
@@ -1174,6 +1233,7 @@ private fun TimelineFastScrollLayer(
         gridScrolling = scrolling,
         alwaysShown = alwaysShown,
         topInset = topInset,
+        onThumbTap = onThumbTap,
         onDrag = {
             // A fresh drag supersedes any unfinished jump.
             pendingScrub = null

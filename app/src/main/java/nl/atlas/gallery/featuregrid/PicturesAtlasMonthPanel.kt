@@ -111,11 +111,32 @@ internal class PicturesAtlasPullController(
 
 /** Observe, but do not consume, pointer events: the grid keeps its existing
  * pinch, selection and scrub recognizers. Only unconsumed top-pull reaches us. */
+@Composable
 internal fun Modifier.picturesAtlasPull(
     controller: PicturesAtlasPullController,
     canStart: () -> Boolean
-): Modifier = this
-    .pointerInput(controller) {
+): Modifier {
+    val canStartCurrent by rememberUpdatedState(canStart)
+    val connection = remember(controller) { object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (source != NestedScrollSource.UserInput || controller.fraction == 0f) return Offset.Zero
+            return Offset(0f, controller.drag(available.y))
+        }
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (source != NestedScrollSource.UserInput || available.y <= 0f || !canStartCurrent()) return Offset.Zero
+            return Offset(0f, controller.drag(available.y))
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity =
+            if (controller.consumeFling()) Velocity(0f, available.y) else Velocity.Zero
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            controller.settle()
+            return Velocity.Zero
+        }
+    } }
+    return this.pointerInput(controller) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             controller.startPointer()
@@ -132,25 +153,8 @@ internal fun Modifier.picturesAtlasPull(
             }
         }
     }
-    .nestedScroll(object : NestedScrollConnection {
-        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (source != NestedScrollSource.UserInput || controller.fraction == 0f) return Offset.Zero
-            return Offset(0f, controller.drag(available.y))
-        }
-
-        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-            if (source != NestedScrollSource.UserInput || available.y <= 0f || !canStart()) return Offset.Zero
-            return Offset(0f, controller.drag(available.y))
-        }
-
-        override suspend fun onPreFling(available: Velocity): Velocity =
-            if (controller.consumeFling()) Velocity(0f, available.y) else Velocity.Zero
-
-        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            controller.settle()
-            return Velocity.Zero
-        }
-    })
+    .nestedScroll(connection)
+}
 
 @Composable
 internal fun PicturesAtlasMonthPanel(
@@ -177,7 +181,7 @@ internal fun PicturesAtlasMonthPanel(
 
     Box(Modifier.fillMaxWidth().padding(top = topInset).clipToBounds()) {
         Column(
-            Modifier.fillMaxWidth()
+            Modifier.fillMaxWidth().heightIn(min = 232.dp)
                 .graphicsLayer { translationY = (controller.fraction - 1f) * size.height }
                 .onSizeChanged { if (it.height > 0) controller.heightPx = it.height.toFloat() }
                 .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
