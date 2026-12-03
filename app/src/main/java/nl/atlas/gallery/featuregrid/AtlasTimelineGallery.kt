@@ -439,7 +439,9 @@ fun AtlasTimelineGallery(
     }
     val atlasNow = YearMonth.now(zone)
     var atlasMonths by remember(sourceKey, atlasNow, zone) { mutableStateOf<AtlasMonths?>(null) }
-    val atlasShowing = atlasEnabled && atlas.fraction > 0f
+    val atlasShowing by remember(atlas, atlasEnabled) {
+        derivedStateOf { atlasEnabled && atlas.fraction > 0f }
+    }
     LaunchedEffect(sourceKey, atlasEnabled, atlasShowing, atlasNow, zone) {
         if (!atlasShowing || atlasMonths != null || atlasAccess?.invoke() != true)
             return@LaunchedEffect
@@ -1115,8 +1117,13 @@ fun AtlasTimelineGallery(
             Box(Modifier.fillMaxWidth()
                 .onSizeChanged { shellHeaderPx = it.height }
                 .testTag("atlas-scrolling-header")) {
-                CompositionLocalProvider(
-                    LocalAtlasHeaderCollapsed provides (headerCollapsed && !pinHeader)) { header() }
+                Column {
+                    CompositionLocalProvider(
+                        LocalAtlasHeaderCollapsed provides (headerCollapsed && !pinHeader)) { header() }
+                    // Measure the hint with the header, rather than overlaying
+                    // and stealing the first row's touch targets.
+                    if (atlasEnabled && !headerCollapsed && !atlas.used) PicturesAtlasHint(atlas)
+                }
             }
         }
         if (items.size > 1) {
@@ -1148,7 +1155,6 @@ fun AtlasTimelineGallery(
                 controller = atlas,
                 months = atlasMonths,
                 topInset = with(localDensity) { shellHeaderPx.toDp() },
-                showHint = !headerCollapsed,
                 onMonth = { target ->
                     val info = gridState.layoutInfo
                     val plan = displayedPlan?.takeIf {
@@ -1159,13 +1165,14 @@ fun AtlasTimelineGallery(
                     val displayed = plan?.let {
                         TimelineDisplayedSlots(items, catalogueEpoch, it.geometry.timeline)
                     }
+                    val authorized = atlasAccess?.invoke() == true
                     val slot = resolveAtlasTimelineSlot(target, displayed, items,
-                        catalogueEpoch, atlasAccess?.invoke() == true, info.totalItemsCount)
+                        catalogueEpoch, authorized, info.totalItemsCount)
                     if (slot != null) {
                         pendingScrub = null
                         gridState.requestScrollToItem(slot)
                         atlas.close()
-                    }
+                    } else if (!authorized) atlas.close()
                 }
             )
         }

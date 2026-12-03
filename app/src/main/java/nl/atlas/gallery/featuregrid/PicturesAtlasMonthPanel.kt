@@ -157,27 +157,28 @@ internal fun Modifier.picturesAtlasPull(
 }
 
 @Composable
+internal fun PicturesAtlasHint(controller: PicturesAtlasPullController) {
+    Text("Pull down for your atlas",
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(role = Role.Button) { controller.open() }
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .testTag("pictures-atlas-hint"))
+}
+
+@Composable
 internal fun PicturesAtlasMonthPanel(
     controller: PicturesAtlasPullController,
     months: AtlasMonths?,
     topInset: Dp,
-    showHint: Boolean,
     onMonth: (AtlasJumpTarget) -> Unit
 ) {
-    BackHandler(enabled = controller.fraction > 0f) { controller.close() }
-    if (controller.fraction == 0f) {
-        if (showHint && !controller.used) {
-            Text("Pull down for your atlas",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.fillMaxWidth().padding(top = topInset)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .clickable(role = Role.Button) { controller.open() }
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .testTag("pictures-atlas-hint"))
-        }
-        return
-    }
+    val showing by remember(controller) { derivedStateOf { controller.fraction > 0f } }
+    val fullyOpen by remember(controller) { derivedStateOf { controller.fraction == 1f } }
+    BackHandler(enabled = showing) { controller.close() }
+    if (!showing) return
 
     Box(Modifier.fillMaxWidth().padding(top = topInset).clipToBounds()) {
         Column(
@@ -231,7 +232,7 @@ internal fun PicturesAtlasMonthPanel(
                                         contentDescription = "$name, $count photos" +
                                             if (current) ", current month" else ""
                                     }
-                                    .clickable(enabled = target != null && controller.fraction == 1f,
+                                    .clickable(enabled = target != null && fullyOpen,
                                         role = Role.Button) { target?.let(onMonth) }
                                     .testTag("pictures-atlas-month-${month.month}")
                                     .padding(horizontal = 2.dp, vertical = 4.dp),
