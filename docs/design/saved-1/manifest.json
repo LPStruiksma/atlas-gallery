@@ -1,5 +1,7 @@
 {
   "unit": "https://github.com/LPStruiksma/atlas-gallery/issues/779",
+  "correction_unit": "https://github.com/LPStruiksma/atlas-gallery/issues/946",
+  "correction": "SAVED-1 evidence correction (#946): day-zoom rows, plain labels, empty Unsorted; frames C3, D3, D4, F3 added",
   "artifact": "saved-1-search-albums.png",
   "generator": "tools/design/saved1_board.py",
   "check": "python3 tools/design/saved1_board.py --check ; python3 -m unittest discover -s tools/design/tests",
@@ -11,7 +13,7 @@
   ],
   "board_px": [
     3480,
-    10976
+    13817
   ],
   "phone_frame_px": [
     1080,
@@ -1290,8 +1292,156 @@
       ]
     },
     {
+      "code": "C3 light",
+      "title": "Unsorted at zero",
+      "theme": "light",
+      "type_scale_percent": 100,
+      "scale_on_board": "50%",
+      "targets": [
+        {
+          "label": "Family trips",
+          "box_px": [
+            0,
+            245,
+            1080,
+            627
+          ],
+          "size_dp": [
+            384,
+            136
+          ]
+        },
+        {
+          "label": "Unsorted",
+          "box_px": [
+            0,
+            649,
+            1080,
+            1031
+          ],
+          "size_dp": [
+            384,
+            136
+          ]
+        },
+        {
+          "label": "Pictures",
+          "box_px": [
+            164,
+            2103,
+            456,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Collections",
+          "box_px": [
+            467,
+            2103,
+            759,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Search",
+          "box_px": [
+            780,
+            2103,
+            916,
+            2239
+          ],
+          "size_dp": [
+            48,
+            48
+          ]
+        }
+      ]
+    },
+    {
+      "code": "C3 dark",
+      "title": "Unsorted at zero",
+      "theme": "dark",
+      "type_scale_percent": 100,
+      "scale_on_board": "50%",
+      "targets": [
+        {
+          "label": "Family trips",
+          "box_px": [
+            0,
+            245,
+            1080,
+            627
+          ],
+          "size_dp": [
+            384,
+            136
+          ]
+        },
+        {
+          "label": "Unsorted",
+          "box_px": [
+            0,
+            649,
+            1080,
+            1031
+          ],
+          "size_dp": [
+            384,
+            136
+          ]
+        },
+        {
+          "label": "Pictures",
+          "box_px": [
+            164,
+            2103,
+            456,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Collections",
+          "box_px": [
+            467,
+            2103,
+            759,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Search",
+          "box_px": [
+            780,
+            2103,
+            916,
+            2239
+          ],
+          "size_dp": [
+            48,
+            48
+          ]
+        }
+      ]
+    },
+    {
       "code": "D1 light",
-      "title": "Saved album",
+      "title": "Saved album, day zoom",
       "theme": "light",
       "type_scale_percent": 100,
       "scale_on_board": "50%",
@@ -1336,18 +1486,218 @@
           ]
         },
         {
-          "label": "Sort: Newest",
+          "label": "Sort: Newest first",
           "box_px": [
             45,
             475,
-            353,
+            433,
             610
           ],
           "size_dp": [
-            110,
+            138,
             48
           ]
         },
+        {
+          "label": "Zoom: Day",
+          "box_px": [
+            455,
+            475,
+            721,
+            610
+          ],
+          "size_dp": [
+            95,
+            48
+          ]
+        },
+        {
+          "label": "Overflow",
+          "box_px": [
+            899,
+            110,
+            1035,
+            246
+          ],
+          "size_dp": [
+            48,
+            48
+          ]
+        },
+        {
+          "label": "Pictures",
+          "box_px": [
+            164,
+            2103,
+            456,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Collections",
+          "box_px": [
+            467,
+            2103,
+            759,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Search",
+          "box_px": [
+            780,
+            2103,
+            916,
+            2239
+          ],
+          "size_dp": [
+            48,
+            48
+          ]
+        }
+      ]
+    },
+    {
+      "code": "D1 dark",
+      "title": "Saved album, day zoom",
+      "theme": "dark",
+      "type_scale_percent": 100,
+      "scale_on_board": "50%",
+      "targets": [
+        {
+          "label": "Mountains",
+          "box_px": [
+            45,
+            329,
+            311,
+            464
+          ],
+          "size_dp": [
+            95,
+            48
+          ]
+        },
+        {
+          "label": "2026",
+          "box_px": [
+            333,
+            329,
+            497,
+            464
+          ],
+          "size_dp": [
+            58,
+            48
+          ]
+        },
+        {
+          "label": "Not: Screenshots",
+          "box_px": [
+            519,
+            329,
+            903,
+            464
+          ],
+          "size_dp": [
+            137,
+            48
+          ]
+        },
+        {
+          "label": "Sort: Newest first",
+          "box_px": [
+            45,
+            475,
+            433,
+            610
+          ],
+          "size_dp": [
+            138,
+            48
+          ]
+        },
+        {
+          "label": "Zoom: Day",
+          "box_px": [
+            455,
+            475,
+            721,
+            610
+          ],
+          "size_dp": [
+            95,
+            48
+          ]
+        },
+        {
+          "label": "Overflow",
+          "box_px": [
+            899,
+            110,
+            1035,
+            246
+          ],
+          "size_dp": [
+            48,
+            48
+          ]
+        },
+        {
+          "label": "Pictures",
+          "box_px": [
+            164,
+            2103,
+            456,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Collections",
+          "box_px": [
+            467,
+            2103,
+            759,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Search",
+          "box_px": [
+            780,
+            2103,
+            916,
+            2239
+          ],
+          "size_dp": [
+            48,
+            48
+          ]
+        }
+      ]
+    },
+    {
+      "code": "D5 light",
+      "title": "Overflow menu",
+      "theme": "light",
+      "type_scale_percent": 100,
+      "scale_on_board": "50%",
+      "targets": [
         {
           "label": "Overflow",
           "box_px": [
@@ -1442,64 +1792,12 @@
       ]
     },
     {
-      "code": "D1 dark",
-      "title": "Saved album",
+      "code": "D5 dark",
+      "title": "Overflow menu",
       "theme": "dark",
       "type_scale_percent": 100,
       "scale_on_board": "50%",
       "targets": [
-        {
-          "label": "Mountains",
-          "box_px": [
-            45,
-            329,
-            311,
-            464
-          ],
-          "size_dp": [
-            95,
-            48
-          ]
-        },
-        {
-          "label": "2026",
-          "box_px": [
-            333,
-            329,
-            497,
-            464
-          ],
-          "size_dp": [
-            58,
-            48
-          ]
-        },
-        {
-          "label": "Not: Screenshots",
-          "box_px": [
-            519,
-            329,
-            903,
-            464
-          ],
-          "size_dp": [
-            137,
-            48
-          ]
-        },
-        {
-          "label": "Sort: Newest",
-          "box_px": [
-            45,
-            475,
-            353,
-            610
-          ],
-          "size_dp": [
-            110,
-            48
-          ]
-        },
         {
           "label": "Overflow",
           "box_px": [
@@ -1736,6 +2034,354 @@
           ],
           "size_dp": [
             75,
+            48
+          ]
+        }
+      ]
+    },
+    {
+      "code": "D3 light",
+      "title": "Optional month zoom",
+      "theme": "light",
+      "type_scale_percent": 100,
+      "scale_on_board": "50%",
+      "targets": [
+        {
+          "label": "Sort: Newest first",
+          "box_px": [
+            45,
+            329,
+            433,
+            464
+          ],
+          "size_dp": [
+            138,
+            48
+          ]
+        },
+        {
+          "label": "Zoom: Month (optional)",
+          "box_px": [
+            455,
+            329,
+            947,
+            464
+          ],
+          "size_dp": [
+            175,
+            48
+          ]
+        },
+        {
+          "label": "Back to day zoom",
+          "box_px": [
+            45,
+            475,
+            434,
+            610
+          ],
+          "size_dp": [
+            138,
+            48
+          ]
+        },
+        {
+          "label": "Pictures",
+          "box_px": [
+            164,
+            2103,
+            456,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Collections",
+          "box_px": [
+            467,
+            2103,
+            759,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Search",
+          "box_px": [
+            780,
+            2103,
+            916,
+            2239
+          ],
+          "size_dp": [
+            48,
+            48
+          ]
+        }
+      ]
+    },
+    {
+      "code": "D3 dark",
+      "title": "Optional month zoom",
+      "theme": "dark",
+      "type_scale_percent": 100,
+      "scale_on_board": "50%",
+      "targets": [
+        {
+          "label": "Sort: Newest first",
+          "box_px": [
+            45,
+            329,
+            433,
+            464
+          ],
+          "size_dp": [
+            138,
+            48
+          ]
+        },
+        {
+          "label": "Zoom: Month (optional)",
+          "box_px": [
+            455,
+            329,
+            947,
+            464
+          ],
+          "size_dp": [
+            175,
+            48
+          ]
+        },
+        {
+          "label": "Back to day zoom",
+          "box_px": [
+            45,
+            475,
+            434,
+            610
+          ],
+          "size_dp": [
+            138,
+            48
+          ]
+        },
+        {
+          "label": "Pictures",
+          "box_px": [
+            164,
+            2103,
+            456,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Collections",
+          "box_px": [
+            467,
+            2103,
+            759,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Search",
+          "box_px": [
+            780,
+            2103,
+            916,
+            2239
+          ],
+          "size_dp": [
+            48,
+            48
+          ]
+        }
+      ]
+    },
+    {
+      "code": "D4 light",
+      "title": "Saved search, no matches",
+      "theme": "light",
+      "type_scale_percent": 100,
+      "scale_on_board": "50%",
+      "targets": [
+        {
+          "label": "Night",
+          "box_px": [
+            45,
+            329,
+            222,
+            464
+          ],
+          "size_dp": [
+            63,
+            48
+          ]
+        },
+        {
+          "label": "Sort: Newest first",
+          "box_px": [
+            244,
+            329,
+            632,
+            464
+          ],
+          "size_dp": [
+            138,
+            48
+          ]
+        },
+        {
+          "label": "Edit query",
+          "box_px": [
+            45,
+            673,
+            315,
+            808
+          ],
+          "size_dp": [
+            96,
+            48
+          ]
+        },
+        {
+          "label": "Pictures",
+          "box_px": [
+            164,
+            2103,
+            456,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Collections",
+          "box_px": [
+            467,
+            2103,
+            759,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Search",
+          "box_px": [
+            780,
+            2103,
+            916,
+            2239
+          ],
+          "size_dp": [
+            48,
+            48
+          ]
+        }
+      ]
+    },
+    {
+      "code": "D4 dark",
+      "title": "Saved search, no matches",
+      "theme": "dark",
+      "type_scale_percent": 100,
+      "scale_on_board": "50%",
+      "targets": [
+        {
+          "label": "Night",
+          "box_px": [
+            45,
+            329,
+            222,
+            464
+          ],
+          "size_dp": [
+            63,
+            48
+          ]
+        },
+        {
+          "label": "Sort: Newest first",
+          "box_px": [
+            244,
+            329,
+            632,
+            464
+          ],
+          "size_dp": [
+            138,
+            48
+          ]
+        },
+        {
+          "label": "Edit query",
+          "box_px": [
+            45,
+            673,
+            315,
+            808
+          ],
+          "size_dp": [
+            96,
+            48
+          ]
+        },
+        {
+          "label": "Pictures",
+          "box_px": [
+            164,
+            2103,
+            456,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Collections",
+          "box_px": [
+            467,
+            2103,
+            759,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Search",
+          "box_px": [
+            780,
+            2103,
+            916,
+            2239
+          ],
+          "size_dp": [
+            48,
             48
           ]
         }
@@ -2279,12 +2925,38 @@
       "scale_on_board": "50%",
       "targets": [
         {
+          "label": "Sort: Newest first",
+          "box_px": [
+            45,
+            329,
+            433,
+            464
+          ],
+          "size_dp": [
+            138,
+            48
+          ]
+        },
+        {
+          "label": "Zoom: Day",
+          "box_px": [
+            455,
+            329,
+            721,
+            464
+          ],
+          "size_dp": [
+            95,
+            48
+          ]
+        },
+        {
           "label": "select 1",
           "box_px": [
-            260,
-            312,
-            395,
-            447
+            487,
+            565,
+            622,
+            700
           ],
           "size_dp": [
             48,
@@ -2294,10 +2966,10 @@
         {
           "label": "select 2",
           "box_px": [
-            531,
-            584,
-            666,
-            719
+            739,
+            565,
+            874,
+            700
           ],
           "size_dp": [
             48,
@@ -2366,12 +3038,38 @@
       "scale_on_board": "50%",
       "targets": [
         {
+          "label": "Sort: Newest first",
+          "box_px": [
+            45,
+            329,
+            433,
+            464
+          ],
+          "size_dp": [
+            138,
+            48
+          ]
+        },
+        {
+          "label": "Zoom: Day",
+          "box_px": [
+            455,
+            329,
+            721,
+            464
+          ],
+          "size_dp": [
+            95,
+            48
+          ]
+        },
+        {
           "label": "select 1",
           "box_px": [
-            260,
-            312,
-            395,
-            447
+            487,
+            565,
+            622,
+            700
           ],
           "size_dp": [
             48,
@@ -2381,10 +3079,10 @@
         {
           "label": "select 2",
           "box_px": [
-            531,
-            584,
-            666,
-            719
+            739,
+            565,
+            874,
+            700
           ],
           "size_dp": [
             48,
@@ -2453,6 +3151,32 @@
       "scale_on_board": "50%",
       "targets": [
         {
+          "label": "Sort: Newest first",
+          "box_px": [
+            45,
+            329,
+            433,
+            464
+          ],
+          "size_dp": [
+            138,
+            48
+          ]
+        },
+        {
+          "label": "Zoom: Day",
+          "box_px": [
+            455,
+            329,
+            721,
+            464
+          ],
+          "size_dp": [
+            95,
+            48
+          ]
+        },
+        {
           "label": "Pictures",
           "box_px": [
             164,
@@ -2514,6 +3238,32 @@
       "scale_on_board": "50%",
       "targets": [
         {
+          "label": "Sort: Newest first",
+          "box_px": [
+            45,
+            329,
+            433,
+            464
+          ],
+          "size_dp": [
+            138,
+            48
+          ]
+        },
+        {
+          "label": "Zoom: Day",
+          "box_px": [
+            455,
+            329,
+            721,
+            464
+          ],
+          "size_dp": [
+            95,
+            48
+          ]
+        },
+        {
           "label": "Pictures",
           "box_px": [
             164,
@@ -2563,6 +3313,154 @@
           "size_dp": [
             65,
             56
+          ]
+        }
+      ]
+    },
+    {
+      "code": "F3 light",
+      "title": "Unsorted empty",
+      "theme": "light",
+      "type_scale_percent": 100,
+      "scale_on_board": "50%",
+      "targets": [
+        {
+          "label": "Browse Pictures",
+          "box_px": [
+            659,
+            673,
+            1035,
+            808
+          ],
+          "size_dp": [
+            134,
+            48
+          ]
+        },
+        {
+          "label": "Back",
+          "box_px": [
+            435,
+            673,
+            637,
+            808
+          ],
+          "size_dp": [
+            72,
+            48
+          ]
+        },
+        {
+          "label": "Pictures",
+          "box_px": [
+            164,
+            2103,
+            456,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Collections",
+          "box_px": [
+            467,
+            2103,
+            759,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Search",
+          "box_px": [
+            780,
+            2103,
+            916,
+            2239
+          ],
+          "size_dp": [
+            48,
+            48
+          ]
+        }
+      ]
+    },
+    {
+      "code": "F3 dark",
+      "title": "Unsorted empty",
+      "theme": "dark",
+      "type_scale_percent": 100,
+      "scale_on_board": "50%",
+      "targets": [
+        {
+          "label": "Browse Pictures",
+          "box_px": [
+            659,
+            673,
+            1035,
+            808
+          ],
+          "size_dp": [
+            134,
+            48
+          ]
+        },
+        {
+          "label": "Back",
+          "box_px": [
+            435,
+            673,
+            637,
+            808
+          ],
+          "size_dp": [
+            72,
+            48
+          ]
+        },
+        {
+          "label": "Pictures",
+          "box_px": [
+            164,
+            2103,
+            456,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Collections",
+          "box_px": [
+            467,
+            2103,
+            759,
+            2238
+          ],
+          "size_dp": [
+            104,
+            48
+          ]
+        },
+        {
+          "label": "Search",
+          "box_px": [
+            780,
+            2103,
+            916,
+            2239
+          ],
+          "size_dp": [
+            48,
+            48
           ]
         }
       ]
@@ -3090,11 +3988,11 @@
       "funnel_sans.ttf": "652c9834434bc01835c4e75a73d3c7e42ff2e4beb261cc851cb911e889af6a77"
     }
   },
-  "pillow": "12.3.0",
+  "pillow": "13.0.0",
   "python": "3.13.18",
   "determinism": "no time, randomness (seeded), locale or network inputs; PNG = 256-colour palette",
-  "sha256": "8bf7b27f49a41d34ebf80f26c652297dc4f1308d846905cf886f7c12ab886f9b",
-  "byte_size": 1433928,
+  "sha256": "bbf7f1b779c8e69557a64b64141b181f4008bde7214d3ade61527e239cd4fe13",
+  "byte_size": 1665859,
   "references_checked": "2026-11-21",
   "reference_decisions": [
     {
@@ -3121,6 +4019,28 @@
       "source": "Merged L5 and L7 boards",
       "evidence": "Synthetic layout grammar for photo-led Collections and expandable search.",
       "proposal": "Reused: real-shape strips, held sphere, two-place slab, one lapis identity."
+    }
+  ],
+  "validation": [
+    {
+      "id": "finalize",
+      "command": "python3 tools/design/saved1_board.py --font-dir app/src/main/res/font --finalize",
+      "result": "wrote saved-1-search-albums.png (3480, 13817) frames=42; sha256 bbf7f1b779c8e69557a64b64141b181f4008bde7214d3ade61527e239cd4fe13"
+    },
+    {
+      "id": "check",
+      "command": "python3 tools/design/saved1_check.py",
+      "result": "PASS saved-1-search-albums.png frames=42 size=[3480, 13817]"
+    },
+    {
+      "id": "unittest",
+      "command": "python3 -m unittest discover -s tools/design/tests",
+      "result": "Ran 100 tests OK"
+    },
+    {
+      "id": "repeat-render",
+      "command": "python3 tools/design/saved1_board.py --font-dir app/src/main/res/font --out /tmp/s1e; cmp against committed PNG",
+      "result": "identical bytes (cmp)"
     }
   ]
 }
