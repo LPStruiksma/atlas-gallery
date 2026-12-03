@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -157,4 +157,86 @@ test('ignored crash preserves the complete buffer in existing uploaded test resu
   assert.match(body, /adb logcat -d -b crash > "\$capture" 2>&1/);
   assert.match(body, /non-ATLAS crash[\s\S]*Full crash buffer preserved[\s\S]*cat "\$capture"/);
   assert.doesNotMatch(body.slice(0, body.indexOf('accept1379_finish()')), /head -10|-t 500/);
+});
+
+test('actual persistence runner saves full crash evidence before cleanup on all failed phases', () => {
+  const ci = read('scripts/ci_android_upgrade_emulator.sh');
+  const start = ci.indexOf('read_persistence_baseline_cold_p50_1379() {');
+  const end = ci.indexOf('\n)\n', ci.indexOf('run_persistence_acceptance_1379() (', start));
+  assert.ok(start >= 0 && end > start, 'extract actual persistence shell runner');
+  const fake = [
+    'timeout() { shift; "$@"; }',
+    'git() { echo fake-head; }',
+    'adb() {',
+    '  if [[ "$*" == "shell getprop ro.kernel.qemu" ]]; then echo 1; return; fi',
+    '  if [[ "$*" == "logcat -d -b crash" ]]; then',
+    '    echo "crash:$current" >> trace',
+    '    echo "first crash line: $current"',
+    '    for ((i=1; i<=700; i++)); do echo "trace line $i"; done',
+    '    echo "FATAL EXCEPTION: unrelated launcher"',
+    '    echo "Process: com.android.launcher3, PID: 123"',
+    '    if [[ "$current" == "$BAD_LOG" ]]; then echo "fake logcat transport error" >&2; return 42; fi',
+    '    return 0',
+    '  fi',
+    '  if [[ "$*" == "shell am instrument "* ]]; then',
+    '    while [[ "$1" != "atlasAccept31Phase" ]]; do shift; done',
+    '    current="$2"',
+    '    if [[ "$current" == "forceStop" ]]; then current="forceStop:$cycle"; fi',
+    '    echo "instrument:$current" >> trace',
+    '    if [[ "$current" == "$FAIL" ]]; then echo "instrumentation failed without OK"; return 17; fi',
+    '    if [[ "$current" == "cleanup" && "$FAIL_CLEANUP" == "yes" ]]; then echo "cleanup failed"; return 23; fi',
+    '    if [[ "$current" == "$MISSING_OK" ]]; then echo "missing success marker"; return 0; fi',
+    '    echo "OK (1 test)"',
+    '  fi',
+    '}',
+    'current=setup',
+    'RUNNER=fake-runner',
+    'export GITHUB_ACTIONS=true',
+  ].join('\n');
+  const scenarios = [
+    { fail: 'seed', stage: 'seed', rc: 17, badLog: 'seed' },
+    { fail: 'forceStop:2', stage: 'force-stop cycle 2', rc: 17, failCleanup: 'yes' },
+    { fail: 'warmResume', stage: 'warmResume', rc: 17 },
+    { fail: 'cleanup', stage: 'cleanup', rc: 17 },
+    { missingOK: 'seed', stage: 'seed', rc: 1 },
+    { stage: 'cleanup', rc: 0, badLog: 'warmResume' },
+  ];
+  for (const scenario of scenarios) {
+    const dir = mkdtempSync(join(tmpdir(), 'atlas-1379-crash-'));
+    try {
+      const result = spawnSync('bash', ['-euo', 'pipefail', '-c',
+        fake + '\n' + ci.slice(start, end + 2) + '\nrun_persistence_acceptance_1379'], {
+        cwd: dir, encoding: 'utf8',
+        env: { ...process.env, FAIL: scenario.fail ?? '', FAIL_CLEANUP: scenario.failCleanup ?? '',
+          BAD_LOG: scenario.badLog ?? '', MISSING_OK: scenario.missingOK ?? '' },
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, scenario.rc, result.stdout + result.stderr);
+      const artifacts = join(dir, 'app/build/outputs/androidTest-results/accept1379');
+      const buffer = readFileSync(join(artifacts, scenario.stage + '.log'), 'utf8');
+      const phase = scenario.fail ?? scenario.missingOK ?? 'cleanup';
+      assert.ok(buffer.startsWith('first crash line: ' + phase + '\n'));
+      assert.match(buffer, /trace line 700\n/);
+      assert.match(buffer, /Process: com.android.launcher3/);
+      const trace = readFileSync(join(dir, 'trace'), 'utf8').split('\n');
+      assert.ok(trace.includes('instrument:cleanup'), 'cleanup always runs');
+      if (phase !== 'cleanup') {
+        assert.ok(trace.indexOf('crash:' + phase) > trace.indexOf('instrument:' + phase));
+        assert.ok(trace.indexOf('crash:' + phase) < trace.indexOf('instrument:cleanup'));
+      }
+      if (scenario.badLog) {
+        const stage = scenario.badLog === 'seed' ? 'seed' : 'warmResume';
+        assert.equal(readFileSync(join(artifacts, stage + '.log.status'), 'utf8'), '42\n');
+        assert.match(readFileSync(join(artifacts, stage + '.log'), 'utf8'), /fake logcat transport error/);
+      }
+      if (scenario.failCleanup) {
+        assert.match(readFileSync(join(artifacts, 'cleanup.instrumentation.log'), 'utf8'), /cleanup failed/);
+        assert.match(readFileSync(join(artifacts, 'cleanup.log'), 'utf8'), /trace line 700/);
+      }
+      if (scenario.rc === 0) assert.match(result.stdout, /PASS: #1379/);
+      else assert.doesNotMatch(result.stdout, /PASS: #1379/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
 });

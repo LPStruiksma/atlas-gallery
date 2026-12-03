@@ -59,7 +59,7 @@ Each run seeds a partway People and visual-index scan with formed People groups,
 
 Every cycle asserts that Photos (`atlas-timeline-grid`, no `atlas-first-scan`) and Albums (`atlas-album-card`) render a readable first frame, the People group count (named and unnamed) matches before relaunch/resume without flashing `"No people"` or `"Discover faces"`, Settings never shows `"Face scanning: Unavailable"` or `"Restoring…"`, and both face and visual scan progress continue forward from where they left off instead of restarting from zero.
 
-**Crash diagnostics:** each cycle writes the full crash buffer to `app/build/outputs/androidTest-results/accept1379/` in the existing shard test-results artifact; unrelated crashes are logged with their full message and trace and do not fail the benchmark.
+**Crash diagnostics:** each phase (seed, each force-stop cycle, warm resume and cleanup), including failed instrumentation, writes its full crash buffer, logcat exit status (`.log.status`) and instrumentation output to `app/build/outputs/androidTest-results/accept1379/` in the existing shard test-results artifact. A failed phase captures before cleanup, and a failure outside instrumentation also gets a pre-cleanup snapshot. Unrelated crashes are logged with their full message and trace and do not fail the benchmark; cleanup does not replace an earlier failure status.
 
 **Where to read the timings:** open the `emulator-ui shard 1` job log (or shard 0 when unsharded) and expand `ATLAS_PERSIST31 #31 persistence acceptance benchmark (#1379)`. Each run prints:
 - per-cycle lines (`sample mode=cold|warm cycle=1..5 ...`),
