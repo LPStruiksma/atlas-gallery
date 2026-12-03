@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -127,6 +128,87 @@ class UiEvidenceHarnessTest {
             elapsedMs in 4_500L..7_500L
         )
     }
+
+    @Test
+    fun terminalFailureRetainsOriginalFirstAndLastRejectedPixels() {
+        val first = blankFixture(Color.WHITE)
+        val middle = blankFixture(Color.BLACK)
+        val last = blankFixture(Color.LTGRAY)
+        val frames = listOf(first, middle, last)
+        var look = 0
+        var now = 0L
+        val names = mutableListOf<String>()
+        val pixels = mutableListOf<Int>()
+        val times = mutableListOf<Long>()
+        val diagnosticError = IllegalStateException("synthetic diagnostic write failed")
+        val warnings = mutableListOf<Throwable>()
+        val failure = runCatching {
+            captureNonBlankUiEvidence(
+                filename = "synthetic.png",
+                timeoutMs = 100L,
+                takeScreenshot = { frames[look++] },
+                clockMs = { now },
+                clearAnrObstruction = { 0 to false },
+                waitForIdle = { _, _ -> },
+                awaitFrames = { _, _ -> now += 50L; listOf(16L, 16L) },
+                describeFailureFocus = { "synthetic focused window" },
+                retainRejectedFrame = { name, frame ->
+                    names += name
+                    pixels += frame.bitmap.getPixel(0, 0)
+                    times += frame.captureEndedMs
+                    assertTrue(frame.problem.contains("is blank:"))
+                    if (name.endsWith("-first")) throw diagnosticError
+                },
+                describeRejectedRoot = { "synthetic root bounds" },
+                logWarn = { _, _, error -> warnings += error }
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertTrue(failure?.message.orEmpty().contains("first blank:"))
+        assertTrue(failure?.message.orEmpty().contains("after 2 retries in 100ms; synthetic focused window"))
+        assertEquals(listOf("synthetic.png-rejected-first", "synthetic.png-rejected-terminal"), names)
+        assertEquals(listOf(Color.WHITE, Color.LTGRAY), pixels)
+        assertEquals(listOf(0L, 100L), times)
+        assertEquals(listOf(diagnosticError), warnings)
+        assertTrue(failure?.suppressed?.contains(diagnosticError) == true)
+        assertTrue(frames.all { it.isRecycled })
+    }
+
+    @Test
+    fun successfulCaptureDoesNotRetainDiagnosticsOrTakeExtraScreenshots() {
+        for (initialBlank in listOf(false, true)) {
+            val first = blankFixture(Color.WHITE)
+            val healthy = blankFixture(Color.WHITE).apply {
+                Canvas(this).drawRect(100f, 300f, 800f, 900f, Paint().apply { color = Color.BLACK })
+            }
+            var looks = 0
+            var now = 0L
+            val accepted = captureNonBlankUiEvidence(
+                filename = "healthy.png",
+                takeScreenshot = { if (looks++ == 0 && initialBlank) first else healthy },
+                clockMs = { now },
+                clearAnrObstruction = { 0 to false },
+                waitForIdle = { _, _ -> },
+                awaitFrames = { _, _ -> now += 50L; listOf(16L, 16L) },
+                retainRejectedFrame = { _, _ -> error("healthy path retained diagnostics") },
+                describeRejectedRoot = { error("healthy path queried root") },
+                describeFailureFocus = { error("healthy path queried focus") }
+            )
+            try {
+                assertTrue(accepted === healthy)
+                assertEquals(if (initialBlank) 2 else 1, looks)
+                assertEquals(initialBlank, first.isRecycled)
+                assertNull(uiEvidenceProblem(accepted))
+            } finally {
+                if (!first.isRecycled) first.recycle()
+                accepted.recycle()
+            }
+        }
+    }
+
+    private fun blankFixture(color: Int): Bitmap =
+        Bitmap.createBitmap(UI_EVIDENCE_WIDTH, UI_EVIDENCE_HEIGHT, Bitmap.Config.ARGB_8888)
+            .apply { eraseColor(color) }
 
     @Test
     fun awaitDrawnFramesTimeoutCancelsAndReturnsImmutableSnapshot() {

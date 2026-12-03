@@ -5,10 +5,14 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.util.Base64
+import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
 import android.view.Choreographer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -309,6 +313,61 @@ internal fun waitForBlankRetry(
     return line
 }
 
+/** The exact rejected screenshot, not a later recapture. Owned by the caller. */
+internal data class RejectedEvidenceFrame(
+    val bitmap: Bitmap,
+    val problem: String,
+    val captureStartedMs: Long,
+    val captureEndedMs: Long,
+    val look: Int
+)
+
+/**
+ * Diagnostic-only PNG chunks in the per-test logcat record (also printed by
+ * the suite's ATLAS_EVIDENCE log query). Never write to the declared parity
+ * evidence directory. Chunk below the Android per-entry limit; digest and
+ * byte count make missing or incomplete log records detectable.
+ */
+private fun logRejectedEvidenceFrame(name: String, frame: RejectedEvidenceFrame) {
+    val bitmap = frame.bitmap
+    val readable = if (bitmap.config == Bitmap.Config.HARDWARE) {
+        bitmap.copy(Bitmap.Config.ARGB_8888, false)
+    } else bitmap
+    try {
+        val png = ByteArrayOutputStream().also {
+            check(readable.compress(Bitmap.CompressFormat.PNG, 100, it)) {
+                "Rejected screenshot encoding failed: $name"
+            }
+        }.toByteArray()
+        val sha = MessageDigest.getInstance("SHA-256").digest(png)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val chunks = Base64.encodeToString(png, Base64.NO_WRAP).chunked(2800)
+        val id = "$name-${frame.captureStartedMs}-look${frame.look}"
+        Log.i(UI_EVIDENCE_LOG_TAG,
+            "diagnostic-only image=$id bounds=[0,0,${readable.width},${readable.height}] " +
+                "captureStartedMs=${frame.captureStartedMs} captureEndedMs=${frame.captureEndedMs} " +
+                "problem=${frame.problem} bytes=${png.size} sha256=$sha chunks=${chunks.size}")
+        chunks.forEachIndexed { index, chunk ->
+            Log.i(UI_EVIDENCE_LOG_TAG, "PNG image=$id part=${index + 1}/${chunks.size} base64=$chunk")
+        }
+    } finally {
+        if (readable !== bitmap) readable.recycle()
+    }
+}
+
+/** Sequential accessibility root observation AFTER the terminal compositor frame. */
+private fun describeRejectedEvidenceRoot(): String {
+    val root = InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow
+        ?: return "active accessibility root unavailable (rootInActiveWindow returned null)"
+    return try {
+        val bounds = Rect().also { root.getBoundsInScreen(it) }
+        "active accessibility root class=${root.className} package=${root.packageName} " +
+            "windowId=${root.windowId} bounds=$bounds visible=${root.isVisibleToUser} focused=${root.isFocused}"
+    } finally {
+        root.recycle()
+    }
+}
+
 /**
  * Captures a frame and checks [uiEvidenceProblem]. Runs [beforeLook] before
  * every look (logging retries), clears any obstructing system ANR dialogs, and
@@ -340,72 +399,127 @@ internal fun captureNonBlankUiEvidence(
     logWarn: (tag: String, message: String, error: Throwable) -> Unit = { tag, msg, err ->
         Log.w(tag, msg, err)
     },
-    describeFailureFocus: () -> String = ::describeFocus
+    describeFailureFocus: () -> String = ::describeFocus,
+    retainRejectedFrame: (String, RejectedEvidenceFrame) -> Unit = ::logRejectedEvidenceFrame,
+    describeRejectedRoot: () -> String = ::describeRejectedEvidenceRoot
 ): Bitmap {
     var startedAtMs: Long? = null
     var deadlineMs = 0L
+    var firstRejected: RejectedEvidenceFrame? = null
     var firstBlankProblem: String? = null
     var looks = 0
     var retries = 0
-    while (true) {
-        if (beforeLook != null) {
-            if (looks > 0) {
-                logInfo(
-                    UI_EVIDENCE_LOG_TAG,
-                    "$filename look ${looks + 1}: waiting for the captured state again"
+    try {
+        while (true) {
+            if (beforeLook != null) {
+                if (looks > 0) {
+                    logInfo(
+                        UI_EVIDENCE_LOG_TAG,
+                        "$filename look ${looks + 1}: waiting for the captured state again"
+                    )
+                }
+                beforeLook()
+            }
+            looks++
+            if (startedAtMs == null) {
+                val captureStart = clockMs()
+                startedAtMs = captureStart
+                deadlineMs = captureStart + timeoutMs
+            }
+            val (cleared, anrVisible) = clearAnrObstruction()
+            if (anrVisible) {
+                val nowMs = clockMs()
+                check(nowMs < deadlineMs) {
+                    "System ANR dialog obstructs UI evidence $filename after $cleared " +
+                        "recovery actions; ${describeFailureFocus()}"
+                }
+                val waitBudgetMs = minOf(
+                    BLANK_RETRY_IDLE_TIMEOUT_MS,
+                    (deadlineMs - nowMs).coerceAtLeast(0L)
                 )
+                if (waitBudgetMs > 0L) {
+                    awaitFrames(BLANK_RETRY_FRAME_COUNT, waitBudgetMs)
+                }
+                continue
             }
-            beforeLook()
-        }
-        looks++
-        if (startedAtMs == null) {
-            val captureStart = clockMs()
-            startedAtMs = captureStart
-            deadlineMs = captureStart + timeoutMs
-        }
-        val (cleared, anrVisible) = clearAnrObstruction()
-        if (anrVisible) {
+            val captureStartedMs = clockMs()
+            val bitmap = requireNotNull(takeScreenshot()) { "Screenshot acquisition failed" }
+            val captureEndedMs = clockMs()
+            val problem = try {
+                uiEvidenceProblem(bitmap)
+            } catch (failure: Throwable) {
+                bitmap.recycle()
+                throw failure
+            }
+            if (problem == null) return bitmap
+            val rejected = RejectedEvidenceFrame(bitmap, problem, captureStartedMs, captureEndedMs, looks)
+            if (firstRejected == null) {
+                firstRejected = rejected
+                firstBlankProblem = problem
+            }
             val nowMs = clockMs()
-            check(nowMs < deadlineMs) {
-                "System ANR dialog obstructs UI evidence $filename after $cleared " +
-                    "recovery actions; ${describeFailureFocus()}"
+            if (nowMs >= deadlineMs) {
+                val elapsedMs = (nowMs - startedAtMs).coerceAtLeast(0L)
+                try {
+                    // Establish the original verdict before collecting diagnostics.
+                    val focus = runCatching { describeFailureFocus() }
+                    val failure = IllegalStateException(
+                        "UI evidence $filename $problem (first blank: $firstBlankProblem) " +
+                            "after $retries retries in ${elapsedMs}ms; " +
+                            focus.getOrElse { "focus observation failed: $it" }
+                    )
+                    fun diagnostic(label: String, action: () -> Unit) {
+                        try {
+                            action()
+                        } catch (diagnosticFailure: Throwable) {
+                            if (diagnosticFailure !== failure) failure.addSuppressed(diagnosticFailure)
+                            try {
+                                logWarn(UI_EVIDENCE_LOG_TAG, "$filename $label failed", diagnosticFailure)
+                            } catch (loggingFailure: Throwable) {
+                                if (loggingFailure !== failure) failure.addSuppressed(loggingFailure)
+                            }
+                        }
+                    }
+                    focus.exceptionOrNull()?.let { focusFailure ->
+                        diagnostic("original focus observation") { throw focusFailure }
+                    }
+                    diagnostic("first rejected frame retention") {
+                        retainRejectedFrame("$filename-rejected-first", checkNotNull(firstRejected))
+                    }
+                    diagnostic("terminal rejected frame retention") {
+                        retainRejectedFrame("$filename-rejected-terminal", rejected)
+                    }
+                    diagnostic("sequential root observation") {
+                        logInfo(UI_EVIDENCE_LOG_TAG,
+                            "$filename diagnostic-only after-terminal uptimeMs=${clockMs()} " +
+                                describeRejectedRoot() +
+                                "; actual draw/frame commit not observed by this harness; " +
+                                "software viewport unavailable (no route-specific view binding); " +
+                                "root observation is sequential, not a paired compositor frame")
+                    }
+                    throw failure
+                } finally {
+                    if (bitmap !== firstRejected?.bitmap) bitmap.recycle()
+                }
             }
-            val waitBudgetMs = minOf(
-                BLANK_RETRY_IDLE_TIMEOUT_MS,
-                (deadlineMs - nowMs).coerceAtLeast(0L)
-            )
-            if (waitBudgetMs > 0L) {
-                awaitFrames(BLANK_RETRY_FRAME_COUNT, waitBudgetMs)
-            }
-            continue
-        }
-        val bitmap = requireNotNull(takeScreenshot()) { "Screenshot acquisition failed" }
-        val problem = uiEvidenceProblem(bitmap)
-        if (problem == null) return bitmap
-        bitmap.recycle()
-        if (firstBlankProblem == null) firstBlankProblem = problem
-        val nowMs = clockMs()
-        if (nowMs >= deadlineMs) {
-            val elapsedMs = (nowMs - startedAtMs).coerceAtLeast(0L)
-            error(
-                "UI evidence $filename $problem (first blank: $firstBlankProblem) " +
-                    "after $retries retries in ${elapsedMs}ms; ${describeFailureFocus()}"
+            if (bitmap !== firstRejected?.bitmap) bitmap.recycle()
+            retries++
+            waitForBlankRetry(
+                filename = filename,
+                retry = retries,
+                startedAtMs = startedAtMs,
+                deadlineMs = deadlineMs,
+                problem = problem,
+                onRedraw = onRetry,
+                clockMs = clockMs,
+                waitForIdle = waitForIdle,
+                awaitFrames = awaitFrames,
+                logInfo = logInfo,
+                logWarn = logWarn
             )
         }
-        retries++
-        waitForBlankRetry(
-            filename = filename,
-            retry = retries,
-            startedAtMs = startedAtMs,
-            deadlineMs = deadlineMs,
-            problem = problem,
-            onRedraw = onRetry,
-            clockMs = clockMs,
-            waitForIdle = waitForIdle,
-            awaitFrames = awaitFrames,
-            logInfo = logInfo,
-            logWarn = logWarn
-        )
+    } finally {
+        firstRejected?.bitmap?.recycle()
     }
 }
 

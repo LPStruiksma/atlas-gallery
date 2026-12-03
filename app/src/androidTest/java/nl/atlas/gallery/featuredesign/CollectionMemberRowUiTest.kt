@@ -13,6 +13,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.MediaRecord
+import androidx.compose.ui.test.hasTestTag
+import nl.atlas.gallery.testkit.tap
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -30,13 +33,13 @@ class CollectionMemberRowUiTest {
         val second = first.copy(id = 2L, uri = "content://atlas/image/2",
             widthPixels = 1600, heightPixels = 800)
         val refs = mutableStateOf(listOf(first, second))
-        var opens = 0
+        val opens = AtomicInteger()
         compose.setContent {
             androidx.compose.material3.MaterialTheme {
                 CollectionMemberRow(
                     name = "Synthetic member", countLabel = "2 photos",
                     latestDateLabel = "Nov 30, 2026", photos = refs.value,
-                    onOpen = { opens++ }, modifier = Modifier.testTag("member")
+                    onOpen = { opens.incrementAndGet() }, modifier = Modifier.testTag("member")
                 ) { record, modifier ->
                     Box(modifier.testTag("fixture-${record.id}"))
                 }
@@ -47,14 +50,20 @@ class CollectionMemberRowUiTest {
             .assertTextContains("2 photos", substring = true)
             .assertTextContains("Nov 30, 2026", substring = true)
             .performClick()
-        compose.runOnIdle { assertEquals(1, opens) }
+        compose.runOnIdle { assertEquals(1, opens.get()) }
         compose.onNodeWithTag("fixture-1", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("fixture-2", useUnmergedTree = true).assertIsDisplayed()
+        // The merged row centre lies inside a decorative preview on a tall strip.
+        // Unlike a semantics action, the real pointer must reach the row there.
+        compose.tap(hasTestTag("member")) { opens.get() == 2 }
         compose.runOnIdle { refs.value = listOf(second) }
         compose.onNodeWithTag("fixture-1", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("fixture-2", useUnmergedTree = true).assertIsDisplayed()
+        // A new projection changes strip geometry without changing row identity.
+        compose.tap(hasTestTag("member")) { opens.get() == 3 }
         compose.runOnIdle { refs.value = emptyList() }
         compose.onNodeWithTag("fixture-2", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("No photo previews", useUnmergedTree = true).assertIsDisplayed()
+        compose.tap(hasTestTag("member")) { opens.get() == 4 }
     }
 }

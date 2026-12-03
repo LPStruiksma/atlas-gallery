@@ -488,6 +488,28 @@ fi
 adb logcat -G 16M || true
 adb logcat -c || true
 connected_status=0
+# #1075: from here the instrumented suite has run (or is running). Whatever
+# fails next (an unrelated test in connectedDebugAndroidTest, PERF-A1A, a later
+# phase), pull the screenshots the passed tests saved so Review can see the
+# rendered proof. The trap keeps the original exit status; the normal path
+# below pulls once and sets evidence_pulled. PERF-A1A's own EXIT trap lives in a
+# subshell and does not replace this one.
+evidence_pulled=0
+pull_evidence_on_exit() {
+  local status=$?
+  local pull_exit=0
+  trap - EXIT
+  if [[ "$evidence_pulled" != "1" ]]; then
+    echo "::group::UI evidence pull on exit (status $status)"
+    bash scripts/ci_ui_evidence.sh pull-on-exit || pull_exit=$?
+    if [[ "$pull_exit" != "0" ]]; then
+      echo "::warning::ci_ui_evidence.sh pull-on-exit exited with status ${pull_exit}; the job's own exit status ($status) is unchanged"
+    fi
+    echo "::endgroup::"
+  fi
+  exit "$status"
+}
+trap pull_evidence_on_exit EXIT
 shard_args=()
 if [[ "$SHARD_COUNT" -gt 1 ]]; then
   shard_args=(-Pandroid.testInstrumentationRunnerArguments.numShards="$SHARD_COUNT"
@@ -1411,6 +1433,7 @@ if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
   done
 fi
 
+evidence_pulled=1
 # UI evidence (#588, #586): discovery and checks live in scripts/ci_ui_evidence.sh;
 # the expected names are declared per feature in scripts/ui-evidence.d/.
 # A shard pulls only its own screenshots; the aggregate emulator-ui job

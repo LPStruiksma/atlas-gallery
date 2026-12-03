@@ -52,3 +52,14 @@ test('BLANK-WAIT-1: instrumented harness test covers delayed draw retry pass, 5 
   assert.ok(harnessTest.includes('awaitDrawnFramesTimeoutCancelsAndReturnsImmutableSnapshot'));
   assert.ok(harnessTest.includes('waitForBlankRetryLogsFullIdleExceptionAndBoundsWaitToDeadline'));
 });
+
+test('BLANK-WAIT-1: terminal rejection retains original frames outside parity evidence and preserves the failure', () => {
+  assert.ok(harness.includes('retainRejectedFrame'));
+  assert.ok(harness.includes('captureStartedMs'));
+  assert.ok(harness.includes('captureEndedMs'));
+  assert.ok(harness.includes('sha256='));
+  assert.ok(harness.includes('failure.addSuppressed'));
+  assert.ok(harness.includes('firstRejected?.bitmap?.recycle()'));
+  assert.ok(harnessTest.includes('terminalFailureRetainsOriginalFirstAndLastRejectedPixels'));
+  assert.ok(harnessTest.includes('successfulCaptureDoesNotRetainDiagnosticsOrTakeExtraScreenshots'));
+});
