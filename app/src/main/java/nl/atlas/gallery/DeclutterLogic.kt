@@ -4,6 +4,8 @@ package nl.atlas.gallery
  * A reversible, in-memory review plan. No operation here modifies MediaStore.
  * The UI must still request the Android system's Trash confirmation separately.
  */
+internal const val DECLUTTER_TRASH_BATCH_SIZE = 200
+
 data class DeclutterDecision(val media: MediaRecord, val stageForTrash: Boolean) {
     val mediaUri: String get() = media.uri
 }
@@ -72,14 +74,15 @@ class DeclutterSession private constructor(
     private val source: DeclutterSource?,
     val unmarked: Set<String>,
     val stagedCount: Int,
-    private val stagedByteTotal: Long
+    private val stagedByteTotal: Long,
+    private val undoFloor: Int
 ) {
-    constructor() : this(null, null, emptySet(), 0, 0L)
+    constructor() : this(null, null, emptySet(), 0, 0L, 0)
 
     val position: Int get() = tail?.depth ?: 0
 
     /** Most recent decision, O(1); null before the first one. */
-    val lastDecision: DeclutterDecision? get() = tail?.decision
+    val lastDecision: DeclutterDecision? get() = tail?.decision?.takeIf { position > undoFloor }
 
     /** Explicit O(reviewed) inspection; not used on the high-frequency swipe path. */
     val history: List<DeclutterDecision>
@@ -104,12 +107,14 @@ class DeclutterSession private constructor(
             checkedSource, unmarked,
             stagedCount + if (discard) 1 else 0,
             stagedByteTotal +
-                if (discard) media.sizeBytes.coerceAtLeast(0L) else 0L
+                if (discard) media.sizeBytes.coerceAtLeast(0L) else 0L,
+            undoFloor
         )
     }
 
     fun undo(): DeclutterSession {
         val last = tail ?: return this
+        if (position <= undoFloor) return this
         val counted = last.decision.stageForTrash &&
             last.decision.mediaUri !in unmarked
         return DeclutterSession(
@@ -119,7 +124,8 @@ class DeclutterSession private constructor(
             unmarked - last.decision.mediaUri,
             stagedCount - if (counted) 1 else 0,
             stagedByteTotal -
-                if (counted) last.decision.media.sizeBytes.coerceAtLeast(0L) else 0L
+                if (counted) last.decision.media.sizeBytes.coerceAtLeast(0L) else 0L,
+            undoFloor
         )
     }
 
@@ -140,7 +146,7 @@ class DeclutterSession private constructor(
         return DeclutterSession(
             tail, source, unmarked + uri,
             stagedCount - 1,
-            stagedByteTotal - stagedDecision.media.sizeBytes.coerceAtLeast(0L)
+            stagedByteTotal - stagedDecision.media.sizeBytes.coerceAtLeast(0L), undoFloor
         )
     }
 
@@ -156,6 +162,26 @@ class DeclutterSession private constructor(
         }
         selected.reverse()
         return selected
+    }
+
+    /** Ordered first round. Nothing changes until matching OS success. */
+    fun nextTrashBatch(): List<MediaRecord> = staged().take(DECLUTTER_TRASH_BATCH_SIZE)
+
+    /** Consume the exact submitted first round; never rewind onto a trashed card. */
+    fun completeTrashBatch(submitted: List<MediaRecord>): DeclutterSession {
+        require(submitted.isNotEmpty() && submitted == nextTrashBatch()) {
+            "Trash result does not match the current staged batch"
+        }
+        val removed = submitted.mapTo(HashSet()) { it.uri }
+        var floor = undoFloor
+        var step = tail
+        while (step != null) {
+            if (step.decision.mediaUri in removed) floor = maxOf(floor, step.depth)
+            step = step.previous
+        }
+        return DeclutterSession(tail, source, unmarked + removed,
+            stagedCount - submitted.size,
+            stagedByteTotal - submitted.sumOf { it.sizeBytes.coerceAtLeast(0L) }, floor)
     }
 
     fun stagedBytes(): Long = stagedByteTotal
