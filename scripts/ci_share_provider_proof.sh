@@ -33,7 +33,7 @@ test ! -e "$SHARE_PROOF_ANDROID_HOME/debug.keystore"
 ANDROID_USER_HOME="$SHARE_PROOF_ANDROID_HOME" gradle -p test-fixtures/share-proof --init-script "$PWD/scripts/ci/central-mirror.init.gradle" :publisher:assembleDebug :recipient:assembleDebug --no-daemon --stacktrace
 ANDROID_USER_HOME="$SHARE_PROOF_ANDROID_HOME" gradle --init-script "$PWD/scripts/ci/central-mirror.init.gradle" :app:assembleDebug --no-daemon --stacktrace
 python3 - <<'PY'
-import base64, hashlib, json, os, pathlib, re, subprocess, sys, time, uuid, xml.etree.ElementTree as ET
+import base64, hashlib, json, os, pathlib, re, subprocess, sys, time, traceback, uuid, xml.etree.ElementTree as ET
 P = "nl.atlas.shareproof.publisher"
 R = "nl.atlas.shareproof.recipient"
 A = P + ".proof"
@@ -64,15 +64,121 @@ def fail(code, reason):
 def need(condition, code, reason):
     if not condition:
         fail(code, reason)
-def run(*args, timeout=30):
+# Failure-only journal of commands on the isolated synthetic emulator.
+command_journal = []
+
+def diagnostic_text(value):
+    if value is None:
+        return None
+    value = repr(value) if isinstance(value, bytes) else str(value)
+    # Omit only sensitive values, preserving surrounding error/state text.
+    for name in ("GH_TOKEN", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+                 "ATLAS_STABLE_SIGNING_STORE_PASSWORD", "ATLAS_STABLE_SIGNING_KEY_PASSWORD"):
+        secret = os.environ.get(name)
+        if secret:
+            value = value.replace(secret, "[credential omitted]")
+    value = re.sub(r"(content://[^\s/'\"<>{}\[\]?#]+)[^\s'\"<>{}\[\]]*",
+                   r"\1/[URI omitted]", value)
+    return re.sub(r"((?:ActivityRecord|UriPermission|UriPermissionOwner)\{)[^\s{}]+",
+                  r"\1[identity omitted]", value)
+
+def exception_record(error):
+    return {"type": type(error).__name__, "message": diagnostic_text(error),
+            "traceback": diagnostic_text("".join(traceback.format_exception(error))),
+            "returncode": getattr(error, "returncode", None),
+            "errno": getattr(error, "errno", None),
+            "timeout": getattr(error, "timeout", None),
+            "stdout": diagnostic_text(getattr(error, "stdout", None)),
+            "stderr": diagnostic_text(getattr(error, "stderr", None))}
+
+def captured(*args, timeout=30, text=True, runner=None, journal=None,
+             code="provider-phase-runner-unsupported", reason="command unavailable or timed out"):
+    journal = command_journal if journal is None else journal
+    event = {"argv": [diagnostic_text(arg) for arg in args], "timeoutSeconds": timeout}
+    journal.append(event)
     try:
-        p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           text=True, timeout=timeout, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        fail("provider-phase-runner-unsupported", "command unavailable or timed out")
+        p = (subprocess.run if runner is None else runner)(
+            args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=text, timeout=timeout, check=False)
+    except (OSError, subprocess.TimeoutExpired, UnicodeError) as error:
+        event["exception"] = exception_record(error)
+        raise Failed(code + ": " + reason + ": " + diagnostic_text(error)) from error
+    event.update(returncode=p.returncode, stdout=diagnostic_text(p.stdout),
+                 stderr=diagnostic_text(p.stderr))
+    return p
+
+def run(*args, timeout=30, runner=None, journal=None):
+    p = captured(*args, timeout=timeout, runner=runner, journal=journal)
     if p.returncode:
-        fail("provider-phase-runner-unsupported", "command failed")
+        fail("provider-phase-runner-unsupported", "command failed (exit " + str(p.returncode) + ")")
     return p.stdout
+
+def record_failure(target, error, cleanup_package=None, journal=None):
+    journal = command_journal if journal is None else journal
+    detail = exception_record(error)
+    detail["commandJournalEntries"] = len(journal)
+    reason = diagnostic_text(error) if isinstance(error, Failed) else (
+        "provider-phase-runner-unsupported: " + type(error).__name__ + ": " + diagnostic_text(error))
+    detail["reason"] = reason
+    target["outcome"] = "failed"
+    if cleanup_package is None:
+        target["primaryFailure"] = detail
+        target["failureBeforeCleanup"] = reason
+        target["failure"] = reason
+    else:
+        detail["package"] = cleanup_package
+        target.setdefault("cleanupFailures", []).append(detail)
+        target.setdefault("failure", reason)
+
+def diagnostic_controls():
+    # Inject errors through actual capture and receipt paths; no device commands.
+    journal = []
+    def nonzero(args, **kwargs):
+        return subprocess.CompletedProcess(args, 17, "original stdout\n", "original stderr\n")
+    def timed_out(args, **kwargs):
+        raise subprocess.TimeoutExpired(args, kwargs["timeout"],
+                                        output=b"partial stdout\n", stderr=b"partial stderr\n")
+    target = {}
+    try:
+        run("synthetic-nonzero", runner=nonzero, journal=journal)
+    except Failed as error:
+        record_failure(target, error, journal=journal)
+    else:
+        fail("record-control-failed", "nonzero diagnostic control accepted")
+    try:
+        run("synthetic-timeout", timeout=3, runner=timed_out, journal=journal)
+    except Failed as error:
+        record_failure(target, error, cleanup_package=P, journal=journal)
+    else:
+        fail("record-control-failed", "timeout diagnostic control accepted")
+    try:
+        raise OSError(5, "second cleanup reason")
+    except OSError as error:
+        record_failure(target, error, cleanup_package=R, journal=journal)
+    need(journal[0]["returncode"] == 17 and journal[0]["stdout"] == "original stdout\n"
+         and journal[0]["stderr"] == "original stderr\n"
+         and journal[1]["exception"]["type"] == "TimeoutExpired"
+         and journal[1]["exception"]["timeout"] == 3
+         and "partial stdout" in journal[1]["exception"]["stdout"]
+         and "partial stderr" in journal[1]["exception"]["stderr"]
+         and "TimeoutExpired" in target["cleanupFailures"][0]["traceback"]
+         and "second cleanup reason" in target["cleanupFailures"][1]["message"]
+         and target["failure"] == target["failureBeforeCleanup"] == target["primaryFailure"]["reason"]
+         and "exit 17" in target["failure"] and "synthetic-nonzero" in journal[0]["argv"],
+         "record-control-failed", "primary/cleanup diagnostic loss")
+    only_cleanup = {}
+    try:
+        raise Failed("synthetic: first cleanup")
+    except Failed as error:
+        record_failure(only_cleanup, error, cleanup_package=P, journal=journal)
+    need(only_cleanup["failure"] == "synthetic: first cleanup" and "primaryFailure" not in only_cleanup,
+         "record-control-failed", "cleanup-only diagnostic loss")
+    sample = diagnostic_text("before content://" + AUTH + "/v1/AAAAAAAAAAAAAAAAAAAAAA"
+                             + " after ActivityRecord{a1b2 u0 " + R + "/.RecipientActivity t7}")
+    need("AAAAAAAAAAAAAAAAAAAAAA" not in sample and "a1b2" not in sample
+         and "before" in sample and "after" in sample and "t7" in sample and AUTH in sample,
+         "record-control-failed", "diagnostic sensitive-value exclusion")
+    receipt["failureDiagnosticControls"] = "passed"
 def adb(*args, timeout=30):
     return run("adb", "-s", serial, *args, timeout=timeout)
 def shell(*args):
@@ -90,8 +196,8 @@ def poll(fn, code, reason, seconds=30):
 def manifest(apk):
     try:
         root = ET.fromstring(run("apkanalyzer", "manifest", "print", str(apk)))
-    except (ET.ParseError, Failed):
-        fail("provider-detection-invalid", "APK manifest unreadable")
+    except (ET.ParseError, Failed) as error:
+        fail("provider-detection-invalid", "APK manifest unreadable: " + diagnostic_text(error))
     need(root.tag == "manifest", "provider-detection-invalid", "manifest root")
     return root
 
@@ -247,14 +353,12 @@ def ephemeral_certificate():
     store = pathlib.Path(os.environ["SHARE_PROOF_ANDROID_HOME"]) / "debug.keystore"
     need(store.is_file() and not store.is_symlink(),
          "product-signing-invalid", "fresh debug keystore not generated")
-    try:
-        result = subprocess.run(["keytool", "-exportcert", "-keystore", str(store),
-                                 "-alias", "androiddebugkey", "-storepass", "android"],
-                                capture_output=True, timeout=30, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        fail("product-signing-invalid", "debug certificate export unavailable")
+    result = captured("keytool", "-exportcert", "-keystore", str(store),
+                      "-alias", "androiddebugkey", "-storepass", "android",
+                      text=False, timeout=30, code="product-signing-invalid",
+                      reason="debug certificate export unavailable")
     need(result.returncode == 0 and bool(result.stdout),
-         "product-signing-invalid", "debug certificate export failed")
+         "product-signing-invalid", "debug certificate export failed (exit " + str(result.returncode) + ")")
     return hashlib.sha256(result.stdout).hexdigest()
 
 def verify_apk_signer(apk, expected_digest):
@@ -263,8 +367,8 @@ def verify_apk_signer(apk, expected_digest):
     tool = pathlib.Path(sdk) / "build-tools/36.0.0/apksigner"
     try:
         output = run(str(tool), "verify", "--print-certs", str(apk), timeout=120)
-    except Failed:
-        fail("product-signing-invalid", "APK signature verification failed")
+    except Failed as error:
+        fail("product-signing-invalid", "APK signature verification failed: " + diagnostic_text(error))
     require_signer(output, expected_digest)
 
 def variant_apk(variant):
@@ -492,6 +596,7 @@ def process(pkg, wanted_uid, site, expected_pid=None):
                    "otherSameUidCount": None, "allUidMatch": None,
                    "allMainNameMatch": None, "expectedPidProvided": expected_pid is not None,
                    "anyExpectedPidMatch": None, "allExpectedPidMatch": None}
+    receipt.setdefault("processObservations", []).append(observation)
     receipt["lastProcessObservation"] = observation
     if site.startswith(("post-kill-", "command-post-kill-", "command-status-")):
         receipt["lastPostKillProcessObservation"] = observation
@@ -598,8 +703,8 @@ def record(pkg, inv, phase, schema, name, seconds=30):
 def parse_record(data, inv, phase, schema):
     try:
         value = json.loads(data, object_pairs_hook=pairs)
-    except (ValueError, TypeError):
-        fail("malformed-result", "JSON")
+    except (ValueError, TypeError) as error:
+        fail("malformed-result", "JSON: " + diagnostic_text(error))
     need(isinstance(value, dict), "malformed-result", "not an object")
     common = {"schemaVersion", "caseNonce", "invocationId", "phase", "api"}
     required = ({"publisherUid", "publisherPid", "verifiedCallerPackage", "outcome", "grantIssuedCount"}
@@ -1116,6 +1221,7 @@ def readiness(pid, pkg=P, actor_uid=None, provider_class=None):
             "killEligible": no_connection and adj >= 500}
 
 try:
+    diagnostic_controls()
     devices = [l.split() for l in run("adb", "devices").splitlines()[1:] if l.strip()]
     need(len(devices) == 1 and len(devices[0]) == 2 and devices[0][0].startswith("emulator-")
          and devices[0][1] == "device", "provider-phase-runner-unsupported", "not one live emulator")
@@ -1269,14 +1375,9 @@ try:
     shell_inv = uuid.uuid4().hex
     slot(P, shell_inv)
     slot(R, shell_inv)
-    try:
-        attempt = subprocess.run(
-            ["adb", "-s", serial, "shell", "am", "start", "-W", "-n", P + "/.FixtureActivity",
-             "--es", "caseNonce", NONCE, "--es", "invocationId", shell_inv,
-             "--es", "phase", "status"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        fail("provider-phase-runner-unsupported", "shell permission control unavailable")
+    attempt = captured("adb", "-s", serial, "shell", "am", "start", "-W", "-n", P + "/.FixtureActivity",
+                       "--es", "caseNonce", NONCE, "--es", "invocationId", shell_inv,
+                       "--es", "phase", "status", reason="shell permission control unavailable")
     # am can report an Android exception with or without a nonzero exit status.
     # Require the actual denial to name the component, UID and signature permission.
     denial = attempt.stdout + "\n" + attempt.stderr
@@ -1617,12 +1718,8 @@ try:
             return not any(A in block or "sourcePkg=" + P in block for block in matching)
 
         def shell_mime(uri):
-            try:
-                return subprocess.run(
-                    ["adb", "-s", serial, "shell", "content", "gettype", "--uri", uri, "--user", "0"],
-                    capture_output=True, text=True, timeout=30, check=False)
-            except (OSError, subprocess.TimeoutExpired):
-                fail("provider-phase-runner-unsupported", "shell MIME command unavailable")
+            return captured("adb", "-s", serial, "shell", "content", "gettype", "--uri", uri, "--user", "0",
+                            reason="shell MIME command unavailable")
 
         def positive_shell_mime():
             # Fixed public Settings directory MIME only; no setting value is read.
@@ -1970,22 +2067,23 @@ try:
         # Explicit revoke is not expiry or MIME mediation proof.
         fail("provider-phases-missing", "product explicit revoke joined; other negative phases not implemented")
     receipt["outcome"] = "record-integrity-probe-pass"
-except Failed as e:
-    receipt["outcome"] = "failed"
-    receipt["failure"] = str(e)
-    if "revokeReadinessSamples" in receipt:
-        receipt["failureBeforeCleanup"] = str(e)
 except Exception as e:
-    receipt["outcome"] = "failed"
-    receipt["failure"] = "provider-phase-runner-unsupported: " + type(e).__name__
+    record_failure(receipt, e)
 finally:
     for pkg in reversed(installed):
         try:
             need("Success" in adb("uninstall", pkg, timeout=60),
                  "provider-phase-runner-unsupported", "cleanup")
-        except Failed:
-            receipt["outcome"] = "failed"
-            receipt["failure"] = "provider-phase-runner-unsupported: synthetic cleanup failed"
+        except Exception as e:
+            record_failure(receipt, e, cleanup_package=pkg)
+    if receipt["outcome"] == "failed":
+        diagnostic_path = EVIDENCE.with_name("failure-diagnostics.json")
+        receipt["failureDiagnostics"] = diagnostic_path.name
+        diagnostic_path.write_text(json.dumps({"head": HEAD, "pr": receipt["pr"], "api": API,
+                                               "commandJournal": command_journal,
+                                               "primaryFailure": receipt.get("primaryFailure"),
+                                               "cleanupFailures": receipt.get("cleanupFailures", [])},
+                                              indent=2) + "\n")
     EVIDENCE.write_text(json.dumps(receipt, indent=2) + "\n")
 print("share-provider capability probe:", receipt["outcome"])
 if receipt["outcome"] != "record-integrity-probe-pass":
@@ -1998,5 +2096,7 @@ if receipt["outcome"] != "record-integrity-probe-pass":
             "samples": receipt["revokeReadinessSamples"],
             "failureBeforeCleanup": receipt.get("failureBeforeCleanup"),
             "failure": receipt["failure"]}, separators=(",", ":")))
+    print("Full failure record: share-proof-api-" + str(API) + "/"
+          + receipt["failureDiagnostics"] + " (same workflow run artifact)")
     sys.exit(receipt["failure"])
 PY
