@@ -78,3 +78,7 @@ python3 -m unittest discover -s tools/visual_search_bench/nls5/baseline -p 'test
 ```
 
 Commands per stage are in the script. Results: `docs/visual-search/results/nls5/{baseline,crops}/`. Nothing here ships in the APK or runs in CI beyond the offline unit tests; no personal photos, identities, raw images or model bytes are committed.
+
+## Independent rerun
+
+Tracked by [#1367](https://github.com/LPStruiksma/atlas-gallery/issues/1367). Independent execution and file-by-file comparison are pending; the earlier same-host rerun is not independent proof.
