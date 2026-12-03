@@ -62,6 +62,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Column
+import nl.atlas.gallery.featureaiedit.preview.ComparePreviewDecode
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -155,22 +157,25 @@ internal fun AiEditCompareViewer(
     editedLabel: String,
     showHoldHint: Boolean,
     onHoldShown: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // Optional deterministic frame failure injection for the synthetic emulator test.
+    decodeFrame: ((Uri, AiEditPreviewDecoder.Info, ComparePreviewDecode) -> AiEditPreviewDecoder.Frame?)? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val decoder = remember(context) { AiEditPreviewDecoder(context.contentResolver) }
     var paneSize by remember { mutableStateOf(IntSize.Zero) }
+    var retry by remember { mutableStateOf(0) }
     var originalInfo by remember(originalUri) { mutableStateOf<AiEditPreviewDecoder.Info?>(null) }
     var originalFailed by remember(originalUri) { mutableStateOf(false) }
     var editedInfo by remember(editedUri) { mutableStateOf<AiEditPreviewDecoder.Info?>(null) }
     var editedFailed by remember(editedUri) { mutableStateOf(false) }
-    LaunchedEffect(originalUri) {
+    LaunchedEffect(originalUri, retry) {
         originalInfo = withContext(Dispatchers.IO) { decoder.info(originalUri) }
         originalFailed = originalInfo == null
     }
-    LaunchedEffect(editedUri) {
+    LaunchedEffect(editedUri, retry) {
         if (editedUri == null) return@LaunchedEffect
         editedInfo = withContext(Dispatchers.IO) { decoder.info(editedUri) }
         editedFailed = editedInfo == null
@@ -189,27 +194,33 @@ internal fun AiEditCompareViewer(
     class Decoded(val frame: AiEditPreviewDecoder.Frame, val image: ImageBitmap)
     var originalFrame by remember(originalUri) { mutableStateOf<Decoded?>(null) }
     var editedFrame by remember(editedUri) { mutableStateOf<Decoded?>(null) }
+    var originalDecodeFailed by remember(originalUri) { mutableStateOf(false) }
+    var editedDecodeFailed by remember(editedUri) { mutableStateOf(false) }
     // Decode after the view settles; while a gesture runs the last frames are re-projected.
-    LaunchedEffect(plan?.original?.previewDecode, plan?.candidate?.previewDecode, originalUri, editedUri) {
-        val p = plan ?: return@LaunchedEffect
+    LaunchedEffect(plan?.original?.previewDecode, plan?.candidate?.previewDecode, originalUri, editedUri, retry) {
         state.settled = false
+        val p = plan ?: return@LaunchedEffect
         if (originalFrame != null || editedFrame != null) delay(90)
         val o = original ?: return@LaunchedEffect
-        val wantOriginal = originalFrame?.frame?.let { it.source.matches(p.original) && it.bytes > 0 } != true
+        val wantOriginal = originalDecodeFailed || originalFrame?.frame?.let { it.source.matches(p.original) && it.bytes > 0 } != true
         val newOriginal = if (wantOriginal) withContext(Dispatchers.IO) {
-            decoder.decode(originalUri, o, p.original.previewDecode)
+            if (decodeFrame != null) decodeFrame(originalUri, o, p.original.previewDecode)
+            else decoder.decode(originalUri, o, p.original.previewDecode)
         } else null
+        if (wantOriginal) originalDecodeFailed = newOriginal == null
         if (newOriginal != null) originalFrame = Decoded(newOriginal, newOriginal.bitmap.asImageBitmap())
         val e = editedInfo
         if (editedUri != null && e != null) {
-            val wantEdited = editedFrame?.frame?.source?.matches(p.candidate) != true
+            val wantEdited = editedDecodeFailed || editedFrame?.frame?.source?.matches(p.candidate) != true
             val newEdited = if (wantEdited) withContext(Dispatchers.IO) {
-                decoder.decode(editedUri, e, p.candidate.previewDecode)
+                if (decodeFrame != null) decodeFrame(editedUri, e, p.candidate.previewDecode)
+                else decoder.decode(editedUri, e, p.candidate.previewDecode)
             } else null
+            if (wantEdited) editedDecodeFailed = newEdited == null
             if (newEdited != null) editedFrame = Decoded(newEdited, newEdited.bitmap.asImageBitmap())
         }
         state.decodedBytes = (originalFrame?.frame?.bytes ?: 0L) + (if (hasEdited) editedFrame?.frame?.bytes ?: 0L else 0L)
-        state.settled = true
+        state.settled = !originalDecodeFailed && !editedDecodeFailed
     }
 
     val showOriginalNow = !hasEdited || state.showingOriginal
@@ -353,9 +364,22 @@ internal fun AiEditCompareViewer(
                 customActions = actions
             }
     ) {
-        val fallback = (originalFailed && showOriginalNow) || (hasEdited && editedFailed && !showOriginalNow)
-        if (fallback || plan == null) {
-            if (originalFailed || editedFailed) AsyncImage(
+        val metadataFailed = originalFailed || editedFailed
+        val frameFailed = if (hasEdited && state.compare) originalDecodeFailed || editedDecodeFailed
+            else if (showOriginalNow) originalDecodeFailed else editedDecodeFailed
+        val previewError = frameFailed || (metadataFailed && hasEdited && state.compare)
+        if (previewError) {
+            Column(Modifier.align(Alignment.Center).background(AiEditColors.Surface, RoundedCornerShape(16.dp))
+                .padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Couldn't load preview", style = Secondary13, color = AiEditColors.Ink)
+                Box(Modifier.heightIn(min = 48.dp).clickable { retry++ }
+                    .testTag("atlas-ai-edit-preview-retry").padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center) {
+                    Text("Retry", style = Label, color = AiEditColors.Ink)
+                }
+            }
+        } else if (metadataFailed || plan == null) {
+            if (metadataFailed) AsyncImage(
                 model = if (showOriginalNow) originalUri else editedUri,
                 contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         } else {
@@ -390,7 +414,7 @@ internal fun AiEditCompareViewer(
                 }
             }
         }
-        if (hasEdited && state.compare) {
+        if (hasEdited && state.compare && !previewError) {
             Row(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(12.dp)) {
                 ViewerPill("Original", Modifier.testTag("atlas-ai-edit-label-original"))
                 Box(Modifier.weight(1f))

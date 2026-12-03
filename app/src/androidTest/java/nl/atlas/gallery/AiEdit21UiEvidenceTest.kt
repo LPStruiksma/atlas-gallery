@@ -47,6 +47,9 @@ import nl.atlas.gallery.featureaiedit.ui.AiEditScreenContent
 import nl.atlas.gallery.featureaiedit.ui.AiEditServiceChoice
 import nl.atlas.gallery.featureaiedit.ui.AiEditUiState
 import nl.atlas.gallery.featureaiedit.ui.AiEditViewerState
+import nl.atlas.gallery.featureaiedit.ui.AiEditCompareViewer
+import nl.atlas.gallery.featureaiedit.ui.AiEditPreviewDecoder
+import java.util.concurrent.atomic.AtomicBoolean
 import nl.atlas.gallery.featureaiedit.ui.AiEditWorkingCandidate
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.KeyboardAfter
@@ -126,6 +129,30 @@ class AiEdit21UiEvidenceTest {
         val b = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
         val d = compose.activity.resources.displayMetrics.density
         assertTrue("$tag is ${b.height / d} dp high", b.height / d >= 47.5f)
+    }
+
+    @Test fun initialRegionFailureInCompareShowsRetryAndRecovers() {
+        val original = scene("aie21-retry-original.png", 640, 480, Color.BLUE, Color.GREEN)
+        val edited = scene("aie21-retry-edited.png", 640, 480, Color.RED, Color.YELLOW)
+        val viewer = AiEditViewerState().apply { startCompare() }
+        val fail = AtomicBoolean(true)
+        val decoder = AiEditPreviewDecoder(compose.activity.contentResolver)
+        compose.setContent {
+            AiEditCompareViewer(viewer, original, edited, "Result 1", false, {},
+                modifier = Modifier.fillMaxSize(),
+                decodeFrame = { uri, info, plan ->
+                    if (uri == edited && fail.get()) null else decoder.decode(uri, info, plan)
+                })
+        }
+        compose.waitUntil(15_000L) {
+            compose.onAllNodes(hasTestTag("atlas-ai-edit-preview-retry")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle { assertTrue(!viewer.settled) }
+        fail.set(false)
+        compose.onNodeWithTag("atlas-ai-edit-preview-retry").performClick()
+        compose.waitUntil(15_000L) { viewer.settled }
+        compose.onNodeWithTag("atlas-ai-edit-canvas").assertExists()
+        compose.onNodeWithTag("atlas-ai-edit-preview-retry").assertDoesNotExist()
     }
 
     @Test fun compareRefineAndSaveStatesInLightAndDark() {

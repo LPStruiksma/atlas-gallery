@@ -8,6 +8,7 @@ import android.graphics.Matrix
 import android.graphics.Rect
 import android.media.ExifInterface
 import android.net.Uri
+import android.util.Log
 import nl.atlas.gallery.featureaiedit.preview.CompareImageSize
 import nl.atlas.gallery.featureaiedit.preview.ComparePreviewDecode
 import nl.atlas.gallery.featureaiedit.ui.AiEditCompareMath.IntRect
@@ -38,9 +39,15 @@ internal class AiEditPreviewDecoder(private val resolver: ContentResolver) {
         val orientation = resolver.openInputStream(uri)?.use {
             ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
         } ?: ExifInterface.ORIENTATION_NORMAL
-        if (options.outWidth <= 0 || options.outHeight <= 0) null
+        if (options.outWidth <= 0 || options.outHeight <= 0) {
+            Log.w("AiEditPreviewDecoder", "Metadata bounds invalid: ${options.outWidth} x ${options.outHeight}")
+            null
+        }
         else Info(options.outWidth, options.outHeight, orientation)
-    } catch (_: Exception) { null }
+    } catch (failure: Exception) {
+        Log.w("AiEditPreviewDecoder", "Metadata probe failed", failure)
+        null
+    }
 
     /**
      * Decodes exactly [plan]'s crop at its sample. Returns null on any failure or when the decoder
@@ -49,12 +56,16 @@ internal class AiEditPreviewDecoder(private val resolver: ContentResolver) {
     fun decode(uri: Uri, info: Info, plan: ComparePreviewDecode): Frame? {
         val upright = IntRect(plan.source.left, plan.source.top, plan.source.right, plan.source.bottom)
         val raw = AiEditCompareMath.uprightToRaw(upright, info.orientation, info.rawWidth, info.rawHeight)
-        if (raw.width <= 0 || raw.height <= 0) return null
+        if (raw.width <= 0 || raw.height <= 0) {
+            Log.w("AiEditPreviewDecoder", "Empty planned raw region: $raw")
+            return null
+        }
         val sample = plan.downsampleBy.coerceIn(1L, 1L shl 30).toInt()
         val decoded = try {
             resolver.openInputStream(uri)?.use { stream ->
                 @Suppress("DEPRECATION")
-                val region = BitmapRegionDecoder.newInstance(stream, false) ?: return null
+                val region = BitmapRegionDecoder.newInstance(stream, false)
+                    ?: error("BitmapRegionDecoder.newInstance returned null")
                 try {
                     region.decodeRegion(Rect(raw.left, raw.top, raw.right, raw.bottom),
                         BitmapFactory.Options().apply {
@@ -63,15 +74,26 @@ internal class AiEditPreviewDecoder(private val resolver: ContentResolver) {
                         })
                 } finally { region.recycle() }
             }
-        } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null } ?: return null
+        } catch (failure: Exception) {
+            Log.w("AiEditPreviewDecoder", "Region decode failed: region=$raw sample=$sample", failure)
+            return null
+        } catch (failure: OutOfMemoryError) {
+            Log.w("AiEditPreviewDecoder", "Region allocation failed: region=$raw sample=$sample", failure)
+            return null
+        } ?: run {
+            Log.w("AiEditPreviewDecoder", "Region decoder returned no bitmap: region=$raw sample=$sample")
+            return null
+        }
         // Enforce the plan: the stored-grid output may be the planned size with axes swapped.
         val (maxW, maxH) = if (Orientation.swapsAxes(info.orientation)) plan.height to plan.width
             else plan.width to plan.height
         if (decoded.width > maxW + 1 || decoded.height > maxH + 1) {
+            Log.w("AiEditPreviewDecoder", "Region exceeds plan: actual=${decoded.width}x${decoded.height} planned=${maxW}x${maxH}")
             decoded.recycle()
             return null
         }
-        val oriented = try { orient(decoded, info.orientation) } catch (_: OutOfMemoryError) {
+        val oriented = try { orient(decoded, info.orientation) } catch (failure: OutOfMemoryError) {
+            Log.w("AiEditPreviewDecoder", "Orientation allocation failed", failure)
             decoded.recycle(); return null
         }
         if (oriented !== decoded) decoded.recycle()
