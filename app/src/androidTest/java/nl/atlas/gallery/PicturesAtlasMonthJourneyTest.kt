@@ -1,20 +1,25 @@
 package nl.atlas.gallery
 
 import android.content.Context
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.testkit.DisplayPrefsRule
+import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.tap
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -38,10 +43,13 @@ abstract class PicturesAtlasMonthJourney(dark: Boolean, fontScale: Float) {
     private val mode = if (dark) "dark-font200" else "light"
     private val year = LocalDate.now().year
     private val fixtures = SyntheticHeaderFixtures(
-        sizes = List(120) { 120 to 90 },
+        // 180 newer July tiles (26 rows at seven columns) separate January
+        // from the initial S24+ viewport in both font modes.
+        sizes = List(240) { 120 to 90 },
         folderOf = { "ATLAS-659-Months" },
         takenOf = { step, _ ->
-            LocalDate.of(year, if (step <= 60) 1 else 7, 5)
+            // Step 60 is the unique newest January photo, hence the month target.
+            LocalDate.of(year, if (step <= 60) 1 else 7, if (step == 60) 6 else 5)
                 .atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() + step * 1_000L
         },
         nameOf = { step, taken ->
@@ -61,14 +69,60 @@ abstract class PicturesAtlasMonthJourney(dark: Boolean, fontScale: Float) {
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
         .around(DisplayPrefsRule(dark, fontScale = fontScale)).around(fixtures).around(compose)
 
-    private fun exists(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
-    private fun await(tag: String) = compose.waitUntil(20_000) { exists(tag) }
-    private fun closed() = compose.waitUntil(20_000) { !exists("pictures-atlas-months") }
+    private fun exists(tag: String) = compose.exists(hasTestTag(tag))
+    private fun await(tag: String) = compose.awaitThat("$tag to appear", 20_000) { exists(tag) }
+    private fun closed() = compose.awaitThat("Pictures atlas to close", 20_000) {
+        !exists("pictures-atlas-months")
+    }
+
+    private val januaryTarget = SemanticsMatcher("newest January fixture (L659_60)") { node ->
+        node.config.getOrNull(SemanticsActions.OnClick)?.label
+            ?.endsWith("_L659_60.png") == true
+    }
+    private val julyTile = SemanticsMatcher("July synthetic tile") { node ->
+        node.config.getOrNull(SemanticsActions.OnClick)?.label
+            ?.contains("IMG_${year}0705") == true
+    }
+    private val timelineTile = SemanticsMatcher("timeline media tile") { node ->
+        node.config.getOrNull(SemanticsProperties.TestTag)
+            ?.startsWith("atlas-timeline-media-") == true
+    }
+
+    // Lazy composition alone is not visibility. Require nonempty measured
+    // bounds intersecting the actual grid viewport, not a prefetched node.
+    private fun visibleBounds(matcher: SemanticsMatcher): List<Rect> {
+        val viewport = compose.onNodeWithTag("atlas-timeline-grid").fetchSemanticsNode().boundsInRoot
+        return compose.onAllNodes(matcher).fetchSemanticsNodes()
+            .map { it.boundsInRoot.intersect(viewport) }
+            .filter { it.width > 1f && it.height > 1f }
+    }
+
+    private data class GridAnchor(val tag: String, val bounds: Rect)
+
+    private fun gridAnchor(): GridAnchor {
+        val viewport = compose.onNodeWithTag("atlas-timeline-grid").fetchSemanticsNode().boundsInRoot
+        return compose.onAllNodes(timelineTile).fetchSemanticsNodes()
+            .map { node -> GridAnchor(node.config[SemanticsProperties.TestTag],
+                node.boundsInRoot.intersect(viewport)) }
+            .filter { it.bounds.width > 1f && it.bounds.height > 1f }
+            .sortedWith(compareBy({ it.bounds.top }, { it.bounds.left }))
+            .firstOrNull() ?: error("No measured timeline media in viewport $viewport")
+    }
+
+    private fun assertSameAnchor(expected: GridAnchor, moment: String) {
+        val actual = gridAnchor()
+        assertEquals("$moment: first visible media", expected.tag, actual.tag)
+        assertEquals("$moment: first visible media y", expected.bounds.top, actual.bounds.top, 1f)
+        assertEquals("$moment: first visible media bottom", expected.bounds.bottom, actual.bounds.bottom, 1f)
+    }
 
     @Test fun pullMonthJumpAndSphereAlternative() {
         await("atlas-timeline-grid")
         await("pictures-atlas-hint")
         val grid = compose.onNodeWithTag("atlas-timeline-grid")
+        compose.awaitThat("July fixtures visible in the initial grid", 20_000) {
+            visibleBounds(julyTile).isNotEmpty()
+        }
         compose.waitForIdle()
         saveUiEvidence("l6-659-months-closed-$mode.png")
 
@@ -125,35 +179,53 @@ abstract class PicturesAtlasMonthJourney(dark: Boolean, fontScale: Float) {
         recorder.save("l6-659-months-motion-$mode")
         assertFalse("first-use hint remains gone", exists("pictures-atlas-hint"))
 
-        // Reopen by the approved pull and choose January. The target must
-        // change the visible media, not merely close the atlas.
+        // Reopen by the approved pull and choose January. A close-only
+        // implementation cannot pass: prove the exact target is offscreen
+        // before opening and still offscreen immediately before the tap.
+        assertTrue("July must be visible before the month jump", visibleBounds(julyTile).isNotEmpty())
+        assertTrue("January target must start offscreen", visibleBounds(januaryTarget).isEmpty())
+        val beforeJump = gridAnchor()
         grid.performTouchInput {
             down(Offset(width * .45f, height * .23f))
             moveTo(Offset(width * .45f, height * .74f))
             up()
         }
         await("pictures-atlas-month-1")
-        compose.onNodeWithTag("pictures-atlas-month-1").performTouchInput { click() }
-        closed()
-        val january = SemanticsMatcher("January synthetic fixture is visible") { node ->
-            node.config.getOrNull(SemanticsActions.OnClick)?.label
-                ?.contains("IMG_${year}0105") == true
+        assertTrue("January target still offscreen before tap", visibleBounds(januaryTarget).isEmpty())
+        compose.tap(hasTestTag("pictures-atlas-month-1"), timeoutMs = 20_000) {
+            !exists("pictures-atlas-months") && visibleBounds(januaryTarget).isNotEmpty()
         }
-        compose.waitUntil(20_000) { compose.onAllNodes(january).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
+        val afterJump = gridAnchor()
+        assertNotEquals("month jump changes measured first visible media: $beforeJump -> $afterJump",
+            beforeJump.tag, afterJump.tag)
+        assertTrue("exact January target is visible after jump", visibleBounds(januaryTarget).isNotEmpty())
         saveUiEvidence("l6-659-months-jump-$mode.png")
 
-        // Show the existing sphere with a short real scroll, then tap it rather
-        // than scrubbing. Back closes the overlay without a navigation pop.
-        grid.performTouchInput {
-            down(Offset(width * .45f, height * .35f))
-            moveTo(Offset(width * .45f, height * .53f))
-            up()
+        // A slow physical scroll towards July shows the sphere without a
+        // fling. Keep virtual time within the existing 1.5 s hide window
+        // (same clock pattern as LapisSlabJourneyTest).
+        val autoAdvance = compose.mainClock.autoAdvance
+        compose.mainClock.autoAdvance = false
+        try {
+            grid.performTouchInput {
+                swipeDown(startY = height * .35f, endY = height * .53f, durationMillis = 1_500L)
+            }
+            compose.mainClock.advanceTimeBy(250L)
+            compose.waitForIdle()
+            val beforeSphere = gridAnchor()
+            assertFalse("scroll must not open the atlas", exists("pictures-atlas-months"))
+            compose.tap(hasTestTag("atlas-fast-scroll-sphere"), useUnmergedTree = true) {
+                exists("pictures-atlas-month-12")
+            }
+            compose.waitForIdle()
+            assertSameAnchor(beforeSphere, "sphere tap opens without scrubbing")
+            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            closed()
+            assertTrue(exists("atlas-timeline-grid"))
+            assertSameAnchor(beforeSphere, "Back closes without changing grid anchor")
+        } finally {
+            compose.mainClock.autoAdvance = autoAdvance
         }
-        compose.onNodeWithTag("atlas-fast-scroll-thumb").performTouchInput { click() }
-        await("pictures-atlas-month-12")
-        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        closed()
-        assertTrue(exists("atlas-timeline-grid"))
     }
 }
