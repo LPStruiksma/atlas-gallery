@@ -154,7 +154,7 @@ class LocalEraseInstrumentedTest {
         val w = 8192; val h = 6144 // 50.3 MP
         val sourceFile = File(work, "big.jpg")
         val maskFile = File(work, "big-mask.png")
-        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
+        Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565).also { bmp ->
             Canvas(bmp).drawPaint(Paint().apply {
                 shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), Color.rgb(30, 90, 160), Color.rgb(220, 180, 60), Shader.TileMode.CLAMP)
             })
@@ -162,7 +162,7 @@ class LocalEraseInstrumentedTest {
             FileOutputStream(sourceFile).use { assertTrue(bmp.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
             bmp.recycle()
         }
-        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
+        Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565).also { bmp ->
             bmp.eraseColor(Color.BLACK)
             Canvas(bmp).drawCircle(6000f, 4000f, 340f, Paint().apply { color = Color.WHITE; isAntiAlias = false })
             writePng(bmp, maskFile)
