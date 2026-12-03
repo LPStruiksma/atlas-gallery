@@ -71,3 +71,30 @@ test("existing audio focus, settle, poster, checkpoint, keep-screen-on, and live
   assert.match(source, /latestLivePosition\(null\)/);
   assert.match(source, /PlaybackKeepScreenOn\(/);
 });
+
+test("failed seek-preview initialization releases the partially allocated MediaMetadataRetriever and preserves cleanup failures (#1223)", () => {
+  const sessionSrc = sliceBetween(source, "internal class ViewerSeekPreviewSession<", "internal fun viewerVideoMustPause(");
+  const videoPage = sliceBetween(source, "internal fun VideoPage(", "internal fun PlaybackKeepScreenOn(");
+  assert.doesNotMatch(source, /MediaMetadataRetriever\(\)\.apply\s*\{\s*setDataSource/);
+  assert.match(sessionSrc, /private val allocate:\s*\(\)\s*->\s*R/);
+  assert.match(sessionSrc, /private val initialize:\s*\(R\)\s*->\s*Unit/);
+  assert.match(sessionSrc, /addSuppressed\(/);
+  assert.match(videoPage, /createAndroidSeekPreviewSession\(/);
+});
+
+test("seek-preview open, decode, and close failures keep full non-private diagnostics and never report false-success release (#1223)", () => {
+  const sessionSrc = sliceBetween(source, "internal class ViewerSeekPreviewSession<", "internal fun viewerVideoMustPause(");
+  const videoPage = sliceBetween(source, "internal fun VideoPage(", "internal fun PlaybackKeepScreenOn(");
+  assert.doesNotMatch(sessionSrc, /runCatching\s*\{\s*close\(/);
+  assert.doesNotMatch(source, /runCatching\s*\{\s*retriever\.release\(\)\s*\}/);
+  assert.match(sessionSrc, /enum class CloseStatus/);
+  assert.match(sessionSrc, /CloseStatus\.RELEASED/);
+  assert.match(sessionSrc, /CloseStatus\.FAILED/);
+  assert.match(source, /internal object ViewerSeekPreviewDiagnostics/);
+  assert.match(source, /internal fun stripPrivateMediaUri\(/);
+  assert.match(source, /android\.util\.Log\.w\(tag,\s*msg\)/);
+  assert.match(source, /logWarning\(SEEK_PREVIEW_LOG_TAG,\s*record\.formatLogMessage\(\)\)/);
+  assert.match(videoPage, /CloseStatus\.RELEASED[\s\S]*?retrieverReleaseCount/);
+  assert.match(videoPage, /CloseStatus\.FAILED[\s\S]*?retrieverCleanupFailureCount/);
+});
+

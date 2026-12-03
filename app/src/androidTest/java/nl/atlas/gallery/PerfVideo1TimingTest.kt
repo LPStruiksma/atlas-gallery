@@ -26,6 +26,8 @@ import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -212,6 +214,7 @@ class PerfVideo1TimingTest {
             }
             assertEquals("One MediaMetadataRetriever opened per seek gesture", 1, probe.retrieverOpenCount.get())
             assertEquals("Retriever released once when gesture ends", 1, probe.retrieverReleaseCount.get())
+            assertEquals("Zero retriever cleanup failures on valid gesture", 0, probe.retrieverCleanupFailureCount.get())
             assertEquals("Only the initial step pays retriever open cost", 1, samples.count { it.openedRetriever })
         } finally {
             video.delete()
@@ -285,6 +288,76 @@ class PerfVideo1TimingTest {
         } finally {
             videoA.delete()
             videoB.delete()
+        }
+    }
+
+    @Test fun corruptMediaSeekSessionReleasesPartialRetrieverAndRetainsDiagnostics() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val corrupt = File.createTempFile("perf-video-1-corrupt-", ".mp4", context.cacheDir)
+        val valid = File.createTempFile("perf-video-1-closefail-", ".mp4", context.cacheDir)
+        try {
+            corrupt.writeBytes("not-a-valid-mp4-container".toByteArray())
+            ViewerSeekPreviewDiagnostics.clear()
+            val probe = ViewerVideoTimingProbe()
+            var partialCloseCalls = 0
+            val corruptUri = Uri.fromFile(corrupt).toString()
+            val corruptSession = createAndroidSeekPreviewSession(
+                context = context,
+                uri = corruptUri,
+                gestureId = 101L,
+                timingProbe = probe,
+                close = { retriever ->
+                    partialCloseCalls++
+                    retriever.release()
+                }
+            )
+            val openOutcome = corruptSession.ensureOpen()
+            assertFalse("Corrupt synthetic file must fail open", openOutcome.openedNow)
+            assertNotNull("Original MediaMetadataRetriever exception must be preserved", openOutcome.error)
+            assertEquals(
+                "Allocated MediaMetadataRetriever must be released when setDataSource fails",
+                ViewerSeekPreviewSession.PartialCleanupStatus.RELEASED,
+                openOutcome.partialCleanupStatus
+            )
+            assertEquals(1, partialCloseCalls)
+            assertEquals(
+                "closeSession must not double-release or report false-success release",
+                ViewerSeekPreviewSession.CloseStatus.NO_HANDLE,
+                corruptSession.closeSession().status
+            )
+            assertEquals(1, partialCloseCalls)
+            assertEquals(0, probe.retrieverReleaseCount.get())
+            val openFailure = probe.snapshotSeekFailures().single()
+            assertEquals(ViewerSeekPreviewFailureStage.OPEN, openFailure.stage)
+            assertTrue(openFailure.stackTrace.contains("setDataSource"))
+            assertFalse("Media file name must be omitted from diagnostic", openFailure.stackTrace.contains(corrupt.name))
+            assertTrue(ViewerSeekPreviewDiagnostics.snapshot().any { it.gestureId == 101L && it.stage == ViewerSeekPreviewFailureStage.OPEN })
+
+            // Verify cleanup failure is distinguished from successful release on real MediaMetadataRetriever.
+            encodeSyntheticH264Video(valid, frameCount = 24)
+            val closeFailSession = createAndroidSeekPreviewSession(
+                context = context,
+                uri = Uri.fromFile(valid).toString(),
+                gestureId = 102L,
+                timingProbe = probe,
+                close = { retriever ->
+                    retriever.release()
+                    throw RuntimeException("simulated native release failure")
+                }
+            )
+            assertTrue(closeFailSession.ensureOpen().openedNow)
+            assertNotNull(closeFailSession.fetchFrame(250L).frame)
+            val closeOutcome = closeFailSession.closeSession()
+            assertEquals(ViewerSeekPreviewSession.CloseStatus.FAILED, closeOutcome.status)
+            assertFalse(closeOutcome.released)
+            assertTrue(closeOutcome.failed)
+            val closeFailure = probe.snapshotSeekFailures().last()
+            assertEquals(ViewerSeekPreviewFailureStage.CLOSE, closeFailure.stage)
+            assertTrue(closeFailure.errorMessage!!.contains("simulated native release failure"))
+            assertTrue(ViewerSeekPreviewDiagnostics.snapshot().any { it.gestureId == 102L && it.stage == ViewerSeekPreviewFailureStage.CLOSE })
+        } finally {
+            corrupt.delete()
+            valid.delete()
         }
     }
 

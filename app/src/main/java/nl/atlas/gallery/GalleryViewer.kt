@@ -113,6 +113,7 @@ import coil3.request.ImageRequest
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import coil3.request.crossfade
 import android.os.Looper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
@@ -1958,6 +1959,140 @@ internal class ViewerBodyRecompositionProbe(
 internal val LocalViewerBodyRecompositionProbe =
     staticCompositionLocalOf<ViewerBodyRecompositionProbe?> { null }
 
+internal const val SEEK_PREVIEW_LOG_TAG = "AtlasVideoSeek"
+
+internal enum class ViewerSeekPreviewFailureStage {
+    OPEN,
+    OPEN_CLEANUP,
+    DECODE,
+    CLOSE
+}
+
+internal data class ViewerSeekPreviewFailureRecord(
+    val stage: ViewerSeekPreviewFailureStage,
+    val timestampMs: Long,
+    val gestureId: Long,
+    val targetMs: Long?,
+    val errorClass: String,
+    val errorMessage: String?,
+    val stackTrace: String,
+    val cleanupErrorClass: String? = null,
+    val cleanupErrorMessage: String? = null,
+    val cleanupStackTrace: String? = null
+) {
+    fun formatLogMessage(): String = buildString {
+        append("seek_preview_failure stage=").append(stage.name)
+        append(" gesture=").append(gestureId)
+        if (targetMs != null) append(" targetMs=").append(targetMs)
+        append(" error=").append(errorClass)
+        if (!errorMessage.isNullOrEmpty()) append(": ").append(errorMessage)
+        if (cleanupErrorClass != null) {
+            append(" cleanupError=").append(cleanupErrorClass)
+            if (!cleanupErrorMessage.isNullOrEmpty()) append(": ").append(cleanupErrorMessage)
+        }
+        append('\n').append(stackTrace)
+        if (!cleanupStackTrace.isNullOrEmpty() && !stackTrace.contains(cleanupStackTrace)) {
+            append("\nCleanup trace:\n").append(cleanupStackTrace)
+        }
+    }
+}
+
+/**
+ * Omit only private media URI/path/filename values derived from [mediaUri]
+ * while preserving the exact exception type, OS/Media3 error codes, message,
+ * cause chain, suppressed exceptions, and stack trace (R-SAFE-05).
+ */
+internal fun stripPrivateMediaUri(text: String?, mediaUri: String?): String? {
+    if (text == null || mediaUri.isNullOrBlank()) return text
+    fun decodePercent(raw: String): String? = runCatching {
+        java.net.URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8")
+    }.getOrNull()
+    val needles = linkedSetOf<String>()
+    needles += mediaUri
+    decodePercent(mediaUri)?.takeIf { it.isNotBlank() }?.let { needles += it }
+    val schemeSep = mediaUri.indexOf("://")
+    if (schemeSep >= 0) {
+        val afterScheme = mediaUri.substring(schemeSep + 3)
+        if (afterScheme.length > 1) needles += afterScheme
+        decodePercent(afterScheme)?.takeIf { it.length > 1 }?.let { needles += it }
+        val slashAfterAuthority = afterScheme.indexOf('/')
+        if (slashAfterAuthority > 0) {
+            val pathPart = afterScheme.substring(slashAfterAuthority)
+            if (pathPart.length > 1) needles += pathPart
+            decodePercent(pathPart)?.takeIf { it.length > 1 }?.let { needles += it }
+        }
+        val lastSegmentRaw = afterScheme.substringAfterLast('/')
+            .substringBefore('?')
+            .substringBefore('#')
+        val lastSegment = decodePercent(lastSegmentRaw) ?: lastSegmentRaw
+        if (lastSegment.contains('.') && lastSegment.length >= 4) {
+            needles += lastSegmentRaw
+            needles += lastSegment
+        }
+    }
+    var result: String = text
+    for (needle in needles.sortedByDescending { it.length }) {
+        if (needle.isNotEmpty() && result.contains(needle)) {
+            result = result.replace(needle, "<media-uri-omitted>")
+        }
+    }
+    return result
+}
+
+internal fun buildViewerSeekPreviewFailureRecord(
+    stage: ViewerSeekPreviewFailureStage,
+    gestureId: Long,
+    targetMs: Long?,
+    error: Throwable,
+    cleanupError: Throwable? = null,
+    mediaUri: String? = null,
+    timestampMs: Long = System.currentTimeMillis()
+): ViewerSeekPreviewFailureRecord = ViewerSeekPreviewFailureRecord(
+    stage = stage,
+    timestampMs = timestampMs,
+    gestureId = gestureId,
+    targetMs = targetMs,
+    errorClass = error::class.java.name,
+    errorMessage = stripPrivateMediaUri(error.message, mediaUri),
+    stackTrace = stripPrivateMediaUri(error.stackTraceToString(), mediaUri) ?: error::class.java.name,
+    cleanupErrorClass = cleanupError?.let { it::class.java.name },
+    cleanupErrorMessage = stripPrivateMediaUri(cleanupError?.message, mediaUri),
+    cleanupStackTrace = cleanupError?.let { stripPrivateMediaUri(it.stackTraceToString(), mediaUri) }
+)
+
+/**
+ * PERF-VIDEO-1 (#1223): in-process seat-readable failure history for seek-preview
+ * open, decode, and cleanup failures. Retains the full non-private failure record
+ * after a gesture ends (bounded copy; unbounded stream is logged under [SEEK_PREVIEW_LOG_TAG]).
+ */
+internal object ViewerSeekPreviewDiagnostics {
+    private const val MAX_RETAINED = 64
+    private val lock = Any()
+    private val records = ArrayDeque<ViewerSeekPreviewFailureRecord>()
+    private var droppedCount: Int = 0
+
+    fun record(entry: ViewerSeekPreviewFailureRecord) {
+        synchronized(lock) {
+            records.addLast(entry)
+            while (records.size > MAX_RETAINED) {
+                records.removeFirst()
+                droppedCount++
+            }
+        }
+    }
+
+    fun snapshot(): List<ViewerSeekPreviewFailureRecord> = synchronized(lock) { records.toList() }
+
+    fun droppedCount(): Int = synchronized(lock) { droppedCount }
+
+    fun clear() {
+        synchronized(lock) {
+            records.clear()
+            droppedCount = 0
+        }
+    }
+}
+
 /** PERF-VIDEO-1 (#1223): opt-in emulator timing probe; null in the real viewer. */
 internal class ViewerVideoTimingProbe {
     data class LandingSample(
@@ -1976,20 +2111,28 @@ internal class ViewerVideoTimingProbe {
         val fetchMs: Double,
         val totalMs: Double,
         val openedRetriever: Boolean,
-        val gotFrame: Boolean
+        val gotFrame: Boolean,
+        val errorClass: String? = null
     )
     private val landingsList = mutableListOf<LandingSample>()
     private val seekList = mutableListOf<SeekSample>()
+    private val seekFailuresList = mutableListOf<ViewerSeekPreviewFailureRecord>()
     val playerCreateCount = java.util.concurrent.atomic.AtomicInteger(0)
     val playerReleaseCount = java.util.concurrent.atomic.AtomicInteger(0)
     val retrieverOpenCount = java.util.concurrent.atomic.AtomicInteger(0)
+    val retrieverOpenFailureCount = java.util.concurrent.atomic.AtomicInteger(0)
+    val retrieverPartialCleanupCount = java.util.concurrent.atomic.AtomicInteger(0)
+    val retrieverDecodeFailureCount = java.util.concurrent.atomic.AtomicInteger(0)
     val retrieverReleaseCount = java.util.concurrent.atomic.AtomicInteger(0)
+    val retrieverCleanupFailureCount = java.util.concurrent.atomic.AtomicInteger(0)
     val staleFrameDropCount = java.util.concurrent.atomic.AtomicInteger(0)
 
     @Synchronized fun recordLanding(sample: LandingSample) { landingsList += sample }
     @Synchronized fun snapshotLandings(): List<LandingSample> = landingsList.toList()
     @Synchronized fun recordSeek(sample: SeekSample) { seekList += sample }
     @Synchronized fun snapshotSeekSamples(): List<SeekSample> = seekList.toList()
+    @Synchronized fun recordSeekFailure(record: ViewerSeekPreviewFailureRecord) { seekFailuresList += record }
+    @Synchronized fun snapshotSeekFailures(): List<ViewerSeekPreviewFailureRecord> = seekFailuresList.toList()
 }
 internal val LocalViewerVideoTimingProbe =
     staticCompositionLocalOf<ViewerVideoTimingProbe?> { null }
@@ -2157,73 +2300,276 @@ private fun createAndroidViewerVideoPlayerHost(
 
 /**
  * PERF-VIDEO-1 (#1223): gesture-scoped seek-preview retriever session.
- * All methods run on one serialized background worker so open, frame fetches,
- * and release never overlap on native MediaMetadataRetriever.
+ * All methods run on one serialized background worker so allocate, initialize,
+ * frame fetches, and release never overlap on native MediaMetadataRetriever.
  */
 internal class ViewerSeekPreviewSession<R, F>(
-    private val open: () -> R,
+    private val allocate: () -> R,
+    private val initialize: (R) -> Unit = {},
     private val decode: (R, Long) -> F?,
-    private val close: (R) -> Unit
+    private val close: (R) -> Unit,
+    private val onFailure: (FailureEvent) -> Unit = {}
 ) {
+    enum class PartialCleanupStatus {
+        NOT_ALLOCATED,
+        RELEASED,
+        FAILED
+    }
+
+    enum class CloseStatus {
+        NO_HANDLE,
+        RELEASED,
+        FAILED
+    }
+
+    data class FailureEvent(
+        val stage: ViewerSeekPreviewFailureStage,
+        val targetMs: Long?,
+        val error: Throwable,
+        val cleanupError: Throwable? = null
+    )
+
     data class OpenOutcome(
         val openedNow: Boolean,
         val openNanos: Long,
-        val error: Throwable? = null
+        val error: Throwable? = null,
+        val partialCleanupStatus: PartialCleanupStatus = PartialCleanupStatus.NOT_ALLOCATED,
+        val cleanupError: Throwable? = null
     )
+
     data class FetchOutcome<F>(
         val frame: F?,
         val openedNow: Boolean,
         val openNanos: Long,
         val fetchNanos: Long,
-        val error: Throwable? = null
+        val error: Throwable? = null,
+        val partialCleanupStatus: PartialCleanupStatus = PartialCleanupStatus.NOT_ALLOCATED,
+        val cleanupError: Throwable? = null,
+        val decodeFailed: Boolean = false
     )
+
+    data class CloseOutcome(
+        val status: CloseStatus,
+        val error: Throwable? = null
+    ) {
+        val released: Boolean get() = status == CloseStatus.RELEASED
+        val failed: Boolean get() = status == CloseStatus.FAILED
+    }
 
     private var retriever: R? = null
     private var openFailed: Boolean = false
     private var closed: Boolean = false
+    private val failureLog = mutableListOf<FailureEvent>()
     var lastError: Throwable? = null
         private set
+    var lastCloseError: Throwable? = null
+        private set
+
+    fun failures(): List<FailureEvent> = failureLog.toList()
+
+    private fun recordFailure(event: FailureEvent) {
+        failureLog += event
+        onFailure(event)
+    }
 
     fun ensureOpen(): OpenOutcome {
-        if (closed || openFailed || retriever != null) return OpenOutcome(false, 0L)
+        if (closed || openFailed || retriever != null) {
+            return OpenOutcome(
+                openedNow = false,
+                openNanos = 0L,
+                error = if (openFailed) lastError else null
+            )
+        }
         val t0 = System.nanoTime()
+        var allocated: R? = null
         return try {
-            retriever = open()
-            OpenOutcome(true, System.nanoTime() - t0)
-        } catch (e: Exception) {
+            val handle = allocate()
+            allocated = handle
+            initialize(handle)
+            retriever = handle
+            OpenOutcome(openedNow = true, openNanos = System.nanoTime() - t0)
+        } catch (e: Throwable) {
+            val isCancellation = e is CancellationException
+            if (!isCancellation && e !is Exception) {
+                allocated?.let { partial ->
+                    try {
+                        close(partial)
+                    } catch (closeErr: Throwable) {
+                        e.addSuppressed(closeErr)
+                    }
+                }
+                throw e
+            }
+            var cleanupError: Throwable? = null
+            val partialCleanupStatus = when (val partial = allocated) {
+                null -> PartialCleanupStatus.NOT_ALLOCATED
+                else -> try {
+                    close(partial)
+                    PartialCleanupStatus.RELEASED
+                } catch (closeErr: Throwable) {
+                    if (closeErr is CancellationException) throw closeErr
+                    cleanupError = closeErr
+                    e.addSuppressed(closeErr)
+                    PartialCleanupStatus.FAILED
+                }
+            }
+            if (isCancellation) {
+                if (cleanupError != null) {
+                    lastCloseError = cleanupError
+                    recordFailure(
+                        FailureEvent(
+                            stage = ViewerSeekPreviewFailureStage.OPEN_CLEANUP,
+                            targetMs = null,
+                            error = cleanupError
+                        )
+                    )
+                }
+                throw e
+            }
             openFailed = true
             lastError = e
-            OpenOutcome(false, System.nanoTime() - t0, error = e)
+            if (cleanupError != null) {
+                lastCloseError = cleanupError
+            }
+            recordFailure(
+                FailureEvent(
+                    stage = ViewerSeekPreviewFailureStage.OPEN,
+                    targetMs = null,
+                    error = e,
+                    cleanupError = cleanupError
+                )
+            )
+            OpenOutcome(
+                openedNow = false,
+                openNanos = System.nanoTime() - t0,
+                error = e,
+                partialCleanupStatus = partialCleanupStatus,
+                cleanupError = cleanupError
+            )
         }
     }
 
     fun fetchFrame(timeMs: Long): FetchOutcome<F> {
         if (closed || openFailed) {
-            return FetchOutcome(null, openedNow = false, openNanos = 0L, fetchNanos = 0L, error = lastError)
+            return FetchOutcome(
+                frame = null,
+                openedNow = false,
+                openNanos = 0L,
+                fetchNanos = 0L,
+                error = lastError
+            )
         }
         val opened = ensureOpen()
         val active = retriever ?: return FetchOutcome(
-            null, openedNow = false, openNanos = opened.openNanos, fetchNanos = 0L, error = opened.error ?: lastError
+            frame = null,
+            openedNow = false,
+            openNanos = opened.openNanos,
+            fetchNanos = 0L,
+            error = opened.error ?: lastError,
+            partialCleanupStatus = opened.partialCleanupStatus,
+            cleanupError = opened.cleanupError
         )
         val t0 = System.nanoTime()
         return try {
             val frame = decode(active, timeMs)
-            FetchOutcome(frame, opened.openedNow, opened.openNanos, System.nanoTime() - t0)
+            FetchOutcome(
+                frame = frame,
+                openedNow = opened.openedNow,
+                openNanos = opened.openNanos,
+                fetchNanos = System.nanoTime() - t0
+            )
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             lastError = e
-            FetchOutcome(null, opened.openedNow, opened.openNanos, System.nanoTime() - t0, error = e)
+            recordFailure(
+                FailureEvent(
+                    stage = ViewerSeekPreviewFailureStage.DECODE,
+                    targetMs = timeMs,
+                    error = e
+                )
+            )
+            FetchOutcome(
+                frame = null,
+                openedNow = opened.openedNow,
+                openNanos = opened.openNanos,
+                fetchNanos = System.nanoTime() - t0,
+                error = e,
+                decodeFailed = true
+            )
         }
     }
 
-    fun closeSession(): Boolean {
-        if (closed) return false
+    fun closeSession(): CloseOutcome {
+        if (closed) return CloseOutcome(CloseStatus.NO_HANDLE)
         closed = true
-        val active = retriever ?: return false
+        val active = retriever ?: return CloseOutcome(CloseStatus.NO_HANDLE)
         retriever = null
-        runCatching { close(active) }
-        return true
+        return try {
+            close(active)
+            CloseOutcome(CloseStatus.RELEASED)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            lastError = e
+            lastCloseError = e
+            recordFailure(
+                FailureEvent(
+                    stage = ViewerSeekPreviewFailureStage.CLOSE,
+                    targetMs = null,
+                    error = e
+                )
+            )
+            CloseOutcome(CloseStatus.FAILED, error = e)
+        }
     }
 }
+
+internal fun createAndroidSeekPreviewSession(
+    context: android.content.Context,
+    uri: String,
+    gestureId: Long,
+    timingProbe: ViewerVideoTimingProbe? = null,
+    allocate: () -> MediaMetadataRetriever = { MediaMetadataRetriever() },
+    initialize: (MediaMetadataRetriever) -> Unit = { retriever ->
+        android.os.Trace.beginSection("atlas_video_seek_open")
+        try {
+            retriever.setDataSource(context, Uri.parse(uri))
+        } finally {
+            android.os.Trace.endSection()
+        }
+    },
+    decode: (MediaMetadataRetriever, Long) -> Bitmap? = { retriever, timeMs ->
+        android.os.Trace.beginSection("atlas_video_seek_frame")
+        try {
+            retriever.getScaledFrameAtTime(
+                timeMs.coerceAtMost(Long.MAX_VALUE / 1_000L) * 1_000L,
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 135
+            )
+        } finally {
+            android.os.Trace.endSection()
+        }
+    },
+    close: (MediaMetadataRetriever) -> Unit = { retriever -> retriever.release() },
+    logWarning: (String, String) -> Unit = { tag, msg -> android.util.Log.w(tag, msg) }
+): ViewerSeekPreviewSession<MediaMetadataRetriever, Bitmap> =
+    ViewerSeekPreviewSession(
+        allocate = allocate,
+        initialize = initialize,
+        decode = decode,
+        close = close,
+        onFailure = { event ->
+            val record = buildViewerSeekPreviewFailureRecord(
+                stage = event.stage,
+                gestureId = gestureId,
+                targetMs = event.targetMs,
+                error = event.error,
+                cleanupError = event.cleanupError,
+                mediaUri = uri
+            )
+            ViewerSeekPreviewDiagnostics.record(record)
+            timingProbe?.recordSeekFailure(record)
+            logWarning(SEEK_PREVIEW_LOG_TAG, record.formatLogMessage())
+        }
+    )
 
 /** Pause when leaving the foreground; never auto-resume on a later event. */
 internal fun viewerVideoMustPause(event: Lifecycle.Event): Boolean =
@@ -2446,34 +2792,25 @@ internal fun VideoPage(
         if (!seeking) return@LaunchedEffect
         val gestureId = ++seekGestureEpoch
         val seekDispatcher = Dispatchers.IO.limitedParallelism(1)
-        val session = ViewerSeekPreviewSession<MediaMetadataRetriever, Bitmap>(
-            open = {
-                android.os.Trace.beginSection("atlas_video_seek_open")
-                try {
-                    MediaMetadataRetriever().apply {
-                        setDataSource(context, Uri.parse(uri))
-                    }
-                } finally {
-                    android.os.Trace.endSection()
-                }
-            },
-            decode = { retriever, timeMs ->
-                android.os.Trace.beginSection("atlas_video_seek_frame")
-                try {
-                    retriever.getScaledFrameAtTime(
-                        timeMs.coerceAtMost(Long.MAX_VALUE / 1_000L) * 1_000L,
-                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 135
-                    )
-                } finally {
-                    android.os.Trace.endSection()
-                }
-            },
-            close = { retriever -> runCatching { retriever.release() } }
+        val session = createAndroidSeekPreviewSession(
+            context = context,
+            uri = uri,
+            gestureId = gestureId,
+            timingProbe = timingProbe
         )
         try {
             val earlyOpen = withContext(seekDispatcher) { session.ensureOpen() }
             if (earlyOpen.openedNow) {
                 timingProbe?.retrieverOpenCount?.incrementAndGet()
+            } else if (earlyOpen.error != null) {
+                timingProbe?.retrieverOpenFailureCount?.incrementAndGet()
+                when (earlyOpen.partialCleanupStatus) {
+                    ViewerSeekPreviewSession.PartialCleanupStatus.RELEASED ->
+                        timingProbe?.retrieverPartialCleanupCount?.incrementAndGet()
+                    ViewerSeekPreviewSession.PartialCleanupStatus.FAILED ->
+                        timingProbe?.retrieverCleanupFailureCount?.incrementAndGet()
+                    ViewerSeekPreviewSession.PartialCleanupStatus.NOT_ALLOCATED -> Unit
+                }
             }
             var pendingOpenNanos = if (earlyOpen.openedNow) earlyOpen.openNanos else 0L
             var pendingOpenedFlag = earlyOpen.openedNow
@@ -2493,6 +2830,9 @@ internal fun VideoPage(
                     if (outcome.openedNow) {
                         timingProbe?.retrieverOpenCount?.incrementAndGet()
                     }
+                    if (outcome.decodeFailed) {
+                        timingProbe?.retrieverDecodeFailureCount?.incrementAndGet()
+                    }
                     val stillValid = seekGestureEpoch == gestureId &&
                         latestSeeking.value &&
                         latestSeekUri.value == uri &&
@@ -2507,7 +2847,8 @@ internal fun VideoPage(
                                 fetchMs = outcome.fetchNanos / 1_000_000.0,
                                 totalMs = (totalOpenNanos + outcome.fetchNanos) / 1_000_000.0,
                                 openedRetriever = openedHere,
-                                gotFrame = outcome.frame != null
+                                gotFrame = outcome.frame != null,
+                                errorClass = outcome.error?.let { it::class.java.name }
                             )
                         )
                     } else {
@@ -2516,8 +2857,12 @@ internal fun VideoPage(
                 }
         } finally {
             withContext(NonCancellable + seekDispatcher) {
-                if (session.closeSession()) {
-                    timingProbe?.retrieverReleaseCount?.incrementAndGet()
+                when (session.closeSession().status) {
+                    ViewerSeekPreviewSession.CloseStatus.RELEASED ->
+                        timingProbe?.retrieverReleaseCount?.incrementAndGet()
+                    ViewerSeekPreviewSession.CloseStatus.FAILED ->
+                        timingProbe?.retrieverCleanupFailureCount?.incrementAndGet()
+                    ViewerSeekPreviewSession.CloseStatus.NO_HANDLE -> Unit
                 }
             }
             if (seekGestureEpoch == gestureId) {

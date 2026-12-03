@@ -203,14 +203,21 @@ class ViewerVideoPlayerHostTest {
         assertFalse(host.hasPlayer())
     }
 
+    private class FakeRetriever(val id: Int) {
+        var initialized = false
+        var released = false
+        var releaseCount = 0
+    }
+
     @Test fun seekPreviewSessionOpensOnceAcrossTwentyPositionsAndReleasesOnce() {
         var opens = 0
         var decodes = 0
         var closes = 0
         val session = ViewerSeekPreviewSession(
-            open = { opens++; "retriever-$opens" },
-            decode = { handle, timeMs -> decodes++; "$handle@$timeMs" },
-            close = { closes++ }
+            allocate = { opens++; FakeRetriever(opens) },
+            initialize = { handle -> handle.initialized = true },
+            decode = { handle, timeMs -> decodes++; "retriever-${handle.id}@$timeMs" },
+            close = { handle -> handle.released = true; handle.releaseCount++; closes++ }
         )
 
         val early = session.ensureOpen()
@@ -223,13 +230,21 @@ class ViewerVideoPlayerHostTest {
             assertFalse(out.openedNow)
             assertEquals("retriever-1@${step * 500L}", out.frame)
             assertNull(out.error)
+            assertFalse(out.decodeFailed)
         }
         assertEquals(1, opens)
         assertEquals(20, decodes)
         assertEquals(0, closes)
 
-        assertTrue(session.closeSession())
-        assertFalse("Double close is a no-op", session.closeSession())
+        val closeOutcome = session.closeSession()
+        assertEquals(ViewerSeekPreviewSession.CloseStatus.RELEASED, closeOutcome.status)
+        assertTrue(closeOutcome.released)
+        assertFalse(closeOutcome.failed)
+        assertEquals(
+            "Double close is a no-op",
+            ViewerSeekPreviewSession.CloseStatus.NO_HANDLE,
+            session.closeSession().status
+        )
         assertEquals(1, closes)
 
         val afterClose = session.fetchFrame(1_000L)
@@ -238,33 +253,188 @@ class ViewerVideoPlayerHostTest {
         assertEquals(20, decodes)
     }
 
-    @Test fun seekPreviewSessionHandlesCorruptOpenAndDecodeErrorsWithoutRetryingOpen() {
-        var opens = 0
-        val failedOpen = ViewerSeekPreviewSession<String, String>(
-            open = { opens++; throw IllegalArgumentException("corrupt header") },
-            decode = { _, _ -> "never" },
-            close = { }
+    @Test fun seekPreviewSessionReleasesAllocatedHandleWhenInitializeFailsAndRetainsRawDiagnostic() {
+        ViewerSeekPreviewDiagnostics.clear()
+        val privateUri = "file:///storage/emulated/0/DCIM/Camera/Private%20Family%20Clip.mp4"
+        val allocatedHandles = mutableListOf<FakeRetriever>()
+        val logged = mutableListOf<String>()
+        val initError = IllegalArgumentException(
+            "setDataSource failed for /storage/emulated/0/DCIM/Camera/Private Family Clip.mp4: status = 0x80000000"
         )
-        val first = failedOpen.fetchFrame(100L)
-        val second = failedOpen.fetchFrame(200L)
+        val session = ViewerSeekPreviewSession<FakeRetriever, String>(
+            allocate = { FakeRetriever(allocatedHandles.size + 1).also { allocatedHandles += it } },
+            initialize = { throw initError },
+            decode = { _, _ -> "never" },
+            close = { handle -> handle.released = true; handle.releaseCount++ },
+            onFailure = { event ->
+                val rec = buildViewerSeekPreviewFailureRecord(
+                    stage = event.stage,
+                    gestureId = 7L,
+                    targetMs = event.targetMs,
+                    error = event.error,
+                    cleanupError = event.cleanupError,
+                    mediaUri = privateUri
+                )
+                ViewerSeekPreviewDiagnostics.record(rec)
+                logged += rec.formatLogMessage()
+            }
+        )
+
+        val first = session.fetchFrame(100L)
+        val second = session.fetchFrame(200L)
         assertNull(first.frame)
         assertNull(second.frame)
-        assertNotNull(failedOpen.lastError)
-        assertEquals("Failed open should not retry every scrub step", 1, opens)
-        assertFalse(failedOpen.closeSession())
-
-        var closes = 0
-        val badDecode = ViewerSeekPreviewSession<String, String>(
-            open = { "ok" },
-            decode = { _, t -> if (t == 100L) throw RuntimeException("bad frame") else "frame:$t" },
-            close = { closes++ }
+        assertSame(initError, first.error)
+        assertSame(initError, second.error)
+        assertSame(initError, session.lastError)
+        assertEquals(
+            ViewerSeekPreviewSession.PartialCleanupStatus.RELEASED,
+            first.partialCleanupStatus
         )
-        val errOut = badDecode.fetchFrame(100L)
-        assertNull(errOut.frame)
-        assertNotNull(errOut.error)
-        assertEquals("frame:200", badDecode.fetchFrame(200L).frame)
-        assertTrue(badDecode.closeSession())
-        assertEquals(1, closes)
+        assertNull(first.cleanupError)
+        assertEquals("Failed initialize should not retry open on every scrub step", 1, allocatedHandles.size)
+        assertTrue("Allocated handle MUST be released when initialize fails", allocatedHandles[0].released)
+        assertEquals(1, allocatedHandles[0].releaseCount)
+
+        val closeOutcome = session.closeSession()
+        assertEquals(ViewerSeekPreviewSession.CloseStatus.NO_HANDLE, closeOutcome.status)
+        assertEquals("closeSession must not double-release partially initialized handle", 1, allocatedHandles[0].releaseCount)
+
+        val records = ViewerSeekPreviewDiagnostics.snapshot()
+        assertEquals(1, records.size)
+        val record = records.single()
+        assertEquals(ViewerSeekPreviewFailureStage.OPEN, record.stage)
+        assertEquals(7L, record.gestureId)
+        assertEquals(IllegalArgumentException::class.java.name, record.errorClass)
+        assertTrue(record.errorMessage!!.contains("status = 0x80000000"))
+        assertFalse("Private URI path must be omitted", record.errorMessage.contains("Private Family Clip"))
+        assertFalse("Private URI path must be omitted from trace", record.stackTrace.contains("Private Family Clip"))
+        assertTrue(record.stackTrace.contains("seekPreviewSessionReleasesAllocatedHandleWhenInitializeFails"))
+        assertEquals(1, logged.size)
+        assertTrue(logged.single().contains("status = 0x80000000"))
+    }
+
+    @Test fun seekPreviewSessionPreservesCleanupFailureAlongsideFailedInitialize() {
+        ViewerSeekPreviewDiagnostics.clear()
+        val allocatedHandles = mutableListOf<FakeRetriever>()
+        val initError = IllegalStateException("corrupt moov atom status=0x80000001")
+        val cleanupError = RuntimeException("native release binder dead")
+        val session = ViewerSeekPreviewSession<FakeRetriever, String>(
+            allocate = { FakeRetriever(1).also { allocatedHandles += it } },
+            initialize = { throw initError },
+            decode = { _, _ -> "never" },
+            close = { throw cleanupError },
+            onFailure = { event ->
+                ViewerSeekPreviewDiagnostics.record(
+                    buildViewerSeekPreviewFailureRecord(
+                        stage = event.stage,
+                        gestureId = 8L,
+                        targetMs = event.targetMs,
+                        error = event.error,
+                        cleanupError = event.cleanupError,
+                        mediaUri = "content://media/external/video/media/42"
+                    )
+                )
+            }
+        )
+
+        val openOutcome = session.ensureOpen()
+        assertFalse(openOutcome.openedNow)
+        assertSame(initError, openOutcome.error)
+        assertEquals(ViewerSeekPreviewSession.PartialCleanupStatus.FAILED, openOutcome.partialCleanupStatus)
+        assertSame(cleanupError, openOutcome.cleanupError)
+        assertSame(cleanupError, session.lastCloseError)
+        assertTrue("Original exception must carry suppressed cleanup failure", initError.suppressed.contains(cleanupError))
+        assertEquals(1, allocatedHandles.size)
+        assertEquals(ViewerSeekPreviewSession.CloseStatus.NO_HANDLE, session.closeSession().status)
+
+        val record = ViewerSeekPreviewDiagnostics.snapshot().single()
+        assertEquals(ViewerSeekPreviewFailureStage.OPEN, record.stage)
+        assertEquals(IllegalStateException::class.java.name, record.errorClass)
+        assertEquals(RuntimeException::class.java.name, record.cleanupErrorClass)
+        assertTrue(record.cleanupErrorMessage!!.contains("native release binder dead"))
+        val formatted = record.formatLogMessage()
+        assertTrue(formatted.contains("corrupt moov atom status=0x80000001"))
+        assertTrue(formatted.contains("native release binder dead"))
+    }
+
+    @Test fun seekPreviewSessionRetainsDecodeAndCloseFailureDiagnosticsWithoutFalseSuccessRelease() {
+        ViewerSeekPreviewDiagnostics.clear()
+        val privateUri = "content://media/external/video/media/9911"
+        val decodeError = RuntimeException("decoder returned error -1010 for $privateUri")
+        val closeError = RuntimeException("native release failed errno=EIO")
+        val session = ViewerSeekPreviewSession<FakeRetriever, String>(
+            allocate = { FakeRetriever(1) },
+            initialize = { it.initialized = true },
+            decode = { _, t -> if (t == 100L) throw decodeError else "frame:$t" },
+            close = { throw closeError },
+            onFailure = { event ->
+                ViewerSeekPreviewDiagnostics.record(
+                    buildViewerSeekPreviewFailureRecord(
+                        stage = event.stage,
+                        gestureId = 11L,
+                        targetMs = event.targetMs,
+                        error = event.error,
+                        cleanupError = event.cleanupError,
+                        mediaUri = privateUri
+                    )
+                )
+            }
+        )
+
+        val badStep = session.fetchFrame(100L)
+        assertNull(badStep.frame)
+        assertTrue(badStep.decodeFailed)
+        assertSame(decodeError, badStep.error)
+
+        // Nonfatal fallback: next scrub step on the same open handle still succeeds.
+        val okStep = session.fetchFrame(200L)
+        assertEquals("frame:200", okStep.frame)
+        assertNull(okStep.error)
+        assertFalse(okStep.decodeFailed)
+
+        // Cleanup failure must NOT report successful release.
+        val closeOutcome = session.closeSession()
+        assertEquals(ViewerSeekPreviewSession.CloseStatus.FAILED, closeOutcome.status)
+        assertFalse(closeOutcome.released)
+        assertTrue(closeOutcome.failed)
+        assertSame(closeError, closeOutcome.error)
+        assertSame(closeError, session.lastCloseError)
+        assertEquals(ViewerSeekPreviewSession.CloseStatus.NO_HANDLE, session.closeSession().status)
+
+        val records = ViewerSeekPreviewDiagnostics.snapshot()
+        assertEquals(2, records.size)
+        assertEquals(ViewerSeekPreviewFailureStage.DECODE, records[0].stage)
+        assertEquals(100L, records[0].targetMs)
+        assertTrue(records[0].errorMessage!!.contains("-1010"))
+        assertFalse(records[0].errorMessage!!.contains("9911"))
+        assertFalse(records[0].stackTrace.contains("9911"))
+
+        assertEquals(ViewerSeekPreviewFailureStage.CLOSE, records[1].stage)
+        assertNull(records[1].targetMs)
+        assertEquals(RuntimeException::class.java.name, records[1].errorClass)
+        assertTrue(records[1].errorMessage!!.contains("errno=EIO"))
+        assertTrue(records[1].stackTrace.contains("seekPreviewSessionRetainsDecodeAndCloseFailureDiagnosticsWithoutFalseSuccessRelease"))
+    }
+
+    @Test fun stripPrivateMediaUriOmitsPrivateUriValuesOnlyWhileKeepingErrorDetails() {
+        val fileUri = "file:///storage/emulated/0/DCIM/Camera/My%20Private%20Clip.mp4"
+        val fileMsg = "java.io.FileNotFoundException: /storage/emulated/0/DCIM/Camera/My Private Clip.mp4: open failed: ENOENT (No such file or directory)"
+        val strippedFile = stripPrivateMediaUri(fileMsg, fileUri)!!
+        assertFalse(strippedFile.contains("My Private Clip"))
+        assertFalse(strippedFile.contains("/storage/emulated/0/DCIM"))
+        assertTrue(strippedFile.contains("java.io.FileNotFoundException"))
+        assertTrue(strippedFile.contains("ENOENT (No such file or directory)"))
+
+        val contentUri = "content://media/external/video/media/12345"
+        val permMsg = "Permission Denial: reading MediaProvider uri content://media/external/video/media/12345 from pid=100 requires READ_MEDIA_VIDEO"
+        val strippedContent = stripPrivateMediaUri(permMsg, contentUri)!!
+        assertFalse(strippedContent.contains("12345"))
+        assertTrue(strippedContent.contains("Permission Denial"))
+        assertTrue(strippedContent.contains("READ_MEDIA_VIDEO"))
+
+        val plainMsg = "setDataSource failed: status = 0x80000000"
+        assertEquals(plainMsg, stripPrivateMediaUri(plainMsg, contentUri))
     }
 
     @Test fun serializedSeekSessionNeverOverlapsDecodeAndCloseOnCancel() = runBlocking {
@@ -276,7 +446,8 @@ class ViewerVideoPlayerHostTest {
 
         val dispatcher = Dispatchers.IO.limitedParallelism(1)
         val session = ViewerSeekPreviewSession(
-            open = { "native-handle" },
+            allocate = { "native-handle" },
+            initialize = { },
             decode = { _, t ->
                 assertTrue(inNativeCall.compareAndSet(false, true))
                 try {
