@@ -1985,12 +1985,19 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
     }
     var trashPreflightPending by remember { mutableStateOf(false) }
+    // The owner deck and exact submitted rows survive until the OS result.
+    // A forced exit never transfers that result to a new review.
+    var pendingDeclutterTrash by remember {
+        mutableStateOf<Pair<List<MediaRecord>, List<MediaRecord>>?>(null, referentialEqualityPolicy())
+    }
+    var completedDeclutterBatch by remember { mutableStateOf<List<MediaRecord>?>(null) }
     val atlasScope = rememberCoroutineScope()
     fun closeDeclutter() {
         declutterFolder = null
         declutterItems = null
         declutterSource = null
         trashPreflightPending = false
+        completedDeclutterBatch = null
     }
     // Distinct source objects must restart the background deck build even
     // when all MediaStore metadata happens to compare value-equal.
@@ -2044,10 +2051,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val trashLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
+        val owner = pendingDeclutterTrash
+        pendingDeclutterTrash = null
         if (result.resultCode == Activity.RESULT_OK) {
-            closeDeclutter()
-            // Unlike ACTION_EDIT, a successful MediaStore trash request
-            // completes the operation before returning to ATLAS.
+            if (owner != null && declutterItems === owner.first &&
+                readGalleryMediaGrant(context) == grants) {
+                completedDeclutterBatch = owner.second
+            }
+            // Refresh inventory after each successful bounded request; the
+            // live review owns its frozen deck until the final round.
             vm.refresh()
             Toast.makeText(context, "Moved selected items to Android Trash",
                 Toast.LENGTH_LONG).show()
@@ -3461,7 +3473,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             DeclutterScreen(
                 folder = folderForReview,
                 deck = itemsForReview,
-                verifying = trashPreflightPending,
+                verifying = trashPreflightPending || pendingDeclutterTrash != null || completedDeclutterBatch != null,
+                completedBatch = completedDeclutterBatch,
+                onBatchConsumed = { finished ->
+                    completedDeclutterBatch = null
+                    if (finished) closeDeclutter()
+                },
                 scopeKey = declutterScopeKey("album", folderForReview, sort = "size"),
                 keepStore = remember {
                     SharedPreferencesDeclutterKeepStore(
@@ -3478,29 +3495,34 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     tab = 3
                 },
                 onTrashRequest = { selected ->
-                    // A left swipe NEVER deletes. Only after ATLAS's review
-                    // and explicit confirm does Android show its own approval.
+                    // A left swipe NEVER deletes. Counted Delete requests only Android's approval.
                     if (Build.VERSION.SDK_INT < 30) {
                         Toast.makeText(context,
                             "Android Trash requires Android 11 or newer",
                             Toast.LENGTH_LONG).show()
-                    } else if (selected.isEmpty() || selected.size > 200 ||
+                    } else if (selected.isEmpty() || selected.size > DECLUTTER_TRASH_BATCH_SIZE ||
+                        selected.distinctBy { it.uri }.size != selected.size ||
                         selected.any { Uri.parse(it.uri).authority != MediaStore.AUTHORITY }) {
                         Toast.makeText(context,
                             "Cannot prepare a bounded, valid MediaStore Trash request",
                             Toast.LENGTH_LONG).show()
-                    } else if (!trashPreflightPending) {
+                    } else if (!trashPreflightPending && pendingDeclutterTrash == null &&
+                        completedDeclutterBatch == null && galleryAccessCurrent()) {
                         // A photo can change AFTER it was reviewed. Validate
                         // only the staged MediaStore entries off main thread.
                         trashPreflightPending = true
+                        val grantAtStart = grants
+                        val batch = selected.toList()
                         atlasScope.launch {
                             try {
                                 val unchanged = withContext(Dispatchers.IO) {
                                     DeclutterTrashPreflight.unchanged(
-                                        context.contentResolver, selected)
+                                        context.contentResolver, batch)
                                 }
                                 if (declutterFolder != folderForReview ||
-                                    declutterItems !== itemsForReview) {
+                                    declutterItems !== itemsForReview ||
+                                    grants != grantAtStart || readGalleryMediaGrant(context) != grantAtStart ||
+                                    !galleryAccessCurrent()) {
                                     // Prevent an old async review from launching
                                     // OS Trash after navigation to a new deck.
                                     return@launch
@@ -3514,13 +3536,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 }
                                 val request = MediaStore.createTrashRequest(
                                     context.contentResolver,
-                                    selected.map { Uri.parse(it.uri) },
+                                    batch.map { Uri.parse(it.uri) },
                                     true
                                 )
+                                pendingDeclutterTrash = itemsForReview to batch
                                 trashLauncher.launch(
                                     IntentSenderRequest.Builder(request.intentSender).build()
                                 )
-                            } catch (_: Exception) {
+                            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                                throw cancel
+                            } catch (failure: Exception) {
+                                if (pendingDeclutterTrash?.first === itemsForReview) pendingDeclutterTrash = null
+                                Log.w("ATLAS_DECLUTTER", "Trash validation or launch failed", failure)
                                 Toast.makeText(context,
                                     "Couldn't verify selected files. Nothing was trashed.",
                                     Toast.LENGTH_LONG).show()

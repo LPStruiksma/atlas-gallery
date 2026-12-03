@@ -1,10 +1,13 @@
 package nl.atlas.gallery
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -49,11 +52,14 @@ internal fun DeclutterScreen(
     onTrashRequest: (List<MediaRecord>) -> Unit,
     verifying: Boolean = false,
     scopeKey: String? = null,
-    keepStore: DeclutterKeepStore? = null
+    keepStore: DeclutterKeepStore? = null,
+    completedBatch: List<MediaRecord>? = null,
+    onBatchConsumed: (Boolean) -> Unit = {}
 ) {
     if (scopeKey == null || keepStore == null) {
         DeclutterReviewScreen(folder, deck, onExit, onSearchWholeLibrary,
-            onTrashRequest, verifying, 0, deck.size, null, null, null)
+            onTrashRequest, verifying, 0, deck.size, null, null, null,
+            completedBatch, onBatchConsumed)
         return
     }
     val sourceKey = CatalogSourceKey(deck)
@@ -151,7 +157,9 @@ internal fun DeclutterScreen(
         sourceTotal = progress.total,
         onKeep = { keepStore.add(scopeKey, declutterKeepIdentity(it)) },
         onUnkeep = { keepStore.remove(scopeKey, declutterKeepIdentity(it)) },
-        onRestartSource = { keepStore.clear(scopeKey); generation++ }
+        onRestartSource = { keepStore.clear(scopeKey); generation++ },
+        completedBatch = completedBatch,
+        onBatchConsumed = onBatchConsumed
     )
 }
 
@@ -226,7 +234,9 @@ private fun DeclutterReviewScreen(
     sourceTotal: Int,
     onKeep: ((MediaRecord) -> Unit)?,
     onUnkeep: ((MediaRecord) -> Unit)?,
-    onRestartSource: (() -> Unit)?
+    onRestartSource: (() -> Unit)?,
+    completedBatch: List<MediaRecord>?,
+    onBatchConsumed: (Boolean) -> Unit
 ) {
     // The review deck may contain 150k entries; never ask Compose to
     // structurally compare List contents in remember/effect keys. Fresh
@@ -234,10 +244,10 @@ private fun DeclutterReviewScreen(
     var searchText by remember(CatalogSourceKey(deck)) { mutableStateOf("") }
     var session by remember(CatalogSourceKey(deck)) { mutableStateOf(DeclutterSession()) }
     var reviewing by remember(CatalogSourceKey(deck)) { mutableStateOf(false) }
-    var confirming by remember(CatalogSourceKey(deck)) { mutableStateOf(false) }
     // FIND-5 (#341): the panel's scope, and the D1 "leave Declutter?" step.
     var searchScope by remember(CatalogSourceKey(deck)) { mutableStateOf(AtlasSearchScope.THIS_SCREEN) }
-    var confirmingLeave by remember(CatalogSourceKey(deck)) { mutableStateOf(false) }
+    // null: no dialog; true: whole library; false: return to gallery.
+    var confirmingLeave by remember(CatalogSourceKey(deck)) { mutableStateOf<Boolean?>(null) }
     var confirmingRestart by remember(CatalogSourceKey(deck)) { mutableStateOf(false) }
     var dragX by remember(CatalogSourceKey(deck), session.position) { mutableFloatStateOf(0f) }
     // A held swipe is not a settled card: postpone hires/player allocation.
@@ -246,23 +256,24 @@ private fun DeclutterReviewScreen(
     val context = LocalContext.current
     // Status stays O(1) on each swipe. Build the actual bounded Trash
     // review list only on review/confirm, not after every Keep decision.
-    val pending = remember(CatalogSourceKey(deck), session, reviewing, confirming) {
-        if (reviewing || confirming) session.staged() else emptyList()
+    val pending = remember(CatalogSourceKey(deck), session, reviewing) {
+        if (reviewing) session.staged() else emptyList()
     }
     val pendingCount = session.stagedCount
-    val pendingBytes = session.stagedBytes()
     val current = deck.getOrNull(session.position)
     // Persist only positive Keeps; a stage or skip is never saved.
     fun decide(discard: Boolean) {
+        if (verifying) return
         val media = deck.getOrNull(session.position) ?: return
         session = session.decide(deck, discard)
         if (!discard) onKeep?.invoke(media)
     }
     fun undoLast() {
+        if (verifying) return
         val last = session.lastDecision ?: return
         session = session.undo()
         // The item returns to review, so its saved Keep (if any) must go.
-        onUnkeep?.invoke(last.media)
+        if (!last.stageForTrash) onUnkeep?.invoke(last.media)
     }
     // Rapid left/right swipes should not instantiate a new ExoPlayer
     // for each briefly focused video. Show the existing thumbnail and
@@ -306,68 +317,65 @@ private fun DeclutterReviewScreen(
     val heavyReady = shouldRenderDeclutterHeavy(
         mediaSettled, dragging, reviewing, verifying
     )
-    val maxTrashBatch = 200
-    // Whole library leaves this transient route. It never submits Trash; the
-    // staged session ends exactly as Back ends it today.
+    val maxTrashBatch = DECLUTTER_TRASH_BATCH_SIZE
+    val batch = remember(pending) { pending.take(maxTrashBatch) }
     val searchWholeLibrary = {
-        confirmingLeave = false
+        confirmingLeave = null
         searchText = ""
         onSearchWholeLibrary()
     }
+    fun requestLeave(wholeLibrary: Boolean = false) {
+        if (verifying) return
+        if (pendingCount > 0) confirmingLeave = wholeLibrary
+        else if (wholeLibrary) searchWholeLibrary()
+        else onExit()
+    }
+    // The host's Back handler is for preparing/resume/forced exits; the active
+    // review owns user Back, including gestures, after the search popup closes.
+    BackHandler { requestLeave() }
 
-    if (confirmingLeave) {
-        AlertDialog(
-            onDismissRequest = {
-                confirmingLeave = false
-                searchScope = AtlasSearchScope.THIS_SCREEN
-            },
-            title = { Text("Search whole library?") },
-            text = { Text(
-                "This leaves Declutter. Your " +
-                (if (pendingCount == 1) "1 staged choice" else "$pendingCount staged choices") +
-                " will be cleared. Nothing is moved to Trash."
-            ) },
-            confirmButton = {
-                TextButton(
-                    onClick = searchWholeLibrary,
-                    modifier = Modifier.testTag("atlas-declutter-leave-search")
-                ) { Text("Search library") }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        confirmingLeave = false
-                        searchScope = AtlasSearchScope.THIS_SCREEN
-                    },
-                    modifier = Modifier.testTag("atlas-declutter-leave-stay")
-                ) { Text("Stay") }
-            },
-            modifier = Modifier.testTag("atlas-declutter-leave-dialog")
-        )
+    LaunchedEffect(completedBatch) {
+        if (completedBatch != null) {
+            if (completedBatch == session.nextTrashBatch() && completedBatch.isNotEmpty()) {
+                session = session.completeTrashBatch(completedBatch)
+                reviewing = true
+                searchText = ""
+                onBatchConsumed(session.stagedCount == 0)
+            } else {
+                android.util.Log.e("ATLAS_DECLUTTER", "Trash result does not match the current staged batch")
+                // Rebuild rather than risk another request against an ambiguous deck.
+                onBatchConsumed(true)
+            }
+        }
     }
 
-    if (confirming) {
+    val leaveToLibrary = confirmingLeave
+    if (leaveToLibrary != null) {
+        val cancelLeave = {
+            confirmingLeave = null
+            searchScope = AtlasSearchScope.THIS_SCREEN
+        }
         AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text("Move to Android Trash?") },
-            text = { Text(
-                "Stage complete: ${pendingCount} photos/videos, approximately " +
-                "${readableBytes(pendingBytes)}. Android will ask for permission " +
-                "before moving anything to Trash. You can cancel without changes."
-            ) },
+            onDismissRequest = cancelLeave,
+            title = { Text("Discard your choices?") },
+            text = { Text("Your $pendingCount set-aside choices will be lost.",
+                modifier = Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(
-                    enabled = !verifying,
                     onClick = {
-                        confirming = false
-                        onTrashRequest(pending)
+                        confirmingLeave = null
+                        if (leaveToLibrary) searchWholeLibrary() else onExit()
                     },
-                    modifier = Modifier.testTag("atlas-declutter-confirm")
-                ) { Text("Continue to Android confirmation") }
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-declutter-leave-search")
+                ) { Text("Discard") }
             },
             dismissButton = {
-                TextButton(onClick = { confirming = false }) { Text("Cancel") }
-            }
+                TextButton(
+                    onClick = cancelLeave,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-declutter-leave-stay")
+                ) { Text("Cancel") }
+            },
+            modifier = Modifier.testTag("atlas-declutter-leave-dialog")
         )
     }
 
@@ -383,8 +391,8 @@ private fun DeclutterReviewScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
         AtlasGalleryHeader(
-            title = "Declutter",
-            onBack = onExit,
+            title = if (reviewing) "Review your choices" else "Keep or delete, one by one",
+            onBack = { requestLeave() },
             backDescription = "Back to Gallery",
             actions = {
                 AtlasSearch(
@@ -394,13 +402,9 @@ private fun DeclutterReviewScreen(
                     selectedScope = searchScope,
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY) {
-                            // A scope choice navigates to a separate host destination.
-                            // It never changes the session, staged list or Trash request.
-                            if (pendingCount > 0) {
+                            if (!verifying) {
                                 searchScope = AtlasSearchScope.LIBRARY
-                                confirmingLeave = true
-                            } else {
-                                searchWholeLibrary()
+                                requestLeave(wholeLibrary = true)
                             }
                         } else {
                             searchScope = AtlasSearchScope.THIS_SCREEN
@@ -435,6 +439,7 @@ private fun DeclutterReviewScreen(
         if (verifying) {
             LinearProgressIndicator(Modifier.fillMaxWidth()
                 .testTag("atlas-declutter-verifying"))
+            Text("Checking ${batch.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (onKeep != null && sourceTotal > 0) {
             Text(
@@ -455,14 +460,14 @@ private fun DeclutterReviewScreen(
             // its visible top is 57px above the Activity review viewport bottom
             // even after safeDrawing; reserve a small non-IME clearance for the
             // anchored action rather than stacking imePadding on safeDrawing.
-            Box(Modifier.weight(1f).fillMaxWidth().padding(bottom = 24.dp)) {
+            Column(Modifier.weight(1f).fillMaxWidth().padding(bottom = 24.dp)) {
                 LazyColumn(
-                    Modifier.fillMaxSize().testTag("atlas-declutter-review-body"),
+                    Modifier.weight(1f).fillMaxWidth().testTag("atlas-declutter-review-body"),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
-                    contentPadding = PaddingValues(bottom = 56.dp)
+                    contentPadding = PaddingValues(bottom = 8.dp)
                 ) {
                     item {
-                        Text("Review staged files", style = MaterialTheme.typography.titleLarge,
+                        Text("$pendingCount set aside", style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onBackground)
                     }
                     // S1/S2: a plain centered message, never a fake search hit.
@@ -487,7 +492,11 @@ private fun DeclutterReviewScreen(
                             }
                         }
                     } else {
-                        items(visiblePending, key = { it.uri }) { media ->
+                        itemsIndexed(visiblePending, key = { _, media -> media.uri }) { index, media ->
+                            if (searchText.isBlank() && index == maxTrashBatch) {
+                                Text("Remaining ${pendingCount - maxTrashBatch}",
+                                    style = MaterialTheme.typography.titleMedium)
+                            }
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
                                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
@@ -498,7 +507,7 @@ private fun DeclutterReviewScreen(
                                     .clip(RoundedCornerShape(8.dp))
                                     .testTag("atlas-declutter-thumbnail"), ContentScale.Crop, 160)
                                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                                    Text(media.name, maxLines = 1,
+                                    Text(media.name,
                                         color = MaterialTheme.colorScheme.onSurface)
                                     Text(readableBytes(media.sizeBytes),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -507,22 +516,21 @@ private fun DeclutterReviewScreen(
                                     enabled = !verifying,
                                     onClick = {
                                         session = session.unstage(media.uri)
-                                        onKeep?.invoke(media)
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp).semantics {
+                                        contentDescription = "Remove from list: ${media.name}"
                                     }
-                                ) { Text("Keep") }
+                                ) { Text("Remove") }
                             }
                         }
                     }
-                    if (pending.size > maxTrashBatch) {
-                        item {
-                            Text("Review at most $maxTrashBatch files per Trash request. " +
-                                 "Unstage others or split into another session.")
-                        }
+                    if (pending.size > maxTrashBatch && searchText.isNotBlank()) {
+                        item { Text("Clear the search to review the next 200 files.") }
                     }
                     // In short landscape windows this action stays reachable
                     // via the same scroll, instead of compressing the primary CTA.
                     item {
-                        TextButton(onClick = { reviewing = false }) {
+                        TextButton(onClick = { reviewing = false }, enabled = !verifying) {
                             Text("Return to swiping")
                         }
                     }
@@ -530,15 +538,15 @@ private fun DeclutterReviewScreen(
                 // The review viewport can shrink to zero visible rows with the
                 // landscape IME, but the 48dp counted Move target must not.
                 Button(
-                    onClick = { confirming = true },
-                    enabled = !verifying && pending.isNotEmpty() &&
-                        pending.size <= maxTrashBatch,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                        .fillMaxWidth().heightIn(min = 48.dp)
+                    onClick = { if (!verifying) onTrashRequest(batch) },
+                    enabled = !verifying && batch.isNotEmpty() &&
+                        (pending.size <= maxTrashBatch || searchText.isBlank()),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                         .testTag("atlas-declutter-trash")
-                ) { Text("Move ${pendingCount} to Android Trash…") }
+                ) { Text(if (pendingCount > maxTrashBatch) "Delete ${batch.size} of $pendingCount"
+                    else "Delete ${batch.size}") }
             }
-        } else if (current == null && pendingCount == 0 && onKeep != null && onRestartSource != null) {
+        } else if (current == null && pendingCount == 0 && session.unmarked.isEmpty() && onKeep != null && onRestartSource != null) {
             // The last photo was kept in this session: same completed state as a reopen.
             DeclutterCompletedBody(
                 total = sourceTotal,
@@ -567,7 +575,7 @@ private fun DeclutterReviewScreen(
                 Text("Review staged (${pendingCount})")
             }
             TextButton(onClick = { undoLast() },
-                enabled = !verifying && session.position > 0) { Text("Undo last decision") }
+                enabled = !verifying && session.lastDecision != null) { Text("Undo last decision") }
         } else {
             Text(
                 "${current.name} · ${readableBytes(current.sizeBytes)}" +
@@ -642,19 +650,19 @@ private fun DeclutterReviewScreen(
                     enabled = !verifying,
                     modifier = Modifier.weight(1f).testTag("atlas-declutter-discard")
                 ) {
-                    Text("← Stage Trash")
+                    Text("Set aside")
                 }
                 Button(
                     onClick = { decide(false) },
                     enabled = !verifying,
                     modifier = Modifier.weight(1f).testTag("atlas-declutter-keep")
                 ) {
-                    Text("Keep →")
+                    Text("Keep")
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(
-                    enabled = !verifying && session.position > 0,
+                    enabled = !verifying && session.lastDecision != null,
                     onClick = { undoLast() },
                     modifier = Modifier.testTag("atlas-declutter-undo")
                 ) { Text("Undo") }
