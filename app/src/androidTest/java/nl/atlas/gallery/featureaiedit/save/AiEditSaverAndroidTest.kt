@@ -357,6 +357,22 @@ class AiEditSaverAndroidTest {
         assertArrayEquals(before, bytes(original))
     }
 
+    @Test fun undoRemainsRemovedWhenRefreshThrowsAfterConfirmedDeletion() = runBlocking {
+        val original = image("undo-refresh-source-" + UUID.randomUUID() + ".jpg", Color.RED)
+        val candidate = image("undo-refresh-candidate-" + UUID.randomUUID() + ".jpg", Color.BLUE)
+        val before = bytes(original)
+        val saver = AiEditSaver(context, store)
+        val result = saver.save(recipe(original, candidate))
+        created += result.uri
+        assertEquals(AiEditUndoOutcome.REMOVED, saver.undoPublished(result) {
+            throw IllegalStateException("synthetic post-delete refresh failure")
+        })
+        resolver.query(MediaStore.setIncludePending(result.uri), arrayOf(MediaStore.Images.Media._ID),
+            null, null, null)!!.use { assertFalse(it.moveToFirst()) }
+        assertArrayEquals(before, bytes(original))
+        assertNull(store.get(result.uri.toString()))
+    }
+
     @Test fun undoRefusesTheOriginalAndRowsWithoutMatchingLineage() = runBlocking {
         val original = image("undo-refuse-" + UUID.randomUUID() + ".jpg", Color.RED)
         val other = image("undo-other-" + UUID.randomUUID() + ".jpg", Color.YELLOW)

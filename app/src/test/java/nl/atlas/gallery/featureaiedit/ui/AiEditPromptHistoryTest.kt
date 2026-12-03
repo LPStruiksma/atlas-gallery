@@ -31,6 +31,27 @@ class AiEditPromptHistoryTest {
         assertEquals(emptyList<String>(), history.entries())
     }
 
+    @Test fun corruptLineReportsExceptionAndKeepsValidEntries() = inTempDir { file ->
+        val errors = mutableListOf<Pair<String, Throwable>>()
+        val history = AiEditPromptHistory(file) { operation, failure -> errors += operation to failure }
+        history.record("Fix lighting")
+        file.appendText("not a valid base64!\n")
+        assertEquals(listOf("Fix lighting"), history.entries())
+        assertEquals("decode line 2", errors.single().first)
+        assertTrue(errors.single().second is IllegalArgumentException)
+    }
+
+    @Test fun invalidParentReportsWriteFailureInsteadOfSilentlyReturning() = inTempDir { file ->
+        file.writeText("not a directory")
+        val history = AiEditPromptHistory(File(file, "history"))
+        try {
+            history.record("Fix lighting")
+            fail("Expected an explicit directory creation failure")
+        } catch (failure: java.io.IOException) {
+            assertTrue(failure.message.orEmpty().contains("history directory"))
+        }
+    }
+
     @Test fun ignoresEmptyOversizedAndCorruptLines() = inTempDir { file ->
         val history = AiEditPromptHistory(file)
         history.record("  ")

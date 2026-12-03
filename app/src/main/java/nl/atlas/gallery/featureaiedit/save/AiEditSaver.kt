@@ -388,8 +388,15 @@ internal class AiEditSaver(
             }
         }
         if (outcome == AiEditUndoOutcome.REMOVED) withContext(Dispatchers.Main.immediate) {
-            clearViewerMetadataCache()
-            onRefresh()
+            try {
+                clearViewerMetadataCache()
+                onRefresh()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // Publication is already gone; a refresh error cannot reverse deletion.
+                Log.w("AiEditSaver", "Undo removed copy but refresh failed", failure)
+            }
         }
         return outcome
     }

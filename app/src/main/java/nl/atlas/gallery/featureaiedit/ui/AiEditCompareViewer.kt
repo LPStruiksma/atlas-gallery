@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featureaiedit.ui
 
 import android.net.Uri
+import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -183,13 +184,17 @@ internal fun AiEditCompareViewer(
     val hasEdited = editedUri != null
     val original = originalInfo
     val edited = if (hasEdited) editedInfo else original
-    val plan: CompareViewportPlan? = if (original != null && edited != null &&
+    val planResult = if (original != null && edited != null &&
         paneSize.width > 0 && paneSize.height > 0) runCatching {
         CompareViewportPlanner.plan(original.upright, edited.upright,
             CompareViewportSize(paneSize.width.coerceAtMost(CompareViewportPlanner.MAX_VIEWPORT_SIDE),
                 paneSize.height.coerceAtMost(CompareViewportPlanner.MAX_VIEWPORT_SIDE)),
             CompareNormalizedPoint(state.focusX, state.focusY), state.zoom)
-    }.getOrNull() else null
+    }.onFailure {
+        Log.w("AiEditCompareViewer", "Preview plan failed: viewport=${paneSize.width}x${paneSize.height}, zoom=${state.zoom}", it)
+    } else null
+    val plan: CompareViewportPlan? = planResult?.getOrNull()
+    val planFailed = planResult?.isFailure == true
 
     class Decoded(val frame: AiEditPreviewDecoder.Frame, val image: ImageBitmap)
     var originalFrame by remember(originalUri) { mutableStateOf<Decoded?>(null) }
@@ -224,6 +229,7 @@ internal fun AiEditCompareViewer(
     }
 
     val showOriginalNow = !hasEdited || state.showingOriginal
+    val showSplitNow = hasEdited && state.compare && !showOriginalNow
     val gripHalf = with(density) { 24.dp.toPx() }
     val currentEdited by rememberUpdatedState(hasEdited)
     val currentPlanInputs by rememberUpdatedState(Triple(original, edited, paneSize))
@@ -241,7 +247,7 @@ internal fun AiEditCompareViewer(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val w = paneSize.width.toFloat().coerceAtLeast(1f)
                     // 1. The divider grip captures horizontal drag.
-                    if (state.compare && currentEdited && abs(down.position.x - state.split * w) <= gripHalf) {
+                    if (state.compare && !state.showingOriginal && currentEdited && abs(down.position.x - state.split * w) <= gripHalf) {
                         down.consume()
                         while (true) {
                             val event = awaitPointerEvent()
@@ -280,57 +286,61 @@ internal fun AiEditCompareViewer(
                     var upTime = down.uptimeMillis
                     var lastTime = down.uptimeMillis
                     val holdAt = down.uptimeMillis + AiEditCompareMath.HOLD_DELAY_MS
-                    while (true) {
-                        val waitingForHold = !state.holding && !moved && !multi && currentEdited
-                        val event = if (waitingForHold) {
-                            withTimeoutOrNull((holdAt - lastTime).coerceAtLeast(1L)) { awaitPointerEvent() }
-                        } else awaitPointerEvent()
-                        event?.changes?.maxOfOrNull { it.uptimeMillis }?.let { lastTime = maxOf(lastTime, it) }
-                        if (event == null) {
-                            if (!moved && !multi && currentEdited) { state.holding = true; holdShown() }
-                            continue
-                        }
-                        val pressed = event.changes.filter { it.pressed }
-                        if (pressed.isEmpty()) {
-                            upTime = event.changes.maxOfOrNull { it.uptimeMillis } ?: upTime
-                            break
-                        }
-                        if (pressed.size >= 2) {
-                            multi = true
-                            state.holding = false
-                            if (img != null && vw > 0 && vh > 0) {
-                                val zoomChange = event.calculateZoom().toDouble()
-                                val pan = event.calculatePan()
-                                val centroid = event.calculateCentroid(useCurrent = true)
-                                var next = AiEditCompareMath.zoomAround(state.view, state.zoom * zoomChange,
-                                    centroid.x.toDouble(), centroid.y.toDouble(), img.width, img.height, vw, vh)
-                                next = AiEditCompareMath.pan(next, pan.x.toDouble(), pan.y.toDouble(),
-                                    img.width, img.height, vw, vh)
-                                applyView(next)
+                    var wasHolding = false
+                    try {
+                        while (true) {
+                            val waitingForHold = !state.holding && !moved && !multi && currentEdited
+                            val event = if (waitingForHold) {
+                                withTimeoutOrNull((holdAt - lastTime).coerceAtLeast(1L)) { awaitPointerEvent() }
+                            } else awaitPointerEvent()
+                            event?.changes?.maxOfOrNull { it.uptimeMillis }?.let { lastTime = maxOf(lastTime, it) }
+                            if (event == null) {
+                                if (!moved && !multi && currentEdited) { state.holding = true; holdShown() }
+                                continue
                             }
-                            event.changes.forEach { it.consume() }
-                            continue
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) {
+                                upTime = event.changes.maxOfOrNull { it.uptimeMillis } ?: upTime
+                                break
+                            }
+                            if (pressed.size >= 2) {
+                                multi = true
+                                state.holding = false
+                                if (img != null && vw > 0 && vh > 0) {
+                                    val zoomChange = event.calculateZoom().toDouble()
+                                    val pan = event.calculatePan()
+                                    val centroid = event.calculateCentroid(useCurrent = true)
+                                    var next = AiEditCompareMath.zoomAround(state.view, state.zoom * zoomChange,
+                                        centroid.x.toDouble(), centroid.y.toDouble(), img.width, img.height, vw, vh)
+                                    next = AiEditCompareMath.pan(next, pan.x.toDouble(), pan.y.toDouble(),
+                                        img.width, img.height, vw, vh)
+                                    applyView(next)
+                                }
+                                event.changes.forEach { it.consume() }
+                                continue
+                            }
+                            val change = pressed.first()
+                            travel += change.positionChange()
+                            if (!moved && travel.getDistance() > slop) {
+                                moved = true
+                                state.holding = false
+                            }
+                            // Event time alone can also reach the hold delay (no timer needed).
+                            if (!moved && !state.holding && currentEdited && lastTime >= holdAt) {
+                                state.holding = true
+                                holdShown()
+                            }
+                            if (moved && state.zoom > AiEditCompareMath.MIN_ZOOM && img != null && vw > 0 && vh > 0) {
+                                val d = change.positionChange()
+                                applyView(AiEditCompareMath.pan(state.view, d.x.toDouble(), d.y.toDouble(),
+                                    img.width, img.height, vw, vh))
+                                change.consume()
+                            }
                         }
-                        val change = pressed.first()
-                        travel += change.positionChange()
-                        if (!moved && travel.getDistance() > slop) {
-                            moved = true
-                            state.holding = false
-                        }
-                        // Event time alone can also reach the hold delay (no timer needed).
-                        if (!moved && !state.holding && currentEdited && lastTime >= holdAt) {
-                            state.holding = true
-                            holdShown()
-                        }
-                        if (moved && state.zoom > AiEditCompareMath.MIN_ZOOM && img != null && vw > 0 && vh > 0) {
-                            val d = change.positionChange()
-                            applyView(AiEditCompareMath.pan(state.view, d.x.toDouble(), d.y.toDouble(),
-                                img.width, img.height, vw, vh))
-                            change.consume()
-                        }
+                    } finally {
+                        wasHolding = state.holding
+                        state.holding = false
                     }
-                    val wasHolding = state.holding
-                    state.holding = false
                     if (!moved && !multi && !wasHolding &&
                         upTime - down.uptimeMillis <= viewConfiguration.longPressTimeoutMillis) {
                         tapMemory.valid = true
@@ -342,8 +352,8 @@ internal fun AiEditCompareViewer(
             .semantics {
                 contentDescription = when {
                     !hasEdited -> "Original photo"
-                    state.compare -> "Comparison of original and $editedLabel"
                     showOriginalNow -> "Original photo"
+                    showSplitNow -> "Comparison of original and $editedLabel"
                     else -> "Edited photo, $editedLabel"
                 }
                 val actions = mutableListOf<CustomAccessibilityAction>()
@@ -365,9 +375,9 @@ internal fun AiEditCompareViewer(
             }
     ) {
         val metadataFailed = originalFailed || editedFailed
-        val frameFailed = if (hasEdited && state.compare) originalDecodeFailed || editedDecodeFailed
+        val frameFailed = if (showSplitNow) originalDecodeFailed || editedDecodeFailed
             else if (showOriginalNow) originalDecodeFailed else editedDecodeFailed
-        val previewError = frameFailed || (metadataFailed && hasEdited && state.compare)
+        val previewError = planFailed || frameFailed || (metadataFailed && showSplitNow)
         if (previewError) {
             Column(Modifier.align(Alignment.Center).background(AiEditColors.Surface, RoundedCornerShape(16.dp))
                 .padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -386,7 +396,7 @@ internal fun AiEditCompareViewer(
             val oFrame = originalFrame
             val eFrame = editedFrame
             Canvas(Modifier.fillMaxSize().testTag("atlas-ai-edit-canvas")) {
-                if (hasEdited && state.compare) {
+                if (showSplitNow) {
                     val x = size.width * state.split
                     clipRect(right = x) { oFrame?.let { drawFrame(it.frame, it.image, plan.original) } }
                     clipRect(left = x) { eFrame?.let { drawFrame(it.frame, it.image, plan.candidate) } }
@@ -414,7 +424,7 @@ internal fun AiEditCompareViewer(
                 }
             }
         }
-        if (hasEdited && state.compare && !previewError) {
+        if (showSplitNow && !previewError) {
             Row(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(12.dp)) {
                 ViewerPill("Original", Modifier.testTag("atlas-ai-edit-label-original"))
                 Box(Modifier.weight(1f))
@@ -441,7 +451,7 @@ internal fun AiEditCompareViewer(
                     }
             )
         }
-        if (hasEdited && !state.compare && (showHoldHint || showOriginalNow)) Text(
+        if (hasEdited && !showSplitNow && (showHoldHint || showOriginalNow)) Text(
             if (showOriginalNow) "Original" else "Hold to see original",
             style = Secondary13, color = AiEditColors.Ink,
             modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)

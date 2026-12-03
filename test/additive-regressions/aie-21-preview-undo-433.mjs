@@ -18,3 +18,21 @@ test('failed region decode is not an empty settled canvas and has a retry action
   assert.match(viewer, /atlas-ai-edit-preview-retry/);
   assert.match(viewer, /clickable \{ retry\+\+ \}/);
 });
+
+test('split hold takes rendering precedence and restores compare without changing split', () => {
+  const viewer = readFileSync(root + 'ui/AiEditCompareViewer.kt', 'utf8');
+  assert.match(viewer, /val showSplitNow = hasEdited && state\.compare && !showOriginalNow/);
+  assert.match(viewer, /if \(showSplitNow\) \{\s*val x = size\.width \* state\.split/);
+  assert.match(viewer, /if \(showSplitNow && !previewError\)/);
+});
+test('confirmed deletion survives a failed refresh and history errors remain diagnostic', () => {
+  const saver = readFileSync(root + 'save/AiEditSaver.kt', 'utf8');
+  assert.match(saver, /Undo removed copy but refresh failed/);
+  const model = readFileSync(root + 'ui/AiEditViewModel.kt', 'utf8');
+  assert.match(model, /Prompt history record failed/);
+  assert.match(model, /Candidate file lookup failed/);
+  assert.match(model, /Undo failed before confirmation/);
+  const history = readFileSync(root + 'ui/AiEditPromptHistory.kt', 'utf8');
+  assert.match(history, /reportFailure\("decode line /);
+  assert.match(history, /reportFailure\("read",/);
+});

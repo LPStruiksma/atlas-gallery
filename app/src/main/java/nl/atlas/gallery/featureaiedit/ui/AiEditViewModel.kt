@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -242,8 +243,13 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
             AiEditRefineSource.Original ->
                 AndroidSourceImageLoader(e.context.contentResolver, original, e.settings.keepLocationInUploads)
             is AiEditRefineSource.Candidate -> {
-                val file = runCatching { e.store.candidateFile(chosen.fileName) }.getOrNull()
-                    ?.takeIf { it.isFile } ?: return null
+                val file = runCatching { e.store.candidateFile(chosen.fileName) }
+                    .onFailure { Log.w("AiEditViewModel", "Candidate file lookup failed", it) }
+                    .getOrNull() ?: return null
+                if (!file.isFile) {
+                    Log.w("AiEditViewModel", "Candidate file is missing or not a regular file")
+                    return null
+                }
                 AndroidSourceImageLoader(e.context.contentResolver, Uri.fromFile(file), keepLocation = false)
             }
         }
@@ -451,9 +457,13 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
                             // the state machine accepted its result. Best-effort local storage
                             // must never turn a successful edit into a failed paid request.
                             if (created.isNotEmpty()) withContext(Dispatchers.IO) {
-                                runCatching {
+                                try {
                                     AiEditPromptHistory(File(env!!.context.noBackupFilesDir,
                                         AI_EDIT_PROMPT_HISTORY_FILE)).record(prior.prompt)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Exception) {
+                                    Log.w("AiEditViewModel", "Prompt history record failed", failure)
                                 }
                             }
                             publish()
@@ -548,7 +558,10 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
                 AiEditSaver(context).undoPublished(saved, onRefresh)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) { AiEditUndoOutcome.FAILED }
+            } catch (failure: Exception) {
+                Log.w("AiEditViewModel", "Undo failed before confirmation", failure)
+                AiEditUndoOutcome.FAILED
+            }
             undoing = false
             if (outcome == AiEditUndoOutcome.REMOVED) {
                 lastSave = null

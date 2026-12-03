@@ -16,6 +16,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -302,7 +304,7 @@ class AiEdit21UiEvidenceTest {
             shot("d-compare-25-zoomed")
             assertTrue("decoded ${viewer.decodedBytes} bytes", viewer.decodedBytes in 1..CompareViewportPlanner.DEFAULT_COMBINED_PREVIEW_BYTES)
             Log.i("ATLAS_EVIDENCE", "aie-21 compare zoom 2.5 decoded bytes=${viewer.decodedBytes}")
-            compose.runOnIdle { viewer.endCompare(); viewer.resetZoom(); viewer.holding = true }
+            compose.runOnIdle { viewer.resetZoom(); viewer.holding = true }
             shot("d-hold-original")
             compose.runOnIdle { viewer.holding = false }
 
@@ -377,13 +379,35 @@ class AiEdit21UiEvidenceTest {
         compose.runOnIdle { assertTrue("pinch zoom ${viewer.zoom}", viewer.zoom > 1.5) }
         settle()
         assertTrue(viewer.decodedBytes <= CompareViewportPlanner.DEFAULT_COMBINED_PREVIEW_BYTES)
-        compose.runOnIdle { viewer.resetZoom(); viewer.endCompare() }
+        compose.runOnIdle { viewer.resetZoom() }
+        settle()
+        fun rightPixel(): androidx.compose.ui.graphics.Color {
+            val pixels = compose.onNodeWithTag("atlas-ai-edit-canvas", useUnmergedTree = true)
+                .captureToImage().toPixelMap()
+            return pixels[(pixels.width * .78f).toInt(), (pixels.height * .52f).toInt()]
+        }
+        val splitPixel = rightPixel()
         compose.onNodeWithTag("atlas-ai-edit-compare").performTouchInput {
             down(Offset(width * .7f, height * .4f)); moveBy(Offset(1f, 0f), delayMillis = 400)
         }
-        compose.runOnIdle { assertTrue("stationary press shows the original", viewer.holding) }
+        compose.runOnIdle {
+            assertTrue("stationary press keeps compare active", viewer.compare && viewer.holding)
+        }
+        compose.onNodeWithTag("atlas-ai-edit-divider").assertDoesNotExist()
+        compose.onNodeWithTag("atlas-ai-edit-label-edited").assertDoesNotExist()
+        val heldPixel = rightPixel()
+        assertTrue("hold must change the edited half's rendered pixel", heldPixel != splitPixel)
         compose.onNodeWithTag("atlas-ai-edit-compare").performTouchInput { up() }
-        compose.runOnIdle { assertTrue(!viewer.holding) }
+        compose.runOnIdle {
+            assertTrue(!viewer.holding && viewer.compare)
+            assertEquals(.25f, viewer.split, .02f)
+        }
+        compose.onNodeWithTag("atlas-ai-edit-divider").assertExists()
+        assertEquals(splitPixel, rightPixel())
+        // Compare the held pixel with the same crop in full-original mode.
+        compose.runOnIdle { viewer.endCompare(); viewer.pinnedOriginal = true }
+        assertEquals(rightPixel(), heldPixel)
+        compose.runOnIdle { viewer.pinnedOriginal = false }
         // A press that moves past slop never becomes a hold.
         compose.onNodeWithTag("atlas-ai-edit-compare").performTouchInput {
             down(Offset(width * .5f, height * .5f)); moveBy(Offset(80f, 0f)); moveBy(Offset(1f, 0f), delayMillis = 400)
