@@ -1,6 +1,24 @@
 package nl.atlas.gallery
 
+import android.Manifest
+import android.accessibilityservice.AccessibilityService
+import android.content.ContentResolver
+import android.content.ContentUris
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.provider.MediaStore
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.testkit.awaitThat
+import org.junit.rules.TestRule
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -168,5 +186,192 @@ class DeclutterLeaveAndBatchJourneyTest {
         rule.awaitWindowSettled()
         rule.onNodeWithTag("atlas-declutter-complete").assertDoesNotExist()
         rule.onNodeWithTag("atlas-declutter-card").assertExists()
+    }
+}
+
+/** B1-r3: actual MainActivity and MediaProvider consent, disposable fixture rows only. */
+@RunWith(AndroidJUnit4::class)
+class DeclutterActualTrashJourneyTest {
+    private val fixtures = DeclutterBatchFixtures()
+    private val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(KeyboardRule())
+        .around(S24DisplayRule()).around(fixtures).around(rule)
+
+    @Test fun cancelApprove200CancelApproveOneThroughActualAndroidConsent() {
+        rule.openAlbumsSection()
+        val album = hasTestTag("atlas-album-card") and hasText(fixtures.album, substring = true)
+        rule.awaitThat("synthetic album", timeoutMs = 60_000L) { rule.exists(album) }
+        rule.tap(album) { rule.exists(hasTestTag("atlas-header-more")) }
+        rule.tap(hasTestTag("atlas-header-more")) { rule.exists(hasTestTag("atlas-open-declutter")) }
+        rule.tap(hasTestTag("atlas-open-declutter")) {
+            rule.exists(hasTestTag("atlas-declutter-discard"))
+        }
+
+        val order = mutableListOf<Long>()
+        repeat(201) { i ->
+            rule.awaitWindowSettled()
+            val text = rule.onNode(hasText("ATLAS_1195_", substring = true))
+                .fetchSemanticsNode().config[SemanticsProperties.Text].joinToString(" ") { it.text }
+            val name = fixtures.uris.keys.single { text.startsWith(it) }
+            order.add(ContentUris.parseId(requireNotNull(fixtures.uris[name])))
+            rule.tap(hasTestTag("atlas-declutter-discard")) {
+                rule.exists(hasText("Review staged (${i + 1})"))
+            }
+            if (i == 19) {
+                // Activity Back and the header share the same review-owned guard.
+                rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                rule.onNodeWithTag("atlas-declutter-leave-dialog").assertExists()
+                rule.onNodeWithText("Your 20 set-aside choices will be lost.").assertExists()
+                saveUiEvidence("declutter-1195-real-A-system-back.png")
+                rule.onNodeWithTag("atlas-declutter-leave-stay").performClick()
+                rule.onNodeWithText("Review staged (20)").assertExists()
+            }
+        }
+        assertEquals(fixtures.ids, order.toSet())
+        fixtures.assertTrashed(emptySet())
+        rule.tap(hasTestTag("atlas-declutter-review")) {
+            rule.exists(hasTestTag("atlas-declutter-trash"))
+        }
+        rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 200 of 201")
+        saveUiEvidence("declutter-1195-real-B-201.png")
+
+        val first = order.take(200).toSet()
+        requestConsent(allow = false, frame = "declutter-1195-real-C-android-first.png")
+        rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 200 of 201")
+            .assertIsEnabled()
+        fixtures.assertTrashed(emptySet())
+        saveUiEvidence("declutter-1195-real-E-first-cancel.png")
+
+        requestConsent(allow = true)
+        rule.awaitThat("one remaining staged row", timeoutMs = 30_000L) {
+            rule.exists(hasTestTag("atlas-declutter-trash") and hasText("Delete 1"))
+        }
+        fixtures.assertTrashed(first)
+        rule.onNodeWithText("1 set aside").assertExists()
+        saveUiEvidence("declutter-1195-real-D-between-rounds.png")
+
+        requestConsent(allow = false)
+        rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 1").assertIsEnabled()
+        fixtures.assertTrashed(first)
+        requestConsent(allow = true)
+        rule.awaitThat("final round exits", timeoutMs = 30_000L) {
+            !rule.exists(hasTestTag("atlas-declutter-surface"))
+        }
+        fixtures.assertTrashed(fixtures.ids)
+    }
+
+    private fun requestConsent(allow: Boolean, frame: String? = null) {
+        rule.awaitWindowSettled()
+        rule.onNodeWithTag("atlas-declutter-trash").performClick()
+        val automation = interactiveUiAutomation()
+        var consent: AccessibilityNodeInfo? = null
+        rule.awaitThat("MediaProvider Trash consent", timeoutMs = 60_000L) {
+            val roots = automation.windows.mapNotNull { it.root } +
+                listOfNotNull(automation.rootInActiveWindow)
+            consent = roots.firstOrNull {
+                it.packageName?.toString()?.startsWith("com.android.providers.media") == true &&
+                    findButton(it) { label -> label.equals("Allow", true) ||
+                        label.startsWith("Allow ", true) } != null
+            }
+            consent != null
+        }
+        val root = requireNotNull(consent)
+        frame?.let { saveUiEvidence(it) }
+        if (allow) {
+            val button = requireNotNull(findButton(root) {
+                it.equals("Allow", true) || it.startsWith("Allow ", true)
+            }) { "MediaProvider consent lost its Allow button" }
+            check(button.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        } else {
+            val button = findButton(root) { it.equals("Deny", true) || it.equals("Cancel", true) }
+            if (button == null || !button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                check(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+            }
+        }
+        rule.awaitThat("Activity resumed after Android consent", timeoutMs = 30_000L) {
+            rule.activityRule.scenario.state == androidx.lifecycle.Lifecycle.State.RESUMED
+        }
+        rule.waitForIdle()
+    }
+
+    private fun findButton(root: AccessibilityNodeInfo, accept: (String) -> Boolean): AccessibilityNodeInfo? {
+        fun walk(node: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
+            if (node == null || depth > 30) return null
+            if (node.text?.toString()?.trim()?.let(accept) == true) {
+                generateSequence(node) { it.parent }.take(4).firstOrNull { it.isClickable }
+                    ?.let { return it }
+            }
+            return (0 until node.childCount).firstNotNullOfOrNull {
+                walk(node.getChild(it), depth + 1)
+            }
+        }
+        return walk(root, 0)
+    }
+}
+
+private class DeclutterBatchFixtures : TestRule {
+    val album = "ATLAS-Declutter-1195-" + java.util.UUID.randomUUID().toString().take(8)
+    val uris = linkedMapOf<String, Uri>()
+    val ids: Set<Long> get() = uris.values.mapTo(HashSet()) { ContentUris.parseId(it) }
+
+    override fun apply(base: Statement, description: Description): Statement =
+        object : Statement() {
+            override fun evaluate() {
+                val instrumentation = InstrumentationRegistry.getInstrumentation()
+                val context = instrumentation.targetContext
+                listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+                    .forEach { instrumentation.uiAutomation.grantRuntimePermission(context.packageName, it) }
+                clearGalleryInventoryCacheForTest(context)
+                val resolver = context.contentResolver
+                try {
+                    repeat(201) { index ->
+                        val name = "ATLAS_1195_${index.toString().padStart(3, '0')}.png"
+                        val uri = requireNotNull(resolver.insert(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
+                                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                                put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+                                put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/$album/")
+                                put(MediaStore.MediaColumns.IS_PENDING, 1)
+                            }))
+                        uris[name] = uri
+                        val bitmap = Bitmap.createBitmap(32 + index % 20, 32, Bitmap.Config.ARGB_8888)
+                        try {
+                            bitmap.eraseColor(Color.rgb(index % 255, 170, 220))
+                            requireNotNull(resolver.openOutputStream(uri)).use {
+                                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                            }
+                        } finally { bitmap.recycle() }
+                        check(resolver.update(uri, ContentValues().apply {
+                            put(MediaStore.MediaColumns.IS_PENDING, 0)
+                        }, null, null) == 1)
+                    }
+                    base.evaluate()
+                } finally {
+                    // Only the precise rows inserted by this fixture.
+                    uris.values.forEach { resolver.delete(it, null, null) }
+                }
+            }
+        }
+
+    fun assertTrashed(expected: Set<Long>) {
+        val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+        val args = Bundle().apply {
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION,
+                "${MediaStore.MediaColumns._ID} IN (${ids.joinToString(",") { "?" }})")
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, ids.map { it.toString() }.toTypedArray())
+            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+        }
+        val seen = mutableSetOf<Long>()
+        val trashed = mutableSetOf<Long>()
+        requireNotNull(resolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.IS_TRASHED), args, null)).use {
+            while (it.moveToNext()) {
+                val id = it.getLong(0)
+                seen.add(id)
+                if (it.getInt(1) != 0) trashed.add(id)
+            }
+        }
+        assertEquals(ids, seen)
+        assertEquals(expected, trashed)
     }
 }
