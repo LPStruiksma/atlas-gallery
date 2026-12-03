@@ -1,1 +1,53 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 360 780" role="img"><title>Proposed over-cap light 200%</title><desc>Selection stays intact; no cap is approved. Synthetic proposed frame, not runtime evidence. Reading order: selection count, exit, state, actions.</desc><rect width="360" height="780" fill="#FFFFFF"/><g font-family="Funnel Sans, sans-serif"><text x="16" y="24" fill="#5A5F7A" font-size="12">9:41</text><text x="12" y="76" font-size="40" fill="#2639C9" font-weight="600">501 selected</text><rect x="300" y="40" width="48" height="48" rx="24" fill="#F2F3F8"/><text x="324" y="72" text-anchor="middle" font-size="28" fill="#0E1030">×</text><rect x="12" y="112" width="111" height="102" rx="8" fill="#F2F3F8"/><path d="M22 190 l24 -26 18 18 24 -30 24 38Z" fill="#5A5F7A" opacity=".35"/><circle cx="103" cy="130" r="10" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/><rect x="125" y="112" width="111" height="102" rx="8" fill="#F2F3F8"/><path d="M135 190 l24 -26 18 18 24 -30 24 38Z" fill="#5A5F7A" opacity=".35"/><circle cx="216" cy="130" r="10" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/><rect x="238" y="112" width="111" height="102" rx="8" fill="#F2F3F8"/><path d="M248 190 l24 -26 18 18 24 -30 24 38Z" fill="#5A5F7A" opacity=".35"/><circle cx="329" cy="130" r="10" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/><rect x="12" y="235" width="336" height="505" rx="22" fill="#F2F3F8"/><text x="24" y="277" fill="#0E1030" font-size="30">Trash, Favorite,</text><text x="24" y="321" fill="#0E1030" font-size="30">Copy or Move</text><text x="24" y="365" fill="#0E1030" font-size="30">may need several</text><text x="24" y="409" fill="#0E1030" font-size="30">rounds.</text><rect x="24" y="652" width="312" height="72" rx="24" fill="#2639C9"/><text text-anchor="middle" x="180" y="696.96" fill="#FFFFFF" font-size="28" font-weight="600">Review rounds</text><rect x="132" y="760" width="96" height="4" rx="2" fill="#5A5F7A"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 360 780" role="img"><title>Proposed over-cap light 200%</title><desc>501 exceeds the existing Share count fallback only; Trash, Favorite and Move each fit one request, Copy has no total cap. All other offered actions remain enabled. Synthetic design, not a runtime screenshot. TalkBack order: selection count, exit, contextual actions in horizontal scroll order, status, any cancel or check action, photos. The action row is a whole-control viewport; swipe horizontally or move accessibility focus to reach the other actions, with no partly clipped target. Visible window: Share, Favorite, Copy.</desc>
+<rect x="0" y="0" width="360" height="780" rx="0" fill="#FFFFFF"/>
+<g font-family="Funnel Sans, sans-serif">
+<text x="16" y="24" font-size="12" fill="#5A5F7A" >9:41</text>
+<rect x="0" y="32" width="360" height="56" rx="0" fill="#F2F3F8"/>
+<text x="12" y="70" font-size="36" fill="#2639C9" font-weight="600">501 selected</text>
+<g role="button" aria-label="Exit selection" aria-disabled="false"><rect x="300" y="36" width="48" height="48" rx="24" fill="#F2F3F8"/><text x="324" y="68" font-size="28" fill="#0E1030" text-anchor="middle">×</text></g>
+<rect x="0" y="88" width="360" height="70" rx="0" fill="#F2F3F8"/>
+<g role="button" aria-label="Share" aria-disabled="true"><rect x="12" y="88" width="96" height="60" rx="24" fill="#F2F3F8"/><text x="60" y="128" font-size="28" fill="#5A5F7A" text-anchor="middle" font-weight="600" opacity=".65">Share</text></g>
+<g role="button" aria-label="Favorite" aria-disabled="false"><rect x="112" y="88" width="132" height="60" rx="24" fill="#F2F3F8"/><text x="178" y="128" font-size="28" fill="#2639C9" text-anchor="middle" font-weight="600">Favorite</text></g>
+<g role="button" aria-label="Copy" aria-disabled="false"><rect x="248" y="88" width="88" height="60" rx="24" fill="#F2F3F8"/><text x="292" y="128" font-size="28" fill="#2639C9" text-anchor="middle" font-weight="600">Copy</text></g>
+<rect x="12" y="150" width="336" height="3" rx="1.5" fill="#5A5F7A"/>
+<rect x="12" y="150" width="178" height="3" rx="1.5" fill="#2639C9"/>
+<text x="12" y="181" font-size="30" fill="#0E1030" >Share up to 500</text>
+<text x="12" y="225" font-size="30" fill="#0E1030" >items at a time.</text>
+<rect x="12" y="277" width="111" height="102" rx="8" fill="#F2F3F8"/>
+<path d="M22 355 l24 -26 18 18 24 -30 24 38Z" fill="#5A5F7A" opacity=".35"/>
+<circle cx="103" cy="295" r="10" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="277" width="111" height="102" rx="8" fill="#F2F3F8"/>
+<path d="M135 355 l24 -26 18 18 24 -30 24 38Z" fill="#5A5F7A" opacity=".35"/>
+<circle cx="216" cy="295" r="10" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="277" width="111" height="102" rx="8" fill="#F2F3F8"/>
+<path d="M248 355 l24 -26 18 18 24 -30 24 38Z" fill="#5A5F7A" opacity=".35"/>
+<circle cx="329" cy="295" r="10" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="12" y="381" width="111" height="102" rx="8" fill="#F2F3F8"/>
+<path d="M22 459 l24 -26 18 18 24 -30 24 38Z" fill="#5A5F7A" opacity=".35"/>
+<circle cx="103" cy="399" r="10" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="381" width="111" height="102" rx="8" fill="#F2F3F8"/>
+<path d="M135 459 l24 -26 18 18 24 -30 24 38Z" fill="#5A5F7A" opacity=".35"/>
+<circle cx="216" cy="399" r="10" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="381" width="111" height="102" rx="8" fill="#F2F3F8"/>
+<path d="M248 459 l24 -26 18 18 24 -30 24 38Z" fill="#5A5F7A" opacity=".35"/>
+<circle cx="329" cy="399" r="10" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="12" y="485" width="111" height="102" rx="8" fill="#F2F3F8"/>
+<path d="M22 563 l24 -26 18 18 24 -30 24 38Z" fill="#5A5F7A" opacity=".35"/>
+<circle cx="103" cy="503" r="10" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="485" width="111" height="102" rx="8" fill="#F2F3F8"/>
+<path d="M135 563 l24 -26 18 18 24 -30 24 38Z" fill="#5A5F7A" opacity=".35"/>
+<circle cx="216" cy="503" r="10" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="485" width="111" height="102" rx="8" fill="#F2F3F8"/>
+<path d="M248 563 l24 -26 18 18 24 -30 24 38Z" fill="#5A5F7A" opacity=".35"/>
+<circle cx="329" cy="503" r="10" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="12" y="589" width="111" height="102" rx="8" fill="#F2F3F8"/>
+<path d="M22 667 l24 -26 18 18 24 -30 24 38Z" fill="#5A5F7A" opacity=".35"/>
+<circle cx="103" cy="607" r="10" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="589" width="111" height="102" rx="8" fill="#F2F3F8"/>
+<path d="M135 667 l24 -26 18 18 24 -30 24 38Z" fill="#5A5F7A" opacity=".35"/>
+<circle cx="216" cy="607" r="10" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="589" width="111" height="102" rx="8" fill="#F2F3F8"/>
+<path d="M248 667 l24 -26 18 18 24 -30 24 38Z" fill="#5A5F7A" opacity=".35"/>
+<circle cx="329" cy="607" r="10" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="132" y="760" width="96" height="4" rx="2" fill="#5A5F7A"/>
+</g></svg>

@@ -1,1 +1,54 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 360 780" role="img"><title>Proposed retry dark 100%</title><desc>Retry only independently verified outstanding items. Synthetic proposed frame, not runtime evidence. Reading order: selection count, exit, state, actions.</desc><rect width="360" height="780" fill="#000000"/><g font-family="Funnel Sans, sans-serif"><text x="16" y="24" fill="#9AA0B8" font-size="12">9:41</text><text x="12" y="76" font-size="20" fill="#8C9BFF" font-weight="600">301 selected</text><rect x="300" y="40" width="48" height="48" rx="24" fill="#14152A"/><text x="324" y="72" text-anchor="middle" font-size="28" fill="#F2F3F8">×</text><rect x="12" y="120" width="111" height="102" rx="8" fill="#14152A"/><path d="M22 198 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/><circle cx="103" cy="138" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/><rect x="125" y="120" width="111" height="102" rx="8" fill="#14152A"/><path d="M135 198 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/><circle cx="216" cy="138" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/><rect x="238" y="120" width="111" height="102" rx="8" fill="#14152A"/><path d="M248 198 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/><circle cx="329" cy="138" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/><rect x="12" y="224" width="111" height="102" rx="8" fill="#14152A"/><path d="M22 302 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/><circle cx="103" cy="242" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/><rect x="125" y="224" width="111" height="102" rx="8" fill="#14152A"/><path d="M135 302 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/><circle cx="216" cy="242" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/><rect x="238" y="224" width="111" height="102" rx="8" fill="#14152A"/><path d="M248 302 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/><circle cx="329" cy="242" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/><rect x="12" y="328" width="111" height="102" rx="8" fill="#14152A"/><path d="M22 406 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/><circle cx="103" cy="346" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/><rect x="125" y="328" width="111" height="102" rx="8" fill="#14152A"/><path d="M135 406 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/><circle cx="216" cy="346" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/><rect x="238" y="328" width="111" height="102" rx="8" fill="#14152A"/><path d="M248 406 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/><circle cx="329" cy="346" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/><rect x="12" y="470" width="336" height="270" rx="22" fill="#14152A"/><text x="24" y="512" fill="#F2F3F8" font-size="15">Retry remaining items</text><text x="24" y="534" fill="#F2F3F8" font-size="15">Recheck access and selection.</text><text x="24" y="556" fill="#F2F3F8" font-size="15">Already completed items stay</text><text x="24" y="578" fill="#F2F3F8" font-size="15">excluded.</text><rect x="24" y="614" width="312" height="52" rx="24" fill="#3448E0"/><text text-anchor="middle" x="180" y="644.48" fill="#FFFFFF" font-size="14" font-weight="600">Review retry</text><rect x="24" y="672" width="312" height="52" rx="24" fill="#000000"/><text text-anchor="middle" x="180" y="702.48" fill="#8C9BFF" font-size="14" font-weight="600">Cancel</text><rect x="132" y="760" width="96" height="4" rx="2" fill="#9AA0B8"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 360 780" role="img"><title>Proposed retry dark 100%</title><desc>After reconciliation all 3,400 outstanding identities independently verified unchanged; prior 2,000 successes excluded. Retry Trash is the contextual Trash action for this exact remainder, two rounds 2,000 + 1,400, directly invoking native consent where required. Synthetic design, not a runtime screenshot. TalkBack order: selection count, exit, contextual actions in horizontal scroll order, status, any cancel or check action, photos. </desc>
+<rect x="0" y="0" width="360" height="780" rx="0" fill="#000000"/>
+<g font-family="Funnel Sans, sans-serif">
+<text x="16" y="24" font-size="12" fill="#9AA0B8" >9:41</text>
+<rect x="0" y="32" width="360" height="56" rx="0" fill="#14152A"/>
+<text x="12" y="70" font-size="18" fill="#8C9BFF" font-weight="600">3,400 selected</text>
+<g role="button" aria-label="Exit selection" aria-disabled="false"><rect x="300" y="36" width="48" height="48" rx="24" fill="#14152A"/><text x="324" y="68" font-size="28" fill="#F2F3F8" text-anchor="middle">×</text></g>
+<rect x="0" y="88" width="360" height="58" rx="0" fill="#14152A"/>
+<g role="button" aria-label="Share" aria-disabled="true"><rect x="12" y="88" width="52" height="48" rx="24" fill="#14152A"/><text x="38" y="117" font-size="14" fill="#9AA0B8" text-anchor="middle" font-weight="600" opacity=".65">Share</text></g>
+<g role="button" aria-label="Favorite" aria-disabled="false"><rect x="68" y="88" width="70" height="48" rx="24" fill="#14152A"/><text x="103" y="117" font-size="14" fill="#8C9BFF" text-anchor="middle" font-weight="600">Favorite</text></g>
+<g role="button" aria-label="Copy" aria-disabled="false"><rect x="142" y="88" width="48" height="48" rx="24" fill="#14152A"/><text x="166" y="117" font-size="14" fill="#8C9BFF" text-anchor="middle" font-weight="600">Copy</text></g>
+<g role="button" aria-label="Move" aria-disabled="false"><rect x="194" y="88" width="48" height="48" rx="24" fill="#14152A"/><text x="218" y="117" font-size="14" fill="#8C9BFF" text-anchor="middle" font-weight="600">Move</text></g>
+<g role="button" aria-label="Retry Trash" aria-disabled="false"><rect x="246" y="88" width="98" height="48" rx="24" fill="#14152A"/><text x="295" y="117" font-size="14" fill="#8C9BFF" text-anchor="middle" font-weight="600">Retry Trash</text></g>
+<text x="12" y="163" font-size="15" fill="#F2F3F8" >2,000 already moved.</text>
+<text x="12" y="185" font-size="15" fill="#F2F3F8" >Retry only 3,400 verified unchanged.</text>
+<text x="12" y="207" font-size="15" fill="#F2F3F8" >Share up to 500 items at a time.</text>
+<rect x="12" y="237" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M22 315 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="103" cy="255" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="237" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M135 315 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="216" cy="255" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="237" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M248 315 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="329" cy="255" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="12" y="341" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M22 419 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="103" cy="359" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="341" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M135 419 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="216" cy="359" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="341" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M248 419 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="329" cy="359" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="12" y="445" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M22 523 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="103" cy="463" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="445" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M135 523 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="216" cy="463" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="445" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M248 523 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="329" cy="463" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="12" y="549" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M22 627 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="103" cy="567" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="125" y="549" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M135 627 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="216" cy="567" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="238" y="549" width="111" height="102" rx="8" fill="#14152A"/>
+<path d="M248 627 l24 -26 18 18 24 -30 24 38Z" fill="#9AA0B8" opacity=".35"/>
+<circle cx="329" cy="567" r="10" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="132" y="760" width="96" height="4" rx="2" fill="#9AA0B8"/>
+</g></svg>
