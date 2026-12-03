@@ -123,7 +123,28 @@ class DeclutterLogicTest {
         val completed = session.completeTrashBatch(session.nextTrashBatch())
         assertEquals(0, completed.stagedCount)
         assertEquals(0L, completed.stagedBytes())
-        assertNull(completed.lastDecision)
+        assertEquals(deck[99], completed.lastDecision?.media)
+        assertEquals(99, completed.undo().position)
+        assertEquals(201, completed.undo().decide(deck, false).position)
+    }
+
+    @Test fun undoAfterSuccessfulRoundPreservesEarlierKeepAndSkipsCommittedCards() {
+        val deck = (1L..4L).map { media(it, "DCIM/Mixed/", it * 1024) }
+        var session = DeclutterSession()
+        session = session.decide(deck, false).decide(deck, true)
+            .decide(deck, false).decide(deck, true)
+        session = session.completeTrashBatch(session.nextTrashBatch())
+        assertEquals(listOf(deck[0], deck[2]), session.history.map { it.media })
+        assertEquals(4, session.position)
+        session = session.undo()
+        assertEquals(2, session.position)
+        session = session.undo()
+        assertEquals(0, session.position)
+        session = session.decide(deck, true)
+        assertEquals(2, session.position)
+        session = session.decide(deck, false)
+        assertEquals(4, session.position)
+        assertEquals(listOf(deck[0]), session.staged())
     }
 
     @Test fun heavyMediaStopsOnAnyDragOrPendingTrashVerification() {

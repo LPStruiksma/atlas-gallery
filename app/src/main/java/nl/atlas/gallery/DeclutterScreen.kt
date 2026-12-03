@@ -451,9 +451,8 @@ private fun DeclutterReviewScreen(
         }
         if (reviewing) {
             val visiblePending = scopedNamedMatches(pending, searchText) { it.name + " " + it.album }
-            // #702: only the body scrolls. The Move action is a sibling
-            // anchored at the bottom of the remaining IME-safe area, rather
-            // than the last child measured after a weighted list/Return button.
+            // #702: only the body scrolls. Delete is a non-scrolling sibling
+            // measured before the weighted list, so large text grows upward.
             // safeDrawing above already accounts for the keyboard; do not add
             // imePadding here or the inset will be applied twice.
             // The search popup owns a separate IME window. On S24+ landscape,
@@ -469,6 +468,7 @@ private fun DeclutterReviewScreen(
                     item {
                         Text("$pendingCount set aside", style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onBackground)
+                        Text(readableBytes(session.stagedBytes()), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     // S1/S2: a plain centered message, never a fake search hit.
                     if (visiblePending.isEmpty()) {
@@ -535,8 +535,7 @@ private fun DeclutterReviewScreen(
                         }
                     }
                 }
-                // The review viewport can shrink to zero visible rows with the
-                // landscape IME, but the 48dp counted Move target must not.
+                // The list yields available height to the counted Delete target.
                 Button(
                     onClick = { if (!verifying) onTrashRequest(batch) },
                     enabled = !verifying && batch.isNotEmpty() &&
@@ -546,7 +545,7 @@ private fun DeclutterReviewScreen(
                 ) { Text(if (pendingCount > maxTrashBatch) "Delete ${batch.size} of $pendingCount"
                     else "Delete ${batch.size}") }
             }
-        } else if (current == null && pendingCount == 0 && session.unmarked.isEmpty() && onKeep != null && onRestartSource != null) {
+        } else if (current == null && pendingCount == 0 && session.unmarked.isEmpty() && !session.hasCommittedTrash && onKeep != null && onRestartSource != null) {
             // The last photo was kept in this session: same completed state as a reopen.
             DeclutterCompletedBody(
                 total = sourceTotal,
@@ -564,9 +563,11 @@ private fun DeclutterReviewScreen(
         } else if (current == null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Folder review complete", style = MaterialTheme.typography.headlineSmall,
+                    Text(if (session.unmarked.isNotEmpty()) "Review paused" else "Folder review complete",
+                        style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onBackground)
-                    Text("${pendingCount} staged for review",
+                    Text(if (session.unmarked.isNotEmpty()) "Removed choices remain undecided when you reopen this review."
+                        else "${pendingCount} staged for review",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

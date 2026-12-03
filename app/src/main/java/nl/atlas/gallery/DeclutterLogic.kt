@@ -75,14 +75,15 @@ class DeclutterSession private constructor(
     val unmarked: Set<String>,
     val stagedCount: Int,
     private val stagedByteTotal: Long,
-    private val undoFloor: Int
+    private val committedPositions: Set<Int>,
+    val position: Int
 ) {
-    constructor() : this(null, null, emptySet(), 0, 0L, 0)
+    constructor() : this(null, null, emptySet(), 0, 0L, emptySet(), 0)
 
-    val position: Int get() = tail?.depth ?: 0
+    val hasCommittedTrash: Boolean get() = committedPositions.isNotEmpty()
 
     /** Most recent decision, O(1); null before the first one. */
-    val lastDecision: DeclutterDecision? get() = tail?.decision?.takeIf { position > undoFloor }
+    val lastDecision: DeclutterDecision? get() = tail?.decision
 
     /** Explicit O(reviewed) inspection; not used on the high-frequency swipe path. */
     val history: List<DeclutterDecision>
@@ -102,30 +103,31 @@ class DeclutterSession private constructor(
         val checkedSource = source ?: DeclutterSource.from(deck)
         val media = deck[position]
         checkedSource.check(deck, position, media)
+        var next = position + 1
+        while (next in committedPositions) next++
         return DeclutterSession(
             ReviewedStep(DeclutterDecision(media, discard), tail, position + 1),
             checkedSource, unmarked,
             stagedCount + if (discard) 1 else 0,
             stagedByteTotal +
                 if (discard) media.sizeBytes.coerceAtLeast(0L) else 0L,
-            undoFloor
+            committedPositions, next
         )
     }
 
     fun undo(): DeclutterSession {
         val last = tail ?: return this
-        if (position <= undoFloor) return this
         val counted = last.decision.stageForTrash &&
             last.decision.mediaUri !in unmarked
         return DeclutterSession(
             last.previous,
             // Once fully rewound, a new folder/deck is allowed next time.
-            if (last.previous == null) null else source,
+            if (last.previous == null && committedPositions.isEmpty()) null else source,
             unmarked - last.decision.mediaUri,
             stagedCount - if (counted) 1 else 0,
             stagedByteTotal -
                 if (counted) last.decision.media.sizeBytes.coerceAtLeast(0L) else 0L,
-            undoFloor
+            committedPositions, last.depth - 1
         )
     }
 
@@ -146,7 +148,7 @@ class DeclutterSession private constructor(
         return DeclutterSession(
             tail, source, unmarked + uri,
             stagedCount - 1,
-            stagedByteTotal - stagedDecision.media.sizeBytes.coerceAtLeast(0L), undoFloor
+            stagedByteTotal - stagedDecision.media.sizeBytes.coerceAtLeast(0L), committedPositions, position
         )
     }
 
@@ -167,21 +169,30 @@ class DeclutterSession private constructor(
     /** Ordered first round. Nothing changes until matching OS success. */
     fun nextTrashBatch(): List<MediaRecord> = staged().take(DECLUTTER_TRASH_BATCH_SIZE)
 
-    /** Consume the exact submitted first round; never rewind onto a trashed card. */
+    /** Consume the exact submitted first round; undo skips committed cards only. */
     fun completeTrashBatch(submitted: List<MediaRecord>): DeclutterSession {
         require(submitted.isNotEmpty() && submitted == nextTrashBatch()) {
             "Trash result does not match the current staged batch"
         }
         val removed = submitted.mapTo(HashSet()) { it.uri }
-        var floor = undoFloor
+        val committed = committedPositions.toMutableSet()
+        val remaining = ArrayList<ReviewedStep>()
         var step = tail
         while (step != null) {
-            if (step.decision.mediaUri in removed) floor = maxOf(floor, step.depth)
+            if (step.decision.mediaUri in removed) committed.add(step.depth - 1)
+            else remaining.add(step)
             step = step.previous
         }
-        return DeclutterSession(tail, source, unmarked + removed,
+        // Retain every non-trashed decision, including earlier Keeps and
+        // neutral removals. Each depth is the original immutable deck index + 1.
+        var rebuilt: ReviewedStep? = null
+        for (old in remaining.asReversed()) {
+            rebuilt = ReviewedStep(old.decision, rebuilt, old.depth)
+        }
+        return DeclutterSession(rebuilt, source, unmarked - removed,
             stagedCount - submitted.size,
-            stagedByteTotal - submitted.sumOf { it.sizeBytes.coerceAtLeast(0L) }, floor)
+            stagedByteTotal - submitted.sumOf { it.sizeBytes.coerceAtLeast(0L) },
+            committed, position)
     }
 
     fun stagedBytes(): Long = stagedByteTotal
