@@ -84,6 +84,48 @@ class DeclutterLogicTest {
         }
     }
 
+    @Test fun boundedRoundConsumesOnlyExactSubmittedRowsAndNeverResurrectsThem() {
+        for (count in listOf(0, 1, 199, 200, 201, 340)) {
+            val deck = (1L..count.toLong()).map { media(it, "DCIM/Batch/", it * 1024) }
+            var session = DeclutterSession()
+            repeat(count) { session = session.decide(deck, true) }
+            val first = session.nextTrashBatch()
+            assertEquals(deck.take(200), first)
+            if (count == 0) continue
+            assertThrows(IllegalArgumentException::class.java) {
+                session.completeTrashBatch(emptyList())
+            }
+            if (first.size > 1) assertThrows(IllegalArgumentException::class.java) {
+                session.completeTrashBatch(first.reversed())
+            }
+            val before = session
+            session = session.completeTrashBatch(first)
+            assertEquals(deck.drop(200), session.staged())
+            assertEquals(deck.drop(200).sumOf { it.sizeBytes }, session.stagedBytes())
+            assertEquals(deck, before.staged())
+            assertThrows(IllegalArgumentException::class.java) {
+                session.completeTrashBatch(first)
+            }
+            while (session.lastDecision != null) session = session.undo()
+            assertEquals(first.size, session.position)
+            assertTrue(session.staged().isEmpty())
+            assertSame(session, session.undo())
+        }
+    }
+
+    @Test fun neutralUnstageExcludesOnlyThatRowFromTheNextRound() {
+        val deck = (1L..201L).map { media(it, "DCIM/Batch/", it * 1024) }
+        var session = DeclutterSession()
+        repeat(deck.size) { session = session.decide(deck, true) }
+        session = session.unstage(deck[99].uri)
+        assertEquals(deck.filterIndexed { index, _ -> index != 99 }, session.nextTrashBatch())
+        assertEquals(200, session.stagedCount)
+        val completed = session.completeTrashBatch(session.nextTrashBatch())
+        assertEquals(0, completed.stagedCount)
+        assertEquals(0L, completed.stagedBytes())
+        assertNull(completed.lastDecision)
+    }
+
     @Test fun heavyMediaStopsOnAnyDragOrPendingTrashVerification() {
         assertFalse(shouldRenderDeclutterHeavy(false, false, false, false))
         assertTrue(shouldRenderDeclutterHeavy(true, false, false, false))
