@@ -16,7 +16,9 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.DisplayPrefsRule
+import nl.atlas.gallery.testkit.assertFullyVisible
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -24,6 +26,8 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runners.model.Statement
 import org.junit.runner.RunWith
 import java.time.LocalDate
 import java.time.ZoneId
@@ -66,8 +70,38 @@ abstract class PicturesAtlasMonthJourney(dark: Boolean, fontScale: Float) {
         }
     )
 
+    // The real Activity persists zoom and first-use state. Restore precisely
+    // the keys this journey owns, after Activity teardown, even on failure.
+    // In particular, seven columns must not leak into SelectionModeJourneyTest.
+    private val restoreAtlasPrefs = TestRule { base, _ ->
+        object : Statement() {
+            override fun evaluate() {
+                val context = InstrumentationRegistry.getInstrumentation().targetContext
+                val density = context.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
+                val sort = context.getSharedPreferences("atlas_media_sort", Context.MODE_PRIVATE)
+                val columns = density.all["photos"] as? Int
+                val used = density.all["pictures_atlas_used"] as? Boolean
+                val key = sort.getString("pictures.key", null)
+                val direction = sort.getString("pictures.direction", null)
+                try {
+                    base.evaluate()
+                } finally {
+                    check(density.edit().apply {
+                        if (columns == null) remove("photos") else putInt("photos", columns)
+                        if (used == null) remove("pictures_atlas_used") else putBoolean("pictures_atlas_used", used)
+                    }.commit()) { "Could not restore Pictures density/atlas hint preferences" }
+                    check(sort.edit().apply {
+                        if (key == null) remove("pictures.key") else putString("pictures.key", key)
+                        if (direction == null) remove("pictures.direction") else putString("pictures.direction", direction)
+                    }.commit()) { "Could not restore Pictures sort preferences" }
+                }
+            }
+        }
+    }
+
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(DisplayPrefsRule(dark, fontScale = fontScale)).around(fixtures).around(compose)
+        .around(DisplayPrefsRule(dark, fontScale = fontScale)).around(restoreAtlasPrefs)
+        .around(fixtures).around(compose)
 
     private fun exists(tag: String) = compose.exists(hasTestTag(tag))
     private fun await(tag: String) = compose.awaitThat("$tag to appear", 20_000) { exists(tag) }
@@ -192,7 +226,25 @@ abstract class PicturesAtlasMonthJourney(dark: Boolean, fontScale: Float) {
         }
         await("pictures-atlas-month-1")
         assertTrue("January target still offscreen before tap", visibleBounds(januaryTarget).isEmpty())
-        compose.tap(hasTestTag("pictures-atlas-month-1"), timeoutMs = 20_000) {
+        // The month action itself immediately translates the closing panel
+        // offscreen on UP. The ordinary tap helper samples after UP and can
+        // mistake that successful close for movement while held. Check the
+        // actual target before DOWN and again while held, then release once
+        // and require both effects. No semantics click or retry.
+        val january = compose.onNodeWithTag("pictures-atlas-month-1")
+        january.assertIsEnabled().assertFullyVisible()
+        val targetBefore = january.fetchSemanticsNode().boundsInRoot
+        compose.waitForIdle()
+        assertEquals("January target stable before DOWN", targetBefore,
+            january.fetchSemanticsNode().boundsInRoot)
+        january.performTouchInput { down(center) }
+        try {
+            assertEquals("January target moved while pointer held at ${targetBefore.center}",
+                targetBefore, january.fetchSemanticsNode().boundsInRoot)
+        } finally {
+            january.performTouchInput { up() }
+        }
+        compose.awaitThat("physical January tap at ${targetBefore.center} closes the panel and reveals L659_60", 20_000) {
             !exists("pictures-atlas-months") && visibleBounds(januaryTarget).isNotEmpty()
         }
         compose.waitForIdle()
