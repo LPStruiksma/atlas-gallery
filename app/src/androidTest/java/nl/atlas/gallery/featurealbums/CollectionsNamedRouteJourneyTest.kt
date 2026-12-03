@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurealbums
 
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.MainActivity
@@ -21,6 +23,7 @@ import nl.atlas.gallery.SyntheticHeaderFixtures
 import nl.atlas.gallery.awaitStatusBarIconInk
 import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.DisplayPrefsRule
+import nl.atlas.gallery.testkit.assertFullyVisible
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.awaitWindowSettled
@@ -114,10 +117,12 @@ abstract class CollectionsNamedRouteJourney(
         val list = compose.onNodeWithTag("atlas-collections-list")
         if (shortViewport) list.performScrollToIndex(1)
         list.performScrollToNode(person)
+        revealAboveFloatingNav(person)
         compose.onNode(person).assertHasClickAction()
         val before = scrollValue()
         if (shortViewport) assertTrue("Expected a nonzero person anchor, got $before", before > 0f)
         capture("person-row")
+        assertAboveFloatingNav(person)
         compose.tap(person) {
             compose.exists(hasTestTag("atlas-person-album-count")) &&
                 compose.exists(hasTestTag("atlas-header-title") and hasText(fixtureNames[1]))
@@ -166,29 +171,51 @@ abstract class CollectionsNamedRouteJourney(
             hasTestTag("atlas-stories-grid") or hasTestTag("atlas-stories-empty"))
     }
 
-    // Collections intentionally draws under the floating pill, with bottom content
-    // padding to let users scroll the last rows clear. performScrollToNode only
-    // knows the lazy viewport, not the overlaid pill (especially at 200% font).
-    // Move the row into the unobscured region before capturing and physically tapping.
+    // The lazy viewport includes the overlaid navigation pill. Use the full
+    // laid-out row (not clipped visible bounds or the lazy index) in root px.
+    private data class TapGeometry(val row: Rect, val visible: Rect, val pill: Rect, val viewport: Rect)
+
+    private fun geometry(row: SemanticsMatcher): TapGeometry {
+        val node = compose.onNode(row).fetchSemanticsNode()
+        return TapGeometry(
+            Rect(node.positionInRoot, node.size.toSize()),
+            node.boundsInRoot,
+            compose.onNodeWithTag("atlas-nav-pill").fetchSemanticsNode().boundsInRoot,
+            compose.onNodeWithTag("atlas-collections-list").fetchSemanticsNode().boundsInRoot
+        )
+    }
+
     private fun revealAboveFloatingNav(row: SemanticsMatcher) {
         val list = compose.onNodeWithTag("atlas-collections-list")
-        val bounds = compose.onNode(row).fetchSemanticsNode().boundsInRoot
-        val pillTop = compose.onNodeWithTag("atlas-nav-pill").fetchSemanticsNode().boundsInRoot.top
-        if (bounds.bottom > pillTop) {
-            val delta = bounds.bottom - pillTop + 1f
-            list.performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> scroll(0f, delta) }
-            compose.awaitThat("named row clear of floating navigation") {
-                compose.exists(row) && compose.onNode(row).fetchSemanticsNode().boundsInRoot.bottom <=
-                    compose.onNodeWithTag("atlas-nav-pill").fetchSemanticsNode().boundsInRoot.top
+        val initial = geometry(row)
+        val delta = (initial.row.bottom - initial.pill.top + 1f).coerceAtLeast(0f)
+        if (delta > 0f) {
+            var accepted = false
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
+                accepted = scroll(0f, delta)
+            }
+            val request = "${row.description} mode=$mode before=$initial requestedPx=$delta accepted=$accepted"
+            println("Collections reveal: $request")
+            try {
+                compose.awaitThat("named row clear of floating navigation: $request") {
+                    if (!compose.exists(row)) false else geometry(row).let { it.row.bottom <= it.pill.top }
+                }
+            } catch (failure: AssertionError) {
+                val resulting = if (compose.exists(row)) geometry(row).toString() else "row no longer present"
+                throw AssertionError("Collections reveal failed: $request resulting=$resulting", failure)
             }
         }
         assertAboveFloatingNav(row)
     }
 
     private fun assertAboveFloatingNav(row: SemanticsMatcher) {
-        val bounds = compose.onNode(row).fetchSemanticsNode().boundsInRoot
-        val pill = compose.onNodeWithTag("atlas-nav-pill").fetchSemanticsNode().boundsInRoot
-        assertTrue("Named row $bounds is obscured by floating navigation $pill", bounds.bottom <= pill.top)
+        val current = geometry(row)
+        val message = "${row.description} mode=$mode geometry=$current"
+        println("Collections tap geometry: $message")
+        assertTrue("Named row is obscured by floating navigation: $message",
+            current.row.bottom <= current.pill.top)
+        // Prevent tap() from needing to scroll a clipped row after this check.
+        compose.onNode(row).assertFullyVisible()
     }
 
     private fun member(name: String, count: String) = hasText(name) and
@@ -198,6 +225,9 @@ abstract class CollectionsNamedRouteJourney(
         val row = hasTestTag("atlas-collections-category-$tag")
         compose.onNodeWithTag("atlas-collections-list").performScrollToNode(row)
         compose.onNode(row).assertHasClickAction().assertTextContains(name)
+        revealAboveFloatingNav(row)
+        capture("category-$tag-row")
+        assertAboveFloatingNav(row)
         compose.tap(row) { compose.exists(destination) }
         capture("category-$tag")
         backToLanding()
