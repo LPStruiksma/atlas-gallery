@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """Decide whether a pull request needs the emulator suite.
 
-Reads changed paths (one per line) on stdin and prints `ui=true` or `ui=false` for
+Reads NUL-separated changed paths on stdin and prints `ui=true` or `ui=false` for
 $GITHUB_OUTPUT. Reasons go to stderr. Any doubt means `ui=true`: the suite runs.
 
-ui=false only when every changed path is one of:
-- documentation (`docs/**`, `changelog.d/**`, a root `*.md`), or outside the app and the
-  workflow's trigger paths;
-- JVM unit tests (`app/src/test/**`);
-- app Kotlin/Java source under `app/src/main/` whose content at --rev has no Compose
-  (`androidx.compose` or `@Composable`), i.e. the JVM-only case of EMULATOR_TESTS.md rule 7.
+ui=false only when every changed path is outside the app and the workflow's
+trigger paths, or confined to the JVM test source set (`app/src/test/**`).
+Production-source isolation requires positive whole-diff/call-site evidence
+under EMULATOR_TESTS.md rule 7. A path or absence of Compose cannot prove that,
+so production changes conservatively run the suite automatically.
 """
 import argparse
+import os
 import subprocess
 import sys
+import traceback
 
 ALWAYS_UI_PREFIXES = (
     "app/src/androidTest/",
@@ -33,16 +34,30 @@ ALWAYS_UI_FILES = {
     "gradle.properties",
     "app/build.gradle.kts",
     "app/proguard-rules.pro",
+    ".github/workflows/review-emulator-trigger.yml",
+    "scripts/ci_emulator_scope.py",
+    "scripts/test_ci_emulator_scope.py",
 }
-COMPOSE_MARKERS = ("androidx.compose", "@Composable")
 
 
 def read_at(rev, path):
+    cmd = ["git", "show", f"{rev}:{path}"]
     try:
-        return subprocess.run(["git", "show", f"{rev}:{path}"], check=True,
-                              capture_output=True, text=True).stdout
-    except (subprocess.CalledProcessError, UnicodeDecodeError):
-        return None  # deleted, binary or unreadable: treated as needing the suite
+        result = subprocess.run(cmd, check=True, capture_output=True)
+    except (subprocess.CalledProcessError, OSError) as exc:
+        print(f"Source read failed: command={cmd!r}", file=sys.stderr)
+        if isinstance(exc, subprocess.CalledProcessError):
+            print(f"exit={exc.returncode}; stdout={exc.stdout!r}; stderr={exc.stderr!r}",
+                  file=sys.stderr)
+        traceback.print_exc(file=sys.stderr)
+        return None
+    try:
+        return result.stdout.decode("utf-8")
+    except UnicodeDecodeError:
+        print(f"Source decode failed: command={cmd!r}; exit={result.returncode}; "
+              f"stdout={result.stdout!r}; stderr={result.stderr!r}", file=sys.stderr)
+        traceback.print_exc(file=sys.stderr)
+        return None
 
 
 def path_needs_ui(path, reader):
@@ -54,9 +69,7 @@ def path_needs_ui(path, reader):
         text = reader(path)
         if text is None:
             return True, "source deleted or unreadable at the PR merge commit"
-        if any(marker in text for marker in COMPOSE_MARKERS):
-            return True, "source uses Compose"
-        return False, "JVM-only source (no Compose)"
+        return True, "production source: Android-runtime isolation not proven by path/content"
     if path.startswith("app/"):
         return True, "other app path"
     return False, "outside the app"
@@ -79,7 +92,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--rev", required=True)
     args = parser.parse_args()
-    paths = [line.strip() for line in sys.stdin if line.strip()]
+    paths = [os.fsdecode(path) for path in sys.stdin.buffer.read().split(b"\0") if path]
     ui, reasons = decide(paths, lambda p: read_at(args.rev, p))
     for line in reasons:
         print(line, file=sys.stderr)

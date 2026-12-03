@@ -21,6 +21,8 @@ on:
       - 'scripts/ci_ui_evidence.sh'
       - 'scripts/ci_enable_kvm.sh'
       - 'scripts/ci_install_emulator_image.sh'
+      - 'scripts/ci_emulator_scope.py'
+      - 'scripts/test_ci_emulator_scope.py'
       - '.github/workflows/review-emulator-trigger.yml'
 permissions:
   contents: read
