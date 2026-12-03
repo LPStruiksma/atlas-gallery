@@ -75,6 +75,22 @@ class AlbumTransferPlanTest {
         assertEquals(AlbumCopyDatePlan(null, null), albumCopyDatePlan(source))
     }
 
+    @Test fun copyDateFailuresPreserveExactReasonsAndNeverPublish() {
+        val missing = albumCopyModifiedTimeFailure(null, 123L) { _, _ ->
+            error("Must not set mtime without a destination path")
+        }
+        assertEquals(AlbumCopyResult(false, failureReason =
+            "Copy date: provider did not return pending destination path"), missing)
+        val rejected = albumCopyModifiedTimeFailure("/synthetic/pending.png", 123L) { path, millis ->
+            assertEquals("/synthetic/pending.png", path)
+            assertEquals(123L, millis)
+            false
+        }
+        assertEquals(AlbumCopyResult(false, failureReason =
+            "Copy date: setting pending destination modified time failed"), rejected)
+        assertNull(albumCopyModifiedTimeFailure("/synthetic/pending.png", 123L) { _, _ -> true })
+    }
+
     @Test fun copyWarningDoesNotTurnSuccessfulCopiesIntoFailures() {
         assertEquals("Copied 2 items to Trip · Location may be missing from 1 copied item",
             albumTransferMessage(AlbumTransferMode.COPY, "Trip", AlbumTransferResult(2, 0, 0, 1)))

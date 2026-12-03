@@ -245,7 +245,24 @@ fun albumCopyDatePlan(source: MediaRecord): AlbumCopyDatePlan {
 }
 
 /** Outcome of copying a single item; unavailable location never means copy failure. */
-data class AlbumCopyResult(val published: Boolean, val locationUnavailable: Boolean = false)
+data class AlbumCopyResult(
+    val published: Boolean,
+    val locationUnavailable: Boolean = false,
+    val failureReason: String? = null
+)
+
+/** A refused fallback-date write must fail the copy, without losing the exact reason. */
+internal fun albumCopyModifiedTimeFailure(
+    destinationPath: String?,
+    millis: Long,
+    setModified: (String, Long) -> Boolean
+): AlbumCopyResult? = when {
+    destinationPath == null -> AlbumCopyResult(false, failureReason =
+        "Copy date: provider did not return pending destination path")
+    !setModified(destinationPath, millis) -> AlbumCopyResult(false, failureReason =
+        "Copy date: setting pending destination modified time failed")
+    else -> null
+}
 
 /** Outcome counts of a finished copy or move, for one short Samsung-style toast. */
 data class AlbumTransferResult(val done: Int, val failed: Int, val skipped: Int, val locationUnavailable: Int = 0)

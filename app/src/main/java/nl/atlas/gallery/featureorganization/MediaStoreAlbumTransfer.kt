@@ -41,6 +41,11 @@ object MediaStoreAlbumTransfer {
         return names
     }
 
+    private fun failedCopy(reason: String): AlbumCopyResult {
+        Log.w("ATLAS_TRANSFER", reason)
+        return AlbumCopyResult(false, failureReason = reason)
+    }
+
     /** Copies one item; published only when a complete copy exists. */
     suspend fun copy(context: Context, step: AlbumTransferStep, target: AlbumTransferTarget): AlbumCopyResult {
         val resolver = context.contentResolver
@@ -59,7 +64,8 @@ object MediaStoreAlbumTransfer {
             date.takenMillis?.let { put(MediaStore.MediaColumns.DATE_TAKEN, it) }
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val created = resolver.insert(collection, values) ?: return AlbumCopyResult(false)
+        val created = resolver.insert(collection, values)
+            ?: return failedCopy("Copy insert: provider returned null")
         var published = false
         var locationUnavailable = false
         try {
@@ -80,7 +86,8 @@ object MediaStoreAlbumTransfer {
                 locationUnavailable = !source.isVideo
                 resolver.openInputStream(sourceUri)
             }
-            val copied = inputStream?.use { input ->
+            if (inputStream == null) return failedCopy("Copy input: provider returned null stream")
+            val copied = inputStream.use { input ->
                 resolver.openOutputStream(created, "w")?.use { output ->
                     val buffer = ByteArray(256 * 1024)
                     var total = 0L
@@ -92,10 +99,11 @@ object MediaStoreAlbumTransfer {
                         total += read
                     }
                     total
-                }
-            } ?: return AlbumCopyResult(false)
+                } ?: return failedCopy("Copy output: provider returned null stream")
+            }
             // A short read is a broken copy, not a smaller photo.
-            if (copied <= 0L || (source.sizeBytes > 0L && copied != source.sizeBytes)) return AlbumCopyResult(false)
+            if (copied <= 0L || (source.sizeBytes > 0L && copied != source.sizeBytes))
+                return failedCopy("Copy bytes: copied=$copied expected=${source.sizeBytes}")
             // DATE_MODIFIED is indexed from the filesystem, not a writable
             // MediaStore metadata column. Set mtime on the newly owned pending
             // file after the last byte is closed, before publish triggers scan.
@@ -103,16 +111,19 @@ object MediaStoreAlbumTransfer {
             date.modifiedMillis?.let { millis ->
                 val path = resolver.query(created, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
                     ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-                    ?: throw IllegalStateException("Copy date: provider did not return pending destination path")
-                if (!File(path).setLastModified(millis))
-                    throw IllegalStateException("Copy date: setting pending destination modified time failed")
+                val failure = albumCopyModifiedTimeFailure(path, millis) { destination, time ->
+                    File(destination).setLastModified(time)
+                }
+                if (failure != null) return failedCopy(checkNotNull(failure.failureReason))
             }
             val publish = ContentValues().apply {
                 put(MediaStore.MediaColumns.IS_PENDING, 0)
                 date.takenMillis?.let { put(MediaStore.MediaColumns.DATE_TAKEN, it) }
             }
-            published = resolver.update(created, publish, null, null) == 1
-            return AlbumCopyResult(published, published && locationUnavailable)
+            val updated = resolver.update(created, publish, null, null)
+            published = updated == 1
+            if (!published) return failedCopy("Copy publish: updated=$updated expected=1")
+            return AlbumCopyResult(true, locationUnavailable)
         } finally {
             if (!published) withContext(NonCancellable) {
                 runCatching { resolver.delete(created, null, null) }.onFailure { failure ->
