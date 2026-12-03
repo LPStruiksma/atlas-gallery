@@ -913,8 +913,67 @@ def product_witness_controls():
         else:
             fail("provider-phase-grant-lost", "witness negative control accepted")
 
-def grant(rr, publisher=P, product_mode=False):
+def fixture_revoke_scope(dump, uid):
+    # Resource-wide revoke includes Activity owners and descendant grants.
+    # This job-owned fixture authority must have exactly the one expected grant.
+    need("ACTIVITY MANAGER URI PERMISSIONS" in dump, "provider-phase-runner-unsupported",
+         "permissions header missing")
+    current_uid = None
+    scoped = []
+    for line in dump.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("* UID"):
+            m = re.fullmatch(r"\* UID (\d+) holds:", stripped)
+            need(m is not None, "provider-phase-runner-unsupported", "malformed grant UID header")
+            current_uid = int(m[1])
+        elif stripped.startswith("UriPermission") or "UriPermission{" in stripped:
+            m = re.fullmatch(r"UriPermission\{[^\s{}]+ (content://[^\s{}]+) \[user (\d+)\]( \[prefix\])?\}", stripped)
+            need(m is not None and current_uid is not None,
+                 "provider-phase-runner-unsupported", "malformed or unscoped URI grant entry")
+            authority = re.split(r"[/ ?#]", m[1][len("content://"):], maxsplit=1)[0]
+            if authority == A:
+                scoped.append((current_uid, m[1], int(m[2]), m[3] is not None))
+        elif "content://" + A in stripped:
+            fail("provider-phase-runner-unsupported", "unrecognized fixture authority grant row")
+    need(scoped == [(uid, URI, 0, False)], "provider-phase-grant-lost",
+         "fixture revoke authority not isolated: expected one exact non-prefix recipient grant; "
+         + "observed authority entries=" + str(len(scoped))
+         + ", expected exact recipient entries=" + str(scoped.count((uid, URI, 0, False))))
+    # Return only the neutral witness; raw grant entries stay in host memory.
+    return {"authorityEntryCount": len(scoped), "soleExactRecipientGrant": True}
+
+def fixture_revoke_scope_controls():
+    header = "ACTIVITY MANAGER URI PERMISSIONS\n"
+    block = lambda uid, *rows: "  * UID " + str(uid) + " holds:\n" + "\n".join(rows) + "\n"
+    entry = lambda uri, suffix="": "    UriPermission{a1b2 " + uri + " [user 0]" + suffix + "}"
+    good = block(10123, entry(URI))
+    unrelated = block(10124, entry("content://other.example/probe"))
+    need(fixture_revoke_scope(header + unrelated + good, 10123)
+         == {"authorityEntryCount": 1, "soleExactRecipientGrant": True},
+         "record-control-failed", "fixture revoke isolation positive control")
+    for dump, expected_code in (
+            (header + block(10124, entry(URI)), "provider-phase-grant-lost"),
+            (header + good + block(10124, entry(URI)), "provider-phase-grant-lost"),
+            (header + good + block(10124, entry(URI + "/child")), "provider-phase-grant-lost"),
+            (header + good + block(10124, entry(URI, " [prefix]")), "provider-phase-grant-lost"),
+            (header + block(10123, entry(URI).replace("[user 0]", "[user 1]")), "provider-phase-grant-lost"),
+            (header + good + block(10123, entry(URI).replace("[user 0]", "[user ?]")), "provider-phase-runner-unsupported"),
+            (header + entry(URI) + "\n", "provider-phase-runner-unsupported"),
+            (header + good + "  * UID invalid holds:\n" + entry(URI), "provider-phase-runner-unsupported"),
+            (header + good + "    unknown " + URI, "provider-phase-runner-unsupported")):
+        try:
+            fixture_revoke_scope(dump, 10123)
+        except Failed as error:
+            need(str(error).startswith(expected_code + ":"), "record-control-failed",
+                 "fixture revoke isolation control wrong failure: " + str(error))
+        else:
+            fail("record-control-failed", "fixture revoke isolation negative control accepted")
+
+def grant(rr, publisher=P, product_mode=False, fixture_revoke_isolation=False):
     dump = shell("dumpsys", "activity", "permissions")
+    if fixture_revoke_isolation:
+        need(not product_mode and publisher == P, "provider-phase-runner-unsupported", "fixture revoke scope used outside fixture")
+        receipt["fixtureRevokeScope"] = fixture_revoke_scope(dump, recipient_uid)
     need("ACTIVITY MANAGER URI PERMISSIONS" in dump, "provider-phase-runner-unsupported",
          "permissions header missing")
     blocks = re.split(r"(?m)^\s*\* UID (\d+) holds:\s*$", dump)
@@ -1080,6 +1139,8 @@ try:
     equivalence_controls()
     product_grant_controls()
     revoke_observation_controls()
+    fixture_revoke_scope_controls()
+    receipt["fixtureRevokeScopeControls"] = "passed"
     receipt["revokeObservationControls"] = "passed"
     product_witness_controls()
     product_positive_controls()
@@ -1446,6 +1507,10 @@ try:
             raise
         finally:
             sample["finishedMs"] = round((time.monotonic() - revoke_started) * 1000)
+    # Verify the sole exact grant and original owner in the same permissions
+    # snapshot immediately before the resource-wide revoke command.
+    need(grant(rev_first, fixture_revoke_isolation=True) == rev_snapshot,
+         "recipient-grant-owner-lost", "fixture revoke grant or owner changed before command")
     revoked, rev_action = command("revoke", publisher=True)
     same_owner(rev_first, revoked)
     need(rev_action["publisherPid"] == rev_pid,

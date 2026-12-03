@@ -163,8 +163,10 @@ public final class FixtureActivity extends Activity {
                 response.setClipData(ClipData.newRawUri("synthetic", FixtureProvider.PROBE));
                 response.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             } else if (revoke) {
-                // Only the fixed synthetic resource and recipient; do not remove the payload.
-                revokeUriPermission(RECIPIENT, FixtureProvider.PROBE, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                // Activity-result grants are owner-bound, not package-explicit grants.
+                // The isolated fixture host checks this authority has only the exact recipient grant.
+                // Revoke the fixed resource (including owners), without deleting the payload.
+                revokeUriPermission(FixtureProvider.PROBE, Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 if (!getPreferences(MODE_PRIVATE).edit().putBoolean("revoked-" + nonce, true).commit())
                     throw new IllegalStateException("revoke state commit");
             }
