@@ -8,7 +8,15 @@ const landing = host.slice(host.indexOf("tab == 1 && collectionsLandingOpen -> {
     host.indexOf("tab == 1 -> Column", host.indexOf("tab == 1 && collectionsLandingOpen -> {")));
 assert.ok(landing.length > 0, "missing Collections host route");
 assert.match(landing, /val albumMembers = if \(collectionsGrant == null\) emptyList\(\)/);
-assert.match(landing, /currentCollectionsGrant\(currentPublication, actual, awaitingScopedRefresh\)/);
+assert.match(landing, /collectionsActionCurrent\(collectionsGrant, renderedGrant, actual,/);
+assert.match(landing, /renderedPublication, currentPublication, awaitingScopedRefresh,/);
+assert.match(landing, /latestHiddenAlbums\.value == renderedHidden, refuse/);
+assert.match(landing, /Log\.w\("AtlasCollections",/);
+for (const predicate of ["albumVisible", "peopleIdentical", "reviewedMemberPresent", "nativeMemberPresent"]) {
+    assert.ok(landing.includes('collectionsActionCheck("' + predicate + '"'), predicate);
+}
+const fence = readFileSync("app/src/main/java/nl/atlas/gallery/featurealbums/AtlasAlbumsScreen.kt", "utf8");
+assert.match(fence, /currentCollectionsGrant\(currentPublication, actual, requiredEpoch\)/);
 assert.match(landing, /media, renderedPeople,\s*collectionsGrant, renderedHidden/);
 assert.match(landing, /nativeProjection, media, roster, collectionsGrant, renderedHidden/);
 assert.match(landing, /collectionsGrant == null -> CollectionLoad\.LOADING/);
