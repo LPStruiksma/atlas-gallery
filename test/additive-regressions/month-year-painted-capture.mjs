@@ -38,6 +38,9 @@ test('the real blank-frame guard and bounded capture retry deadline stay enabled
   assert.match(capture, /beforeLook = beforeLook/);
   assert.match(capture, /onRetry = \{ redrawResumedWindows\(\) \}/);
   assert.match(harness, /internal const val BLANK_WAIT_TIMEOUT_MS = 5_000L/);
-  assert.match(harness, /val problem = uiEvidenceProblem\(bitmap\)/);
+  // A failed pixel inspection disposes the capture and propagates the original
+  // error; only a null blank-frame problem may return the actual bitmap.
+  assert.match(harness, /val problem = try\s*\{\s*uiEvidenceProblem\(bitmap\)\s*\}\s*catch \(failure: Throwable\)\s*\{\s*bitmap\.recycle\(\)\s*throw failure\s*\}/);
+  assert.match(harness, /if \(problem == null\) return bitmap/);
   assert.match(source, /10_000L - \(android\.os\.SystemClock\.uptimeMillis\(\) - startedAt\)/);
 });
