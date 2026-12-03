@@ -143,7 +143,6 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             tile.matches(node) && node.config.getOrNull(SemanticsProperties.ContentDescription)
                 .orEmpty().any { it.startsWith("IMG_HEADER_FIXTURE_1.") }
         }
-        compose.waitForNode(timingTile)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val window = compose.activity.window
         val frames = java.util.Collections.synchronizedList(mutableListOf<Pair<Long, Long>>())
@@ -155,7 +154,8 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             val duration = metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION)
             if (start > 0L && duration > 0L) frames.add(start to duration)
         }
-        data class Open(val start: Long, val end: Long, val first: Long, val sharp: Long)
+        data class Open(val start: Long, var end: Long? = null, var first: Long? = null,
+            var sharp: Long? = null)
         val opens = mutableListOf<Open>()
         val focused = SemanticsMatcher("timing photo with both PERF-3 stamps") { node ->
             node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
@@ -163,12 +163,27 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 (node.config.getOrNull(ViewerPhotoFirstFrameAtKey) ?: 0L) > 0L &&
                 (node.config.getOrNull(ViewerPhotoSharpAtKey) ?: 0L) > 0L
         }
+        var failure: Throwable? = null
+        var registered = false
+        fun retain(error: Throwable) {
+            val primary = failure
+            if (primary == null) failure = error
+            else if (primary !== error) primary.addSuppressed(error)
+        }
+        fun publish(prefix: String, report: org.json.JSONObject) {
+            android.util.Log.i("ATLAS_SCALE", "$prefix $report")
+            println("$prefix $report")
+        }
         try {
+            // Filename is merged from the image child onto the tagged clickable tile.
+            // Use the same tree for waiting, measuring, and checking return.
+            compose.waitForNode(timingTile)
             instrumentation.runOnMainSync {
                 window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(thread.looper))
+                registered = true
             }
             repeat(5) {
-                val target = compose.onNode(timingTile, useUnmergedTree = true)
+                val target = compose.onNode(timingTile)
                     .assertFullyVisible()
                 compose.waitForIdle()
                 val bounds = target.fetchSemanticsNode().boundsInWindow
@@ -177,6 +192,8 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 val x = bounds.center.x + origin[0]
                 val y = bounds.center.y + origin[1]
                 val start = System.nanoTime()
+                val open = Open(start)
+                opens += open
                 val downAt = android.os.SystemClock.uptimeMillis()
                 for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
                     val event = android.view.MotionEvent.obtain(
@@ -193,49 +210,89 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 }
                 val config = compose.onNode(focused, useUnmergedTree = true).fetchSemanticsNode().config
                 val first = config[ViewerPhotoFirstFrameAtKey]
+                open.first = first
                 val sharp = config[ViewerPhotoSharpAtKey]
+                open.sharp = sharp
                 compose.awaitThat("the shared entry overlay has completed") {
                     compose.onAllNodes(hasTestTag("atlas-shared-photo-enter")).fetchSemanticsNodes().isEmpty()
                 }
                 compose.waitForIdle()
                 val end = System.nanoTime()
+                open.end = end
                 assertTrue("PERF-3 callback stamps must belong to this open",
                     first in start..end && sharp in start..end)
-                opens += Open(start, end, first, sharp)
                 compose.tap(hasTestTag("atlas-back")) {
                     compose.onAllNodes(hasTestTag("atlas-viewer")).fetchSemanticsNodes().isEmpty()
                 }
                 compose.waitForIdle()
-                compose.onNode(timingTile, useUnmergedTree = true).assertIsDisplayed()
+                compose.onNode(timingTile).assertIsDisplayed()
             }
+        } catch (error: Throwable) {
+            retain(error)
         } finally {
-            instrumentation.runOnMainSync { window.removeOnFrameMetricsAvailableListener(listener) }
-            thread.quitSafely()
-            thread.join(5000L)
-            check(!thread.isAlive) { "FLOW-3 frame metrics listener did not stop" }
+            // Capture the end of a partial open before listener teardown.
+            val failedAt = System.nanoTime()
+            try {
+                if (registered) instrumentation.runOnMainSync {
+                    window.removeOnFrameMetricsAvailableListener(listener)
+                }
+            } catch (error: Throwable) { retain(error) }
+            try {
+                thread.quitSafely()
+                thread.join(5000L)
+                check(!thread.isAlive) { "FLOW-3 frame metrics listener did not stop" }
+            } catch (error: Throwable) { retain(error) }
+            val captured = synchronized(frames) { frames.toList() }
+            fun ms(ns: Long) = ns / 1e6
+            fun p90(values: List<Long>): Double =
+                ms(values.sorted()[kotlin.math.ceil(values.size * .90).toInt() - 1])
+            val refresh = compose.activity.display?.refreshRate ?: 0f
+            for ((index, open) in opens.withIndex()) {
+                try {
+                    val end = open.end
+                    val first = open.first
+                    val sharp = open.sharp
+                    val durations = captured.filter { (vsync, _) ->
+                        vsync in open.start..(end ?: failedAt)
+                    }.map { it.second }
+                    val complete = end != null && first != null && sharp != null &&
+                        first in open.start..end && sharp in open.start..end && durations.isNotEmpty()
+                    val report = org.json.JSONObject()
+                        .put("theme", mode)
+                        .put("trial", index + 1)
+                        .put("cache", if (index == 0) "first_open_grid_visible" else "repeat_same_photo")
+                        .put("first_callback_ms", first?.let { ms(it - open.start) } ?: org.json.JSONObject.NULL)
+                        .put("sharp_2400_callback_ms", sharp?.let { ms(it - open.start) } ?: org.json.JSONObject.NULL)
+                        .put("frame_count", durations.size)
+                        .put("frame_p90_ms", if (durations.isEmpty()) org.json.JSONObject.NULL else p90(durations))
+                        .put("frame_total_ms", org.json.JSONArray(durations.map { ms(it) }))
+                        .put("listener_drops_all_trials", dropped.get())
+                        .put("refresh_hz", refresh)
+                    publish(if (complete) "FLOW3_OPEN_TIMING" else "FLOW3_OPEN_PARTIAL", report)
+                    if (end != null) assertTrue("FLOW-3 open " + (index + 1) +
+                        " has no real Window frame metrics", durations.isNotEmpty())
+                } catch (error: Throwable) { retain(error) }
+            }
+            if (failure != null) {
+                // Raw timestamp pairs, including frames outside a completed open.
+                // One record per frame avoids Logcat's per-message size limit.
+                for ((vsync, duration) in captured) {
+                    publish("FLOW3_FRAME_RAW", org.json.JSONObject().put("theme", mode)
+                        .put("vsync_ns", vsync).put("duration_ns", duration))
+                }
+                for ((index, open) in opens.withIndex()) {
+                    publish("FLOW3_OPEN_RAW", org.json.JSONObject().put("theme", mode)
+                        .put("trial", index + 1).put("start_ns", open.start)
+                        .put("end_ns", open.end ?: org.json.JSONObject.NULL)
+                        .put("first_ns", open.first ?: org.json.JSONObject.NULL)
+                        .put("sharp_ns", open.sharp ?: org.json.JSONObject.NULL))
+                }
+                publish("FLOW3_FAILURE_STATE", org.json.JSONObject().put("theme", mode)
+                    .put("failed_at_ns", failedAt).put("listener_drops", dropped.get())
+                    .put("opened_trials", opens.size).put("error", failure!!.stackTraceToString()))
+            }
         }
-        val captured = synchronized(frames) { frames.toList() }
-        fun ms(ns: Long) = ns / 1e6
-        fun p90(values: List<Long>): Double =
-            ms(values.sorted()[kotlin.math.ceil(values.size * .90).toInt() - 1])
-        for ((index, open) in opens.withIndex()) {
-            val durations = captured.filter { (vsync, _) -> vsync in open.start..open.end }
-                .map { it.second }
-            assertTrue("FLOW-3 open " + (index + 1) + " has no real Window frame metrics", durations.isNotEmpty())
-            val report = org.json.JSONObject()
-                .put("theme", mode)
-                .put("trial", index + 1)
-                .put("cache", if (index == 0) "first_open_grid_visible" else "repeat_same_photo")
-                .put("first_callback_ms", ms(open.first - open.start))
-                .put("sharp_2400_callback_ms", ms(open.sharp - open.start))
-                .put("frame_count", durations.size)
-                .put("frame_p90_ms", p90(durations))
-                .put("frame_total_ms", org.json.JSONArray(durations.map { ms(it) }))
-                .put("listener_drops_all_trials", dropped.get())
-                .put("refresh_hz", compose.activity.display?.refreshRate ?: 0f)
-            android.util.Log.i("ATLAS_SCALE", "FLOW3_OPEN_TIMING " + report)
-            println("FLOW3_OPEN_TIMING " + report)
-        }
+        failure?.let { throw it }
         assertTrue("Expected five independent open windows", opens.size == 5)
     }
 
