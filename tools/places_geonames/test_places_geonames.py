@@ -1,4 +1,4 @@
-import gzip, io, json, tempfile, unittest, zipfile
+import contextlib, gzip, io, json, random, tempfile, unittest, zipfile
 from pathlib import Path
 import places_geonames as pg
 
@@ -39,6 +39,54 @@ class T(unittest.TestCase):
         i = pg.PlaceIndex([(9, "Nine", 52.0, 5.0, 0, "", ""), (3, "Three", 52.0, 5.0, 0, "", "")])
         self.assertEqual(i.nearest(52.0, 5.0)[1][3], "Three")
 
+    def test_high_latitude_counterexample(self):
+        i = pg.PlaceIndex([(1, "Farther", 65.020, 20.199, 0, "", ""),
+                           (2, "Closer", 65.001, 20.201, 0, "", "")])
+        self.assertEqual(i.nearest(65.001, 20.099)[1][2], 2)
+
+    def test_nearest_matches_brute_force_at_poles_and_dateline(self):
+        rng = random.Random(579)
+        for lat, lon in [(65.001, 20.099), (89.99, 179.99), (-89.99, -179.99),
+                         (0.0, 179.99), (52.0, 5.0), (90.0, 0.0)]:
+            rows = [(j, str(j), max(-90, min(90, lat + rng.uniform(-0.3, 0.3))),
+                     (lon + rng.uniform(-4, 4) + 180) % 360 - 180, 0, "", "")
+                    for j in range(100)]
+            rows.extend([(101, "Across", lat, -179.999 if lon > 0 else 179.999, 0, "", ""),
+                         (102, "Tie", *rows[0][2:4], 0, "", "")])
+            i = pg.PlaceIndex(rows)
+            for radius in (0.0, 0.5, 15.0, 100.0, 20020.0):
+                for qlat, qlon in [(lat, lon), (rows[0][2], rows[0][3])]:
+                    candidates = [(pg.haversine_km(qlat, qlon, row[2], row[3]), row[0])
+                                  for row in rows]
+                    expected = min((pair for pair in candidates if pair[0] <= radius), default=None)
+                    hit = i.nearest(qlat, qlon, radius)
+                    self.assertEqual(None if hit is None else (hit[0], hit[1][2]), expected)
+
+    def test_bench_checks_each_language_not_primary_or_swapped_names(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            index = d / "i.tsv.gz"
+            queries = d / "queries.json"
+            queries.write_text(json.dumps({"cases": [{"id": "labels", "kind": "label",
+                "lat": 52.0, "lon": 5.0, "expect_any": ["Primary", "English", "Dutch"],
+                "expect_labels": {"en": ["English"], "nl": ["Dutch"]}}]}))
+            for en, nl, expected in [("English", "Dutch", 0), ("", "", 1),
+                                     ("English", "", 1), ("", "Dutch", 1),
+                                     ("Dutch", "English", 1), ("English", "Wrong", 1)]:
+                with self.subTest(en=en, nl=nl):
+                    with gzip.open(index, "wt", encoding="utf-8") as fh:
+                        fh.write(f"1\tPrimary\t52.0\t5.0\t0\t{en}\t{nl}\n")
+                    output = io.StringIO()
+                    with contextlib.redirect_stdout(output):
+                        rc = pg.main(["bench", "--index", str(index), "--queries",
+                                      str(queries), "--samples", "2"])
+                    report = json.loads(output.getvalue())
+                    self.assertEqual(rc, expected)
+                    self.assertEqual(report["accuracy_by_kind"]["label"], "1/1" if expected == 0 else "0/1")
+                    self.assertEqual(report["cases"][0]["expected_labels"], {"en": ["English"], "nl": ["Dutch"]})
+                    self.assertEqual(report["cases"][0]["got"]["en"], en)
+                    self.assertEqual(report["cases"][0]["got"]["nl"], nl)
+
     def test_prepare_and_bench_roundtrip_offline(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
@@ -51,6 +99,14 @@ class T(unittest.TestCase):
             self.assertEqual((m["rows"], m["rows_with_en"], m["rows_with_nl"]), (3, 1, 1))
             self.assertGreater(m["filtered_bytes"], 0)
             self.assertEqual(pg.PlaceIndex.load(out).nearest(52.0, 5.05)[1][5], "Beta EN")
+            queries = d / "queries.json"
+            queries.write_text(json.dumps({"cases": [{"id": "beta", "kind": "label",
+                "lat": 52.0, "lon": 5.05, "expect_any": ["Beta"],
+                "expect_labels": {"en": ["Beta EN"], "nl": ["Beta NL"]}}]}))
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(pg.main(["bench", "--index", str(out), "--queries",
+                                         str(queries), "--samples", "2"]), 0)
+            self.assertEqual(json.loads(output.getvalue())["accuracy_by_kind"]["label"], "1/1")
 
 if __name__ == "__main__":
     unittest.main()

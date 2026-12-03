@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
@@ -41,7 +42,6 @@ class ViewerGpsRedactionTest {
     private val displayName = "atlas_places0_${UUID.randomUUID().toString().take(8)}.jpg"
     private val fixtureLat = 52.0907
     private val fixtureLon = 5.1214
-    private var insertedUri: Uri? = null
 
     @After fun cleanUp() {
         // Shared fixture: remove it so MediaStore counts used by other tests stay unchanged.
@@ -88,9 +88,23 @@ class ViewerGpsRedactionTest {
 
         // Requesting the original requires ACCESS_MEDIA_LOCATION; without it the open must fail.
         val original = MediaStore.setRequireOriginal(uri)
-        val originalOpen = runCatching { target.contentResolver.openInputStream(original)?.close() }
-        assertTrue("setRequireOriginal without ACCESS_MEDIA_LOCATION must be refused",
-            originalOpen.isFailure)
+        // Only the open may establish refusal; a null descriptor or close failure
+        // is not permission evidence. AOSP documents UnsupportedOperationException
+        // for missing ACCESS_MEDIA_LOCATION; require that permission in its message.
+        val originalOpen = runCatching { target.contentResolver.openFileDescriptor(original, "r") }
+        val refusal = originalOpen.exceptionOrNull()
+        if (refusal == null) {
+            originalOpen.getOrNull()?.close()
+            error("setRequireOriginal returned without a permission refusal")
+        }
+        diagnostic("setRequireOriginal refusal", refusal.stackTraceToString())
+        val permissionDenied = generateSequence(refusal) { it.cause }.any {
+            (it is SecurityException || it is UnsupportedOperationException) &&
+                it.message.orEmpty().contains("ACCESS_MEDIA_LOCATION")
+        }
+        if (!permissionDenied) {
+            throw AssertionError("Unexpected original-open failure: expected ACCESS_MEDIA_LOCATION denial", refusal)
+        }
     }
 
     private fun syntheticGeotaggedJpeg(): ByteArray {
@@ -116,17 +130,28 @@ class ViewerGpsRedactionTest {
 
     /** Insert row and write bytes as the shell uid, so the owner is not ATLAS. */
     private fun publishAsShell(bytes: ByteArray): Uri {
-        shell("content insert --uri content://media/external/images/media " +
+        val insertOutput = shell("content insert --uri content://media/external/images/media " +
             "--bind _display_name:s:$displayName --bind mime_type:s:image/jpeg " +
             "--bind relative_path:s:Pictures/AtlasPlaces0 --bind is_pending:i:0")
-        val id = queryId() ?: error("shell insert did not create $displayName")
+        val id = queryId() ?: error("shell insert did not create $displayName; output:\n$insertOutput")
         val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
         val fds = instrumentation.uiAutomation.executeShellCommandRw(
             "content write --uri $uri")
         // executeShellCommandRw returns [stdout (stderr merged), stdin].
-        ParcelFileDescriptor.AutoCloseOutputStream(fds[1]).use { it.write(bytes) }
-        ParcelFileDescriptor.AutoCloseInputStream(fds[0]).use { it.readBytes() }
-        insertedUri = uri
+        val write = runCatching {
+            ParcelFileDescriptor.AutoCloseOutputStream(fds[1]).use { it.write(bytes) }
+        }
+        val output = runCatching {
+            ParcelFileDescriptor.AutoCloseInputStream(fds[0]).bufferedReader().use { it.readText() }
+        }
+        output.onSuccess { diagnostic("content write --uri $uri", it) }
+            .onFailure { diagnostic("content write output failure", it.stackTraceToString()) }
+        write.exceptionOrNull()?.let { failure ->
+            diagnostic("content write input failure", failure.stackTraceToString())
+            output.exceptionOrNull()?.let { failure.addSuppressed(it) }
+            throw failure
+        }
+        output.getOrThrow()
         return uri
     }
 
@@ -138,5 +163,15 @@ class ViewerGpsRedactionTest {
     private fun shell(command: String): String {
         val pfd = instrumentation.uiAutomation.executeShellCommand(command)
         return ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { it.readText() }
+            .also { diagnostic(command, it) }
+    }
+
+    // Logcat has a per-entry byte limit. Keep the entire synthetic-only output
+    // in ordered chunks (including empty output) rather than truncating it.
+    private fun diagnostic(label: String, raw: String) {
+        val chunks = raw.chunked(700).ifEmpty { listOf("") }
+        chunks.forEachIndexed { index, chunk ->
+            Log.i("ATLAS_PLACES0", "$label [${index + 1}/${chunks.size}] $chunk")
+        }
     }
 }

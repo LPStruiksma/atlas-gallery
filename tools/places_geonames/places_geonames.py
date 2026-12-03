@@ -13,6 +13,7 @@ import argparse, bisect, gzip, hashlib, io, json, math, os, random, resource, sy
 from datetime import datetime, timezone
 from pathlib import Path
 
+EARTH_KM = 6371.0088
 BASE = "https://download.geonames.org/export/dump/"
 GRID_DEG = 0.1
 MAX_KM_DEFAULT = 15.0
@@ -22,7 +23,7 @@ def haversine_km(lat1, lon1, lat2, lon2):
     p1, p2 = math.radians(lat1), math.radians(lat2)
     a = (math.sin((p2 - p1) / 2) ** 2
          + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2)
-    return 6371.0088 * 2 * math.asin(math.sqrt(a))
+    return EARTH_KM * 2 * math.asin(math.sqrt(min(1.0, max(0.0, a))))
 
 
 def parse_places(lines):
@@ -105,6 +106,10 @@ class PlaceIndex:
             self.cells.setdefault((math.floor(lat / GRID_DEG), math.floor(lon / GRID_DEG)), []).append(
                 (lat, lon, gid, name, pop, en, nl))
 
+        self.latitude_rows = {}
+        for (y, _), bucket in self.cells.items():
+            self.latitude_rows.setdefault(y, []).append(bucket)
+
     @classmethod
     def load(cls, path):
         rows = []
@@ -116,21 +121,21 @@ class PlaceIndex:
 
     def nearest(self, lat, lon, max_km=MAX_KM_DEFAULT):
         """(distance_km, row) of the closest place within max_km, else None. Ties: lower geonameid."""
-        ring_limit = int(max_km / (111.0 * GRID_DEG * max(0.2, math.cos(math.radians(lat))))) + 2
-        cy, cx = math.floor(lat / GRID_DEG), math.floor(lon / GRID_DEG)
+        # Great-circle distance is at least the absolute latitude difference
+        # times the Earth's radius. Search ALL occupied longitude buckets in
+        # the resulting latitude band: no longitude lower bound or early
+        # stop, so polar narrowing and antimeridian wrap cannot hide a hit.
+        # The tiny margin includes cell-boundary floating-point roundoff.
+        delta = math.degrees(max_km / EARTH_KM) + 1e-10
+        lo = math.floor(max(-90.0, lat - delta) / GRID_DEG)
+        hi = math.floor(min(90.0, lat + delta) / GRID_DEG)
         best = None
-        for ring in range(ring_limit + 1):
-            for y in range(cy - ring, cy + ring + 1):
-                for x in range(cx - ring, cx + ring + 1):
-                    if max(abs(y - cy), abs(x - cx)) != ring:
-                        continue
-                    for r in self.cells.get((y, x), ()):
-                        d = haversine_km(lat, lon, r[0], r[1])
-                        if d <= max_km and (best is None or (d, r[2]) < (best[0], best[1][2])):
-                            best = (d, r)
-            # Once a hit is closer than the inner edge of the next ring, no later ring can beat it.
-            if best is not None and best[0] <= ring * GRID_DEG * 111.0 * 0.5:
-                break
+        for y in range(lo, hi + 1):
+            for bucket in self.latitude_rows.get(y, ()):
+                for r in bucket:
+                    d = haversine_km(lat, lon, r[0], r[1])
+                    if d <= max_km and (best is None or (d, r[2]) < (best[0], best[1][2])):
+                        best = (d, r)
         return best
 
 
@@ -152,7 +157,15 @@ def cmd_bench(a):
         got = None if hit is None else {"name": hit[1][3], "en": hit[1][5], "nl": hit[1][6], "km": round(hit[0], 2)}
         names = set() if got is None else {got["name"], got["en"], got["nl"]}
         ok = (not q["expect_any"] and got is None) or bool(set(q["expect_any"]) & names)
-        results.append({"id": q["id"], "kind": q["kind"], "ok": ok, "expected": q["expect_any"], "got": got})
+        expected_labels = q.get("expect_labels", {})
+        if q["kind"] == "label" or expected_labels:
+            # Label coverage means actual translations in each requested field,
+            # not a match against the primary name or another language.
+            ok = ok and got is not None and bool(expected_labels) and all(
+                bool(got[lang]) and got[lang] in accepted
+                for lang, accepted in expected_labels.items())
+        results.append({"id": q["id"], "kind": q["kind"], "ok": ok,
+                        "expected": q["expect_any"], "expected_labels": expected_labels, "got": got})
     rng = random.Random(579)
     lat0, lat1, lon0, lon1 = 50.75, 53.55, 3.35, 7.2  # Netherlands bounding box, synthetic points only
     lat_lon = [(rng.uniform(lat0, lat1), rng.uniform(lon0, lon1)) for _ in range(a.samples)]

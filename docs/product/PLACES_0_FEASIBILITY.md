@@ -10,7 +10,7 @@ Benchmark a **public, attributable** GeoNames-derived offline dataset, using doc
 
 ## 1. Android location-read result
 
-**Result: VERIFIED (one emulator, API 35).** `ViewerGpsRedactionTest` passed in the hosted emulator-ui shard 1 of [run 44897640430](https://github.com/LPStruiksma/atlas-gallery/actions/runs/44897640430) at head `3ac61a4f` (testcase time 3.99 s; the same run's only failure, `OriginalProportionsAlbumJourneyTest`, is unrelated and also fails on other branches). Earlier red runs on this PR were compile and test-harness fixes, and one of them printed the observation below.
+**Historical result: VERIFIED (one emulator, API 35).** The strengthened test now records the complete synthetic shell command output and requires a permission-specific original-open refusal, not an arbitrary I/O exception. Fresh exact-head emulator acceptance is required for the revised test; the historical run is not that acceptance. `ViewerGpsRedactionTest` passed in the hosted emulator-ui shard 1 of [run 44897640430](https://github.com/LPStruiksma/atlas-gallery/actions/runs/44897640430) at head `3ac61a4f` (testcase time 3.99 s; the same run's only failure, `OriginalProportionsAlbumJourneyTest`, is unrelated and also fails on other branches). Earlier red runs on this PR were compile and test-harness fixes, and one of them printed the observation below.
 
 | Evidence | Recorded value |
 | --- | --- |
@@ -37,7 +37,7 @@ python3 tools/places_geonames/places_geonames.py bench --index /tmp/nl-places.ts
 python3 tools/places_geonames/test_places_geonames.py
 ```
 
-`prepare` keeps populated places (feature class P) with no population cutoff, records source URLs, byte sizes and SHA-256 of the inputs, row count, EN and NL alternate-name coverage and the filtered on-disk bytes in a manifest. `bench` reports accuracy per case kind (NL towns, coast, border, EN/NL labels), lookup latency p50/p95/p99 and peak memory. The query set `places_queries.json` is synthetic points beside public landmarks; the border and offshore cases must return no Dutch place. The lookup is nearest point within a 15 km cutoff and has no administrative-border knowledge, so a point just across the border can still snap to a Dutch town. Border-aware classification would need boundary polygons and is out of scope here. Desktop Python numbers say nothing about phone latency, so a Kotlin check on the emulator or a phone is a follow-up.
+`prepare` keeps populated places (feature class P) with no population cutoff, records source URLs, byte sizes and SHA-256 of the inputs, row count, EN and NL alternate-name coverage and the filtered on-disk bytes in a manifest. `bench` reports accuracy per case kind (NL towns, coast, border, EN/NL labels), lookup latency p50/p95/p99 and peak memory. The query set `places_queries.json` is synthetic points beside public landmarks; the border and offshore cases must return no Dutch place. The lookup searches every occupied longitude bucket within a conservative great-circle latitude band, then applies the exact haversine distance and lower-ID tie break within the 15 km cutoff. It does not stop at an approximate grid ring; synthetic tests compare against brute force at high latitudes, poles and the antimeridian. EN/NL label cases require independent matches in the corresponding alternate-name fields (the primary name cannot substitute). The lookup has no administrative-border knowledge, so a point just across the border can still snap to a Dutch town. Border-aware classification would need boundary polygons and is out of scope here. Desktop Python numbers say nothing about phone latency, so a Kotlin check on the emulator or a phone is a follow-up.
 
 ## 3. Index integration sketch
 
@@ -57,7 +57,7 @@ Follow-up units, in order:
 
 - [x] Reader test uses foreign-package (shell uid) insertion and synthetic EXIF GPS.
 - [x] Emulator result recorded (API 35, hosted run link above).
-- [x] GeoNames provenance and reproducible Python scripts in `tools/places_geonames/` (offline unit tests pass).
+- [x] GeoNames provenance and reproducible Python scripts in `tools/places_geonames/` (historical offline unit tests passed; the expanded regression suite requires fresh CI).
 - [ ] Dataset size, latency, memory, EN/NL labels and synthetic edge cases measured: **not done**, download blocked.
 - [x] `docs/product/ATLAS_VISION.md` Places row updated with only verified findings.
 - [x] Follow-up list, conditional go/no-go and unknowns written.
