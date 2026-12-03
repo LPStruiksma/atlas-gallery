@@ -179,7 +179,7 @@ class DeclutterLeaveAndBatchJourneyTest {
             rule.exists(hasText("No staged files yet"))
         }
         rule.runOnIdle {
-            assertEquals(0, store.load(scope).size
+            assertEquals(0, store.load(scope).size)
             assertEquals(0, requests)
             generation++
         }
