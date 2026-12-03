@@ -106,6 +106,51 @@ internal fun currentCollectionsGrant(
     publication.matchesGrantedScope(grant) && publication.satisfies(requiredEpoch)
 }
 
+
+/** The same action-time authorization fence, with only non-identifying state
+ * in refusals. Do not log inventories, paths, row names or person keys. */
+internal fun collectionsActionCurrent(
+    renderedToken: String?,
+    renderedGrant: GalleryMediaGrant,
+    actual: GalleryMediaGrant,
+    renderedPublication: GalleryPublishedInventory,
+    currentPublication: GalleryPublishedInventory,
+    requiredEpoch: Long,
+    hiddenSnapshotMatches: Boolean,
+    refuse: (String) -> Unit
+): Boolean {
+    val grantMatches = actual == renderedGrant
+    val publicationIdentical = currentPublication === renderedPublication
+    val grantTokenMatches =
+        currentCollectionsGrant(currentPublication, actual, requiredEpoch) == renderedToken
+    if (renderedToken != null && grantMatches && publicationIdentical &&
+        grantTokenMatches && hiddenSnapshotMatches) return true
+
+    fun bits(grant: GalleryMediaGrant?): String = grant?.let {
+        "images=${it.images},videos=${it.videos},selected=${it.selected}"
+    } ?: "null"
+    refuse("renderedTokenPresent=${renderedToken != null} grantMatches=$grantMatches " +
+        "publicationIdentical=$publicationIdentical grantTokenMatches=$grantTokenMatches " +
+        "hiddenSnapshotMatches=$hiddenSnapshotMatches " +
+        "scopeMatches=${currentPublication.matchesGrantedScope(actual)} " +
+        "ticketSatisfied=${currentPublication.satisfies(requiredEpoch)} " +
+        "renderedEpoch=${renderedPublication.epoch} currentEpoch=${currentPublication.epoch} " +
+        "requiredEpoch=$requiredEpoch fromCache=${currentPublication.fromCache} " +
+        "renderedGrant=(${bits(renderedGrant)}) actualGrant=(${bits(actual)}) " +
+        "observedGrant=(${bits(currentPublication.observedGrant)})")
+    return false
+}
+
+/** Preserve short-circuit row checks and report the exact failed predicate. */
+internal fun collectionsActionCheck(
+    predicate: String,
+    allowed: Boolean,
+    refuse: (String) -> Unit
+): Boolean {
+    if (!allowed) refuse("$predicate=false")
+    return allowed
+}
+
 private fun mediaSummary(album: AlbumSummary): String {
     val parts = buildList {
         if (album.photoCount > 0) add(

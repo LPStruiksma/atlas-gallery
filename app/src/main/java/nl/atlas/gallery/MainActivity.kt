@@ -127,6 +127,8 @@ import nl.atlas.gallery.featurealbums.albumDisplayName
 import nl.atlas.gallery.featurealbums.currentAlbumProjectionOrNull
 import nl.atlas.gallery.featurealbums.rememberCollectionsScrollStates
 import nl.atlas.gallery.featurealbums.currentCollectionsGrant
+import nl.atlas.gallery.featurealbums.collectionsActionCurrent
+import nl.atlas.gallery.featurealbums.collectionsActionCheck
 import nl.atlas.gallery.featurealbums.AtlasAlbumsScreen
 import nl.atlas.gallery.featurealbums.AlbumPickerScreen
 import nl.atlas.gallery.featurealbums.HiddenAlbums
@@ -4733,13 +4735,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             collectionsGrant, renderedHidden)
                         val nativeRows = discoveryHost.currentNativeCollectionsRows(
                             nativeProjection, media, roster, collectionsGrant, renderedHidden)
+                        val refuse: (String) -> Unit = { reason ->
+                            Log.w("AtlasCollections", "Collections member open refused: $reason")
+                        }
                         fun actionCurrent(): Boolean {
                             val actual = readGalleryMediaGrant(context)
                             val currentPublication = vm.publishedInventory.value
-                            return collectionsGrant != null && actual == renderedGrant &&
-                                currentPublication === renderedPublication &&
-                                currentCollectionsGrant(currentPublication, actual, awaitingScopedRefresh) ==
-                                    collectionsGrant && latestHiddenAlbums.value == renderedHidden
+                            return collectionsActionCurrent(collectionsGrant, renderedGrant, actual,
+                                renderedPublication, currentPublication, awaitingScopedRefresh,
+                                latestHiddenAlbums.value == renderedHidden, refuse)
                         }
                         fun dateLabel(millis: Long?): String? =
                             millis?.takeIf { it > 0L }?.let {
@@ -4758,8 +4762,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     dateLabel(row.latestAtMillis), row.recentPhotos,
                                     onOpen = {
                                         if (actionCurrent() &&
-                                            AlbumBucketKey(row.volumeName, row.relativePath) !in
-                                                latestHiddenAlbums.value) {
+                                            collectionsActionCheck("albumVisible",
+                                                AlbumBucketKey(row.volumeName, row.relativePath) !in
+                                                    latestHiddenAlbums.value, refuse)) {
                                             album = row.relativePath
                                             albumVolume = row.volumeName
                                             albumSelectedFilter = renderedAlbumFilter
@@ -4773,12 +4778,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 row.name, "Person", countLabel(row.accessiblePhotos, "photo", "photos"),
                                 dateLabel(row.latestAtMillis), row.photos,
                                 onOpen = {
-                                    if (actionCurrent() && vm.people.value === renderedPeople &&
-                                        currentReviewedPeopleCollectionRowsOrNull(
-                                            collectionCards?.projection, media, renderedPeople,
-                                            collectionsGrant, latestHiddenAlbums.value)?.any {
-                                                it.personId == row.personId
-                                            } == true) {
+                                    if (actionCurrent() &&
+                                        collectionsActionCheck("peopleIdentical",
+                                            vm.people.value === renderedPeople, refuse) &&
+                                        collectionsActionCheck("reviewedMemberPresent",
+                                            currentReviewedPeopleCollectionRowsOrNull(
+                                                collectionCards?.projection, media, renderedPeople,
+                                                collectionsGrant, latestHiddenAlbums.value)?.any {
+                                                    it.personId == row.personId
+                                                } == true, refuse)) {
                                         personBwFolderOnly = false
                                         personEntryStartNs = android.os.SystemClock.elapsedRealtimeNanos()
                                         personFilter = row.personId
@@ -4791,9 +4799,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 dateLabel(row.latestAtMillis), row.photos,
                                 onOpen = {
                                     if (actionCurrent() &&
-                                        discoveryHost.currentNativeCollectionsRows(
-                                            nativeProjection, media, roster, collectionsGrant,
-                                            latestHiddenAlbums.value)?.any { it.person == row.person } == true) {
+                                        collectionsActionCheck("nativeMemberPresent",
+                                            discoveryHost.currentNativeCollectionsRows(
+                                                nativeProjection, media, roster, collectionsGrant,
+                                                latestHiddenAlbums.value)?.any { it.person == row.person } == true,
+                                            refuse)) {
                                         nativePersonAlbum = NativePersonAlbumRequest(row.person, row.name)
                                         tab = 2
                                     }
