@@ -142,7 +142,7 @@ launcher_anr_report_1110() {
   diag_full_1110 "$full" "hide_error_dialogs" adb shell settings get global hide_error_dialogs
   echo "::group::#1110 launcher ANR record ($1): EXCERPT, full record in artifact file $full"
   grep -E '^===== ' "$full" || true
-  events="$(grep -E 'am_anr|am_kill.*com[.]android[.]launcher3|am_proc_died.*com[.]android[.]launcher3' "$full" || true)"
+  events="$(grep -E 'am_anr|am_crash.*com[.]android[.]launcher3|am_kill.*com[.]android[.]launcher3|am_proc_died.*com[.]android[.]launcher3' "$full" || true)"
   if [[ -n "$events" ]]; then
     echo "excerpt: last 20 of $(wc -l <<<"$events") launcher ANR, kill or death events"
     tail -20 <<<"$events"
@@ -525,6 +525,10 @@ echo "::group::ATLAS_PERF10 synthetic MediaStore observer acceptance"
 # Synthetic-only metrics/flag categories from GalleryMediaStoreObserverJourneyTest.
 # Keep the bounded query even on a failed test so review can read the p50.
 timeout 30 adb logcat -d -s ATLAS_PERF10:I || echo "ATLAS_PERF10 logcat unavailable (device gone or timed out)"
+echo "::endgroup::"
+echo "::group::ATLAS_PERF_VIEW5 viewer body recompositions during a 30-step pinch (#1220)"
+# ViewerDoubleTapZoomMotionTest: synthetic legacy-vs-candidate counts; printed even on failure.
+timeout 30 adb logcat -d -s ATLAS_PERF_VIEW5:I || echo "ATLAS_PERF_VIEW5 logcat unavailable (device gone or timed out)"
 echo "::endgroup::"
 echo "::group::ATLAS_PERF602 cold-start checkpoint vs full rescan, 2,000 synthetic images (#602)"
 # ColdStartCheckpointBenchmarkTest: synthetic-only timings; printed even on failure.

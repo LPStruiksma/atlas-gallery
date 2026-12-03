@@ -521,12 +521,42 @@ class Handler(BaseHTTPRequestHandler):
         # Base HTTP access logs echo arbitrary paths; no credentials in access logs.
         pass
     def send_error(self,code,message=None,explain=None):
-        # Keep the base handler's specific reason (raw diagnostics). Credentials travel
-        # only in the Authorization header or JSON bodies, never in these texts.
-        reason=message or "HTTP request rejected by base handler"
+        # The base parser can echo the untrusted request line before dispatch.
+        # Keep framing details, except credential values in that line.
+        texts=[message or "HTTP request rejected by base handler",explain or ""]
+        texts=[re.sub(r"(?i)([?&]bearer=)[^&#\s'\"<>]+",r"\1[credential omitted]",t)
+               for t in texts]
+        texts=[re.sub(r"(?i)(\bAuthorization:\s*Bearer\s+)[^\s'\"<>]+",
+                      r"\1[credential omitted]",t) for t in texts]
+        # Synthetic credentials are token_urlsafe(32), not every long opaque ID.
+        # Compare verifiers for otherwise unlabelled values instead of dropping
+        # unrelated identifiers. Explicit credential fields above also cover
+        # revoked/rotated credentials whose verifier no longer exists.
+        pattern=re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])")
+        candidates={m.group() for t in texts for m in pattern.finditer(t)}
+        known=set()
+        check_failure=None
+        if candidates:
+            try:
+                with contextlib.closing(self.server.provider.connect()) as db:
+                    for candidate in candidates:
+                        verifier=digest(candidate)
+                        if db.execute("SELECT 1 FROM principals WHERE verifier=? "
+                                      "UNION ALL SELECT 1 FROM invites WHERE verifier=? LIMIT 1",
+                                      (verifier,verifier)).fetchone():
+                            known.add(candidate)
+            except sqlite3.Error:
+                # A failed credential check must not expose possible credentials.
+                # Preserve the specific storage failure alongside the HTTP reason.
+                known=candidates
+                check_failure=traceback.format_exc()
+        reason,detail=[pattern.sub(lambda m:"[credential omitted]" if m.group() in known
+                                  else m.group(),t) for t in texts]
         value=failure(code,reason)
         if explain:
-            value[2]["diagnostic"]["explain"]=explain
+            value[2]["diagnostic"]["explain"]=detail
+        if check_failure:
+            value[2]["diagnostic"]["credentialCheckFailure"]=check_failure
         self.respond(value)
     def do_GET(self):
         self.dispatch("GET")

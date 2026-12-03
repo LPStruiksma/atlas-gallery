@@ -26,7 +26,7 @@ data class V4ImageCountHint(
  *
  * The current MediaRecord offers seconds only. Until M/I independently
  * establish subsecond original mtime and orientation, this function returns
- * null. It is intentionally safe to leave "Only these indexed faces" disabled.
+ * null. It is intentionally safe to leave "Only these detected faces" disabled.
  */
 fun bindVerifiedImageFaceCount(
     hint: V4ImageCountHint,

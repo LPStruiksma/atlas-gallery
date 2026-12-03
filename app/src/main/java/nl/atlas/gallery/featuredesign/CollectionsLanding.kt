@@ -1,0 +1,142 @@
+package nl.atlas.gallery.featuredesign
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.MediaRecord
+
+internal enum class CollectionAccess { OFF, PARTIAL, FULL }
+internal enum class CollectionLoad { LOADING, FAILED, READY }
+
+/** In-memory render contract; the host retains and checks the real route identity. */
+internal data class CollectionLandingMember(
+    val name: String,
+    val kindLabel: String,
+    val countLabel: String,
+    val latestDateLabel: String?,
+    val photos: List<MediaRecord>,
+    val onOpen: () -> Unit
+)
+
+/**
+ * The transitional L5 landing. Category destinations stay separate from named
+ * member details. The host owns the scroll state across navigation, the
+ * grant-fenced member projection and all action-time authorization checks.
+ * Only existing destinations belong here; ONE-5 owns the future gear/bands.
+ */
+@Composable
+internal fun CollectionsLanding(
+    members: List<CollectionLandingMember>,
+    access: CollectionAccess,
+    load: CollectionLoad,
+    listState: LazyListState,
+    onCategory: (AtlasCollectionsSection) -> Unit,
+    onSettings: () -> Unit,
+    onPhotoDna: () -> Unit,
+    onHideAlbums: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    onRequestAccess: (() -> Unit)? = null,
+    preview: @Composable (MediaRecord, Modifier) -> Unit
+) {
+    Column(modifier.fillMaxSize().testTag("atlas-collections-landing")) {
+        AtlasGalleryHeader(
+            title = "Collections",
+            onOpenLibraryStatus = onSettings,
+            menuItems = listOf(
+                AtlasHeaderMenuItem("Stories", "atlas-albums-menu-stories",
+                    onClick = { onCategory(AtlasCollectionsSection.STORIES) }),
+                AtlasHeaderMenuItem("Photo DNA", "atlas-albums-menu-photo-dna",
+                    onClick = onPhotoDna),
+                AtlasHeaderMenuItem("Hide albums", "atlas-albums-menu-hide",
+                    onClick = onHideAlbums)
+            )
+        )
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f).fillMaxWidth().testTag("atlas-collections-list"),
+            contentPadding = PaddingValues(
+                start = AtlasSpace.Gutter, end = AtlasSpace.Gutter,
+                bottom = AtlasSpace.Section + LocalAtlasBottomChrome.current
+            )
+        ) {
+            if (access == CollectionAccess.OFF) {
+                item {
+                    Text("Collections need photo access",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(vertical = 12.dp))
+                    onRequestAccess?.let { request ->
+                        TextButton(onClick = request) { Text("Allow access") }
+                    }
+                }
+            } else {
+                if (access == CollectionAccess.PARTIAL) {
+                    item {
+                        Text("Showing collections from your selected photos",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(vertical = 12.dp))
+                    }
+                }
+                when (load) {
+                    CollectionLoad.LOADING -> item {
+                        Text("Loading collections…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(vertical = 12.dp))
+                    }
+                    CollectionLoad.FAILED -> item {
+                        Column {
+                            Text("Could not load collections",
+                                style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = onRetry) { Text("Retry") }
+                        }
+                    }
+                    CollectionLoad.READY -> {
+                        if (members.isEmpty()) item {
+                            Text("No named collections available",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(vertical = 12.dp))
+                        }
+                        // Default page-local slots only: no saved URI/person/path keys.
+                        items(members) { member ->
+                            CollectionMemberRow(
+                                name = member.name,
+                                countLabel = member.kindLabel + " · " + member.countLabel,
+                                latestDateLabel = member.latestDateLabel,
+                                photos = member.photos,
+                                onOpen = member.onOpen,
+                                preview = preview
+                            )
+                        }
+                    }
+                }
+            }
+            items(AtlasCollectionsSection.entries) { section ->
+                Box(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = AtlasSpace.MinimumTarget)
+                        .clickable(role = Role.Button) { onCategory(section) }
+                        .padding(vertical = 12.dp)
+                        .testTag("atlas-collections-category-" + section.name.lowercase()),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(
+                        if (section == AtlasCollectionsSection.PEOPLE) "People and pets"
+                        else section.title,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+            }
+        }
+    }
+}
