@@ -6,6 +6,10 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.assertHasClickAction
+import nl.atlas.gallery.saveUiEvidence
+import nl.atlas.gallery.testkit.awaitScreenStill
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.MainActivity
 import nl.atlas.gallery.S24DisplayRule
@@ -54,12 +58,39 @@ class CollectionsHostAnchorJourneyTest {
         awaitAnchor(before, "Activity recreation")
     }
 
+    @Test fun directAlbumBackKeepsNonzeroAnchor() {
+        compose.waitForNode(hasTestTag("atlas-nav-albums"))
+        compose.tap(hasTestTag("atlas-nav-albums")) {
+            compose.exists(hasTestTag("atlas-collections-landing"))
+        }
+        compose.waitForNode(hasText("ATLAS-L5F-A"))
+        val row = hasText("ATLAS-L5F-B")
+        val list = compose.onNodeWithTag("atlas-collections-list")
+        list.performScrollToIndex(1)
+        list.performScrollToNode(row)
+        compose.onNode(row).assertHasClickAction()
+        val before = scrollValue()
+        assertTrue("Expected a nonzero direct album anchor, got $before", before > 0f)
+        compose.tap(row) {
+            compose.exists(hasTestTag("atlas-header-title") and hasText("ATLAS-L5F-B"))
+        }
+        compose.awaitScreenStill("l5f-host-direct-album")
+        saveUiEvidence("l5f-host-direct-album.png")
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForNode(hasTestTag("atlas-collections-landing"))
+        awaitAnchor(before, "direct album Back")
+        compose.onNode(row).assertHasClickAction()
+        compose.awaitScreenStill("l5f-host-direct-album-restored")
+        saveUiEvidence("l5f-host-direct-album-restored.png")
+    }
+
     private fun scrollValue(): Float = compose.onNodeWithTag("atlas-collections-list")
         .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
 
     private fun awaitAnchor(expected: Float, stage: String) {
         compose.awaitThat("Collections anchor $expected after $stage") {
-            abs(scrollValue() - expected) < 0.02f
+            compose.exists(hasTestTag("atlas-collections-list")) &&
+                abs(scrollValue() - expected) < 0.02f
         }
     }
 }
