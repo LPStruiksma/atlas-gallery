@@ -17,7 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -57,6 +56,8 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
+import nl.atlas.gallery.testkit.assertFullyVisible
+import nl.atlas.gallery.testkit.captureWhole
 import nl.atlas.gallery.testkit.hideKeyboard
 import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.typeText
@@ -383,7 +384,7 @@ class AiEdit21UiEvidenceTest {
         settle()
         fun rightPixel(): androidx.compose.ui.graphics.Color {
             val pixels = compose.onNodeWithTag("atlas-ai-edit-canvas", useUnmergedTree = true)
-                .captureToImage().toPixelMap()
+                .assertFullyVisible().captureWhole().toPixelMap()
             return pixels[(pixels.width * .78f).toInt(), (pixels.height * .52f).toInt()]
         }
         val splitPixel = rightPixel()
