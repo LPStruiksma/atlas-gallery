@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featurealbums
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHasClickAction
@@ -8,6 +9,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -149,7 +151,9 @@ abstract class CollectionsNamedRouteJourney(
         }
         val album = member(folders[1], "Album · 1 item")
         list.performScrollToNode(album)
+        revealAboveFloatingNav(album)
         capture("album-row")
+        assertAboveFloatingNav(album)
         compose.tap(album) {
             compose.exists(hasTestTag("atlas-header-title") and hasText(folders[1]))
         }
@@ -160,6 +164,31 @@ abstract class CollectionsNamedRouteJourney(
         category("people", "People and pets", hasTestTag("atlas-people-home"))
         category("stories", "Stories",
             hasTestTag("atlas-stories-grid") or hasTestTag("atlas-stories-empty"))
+    }
+
+    // Collections intentionally draws under the floating pill, with bottom content
+    // padding to let users scroll the last rows clear. performScrollToNode only
+    // knows the lazy viewport, not the overlaid pill (especially at 200% font).
+    // Move the row into the unobscured region before capturing and physically tapping.
+    private fun revealAboveFloatingNav(row: SemanticsMatcher) {
+        val list = compose.onNodeWithTag("atlas-collections-list")
+        val bounds = compose.onNode(row).fetchSemanticsNode().boundsInRoot
+        val pillTop = compose.onNodeWithTag("atlas-nav-pill").fetchSemanticsNode().boundsInRoot.top
+        if (bounds.bottom > pillTop) {
+            val delta = bounds.bottom - pillTop + 1f
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> scroll(0f, delta) }
+            compose.awaitThat("named row clear of floating navigation") {
+                compose.exists(row) && compose.onNode(row).fetchSemanticsNode().boundsInRoot.bottom <=
+                    compose.onNodeWithTag("atlas-nav-pill").fetchSemanticsNode().boundsInRoot.top
+            }
+        }
+        assertAboveFloatingNav(row)
+    }
+
+    private fun assertAboveFloatingNav(row: SemanticsMatcher) {
+        val bounds = compose.onNode(row).fetchSemanticsNode().boundsInRoot
+        val pill = compose.onNodeWithTag("atlas-nav-pill").fetchSemanticsNode().boundsInRoot
+        assertTrue("Named row $bounds is obscured by floating navigation $pill", bounds.bottom <= pill.top)
     }
 
     private fun member(name: String, count: String) = hasText(name) and
