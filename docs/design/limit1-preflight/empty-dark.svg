@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 360 780" role="img"><title>Proposed empty dark 100%</title><desc>Zero selection; current selection bar exits automatically, normal Pictures grid remains; no request. No selection halos on unselected photos. Synthetic design, not a runtime screenshot. TalkBack order: Pictures, photos, result. </desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 360 780" role="img"><title>Proposed empty dark 100%</title><desc>Zero selection; current selection bar exits automatically, normal Pictures grid remains; no request. No halos on unselected photos. Synthetic design, not a runtime screenshot. TalkBack order: Pictures, photos, result. </desc>
 <rect x="0" y="0" width="360" height="780" rx="0" fill="#000000"/>
 <g font-family="Funnel Sans, sans-serif">
 <text x="16" y="24" font-size="12" fill="#9AA0B8" >9:41</text>

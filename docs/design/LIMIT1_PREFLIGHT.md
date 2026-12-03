@@ -124,7 +124,7 @@ The 36 isolated SVGs under `limit1-preflight/` are **proposed design artifacts**
 | provider-failure | [frame](limit1-preflight/provider-failure-light.svg) | [frame](limit1-preflight/provider-failure-dark.svg) | [frame](limit1-preflight/provider-failure-light-large.svg) | [frame](limit1-preflight/provider-failure-dark-large.svg) | 2,000 moved + 2,000 unverified + 1,400 not attempted; reconcile before retry, no failure claim for unknowns. |
 | success | [frame](limit1-preflight/success-light.svg) | [frame](limit1-preflight/success-dark.svg) | [frame](limit1-preflight/success-light-large.svg) | [frame](limit1-preflight/success-dark-large.svg) | 5,400 confirmed moved; selection settled, compact result snackbar in Pictures. |
 | empty | [frame](limit1-preflight/empty-light.svg) | [frame](limit1-preflight/empty-dark.svg) | [frame](limit1-preflight/empty-light-large.svg) | [frame](limit1-preflight/empty-dark-large.svg) | Zero selection; existing auto-exit to Pictures, no request. |
-| retry | [frame](limit1-preflight/retry-light.svg) | [frame](limit1-preflight/retry-dark.svg) | [frame](limit1-preflight/retry-light-large.svg) | [frame](limit1-preflight/retry-dark-large.svg) | After reconciliation, 3,400 verified unchanged only; retry Trash uses exact remaining identities, 2,000 + 1,400; no prior successes. |
+| retry | [frame](limit1-preflight/retry-light.svg) | [frame](limit1-preflight/retry-dark.svg) | [frame](limit1-preflight/retry-light-large.svg) | [frame](limit1-preflight/retry-dark-large.svg) | After reconciliation, 3,400 verified unchanged only; the contextual Trash action retries exact remaining identities, 2,000 + 1,400; no prior successes. |
 
 ## Exit
 
