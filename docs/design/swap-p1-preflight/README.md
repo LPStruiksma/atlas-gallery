@@ -11,27 +11,32 @@ All imagery is synthetic: the emulator fixtures are `SyntheticFace` drawings and
 
 **Code read (live `main` at `068bf05`):** `AtlasSwapPersonHost.photosToPick()` in `app/src/main/java/nl/atlas/gallery/featureidentity/ui/SwapPersonEntry.kt` takes the gallery's stills, sorts them newest first, keeps the newest `MAX_PICK_SCAN = 120`, runs face detection (YuNet) and embedding on each in turn, and stops once `MAX_PICK = 36` photos with a face are collected. `ChoosePhotosSheet` in `ReferencePhotosSheet.kt` shows that list in a 3-column grid with a title, a "Choose 3 to 12 photos of one person. N chosen." line, Close and Next. The code has no search, sort, album or date navigation in this sheet, and no loading, empty or error state of its own (the grid is simply empty until the list arrives).
 
-**Probe:** `app/src/androidTest/java/nl/atlas/gallery/featureidentity/ui/SwapChoosePhotosBaselineEvidenceTest.kt` opens the real `MainActivity` at 1080 x 2340, density 450, light, 100 % font, then viewer ⋮ > Swap person > Choose photos, with the production host behind it (no fake). It asserts only fixture facts (row count, date order, the older reference passes the Swap person still-photo guard and has one detectable face) and that the chooser sheet opens. Everything the chooser shows is recorded, not asserted (logcat tag `ATLAS_SWAP_P1E`, one JSON line per scenario, plus screenshots), so the test stays valid after #1202 changes the chooser.
+**Probe:** `app/src/androidTest/java/nl/atlas/gallery/featureidentity/ui/SwapChoosePhotosBaselineEvidenceTest.kt` opens the real `MainActivity` at 1080 x 2340, density 450, light, 100 % font, then viewer ⋮ > Swap person > Choose photos, with the production host behind it (no fake). It asserts only fixture facts (row count, date order, the older reference passes the Swap person still-photo guard and has one detectable face) and that the chooser sheet opens. Everything the chooser shows is recorded, not asserted (logcat tag `ATLAS_SWAP_P1E`, one JSON record per scenario, plus screenshots), so the test stays valid after #1202 changes the chooser.
 
 | Scenario | Fixture (newest first) | What it separates |
 |---|---|---|
 | display cap | 125 face photos, 1 min apart; then the reference (green band), 730 days older | The 36-photo display cap, with all 120 scanned photos having a face |
 | scan cap | 100 plain photos; 21 face photos, the 21st (121st newest overall) with a magenta band; then the reference | The 120-photo scan cap: only 20 faces are inside the window |
 
-**Exact-head run:** [run 46385182187](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46385182187) on `b12c12096b74664143ab067c6a76c9f6c8bc7a08` (API 35 emulator, `pixel_6` profile overridden to 1080 x 2340 / 450 dpi by `S24DisplayRule`). Both probe tests passed in it (display cap in shard 1, scan cap in shard 0, in both attempts of shard 0). The raw JSON lines are copied verbatim in [baseline/atlas-swap-p1e-logcat.txt](baseline/atlas-swap-p1e-logcat.txt) from the shards' per-test logcat files (`app/build/outputs/androidTest-results/connected/debug/emulator-5554 - 15/logcat-nl.atlas.gallery.featureidentity.ui.SwapChoosePhotos*BaselineEvidenceTest-chooserBaseline.txt` in the run's shard artifacts, kept 7 days).
+**Exact-head runs.** Two runs, same probe journey; the screenshots below come from the second.
+
+- [Run 47060144264](https://github.com/LPStruiksma/atlas-gallery/actions/runs/47060144264) on `e5c5aec013048f824caded5940c523e204fbc9bb` (API 35 emulator, `pixel_6` profile overridden to 1080 x 2340 / 450 dpi by `S24DisplayRule`). Build green, shard 0 green, [shard 1](https://github.com/LPStruiksma/atlas-gallery/actions/runs/47060144264/job/144094651678) red, aggregate red. Both probe tests passed (display cap in shard 1, scan cap in shard 0). Shard 1's red came from four tests outside this PR: `Design6QuietStatesEvidenceTest` (two blank-capture failures, see #1371) and `ViewerLightSystemBarsTest` (two zero landscape-cutout assertions, see #1339). No re-run. All six screenshots were pulled from the shard artifacts ([shard 0](https://github.com/LPStruiksma/atlas-gallery/actions/runs/47060144264/artifacts/15699329552), [shard 1](https://github.com/LPStruiksma/atlas-gallery/actions/runs/47060144264/artifacts/15698422856), both expire 2026-12-10) and committed byte for byte.
+- [Run 46385182187](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46385182187) on `b12c12096b74664143ab067c6a76c9f6c8bc7a08`: same results (36 and 20 photos); its display-cap chooser-top capture was blank and shard 0 kept no screenshots, which the probe and #1075 have since fixed. Its JSON lines stay in the logcat file.
+
+The raw records are copied verbatim in [baseline/atlas-swap-p1e-logcat.txt](baseline/atlas-swap-p1e-logcat.txt) from the per-test logcat files (`app/build/outputs/androidTest-results/connected/debug/emulator-5554 - 15/logcat-nl.atlas.gallery.featureidentity.ui.SwapChoosePhotos*BaselineEvidenceTest-chooserBaseline.txt` in the shard artifacts). **Size-bound copy:** logcat cuts each entry at about 4 KB, so in run 47060144264 each record ends partway through the `scrollPastLastError` stack trace and the trailing `fixtureOrderAtChooser` field is missing; the full record existed only in the test process. Every field in the table below is present in the kept part. The probe now logs the record in numbered 3,000-character parts (`part i/n`), so the next run keeps it whole.
 
 | Observed | display cap | scan cap |
 |---|---|---|
-| Fixture rows verified newest first by `DATE_TAKEN` (and still in that order when the chooser had loaded) | 126 (yes) | 122 (yes) |
+| Fixture rows verified newest first by `DATE_TAKEN` (and still in that order when the chooser had loaded, run 46385182187) | 126 (yes) | 122 (yes) |
 | Whole emulator gallery (images) / newer than the reference | 126 / 125 | 122 / 121 |
 | Faces detected per newer face photo (YuNet, same filter as the host) | 1 on each of 125 | 1 on each of 21 |
 | Older reference: guard says eligible, faces detected | yes, 1 | yes, 1 |
-| Photos the chooser shows (files `photosToPick()` wrote; grid scrolls to index N-1 and not to N) | **36** | **20** |
+| Photos the chooser shows (files `photosToPick()` wrote; grid scrolls to index N-1, and index N fails with `IllegalArgumentException: Can't scroll to index N, it is out of bounds [0, N)`) | **36** | **20** |
 | Older reference shown | **no** | **no** |
 | 121st newest photo (magenta, a face) shown | no | **no** |
 | Search, sort, album or date/year control in the sheet | none | none |
 | Sheet contents (semantics) | Close, "Choose photos", Next, "Choose 3 to 12 photos of one person. 0 chosen.", grid | same |
-| Time from tapping Choose photos to the first tile | 7.0 s | 10.4 s |
+| Time from tapping Choose photos to the first tile (run 47060144264; run 46385182187) | 6.9 s; 7.0 s | 8.6 s; 10.4 s and 9.5 s |
 
 **What this shows.** Both limits are real and separate. With faces everywhere, the display cap stops the list at 36 photos, all from the newest few minutes of the library. With 100 newer photos that have no face, the scan cap leaves only the 20 faces inside the newest 120 stills; the 21st face, one place further back, never appears. In both layouts a perfectly usable, older photo of the person cannot be reached, and the sheet offers no search, sort, album or date route to it. This matches the owner's words in #1202. No result contradicted the code reading.
 
@@ -40,10 +45,13 @@ All imagery is synthetic: the emulator fixtures are `SyntheticFace` drawings and
 | File | What it shows |
 |---|---|
 | [baseline/p1e-display-cap-person-sheet.png](baseline/p1e-display-cap-person-sheet.png) | The Swap person sheet over the viewer: "No named people yet" and the Choose photos tile. |
-| [baseline/p1e-display-cap-chooser-top.png](baseline/p1e-display-cap-chooser-top.png) | The chooser right after the first tile entered the semantics tree. The capture caught the frame before the grid drew, so the grid area is blank. This is a timing artefact of the capture, not evidence of an empty chooser: the same run's data and the next file show the tiles. |
-| [baseline/p1e-display-cap-chooser-end.png](baseline/p1e-display-cap-chooser-end.png) | The same chooser scrolled to its last tile (index 35): plain 3-column grid of face photos, Close, "Choose photos", disabled Next, the count line. No search, sort, albums or dates. |
+| [baseline/p1e-display-cap-chooser-top.png](baseline/p1e-display-cap-chooser-top.png) | The chooser once its first tiles drew: Close, "Choose photos", disabled Next, the count line, then a plain 3-column grid of face photos. No search, sort, albums or dates. |
+| [baseline/p1e-display-cap-chooser-end.png](baseline/p1e-display-cap-chooser-end.png) | The same chooser scrolled to its last tile (index 35): the grid ends on a full row; nothing older follows. |
+| [baseline/p1e-scan-cap-person-sheet.png](baseline/p1e-scan-cap-person-sheet.png) | The same Swap person sheet in the scan-cap library. |
+| [baseline/p1e-scan-cap-chooser-top.png](baseline/p1e-scan-cap-chooser-top.png) | The scan-cap chooser: same sheet and grid, only face photos (the 100 newer plain photos are skipped). |
+| [baseline/p1e-scan-cap-chooser-end.png](baseline/p1e-scan-cap-chooser-end.png) | Scrolled to its last tile (index 19): the grid ends on a partial row of 2, so 20 photos in total; neither the magenta 121st photo nor the green reference appears. |
 
-**Scan-cap screenshots are not available.** The scan-cap probe ran in shard 0, and the CI script pulls screenshots only from a shard that ends green. Shard 0 ended red both times on tests outside this PR (attempt 1: `LapisRealLauncherDarkEvidenceTest` launcher icon, a listed known flake; attempt 2: `PinchCrossFlowEvidenceTest.hugeLibraryPinchFrameTimes`, pinch `draw` p90 51.9 ms over 16.6 ms on the emulator). The scan-cap probe itself passed in both attempts and logged the same result (20 photos, reference and 121st absent; 10.4 s and 9.5 s to the first tile); both JSON lines are in the logcat file above. Only one re-run per failed job is allowed, so no third attempt was made for pictures; the scan-cap chooser looks like the display-cap one with 20 tiles.
+All six are the original 1080 x 2340 captures from run 47060144264, inspected by eye. SHA-256: display person-sheet `a2438608…`, chooser-top `4419d290…`, chooser-end `b2e629c5…`; scan person-sheet `92d18a09…`, chooser-top `52ce56e9…`, chooser-end `4e64fc93…`.
 
 Earlier diagnostic run [46377745026](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46377745026) on `9f84e43` failed in this probe before the chooser (it waited for a fixture tile that the date-created timeline had placed off screen); the fix is in `b12c120`. Raw failure: [PR comment](https://github.com/LPStruiksma/atlas-gallery/pull/1304#issuecomment-7273029313).
 

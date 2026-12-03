@@ -238,9 +238,10 @@ abstract class SwapChoosePhotosBaseline(
         report.put("chooser", chooser)
         // The date order the host sorted by, read again now (a media rescan could change it).
         report.put("fixtureOrderAtChooser", fixtures.orderStillHolds(context))
-        val line = report.toString()
-        Log.i(TAG, line)
-        println("$TAG $line")
+        // Logcat cuts each entry at about 4 KB, which cut the scroll stack traces in run 47060144264,
+        // so the record goes out in numbered parts that join back into the whole JSON line.
+        val parts = report.toString().chunked(LOG_PART_CHARS)
+        parts.forEachIndexed { i, part -> Log.i(TAG, "part ${i + 1}/${parts.size} $part") }
 
         // Close: the app removes its own session folder; the fixture rule removes the rows.
         back()
@@ -268,6 +269,7 @@ abstract class SwapChoosePhotosBaseline(
 
     companion object {
         const val TAG = "ATLAS_SWAP_P1E"
+        const val LOG_PART_CHARS = 3_000
     }
 }
 
