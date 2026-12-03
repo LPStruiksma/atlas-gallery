@@ -66,7 +66,7 @@ class CollectionsGrantEvidenceTest {
                 else -> CollectionAccess.FULL
             }
             val current = currentReviewedPeopleCollectionRowsOrNull(
-                projection.value, publication.value.items, roster, currentToken)
+                projection.value, publication.value.items, roster, currentToken, hiddenAlbums = emptySet())
             val load = if (current == null) CollectionLoad.LOADING else CollectionLoad.READY
             val scroll = rememberCollectionsScrollStates()
             AtlasEvidenceHarness(dark = false) {
