@@ -74,7 +74,7 @@ read_identity() {
 }
 
 capture_loop() {
-    local stopping=0 rc state attempt=0 child info
+    local stopping=0 rc state attempt=0 child info completed
     trap 'stopping=1' TERM INT HUP
     record "logcat supervisor pid=$BASHPID"
     while (( ! stopping )); do
@@ -100,15 +100,30 @@ capture_loop() {
         record "adb logcat pid=$child proc(start,group,state)=$info"
         printf '%s\n' "$attempt" > "$connection.tmp"
         mv -- "$connection.tmp" "$connection"
-        wait "$child"
-        rc=$?
-        # A trapped signal interrupts Bash wait; collect the real child exit.
-        if (( stopping )); then
-            wait "$child"
+        # Bash 5.2 (CI Linux): wait -p with an explicit PID reports the
+        # completed child even when its exit is 127 or 128+signal. A trapped
+        # signal interrupting wait leaves the variable unset. Unlike wait -n,
+        # explicit-PID wait also works for a child already finished at entry.
+        # The stop flag alone cannot distinguish these: TERM can run after a
+        # successful reap but before the next shell command. Never re-wait a
+        # completed PID, and keep each raw wait status (stderr in worker.stderr).
+        while :; do
+            wait -p completed "$child"
             rc=$?
-        fi
+            record "logcat wait exit=$rc attempt=$attempt pid=$child completed=${completed:-none}"
+            if [[ ${completed:-} == "$child" ]]; then
+                record "logcat exit=$rc attempt=$attempt pid=$child"
+                break
+            fi
+            if (( stopping && rc > 128 )); then
+                continue
+            fi
+            # A wait error is not a child exit. Keep the actual wait code and
+            # report the evidence gap rather than inventing a logcat status.
+            record "gap: logcat child exit unavailable; wait exit=$rc attempt=$attempt pid=$child"
+            break
+        done
         rm -f -- "$connection"
-        record "logcat exit=$rc attempt=$attempt pid=$child"
         if (( ! stopping )); then
             record "gap: logcat ended; reconnect may repeat or miss buffered records"
             sleep 1
