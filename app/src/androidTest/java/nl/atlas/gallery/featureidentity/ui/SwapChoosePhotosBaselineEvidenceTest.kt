@@ -110,6 +110,16 @@ abstract class SwapChoosePhotosBaseline(
         saveUiEvidence("p1e-$scenario-$name.png")
     }
 
+    /**
+     * Records whether [action] succeeded as `<key>Ok`, and on failure its full stack trace as
+     * `<key>Error`, so an expected out-of-range refusal is told apart from a broken probe.
+     */
+    private fun probe(into: JSONObject, key: String, action: () -> Unit) {
+        val result = runCatching(action)
+        into.put("${key}Ok", result.isSuccess)
+        result.exceptionOrNull()?.let { into.put("${key}Error", android.util.Log.getStackTraceString(it)) }
+    }
+
     private fun anyTileDrawn(): Boolean {
         val tiles = compose.onAllNodes(hasTestTag("swap-choose-photo"))
         return tiles.fetchSemanticsNodes().withIndex().filter { it.value.visibilityProblem() == null }.any { (i, _) ->
@@ -221,10 +231,10 @@ abstract class SwapChoosePhotosBaseline(
         // Grid size, read from the grid itself: the last index scrolls, one past it does not.
         val grid = compose.onNodeWithTag("swap-choose-grid")
         if (files.isNotEmpty()) {
-            chooser.put("scrollToLastOk", runCatching { grid.performScrollToIndex(files.size - 1) }.isSuccess)
+            probe(chooser, "scrollToLast") { grid.performScrollToIndex(files.size - 1) }
         }
         shot("chooser-end", tiles = loaded && files.isNotEmpty())
-        chooser.put("scrollPastLastOk", runCatching { grid.performScrollToIndex(files.size) }.isSuccess)
+        probe(chooser, "scrollPastLast") { grid.performScrollToIndex(files.size) }
         report.put("chooser", chooser)
         // The date order the host sorted by, read again now (a media rescan could change it).
         report.put("fixtureOrderAtChooser", fixtures.orderStillHolds(context))
