@@ -47,7 +47,7 @@
 </g>
 <text x="110" y="158" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="34" font-weight="600" text-anchor="start">Sort by</text>
 <g data-target-dp="72" data-role="radio">
-<rect x="102" y="168" width="576" height="72" rx="12" fill="#DCE1FF" />
+<rect x="102" y="168" width="576" height="72" rx="12" fill="#FFFFFF" />
 <text x="110" y="214" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="30" font-weight="400" text-anchor="start">Date created</text>
 <circle cx="658" cy="204" r="10" fill="none" stroke="#2639C9" stroke-width="2"/>
 <circle cx="658" cy="204" r="6" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>

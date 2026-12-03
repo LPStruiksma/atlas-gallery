@@ -89,7 +89,7 @@
 <circle cx="328" cy="342" r="10" fill="none" stroke="#5A5F7A" stroke-width="2"/>
 </g>
 <g data-target-dp="48" data-role="radio">
-<rect x="12" y="366" width="336" height="48" rx="12" fill="#DCE1FF" />
+<rect x="12" y="366" width="336" height="48" rx="12" fill="#FFFFFF" />
 <text x="20" y="395" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="15" font-weight="400" text-anchor="start">Medium</text>
 <circle cx="328" cy="390" r="10" fill="none" stroke="#2639C9" stroke-width="2"/>
 <circle cx="328" cy="390" r="6" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
@@ -110,13 +110,13 @@
 <circle cx="328" cy="534" r="10" fill="none" stroke="#5A5F7A" stroke-width="2"/>
 </g>
 <g data-target-dp="48" data-role="switch">
-<rect x="12" y="558" width="336" height="48" rx="12" fill="#DCE1FF" />
+<rect x="12" y="558" width="336" height="48" rx="12" fill="#FFFFFF" />
 <text x="20" y="587" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="15" font-weight="400" text-anchor="start">Show dates</text>
 <rect x="303" y="570" width="40" height="24" rx="12" fill="#2639C9" />
 <circle cx="331" cy="582" r="9" fill="#FFFFFF" stroke="none" stroke-width="0"/>
 </g>
 <g data-target-dp="48" data-role="switch">
-<rect x="12" y="606" width="336" height="48" rx="12" fill="#DCE1FF" />
+<rect x="12" y="606" width="336" height="48" rx="12" fill="#FFFFFF" />
 <text x="20" y="635" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="15" font-weight="400" text-anchor="start">Real shapes, no cropping</text>
 <rect x="303" y="618" width="40" height="24" rx="12" fill="#2639C9" />
 <circle cx="331" cy="630" r="9" fill="#FFFFFF" stroke="none" stroke-width="0"/>

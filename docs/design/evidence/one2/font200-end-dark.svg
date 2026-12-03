@@ -97,13 +97,13 @@
 <circle cx="328" cy="352" r="10" fill="none" stroke="#9AA0B8" stroke-width="2"/>
 </g>
 <g data-target-dp="72" data-role="switch">
-<rect x="12" y="388" width="336" height="72" rx="12" fill="#252746" />
+<rect x="12" y="388" width="336" height="72" rx="12" fill="#000000" />
 <text x="20" y="434" fill="#F2F3F8" font-family="Funnel Sans, sans-serif" font-size="30" font-weight="400" text-anchor="start">Show dates</text>
 <rect x="303" y="412" width="40" height="24" rx="12" fill="#3448E0" />
 <circle cx="331" cy="424" r="9" fill="#FFFFFF" stroke="none" stroke-width="0"/>
 </g>
 <g data-target-dp="72" data-role="switch">
-<rect x="12" y="460" width="336" height="72" rx="12" fill="#252746" />
+<rect x="12" y="460" width="336" height="72" rx="12" fill="#000000" />
 <text x="20" y="489" fill="#F2F3F8" font-family="Funnel Sans, sans-serif" font-size="30" font-weight="400" text-anchor="start">Real shapes,</text>
 <text x="20" y="521" fill="#F2F3F8" font-family="Funnel Sans, sans-serif" font-size="30" font-weight="400" text-anchor="start">no cropping</text>
 <rect x="303" y="484" width="40" height="24" rx="12" fill="#3448E0" />

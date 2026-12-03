@@ -94,7 +94,7 @@
 <circle cx="328" cy="390" r="10" fill="none" stroke="#9AA0B8" stroke-width="2"/>
 </g>
 <g data-target-dp="48" data-role="radio">
-<rect x="12" y="414" width="336" height="48" rx="12" fill="#252746" />
+<rect x="12" y="414" width="336" height="48" rx="12" fill="#000000" />
 <text x="20" y="443" fill="#F2F3F8" font-family="Funnel Sans, sans-serif" font-size="15" font-weight="400" text-anchor="start">File name</text>
 <circle cx="328" cy="438" r="10" fill="none" stroke="#8C9BFF" stroke-width="2"/>
 <circle cx="328" cy="438" r="6" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>
@@ -111,7 +111,7 @@
 </g>
 <text x="20" y="580" fill="#F2F3F8" font-family="Funnel Sans, sans-serif" font-size="17" font-weight="600" text-anchor="start">Order</text>
 <g data-target-dp="48" data-role="radio">
-<rect x="12" y="590" width="336" height="48" rx="12" fill="#252746" />
+<rect x="12" y="590" width="336" height="48" rx="12" fill="#000000" />
 <text x="20" y="619" fill="#F2F3F8" font-family="Funnel Sans, sans-serif" font-size="15" font-weight="400" text-anchor="start">A to Z</text>
 <circle cx="328" cy="614" r="10" fill="none" stroke="#8C9BFF" stroke-width="2"/>
 <circle cx="328" cy="614" r="6" fill="#3448E0" stroke="#FFFFFF" stroke-width="2"/>

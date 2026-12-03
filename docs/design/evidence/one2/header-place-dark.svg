@@ -64,9 +64,9 @@
 <path d="M244.51999999999998 584 l38.1084 -30 l28.87 16 l28.87 -24" stroke="#9AA0B8" stroke-opacity=".35" stroke-width="2" fill="none"/>
 <circle cx="323.6656" cy="534" r="7" fill="#9AA0B8" stroke="none" stroke-width="0"/>
 <rect x="16" y="693" width="328" height="56" rx="24" fill="#3448E0" />
-<rect x="20" y="697" width="116" height="48" rx="24" fill="#FFFFFF" />
-<text x="78" y="727" fill="#2639C9" font-family="Funnel Sans, sans-serif" font-size="14" font-weight="600" text-anchor="middle">Pictures</text>
-<text x="201" y="727" fill="#FFFFFF" font-family="Funnel Sans, sans-serif" font-size="14" font-weight="600" text-anchor="middle">Collections</text>
+<rect x="140" y="697" width="122" height="48" rx="24" fill="#FFFFFF" />
+<text x="78" y="727" fill="#FFFFFF" font-family="Funnel Sans, sans-serif" font-size="14" font-weight="600" text-anchor="middle">Pictures</text>
+<text x="201" y="727" fill="#2639C9" font-family="Funnel Sans, sans-serif" font-size="14" font-weight="600" text-anchor="middle">Collections</text>
 <g data-target-dp="48" aria-label="Search">
 <rect x="292" y="697" width="48" height="48" rx="0" fill="transparent" />
 <circle cx="314" cy="719" r="7" fill="none" stroke="#FFFFFF" stroke-width="2"/>

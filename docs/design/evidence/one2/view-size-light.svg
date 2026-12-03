@@ -99,7 +99,7 @@
 <circle cx="328" cy="438" r="10" fill="none" stroke="#5A5F7A" stroke-width="2"/>
 </g>
 <g data-target-dp="48" data-role="radio">
-<rect x="12" y="462" width="336" height="48" rx="12" fill="#DCE1FF" />
+<rect x="12" y="462" width="336" height="48" rx="12" fill="#FFFFFF" />
 <text x="20" y="491" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="15" font-weight="400" text-anchor="start">Size</text>
 <circle cx="328" cy="486" r="10" fill="none" stroke="#2639C9" stroke-width="2"/>
 <circle cx="328" cy="486" r="6" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
@@ -111,7 +111,7 @@
 </g>
 <text x="20" y="580" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="17" font-weight="600" text-anchor="start">Order</text>
 <g data-target-dp="48" data-role="radio">
-<rect x="12" y="590" width="336" height="48" rx="12" fill="#DCE1FF" />
+<rect x="12" y="590" width="336" height="48" rx="12" fill="#FFFFFF" />
 <text x="20" y="619" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="15" font-weight="400" text-anchor="start">Largest first</text>
 <circle cx="328" cy="614" r="10" fill="none" stroke="#2639C9" stroke-width="2"/>
 <circle cx="328" cy="614" r="6" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>

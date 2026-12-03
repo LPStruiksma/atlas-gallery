@@ -46,13 +46,13 @@
 <path d="M669 77L655 91" stroke="#0E1030" stroke-width="2" stroke-linecap="round" fill="none"/>
 </g>
 <g data-target-dp="72" data-role="switch">
-<rect x="102" y="124" width="576" height="72" rx="12" fill="#DCE1FF" />
+<rect x="102" y="124" width="576" height="72" rx="12" fill="#FFFFFF" />
 <text x="110" y="170" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="30" font-weight="400" text-anchor="start">Show dates</text>
 <rect x="633" y="148" width="40" height="24" rx="12" fill="#2639C9" />
 <circle cx="661" cy="160" r="9" fill="#FFFFFF" stroke="none" stroke-width="0"/>
 </g>
 <g data-target-dp="72" data-role="switch">
-<rect x="102" y="196" width="576" height="72" rx="12" fill="#DCE1FF" />
+<rect x="102" y="196" width="576" height="72" rx="12" fill="#FFFFFF" />
 <text x="110" y="242" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="30" font-weight="400" text-anchor="start">Real shapes, no cropping</text>
 <rect x="633" y="220" width="40" height="24" rx="12" fill="#2639C9" />
 <circle cx="661" cy="232" r="9" fill="#FFFFFF" stroke="none" stroke-width="0"/>

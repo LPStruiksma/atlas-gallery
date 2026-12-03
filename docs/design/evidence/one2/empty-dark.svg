@@ -17,7 +17,7 @@
 <circle cx="289" cy="60" r="2.5" fill="#F2F3F8" stroke="none" stroke-width="0"/>
 </g>
 <text x="16" y="67" fill="#8C9BFF" font-family="Funnel Display, sans-serif" font-size="38" font-weight="700" text-anchor="start" letter-spacing="-0.03em">Pictures</text>
-<text x="16" y="89" fill="#9AA0B8" font-family="Funnel Sans, sans-serif" font-size="14" font-weight="400" text-anchor="start">12,305 photos and 45 videos</text>
+<text x="16" y="89" fill="#9AA0B8" font-family="Funnel Sans, sans-serif" font-size="14" font-weight="400" text-anchor="start">0 photos and 0 videos</text>
 <text x="180" y="218" fill="#F2F3F8" font-family="Funnel Sans, sans-serif" font-size="18" font-weight="600" text-anchor="middle">No photos yet.</text>
 <text x="180" y="244" fill="#9AA0B8" font-family="Funnel Sans, sans-serif" font-size="15" font-weight="400" text-anchor="middle">Add photos to your device.</text>
 <rect x="16" y="693" width="328" height="56" rx="24" fill="#3448E0" />

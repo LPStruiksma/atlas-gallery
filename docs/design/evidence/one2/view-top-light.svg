@@ -84,7 +84,7 @@
 </g>
 <text x="20" y="290" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="17" font-weight="600" text-anchor="start">Sort by</text>
 <g data-target-dp="48" data-role="radio">
-<rect x="12" y="300" width="336" height="48" rx="12" fill="#DCE1FF" />
+<rect x="12" y="300" width="336" height="48" rx="12" fill="#FFFFFF" />
 <text x="20" y="329" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="15" font-weight="400" text-anchor="start">Date created</text>
 <circle cx="328" cy="324" r="10" fill="none" stroke="#2639C9" stroke-width="2"/>
 <circle cx="328" cy="324" r="6" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
@@ -111,7 +111,7 @@
 </g>
 <text x="20" y="562" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="17" font-weight="600" text-anchor="start">Order</text>
 <g data-target-dp="48" data-role="radio">
-<rect x="12" y="572" width="336" height="48" rx="12" fill="#DCE1FF" />
+<rect x="12" y="572" width="336" height="48" rx="12" fill="#FFFFFF" />
 <text x="20" y="601" fill="#0E1030" font-family="Funnel Sans, sans-serif" font-size="15" font-weight="400" text-anchor="start">Newest first</text>
 <circle cx="328" cy="596" r="10" fill="none" stroke="#2639C9" stroke-width="2"/>
 <circle cx="328" cy="596" r="6" fill="#2639C9" stroke="#FFFFFF" stroke-width="2"/>
