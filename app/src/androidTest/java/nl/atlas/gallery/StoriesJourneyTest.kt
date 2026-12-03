@@ -92,8 +92,9 @@ class StoriesJourneyTest {
         waitFor(hasTestTag("atlas-stories-grid"))
         compose.onNodeWithTag("atlas-story-player").assertDoesNotExist()
 
-        // System Back closes Stories and lands on the Albums tab itself.
+        // System Back closes Stories and restores its Collections landing origin.
         pressBack()
+        waitFor(hasTestTag("atlas-collections-landing"))
         waitFor(hasTestTag("atlas-header-more"))
         compose.onNodeWithTag("atlas-stories-grid").assertDoesNotExist()
         compose.onNodeWithTag("atlas-header-more").assertExists()
