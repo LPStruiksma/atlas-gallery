@@ -382,7 +382,7 @@ class PeopleForceStopRelaunchTest {
         compose.onNodeWithTag("atlas-first-scan").assertDoesNotExist()
         compose.waitForIdle()
         saveUiEvidence("relaunch31-$phase-photos.png")
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         waitFor("Albums first frame") { has("atlas-album-card") }
         compose.waitForIdle()
         saveUiEvidence("relaunch31-$phase-albums.png")

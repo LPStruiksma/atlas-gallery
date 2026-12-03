@@ -20,13 +20,18 @@ internal fun ratioHitMedia(
     val inset = layout.options.horizontalInsetPx
     for ((rowIndex, offset) in visibleRows) {
         val row = layout.rows.getOrNull(rowIndex) ?: continue
-        val top = offset - viewportStartOffset
+        // A day heading above the cells is not a photo: drag keeps its last hit.
+        val top = offset - viewportStartOffset + row.headerPx
         // A row owns the gap below it, so moving down between rows keeps it.
         if (y < top || y >= top + row.heightPx + gap) continue
-        var left = inset
+        var left = inset + row.leadingPx
+        // A centred row (capped portrait) leaves blank margins either side: they
+        // are not a photo. Rows that start at the inset keep the old edge rule.
+        if (row.leadingPx > 0 && x < left - gap / 2f) return null
         for (i in 0 until row.mediaCount) {
             val right = left + row.cellWidthsPx[i]
             val isLast = i == row.mediaCount - 1
+            if (isLast && row.leadingPx > 0 && x >= right + gap / 2f) return null
             if (isLast || x < right + gap / 2f) return row.firstMediaIndex + i
             left = right + gap
         }
