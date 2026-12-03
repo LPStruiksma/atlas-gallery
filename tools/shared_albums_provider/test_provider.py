@@ -2,8 +2,10 @@ import base64
 import concurrent.futures
 import contextlib
 import http.client
+import io
 import json
 import sqlite3
+import socket
 import struct
 import tempfile
 import threading
@@ -348,6 +350,33 @@ class ProviderTest(unittest.TestCase):
         result=self.denied(self.b.request("command",d),409)
         self.assertIn("diagnostic",result)
         self.assertEqual(self.snap(self.a,album)["providerTotal"],1)
+    def test_malformed_http_request_omits_credentials_but_keeps_reason(self):
+        album=self.create()
+        invite=self.invite(album)
+        bearer=invite["bearer"]
+        nonsensitive="x"*43
+        # The base parser rejects this four-field request before dispatch/auth.
+        # Include an actual invite bearer and auth credential, plus a similarly
+        # shaped noncredential that must survive the diagnostic.
+        target=f"/v1/redeem?bearer={bearer}&note={nonsensitive}&other={self.a.token}"
+        stderr=io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            with socket.create_connection(("127.0.0.1",self.server.server_port),timeout=5) as conn:
+                conn.sendall(f"GET {target} extra HTTP/1.1\r\nHost: localhost\r\n\r\n".encode())
+                with conn.makefile("rb") as stream:
+                    wire=stream.read().decode("utf-8")
+        log=stderr.getvalue()
+        # Do not let a failing test print the actual runtime credentials.
+        for record in (wire,log):
+            self.assertFalse(bearer in record,"invite credential leaked")
+            self.assertFalse(self.a.token in record,"principal credential leaked")
+            self.assertIn("Bad request syntax",record)
+            self.assertIn("/v1/redeem?bearer=",record)
+            self.assertIn("note="+nonsensitive,record)
+            self.assertIn("extra HTTP/1.1",record)
+        self.assertIn("400",wire.split("\r\n",1)[0])
+        self.assertEqual(self.redeem(self.b,invite),invite["reference"])
+
     def test_base_http_rejection_keeps_specific_reason(self):
         conn=http.client.HTTPConnection("127.0.0.1",self.server.server_port,timeout=5)
         try:
