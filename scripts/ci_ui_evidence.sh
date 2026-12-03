@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # UI-evidence screenshots for the emulator jobs (#588, #586, #596).
 #
-#   bash scripts/ci_ui_evidence.sh pull      # every screenshot on the device; none fails
-#   bash scripts/ci_ui_evidence.sh pull-some # every screenshot on the device; none is fine
-#   bash scripts/ci_ui_evidence.sh verify    # declared set present + base64 log groups
+#   bash scripts/ci_ui_evidence.sh pull         # every screenshot on the device; none fails
+#   bash scripts/ci_ui_evidence.sh pull-some    # every screenshot on the device; none is fine
+#   bash scripts/ci_ui_evidence.sh pull-on-exit # for EXIT trap; 300 s timeout, warns with exact exit code, exits 0
+#   bash scripts/ci_ui_evidence.sh verify       # declared set present + base64 log groups
 #
 # Pulling discovers the screenshots by listing the device's evidence directory,
 # so no shared name list has to be edited by every UI PR. The expected set is

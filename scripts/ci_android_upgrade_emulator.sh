@@ -497,10 +497,14 @@ connected_status=0
 evidence_pulled=0
 pull_evidence_on_exit() {
   local status=$?
+  local pull_exit=0
   trap - EXIT
   if [[ "$evidence_pulled" != "1" ]]; then
     echo "::group::UI evidence pull on exit (status $status)"
-    bash scripts/ci_ui_evidence.sh pull-on-exit || true
+    bash scripts/ci_ui_evidence.sh pull-on-exit || pull_exit=$?
+    if [[ "$pull_exit" != "0" ]]; then
+      echo "::warning::ci_ui_evidence.sh pull-on-exit exited with status ${pull_exit}; the job's own exit status ($status) is unchanged"
+    fi
     echo "::endgroup::"
   fi
   exit "$status"
