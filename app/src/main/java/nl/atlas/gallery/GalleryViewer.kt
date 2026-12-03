@@ -3,6 +3,7 @@ package nl.atlas.gallery
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.view.View
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -32,6 +33,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
@@ -165,6 +167,7 @@ fun GalleryViewer(
     // library or write action; SECURE also drops Details (lock-screen review).
     access: ViewerAccess = ViewerAccess.LIBRARY,
     motionProbe: ViewerFilmstripMotionProbe? = null,
+    onViewerTimingUpdated: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -175,7 +178,7 @@ fun GalleryViewer(
     key(CatalogSourceKey(items), startUri) {
         GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
-            favouriteOverrides, photoPeople, swapPerson, access, motionProbe, onBack)
+            favouriteOverrides, photoPeople, swapPerson, access, motionProbe, onViewerTimingUpdated, onBack)
     }
 }
 
@@ -197,6 +200,7 @@ private fun GalleryViewerSnapshot(
     swapPerson: ViewerSwapPerson?,
     access: ViewerAccess,
     motionProbe: ViewerFilmstripMotionProbe?,
+    onViewerTimingUpdated: (() -> Unit)?,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -255,9 +259,9 @@ private fun GalleryViewerSnapshot(
             spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
         )
     }
-    // #509: Samsung-style thin strip. Uniform tile stride keeps the
-    // pager->strip fraction maths exact; the centre tile is only drawn larger.
-    val stripStridePx = with(LocalDensity.current) { (STRIP_TILE_WIDTH + STRIP_TILE_GAP).roundToPx() }
+    // BRAND-L4: a uniform 48 dp item stride keeps the pager->strip fraction
+    // maths exact; the current item is marked by its ring and sphere.
+    val stripStridePx = with(LocalDensity.current) { STRIP_ITEM_WIDTH.roundToPx() }
     val videoPositions = remember(CatalogSourceKey(items)) { ViewerPlaybackPositions() }
     // The playing video's live position, read on main when "Find similar" is tapped.
     val livePlayback = remember(CatalogSourceKey(items)) { HashMap<String, () -> Long>() }
@@ -265,8 +269,14 @@ private fun GalleryViewerSnapshot(
     // Count concurrent programmatic LazyRow scrolls instead of letting a
     // canceled effect's finally clear a still-active sibling's Boolean.
     var controlledScrollDepth by remember { mutableIntStateOf(0) }
-    var currentZoom by remember { mutableFloatStateOf(1f) }
-    val latestZoom by rememberUpdatedState(currentZoom)
+    // Gesture callbacks read the holder directly; composition observes only
+    // whether the pager is allowed to scroll, not every pinch-frame scale.
+    val currentZoom = remember { mutableFloatStateOf(1f) }
+    val zoomAllowsPaging by remember { derivedStateOf { currentZoom.floatValue <= 1.01f } }
+    val bodyProbe = LocalViewerBodyRecompositionProbe.current
+    // Test-only legacy arm restores the old composition subscription on the same head.
+    val rawZoomForProbe = if (bodyProbe?.observeRawZoom == true) currentZoom.floatValue else null
+    if (bodyProbe != null) SideEffect { bodyProbe.onComposed(rawZoomForProbe) }
     // One cancelable explicit selection channel, with a source flag so a
     // thumbnail tap eases only the strip; scrub/edge selections stay instant.
     // A new immutable album snapshot resets it.
@@ -472,7 +482,8 @@ private fun GalleryViewerSnapshot(
     LaunchedEffect(pagerState.currentPage) {
         if (pagerState.currentPage != start) onEntryPage = false
         timingProbe?.pageEntered(pagerState.currentPage)
-        currentZoom = 1f
+        onViewerTimingUpdated?.invoke()
+        currentZoom.floatValue = 1f
         // Do NOT recenter the strip here: a finished thumbnail fling commits
         // its own centred item; a pager swipe is reconciled above.
     }
@@ -656,7 +667,7 @@ private fun GalleryViewerSnapshot(
     }
     fun finishViewerDrag(velocityY: Float, gateOpen: Boolean) {
         when (viewerVerticalRelease(dragOffset.floatValue, velocityY, dragThresholdPx,
-                flingThresholdPx, latestZoom, gateOpen)) {
+                flingThresholdPx, currentZoom.floatValue, gateOpen)) {
             ViewerVerticalSwipe.CLOSE -> {
                 returnToGallery()
             }
@@ -712,7 +723,7 @@ private fun GalleryViewerSnapshot(
                             val event = awaitPointerEvent(pass = PointerEventPass.Main)
                             val change = event.changes.firstOrNull { it.id == down.id }
                                 ?: break
-                            if (event.changes.size != 1 || latestZoom > 1.01f) {
+                            if (event.changes.size != 1 || currentZoom.floatValue > 1.01f) {
                                 cancelViewerDrag()
                                 break
                             }
@@ -815,7 +826,7 @@ private fun GalleryViewerSnapshot(
             key = { index -> index },
             beyondViewportPageCount = 1,
             pageSpacing = 12.dp,
-            userScrollEnabled = currentZoom <= 1.01f && !stripState.isScrollInProgress &&
+            userScrollEnabled = zoomAllowsPaging && !stripState.isScrollInProgress &&
                 !detailsShown,
             modifier = Modifier.fillMaxSize().testTag("atlas-main-pager")
                 // Take ownership as soon as a finger touches the photo; a real
@@ -864,7 +875,7 @@ private fun GalleryViewerSnapshot(
                     forceFresh = editorReturn.mustReload(media.uri),
                     refreshRevision = editorReturn.revision,
                     onZoomChanged = { level ->
-                        if (focused) currentZoom = level
+                        if (focused) currentZoom.floatValue = level
                     },
                     onToggleChrome = {
                         if (detailsShownMedia != null) settleDetails(false)
@@ -876,7 +887,11 @@ private fun GalleryViewerSnapshot(
                         }
                     },
                     onPreviewReady = if (focused && timingProbe != null) {
-                        { timingProbe.firstPreviewReady(page) }
+                        {
+                            timingProbe.firstPreviewReady(page)
+                            // Publish completed timing while the viewer is still open.
+                            onViewerTimingUpdated?.invoke()
+                        }
                     } else null,
                     openingPage = onEntryPage && page == start,
                     onGainmapDecoded = { revision, hasGainmap ->
@@ -992,12 +1007,11 @@ private fun GalleryViewerSnapshot(
             // #573: one caller-granted item has no strip (never a lone filmstrip tile).
             if (access == ViewerAccess.LIBRARY || items.size > 1)
             BoxWithConstraints(Modifier.fillMaxWidth().height(STRIP_HEIGHT)) {
-                val contentPad = (maxWidth - STRIP_TILE_WIDTH) / 2
+                val contentPad = (maxWidth - STRIP_ITEM_WIDTH) / 2
                 LazyRow(
                     state = stripState,
                     flingBehavior = snapFling,
                     contentPadding = PaddingValues(horizontal = contentPad),
-                    horizontalArrangement = Arrangement.spacedBy(STRIP_TILE_GAP),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxSize().testTag("atlas-filmstrip")
                         // Cancel even during the held pre-touch-slop phase.
@@ -1018,15 +1032,11 @@ private fun GalleryViewerSnapshot(
                         val selected by remember(index, displayedIndexState) {
                             derivedStateOf { displayedIndexState.value == index }
                         }
-                        Box(Modifier.size(STRIP_TILE_WIDTH, STRIP_TILE_HEIGHT)
+                        // BRAND-L4 (#657, Structure 6): each item is a 48 dp wide
+                        // target holding a 40 dp tile (8 dp visual gap); the current
+                        // item gets a 2 dp white ring and the small sphere above it.
+                        Box(Modifier.size(STRIP_ITEM_WIDTH, STRIP_HEIGHT)
                             .testTag("atlas-thumbnail-$index")
-                            .zIndex(if (selected) 1f else 0f)
-                            .graphicsLayer {
-                                val grow = if (selected) STRIP_CENTRE_SCALE else 1f
-                                scaleX = grow; scaleY = grow
-                            }
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(AtlasTokens.Colors.Viewer.FilmstripTrack)
                             .semantics(mergeDescendants = true) {
                                 this.selected = selected
                                 contentDescription = "${if (media.isVideo) "Video" else "Photo"} " +
@@ -1036,6 +1046,20 @@ private fun GalleryViewerSnapshot(
                             .clickable(role = Role.Button) {
                                 requestViewerSelection(index, ViewerJumpOrigin.THUMBNAIL)
                             }) {
+                            if (selected) Box(Modifier.align(Alignment.TopCenter)
+                                .padding(top = STRIP_SPHERE_TOP)
+                                .size(AtlasTokens.Sphere.Filmstrip)
+                                .clip(CircleShape)
+                                .background(AtlasTokens.Colors.Viewer.FilmstripSphere)
+                                .testTag("atlas-filmstrip-sphere"))
+                            Box(Modifier.align(Alignment.BottomCenter)
+                                .size(STRIP_TILE_WIDTH, STRIP_TILE_HEIGHT)
+                                .clip(RoundedCornerShape(STRIP_TILE_RADIUS))
+                                .background(AtlasTokens.Colors.Viewer.FilmstripTrack)
+                                .then(if (selected) Modifier.border(AtlasTokens.Sphere.Halo,
+                                    AtlasTokens.Colors.Viewer.FilmstripRing,
+                                    RoundedCornerShape(STRIP_TILE_RADIUS))
+                                    .testTag("atlas-filmstrip-ring") else Modifier)) {
                             MediaPreview(
                                 // The parent already announces Photo/Video N of M
                                 // and filename. Suppress the duplicated Coil
@@ -1047,6 +1071,7 @@ private fun GalleryViewerSnapshot(
                             )
                             if (media.isVideo) Icon(Icons.Filled.PlayArrow, null,
                                 Modifier.align(Alignment.Center).size(14.dp), tint = Color.White)
+                            }
                         }
                     }
                 }
@@ -1160,13 +1185,16 @@ private fun GalleryViewerSnapshot(
     }
 }
 
-// #509 filmstrip geometry (Samsung 15.9 look: small portrait tiles, 2dp gaps,
-// the centre tile drawn ~25% larger, no label, marker line or second rail).
-private val STRIP_TILE_WIDTH = 30.dp
-private val STRIP_TILE_HEIGHT = 40.dp
-private val STRIP_TILE_GAP = 2.dp
-private val STRIP_HEIGHT = 56.dp
-private const val STRIP_CENTRE_SCALE = 1.25f
+// BRAND-L4 (#657; #889 geometry): 40 dp tiles on a 48 dp pitch, so every
+// item is a 48 dp target that touches but never overlaps its neighbours. The
+// current item has a 2 dp white ring and the small held sphere above it; no
+// label, marker line or second rail.
+private val STRIP_ITEM_WIDTH = 48.dp
+private val STRIP_TILE_WIDTH = 40.dp
+private val STRIP_TILE_HEIGHT = 48.dp
+private val STRIP_TILE_RADIUS = 4.dp
+private val STRIP_SPHERE_TOP = 2.dp
+private val STRIP_HEIGHT = 64.dp
 private const val STRIP_THUMB_PIXELS = 144
 // Chrome fades instead of popping (spec §0 Motion).
 private val CHROME_ENTER = fadeIn(tween(200))
@@ -1299,7 +1327,8 @@ private const val SCRUB_SHARPEN_DELAY_MS = 60L
 
 @Composable
 private fun ViewerPill(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    Row(modifier.clip(RoundedCornerShape(percent = 50)).background(AtlasTokens.Colors.Viewer.ActionPill)
+    // BRAND-L4: viewer actions live in the opaque #3448E0 lapis slab (24 dp radius).
+    Row(modifier.clip(RoundedCornerShape(AtlasTokens.Radii.Slab)).background(AtlasTokens.Colors.Viewer.ActionPill)
         .padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
         content = content)
 }
@@ -1568,6 +1597,7 @@ private fun PhotoPage(
     // when the first image (borrowed or decoded) and the sharp base landed.
     var firstFrameAt by remember(media.uri, imageRevision) { mutableLongStateOf(0L) }
     var sharpAt by remember(media.uri, imageRevision) { mutableLongStateOf(0L) }
+    var previewMemoryHit by remember(media.uri, imageRevision) { mutableStateOf(false) }
     // Zoom transforms are intentionally applied only to the photo. Clip its
     // outer viewport so magnified pixels never bleed into the Back toolbar,
     // filmstrip or other adjacent gallery controls.
@@ -1710,6 +1740,7 @@ private fun PhotoPage(
                         this[ViewerPhotoFirstFrameAtKey] = firstFrameAt
                         this[ViewerPhotoSharpAtKey] = sharpAt
                         this[ViewerPhotoSettledAtKey] = settledAt
+                        if (observePreviewLoads) this[ViewerPhotoPreviewMemoryHitKey] = previewMemoryHit
                         if (zoomPoseProbe) this[ViewerZoomPoseKey] = zoomPose
                         stateDescription = if (chromeVisible)
                             "Gallery controls visible" else "Gallery controls hidden"
@@ -1730,6 +1761,7 @@ private fun PhotoPage(
                 ViewerPhotoPreview(media,
                     Modifier.fillMaxSize().clearAndSetSemantics {},
                     onLoaded = onPreviewReady.takeIf { observePreviewLoads },
+                    onMemoryHit = if (observePreviewLoads) { { hit -> previewMemoryHit = hit } } else null,
                     motionProbe = motionProbe, pageIndex = pageIndex,
                     onFirstFrame = {
                         previewFailed = false
@@ -1793,7 +1825,7 @@ private fun PhotoPage(
 @Composable
 private fun ViewerPhotoPreview(
     media: MediaRecord, modifier: Modifier,
-    onLoaded: (() -> Unit)?, onFirstFrame: () -> Unit,
+    onLoaded: (() -> Unit)?, onMemoryHit: ((Boolean) -> Unit)?, onFirstFrame: () -> Unit,
     onDecodeError: () -> Unit,
     forceFresh: Boolean, refreshRevision: Long,
     motionProbe: ViewerFilmstripMotionProbe?, pageIndex: Int
@@ -1817,6 +1849,7 @@ private fun ViewerPhotoPreview(
     }
     var previewLoaded by remember(request) { mutableStateOf(false) }
     val currentOnLoaded by rememberUpdatedState(onLoaded)
+    val currentOnMemoryHit by rememberUpdatedState(onMemoryHit)
     val currentOnFirstFrame by rememberUpdatedState(onFirstFrame)
     val currentOnDecodeError by rememberUpdatedState(onDecodeError)
     // A neighbouring page may finish while still offscreen; the probe counts
@@ -1834,10 +1867,12 @@ private fun ViewerPhotoPreview(
                 }
                 is AsyncImagePainter.State.Success -> {
                     currentOnFirstFrame()
+                    currentOnMemoryHit?.invoke(state.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE)
                     previewLoaded = true
                 }
                 is AsyncImagePainter.State.Error -> {
                     previewLoaded = false
+                    currentOnMemoryHit?.invoke(false)
                     currentOnDecodeError()
                 }
                 else -> Unit
@@ -1872,6 +1907,9 @@ internal val ViewerPhotoSharpAtKey = SemanticsPropertyKey<Long>("AtlasViewerPhot
  */
 internal val ViewerPhotoDecodedKey = SemanticsPropertyKey<Boolean>("AtlasViewerPhotoDecoded")
 
+/** Emulator proof of the actual preview result source, not a borrowed placeholder. */
+internal val ViewerPhotoPreviewMemoryHitKey = SemanticsPropertyKey<Boolean>("AtlasViewerPhotoPreviewMemoryHit")
+
 /**
  * FLOW-4 (#713) emulator proof only: when [LocalViewerZoomPoseProbe] is true,
  * the focused photo surface publishes its live zoom pose, so a test can read
@@ -1880,6 +1918,14 @@ internal val ViewerPhotoDecodedKey = SemanticsPropertyKey<Boolean>("AtlasViewerP
  */
 internal val ViewerZoomPoseKey = SemanticsPropertyKey<ViewerZoomPosition>("AtlasViewerZoomPose")
 internal val LocalViewerZoomPoseProbe = staticCompositionLocalOf { false }
+
+/** PERF-VIEW-5: opt-in emulator instrumentation; no observer in the real viewer. */
+internal class ViewerBodyRecompositionProbe(
+    val observeRawZoom: Boolean,
+    val onComposed: (Float?) -> Unit
+)
+internal val LocalViewerBodyRecompositionProbe =
+    staticCompositionLocalOf<ViewerBodyRecompositionProbe?> { null }
 
 /** Pause when leaving the foreground; never auto-resume on a later event. */
 internal fun viewerVideoMustPause(event: Lifecycle.Event): Boolean =
@@ -1969,11 +2015,14 @@ internal fun VideoPage(
     }
     // Declared after the release effect, so it is disposed first.
     var firstFrameRendered by remember(player) { mutableStateOf(false) }
+    var actuallyPlaying by remember(player) { mutableStateOf(player.isPlaying) }
     DisposableEffect(player) {
         val listener = object : androidx.media3.common.Player.Listener {
             override fun onRenderedFirstFrame() { firstFrameRendered = true }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { actuallyPlaying = isPlaying }
         }
         player.addListener(listener)
+        actuallyPlaying = player.isPlaying
         onDispose { player.removeListener(listener) }
     }
 
@@ -2009,11 +2058,17 @@ internal fun VideoPage(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        AndroidView(factory = { PlayerView(it).apply {
+    val videoView = remember(player) {
+        PlayerView(context).apply {
             this.player = player
             useController = false
-        } }, modifier = Modifier.fillMaxSize())
+        }
+    }
+    PlaybackKeepScreenOn(videoView, actuallyPlaying)
+    Box(Modifier.fillMaxSize()) {
+        key(player) {
+            AndroidView(factory = { videoView }, modifier = Modifier.fillMaxSize())
+        }
         if (poster != null && viewerVideoLayers(focused = true, rapidlyChanging = false,
                 settled = true, firstFrameRendered = firstFrameRendered).poster) {
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-first-frame-poster")) {
@@ -2105,6 +2160,32 @@ internal fun VideoPage(
                         modifier = Modifier.padding(end = 8.dp))
                 }
             }
+        }
+    }
+}
+
+/** Keep only the playback host awake, never the whole Activity or a background player. */
+@Composable
+internal fun PlaybackKeepScreenOn(view: View, playing: Boolean) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(view, lifecycle, playing) {
+        fun reconcile() {
+            view.keepScreenOn = playing && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            // Clear synchronously even before the playback state recomposes.
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP ||
+                event == Lifecycle.Event.ON_DESTROY) {
+                view.keepScreenOn = false
+            } else {
+                reconcile()
+            }
+        }
+        lifecycle.addObserver(observer)
+        reconcile()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            view.keepScreenOn = false
         }
     }
 }
