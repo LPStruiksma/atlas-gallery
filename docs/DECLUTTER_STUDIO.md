@@ -29,7 +29,8 @@ without sacrificing the gallery's read-only browsing model.
    consent. Nothing is deleted during this check.
 6. Android owns the only Trash confirmation (MediaStore.createTrashRequest).
    The counted action is locked from verification through the matching
-   terminal result. Cancellation keeps all choices and bytes.
+   terminal result, bound to the original deck identity and grant at submission.
+   Cancellation keeps all choices and bytes.
 7. On success, consume only that submitted batch, refresh the catalogue and
    retain the rest of the frozen review. Undo skips the already trashed cards,
    not unrelated Keep decisions. The next batch requires another deliberate
@@ -68,7 +69,7 @@ without sacrificing the gallery's read-only browsing model.
 
 Pure JVM synthetic cases cover mixed images/video, duplicate URI rejection,
 strict folder scope, safe undo/unmark, and a 150,000-item catalogue. Compose
-Android tests cover staging, undo, review, zero immediate actions, cancel, neutral removal and the counted callback without a redundant Atlas modal. The full B1-r3 acceptance also requires real Android consent/cancellation with disposable media and viewed exact-head renders.
+Android tests cover staging, undo, review, zero immediate actions, cancel, neutral removal and the counted callback without a redundant Atlas modal. The full B1-r3 acceptance also requires real Android consent/cancellation with disposable media and viewed exact-head renders. The B1-r3 instrumentation includes an isolated SystemUI edge-Back test (restores navigation mode), the changed-metadata host error path, empty review, and light/dark normal/200% control geometry. JVM ownership tests exercise loss/narrowing and equal-valued replacement decks; real OS grant revocation kills the app process, so these predicate checks are not a physical revoke journey.
 
 Future physical S24+ acceptance: cold/warm 100-file swiping, video player
 lifecycle and thermal/heap checks, temporary grant expiry, non-MediaStore

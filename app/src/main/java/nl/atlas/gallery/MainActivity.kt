@@ -1988,7 +1988,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // The owner deck and exact submitted rows survive until the OS result.
     // A forced exit never transfers that result to a new review.
     var pendingDeclutterTrash by remember {
-        mutableStateOf<Pair<List<MediaRecord>, List<MediaRecord>>?>(null, referentialEqualityPolicy())
+        mutableStateOf<DeclutterTrashOwner?>(null, referentialEqualityPolicy())
     }
     var completedDeclutterBatch by remember { mutableStateOf<List<MediaRecord>?>(null) }
     val atlasScope = rememberCoroutineScope()
@@ -2054,9 +2054,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val owner = pendingDeclutterTrash
         pendingDeclutterTrash = null
         if (result.resultCode == Activity.RESULT_OK) {
-            if (owner != null && declutterItems === owner.first &&
-                readGalleryMediaGrant(context) == grants) {
-                completedDeclutterBatch = owner.second
+            if (owner != null &&
+                owner.isCurrent(declutterItems, grants, readGalleryMediaGrant(context))) {
+                completedDeclutterBatch = owner.batch
             }
             // Refresh inventory after each successful bounded request; the
             // live review owns its frozen deck until the final round.
@@ -3513,6 +3513,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         trashPreflightPending = true
                         val grantAtStart = grants
                         val batch = selected.toList()
+                        val owner = DeclutterTrashOwner(itemsForReview, batch, grantAtStart)
                         atlasScope.launch {
                             try {
                                 val unchanged = withContext(Dispatchers.IO) {
@@ -3520,8 +3521,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         context.contentResolver, batch)
                                 }
                                 if (declutterFolder != folderForReview ||
-                                    declutterItems !== itemsForReview ||
-                                    grants != grantAtStart || readGalleryMediaGrant(context) != grantAtStart ||
+                                    !owner.isCurrent(declutterItems, grants, readGalleryMediaGrant(context)) ||
                                     !galleryAccessCurrent()) {
                                     // Prevent an old async review from launching
                                     // OS Trash after navigation to a new deck.
@@ -3539,14 +3539,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     batch.map { Uri.parse(it.uri) },
                                     true
                                 )
-                                pendingDeclutterTrash = itemsForReview to batch
+                                pendingDeclutterTrash = owner
                                 trashLauncher.launch(
                                     IntentSenderRequest.Builder(request.intentSender).build()
                                 )
                             } catch (cancel: kotlinx.coroutines.CancellationException) {
                                 throw cancel
                             } catch (failure: Exception) {
-                                if (pendingDeclutterTrash?.first === itemsForReview) pendingDeclutterTrash = null
+                                if (pendingDeclutterTrash === owner) pendingDeclutterTrash = null
                                 Log.w("ATLAS_DECLUTTER", "Trash validation or launch failed", failure)
                                 Toast.makeText(context,
                                     "Couldn't verify selected files. Nothing was trashed.",

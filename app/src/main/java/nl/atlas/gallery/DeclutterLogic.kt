@@ -6,6 +6,21 @@ package nl.atlas.gallery
  */
 internal const val DECLUTTER_TRASH_BATCH_SIZE = 200
 
+/** The same owner guards both the asynchronous validation and the OS result.
+ * An equal-valued replacement deck or changed grant cannot inherit approval. */
+internal data class DeclutterTrashOwner(
+    val deck: List<MediaRecord>,
+    val batch: List<MediaRecord>,
+    val grant: GalleryMediaGrant
+) {
+    fun isCurrent(
+        currentDeck: List<MediaRecord>?,
+        currentGrant: GalleryMediaGrant,
+        observedGrant: GalleryMediaGrant
+    ): Boolean = currentDeck === deck && grant.hasAny &&
+        currentGrant == grant && observedGrant == grant
+}
+
 data class DeclutterDecision(val media: MediaRecord, val stageForTrash: Boolean) {
     val mediaUri: String get() = media.uri
 }

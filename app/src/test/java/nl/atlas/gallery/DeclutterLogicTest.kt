@@ -10,6 +10,22 @@ class DeclutterLogicTest {
             "fictional-$id.jpg", folder, bytes, id, video
         )
 
+    @Test fun trashOwnerCannotLaunchOrConsumeAfterGrantOrDeckChanges() {
+        val original = listOf(media(1, "DCIM/Owner/", 100L))
+        val replacement = original.map { it.copy() }
+        val full = GalleryMediaGrant(images = true, videos = true, selected = false)
+        val narrowed = GalleryMediaGrant(images = true, videos = false, selected = false)
+        val lost = GalleryMediaGrant(images = false, videos = false, selected = false)
+        val owner = DeclutterTrashOwner(original, original.take(1), full)
+        assertTrue(owner.isCurrent(original, full, full))
+        assertFalse(owner.isCurrent(original, full, narrowed))
+        assertFalse(owner.isCurrent(original, narrowed, narrowed))
+        assertFalse(owner.isCurrent(original, lost, lost))
+        assertFalse(owner.isCurrent(null, full, full))
+        assertEquals(original, replacement)
+        assertFalse(owner.isCurrent(replacement, full, full))
+    }
+
     @Test fun folderStrictlyScopedAndLargestFirstEvenWithVideos() {
         val a = media(1, "DCIM/Target/", 2_000_000)
         val b = media(2, "DCIM/Target/", 8_000_000, true)

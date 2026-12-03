@@ -355,22 +355,31 @@ private fun DeclutterReviewScreen(
             confirmingLeave = null
             searchScope = AtlasSearchScope.THIS_SCREEN
         }
+        val stackActions = LocalDensity.current.fontScale >= 2f
         AlertDialog(
             onDismissRequest = cancelLeave,
             title = { Text("Discard your choices?") },
             text = { Text("Your $pendingCount set-aside choices will be lost.",
                 modifier = Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmingLeave = null
-                        if (leaveToLibrary) searchWholeLibrary() else onExit()
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-declutter-leave-search")
-                ) { Text("Discard") }
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(
+                        onClick = {
+                            confirmingLeave = null
+                            if (leaveToLibrary) searchWholeLibrary() else onExit()
+                        },
+                        modifier = (if (stackActions) Modifier.fillMaxWidth() else Modifier)
+                            .heightIn(min = 48.dp).testTag("atlas-declutter-leave-search")
+                    ) { Text("Discard") }
+                    if (stackActions) {
+                        TextButton(onClick = cancelLeave,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .testTag("atlas-declutter-leave-stay")) { Text("Cancel") }
+                    }
+                }
             },
             dismissButton = {
-                TextButton(
+                if (!stackActions) TextButton(
                     onClick = cancelLeave,
                     modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-declutter-leave-stay")
                 ) { Text("Cancel") }

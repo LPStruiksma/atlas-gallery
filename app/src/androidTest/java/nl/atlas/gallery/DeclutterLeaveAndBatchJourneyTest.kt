@@ -33,6 +33,10 @@ import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import nl.atlas.gallery.testkit.testShell
+import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -68,16 +72,53 @@ class DeclutterLeaveAndBatchJourneyTest {
         }
     }
 
+    private fun captureReviewVariants(
+        frame: String,
+        setAppearance: (Boolean, Float) -> Unit,
+        expected: String,
+        enabled: Boolean
+    ) {
+        for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {
+            rule.runOnIdle { setAppearance(dark, scale) }
+            rule.awaitWindowSettled()
+            val action = rule.onNodeWithTag("atlas-declutter-trash")
+                .assertIsDisplayed().assertTextContains(expected)
+            if (enabled) action.assertIsEnabled() else action.assertIsNotEnabled()
+            val bounds = action.getUnclippedBoundsInRoot()
+            val surface = rule.onNodeWithTag("atlas-declutter-surface").getUnclippedBoundsInRoot()
+            val body = rule.onNodeWithTag("atlas-declutter-review-body").getUnclippedBoundsInRoot()
+            assertTrue("Delete target clipped or below review viewport: $bounds / $surface",
+                bounds.height >= 48.dp && bounds.top >= body.bottom &&
+                    bounds.left >= surface.left && bounds.right <= surface.right &&
+                    bounds.bottom <= surface.bottom)
+            val label = rule.onNodeWithText(expected, useUnmergedTree = true)
+                .assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue("Delete text outside action: $label / $bounds",
+                label.left >= bounds.left && label.right <= bounds.right &&
+                    label.top >= bounds.top && label.bottom <= bounds.bottom)
+            saveUiEvidence("declutter-1195-$frame-${if (dark) "dark" else "light"}-${scale.toInt()}x.png")
+        }
+        rule.runOnIdle { setAppearance(false, 1f) }
+    }
+
     @Test fun headerBackCancelThenDiscardPreservesTwentyChoices() {
         val records = deck(21)
         var exited by mutableStateOf(false)
         var requests = 0
+        var dark by mutableStateOf(false)
+        var fontScale by mutableStateOf(1f)
         rule.setContent {
-            AtlasGalleryTheme(dark = false) {
-                if (exited) Text("Exited") else DeclutterScreen(
-                    folder, records, onExit = { exited = true },
-                    onTrashRequest = { requests++ }
-                )
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(density.density, fontScale)
+            ) {
+                AtlasGalleryTheme(dark = dark) {
+                    if (exited) Text("Exited") else DeclutterScreen(
+                        folder, records, onExit = { exited = true },
+                        onTrashRequest = { requests++ }
+                    )
+                }
             }
         }
         stage(20)
@@ -87,6 +128,25 @@ class DeclutterLeaveAndBatchJourneyTest {
         }
         rule.onNodeWithText("Your 20 set-aside choices will be lost.").assertExists()
         saveUiEvidence("declutter-1195-A-discard-light.png")
+        for (night in listOf(false, true)) for (scale in listOf(1f, 2f)) {
+            rule.runOnIdle { dark = night; fontScale = scale }
+            val dialog = rule.onNodeWithTag("atlas-declutter-leave-dialog")
+                .assertIsDisplayed().getUnclippedBoundsInRoot()
+            val stay = rule.onNodeWithTag("atlas-declutter-leave-stay")
+                .assertIsDisplayed().assertIsEnabled().getUnclippedBoundsInRoot()
+            val discard = rule.onNodeWithTag("atlas-declutter-leave-search")
+                .assertIsDisplayed().assertIsEnabled().getUnclippedBoundsInRoot()
+            for (action in listOf(stay, discard)) {
+                assertTrue("Discard dialog action clipped: $action / $dialog",
+                    action.height >= 48.dp && action.left >= dialog.left &&
+                        action.right <= dialog.right && action.top >= dialog.top &&
+                        action.bottom <= dialog.bottom)
+            }
+            if (scale == 2f) assertTrue("Large dialog actions must stack: $stay / $discard",
+                stay.top >= discard.bottom || discard.top >= stay.bottom)
+            saveUiEvidence("declutter-1195-A-${if (night) "dark" else "light"}-${scale.toInt()}x.png")
+        }
+        rule.runOnIdle { dark = false; fontScale = 1f }
         rule.onNodeWithTag("atlas-declutter-leave-stay").performClick()
         rule.onNodeWithText("Review staged (20)").assertExists()
         rule.onNodeWithContentDescription("Back to Gallery").performClick()
@@ -126,8 +186,9 @@ class DeclutterLeaveAndBatchJourneyTest {
         rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 200 of 201")
             .assertIsEnabled()
         saveUiEvidence("declutter-1195-B-201-light.png")
+        val appearance: (Boolean, Float) -> Unit = { night, scale -> dark = night; fontScale = scale }
+        captureReviewVariants("B-201", appearance, "Delete 200 of 201", true)
         rule.runOnIdle { dark = true; fontScale = 2f }
-        rule.onNodeWithTag("atlas-declutter-trash").assertIsDisplayed()
         saveUiEvidence("declutter-1195-F-201-dark-large.png")
         rule.runOnIdle { dark = false; fontScale = 1f }
         rule.onNodeWithTag("atlas-declutter-trash").performClick()
@@ -135,10 +196,12 @@ class DeclutterLeaveAndBatchJourneyTest {
         rule.onNodeWithTag("atlas-declutter-trash").assertIsNotEnabled()
         rule.runOnIdle { assertEquals(records.take(200), requests.single()) }
         saveUiEvidence("declutter-1195-C-checking-light.png")
+        captureReviewVariants("C-checking", appearance, "Delete 200 of 201", false)
         // Simulate cancellation, not a real Android activity result.
         rule.runOnIdle { verifying = false }
         rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 200 of 201")
         saveUiEvidence("declutter-1195-E-cancelled-light.png")
+        captureReviewVariants("E-cancelled", appearance, "Delete 200 of 201", true)
         rule.onNodeWithTag("atlas-declutter-trash").performClick()
         rule.runOnIdle {
             assertEquals(requests[0], requests[1])
@@ -147,6 +210,7 @@ class DeclutterLeaveAndBatchJourneyTest {
         rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 1").assertIsEnabled()
         rule.onNodeWithText("1 set aside").assertExists()
         saveUiEvidence("declutter-1195-D-between-rounds-light.png")
+        captureReviewVariants("D-between-rounds", appearance, "Delete 1", true)
         rule.onNodeWithTag("atlas-declutter-trash").performClick()
         rule.runOnIdle { assertEquals(records.drop(200), requests[2]); verifying = false }
         rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 1").assertIsEnabled()
@@ -186,6 +250,74 @@ class DeclutterLeaveAndBatchJourneyTest {
         rule.awaitWindowSettled()
         rule.onNodeWithTag("atlas-declutter-complete").assertDoesNotExist()
         rule.onNodeWithTag("atlas-declutter-card").assertExists()
+        rule.onNodeWithTag("atlas-declutter-review").performClick()
+        rule.onNodeWithText("No staged files yet").assertIsDisplayed()
+        rule.onNodeWithTag("atlas-declutter-trash").assertIsNotEnabled()
+        rule.onNodeWithText("Return to swiping").assertIsDisplayed()
+        saveUiEvidence("declutter-1195-empty-light.png")
+        rule.onNodeWithText("Return to swiping").performClick()
+        rule.onNodeWithContentDescription("Back to Gallery").performClick()
+        rule.onNodeWithTag("atlas-declutter-leave-dialog").assertDoesNotExist()
+    }
+}
+
+/** Isolated because SystemUI navigation overlays are device-wide. The normal
+ * connected suite does not mutate them; CI launches this class separately. */
+@RunWith(AndroidJUnit4::class)
+class DeclutterGesture1195Test {
+    private val rule = createComposeRule()
+    private val isolated = TestRule { base, _ ->
+        object : Statement() {
+            override fun evaluate() {
+                org.junit.Assume.assumeTrue(
+                    InstrumentationRegistry.getArguments().getString("class")
+                        ?.substringBefore('#') == "nl.atlas.gallery.DeclutterGesture1195Test")
+                base.evaluate()
+            }
+        }
+    }
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(isolated)
+        .around(S24DisplayRule()).around(GestureNavigationOverlayRule()).around(rule)
+
+    @Test fun edgeBackCancelsWithoutLosingOrderAndZeroChoicesExit() {
+        val rows = (1L..3L).map { MediaRecord(it,
+            "content://nl.atlas.gallery.test.invalid/1195/gesture/$it", "Gesture-$it",
+            "Pictures/ATLAS-Synthetic-1195/", it * 1024, it, false) }
+        var generation by mutableIntStateOf(0)
+        var exited by mutableStateOf(false)
+        var submitted: List<MediaRecord>? = null
+        rule.setContent {
+            AtlasGalleryTheme(dark = false) {
+                key(generation) {
+                    if (exited) Text("Exited") else DeclutterScreen("Pictures/ATLAS-Synthetic-1195/",
+                        rows, onExit = { exited = true }, onTrashRequest = { submitted = it })
+                }
+            }
+        }
+        fun edgeBack() {
+            rule.awaitWindowSettled()
+            assertEquals("2", testShell("settings get secure navigation_mode").trim())
+            val metrics = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics
+            testShell("input swipe 1 ${metrics.heightPixels / 2} ${metrics.widthPixels / 2} ${metrics.heightPixels / 2} 300")
+        }
+        repeat(2) { rule.onNodeWithTag("atlas-declutter-discard").performClick() }
+        edgeBack()
+        rule.awaitThat("gesture discard guard") { rule.exists(hasTestTag("atlas-declutter-leave-dialog")) }
+        rule.onNodeWithText("Your 2 set-aside choices will be lost.").assertExists()
+        saveUiEvidence("declutter-1195-real-A-gesture.png")
+        rule.onNodeWithTag("atlas-declutter-leave-stay").performClick()
+        rule.onNodeWithText("Review staged (2)").assertExists()
+        rule.onNodeWithTag("atlas-declutter-review").performClick()
+        rule.onNodeWithTag("atlas-declutter-trash").performClick()
+        rule.runOnIdle {
+            assertEquals(rows.take(2), submitted)
+            generation++
+            submitted = null
+        }
+        edgeBack()
+        rule.awaitThat("zero choices exits immediately") { rule.exists(hasText("Exited")) }
+        rule.onNodeWithTag("atlas-declutter-leave-dialog").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(null, submitted) }
     }
 }
 
@@ -309,7 +441,44 @@ class DeclutterActualTrashJourneyTest {
     }
 }
 
-private class DeclutterBatchFixtures : TestRule {
+/** Real host validation failure: a staged synthetic row changes after review. */
+@RunWith(AndroidJUnit4::class)
+class DeclutterValidationError1195Test {
+    private val fixtures = DeclutterBatchFixtures(1)
+    private val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(KeyboardRule())
+        .around(S24DisplayRule()).around(fixtures).around(rule)
+
+    @Test fun changedRowRejectsConsentAndRetainsChoice() {
+        rule.openAlbumsSection()
+        val album = hasTestTag("atlas-album-card") and hasText(fixtures.album, substring = true)
+        rule.awaitThat("synthetic validation album", timeoutMs = 60_000L) { rule.exists(album) }
+        rule.tap(album) { rule.exists(hasTestTag("atlas-header-more")) }
+        rule.tap(hasTestTag("atlas-header-more")) { rule.exists(hasTestTag("atlas-open-declutter")) }
+        rule.tap(hasTestTag("atlas-open-declutter")) { rule.exists(hasTestTag("atlas-declutter-discard")) }
+        rule.onNodeWithTag("atlas-declutter-discard").performClick()
+        rule.onNodeWithTag("atlas-declutter-review").performClick()
+        val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+        assertEquals(1, resolver.update(fixtures.uris.values.single(), ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "ATLAS_1195_changed.png")
+        }, null, null))
+        val automation = interactiveUiAutomation()
+        val event = automation.executeAndWaitForEvent({
+            rule.onNodeWithTag("atlas-declutter-trash").performClick()
+        }, { e ->
+            e.eventType == android.view.accessibility.AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED &&
+                e.text.any { it.contains("Selected files changed or became inaccessible") }
+        }, 15_000L)
+        try {
+            saveUiEvidence("declutter-1195-validation-error-light.png")
+        } finally { event.recycle() }
+        rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 1").assertIsEnabled()
+        rule.onNodeWithText("1 set aside").assertExists()
+        fixtures.assertTrashed(emptySet())
+    }
+}
+
+private class DeclutterBatchFixtures(private val count: Int = 201) : TestRule {
     val album = "ATLAS-Declutter-1195-" + java.util.UUID.randomUUID().toString().take(8)
     val uris = linkedMapOf<String, Uri>()
     val ids: Set<Long> get() = uris.values.mapTo(HashSet()) { ContentUris.parseId(it) }
@@ -324,7 +493,7 @@ private class DeclutterBatchFixtures : TestRule {
                 clearGalleryInventoryCacheForTest(context)
                 val resolver = context.contentResolver
                 try {
-                    repeat(201) { index ->
+                    repeat(count) { index ->
                         val name = "ATLAS_1195_${index.toString().padStart(3, '0')}.png"
                         val uri = requireNotNull(resolver.insert(
                             MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
