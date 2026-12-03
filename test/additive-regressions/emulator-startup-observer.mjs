@@ -25,7 +25,10 @@ const fake = [
   '  "logcat -b all -v threadtime")',
   '    echo "EARLY BUFFERED boot event [unknown=opaque]"',
   '    if [[ $mode == broken ]]; then echo "transport disconnected: exact reason [42]" >&2; exit 42; fi',
-  '    if [[ $mode == exit-* ]]; then echo "natural child exit ${mode#exit-} raw" >&2; exit "${mode#exit-}"; fi',
+  '    if [[ $mode == exit-* ]]; then',
+  '      while [[ ! -e "$FAKE_ROOT/release" ]]; do sleep 0.05; done',
+  '      echo "natural child exit ${mode#exit-} raw" >&2; exit "${mode#exit-}"',
+  '    fi',
   '    if [[ $mode == gated ]]; then',
   '      while [[ ! -e "$FAKE_ROOT/release" ]]; do sleep 0.05; done',
   '      echo "gated child exit 73 raw" >&2; exit 73',
@@ -163,6 +166,7 @@ test('TERM after completed wait preserves exact child status and never re-waits'
     const f = await fixture(t, 'completed');
     await f.mode('exit-' + code);
     await f.run('start');
+    await writeFile(join(f.root, 'release'), '');
     await eventually(async () => (await read(join(f.out, 'observer.stopped'))).trim() !== '', 'worker terminal record');
     const status = await f.status();
     const child = status.match(/adb logcat pid=(\d+)/)?.[1];
