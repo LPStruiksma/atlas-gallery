@@ -21,19 +21,26 @@ import android.util.Log;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import nl.atlas.mediaprobe.common.Limit1AAttemptTracker.Attempt;
+import nl.atlas.mediaprobe.common.Limit1AFailureLog;
 
 /**
  * LIMIT-1A (#1290) isolated synthetic probe across API 30, 33, and 35:
+ * - Self-checks: on-device late-callback isolation & multi-failure raw diagnostic retention.
  * - Phase 1: T/F/W request construction matrix (200..5000) on API 30/33 (API 35 carried from #1292).
  * - Phase 2: ACTION_SEND_MULTIPLE / ClipData transport boundary to independent receiver UID.
  * - Phase 3: Cross-UID native consent launch, approve/cancel, Move RELATIVE_PATH update,
@@ -42,6 +49,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class Limit1AProbe extends Instrumentation {
     private static final String TAG = "AtlasLimit1A";
+    private static final String PRODUCER_FAILURE_ARTIFACT = "limit1a-producer-failures.log";
     private static final String SRC_REL_PATH = "Pictures/AtlasLimit1ASrc/";
     private static final String MOVE_DEST_REL_PATH = "Pictures/AtlasLimit1AMoveDest/";
     private static final String COPY_DEST_REL_PATH = "Pictures/AtlasLimit1ACopyDest/";
@@ -49,6 +57,8 @@ public final class Limit1AProbe extends Instrumentation {
     private final List<Uri> allCreated = new ArrayList<Uri>();
     private ContentResolver resolver;
     private Context context;
+    private Limit1AFailureLog producerFailureLog;
+    private File producerFailureFile;
     private byte[] photoBytes;
     private String photoHash;
     private String runNonce;
@@ -80,6 +90,16 @@ public final class Limit1AProbe extends Instrumentation {
         return sb.toString();
     }
 
+    private static String readUtf8File(File file) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+        }
+        return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    }
+
     private String hashUri(Uri uri) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         try (InputStream in = resolver.openInputStream(uri)) {
@@ -104,6 +124,10 @@ public final class Limit1AProbe extends Instrumentation {
     }
 
     private Uri insertPhoto(String tag, String relPath) throws Exception {
+        return insertPhotoWithBytes(tag, relPath, photoBytes);
+    }
+
+    private Uri insertPhotoWithBytes(String tag, String relPath, byte[] bytes) throws Exception {
         Uri collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
         ContentValues cv = new ContentValues();
         cv.put(MediaStore.MediaColumns.DISPLAY_NAME, "L1A-" + runNonce + "-" + tag + ".jpg");
@@ -115,7 +139,7 @@ public final class Limit1AProbe extends Instrumentation {
         allCreated.add(uri);
         try (OutputStream out = resolver.openOutputStream(uri)) {
             require(out != null, "null output stream for " + uri);
-            out.write(photoBytes);
+            out.write(bytes);
         }
         ContentValues pub = new ContentValues();
         pub.put(MediaStore.MediaColumns.IS_PENDING, 0);
@@ -233,8 +257,8 @@ public final class Limit1AProbe extends Instrumentation {
             try {
                 try {
                     context.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                } catch (Throwable ignored) {
-                    // Best-effort revoke before delete.
+                } catch (Throwable t) {
+                    Log.w(TAG, "cleanup_revoke_error uri=" + uri + "\n" + Limit1AFailureLog.stackTraceOf(t));
                 }
                 int deleted = Build.VERSION.SDK_INT >= 30
                     ? resolver.delete(uri, deleteArgs)
@@ -245,8 +269,8 @@ public final class Limit1AProbe extends Instrumentation {
                     untrash.put(MediaStore.MediaColumns.IS_PENDING, 0);
                     try {
                         resolver.update(uri, untrash, null, null);
-                    } catch (Throwable ignored) {
-                        // Fall through to delete attempt.
+                    } catch (Throwable t) {
+                        Log.w(TAG, "cleanup_untrash_error uri=" + uri + "\n" + Limit1AFailureLog.stackTraceOf(t));
                     }
                     deleted = resolver.delete(uri, null, null);
                 }
@@ -258,7 +282,7 @@ public final class Limit1AProbe extends Instrumentation {
                 }
             } catch (Throwable t) {
                 cleanupFailed++;
-                note("cleanup_exception uri=" + uri + "\n" + Log.getStackTraceString(t));
+                note("cleanup_exception uri=" + uri + "\n" + Limit1AFailureLog.stackTraceOf(t));
             }
         }
     }
@@ -267,6 +291,243 @@ public final class Limit1AProbe extends Instrumentation {
         long[] ids = new long[uris.size()];
         for (int i = 0; i < uris.size(); i++) ids[i] = ContentUris.parseId(uris.get(i));
         return ids;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Attempt<Intent> launchShareSync(final Limit1AHostActivity host, final List<Uri> uris,
+            final Uri sentinel, final boolean includeExtraStream, final String label, final long testDelayMs) {
+        final Attempt<Intent>[] holder = (Attempt<Intent>[]) new Attempt[1];
+        runOnMainSync(new Runnable() {
+            @Override public void run() {
+                holder[0] = host.launchShare(uris, sentinel, photoHash, includeExtraStream, label, testDelayMs);
+            }
+        });
+        return holder[0];
+    }
+
+    @SuppressWarnings("unchecked")
+    private Attempt<Intent> launchShareSelfCheckSync(final Limit1AHostActivity host,
+            final List<Uri> grantedUris, final List<Uri> ungrantedUris,
+            final boolean appendNullClipItem, final Uri sentinel, final String label) {
+        final Attempt<Intent>[] holder = (Attempt<Intent>[]) new Attempt[1];
+        runOnMainSync(new Runnable() {
+            @Override public void run() {
+                holder[0] = host.launchShareSelfCheck(
+                    grantedUris, ungrantedUris, appendNullClipItem, sentinel, photoHash, label);
+            }
+        });
+        return holder[0];
+    }
+
+    @SuppressWarnings("unchecked")
+    private Attempt<Intent> launchConsentSync(final Limit1AHostActivity host, final String op,
+            final long[] ids, final String destPath, final String label) {
+        final Attempt<Intent>[] holder = (Attempt<Intent>[]) new Attempt[1];
+        runOnMainSync(new Runnable() {
+            @Override public void run() {
+                holder[0] = host.launchConsent(op, ids, destPath, label);
+            }
+        });
+        return holder[0];
+    }
+
+    @SuppressWarnings("unchecked")
+    private Attempt<Intent> launchMoveSelfCheckSync(final Limit1AHostActivity host,
+            final long[] ids, final String destPath, final String label) {
+        final Attempt<Intent>[] holder = (Attempt<Intent>[]) new Attempt[1];
+        runOnMainSync(new Runnable() {
+            @Override public void run() {
+                holder[0] = host.launchMoveSelfCheck(ids, destPath, label);
+            }
+        });
+        return holder[0];
+    }
+
+    private boolean retireAttemptSync(final Limit1AHostActivity host, final Attempt<Intent> attempt,
+            final boolean finishChildActivity) {
+        final boolean[] retired = new boolean[1];
+        runOnMainSync(new Runnable() {
+            @Override public void run() {
+                retired[0] = host.retireTimedOutAttempt(attempt, finishChildActivity);
+            }
+        });
+        return retired[0];
+    }
+
+    private void runRegressionSelfChecks(Limit1AHostActivity host, Uri sentinel) throws Exception {
+        // 1) On-device late-callback isolation self-check across real cross-UID Activity launches.
+        List<Uri> cbUris = new ArrayList<Uri>(2);
+        try {
+            Uri p0 = insertPhoto("sc-cb-0", SRC_REL_PATH);
+            Uri p1 = insertPhoto("sc-cb-1", SRC_REL_PATH);
+            cbUris.add(p0);
+            cbUris.add(p1);
+
+            int ignoredBefore = host.getIgnoredCallbackEvents().size();
+            List<Uri> oneUri = Arrays.asList(p0);
+            List<Uri> twoUris = Arrays.asList(p0, p1);
+
+            Attempt<Intent> attemptA = launchShareSync(host, oneUri, sentinel, true, "selfcheck_late_A", 2000L);
+            boolean finishedA = attemptA.done.await(300L, TimeUnit.MILLISECONDS);
+            require(!finishedA, "selfcheck attemptA should time out before 2000ms receiver delay");
+            boolean retiredA = retireAttemptSync(host, attemptA, false);
+            require(retiredA, "selfcheck attemptA must transition ACTIVE -> TIMED_OUT_RETIRED");
+
+            // Attempt B starts while Attempt A's receiver is still running and will finish at ~2000ms.
+            Attempt<Intent> attemptB = launchShareSync(host, twoUris, sentinel, true, "selfcheck_late_B", 3500L);
+            require(attemptA.requestCode != attemptB.requestCode, "distinct attempts must have distinct requestCodes");
+            require(!attemptA.attemptId.equals(attemptB.attemptId), "distinct attempts must have distinct attemptIds");
+
+            boolean finishedB = attemptB.done.await(20L, TimeUnit.SECONDS);
+            require(finishedB, "selfcheck attemptB timed out waiting for its own result");
+            Intent resB = attemptB.getResultData();
+            require(resB != null, "selfcheck attemptB result must be non-null");
+            String echoedB = resB.getStringExtra("attemptId");
+            int clipCountB = resB.getIntExtra("clipCount", -1);
+            int readableB = resB.getIntExtra("readableCount", -1);
+            require(attemptB.attemptId.equals(echoedB),
+                "selfcheck attemptB attemptId mismatch: expected=" + attemptB.attemptId + " actual=" + echoedB);
+            require(clipCountB == 2 && readableB == 2,
+                "selfcheck attemptB contaminated by attemptA: clipCount=" + clipCountB + " readable=" + readableB);
+
+            // Wait briefly if attemptA's late callback is still in flight on the main looper.
+            long waitIgnoredUntil = SystemClock.elapsedRealtime() + 3000L;
+            boolean sawAttemptAIgnored = false;
+            while (SystemClock.elapsedRealtime() < waitIgnoredUntil) {
+                List<String> events = host.getIgnoredCallbackEvents();
+                for (int i = ignoredBefore; i < events.size(); i++) {
+                    String ev = events.get(i);
+                    if (ev.contains("LATE_CALLBACK_RETIRED_ATTEMPT") && ev.contains(attemptA.attemptId)) {
+                        sawAttemptAIgnored = true;
+                        break;
+                    }
+                }
+                if (sawAttemptAIgnored) break;
+                SystemClock.sleep(100L);
+            }
+            require(sawAttemptAIgnored,
+                "Expected raw LATE_CALLBACK_RETIRED_ATTEMPT diagnostic for " + attemptA.attemptId +
+                    " in " + host.getIgnoredCallbackEvents());
+
+            // Also verify production retirement path with finishActivity(requestCode) enabled.
+            Attempt<Intent> attemptC = launchShareSync(host, oneUri, sentinel, true, "selfcheck_retire_finish", 1500L);
+            boolean finishedC = attemptC.done.await(200L, TimeUnit.MILLISECONDS);
+            require(!finishedC, "selfcheck attemptC should time out before 1500ms receiver delay");
+            boolean retiredC = retireAttemptSync(host, attemptC, true);
+            require(retiredC, "selfcheck attemptC must retire cleanly with finishActivity");
+            SystemClock.sleep(500L);
+
+            note("selfcheck_late_callback status=PASS attemptA=" + attemptA.attemptId +
+                " reqA=" + attemptA.requestCode + " attemptB=" + attemptB.attemptId +
+                " reqB=" + attemptB.requestCode + " clipCountB=" + clipCountB +
+                " attemptC=" + attemptC.attemptId + " ignoredEvents=" + host.getIgnoredCallbackEvents().size());
+        } finally {
+            cleanupUris(cbUris);
+        }
+
+        // 2) On-device multi-failure raw diagnostic retention self-check (Copy, Share, Move).
+        List<Uri> mfCreated = new ArrayList<Uri>(4);
+        List<Uri> mfCopyDest = new ArrayList<Uri>(2);
+        try {
+            Uri validPhoto = insertPhoto("sc-mf-valid", SRC_REL_PATH);
+            mfCreated.add(validPhoto);
+            byte[] alteredBytes = Arrays.copyOf(photoBytes, photoBytes.length + 1);
+            alteredBytes[alteredBytes.length - 1] = (byte) 0x5A;
+            Uri mismatchPhoto = insertPhotoWithBytes("sc-mf-mismatch", SRC_REL_PATH, alteredBytes);
+            mfCreated.add(mismatchPhoto);
+            Uri ungranted1 = insertPhoto("sc-mf-ungranted-1", SRC_REL_PATH);
+            mfCreated.add(ungranted1);
+            Uri ungranted2 = insertPhoto("sc-mf-ungranted-2", SRC_REL_PATH);
+            mfCreated.add(ungranted2);
+
+            Uri collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+
+            // 2a) Copy multi-failure: 2 distinct unreadable URIs + 1 valid URI.
+            Uri badCopy1 = ContentUris.withAppendedId(collection, 999999991L);
+            Uri badCopy2 = Uri.parse("content://nl.atlas.mediaprobe.nonexistent/bad-copy-item-2");
+            CopyBatchResult copyRes = executeCopyBatch(
+                "selfcheck-copy-multi",
+                Arrays.asList(badCopy1, validPhoto, badCopy2),
+                mfCopyDest,
+                "sc-copy");
+            require(copyRes.copied == 1 && copyRes.failed == 2 && copyRes.failureRecordCount == 2,
+                "selfcheck copy expected copied=1 failed=2 got copied=" + copyRes.copied +
+                    " failed=" + copyRes.failed + " records=" + copyRes.failureRecordCount);
+            require(copyRes.boundedSummary != null &&
+                copyRes.boundedSummary.contains("BOUNDED_SUMMARY showing=1_of_2") &&
+                copyRes.boundedSummary.contains(PRODUCER_FAILURE_ARTIFACT),
+                "selfcheck copy bounded summary invalid: " + copyRes.boundedSummary);
+            String producerRaw = readUtf8File(producerFailureFile);
+            require(producerRaw.contains("attemptId=selfcheck-copy-multi") &&
+                producerRaw.contains("itemIndex=0") && producerRaw.contains("999999991") &&
+                producerRaw.contains("itemIndex=2") && producerRaw.contains("bad-copy-item-2") &&
+                producerRaw.contains("stackTrace:"),
+                "selfcheck producer raw failure log missing one or more distinct Copy failures");
+
+            // 2b) Share multi-failure: 1 valid + 1 hash_mismatch + 1 null URI + 2 distinct ungranted URIs.
+            Attempt<Intent> shareAttempt = launchShareSelfCheckSync(
+                host,
+                Arrays.asList(validPhoto, mismatchPhoto),
+                Arrays.asList(ungranted1, ungranted2),
+                true,
+                sentinel,
+                "selfcheck_share_multi");
+            require(shareAttempt.done.await(30L, TimeUnit.SECONDS), "selfcheck share timed out");
+            Intent shareRes = shareAttempt.getResultData();
+            require(shareRes != null, "selfcheck share result null");
+            require(shareAttempt.attemptId.equals(shareRes.getStringExtra("attemptId")),
+                "selfcheck share attemptId mismatch");
+            int shareReadable = shareRes.getIntExtra("readableCount", -1);
+            int shareHashMatches = shareRes.getIntExtra("hashMatchCount", -1);
+            int shareReadFailed = shareRes.getIntExtra("readFailedCount", -1);
+            int shareHashMismatches = shareRes.getIntExtra("hashMismatchCount", -1);
+            int shareRecCount = shareRes.getIntExtra("failureRecordCount", -1);
+            String shareBounded = shareRes.getStringExtra("firstReadError");
+            String shareArtifact = shareRes.getStringExtra("failureRecordArtifact");
+            require(shareReadable == 2 && shareHashMatches == 1 &&
+                shareHashMismatches == 1 && shareReadFailed == 3 && shareRecCount == 4,
+                "selfcheck share counts unexpected: readable=" + shareReadable +
+                    " hashMatches=" + shareHashMatches + " hashMismatches=" + shareHashMismatches +
+                    " readFailed=" + shareReadFailed + " recordCount=" + shareRecCount);
+            require(shareBounded != null &&
+                shareBounded.contains("BOUNDED_SUMMARY showing=1_of_4") &&
+                "limit1a-receiver-failures.log".equals(shareArtifact) &&
+                shareBounded.contains("fullRecordArtifact=limit1a-receiver-failures.log"),
+                "selfcheck share bounded summary invalid: " + shareBounded);
+
+            // 2c) Move multi-failure: 2 distinct ungranted producer URIs + 1 nonexistent MediaStore ID.
+            long[] badMoveIds = new long[]{
+                ContentUris.parseId(ungranted1),
+                ContentUris.parseId(ungranted2),
+                999999993L
+            };
+            Attempt<Intent> moveAttempt = launchMoveSelfCheckSync(
+                host, badMoveIds, MOVE_DEST_REL_PATH, "selfcheck_move_multi");
+            require(moveAttempt.done.await(30L, TimeUnit.SECONDS), "selfcheck move timed out");
+            Intent moveRes = moveAttempt.getResultData();
+            require(moveRes != null, "selfcheck move result null");
+            require(moveAttempt.attemptId.equals(moveRes.getStringExtra("attemptId")),
+                "selfcheck move attemptId mismatch");
+            int moveUpdated = moveRes.getIntExtra("moveUpdatedCount", -1);
+            int moveFailed = moveRes.getIntExtra("moveFailedCount", -1);
+            int moveRecCount = moveRes.getIntExtra("failureRecordCount", -1);
+            String moveBounded = moveRes.getStringExtra("moveFirstError");
+            require(moveUpdated == 0 && moveFailed == 3 && moveRecCount == 3,
+                "selfcheck move counts unexpected: updated=" + moveUpdated +
+                    " failed=" + moveFailed + " recordCount=" + moveRecCount);
+            require(moveBounded != null &&
+                moveBounded.contains("BOUNDED_SUMMARY showing=1_of_3") &&
+                moveBounded.contains("fullRecordArtifact=limit1a-receiver-failures.log"),
+                "selfcheck move bounded summary invalid: " + moveBounded);
+
+            note("selfcheck_multi_failure status=PASS copyFailures=2 shareFailures=4 moveFailures=3" +
+                " shareAttempt=" + shareAttempt.attemptId + " moveAttempt=" + moveAttempt.attemptId);
+        } finally {
+            cleanupUris(mfCopyDest);
+            cleanupUris(mfCreated);
+        }
+
+        checkSentinelActive(sentinel, "selfchecks_end");
     }
 
     private void runConstructionMatrix(List<Uri> pool, Uri sentinel) throws Exception {
@@ -307,7 +568,7 @@ public final class Limit1AProbe extends Instrumentation {
         } catch (Throwable t) {
             note("phase1_construct op=" + op + " n=" + n + " result=ERROR errorClass=" +
                 t.getClass().getName() + " ms=" + (SystemClock.elapsedRealtime() - t0) +
-                " launch=NOT_LAUNCHED\n" + Log.getStackTraceString(t));
+                " launch=NOT_LAUNCHED\n" + Limit1AFailureLog.stackTraceOf(t));
         }
     }
 
@@ -318,38 +579,48 @@ public final class Limit1AProbe extends Instrumentation {
         }
         final List<Uri> sub = new ArrayList<Uri>(pool.subList(0, n));
         long t0 = SystemClock.elapsedRealtime();
-        runOnMainSync(new Runnable() {
-            @Override public void run() {
-                host.launchShare(sub, sentinel, photoHash, includeExtraStream);
-            }
-        });
-        boolean finished = host.done.await(90, TimeUnit.SECONDS);
+        Attempt<Intent> attempt = launchShareSync(host, sub, sentinel, includeExtraStream, label + "_n" + n, 0L);
+        boolean finished = attempt.done.await(90, TimeUnit.SECONDS);
         long totalMs = SystemClock.elapsedRealtime() - t0;
         String mode = includeExtraStream ? "share" : "share-clipdata-only";
         if (!finished) {
-            note("phase2_share label=" + label + " mode=" + mode + " n=" + n +
-                " parcelBytes=" + host.lastParcelBytes + " outcome=TIMEOUT totalMs=" + totalMs);
+            boolean retired = retireAttemptSync(host, attempt, true);
+            if (retired) {
+                note("phase2_share attemptId=" + attempt.attemptId + " requestCode=" + attempt.requestCode +
+                    " label=" + label + " mode=" + mode + " n=" + n +
+                    " parcelBytes=" + attempt.getParcelBytes() + " outcome=TIMEOUT_RETIRED totalMs=" + totalMs);
+                return false;
+            }
+        }
+        if (attempt.getLaunchError() != null) {
+            note("phase2_share attemptId=" + attempt.attemptId + " requestCode=" + attempt.requestCode +
+                " label=" + label + " mode=" + mode + " n=" + n +
+                " parcelBytes=" + attempt.getParcelBytes() + " outcome=LAUNCH_ERROR errorClass=" +
+                attempt.getLaunchError().getClass().getName() + " totalMs=" + totalMs + "\n" +
+                Limit1AFailureLog.stackTraceOf(attempt.getLaunchError()));
             return false;
         }
-        if (host.launchError != null) {
-            note("phase2_share label=" + label + " mode=" + mode + " n=" + n +
-                " parcelBytes=" + host.lastParcelBytes + " outcome=LAUNCH_ERROR errorClass=" +
-                host.launchError.getClass().getName() + " totalMs=" + totalMs + "\n" +
-                Log.getStackTraceString(host.launchError));
-            return false;
-        }
-        Intent res = host.result;
+        Intent res = attempt.getResultData();
         if (res == null) {
-            note("phase2_share label=" + label + " mode=" + mode + " n=" + n +
-                " parcelBytes=" + host.lastParcelBytes + " outcome=NULL_RESULT resultCode=" +
-                host.resultCode + " totalMs=" + totalMs);
+            note("phase2_share attemptId=" + attempt.attemptId + " requestCode=" + attempt.requestCode +
+                " label=" + label + " mode=" + mode + " n=" + n +
+                " parcelBytes=" + attempt.getParcelBytes() + " outcome=NULL_RESULT resultCode=" +
+                attempt.getResultCode() + " totalMs=" + totalMs);
             return false;
         }
+        String echoedAttemptId = res.getStringExtra("attemptId");
+        require(attempt.attemptId.equals(echoedAttemptId),
+            "Share callback attemptId mismatch: expected=" + attempt.attemptId + " actual=" + echoedAttemptId);
         String status = res.getStringExtra("status");
         int clipCount = res.getIntExtra("clipCount", -1);
         int extraCount = res.getIntExtra("extraStreamCount", -1);
         int readable = res.getIntExtra("readableCount", -1);
         int hashMatches = res.getIntExtra("hashMatchCount", -1);
+        int readFailed = res.getIntExtra("readFailedCount", 0);
+        int hashMismatches = res.getIntExtra("hashMismatchCount", 0);
+        int failureRecordCount = res.getIntExtra("failureRecordCount", 0);
+        String failureRecordArtifact = res.getStringExtra("failureRecordArtifact");
+        String failureRecordWriteError = res.getStringExtra("failureRecordWriteError");
         int receiverUid = res.getIntExtra("uid", -1);
         String sentinelDenial = res.getStringExtra("sentinelDenial");
         String firstErr = res.getStringExtra("firstReadError");
@@ -357,20 +628,26 @@ public final class Limit1AProbe extends Instrumentation {
         boolean ok = "RECEIVED".equals(status) && clipCount == n &&
             (!includeExtraStream || extraCount == n) &&
             readable == n && hashMatches == n &&
+            readFailed == 0 && hashMismatches == 0 && failureRecordCount == 0 &&
             sentinelDenial != null && sentinelDenial.contains("SecurityException");
-        note("phase2_share label=" + label + " mode=" + mode + " n=" + n +
-            " parcelBytes=" + host.lastParcelBytes + " outcome=" + (ok ? "PASS" : "FAIL") +
+        note("phase2_share attemptId=" + attempt.attemptId + " requestCode=" + attempt.requestCode +
+            " label=" + label + " mode=" + mode + " n=" + n +
+            " parcelBytes=" + attempt.getParcelBytes() + " outcome=" + (ok ? "PASS" : "FAIL") +
             " status=" + status + " receiverUid=" + receiverUid +
             " clipCount=" + clipCount + " extraStreamCount=" + extraCount +
             " readable=" + readable + " hashMatches=" + hashMatches +
+            " readFailed=" + readFailed + " hashMismatches=" + hashMismatches +
+            " failureRecordCount=" + failureRecordCount +
+            (failureRecordArtifact != null ? " failureRecordArtifact=" + failureRecordArtifact : "") +
             " sentinelDenial=" + sentinelDenial + " totalMs=" + totalMs +
             (firstErr != null ? " firstReadError=" + firstErr : "") +
+            (failureRecordWriteError != null ? "\nfailureRecordWriteError=" + failureRecordWriteError : "") +
             (err != null ? "\n" + err : ""));
         for (Uri u : sub) {
             try {
                 context.revokeUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } catch (Throwable ignored) {
-                // Best-effort revoke between share attempts.
+            } catch (Throwable t) {
+                Log.w(TAG, "share_revoke_error uri=" + u + "\n" + Limit1AFailureLog.stackTraceOf(t));
             }
         }
         return ok;
@@ -486,20 +763,17 @@ public final class Limit1AProbe extends Instrumentation {
     private void runConsentCase(final Limit1AHostActivity host, final String op, int n,
             final boolean approve, Uri sentinel) throws Exception {
         final String destPath = ("move".equals(op) || "write".equals(op)) ? MOVE_DEST_REL_PATH : null;
+        String caseLabel = op + "_" + (approve ? "ok" : "no") + "_" + n;
         List<Uri> batch = insertBatch("c-" + op + "-" + (approve ? "ok" : "no") + "-" + n, n, SRC_REL_PATH);
         try {
             final long[] ids = extractIds(batch);
             long t0 = SystemClock.elapsedRealtime();
-            runOnMainSync(new Runnable() {
-                @Override public void run() {
-                    host.launchConsent(op, ids, destPath);
-                }
-            });
+            Attempt<Intent> attempt = launchConsentSync(host, op, ids, destPath, caseLabel);
             UiAutomation ui = getUiAutomation();
             boolean clicked = false;
             String dialogSummary = "NONE";
             long deadline = SystemClock.elapsedRealtime() + 25000L;
-            while (SystemClock.elapsedRealtime() < deadline && host.done.getCount() > 0) {
+            while (SystemClock.elapsedRealtime() < deadline && attempt.done.getCount() > 0) {
                 List<AccessibilityNodeInfo> roots = new ArrayList<AccessibilityNodeInfo>();
                 List<AccessibilityWindowInfo> windows = ui.getWindows();
                 if (windows != null) {
@@ -538,30 +812,47 @@ public final class Limit1AProbe extends Instrumentation {
                 if (clicked) break;
                 SystemClock.sleep(200);
             }
-            boolean finished = host.done.await(150, TimeUnit.SECONDS);
+            boolean finished = attempt.done.await(150, TimeUnit.SECONDS);
             long totalMs = SystemClock.elapsedRealtime() - t0;
             if (!finished) {
-                StringBuilder dump = new StringBuilder();
-                AccessibilityNodeInfo active = ui.getRootInActiveWindow();
-                if (active != null) {
-                    try {
-                        List<String> texts = new ArrayList<String>();
-                        List<String> buttons = new ArrayList<String>();
-                        collectNodeInfo(active, texts, buttons);
-                        dump.append("activePkg=").append(active.getPackageName())
-                            .append(" texts=").append(texts).append(" buttons=").append(buttons);
-                    } finally {
-                        active.recycle();
+                boolean retired = retireAttemptSync(host, attempt, true);
+                if (retired) {
+                    StringBuilder dump = new StringBuilder();
+                    AccessibilityNodeInfo active = ui.getRootInActiveWindow();
+                    if (active != null) {
+                        try {
+                            List<String> texts = new ArrayList<String>();
+                            List<String> buttons = new ArrayList<String>();
+                            collectNodeInfo(active, texts, buttons);
+                            dump.append("activePkg=").append(active.getPackageName())
+                                .append(" texts=").append(texts).append(" buttons=").append(buttons);
+                        } finally {
+                            active.recycle();
+                        }
                     }
+                    note("phase3_consent attemptId=" + attempt.attemptId + " requestCode=" + attempt.requestCode +
+                        " op=" + op + " action=" + (approve ? "APPROVE" : "CANCEL") +
+                        " n=" + n + " dialog=" + dialogSummary + " timeoutDump=[" + dump + "]" +
+                        " outcome=TIMEOUT_RETIRED totalMs=" + totalMs);
+                    ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
+                    SystemClock.sleep(500);
+                    return;
                 }
-                note("phase3_consent op=" + op + " action=" + (approve ? "APPROVE" : "CANCEL") +
-                    " n=" + n + " dialog=" + dialogSummary + " timeoutDump=[" + dump + "]" +
-                    " outcome=TIMEOUT totalMs=" + totalMs);
-                ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
-                SystemClock.sleep(500);
+            }
+            if (attempt.getLaunchError() != null) {
+                note("phase3_consent attemptId=" + attempt.attemptId + " requestCode=" + attempt.requestCode +
+                    " op=" + op + " action=" + (approve ? "APPROVE" : "CANCEL") +
+                    " n=" + n + " outcome=LAUNCH_ERROR errorClass=" +
+                    attempt.getLaunchError().getClass().getName() + " totalMs=" + totalMs + "\n" +
+                    Limit1AFailureLog.stackTraceOf(attempt.getLaunchError()));
                 return;
             }
-            Intent res = host.result;
+            Intent res = attempt.getResultData();
+            if (res != null) {
+                String echoedAttemptId = res.getStringExtra("attemptId");
+                require(attempt.attemptId.equals(echoedAttemptId),
+                    "Consent callback attemptId mismatch: expected=" + attempt.attemptId + " actual=" + echoedAttemptId);
+            }
             String status = res == null ? "NULL_RESULT" : res.getStringExtra("status");
             int consentCode = res == null ? Integer.MIN_VALUE : res.getIntExtra("consentResultCode", Integer.MIN_VALUE);
             long constructMs = res == null ? -1L : res.getLongExtra("constructMs", -1L);
@@ -573,11 +864,15 @@ public final class Limit1AProbe extends Instrumentation {
             int moveFailed = res == null ? -1 : res.getIntExtra("moveFailedCount", -1);
             long moveMs = res == null ? -1L : res.getLongExtra("moveMs", -1L);
             String moveErr = res == null ? null : res.getStringExtra("moveFirstError");
+            int failureRecordCount = res == null ? 0 : res.getIntExtra("failureRecordCount", 0);
+            String failureRecordArtifact = res == null ? null : res.getStringExtra("failureRecordArtifact");
+            String failureRecordWriteError = res == null ? null : res.getStringExtra("failureRecordWriteError");
             String postCancelWrite = res == null ? null : res.getStringExtra("postCancelWrite");
 
             QuerySummary q = queryExactUris(batch, destPath);
             checkSentinelActive(sentinel, "phase3_" + op + "_" + (approve ? "ok" : "no") + "_" + n);
-            note("phase3_consent op=" + op + " action=" + (approve ? "APPROVE" : "CANCEL") +
+            note("phase3_consent attemptId=" + attempt.attemptId + " requestCode=" + attempt.requestCode +
+                " op=" + op + " action=" + (approve ? "APPROVE" : "CANCEL") +
                 " n=" + n + " status=" + status + " constructMs=" + constructMs +
                 " creator=" + creatorPkg + " creatorUid=" + creatorUid +
                 " dialogClicked=" + clicked + " dialog=[" + dialogSummary + "]" +
@@ -586,70 +881,93 @@ public final class Limit1AProbe extends Instrumentation {
                 " fav=" + q.favorited + " inSrc=" + q.inSrcPath + " inDest=" + q.inDestPath +
                 " ownerMatch=" + q.ownerMatch + " sizeMatch=" + q.sizeMatch + "]" +
                 (moveUpdated >= 0 ? " move=[updated=" + moveUpdated + " failed=" + moveFailed + " ms=" + moveMs + "]" : "") +
+                (failureRecordCount > 0 ? " failureRecordCount=" + failureRecordCount +
+                    " failureRecordArtifact=" + failureRecordArtifact : "") +
                 (postCancelWrite != null ? " postCancelWrite=" + postCancelWrite : "") +
                 (errClass != null ? " errorClass=" + errClass : "") +
                 (moveErr != null ? "\nmoveFirstError=" + moveErr : "") +
+                (failureRecordWriteError != null ? "\nfailureRecordWriteError=" + failureRecordWriteError : "") +
                 (err != null ? "\n" + err : ""));
         } finally {
             cleanupUris(batch);
         }
     }
 
+    private static final class CopyBatchResult {
+        int copied;
+        int failed;
+        long elapsedMs;
+        int failureRecordCount;
+        String boundedSummary;
+        String writeError;
+    }
+
+    private CopyBatchResult executeCopyBatch(String attemptId, List<Uri> src, List<Uri> destOut, String namePrefix) {
+        long t0 = SystemClock.elapsedRealtime();
+        Uri collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        Limit1AFailureLog.AttemptRecorder recorder = producerFailureLog.beginAttempt(attemptId, "copy");
+        CopyBatchResult result = new CopyBatchResult();
+        for (int i = 0; i < src.size(); i++) {
+            Uri sourceUri = src.get(i);
+            Uri created = null;
+            try {
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.MediaColumns.DISPLAY_NAME,
+                    "L1A-" + namePrefix + "-" + runNonce + "-" + i + ".jpg");
+                cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+                cv.put(MediaStore.MediaColumns.RELATIVE_PATH, COPY_DEST_REL_PATH);
+                cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                created = resolver.insert(collection, cv);
+                require(created != null, "copy insert null at " + i);
+                allCreated.add(created);
+                destOut.add(created);
+                long total = 0L;
+                try (InputStream in = resolver.openInputStream(sourceUri);
+                     OutputStream out = resolver.openOutputStream(created, "w")) {
+                    require(in != null && out != null, "null stream at " + i);
+                    byte[] buf = new byte[8192];
+                    int read;
+                    while ((read = in.read(buf)) != -1) {
+                        out.write(buf, 0, read);
+                        total += read;
+                    }
+                }
+                require(total == photoBytes.length, "short copy " + total + " != " + photoBytes.length);
+                ContentValues pub = new ContentValues();
+                pub.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                require(resolver.update(created, pub, null, null) == 1, "copy publish failed at " + i);
+                result.copied++;
+            } catch (Throwable t) {
+                result.failed++;
+                recorder.recordFailure(i, String.valueOf(sourceUri), "destUri=" + created, t);
+            }
+        }
+        result.elapsedMs = SystemClock.elapsedRealtime() - t0;
+        result.failureRecordCount = recorder.getFailureCount();
+        result.boundedSummary = recorder.boundedSummary(PRODUCER_FAILURE_ARTIFACT, TAG);
+        result.writeError = recorder.getWriteError();
+        return result;
+    }
+
     private void runCopyCase(int n, Uri sentinel) throws Exception {
         List<Uri> src = insertBatch("copy-src-" + n, n, SRC_REL_PATH);
         List<Uri> dest = new ArrayList<Uri>(n);
         try {
-            long t0 = SystemClock.elapsedRealtime();
-            Uri collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-            int copied = 0;
-            int failed = 0;
-            String firstError = null;
-            for (int i = 0; i < src.size(); i++) {
-                Uri sourceUri = src.get(i);
-                Uri created = null;
-                try {
-                    ContentValues cv = new ContentValues();
-                    cv.put(MediaStore.MediaColumns.DISPLAY_NAME, "L1A-copy-" + runNonce + "-" + n + "-" + i + ".jpg");
-                    cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
-                    cv.put(MediaStore.MediaColumns.RELATIVE_PATH, COPY_DEST_REL_PATH);
-                    cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
-                    created = resolver.insert(collection, cv);
-                    require(created != null, "copy insert null at " + i);
-                    allCreated.add(created);
-                    dest.add(created);
-                    long total = 0L;
-                    try (InputStream in = resolver.openInputStream(sourceUri);
-                         OutputStream out = resolver.openOutputStream(created, "w")) {
-                        require(in != null && out != null, "null stream at " + i);
-                        byte[] buf = new byte[8192];
-                        int read;
-                        while ((read = in.read(buf)) != -1) {
-                            out.write(buf, 0, read);
-                            total += read;
-                        }
-                    }
-                    require(total == photoBytes.length, "short copy " + total + " != " + photoBytes.length);
-                    ContentValues pub = new ContentValues();
-                    pub.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                    require(resolver.update(created, pub, null, null) == 1, "copy publish failed at " + i);
-                    copied++;
-                } catch (Throwable t) {
-                    failed++;
-                    if (firstError == null) firstError = "index=" + i + " " + Log.getStackTraceString(t);
-                }
-            }
-            long copyMs = SystemClock.elapsedRealtime() - t0;
+            CopyBatchResult res = executeCopyBatch("phase4-copy-" + n, src, dest, "copy-" + n);
             QuerySummary srcQ = queryExactUris(src, null);
             QuerySummary destQ = queryExactUris(dest, COPY_DEST_REL_PATH);
             boolean hashOk = !dest.isEmpty() && photoHash.equals(hashUri(dest.get(0))) &&
                 photoHash.equals(hashUri(dest.get(dest.size() / 2))) &&
                 photoHash.equals(hashUri(dest.get(dest.size() - 1)));
             checkSentinelActive(sentinel, "phase4_copy_" + n);
-            note("phase4_copy n=" + n + " copied=" + copied + " failed=" + failed + " ms=" + copyMs +
+            note("phase4_copy n=" + n + " copied=" + res.copied + " failed=" + res.failed +
+                " ms=" + res.elapsedMs + " failureRecordCount=" + res.failureRecordCount +
+                " failureRecordArtifact=" + PRODUCER_FAILURE_ARTIFACT +
                 " srcQuery=[found=" + srcQ.found + " active=" + srcQ.active + " inSrc=" + srcQ.inSrcPath + "]" +
                 " destQuery=[found=" + destQ.found + " active=" + destQ.active + " inDest=" + destQ.inDestPath +
                 " sizeMatch=" + destQ.sizeMatch + "] sampleHashMatch=" + hashOk +
-                (firstError != null ? "\nfirstError=" + firstError : ""));
+                (res.boundedSummary != null ? "\nfirstError=" + res.boundedSummary : "") +
+                (res.writeError != null ? "\nfailureRecordWriteError=" + res.writeError : ""));
         } finally {
             cleanupUris(dest);
             cleanupUris(src);
@@ -665,6 +983,13 @@ public final class Limit1AProbe extends Instrumentation {
             context = getTargetContext();
             resolver = context.getContentResolver();
             runNonce = UUID.randomUUID().toString().substring(0, 8);
+            producerFailureFile = new File(context.getFilesDir(), PRODUCER_FAILURE_ARTIFACT);
+            producerFailureLog = new Limit1AFailureLog(producerFailureFile, new Limit1AFailureLog.LineSink() {
+                @Override public void emit(String line) {
+                    note("raw_failure " + line);
+                }
+            });
+            producerFailureLog.ensureInitialized("producer api=" + Build.VERSION.SDK_INT + " runNonce=" + runNonce);
             photoBytes = readAsset("photo.jpg");
             photoHash = sha256(photoBytes);
 
@@ -676,7 +1001,8 @@ public final class Limit1AProbe extends Instrumentation {
                 " producerUid=" + producer.uid + " producerTarget=" + producer.targetSdkVersion +
                 " receiverUid=" + receiver.uid + " receiverTarget=" + receiver.targetSdkVersion +
                 " atlasUid=" + atlas.uid + " atlasTarget=" + atlas.targetSdkVersion +
-                " photoBytes=" + photoBytes.length + " photoSha256=" + photoHash);
+                " photoBytes=" + photoBytes.length + " photoSha256=" + photoHash +
+                " producerFailurePath=" + producerFailureLog.getFilePath());
             require(Process.myUid() == producer.uid && producer.uid != receiver.uid &&
                 producer.uid != atlas.uid && receiver.uid != atlas.uid, "UID separation failed");
 
@@ -686,6 +1012,9 @@ public final class Limit1AProbe extends Instrumentation {
 
             Intent launch = new Intent(context, Limit1AHostActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             host = (Limit1AHostActivity) startActivitySync(launch);
+
+            // On-device regression self-checks (late-callback isolation & multi-failure raw records).
+            runRegressionSelfChecks(host, sentinel);
 
             // Phase 1: T/F/W request construction matrix (API 30 & 33; API 35 carried from #1292).
             runConstructionMatrix(sharedPool, sentinel);
@@ -719,10 +1048,17 @@ public final class Limit1AProbe extends Instrumentation {
             runCopyCase(3, sentinel);
             runCopyCase(501, sentinel);
 
+            List<String> ignoredEvents = host.getIgnoredCallbackEvents();
+            note("callback_correlation_summary retiredCount=" + host.getRetiredCount() +
+                " ignoredCallbackCount=" + ignoredEvents.size());
+            for (String ev : ignoredEvents) {
+                note("callback_event " + ev);
+            }
+
             checkSentinelActive(sentinel, "final");
         } catch (Throwable t) {
             fatal = t;
-            note("FATAL\n" + Log.getStackTraceString(t));
+            note("FATAL\n" + Limit1AFailureLog.stackTraceOf(t));
         } finally {
             if (host != null) {
                 final Limit1AHostActivity h = host;
@@ -731,7 +1067,7 @@ public final class Limit1AProbe extends Instrumentation {
                         @Override public void run() { h.finish(); }
                     });
                 } catch (Throwable t) {
-                    note("host_finish_error\n" + Log.getStackTraceString(t));
+                    note("host_finish_error\n" + Limit1AFailureLog.stackTraceOf(t));
                 }
             }
             cleanupUris(sharedPool);

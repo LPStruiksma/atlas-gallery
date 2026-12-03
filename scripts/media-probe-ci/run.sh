@@ -7,6 +7,8 @@ capture() {
   status=$?
   set +e
   adb logcat -d -v threadtime > "$evidence/logcat.txt" 2>&1
+  adb shell run-as nl.atlas.mediaprobe.producer cat files/limit1a-producer-failures.log > "$evidence/limit1a-producer-failures.log" 2>&1
+  adb shell run-as nl.atlas.mediaprobe.receiver cat files/limit1a-receiver-failures.log > "$evidence/limit1a-receiver-failures.log" 2>&1
   for pkg in nl.atlas.gallery nl.atlas.mediaprobe.producer nl.atlas.mediaprobe.receiver; do
     adb shell dumpsys package "$pkg" > "$evidence/$pkg.txt" 2>&1
   done
@@ -29,3 +31,10 @@ grep -Fx 'INSTRUMENTATION_CODE: -1' "$evidence/instrumentation.txt"
 adb shell am instrument -w -r nl.atlas.mediaprobe.producer/.Limit1AProbe 2>&1 | tee "$evidence/limit1a-instrumentation.txt"
 grep -Fx 'INSTRUMENTATION_RESULT: probe=LIMIT1A_PROBE_PASS' "$evidence/limit1a-instrumentation.txt"
 grep -Fx 'INSTRUMENTATION_CODE: -1' "$evidence/limit1a-instrumentation.txt"
+adb shell run-as nl.atlas.mediaprobe.producer cat files/limit1a-producer-failures.log > "$evidence/limit1a-producer-failures.log"
+adb shell run-as nl.atlas.mediaprobe.receiver cat files/limit1a-receiver-failures.log > "$evidence/limit1a-receiver-failures.log"
+grep -q 'operation=copy' "$evidence/limit1a-producer-failures.log"
+grep -q 'operation=share' "$evidence/limit1a-receiver-failures.log"
+grep -q 'operation=move' "$evidence/limit1a-receiver-failures.log"
+grep -q 'selfcheck_late_callback status=PASS' "$evidence/limit1a-instrumentation.txt"
+grep -q 'selfcheck_multi_failure status=PASS' "$evidence/limit1a-instrumentation.txt"
