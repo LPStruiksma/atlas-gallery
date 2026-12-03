@@ -120,6 +120,8 @@ class AlbumCopyMetadataTest {
                 requireNotNull(resolver.openInputStream(uri)).use { gps(it.readBytes()) }
             }
             val copiedDate = pngCopy?.let { record(it) }
+            val copiedJpgDate = jpgCopy?.let { record(it) }
+            Log.i("ATLAS_PERF10", "COPY-1 JPEG sourceDate=${jpgSource.takenAtMillis} sourceBasis=${jpgSource.dateSource} sourceModified=${jpgSource.modifiedAtSeconds} copyDate=${copiedJpgDate?.takenAtMillis} copyBasis=${copiedJpgDate?.dateSource} copyModified=${copiedJpgDate?.modifiedAtSeconds}")
             val gpsLost = jpgCopy != null && copiedGps != originalGps
             val dateChanged = copiedDate?.let { it.takenAtMillis != pngSource.takenAtMillis }
             // Existing CI captures the synthetic MediaStore diagnostics channel.
@@ -135,7 +137,7 @@ class AlbumCopyMetadataTest {
             assertEquals("Preserve displayed timeline date", pngSource.takenAtMillis, copiedDate?.takenAtMillis)
             assertEquals("Preserve old modified time, not an invented capture date",
                 MediaDateSource.MODIFIED, copiedDate?.dateSource)
-            assertEquals("Keep the original JPEG displayed date", jpgSource.takenAtMillis, record(requireNotNull(jpgCopy)).takenAtMillis)
+            assertEquals("Keep the original JPEG displayed date", jpgSource.takenAtMillis, copiedJpgDate?.takenAtMillis)
             if (locationGranted) {
                 assertEquals("Authorized copy must retain source GPS", originalGps, copiedGps)
                 assertFalse("Authorized copy must not warn", jpgResult.locationUnavailable)

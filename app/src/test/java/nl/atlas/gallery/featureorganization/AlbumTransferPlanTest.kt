@@ -63,7 +63,9 @@ class AlbumTransferPlanTest {
     @Test fun copyDatePlanPreservesCaptureOrFallbackDate() {
         val old = 1_577_934_245_000L
         val source = record(1, "undated.png", "DCIM/Camera/")
-        assertEquals(AlbumCopyDatePlan(old, null),
+        // MediaProvider may replace DATE_TAKEN when publishing a JPEG.
+        // Its fallback must still resolve to the original visible date.
+        assertEquals(AlbumCopyDatePlan(old, old),
             albumCopyDatePlan(source.copy(takenAtMillis = old, dateSource = MediaDateSource.TAKEN)))
         assertEquals(AlbumCopyDatePlan(null, old),
             albumCopyDatePlan(source.copy(takenAtMillis = old, modifiedAtSeconds = old / 1000,
