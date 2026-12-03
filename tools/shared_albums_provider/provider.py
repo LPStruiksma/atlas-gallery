@@ -490,6 +490,55 @@ def failure(status,reason,actor=None,trace=None):
         value["principal"]=principal_id(actor)
     return status,"application/json",value,principal_id(actor) if actor is not None else None
 
+# Diagnostic strings can echo untrusted input at any HTTP layer. Generated
+# credentials are 43 URL-safe characters; a match can be inside a longer run.
+# Compare every window against stored digests, preserving surrounding text.
+CREDENTIAL_RUN=re.compile(r"[A-Za-z0-9_-]{43,}")
+
+def omit_diagnostic_credentials(provider,fields):
+    def explicit(text):
+        text=re.sub(r"(?i)([?&]bearer=)[^&#\s'\"<>]+",r"\1[credential omitted]",text)
+        return re.sub(r"(?i)(\bAuthorization:\s*Bearer\s+)[^\s'\"<>]+",
+                      r"\1[credential omitted]",text)
+    texts={key:explicit(value) if isinstance(value,str) else value
+           for key,value in fields.items()}
+    if not any(CREDENTIAL_RUN.search(value) for value in texts.values() if isinstance(value,str)):
+        return texts
+    try:
+        with contextlib.closing(provider.connect()) as db:
+            verifiers={row[0] for row in db.execute(
+                "SELECT verifier FROM principals WHERE verifier IS NOT NULL "
+                "UNION SELECT verifier FROM invites")}
+    except (sqlite3.Error,OSError):
+        # Without verifiers, potential credentials cannot safely be distinguished.
+        # Keep the original lookup failure as well, subject to the same omission.
+        def uncertain(value):
+            return CREDENTIAL_RUN.sub("[possible credential omitted]",explicit(value))
+        result={key:uncertain(value) if isinstance(value,str) else value
+                for key,value in texts.items()}
+        result["credentialCheckFailure"]=uncertain(traceback.format_exc())
+        return result
+
+    def omit_run(match):
+        run=match.group()
+        spans=[]
+        for start in range(len(run)-42):
+            if digest(run[start:start+43]) in verifiers:
+                end=start+43
+                if spans and start<=spans[-1][1]:
+                    spans[-1]=(spans[-1][0],end)
+                else:
+                    spans.append((start,end))
+        parts=[]
+        cursor=0
+        for start,end in spans:
+            parts.extend((run[cursor:start],"[credential omitted]"))
+            cursor=end
+        parts.append(run[cursor:])
+        return "".join(parts)
+    return {key:CREDENTIAL_RUN.sub(omit_run,value) if isinstance(value,str) else value
+            for key,value in texts.items()}
+
 class LoopbackServer(ThreadingHTTPServer):
     daemon_threads=True
     # Limit simultaneous buffered requests on a synthetic fixture process.
@@ -513,50 +562,33 @@ class LoopbackServer(ThreadingHTTPServer):
         finally:
             self.slots.release()
 
+    def handle_error(self,request,address):
+        diagnostic=omit_diagnostic_credentials(self.provider,{
+            "reason":"Unhandled HTTP request exception",
+            "trace":traceback.format_exc(),
+            "client":str(address)})
+        print(canonical(diagnostic),file=sys.stderr,flush=True)
+
 class Handler(BaseHTTPRequestHandler):
     def setup(self):
         self.request.settimeout(5)
         super().setup()
     def log_message(self,*args):
-        # Base HTTP access logs echo arbitrary paths; no credentials in access logs.
+        # Ordinary access logs echo arbitrary paths; errors have a separate path.
         pass
+    def log_error(self,format,*args):
+        # BaseHTTPRequestHandler reports request-line/header timeouts here, then
+        # closes the connection without a response. Retain the original reason.
+        diagnostic=omit_diagnostic_credentials(self.server.provider,{
+            "reason":format % args,
+            "requestLine":getattr(self,"requestline",""),
+            "client":self.address_string(),
+            "time":self.log_date_time_string()})
+        print(canonical(diagnostic),file=sys.stderr,flush=True)
     def send_error(self,code,message=None,explain=None):
-        # The base parser can echo the untrusted request line before dispatch.
-        # Keep framing details, except credential values in that line.
-        texts=[message or "HTTP request rejected by base handler",explain or ""]
-        texts=[re.sub(r"(?i)([?&]bearer=)[^&#\s'\"<>]+",r"\1[credential omitted]",t)
-               for t in texts]
-        texts=[re.sub(r"(?i)(\bAuthorization:\s*Bearer\s+)[^\s'\"<>]+",
-                      r"\1[credential omitted]",t) for t in texts]
-        # Synthetic credentials are token_urlsafe(32), not every long opaque ID.
-        # Compare verifiers for otherwise unlabelled values instead of dropping
-        # unrelated identifiers. Explicit credential fields above also cover
-        # revoked/rotated credentials whose verifier no longer exists.
-        pattern=re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])")
-        candidates={m.group() for t in texts for m in pattern.finditer(t)}
-        known=set()
-        check_failure=None
-        if candidates:
-            try:
-                with contextlib.closing(self.server.provider.connect()) as db:
-                    for candidate in candidates:
-                        verifier=digest(candidate)
-                        if db.execute("SELECT 1 FROM principals WHERE verifier=? "
-                                      "UNION ALL SELECT 1 FROM invites WHERE verifier=? LIMIT 1",
-                                      (verifier,verifier)).fetchone():
-                            known.add(candidate)
-            except sqlite3.Error:
-                # A failed credential check must not expose possible credentials.
-                # Preserve the specific storage failure alongside the HTTP reason.
-                known=candidates
-                check_failure=traceback.format_exc()
-        reason,detail=[pattern.sub(lambda m:"[credential omitted]" if m.group() in known
-                                  else m.group(),t) for t in texts]
-        value=failure(code,reason)
+        value=failure(code,message or "HTTP request rejected by base handler")
         if explain:
-            value[2]["diagnostic"]["explain"]=detail
-        if check_failure:
-            value[2]["diagnostic"]["credentialCheckFailure"]=check_failure
+            value[2]["diagnostic"]["explain"]=explain
         self.respond(value)
     def do_GET(self):
         self.dispatch("GET")
@@ -600,6 +632,8 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(data,bytes):
             if status>=400:
                 # Record the full generated diagnostic, even if the client lost the response.
+                data={**data,"diagnostic":omit_diagnostic_credentials(
+                    self.server.provider,data["diagnostic"])}
                 print(canonical(data),file=sys.stderr,flush=True)
             data=canonical(data).encode()
         try:
@@ -615,8 +649,12 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
         except (BrokenPipeError,ConnectionResetError,TimeoutError):
-            # Preserve transport failure detail without request body or auth material.
-            traceback.print_exc()
+            diagnostic=omit_diagnostic_credentials(self.server.provider,{
+                "reason":"HTTP response transport failed",
+                "trace":traceback.format_exc(),
+                "requestLine":getattr(self,"requestline",""),
+                "client":self.address_string()})
+            print(canonical(diagnostic),file=sys.stderr,flush=True)
         finally:
             self.close_connection=True
 
