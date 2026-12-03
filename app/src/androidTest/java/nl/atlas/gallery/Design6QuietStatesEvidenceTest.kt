@@ -188,7 +188,9 @@ class Design6QuietStatesEvidenceTest {
         var phase by mutableStateOf(FaceDiscoveryPhase.READY)
         var restoring by mutableStateOf(false)
         val epoch = "synthetic-design-6-grant"
+        val probe = Design6DrawProbe("people")
         compose.setContent {
+            probe.Observe("${if (dark) "dark" else "light"}-${if (restoring) "restoring" else phase.name}")
             Design6SystemBars(dark)
             AtlasGalleryTheme(dark = dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -217,13 +219,17 @@ class Design6QuietStatesEvidenceTest {
             compose.waitForIdle()
             compose.onNodeWithTag("atlas-people-empty").assertIsDisplayed()
             compose.onNodeWithText("No people").assertIsDisplayed()
-            saveUiEvidence("people-136-not-scanned-$mode.png")
+            probe.capture("not-scanned-$mode", compose) {
+                saveUiEvidence("people-136-not-scanned-$mode.png")
+            }
 
             compose.runOnIdle { restoring = true }
             compose.waitForIdle()
             compose.onNodeWithTag("atlas-people-restoring").assertExists()
             compose.onNodeWithTag("atlas-people-empty").assertDoesNotExist()
-            saveUiEvidence("people-136-restoring-$mode.png")
+            probe.capture("restoring-$mode", compose) {
+                saveUiEvidence("people-136-restoring-$mode.png")
+            }
 
             compose.runOnIdle {
                 restoring = false
@@ -396,7 +402,9 @@ class Design6QuietStatesEvidenceTest {
     @Test fun photosPartialAccessShowsTheSelectionWithNoBanner() {
         var dark by mutableStateOf(false)
         val selected = inventedMedia(5, 913_620_000L)
+        val probe = Design6DrawProbe("photos-partial")
         compose.setContent {
+            probe.Observe(if (dark) "dark" else "light")
             Design6SystemBars(dark)
             AtlasGalleryTheme(dark = dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -433,7 +441,9 @@ class Design6QuietStatesEvidenceTest {
                     compose.onAllNodesWithText(banner, substring = true, ignoreCase = true)
                         .fetchSemanticsNodes().isEmpty())
             }
-            saveUiEvidence("photos-136-partial-access-$mode.png", gridShown)
+            probe.capture("partial-access-$mode", compose) {
+                saveUiEvidence("photos-136-partial-access-$mode.png", gridShown)
+            }
         }
     }
 
