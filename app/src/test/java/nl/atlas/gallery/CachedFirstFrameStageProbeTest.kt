@@ -11,6 +11,9 @@ import java.util.concurrent.TimeUnit
 import nl.atlas.gallery.featuregrid.GridDensity
 import nl.atlas.gallery.featuregrid.TimelineSort
 import nl.atlas.gallery.featuregrid.buildGridTimelineIndex
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -52,6 +55,45 @@ class CachedFirstFrameStageProbeTest {
         }
     }
 
+    @Test fun timeoutRetainsCompleteChildDiagnostic() {
+        val dir = Files.createTempDirectory("atlas-a1b-timeout-").toFile()
+        try {
+            val output = File(dir, "timeout.txt")
+            val process = ProcessBuilder(childCommand(false, listOf("--timeout-fixture")))
+                .redirectErrorStream(true).redirectOutput(output).start()
+            try {
+                // Start the timeout only after the actual child has emitted both
+                // streams; slow JVM startup cannot race the diagnostic assertion.
+                val started = System.nanoTime()
+                val marker = "timeout fixture stderr: original reason"
+                while (process.isAlive && !output.readText().contains(marker) &&
+                    System.nanoTime() - started < TimeUnit.SECONDS.toNanos(30)) {
+                    Thread.sleep(10)
+                }
+                if (!output.readText().contains(marker)) {
+                    stopChild(process)
+                    error("Timeout fixture did not emit its diagnostic:\n${output.readText()}")
+                }
+                val failure = runCatching {
+                    awaitChildLog(process, output, 150_000, "cold", 2, 100)
+                }.exceptionOrNull()
+                assertFalse("Timed-out child must be terminated", process.isAlive)
+                val log = "timeout fixture stdout: first line" + System.lineSeparator() +
+                    marker + System.lineSeparator()
+                assertEquals(log, output.readText())
+                assertTrue("Expected timeout exception, got $failure", failure is IllegalStateException)
+                assertEquals(
+                    "Stage probe timed out: size=150000 mode=cold sample=2 timeout=100ms\n$log",
+                    failure?.message
+                )
+            } finally {
+                stopChild(process)
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private fun writeFixture(file: File, size: Int) {
         val origin = 1_760_000_000_000L
         val records = List(size) { i ->
@@ -77,6 +119,45 @@ class CachedFirstFrameStageProbeTest {
 
     private fun runChild(cache: File, size: Int, mode: String, sample: Int, dir: File): List<String> {
         val output = File(dir, "$size-$mode-$sample.txt")
+        val command = childCommand(mode == "cold", listOf(cache.absolutePath,
+            size.toString(), mode, sample.toString()))
+        val process = ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output).start()
+        try {
+            val log = awaitChildLog(process, output, size, mode, sample)
+            val rows = log.lineSequence().filter { it.startsWith("| $size | $mode |") }.toList()
+            check(rows.size == if (mode == "cold") 1 else 5) {
+                "Missing stage rows: size=$size mode=$mode sample=$sample\n$log"
+            }
+            return rows
+        } finally {
+            stopChild(process)
+        }
+    }
+
+    private fun stopChild(process: Process) {
+        if (process.isAlive) process.destroyForcibly()
+        process.waitFor()
+    }
+
+    private fun awaitChildLog(
+        process: Process, output: File, size: Int, mode: String, sample: Int,
+        timeoutMillis: Long = 120_000L
+    ): String {
+        val context = "size=$size mode=$mode sample=$sample"
+        if (!process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)) {
+            // Wait for termination before reading: the caller deletes the temp
+            // directory, so the complete combined output must travel in the error.
+            stopChild(process)
+            error("Stage probe timed out: $context timeout=${timeoutMillis}ms\n${output.readText()}")
+        }
+        val log = output.readText()
+        check(process.exitValue() == 0) {
+            "Stage probe failed: $context exit=${process.exitValue()}\n$log"
+        }
+        return log
+    }
+
+    private fun childCommand(cold: Boolean, args: List<String>): List<String> {
         val java = File(System.getProperty("java.home"), "bin/java")
         // Gradle test workers may expose only gradle-worker.jar in
         // java.class.path. Include their actual test/application URL loaders.
@@ -94,27 +175,26 @@ class CachedFirstFrameStageProbeTest {
         }
         entries.addAll(System.getProperty("java.class.path").split(File.pathSeparator))
         val command = mutableListOf(java.absolutePath, "-Xmx768m")
-        if (mode == "cold") command.add("-Xint")
+        if (cold) command.add("-Xint")
         command += listOf("-cp", entries.joinToString(File.pathSeparator),
-            CachedFirstFrameStageChild::class.java.name, cache.absolutePath,
-            size.toString(), mode, sample.toString())
-        val process = ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output).start()
-        try {
-            check(process.waitFor(120, TimeUnit.SECONDS)) { "Stage probe timed out: $size $mode" }
-            val log = output.readText()
-            check(process.exitValue() == 0) { "Stage probe failed: $size $mode\n$log" }
-            val rows = log.lineSequence().filter { it.startsWith("| $size | $mode |") }.toList()
-            check(rows.size == if (mode == "cold") 1 else 5) { "Missing stage rows: $log" }
-            return rows
-        } finally {
-            if (process.isAlive) process.destroyForcibly()
-        }
+            CachedFirstFrameStageChild::class.java.name)
+        command += args
+        return command
     }
 }
 
 /** Standalone desktop JVM entry point, not an Android instrumentation test. */
 object CachedFirstFrameStageChild {
     @JvmStatic fun main(args: Array<String>) {
+        if (args.contentEquals(arrayOf("--timeout-fixture"))) {
+            println("timeout fixture stdout: first line")
+            System.out.flush()
+            System.err.println("timeout fixture stderr: original reason")
+            System.err.flush()
+            // The parent leaves stdin open until it terminates this child.
+            System.`in`.read()
+            return
+        }
         val cache = File(args[0])
         val size = args[1].toInt()
         val mode = args[2]
