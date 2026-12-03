@@ -78,9 +78,11 @@ class CachedFirstFrameStageProbeTest {
                     awaitChildLog(process, output, 150_000, "cold", 2, 100)
                 }.exceptionOrNull()
                 assertFalse("Timed-out child must be terminated", process.isAlive)
-                val log = "timeout fixture stdout: first line" + System.lineSeparator() +
+                val log = output.readText()
+                val fixtureOutput = "timeout fixture stdout: first line" + System.lineSeparator() +
                     marker + System.lineSeparator()
-                assertEquals(log, output.readText())
+                // JVM launchers may also print environment-dependent startup diagnostics.
+                assertTrue("Missing child fixture output:\n$log", log.contains(fixtureOutput))
                 assertTrue("Expected timeout exception, got $failure", failure is IllegalStateException)
                 assertEquals(
                     "Stage probe timed out: size=150000 mode=cold sample=2 timeout=100ms\n$log",
