@@ -88,7 +88,7 @@ class DeclutterLeaveAndBatchJourneyTest {
             val surface = rule.onNodeWithTag("atlas-declutter-surface").getUnclippedBoundsInRoot()
             val body = rule.onNodeWithTag("atlas-declutter-review-body").getUnclippedBoundsInRoot()
             assertTrue("Delete target clipped or below review viewport: $bounds / $surface",
-                bounds.height >= 48.dp && bounds.top >= body.bottom &&
+                (bounds.bottom - bounds.top) >= 48.dp && bounds.top >= body.bottom &&
                     bounds.left >= surface.left && bounds.right <= surface.right &&
                     bounds.bottom <= surface.bottom)
             val label = rule.onNodeWithText(expected, useUnmergedTree = true)
@@ -138,7 +138,7 @@ class DeclutterLeaveAndBatchJourneyTest {
                 .assertIsDisplayed().assertIsEnabled().getUnclippedBoundsInRoot()
             for (action in listOf(stay, discard)) {
                 assertTrue("Discard dialog action clipped: $action / $dialog",
-                    action.height >= 48.dp && action.left >= dialog.left &&
+                    (action.bottom - action.top) >= 48.dp && action.left >= dialog.left &&
                         action.right <= dialog.right && action.top >= dialog.top &&
                         action.bottom <= dialog.bottom)
             }
