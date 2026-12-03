@@ -139,7 +139,7 @@ test('PERF-A1A: the retry is bounded, recorded in full, and never a latency', ()
   const loop = shell.slice(shell.indexOf('run_perf_a1_cached_frame() ('));
   assert.doesNotMatch(loop.slice(loop.indexOf('attempt_file=')), /logcat -b events[^\n]*2>\/dev\/null/, 'no silent events read in the decision');
   // Still five exact-match samples, each in its own process, and a third miss is red.
-  assert.match(shell, /"\$\{#times\[@\]\}" == "5" && "\$\{#pids\[@\]\}" == "\$\(\( 5 \+ invalid_attempts \+ unreported_frames \)\)"/);
+  assert.match(shell, /"\$\{#times\[@\]\}" == "5" && "\$\{#warm_times\[@\]\}" == "5" && "\$\{#pids\[@\]\}" == "\$\(\( 5 \+ invalid_attempts \+ unreported_frames \)\)"/);
   assert.match(shell, /::error::PERF-A1A has no attributable completed cached grid frame/);
   assert.match(shell, /frame=completed\$ \]\]/, 'the exact completed-frame line is still the only accepted sample');
 });
