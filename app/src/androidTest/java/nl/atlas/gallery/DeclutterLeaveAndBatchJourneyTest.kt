@@ -1,6 +1,5 @@
 package nl.atlas.gallery
 
-import android.util.Log
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -21,12 +20,9 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
-/**
- * #1195 B1-r3 baseline probes on unchanged production code.
- * These assert the old observations, not the desired final behavior.
- * Replace the baseline assertions with the corrected journeys before shipping.
- * No actual MediaStore mutation or OS Trash request; synthetic records only.
- */
+/** Corrected B1-r3 screen-level journeys. Synthetic records only; the
+ * completion callback is simulated here. Real Android consent is a separate
+ * acceptance journey, not established by these tests. */
 @RunWith(AndroidJUnit4::class)
 class DeclutterLeaveAndBatchJourneyTest {
     private val rule = createComposeRule()
@@ -54,13 +50,13 @@ class DeclutterLeaveAndBatchJourneyTest {
         }
     }
 
-    @Test fun baselineHeaderBackExitsWithTwentyStagedWithoutDiscardQuestion() {
+    @Test fun headerBackCancelThenDiscardPreservesTwentyChoices() {
         val records = deck(21)
         var exited by mutableStateOf(false)
         var requests = 0
         rule.setContent {
             AtlasGalleryTheme(dark = false) {
-                if (exited) Text("Baseline exited") else DeclutterScreen(
+                if (exited) Text("Exited") else DeclutterScreen(
                     folder, records, onExit = { exited = true },
                     onTrashRequest = { requests++ }
                 )
@@ -69,21 +65,39 @@ class DeclutterLeaveAndBatchJourneyTest {
         stage(20)
         rule.awaitWindowSettled()
         rule.tap(hasContentDescription("Back to Gallery")) {
-            rule.exists(hasText("Baseline exited"))
+            rule.exists(hasTestTag("atlas-declutter-leave-dialog"))
         }
-        rule.onNodeWithTag("atlas-declutter-surface").assertDoesNotExist()
-        rule.onNodeWithTag("atlas-declutter-leave-dialog").assertDoesNotExist()
+        rule.onNodeWithText("Your 20 set-aside choices will be lost.").assertExists()
+        saveUiEvidence("declutter-1195-A-discard-light.png")
+        rule.onNodeWithTag("atlas-declutter-leave-stay").performClick()
+        rule.onNodeWithText("Review staged (20)").assertExists()
+        rule.onNodeWithContentDescription("Back to Gallery").performClick()
+        rule.onNodeWithTag("atlas-declutter-leave-search").performClick()
+        rule.onNodeWithText("Exited").assertExists()
         rule.runOnIdle { assertEquals(0, requests) }
-        Log.i("ATLAS_TIDY_B1", "baseline: header Back exited with 20 staged; no leave dialog or request")
     }
 
-    @Test fun baselineReviewOf201HasDisabledTrashAction() {
+    @Test fun review201UsesExactRoundsAndCancellationPreservesOrder() {
         val records = deck(201)
-        var requests = 0
+        val requests = mutableListOf<List<MediaRecord>>()
+        var verifying by mutableStateOf(false)
+        var completed by mutableStateOf<List<MediaRecord>?>(null)
+        var exited by mutableStateOf(false)
+        var dark by mutableStateOf(false)
+        var fontScale by mutableStateOf(1f)
         rule.setContent {
-            AtlasGalleryTheme(dark = false) {
-                DeclutterScreen(folder, records, onExit = {},
-                    onTrashRequest = { requests++ })
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(density.density, fontScale)
+            ) {
+                AtlasGalleryTheme(dark = dark) {
+                    if (exited) Text("Exited") else DeclutterScreen(folder, records,
+                        onExit = { exited = true }, verifying = verifying,
+                        completedBatch = completed,
+                        onBatchConsumed = { final -> completed = null; verifying = false; exited = final },
+                        onTrashRequest = { requests.add(it); verifying = true })
+                }
             }
         }
         stage(201)
@@ -91,15 +105,39 @@ class DeclutterLeaveAndBatchJourneyTest {
         rule.tap(hasTestTag("atlas-declutter-review")) {
             rule.exists(hasTestTag("atlas-declutter-trash"))
         }
-        rule.onNodeWithTag("atlas-declutter-trash")
-            .assertTextContains("Move 201 to Android Trash", substring = true)
-            .assertIsNotEnabled()
-        rule.runOnIdle { assertEquals(0, requests) }
-        saveUiEvidence("declutter-1195-baseline-over-cap.png")
-        Log.i("ATLAS_TIDY_B1", "baseline: 201 staged, counted Trash action disabled")
+        rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 200 of 201")
+            .assertIsEnabled()
+        saveUiEvidence("declutter-1195-B-201-light.png")
+        rule.runOnIdle { dark = true; fontScale = 2f }
+        rule.onNodeWithTag("atlas-declutter-trash").assertIsDisplayed()
+        saveUiEvidence("declutter-1195-F-201-dark-large.png")
+        rule.runOnIdle { dark = false; fontScale = 1f }
+        rule.onNodeWithTag("atlas-declutter-trash").performClick()
+        rule.onNodeWithTag("atlas-declutter-confirm").assertDoesNotExist()
+        rule.onNodeWithTag("atlas-declutter-trash").assertIsNotEnabled()
+        rule.runOnIdle { assertEquals(records.take(200), requests.single()) }
+        saveUiEvidence("declutter-1195-C-checking-light.png")
+        // Simulate cancellation, not a real Android activity result.
+        rule.runOnIdle { verifying = false }
+        rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 200 of 201")
+        saveUiEvidence("declutter-1195-E-cancelled-light.png")
+        rule.onNodeWithTag("atlas-declutter-trash").performClick()
+        rule.runOnIdle {
+            assertEquals(requests[0], requests[1])
+            completed = requests[1]
+        }
+        rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 1").assertIsEnabled()
+        rule.onNodeWithText("1 set aside").assertExists()
+        saveUiEvidence("declutter-1195-D-between-rounds-light.png")
+        rule.onNodeWithTag("atlas-declutter-trash").performClick()
+        rule.runOnIdle { assertEquals(records.drop(200), requests[2]); verifying = false }
+        rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 1").assertIsEnabled()
+        rule.onNodeWithTag("atlas-declutter-trash").performClick()
+        rule.runOnIdle { assertEquals(requests[2], requests[3]); completed = requests[3] }
+        rule.onNodeWithText("Exited").assertExists()
     }
 
-    @Test fun baselineReviewKeepPersistsAndSuppressesPhotoOnReopen() {
+    @Test fun reviewRemoveDoesNotPersistKeepAndPhotoReturnsOnReopen() {
         val records = deck(1)
         val store = InMemoryDeclutterKeepStore()
         val scope = declutterScopeKey("album", folder, sort = "size")
@@ -119,17 +157,16 @@ class DeclutterLeaveAndBatchJourneyTest {
             rule.exists(hasTestTag("atlas-declutter-trash"))
         }
         rule.awaitWindowSettled()
-        rule.tap(hasText("Keep")) {
+        rule.tap(hasText("Remove")) {
             rule.exists(hasText("No staged files yet"))
         }
         rule.runOnIdle {
-            assertEquals(1, store.load(scope).size)
+            assertEquals(0, store.load(scope).size
             assertEquals(0, requests)
             generation++
         }
         rule.awaitWindowSettled()
-        rule.onNodeWithTag("atlas-declutter-complete").assertExists()
-        rule.onNodeWithText("All 1 items reviewed.").assertExists()
-        Log.i("ATLAS_TIDY_B1", "baseline: review-row Keep saved identity; reopened source has no undecided photo")
+        rule.onNodeWithTag("atlas-declutter-complete").assertDoesNotExist()
+        rule.onNodeWithTag("atlas-declutter-card").assertExists()
     }
 }

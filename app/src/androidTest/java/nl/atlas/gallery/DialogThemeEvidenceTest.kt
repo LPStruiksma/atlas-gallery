@@ -93,7 +93,7 @@ class DialogThemeEvidenceTest {
         check("dialog-657-csv-approval.png", darkGalleryColors)
     }
 
-    @Test fun declutterTrashConfirmFollowsAppTheme() {
+    @Test fun declutterDiscardConfirmFollowsAppTheme() {
         val deck = listOf(MediaRecord(1, "content://media/external/images/media/1",
             "synthetic-large", "DCIM/Fictional/", 10_000_000L, 12L, false))
         var phoneDark by mutableStateOf(true)
@@ -112,8 +112,8 @@ class DialogThemeEvidenceTest {
         rule.waitForIdle()
         saveUiEvidence("audit-657-declutter.png")
         rule.onNodeWithTag("atlas-declutter-discard").performClick()
-        rule.onNodeWithTag("atlas-declutter-review").performClick()
-        rule.onNodeWithTag("atlas-declutter-trash").performClick()
+        rule.onNodeWithContentDescription("Back to Gallery").performClick()
+        rule.onNodeWithText("Discard your choices?").assertExists()
         check("dialog-657-declutter-confirm.png", darkGalleryColors)
     }
 

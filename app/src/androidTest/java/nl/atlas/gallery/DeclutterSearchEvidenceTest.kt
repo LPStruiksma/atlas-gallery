@@ -93,7 +93,7 @@ class DeclutterSearchEvidenceTest {
             capture("declutter-341-E-swipe-search-$theme.png")
             rule.onNodeWithTag("atlas-declutter-search-show-staged").performClick()
             rule.awaitThat("review list") { rule.exists(hasTestTag("atlas-declutter-trash")) }
-            rule.onNodeWithText("Review staged files").assertExists()
+            rule.onNodeWithText("$STAGED set aside").assertExists()
 
             // B: expanded, This screen selected, staged rows still visible below.
             rule.onNodeWithTag("atlas-search-scope-screen").assertIsSelected()
@@ -109,14 +109,14 @@ class DeclutterSearchEvidenceTest {
                     .fetchSemanticsNodes().size == 2
             }
             rule.onNodeWithTag("atlas-declutter-trash")
-                .assertTextContains("Move $STAGED to Android Trash", substring = true)
+                .assertTextContains("Delete $STAGED", substring = true)
             rule.assertTagsAboveIme(listOf("atlas-declutter-trash"))
             capture("declutter-341-C-keyboard-$theme.png")
 
             // D1: Whole library with staged choices asks first; Stay keeps everything.
             rule.onNodeWithTag("atlas-search-scope-library").performClick()
             rule.awaitThat("leave dialog") { rule.exists(hasTestTag("atlas-declutter-leave-dialog")) }
-            rule.onNodeWithText("Your $STAGED staged choices will be cleared", substring = true)
+            rule.onNodeWithText("Your $STAGED set-aside choices will be lost", substring = true)
                 .assertExists()
             capture("declutter-341-D1-confirm-$theme.png")
             rule.onNodeWithTag("atlas-declutter-leave-stay").performClick()
@@ -132,7 +132,7 @@ class DeclutterSearchEvidenceTest {
             rule.onNodeWithText("No matching staged files").assertExists()
             rule.onNodeWithText("Clear the search to see all $STAGED.").assertExists()
             rule.onNodeWithTag("atlas-declutter-trash")
-                .assertTextContains("Move $STAGED to Android Trash", substring = true)
+                .assertTextContains("Delete $STAGED", substring = true)
             capture("declutter-341-S2-no-match-$theme.png")
 
             // Close clears the query and collapses the panel; back to swiping.
@@ -236,10 +236,10 @@ class DeclutterSearchLandscapeEvidenceTest {
                 // enabled >=48dp target; a one-pixel blue sliver is not enough.
                 val move = rule.onNodeWithTag("atlas-declutter-trash").assertExists()
                     .assertIsEnabled()
-                    .assertTextContains("Move 3 to Android Trash…")
+                    .assertTextContains("Delete 3")
                 val buttonNode = move.fetchSemanticsNode()
                 val labelNode = rule.onNodeWithText(
-                    "Move 3 to Android Trash…", useUnmergedTree = true
+                    "Delete 3", useUnmergedTree = true
                 ).fetchSemanticsNode()
                 val minHeightPx = 48f * rule.activity.resources.displayMetrics.density
                 assertTrue("Move height ${buttonNode.size.height}px, expected >= ${minHeightPx}px",
