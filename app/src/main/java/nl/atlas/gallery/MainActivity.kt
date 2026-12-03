@@ -125,6 +125,7 @@ import nl.atlas.gallery.featurealbums.AlbumSummary
 import nl.atlas.gallery.featurealbums.customAlbumOrder
 import nl.atlas.gallery.featurealbums.albumDisplayName
 import nl.atlas.gallery.featurealbums.currentAlbumProjectionOrNull
+import nl.atlas.gallery.featurealbums.rememberCollectionsScrollStates
 import nl.atlas.gallery.featurealbums.AtlasAlbumsScreen
 import nl.atlas.gallery.featurealbums.AlbumPickerScreen
 import nl.atlas.gallery.featurealbums.HiddenAlbums
@@ -1459,7 +1460,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // Host-owned scroll state survives category and member detail navigation.
     var collectionsLandingOpen by rememberSaveable { mutableStateOf(false) }
-    val collectionsListState = rememberLazyListState()
+    val collectionsScrollStates = rememberCollectionsScrollStates()
     // Only monotonic start ticks are retained, never query text or identities.
     var peopleTabStartNs by remember { mutableLongStateOf(0L) }
     var searchTabStartNs by remember { mutableLongStateOf(0L) }
@@ -4772,22 +4773,26 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     }
                                 })
                         }
+                        val collectionAccess = when {
+                            searchGrant == null -> CollectionAccess.OFF
+                            grants.selected && !grants.images -> CollectionAccess.PARTIAL
+                            else -> CollectionAccess.FULL
+                        }
+                        val collectionLoad = when {
+                            albumFailed.value || (nativeFailed && nativeRows == null) ->
+                                CollectionLoad.FAILED
+                            albumsLoading || (renderedPeople.isNotEmpty() && reviewedRows == null) ||
+                                (roster != null && nativeRows == null) -> CollectionLoad.LOADING
+                            else -> CollectionLoad.READY
+                        }
                         CollectionsLanding(
                             members = recentCollectionMembers(importedMembers + nativeMembers, 4) { it.first }
                                 .map { it.second } + albumMembers,
-                            access = when {
-                                searchGrant == null -> CollectionAccess.OFF
-                                grants.selected && !grants.images -> CollectionAccess.PARTIAL
-                                else -> CollectionAccess.FULL
-                            },
-                            load = when {
-                                albumFailed.value || (nativeFailed && nativeRows == null) ->
-                                    CollectionLoad.FAILED
-                                albumsLoading || (renderedPeople.isNotEmpty() && reviewedRows == null) ||
-                                    (roster != null && nativeRows == null) -> CollectionLoad.LOADING
-                                else -> CollectionLoad.READY
-                            },
-                            listState = collectionsListState,
+                            access = collectionAccess,
+                            load = collectionLoad,
+                            listState = collectionsScrollStates.forContent(
+                                collectionAccess != CollectionAccess.OFF &&
+                                    collectionLoad == CollectionLoad.READY),
                             onCategory = onSelectCollectionsSection,
                             onSettings = { settingsOpen = true },
                             onPhotoDna = { photoDnaOpen = true },

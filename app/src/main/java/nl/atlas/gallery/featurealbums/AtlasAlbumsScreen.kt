@@ -9,6 +9,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -68,6 +70,26 @@ import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 import java.text.NumberFormat
+
+/**
+ * The populated Collections list has an independent saveable numeric anchor.
+ * Loading, failed and permission-off screens contain fewer rows and must not
+ * clamp that anchor during a grant refresh or Activity recreation.
+ */
+internal class CollectionsScrollStates(
+    val ready: LazyListState,
+    private val placeholder: LazyListState
+) {
+    fun forContent(populated: Boolean): LazyListState =
+        if (populated) ready else placeholder
+}
+
+@Composable
+internal fun rememberCollectionsScrollStates(): CollectionsScrollStates {
+    val ready = rememberLazyListState()
+    val placeholder = rememberLazyListState()
+    return remember(ready, placeholder) { CollectionsScrollStates(ready, placeholder) }
+}
 
 private fun mediaSummary(album: AlbumSummary): String {
     val parts = buildList {
