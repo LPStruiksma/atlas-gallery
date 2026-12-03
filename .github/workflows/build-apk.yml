@@ -131,6 +131,16 @@ jobs:
           echo '::notice::PR/push APK uses a runner-local debug certificate; no in-place S24+ upgrade is promised.'
       - name: Unit tests, compile androidTests, and PREVIEW APK
         run: gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
+      - name: Upload JVM test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATLAS-jvm-test-report
+          path: |
+            app/build/reports/tests/testDebugUnitTest/**
+            app/build/test-results/testDebugUnitTest/**
+          if-no-files-found: ignore
+          retention-days: 2
       - name: Publish APK signing identity (public certificate fingerprint only)
         shell: bash
         run: |
