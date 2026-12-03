@@ -358,7 +358,7 @@ class ProviderTest(unittest.TestCase):
         # The base parser rejects this four-field request before dispatch/auth.
         # Include an actual invite bearer and auth credential, plus a similarly
         # shaped noncredential that must survive the diagnostic.
-        target=f"/v1/redeem?bearer={bearer}&note={nonsensitive}&other={self.a.token}"
+        target=f"/v1/redeem?bearer={bearer}&note={nonsensitive}&other=prefix{self.a.token}suffix"
         stderr=io.StringIO()
         with contextlib.redirect_stderr(stderr):
             with socket.create_connection(("127.0.0.1",self.server.server_port),timeout=5) as conn:
@@ -373,8 +373,61 @@ class ProviderTest(unittest.TestCase):
             self.assertIn("Bad request syntax",record)
             self.assertIn("/v1/redeem?bearer=",record)
             self.assertIn("note="+nonsensitive,record)
+            self.assertIn("other=prefix[credential omitted]suffix",record)
             self.assertIn("extra HTTP/1.1",record)
         self.assertIn("400",wire.split("\r\n",1)[0])
+        self.assertEqual(self.redeem(self.b,invite),invite["reference"])
+
+    def test_dispatch_exception_omits_credentials_in_reason_and_trace(self):
+        album=self.create()
+        invite=self.invite(album)
+        control="x"*43
+        # The host parser can include the invalid bracketed host in its error.
+        # Cover both kinds of generated credentials embedded within a longer run.
+        target=f"http://[prefix{self.a.token}suffix-{control}-prefix{invite['bearer']}suffix]/"
+        stderr=io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            with socket.create_connection(("127.0.0.1",self.server.server_port),timeout=5) as conn:
+                conn.sendall(f"GET {target} HTTP/1.1\r\nHost: localhost\r\n\r\n".encode())
+                with conn.makefile("rb") as stream:
+                    wire=stream.read().decode("utf-8")
+        log=stderr.getvalue()
+        for record in (wire,log):
+            self.assertFalse(self.a.token in record,"principal credential leaked")
+            self.assertFalse(invite["bearer"] in record,"invite credential leaked")
+            self.assertTrue("ValueError" in record,"exception type lost")
+            self.assertTrue("urlsplit" in record,"exception trace lost")
+        result=json.loads(wire.split("\r\n\r\n",1)[1])
+        diagnostic=result["diagnostic"]
+        self.assertEqual(diagnostic["httpStatus"],400)
+        # Python versions differ in whether the exception includes the host.
+        # The current hosted Python does; wherever included, preserve its context.
+        for record in (diagnostic["reason"],diagnostic["trace"]):
+            if "prefix" in record:
+                self.assertTrue("prefix[credential omitted]suffix" in record,"adjacent context lost")
+                self.assertTrue(control in record,"noncredential text lost")
+        self.assertEqual(self.redeem(self.b,invite),invite["reference"])
+
+    def test_header_timeout_retains_error_and_does_not_mutate(self):
+        album=self.create()
+        invite=self.invite(album)
+        before=self.snap(self.a,album)
+        control="x"*43
+        stderr=io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            with socket.create_connection(("127.0.0.1",self.server.server_port),timeout=8) as conn:
+                target=f"/v1/command?note=prefix{self.a.token}suffix&control={control}&invite={invite['bearer']}"
+                # Deliberately omit the terminating empty header line.
+                conn.sendall(f"POST {target} HTTP/1.1\r\nHost: localhost\r\n".encode())
+                self.assertTrue(conn.recv(1)==b"","timed-out request did not close")
+        log=stderr.getvalue()
+        self.assertFalse(self.a.token in log,"principal credential leaked")
+        self.assertFalse(invite["bearer"] in log,"invite credential leaked")
+        self.assertTrue("Request timed out:" in log,"base timeout reason lost")
+        self.assertTrue("TimeoutError" in log,"original timeout detail lost")
+        self.assertTrue("prefix[credential omitted]suffix" in log,"request context lost")
+        self.assertTrue(control in log,"noncredential context lost")
+        self.assertEqual(self.snap(self.a,album),before)
         self.assertEqual(self.redeem(self.b,invite),invite["reference"])
 
     def test_base_http_rejection_keeps_specific_reason(self):
