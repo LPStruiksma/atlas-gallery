@@ -238,7 +238,9 @@ data class AlbumCopyDatePlan(val takenMillis: Long?, val modifiedMillis: Long?)
 fun albumCopyDatePlan(source: MediaRecord): AlbumCopyDatePlan {
     if (source.takenAtMillis <= 0L) return AlbumCopyDatePlan(null, null)
     return when (source.dateSource) {
-        MediaDateSource.TAKEN -> AlbumCopyDatePlan(source.takenAtMillis, null)
+        // Publishing can rescan the file and replace DATE_TAKEN. Keep the
+        // same timeline date available through the filesystem fallback too.
+        MediaDateSource.TAKEN -> AlbumCopyDatePlan(source.takenAtMillis, source.takenAtMillis)
         MediaDateSource.UNKNOWN -> AlbumCopyDatePlan(null, null)
         else -> AlbumCopyDatePlan(null, source.takenAtMillis)
     }

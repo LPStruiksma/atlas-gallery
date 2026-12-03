@@ -107,6 +107,8 @@ object MediaStoreAlbumTransfer {
             // DATE_MODIFIED is indexed from the filesystem, not a writable
             // MediaStore metadata column. Set mtime on the newly owned pending
             // file after the last byte is closed, before publish triggers scan.
+            // Do this even for DATE_TAKEN: a publish-time scan can replace
+            // the supplied capture date with its own metadata fallback.
             // Use the provider's actual destination path, never a source path.
             date.modifiedMillis?.let { millis ->
                 val path = resolver.query(created, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
