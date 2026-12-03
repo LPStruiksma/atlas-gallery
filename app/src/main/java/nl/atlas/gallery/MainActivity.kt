@@ -166,6 +166,7 @@ import nl.atlas.gallery.featuregrid.TimelineMedia
 import nl.atlas.gallery.featuregrid.TimelineSort
 import nl.atlas.gallery.featuregrid.buildGridTimelineIndex
 import nl.atlas.gallery.featuregrid.AtlasRatioGallery
+import nl.atlas.gallery.featuregrid.isDayStop
 import nl.atlas.gallery.featuregrid.GalleryZoomStop
 import nl.atlas.gallery.featuregrid.isCurrentFor
 import nl.atlas.gallery.featureorganization.SamsungSelectionBottomBar
@@ -1675,6 +1676,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var timelineEntryDensity by remember { mutableStateOf<GridDensity?>(null) }
     // Return from original rows to the layout the user entered from.
     var ratioReturnToTimeline by remember { mutableStateOf(true) }
+    // BRAND-L8 (#661): which real-shape day stop Pictures shows (ORIGINAL, LARGE, MEDIUM).
+    var ratioDayStop by rememberSaveable { mutableStateOf(GalleryZoomStop.ORIGINAL) }
     LaunchedEffect(timelineEntryDensity) {
         if (timelineEntryDensity == null) return@LaunchedEffect
         withFrameNanos { }
@@ -4421,6 +4424,21 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     onOpen = { openViewer(visible, it.uri) },
                                     state = ratioListState,
                                     catalogueEpoch = publishedGallery.epoch,
+                                    // BRAND-L8: from the timeline, the 1 / ~3 / ~4 real-shape day stops.
+                                    dayStop = if (ratioReturnToTimeline) ratioDayStop else null,
+                                    onDayStopChange = { next ->
+                                        if (originalProportions && ratioReturnToTimeline &&
+                                            next.isDayStop()) ratioDayStop = next
+                                    },
+                                    dateMillisOf = when (sort.key) {
+                                        MediaSortKey.DATE_CREATED -> { media -> media.takenAtMillis }
+                                        MediaSortKey.DATE_MODIFIED -> { media ->
+                                            if (media.modifiedAtSeconds > 0L &&
+                                                media.modifiedAtSeconds <= Long.MAX_VALUE / 1000L)
+                                                media.modifiedAtSeconds * 1000L else media.takenAtMillis
+                                        }
+                                        else -> null
+                                    },
                                     // G zoom ladder: pinch in from original rows to the
                                     // adjacent large square stop, focused on the pinched
                                     // photo once its URI is re-proven for this epoch.
@@ -4441,7 +4459,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             }
                                             timelineEntryDensity =
                                                 request.destination?.squareDensityOrNull()
-                                                    ?: GridDensity.LARGE
+                                                    ?: if (ratioReturnToTimeline) GridDensity.SMALL
+                                                    else GridDensity.LARGE
                                             timelineEnabled = ratioReturnToTimeline
                                             originalProportions = false
                                         }
@@ -4532,9 +4551,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     pinHeader = photosSelecting,
                                     // G zoom ladder (#494): pinch out past three columns
                                     // enters uncropped justified rows; there is no button.
+                                    realShapeDayStops = true,
                                     onOriginalProportionsRequested = { request ->
+                                        val dayStop = request.destination
                                         if (!originalProportions && galleryAccessCurrent() &&
-                                            request.destination == GalleryZoomStop.ORIGINAL &&
+                                            dayStop != null && dayStop.isDayStop() &&
                                             request.isCurrentFor(publishedGallery.epoch,
                                                 visible.size) { visible.getOrNull(it)?.uri }) {
                                             batchSelection = null
@@ -4546,6 +4567,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                 it.itemIndex to it.mediaKey
                                             }
                                             ratioReturnToTimeline = true
+                                            ratioDayStop = dayStop
                                             originalProportions = true
                                         }
                                     },
