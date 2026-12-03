@@ -234,7 +234,8 @@ internal fun saveUiEvidence(filename: String, beforeLook: (() -> Unit)? = null) 
 }
 
 /** Invalidates every resumed activity's window so the next screenshot sees a fresh frame. */
-private fun redrawResumedWindows() {
+/** #570: ask resumed windows to draw again after the emulator GPU dropped a buffer. */
+internal fun redrawResumedWindows() {
     InstrumentationRegistry.getInstrumentation().runOnMainSync {
         androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
             .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
