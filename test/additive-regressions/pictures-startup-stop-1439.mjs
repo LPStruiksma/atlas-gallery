@@ -195,3 +195,20 @@ test('host proves touchscreen-selected day and square stops survive a separate c
   assert.match(host, /a1_phase matrix-verify verifyPicturesStartupCase "\$expected"/);
   assert.match(host, /pictures-startup-\$\{case\}-\$\{restart\}\.png/);
 });
+
+test('PERF-A1A scale arm materializes 150k distinct provider rows and reports its measured size', () => {
+  const fixture = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery/PerfA1CachedFirstFrameBenchmarkTest.kt'), 'utf8');
+  const host = readFileSync(join(root, 'scripts/ci_android_upgrade_emulator.sh'), 'utf8');
+  assert.match(fixture, /atlasPerfA1FixtureCount/);
+  assert.match(fixture, /setOf\(6, 150_000\)/);
+  assert.match(fixture, /for \(index in 1\.\.fixtureCount\)/);
+  assert.match(fixture, /target\.contentResolver\.insert\(/);
+  assert.match(fixture, /openOutputStream\(uri\)/);
+  assert.match(fixture, /assertEquals\(fixtureCount, fixtures\.map \{ it\.id \}\.distinct\(\)\.size\)/);
+  assert.match(fixture, /fixtures\.associateBy \{ it\.id \}/);
+  assert.match(fixture, /assertEquals\(fixtureCount, all\.size\)/);
+  assert.match(host, /-e atlasPerfA1FixtureCount "\$fixture_count"/);
+  assert.match(host, /fixture_rows=\$fixture_count/);
+  assert.match(host, /run_perf_a1_cached_frame 150000/);
+  assert.match(host, /if \[\[ "\$fixture_count" == "150000" \]\]; then/);
+});
