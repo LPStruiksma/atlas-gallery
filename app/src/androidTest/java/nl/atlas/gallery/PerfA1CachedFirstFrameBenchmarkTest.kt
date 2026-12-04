@@ -120,6 +120,7 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                 }
             } finally { bitmap.recycle() }
         }
+        android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "insert begin rows=$fixtureCount")
         for (index in 1..fixtureCount) {
             val uri = requireNotNull(target.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
@@ -145,6 +146,9 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                 // the normal MediaStore gallery query/cleanup cannot see.
                 target.contentResolver.delete(uri, null, null)
                 throw error
+            }
+            if (index % 5_000 == 0 || index == fixtureCount) {
+                android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "insert rows=$index/$fixtureCount")
             }
         }
         assertEquals(fixtureCount, rows().size)
@@ -259,9 +263,13 @@ class PerfA1CachedFirstFrameBenchmarkTest {
         assertTrue("Cleanup requires its own fixture marker", marker.isFile)
         val fixtures = rows()
         assertTrue("Cleanup refuses an oversized fixture", fixtures.size <= fixtureCount)
-        fixtures.forEach { row ->
+        android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup begin rows=${fixtures.size}")
+        fixtures.forEachIndexed { index, row ->
             assertTrue("Only one invented MediaStore row may be deleted",
                 target.contentResolver.delete(android.net.Uri.parse(row.uri), null, null) == 1)
+            if ((index + 1) % 5_000 == 0 || index + 1 == fixtures.size) {
+                android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup rows=${index + 1}/${fixtures.size}")
+            }
         }
         assertEquals(0, rows().size)
         // The host also pm-clears this isolated emulator after the test.
