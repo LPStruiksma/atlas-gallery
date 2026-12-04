@@ -1,6 +1,14 @@
 package nl.atlas.gallery.featurevisual.search
 
 import android.graphics.Bitmap
+import java.util.Locale
+import java.util.concurrent.CancellationException
+import nl.atlas.gallery.featurevisual.nls.OfflineSceneTextEncoder
+import nl.atlas.gallery.featurevisual.nls.SceneHit
+import nl.atlas.gallery.featurevisual.nls.SceneSearchResult
+import nl.atlas.gallery.featurevisual.nls.SceneTextEncoder
+import nl.atlas.gallery.featurevisual.nls.query.SceneQueryNormalizer
+import nl.atlas.gallery.featurevisual.nls.retrieval.SceneCandidateRanking
 import java.util.PriorityQueue
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -38,6 +46,100 @@ class VisualQueryEngine(
     private val source: VisualVectorSource,
     private val stillGranted: () -> Boolean = { true }
 ) {
+    /**
+     * NLS-1F: offline cross-modal top-K over the same grant/epoch-fenced index.
+     * The host supplies its current authorization predicate and cancellation callback.
+     * No image-to-image similarity bands apply. Every result retains its exact
+     * media revision and frame timestamp; the caller must recheck grants at publication.
+     */
+    fun searchScene(
+        query: String,
+        locale: Locale,
+        encoder: SceneTextEncoder,
+        limit: Int = SceneCandidateRanking.MAX_TOP_K,
+        isCancelled: () -> Boolean = { false }
+    ): SceneSearchResult {
+        require(limit in 1..SceneCandidateRanking.MAX_TOP_K) { "Invalid scene limit $limit" }
+        var stop: String? = null
+        fun stopped(): Boolean {
+            if (stop == null) stop = when {
+                isCancelled() || Thread.currentThread().isInterrupted -> "CANCELLED"
+                !stillGranted() -> "REVOKED"
+                source.modelVersion != OfflineSceneTextEncoder.IMAGE_MODEL_VERSION -> "MODEL_MISMATCH"
+                else -> null
+            }
+            return stop != null
+        }
+        fun aborted() = SceneSearchResult.Stopped(checkNotNull(stop) { "Scene ranking aborted without a stop reason" })
+        if (stopped()) return aborted()
+        val normalized = when (val input = SceneQueryNormalizer.normalize(query, locale)) {
+            is SceneQueryNormalizer.Outcome.Rejected -> return SceneSearchResult.Rejected(input.reason)
+            is SceneQueryNormalizer.Outcome.Accepted -> input.normalizedQuery
+        }
+        val embedding = try {
+            encoder.encode(normalized, ::stopped)
+        } catch (e: CancellationException) {
+            if (stopped()) return aborted()
+            throw e
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            if (stopped()) return aborted()
+            throw e
+        }
+        if (stopped()) return aborted()
+        val candidates = sequence {
+            var after: VisualVectorCursor? = null
+            while (!stopped()) {
+                val page = source.page(after, PAGE_SIZE)
+                check(page.size <= PAGE_SIZE) { "Oversized visual vector page: ${page.size}" }
+                if (stopped()) break
+                // An initially empty source has no hits; a nonempty snapshot that
+                // disappears during pagination must never publish partial hits.
+                if ((after != null || page.isNotEmpty()) && !source.isCurrent()) {
+                    stop = "STALE"
+                    break
+                }
+                for (row in page) {
+                    if (stopped()) break
+                    if (row.modelVersion != OfflineSceneTextEncoder.IMAGE_MODEL_VERSION ||
+                        row.cursor.modelVersion != row.modelVersion) {
+                        stop = "MODEL_MISMATCH"
+                        break
+                    }
+                    val previous = after
+                    if (previous != null && previous.permissionEpoch != row.cursor.permissionEpoch) {
+                        stop = "STALE"
+                        break
+                    }
+                    check(previous == null || isAfter(row.cursor, previous)) { "Visual pages out of order" }
+                    check(row.cursor.mediaKey == row.media.key && row.cursor.frameMs == row.media.frameMs) {
+                        "Visual cursor and media identity differ"
+                    }
+                    after = row.cursor
+                    yield(SceneCandidateRanking.Candidate(row.media.key, row.media.revision, row.media.frameMs, row.vector))
+                }
+                if (page.size < PAGE_SIZE) break
+            }
+        }.iterator()
+        val ranked = SceneCandidateRanking.rank(
+            embedding, candidates, limit, stillAuthorized = { !stopped() }, isCancelled = { stopped() }
+        )
+        if (stopped()) return aborted()
+        if (ranked is SceneCandidateRanking.Result.Aborted) {
+            // Ranking can observe a thread interruption directly.
+            return SceneSearchResult.Stopped("CANCELLED")
+        }
+        ranked as SceneCandidateRanking.Result.Ranked
+        if (ranked.scanned > 0 && !source.isCurrent()) {
+            return SceneSearchResult.Stopped("STALE")
+        }
+        if (stopped()) return aborted()
+        return SceneSearchResult.Ranked(
+            ranked.hits.map { SceneHit(VisualMedia(it.mediaKey, it.revision, it.frameMs), it.cosine) },
+            ranked.scanned, ranked.skippedInvalid
+        )
+    }
+
     fun search(query: VisualQuery): VisualQueryResult {
         if (!stillGranted()) return VisualQueryResult.empty(VisualQueryStatus.REVOKED)
         if (query.modelVersion != source.modelVersion) {
