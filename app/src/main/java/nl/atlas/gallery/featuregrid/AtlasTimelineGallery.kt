@@ -237,7 +237,13 @@ fun AtlasTimelineGallery(
     header: (@Composable () -> Unit)? = null,
     /** Tests and screenshots: keep the fast-scroll handle shown and grabbable. */
     fastScrollAlwaysShown: Boolean = false,
-    mediaSort: nl.atlas.gallery.MediaSort? = null
+    mediaSort: nl.atlas.gallery.MediaSort? = null,
+    /**
+     * BRAND-L8 (#661): Pictures shows LARGE and MEDIUM as real-shape day rows,
+     * so a pinch or TalkBack step onto them goes through
+     * [onOriginalProportionsRequested] with that stop as destination.
+     */
+    realShapeDayStops: Boolean = false
 ) {
     val context = LocalContext.current
     // #435: application context reuses the file StartupPreferenceWarmup loaded off Main.
@@ -342,7 +348,8 @@ fun AtlasTimelineGallery(
      * is changing, the host still receives a null focus and must not guess an
      * index from header-inclusive LazyGrid positions.
      */
-    fun requestOriginal(focusX: Float, focusY: Float, candidate: TimelinePlan?) {
+    fun requestOriginal(focusX: Float, focusY: Float, candidate: TimelinePlan?,
+        destination: GalleryZoomStop = GalleryZoomStop.ORIGINAL) {
         val info = gridState.layoutInfo
         val matching = candidate?.takeIf {
             it.source === items && it.publication == sourceKey &&
@@ -362,7 +369,7 @@ fun AtlasTimelineGallery(
         }.orEmpty()
         originalCurrent?.invoke(GalleryZoomRequest(
             focalGridAnchor(cells, focusX, focusY), focusY, catalogueEpoch,
-            destination = GalleryZoomStop.ORIGINAL
+            destination = destination
         ))
     }
 
@@ -372,6 +379,13 @@ fun AtlasTimelineGallery(
      */
     var crossChoose: ((GridDensity) -> Boolean)? = null
     fun chooseDensity(next: GridDensity) {
+        val dayStop = GalleryZoomStop.forDensity(next)
+        if (realShapeDayStops && originalCurrent != null && dayStop.isDayStop()) {
+            val info = gridState.layoutInfo
+            requestOriginal(info.viewportSize.width / 2f, info.viewportSize.height / 2f,
+                displayedPlan, dayStop)
+            return
+        }
         // FLOW-1: the same animated, anchored commit as a pinch, on the centre photo.
         if (next != density && crossChoose?.invoke(next) == true) return
         // The grid is measured by its own BoxWithConstraints below; choose a
@@ -864,7 +878,8 @@ fun AtlasTimelineGallery(
                             // Same level: settle back onto it.
                             cross?.let { settleCross(it.baseLevel) }
                         }) { next, focusPoint ->
-                            if (next == GalleryZoomStop.ORIGINAL) {
+                            if (next == GalleryZoomStop.ORIGINAL ||
+                                (realShapeDayStops && next.isDayStop())) {
                                 // Original rows start drawn at the size the fingers left.
                                 val c = cross
                                 if (c != null) {
@@ -877,7 +892,7 @@ fun AtlasTimelineGallery(
                                 crossShift.value = Offset.Zero
                                 // The existing ratio destination owns its own lazy state
                                 // and metadata. No 150k source rescan on the UI thread.
-                                requestOriginal(focusPoint.x, focusPoint.y, ready)
+                                requestOriginal(focusPoint.x, focusPoint.y, ready, next)
                             } else {
                                 val target = checkNotNull(next.squareDensityOrNull())
                                 // No photo to anchor on (empty grid): just change level.

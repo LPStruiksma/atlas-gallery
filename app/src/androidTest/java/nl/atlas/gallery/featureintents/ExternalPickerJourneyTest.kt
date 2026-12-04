@@ -143,6 +143,21 @@ class ExternalPickerJourneyTest(private val dark: Boolean) {
         assertSameItem(media.first, scenario.result.resultData!!.data)
     }
 
+    @Test fun legacyPickOfTheImagesDirectoryTypeReturnsOneImage() {
+        media.launch(Intent.ACTION_PICK, MediaStore.Images.Media.CONTENT_TYPE, multiple = false).use { scenario ->
+            compose.awaitPicker("Choose a photo")
+            compose.tapTile(media.first)
+            compose.tap(hasTestTag(ExternalPickerTags.DONE))
+            val result = scenario.result
+            assertEquals(Activity.RESULT_OK, result.resultCode)
+            val data = requireNotNull(result.resultData)
+            assertSameItem(media.first, data.data)
+            assertEquals(1, data.clipData!!.itemCount)
+            assertSameItem(media.first, data.clipData!!.getItemAt(0).uri)
+            assertTrue(data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        }
+    }
+
     @Test fun hiddenAlbumIsAbsentFromBothTabsAndLosesItsSelection() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val store = HiddenAlbums.preferences(context)
