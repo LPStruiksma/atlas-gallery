@@ -341,3 +341,16 @@ test('surface-independent Pictures journeys accept the new real-shape surface wi
     assert.match(code, /atlas-ratio-(gallery|media-)/, file);
   }
 });
+
+test('Pictures day rows share the pinned collapsing header and keep the photo coordinates below it', () => {
+  const host = main();
+  const rows = ratio();
+  assert.match(host, /val ratioHeaderScrollsWithGrid = photosControls && originalProportions &&/);
+  assert.match(host, /header = if \(ratioHeaderScrollsWithGrid\) scrollingPhotosHeader else null/);
+  assert.match(host, /header = if \(headerScrollsWithGrid\) scrollingPhotosHeader else null/);
+  assert.match(rows, /LocalAtlasHeaderCollapsed provides \(headerCollapsed && !pinHeader\)/);
+  assert.match(rows, /testTag\("atlas-scrolling-header"\)/);
+  assert.match(rows, /top = with\(density\) \{ shellHeaderPx.toDp\(\) \}/);
+  assert.match(rows, /focusY \+ state.layoutInfo.viewportStartOffset/);
+  assert.match(rows, /visibleTop = \{ shellHeaderPx.toFloat\(\) \}/);
+});
