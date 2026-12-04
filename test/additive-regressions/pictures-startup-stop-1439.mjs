@@ -122,3 +122,20 @@ test('legacy pinch evidence starts at real Pictures stops and verifies touch-sel
   assert.match(remaining, /assertPicturesStop\("ORIGINAL"\)/);
   assert.match(additional, /assertPicturesStop\("SMALL"\)/);
 });
+
+test('selection journeys seed a real square stop and keep six-item cross-row drag and exact share coverage', () => {
+  const code = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery/SelectionModeJourneyTest.kt'), 'utf8');
+  const evidence = readFileSync(join(root, 'scripts/ui-evidence.d/select-every-mode.txt'), 'utf8');
+  assert.match(code, /putString\("photos\.zoom\.v1", "SMALL"\)/);
+  assert.match(code, /repeat\(16\)/);
+  assert.match(code, /val day = i \/ 8/);
+  assert.match(code, /val from = centre\(ids\[2\]\)/);
+  assert.match(code, /val to = centre\(ids\[7\]\)/);
+  assert.match(code, /assertTrue\("Drag must cross a row", to\.y > from\.y\)/);
+  assert.match(code, /\(2\.\.7\)\.map \{ ids\[it\] \}\.toSet\(\)/);
+  assert.match(code, /listOf\("timeline-7", "timeline-12", "timeline-28"\)/);
+  assert.doesNotMatch(evidence, /selection-modes-timeline-4/);
+  for (const mode of ['day-medium','day-large','plain-3','plain-4','plain-7']) {
+    assert.ok(evidence.includes('selection-modes-' + mode));
+  }
+});
