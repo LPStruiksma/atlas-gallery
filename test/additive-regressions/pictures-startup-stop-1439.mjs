@@ -354,3 +354,17 @@ test('Pictures day rows share the pinned collapsing header and keep the photo co
   assert.match(rows, /focusY \+ state.layoutInfo.viewportStartOffset/);
   assert.match(rows, /visibleTop = \{ shellHeaderPx.toFloat\(\) \}/);
 });
+
+test('PERF-A2A preserves all five real throws when a previous fling reaches a scroll boundary', () => {
+  const code = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery/PerfA2GridFlingFramesBenchmarkTest.kt'), 'utf8');
+  assert.match(code, /val maxScroll: Float/);
+  assert.match(code, /if \(down\) before\.scroll >= before\.maxScroll else before\.scroll <= 1f/);
+  assert.match(code, /listOf\(true, true, false, false, true\)/);
+  const loop = code.slice(code.indexOf('for ((index, down)'), code.indexOf('val display = context.resources.displayMetrics'));
+  assert.ok(loop.indexOf('SemanticsActions.ScrollToIndex') >= 0);
+  assert.ok(loop.indexOf('SemanticsActions.ScrollToIndex') < loop.indexOf('sampler.start()'));
+  assert.match(loop, /before = readGrid\(vm, mode\)/);
+  assert.match(loop, /boundary_reposition_before_capture/);
+  assert.match(loop, /abs\(after\.scroll - before\.scroll\) > 1f/);
+  assert.match(loop, /sample\.frames >= 4/);
+});
