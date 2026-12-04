@@ -30,3 +30,13 @@ test('EDIT-7 metric and preview evidence uses the retained emulator log tag', ()
     assert.match(kit, /const val TAG = "ATLAS_EDIT2"/);
     assert.match(collector, /adb logcat -d -s ATLAS_EDIT2:I/);
 });
+
+test('EDIT-7 preserves original LUT load exceptions for local diagnostics', () => {
+    const source = read('app/src/main/java/nl/atlas/gallery/featureeditor/render/FilterEditorAssets.kt');
+    const device = read('app/src/androidTest/java/nl/atlas/gallery/featureeditor/render/FilterRendererTest.kt');
+    assert.match(source, /Log\.e\([^\n]*failure\)/);
+    assert.match(source, /catch \(failure: IOException\)\s*\{\s*reportLoadFailure\(failure\)/);
+    assert.match(source, /catch \(failure: IllegalArgumentException\)\s*\{\s*reportLoadFailure\(failure\)/);
+    assert.match(device, /assertSame\(original, diagnostics\.single\(\)\)/);
+    assert.match(device, /"LUT content mismatch", rejection\.message/);
+});

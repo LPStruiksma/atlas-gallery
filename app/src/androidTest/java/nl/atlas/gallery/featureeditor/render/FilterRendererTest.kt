@@ -18,6 +18,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -124,6 +125,53 @@ class FilterRendererTest {
                 }
             }
             assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        } finally { input.recycle(); dir.deleteRecursively() }
+    }
+
+    @Test fun loadFailuresKeepOriginalDiagnosticsAndStrictExportRefusal() {
+        val dir = java.nio.file.Files.createTempDirectory(context.filesDir.toPath(), "edit7-diagnostic-").toFile()
+        val input = source()
+        try {
+            val store = CustomFilterStore(dir)
+            val preset = AtlasFilterCatalogue.looks.first()
+            val original = IOException("synthetic packaged opener failure", IllegalStateException("synthetic cause"))
+            val diagnostics = mutableListOf<Throwable>()
+            val broken = FilterEditorAssets({ throw original }, store, reportLoadFailure = { diagnostics.add(it) })
+            PlanRenderer(broken, CpuPixelBackend()).use { renderer ->
+                assertThrows(MissingAssetException::class.java) {
+                    whole(renderer, plan(preset.id, preset.sha256, 1.0), input)
+                }
+            }
+            assertSame(original, diagnostics.single())
+            assertEquals("synthetic cause", diagnostics.single().cause?.message)
+            assertTrue(diagnostics.single().stackTrace.isNotEmpty())
+
+            diagnostics.clear()
+            // Same length, wrong content: the catalogue must reject the actual hash mismatch.
+            val corrupt = FilterEditorAssets({ ByteArray(preset.byteCount).inputStream() }, store,
+                reportLoadFailure = { diagnostics.add(it) })
+            PlanRenderer(corrupt, CpuPixelBackend()).use { renderer ->
+                assertThrows(MissingAssetException::class.java) {
+                    whole(renderer, plan(preset.id, preset.sha256, 1.0), input)
+                }
+            }
+            val rejection = diagnostics.single()
+            assertTrue(rejection is IllegalArgumentException)
+            assertEquals("LUT content mismatch", rejection.message)
+            assertTrue(rejection.stackTrace.any { it.className == AtlasFilterCatalogue::class.java.name })
+
+            diagnostics.clear()
+            val valid = FilterEditorAssets({ context.assets.open(it) }, store,
+                reportLoadFailure = { diagnostics.add(it) })
+            PlanRenderer(valid, CpuPixelBackend()).use { renderer ->
+                val rendered = whole(renderer, plan(preset.id, preset.sha256, 1.0), input)
+                try {
+                    assertEquals(width, rendered.width)
+                    assertEquals(height, rendered.height)
+                    assertTrue(maxDifference(input, rendered) > 0.0)
+                } finally { rendered.recycle() }
+            }
+            assertTrue(diagnostics.isEmpty())
         } finally { input.recycle(); dir.deleteRecursively() }
     }
 
