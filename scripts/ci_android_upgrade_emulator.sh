@@ -688,6 +688,32 @@ run_perf_a1_cached_frame() (
     trap restore_startup_display EXIT
     adb shell wm size 1080x2340
     adb shell wm density 450
+    if [[ "${1:-variants}" == "quiet" ]]; then
+      # Actual denied/empty Pictures on the same S24+ viewport, after the
+      # owned fixture is gone. Never delete unrelated provider media to fake empty.
+      adb shell cmd uimode night no
+      adb shell settings put system font_scale 1.0
+      adb shell pm clear "$pkg" >/dev/null
+      adb shell pm revoke "$pkg" android.permission.READ_MEDIA_IMAGES
+      adb shell pm revoke "$pkg" android.permission.READ_MEDIA_VIDEO
+      if (( api >= 34 )); then
+        adb shell pm revoke "$pkg" android.permission.READ_MEDIA_VISUAL_USER_SELECTED
+      fi
+      adb logcat -c
+      a1_phase quiet-denied permissionDenied none PicturesStartupQuietStateJourneyTest
+      local state=denied
+      adb exec-out run-as "$pkg" cat files/pictures-startup-quiet-$state.png > "ui-evidence/pictures-startup-quiet-$state.png"
+      test -s "ui-evidence/pictures-startup-quiet-$state.png"
+      adb shell pm clear "$pkg" >/dev/null
+      adb shell pm grant "$pkg" android.permission.READ_MEDIA_IMAGES
+      adb shell pm grant "$pkg" android.permission.READ_MEDIA_VIDEO
+      adb logcat -c
+      a1_phase quiet-empty emptyPictures none PicturesStartupQuietStateJourneyTest
+      state=empty
+      adb exec-out run-as "$pkg" cat files/pictures-startup-quiet-$state.png > "ui-evidence/pictures-startup-quiet-$state.png"
+      test -s "ui-evidence/pictures-startup-quiet-$state.png"
+      return 0
+    fi
     local theme font night variant_pid variant_draw variant_log variant_start stem frame
     for theme in light dark; do
       night=no; [[ "$theme" == dark ]] && night=yes
@@ -736,6 +762,11 @@ run_perf_a1_cached_frame() (
     done
   )
   a1_capture_startup_variants
+  # Clean only our invented MediaStore rows before the actual empty/denied
+  # captures. Set the outer trap's ownership flag only after cleanup succeeds.
+  a1_phase cleanup cleanupOnlyPerfA1Fixture
+  seeded=0
+  a1_capture_startup_variants quiet
 )
 
 

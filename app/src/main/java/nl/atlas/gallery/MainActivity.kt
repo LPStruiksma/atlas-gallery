@@ -4440,7 +4440,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val perfA1PhotosContent: @Composable () -> Unit = {
                         val photosSelecting = batchSelection != null && !originalProportions &&
                             timelineEnabled
-                        if (originalProportions) {
+                        // A first-start day surface has the same quiet empty state as
+                        // the square timeline. An outstanding sort/projection is not
+                        // an empty library. Keep album ratio behavior independent.
+                        if (albumRoute == null && originalProportions && visible.isEmpty()) {
+                            if (!busy && !sortPending && !albumSelectionPending && !scopedPending) {
+                                AtlasEmptyState(title = "No photos yet",
+                                    titleTag = "atlas-pictures-empty")
+                            }
+                        } else if (originalProportions) {
                             // Source-reference key avoids Compose's 150k List.equals
                             // inside G's remember(items)/LaunchedEffect(items).
                             key(CatalogSourceKey(visible)) {
