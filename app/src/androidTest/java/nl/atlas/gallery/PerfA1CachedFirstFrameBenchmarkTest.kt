@@ -9,7 +9,17 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.os.Build
 import android.provider.MediaStore
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import nl.atlas.gallery.featuregrid.LARGER_TILES_ACTION
+import nl.atlas.gallery.featuregrid.SMALLER_TILES_ACTION
+import nl.atlas.gallery.featuregrid.SQUARE_GRID_ACTION
+import org.junit.Rule
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -234,5 +244,59 @@ class PerfA1CachedFirstFrameBenchmarkTest {
             val bitmap = android.graphics.BitmapFactory.decodeStream(stream) ?: return null
             return try { bitmap.width to bitmap.height } finally { bitmap.recycle() }
         }
+    }
+}
+
+/** Host-only: invoke the real Pictures accessibility zoom action, not a preference write. */
+@RunWith(AndroidJUnit4::class)
+class PicturesStartupChoiceJourneyTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun chooseStopThroughGallery() {
+        val arguments = InstrumentationRegistry.getArguments()
+        assumeTrue(arguments.getString("atlasPerfA1Phase") == "ui-choice")
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        assertTrue(File(target.noBackupFilesDir, "atlas-perf-a1-enabled").isFile)
+        val prefs = target.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
+        val key = "photos.zoom.v1"
+        val expected = requireNotNull(arguments.getString("atlasPicturesStartupCase"))
+        val (initial, label) = when (expected) {
+            "ORIGINAL" -> "LARGE" to LARGER_TILES_ACTION
+            "LARGE" -> "MEDIUM" to LARGER_TILES_ACTION
+            "MEDIUM" -> "SMALL" to LARGER_TILES_ACTION
+            "SMALL" -> "MEDIUM" to SQUARE_GRID_ACTION
+            "MONTH" -> "SMALL" to SMALLER_TILES_ACTION
+            "YEAR" -> "MONTH" to SMALLER_TILES_ACTION
+            else -> error("Unknown UI choice: $expected")
+        }
+        assertEquals(initial, prefs.getString(key, null))
+        fun surface(stop: String): SemanticsMatcher {
+            val (tag, description) = when (stop) {
+                "ORIGINAL" -> "atlas-ratio-gallery" to "One photo per row, real shape"
+                "LARGE" -> "atlas-ratio-gallery" to "Large rows, real shape"
+                "MEDIUM" -> "atlas-ratio-gallery" to "Medium rows, real shape"
+                "SMALL" -> "atlas-timeline-grid" to "7 columns"
+                "MONTH" -> "atlas-timeline-grid" to "12 columns"
+                "YEAR" -> "atlas-timeline-grid" to "28 columns"
+                else -> error("Unknown surface: $stop")
+            }
+            return hasTestTag(tag) and
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, description)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(60_000L) {
+                compose.onAllNodes(surface(initial)).fetchSemanticsNodes().isNotEmpty()
+            }
+            val actions = compose.onNode(surface(initial)).fetchSemanticsNode()
+                .config[SemanticsActions.CustomActions]
+            val action = actions.single { it.label == label }
+            compose.runOnIdle { assertTrue("Gallery action rejected", action.action()) }
+            compose.waitUntil(60_000L) {
+                compose.onAllNodes(surface(expected)).fetchSemanticsNodes().isNotEmpty() &&
+                    prefs.getString(key, null) == expected
+            }
+            assertEquals("Legacy density was modified by UI choice", 3, prefs.getInt("photos", -1))
+        }
+        // Host force-stops and verifies this exact chosen stop on a fresh PID.
     }
 }

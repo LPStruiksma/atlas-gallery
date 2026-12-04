@@ -870,11 +870,11 @@ run_perf_a1_cached_frame() (
 
   local seeded=0
   a1_phase() {
-    local phase="$1" method="$2"
+    local phase="$1" method="$2" test_class="${4:-PerfA1CachedFirstFrameBenchmarkTest}"
     local capture="/tmp/atlas-perf-a1-${phase}.txt"
     adb shell am instrument -w -r -e atlasPerfA1Phase "$phase" \
       -e atlasPicturesStartupCase "${3:-none}" \
-      -e class "nl.atlas.gallery.PerfA1CachedFirstFrameBenchmarkTest#$method" \
+      -e class "nl.atlas.gallery.$test_class#$method" \
       "$RUNNER" > "$capture" 2>&1 || true
     if ! grep -Fq 'OK (1 test)' "$capture"; then
       cat "$capture"
@@ -1106,6 +1106,48 @@ run_perf_a1_cached_frame() (
       adb shell am force-stop "$pkg"
       a1_phase matrix-verify verifyPicturesStartupCase "$case"
     done
+  done
+
+  # Each target is reached from a different saved stop by a real gallery
+  # accessibility action. Never seed the target stop itself in this phase.
+  local initial choice_pid
+  for expected in ORIGINAL LARGE MEDIUM SMALL MONTH YEAR; do
+    case "$expected" in
+      ORIGINAL) initial=LARGE ;;
+      LARGE|SMALL) initial=MEDIUM ;;
+      MEDIUM|MONTH) initial=SMALL ;;
+      YEAR) initial=MONTH ;;
+    esac
+    case "$expected" in
+      ORIGINAL|LARGE|MEDIUM) surface=day ;;
+      *) surface=square ;;
+    esac
+    a1_phase matrix-seed seedPicturesStartupCase "$initial"
+    a1_phase ui-choice chooseStopThroughGallery "$expected" PicturesStartupChoiceJourneyTest
+    adb shell am force-stop "$pkg"
+    adb logcat -c
+    adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
+    choice_pid="$(adb shell pidof "$pkg" | tr -d '\r')"
+    [[ "$choice_pid" =~ ^[0-9]+$ ]]
+    first_draw=""
+    for attempt in $(seq 1 60); do
+      matrix_capture="$(timeout 30 adb logcat -d -v raw -s ATLAS_PICTURES_STARTUP:I)"
+      first_draw="$(printf '%s\n' "$matrix_capture" | grep "^pid=$choice_pid " | head -1 || true)"
+      [[ -z "$first_draw" ]] || break
+      sleep 1
+    done
+    printf '%s\n' "$matrix_capture" > "ui-evidence/pictures-startup-choice-${expected}.txt"
+    if [[ "$first_draw" != "pid=$choice_pid surface=$surface stop=$expected" ]]; then
+      cat "ui-evidence/pictures-startup-choice-${expected}.txt"
+      echo "::error::Pictures UI choice=$expected expected surface=$surface actual=$first_draw"
+      exit 1
+    fi
+    # This screenshot follows the first decoded draw; it is not a synchronized
+    # first-frame pixel capture or a latency measurement.
+    adb exec-out screencap -p > "ui-evidence/pictures-startup-choice-${expected}.png"
+    adb shell am force-stop "$pkg"
+    a1_phase matrix-verify verifyPicturesStartupCase "$expected"
+    echo "ATLAS_PICTURES_STARTUP choice=$expected head=$head $first_draw"
   done
 )
 
