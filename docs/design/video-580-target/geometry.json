@@ -2,7 +2,7 @@
  "status": "PROPOSED_DESIGN_EVIDENCE_NOT_RUNTIME_PROOF",
  "source": {
   "file": "docs/design/viewer-142-target/target-geometry.json",
-  "sha256": "9d3b8cbbbfbf53fec356c902b3618e68b2a7275e9efd923c6f0f451e755db260",
+  "sha256": "844cf249fce14a5183377e4c33370ca9baf88b57d977e1394ff2d77a2d605d96",
   "kind": "#142 PROPOSED target (insets copied from #616 three-button emulator measurements)"
  },
  "density_px_per_dp": 2.8125,

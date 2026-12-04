@@ -8,6 +8,7 @@ Renders the five synthetic BRAND-L4–L8 design-preflight sheets in [`docs/desig
 | `lapis_screens.py` | Reusable screens: Pictures grid, day rows, fast-scroll sphere, slab, Collections rows, viewer, search panel, atlas overlay |
 | `lapis_board.py` | Composes frames, captions and tables into one sheet |
 | `lapis_preflight.py` | The five sheets, their reference rows, `--check` and the manifest |
+| `l5_delta_1274.py` | BRAND-L5 transitional delta sheet (#1274): route-inventory-bound frames, `--check` invariants, its own manifest entry |
 | `tests/` | Layout invariants and a fallback-font render of every sheet |
 
 ```bash
