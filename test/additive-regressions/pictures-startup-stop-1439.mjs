@@ -261,3 +261,21 @@ test('scale evidence observes the actual decoded tile on the prefix and full pla
   assert.match(host, /pictures-startup-150k-plan-\$\{i\}.txt/);
   assert.match(host, /prefix_full_same_epoch_anchor=/);
 });
+
+test('Pictures startup captures actual S24 theme and font variants outside timed measurements', () => {
+  const host = readFileSync(join(root, 'scripts/ci_android_upgrade_emulator.sh'), 'utf8');
+  const start = host.indexOf('a1_capture_startup_variants() (');
+  const end = host.indexOf('  a1_capture_startup_variants\n', start);
+  assert.ok(start > host.indexOf('aggregate mode=cold n=') && end > start);
+  const variant = host.slice(start, end);
+  for (const expected of [
+    'adb shell wm size 1080x2340', 'adb shell wm density 450',
+    'for theme in light dark', 'for font in 1.0 2.0',
+    'a1_phase matrix-seed seedPicturesStartupCase legacy-missing',
+    'pid=$variant_pid surface=day stop=MEDIUM',
+    'adb exec-out screencap -p',
+    'a1_phase matrix-verify verifyPicturesStartupCase legacy-missing',
+    'trap restore_startup_display EXIT',
+    'adb shell wm size "$old_size"', 'adb shell wm density "$old_density"'
+  ]) assert.ok(variant.includes(expected), expected);
+});
