@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -51,38 +52,40 @@ class One2PartsEvidenceTest {
             CompositionLocalProvider(LocalDensity provides Density(density.density, scale),
                 LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                 AtlasGalleryTheme(dark = dark) {
-                    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                        val variant = when(screen) {
-                            "page" -> AtlasHeaderVariant.Page
-                            "task" -> AtlasHeaderVariant.Task
-                            else -> AtlasHeaderVariant.Place
-                        }
-                        AtlasPageHeader(if (screen == "sheet") "Pictures" else "A long synthetic collection title",
-                            variant, onNavigate = { dismissed++ },
-                            actions = listOf(AtlasHeaderAction("Search", Icons.Filled.Search) {}),
-                            more = AtlasHeaderAction("More", Icons.Filled.MoreVert) {})
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            when(screen) {
-                                "empty" -> Text("No photos yet", Modifier.align(Alignment.Center))
-                                "loading" -> AtlasLoadingArc(0.5f, Modifier.align(Alignment.Center))
-                                "error" -> Text("Could not load photos", Modifier.align(Alignment.Center))
-                                else -> FixtureGrid(sort)
+                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                            val variant = when(screen) {
+                                "page" -> AtlasHeaderVariant.Page
+                                "task" -> AtlasHeaderVariant.Task
+                                else -> AtlasHeaderVariant.Place
                             }
-                            if (screen == "message" && message.isNotEmpty())
-                                AtlasMessage(message, if (action) AtlasMessageAction("Try again") { invoked++ } else null,
-                                    Modifier.align(Alignment.BottomCenter).padding(6.dp))
+                            AtlasPageHeader(if (screen == "sheet") "Pictures" else "A long synthetic collection title",
+                                variant, onNavigate = { dismissed++ },
+                                actions = listOf(AtlasHeaderAction("Search", Icons.Filled.Search) {}),
+                                more = AtlasHeaderAction("More", Icons.Filled.MoreVert) {})
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                when(screen) {
+                                    "empty" -> Text("No photos yet", Modifier.align(Alignment.Center))
+                                    "loading" -> AtlasLoadingArc(0.5f, Modifier.align(Alignment.Center))
+                                    "error" -> Text("Could not load photos", Modifier.align(Alignment.Center))
+                                    else -> FixtureGrid(sort)
+                                }
+                                if (screen == "message" && message.isNotEmpty())
+                                    AtlasMessage(message, if (action) AtlasMessageAction("Try again") { invoked++ } else null,
+                                        Modifier.align(Alignment.BottomCenter).padding(6.dp))
+                            }
+                            AtlasGalleryNavigation(AtlasDestination.PHOTOS, {})
                         }
-                        AtlasGalleryNavigation(AtlasDestination.PHOTOS, {})
+                        if (screen == "sheet") AtlasViewSheet(
+                            sections = fixtureSections(sort, size, dates, order, partial,
+                                { sort = it }, { size = it }, { dates = it }, { order = it }, { invoked++ }),
+                            onDismiss = { screen = "pictures"; dismissed++ })
+                        if (screen == "confirm") AtlasConfirm(
+                            "Discard changes to a very long synthetic album name?",
+                            "Your unsaved changes will be lost.", "Discard changes",
+                            onConfirm = { invoked++; screen = "pictures" },
+                            onDismiss = { screen = "pictures"; dismissed++ })
                     }
-                    if (screen == "sheet") AtlasViewSheet(
-                        sections = fixtureSections(sort, size, dates, order, partial,
-                            { sort = it }, { size = it }, { dates = it }, { order = it }, { invoked++ }),
-                        onDismiss = { screen = "pictures"; dismissed++ })
-                    if (screen == "confirm") AtlasConfirm(
-                        "Discard changes to a very long synthetic album name?",
-                        "Your unsaved changes will be lost.", "Discard changes",
-                        onConfirm = { invoked++; screen = "pictures" },
-                        onDismiss = { screen = "pictures"; dismissed++ })
                 }
             }
         }
@@ -164,10 +167,12 @@ class One2PartsLandscapeEvidenceTest {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
                 AtlasGalleryTheme(dark = dark) {
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                        FixtureGrid("Date created")
-                        AtlasViewSheet(fixtureSections("Date created", "Large", true, false, false,
-                            {}, {}, {}, {}, {}), onDismiss = {})
+                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                            FixtureGrid("Date created")
+                            AtlasViewSheet(fixtureSections("Date created", "Large", true, false, false,
+                                {}, {}, {}, {}, {}), onDismiss = {})
+                        }
                     }
                 }
             }
