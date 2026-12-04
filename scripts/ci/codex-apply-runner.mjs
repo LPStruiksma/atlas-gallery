@@ -17,6 +17,7 @@ let reason='unverified event';
 let appliedSha=null;
 let reportedCodexSha=null;
 let folder=null;
+let reviewOnly=false;
 
 function exec(command,args,options={}) {
   const result=spawnSync(command,args,{encoding:'utf8',timeout:60000,maxBuffer:1024*1024,
@@ -40,12 +41,40 @@ function validComment(comment) {
     comment.html_url==='https://github.com/'+repository+'/pull/'+prNumber+'#issuecomment-'+commentId &&
     comment.issue_url==='https://api.github.com/repos/'+repository+'/issues/'+prNumber;
 }
+// Positive review-only evidence, aligned with autodev #2132's state and patch
+// checks. The summary presentation is also required for this producer skip.
+function reviewState(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) &&
+    ['commit_sha','has_any_findings','has_unresolved_findings','status'].every(k=>Object.hasOwn(value,k)) &&
+    (value.commit_sha===null || (typeof value.commit_sha==='string' && /^[0-9a-f]{40}$/.test(value.commit_sha))) &&
+    [value.has_any_findings,value.has_unresolved_findings].every(v=>v===null||typeof v==='boolean') &&
+    (value.status===null || (typeof value.status==='string' && value.status.length>0));
+}
+function isReviewSummary(comment) {
+  if(!validComment(comment)||comment.user.type!=='Bot') return false;
+  const body=comment.body;
+  if(/(?:^|\n)[ \t]*(?:\x60{3,}|~{3,}|Parent:|From [0-9a-f]{7,40}\b|Subject:\s*\[PATCH\b|diff --git\b|@@\s|--- [ab]\/|\+\+\+ [ab]\/|GIT binary patch\b)/im.test(body)) return false;
+  const match=body.match(/^<!-- codex-pull-request-review-summary -->\r?\n<!-- codex-review-state:v1 (\{[^\r\n]*\}) -->\r?\n\r?\n<details>\r?\n<summary><strong>Codex Review Summary<\/strong>: [^\r\n]+<\/summary>\r?\n\r?\nThis comment shows the latest Codex review activity on this pull request\.\r?\n/);
+  if(!match) return false;
+  try {
+    const value=JSON.parse(match[1]);
+    return reviewState(value?.code_review)&&reviewState(value?.security_review);
+  } catch { return false; } // Not positive evidence: retain the ordinary guard path.
+}
 try {
   if(repository!=='LPStruiksma/atlas-gallery'||!token||event.action!=='created'||
      !event.issue?.pull_request || event.comment?.user?.login!=='chatgpt-codex-connector[bot]' ||
      !Number.isSafeInteger(prNumber)||!Number.isSafeInteger(commentId)) refuse('event identity');
   const comment=JSON.parse(gh(['api','repos/'+repository+'/issues/comments/'+commentId]));
   if(!validComment(comment)) refuse('comment identity or PR association mismatch');
+  // A created event and its authenticated live comment can differ after the
+  // connector edits a running review. Both must independently be review-only.
+  // Never weaken the original guard order or body equality for other replies.
+  if(event.repository?.full_name===repository && isReviewSummary(event.comment) && isReviewSummary(comment)) {
+    reviewOnly=true;
+    process.stderr.write('skipped Codex review summary comment '+commentId+' on PR '+prNumber+
+      ': authenticated event and live review-only envelopes; no terminal apply receipt\n');
+  } else {
   const pr=JSON.parse(gh(['api','repos/'+repository+'/pulls/'+prNumber]));
   if(!validPr(pr)) refuse('PR must be open same-repo draft on chatgpt/codex-* against main');
   const baseSha=pr.head.sha;
@@ -147,6 +176,7 @@ try {
   gh(['api','--method','POST','repos/'+repository+'/actions/workflows/build-apk.yml/dispatches',
       '-f','ref='+pr.head.ref,'-f','inputs[run_ui_tests]=false']);
   reason='patch applied; build-apk workflow_dispatch requested on branch '+pr.head.ref;
+  }
  } catch(error) {
   reason=(outcome==='APPLIED'?'post-push failure: ':'')+String(error.message||error).slice(0,400);
   // A denied GitHub issue-comment POST must not hide the original guard failure.
@@ -155,7 +185,7 @@ try {
   if(outcome==='APPLIED') process.exitCode=1;
 } finally {
   if(folder) rmSync(folder,{recursive:true,force:true});
-  if(repository==='LPStruiksma/atlas-gallery'&&Number.isSafeInteger(prNumber)&&prNumber>0) {
+  if(!reviewOnly&&repository==='LPStruiksma/atlas-gallery'&&Number.isSafeInteger(prNumber)&&prNumber>0) {
     const body='Actor: autodev/codex-apply\nStatus: '+outcome+
       '\nComment: '+String(commentId||'unknown')+
       (appliedSha?'\nApplied SHA: '+appliedSha:'')+
@@ -164,4 +194,4 @@ try {
     catch(error){process.stderr.write('receipt failed: '+error.message+'\n');process.exitCode=1;}
   }
 }
-if(outcome!=='APPLIED') process.exitCode=1;
+if(!reviewOnly&&outcome!=='APPLIED') process.exitCode=1;
