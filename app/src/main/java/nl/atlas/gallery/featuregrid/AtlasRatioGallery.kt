@@ -148,7 +148,7 @@ fun AtlasRatioGallery(
     var pinching by remember { mutableStateOf(false) }
     val pinchJob = remember { arrayOfNulls<Job>(1) }
     val pinchScope = rememberCoroutineScope()
-    var shellHeaderPx by remember { mutableIntStateOf(0) }
+    var shellHeaderPx by remember(header != null) { mutableIntStateOf(0) }
     val headerCollapsed by remember(state) {
         derivedStateOf { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 0 }
     }
