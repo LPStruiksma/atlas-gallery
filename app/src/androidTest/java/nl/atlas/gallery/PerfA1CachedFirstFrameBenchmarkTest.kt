@@ -442,3 +442,65 @@ class PicturesScaleIndexJourneyTest {
         }
     }
 }
+
+
+/** Real MainActivity, actual Android grant and provider state; host-only, after fixture cleanup. */
+@RunWith(AndroidJUnit4::class)
+class PicturesStartupQuietStateJourneyTest {
+    @get:Rule val compose = createEmptyComposeRule()
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val target = instrumentation.targetContext
+
+    private fun phase(name: String) {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("atlasPerfA1Phase") == name)
+        assertTrue("Quiet-state proof is confined to the hosted emulator",
+            Build.HARDWARE in setOf("ranchu", "goldfish") ||
+                Build.FINGERPRINT.contains("generic") ||
+                Build.FINGERPRINT.contains("emulator"))
+    }
+
+    private fun capture(state: String) {
+        compose.waitForIdle()
+        val shot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+        try {
+            check(uiEvidenceProblem(shot) == null) { uiEvidenceProblem(shot).orEmpty() }
+            File(target.filesDir, "pictures-startup-quiet-$state.png").outputStream().use {
+                check(shot.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally { shot.recycle() }
+    }
+
+    @Test fun permissionDenied() {
+        phase("quiet-denied")
+        assertTrue("Denied evidence requires no real media grant", !readGalleryMediaGrant(target).hasAny)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(60_000L) {
+                compose.onAllNodes(hasTestTag("atlas-photos-permission")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(hasText("Allow access")).assertExists()
+            compose.onNodeWithTag("atlas-ratio-gallery").assertDoesNotExist()
+            compose.onNodeWithTag("atlas-timeline-grid").assertDoesNotExist()
+            capture("denied")
+        }
+    }
+
+    @Test fun emptyPictures() {
+        phase("quiet-empty")
+        val grant = readGalleryMediaGrant(target)
+        assertTrue("Empty evidence requires real image and video grants", grant.images && grant.videos)
+        assertTrue("Empty evidence requires an empty provider", GalleryRepository(target).load().isEmpty())
+        val prefs = target.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
+        assertTrue("Empty cold start must not inherit a stop",
+            !prefs.contains("photos") && !prefs.contains("photos.zoom.v1"))
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(60_000L) {
+                compose.onAllNodes(hasTestTag("atlas-pictures-empty")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(hasText("No photos yet")).assertExists()
+            compose.onNodeWithTag("atlas-timeline-grid").assertDoesNotExist()
+            compose.onNodeWithTag("atlas-photos-permission").assertDoesNotExist()
+            assertEquals("MEDIUM", prefs.getString("photos.zoom.v1", null))
+            capture("empty")
+        }
+    }
+}

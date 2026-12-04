@@ -279,3 +279,20 @@ test('Pictures startup captures actual S24 theme and font variants outside timed
     'adb shell wm size "$old_size"', 'adb shell wm density "$old_density"'
   ]) assert.ok(variant.includes(expected), expected);
 });
+
+
+test('default Pictures day rows retain quiet empty state and real hosted empty and denied evidence', () => {
+  assert.match(main(), /if \(albumRoute == null && originalProportions && visible\.isEmpty\(\)\) \{\s*if \(!busy && !sortPending && !albumSelectionPending && !scopedPending\) \{\s*AtlasEmptyState\(title = "No photos yet",\s*titleTag = "atlas-pictures-empty"\)/);
+  const fixture = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery/PerfA1CachedFirstFrameBenchmarkTest.kt'), 'utf8');
+  const host = readFileSync(join(root, 'scripts/ci_android_upgrade_emulator.sh'), 'utf8');
+  assert.match(fixture, /class PicturesStartupQuietStateJourneyTest/);
+  assert.match(fixture, /assertTrue\("Empty evidence requires an empty provider", GalleryRepository\(target\)\.load\(\)\.isEmpty\(\)\)/);
+  assert.match(fixture, /hasTestTag\("atlas-pictures-empty"\)/);
+  assert.match(fixture, /hasTestTag\("atlas-photos-permission"\)/);
+  assert.match(fixture, /assertTrue\("Denied evidence requires no real media grant", !readGalleryMediaGrant\(target\)\.hasAny\)/);
+  assert.match(fixture, /uiAutomation\.takeScreenshot\(\)/);
+  assert.match(host, /a1_phase quiet-denied permissionDenied none PicturesStartupQuietStateJourneyTest/);
+  assert.match(host, /a1_phase quiet-empty emptyPictures none PicturesStartupQuietStateJourneyTest/);
+  assert.match(host, /a1_phase cleanup cleanupOnlyPerfA1Fixture\s+seeded=0/);
+  assert.match(host, /run-as "\$pkg" cat files\/pictures-startup-quiet-\$state\.png/);
+});
