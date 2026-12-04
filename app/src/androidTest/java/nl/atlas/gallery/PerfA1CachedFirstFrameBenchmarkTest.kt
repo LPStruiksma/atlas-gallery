@@ -186,8 +186,12 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                 !densityPrefs.contains("photos") && !densityPrefs.contains(picturesZoomKey))
             // Mark ownership first: even a failed partial insert is removable
             // in the host's unconditional cleanup path.
+            assertEquals("Fixture folder must be empty before claiming ownership", 0, rows().size)
             assertTrue(marker.createNewFile())
             insertFixture()
+        }
+        if (fixtureCount == 150_000) {
+            File(target.noBackupFilesDir, "atlas-pictures-startup-matrix").writeText("enabled")
         }
         val all = rows()
         assertEquals(fixtureCount, all.size)

@@ -210,5 +210,7 @@ test('PERF-A1A scale arm materializes 150k distinct provider rows and reports it
   assert.match(host, /-e atlasPerfA1FixtureCount "\$fixture_count"/);
   assert.match(host, /fixture_rows=\$fixture_count/);
   assert.match(host, /run_perf_a1_cached_frame 150000/);
+  assert.match(host, /scale_first_draw.*!= "pid=\$pid surface=day stop=MEDIUM"/);
+  assert.match(fixture, /if \(fixtureCount == 150_000\) \{\s+File\(target.noBackupFilesDir, "atlas-pictures-startup-matrix"\)/);
   assert.match(host, /if \[\[ "\$fixture_count" == "150000" \]\]; then/);
 });

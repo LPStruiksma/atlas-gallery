@@ -1018,6 +1018,14 @@ run_perf_a1_cached_frame() (
       echo "::error::PERF-A1A cached draw belonged to a different process"; exit 1;
     }
     if [[ "$fixture_count" == "150000" ]]; then
+      local scale_capture scale_first_draw
+      scale_capture="$(timeout 30 adb logcat -d -v raw -s ATLAS_PICTURES_STARTUP:I)"
+      printf '%s\n' "$scale_capture" > "ui-evidence/pictures-startup-150k-medium-${i}.txt"
+      scale_first_draw="$(printf '%s\n' "$scale_capture" | grep "^pid=$pid " | head -1 || true)"
+      if [[ "$scale_first_draw" != "pid=$pid surface=day stop=MEDIUM" ]]; then
+        cat "ui-evidence/pictures-startup-150k-medium-${i}.txt"
+        echo "::error::150k first decoded photo surface: $scale_first_draw"; exit 1
+      fi
       adb exec-out screencap -p > "ui-evidence/pictures-startup-150k-medium-${i}-post-witness.png"
     fi
     times+=("$ms")
