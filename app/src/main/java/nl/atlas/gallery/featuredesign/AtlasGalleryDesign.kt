@@ -772,7 +772,7 @@ fun AtlasEmptyState(
                     .testTag("atlas-empty-action"),
                 colors = ButtonDefaults.textButtonColors(
                     contentColor = actionContentColor, containerColor = actionContainerColor),
-                shape = RoundedCornerShape(AtlasTokens.Radii.Slab)
+                shape = if (compact) RoundedCornerShape(AtlasTokens.Radii.Slab) else ButtonDefaults.textShape
             ) { Text(actionLabel, style = MaterialTheme.typography.labelLarge) }
         }
     }
