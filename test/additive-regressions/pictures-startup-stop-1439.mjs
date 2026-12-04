@@ -368,3 +368,21 @@ test('PERF-A2A preserves all five real throws when a previous fling reaches a sc
   assert.match(loop, /abs\(after\.scroll - before\.scroll\) > 1f/);
   assert.match(loop, /sample\.frames >= 4/);
 });
+
+test('header menu journey deliberately opens the square surface, not migrated MEDIUM', () => {
+  const code = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery/CompactHeaderJourneyTest.kt'), 'utf8');
+  assert.match(code, /\.around\(PicturesTestStopRule\("SMALL"\)\)/);
+  assert.match(code, /atlas-timeline-toggle"\)\.assertIsSelected\(\)/);
+  assert.match(code, /atlas-timeline-toggle"\)\.assertIsNotSelected\(\)/);
+});
+
+test('selection exercises SMALL cross-row sharing separately from actual MEDIUM day headings', () => {
+  const code = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery/SelectionModeJourneyTest.kt'), 'utf8');
+  assert.match(code, /assertEquals\(\(2\.\.7\)\.map \{ ids\[it\] \}\.toSet\(\),/);
+  assert.match(code, /fun dayRowsSelectExactDayGroups\(/);
+  assert.match(code, /hasTestTag\("atlas-day-heading"\) and hasText\(label\)/);
+  assert.match(code, /"Medium rows, real shape"/);
+  assert.match(code, /assertDaySelection\(\(0\.\.15\)\.toSet\(\)\)/);
+  assert.match(code, /assertDaySelection\(\(0\.\.7\)\.toSet\(\)\)/);
+  assert.doesNotMatch(code, /atlas-timeline-header-header:DAY:/);
+});
