@@ -36,7 +36,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
     private val mode = if (dark) "dark" else "light"
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(SharedPhotoNightRule(dark)).around(SharedPhotoScaleRule()).around(fixtures).around(compose)
+        .around(SharedPhotoNightRule(dark)).around(SharedPhotoScaleRule()).around(PicturesTestStopRule("SMALL")).around(fixtures).around(compose)
 
     private val tile = SemanticsMatcher("authorized photo tile") { node ->
         val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()

@@ -497,6 +497,8 @@ class PicturesStartupQuietStateJourneyTest {
         // The host owns these synthetic fixtures and disposable app data.
         // Remove the cached inventory before a new ViewModel is constructed.
         check(!cache.exists() || cache.delete())
+        val pendingCache = File(target.noBackupFilesDir, "gallery-inventory.bin.tmp")
+        check(!pendingCache.exists() || pendingCache.delete())
         check(prefs.edit().remove("photos").remove("photos.zoom.v1").commit())
         check(File(target.noBackupFilesDir, "atlas-perf-a1-enabled").isFile)
         File(target.noBackupFilesDir, "atlas-pictures-startup-matrix").writeText("enabled")

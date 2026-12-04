@@ -54,6 +54,7 @@ abstract class SelectionPillActivityJourney(private val dark: Boolean) {
     private val compose = createAndroidComposeRule<MainActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
         .around(SelectionPillNightModeRule(dark))
+        .around(PicturesTestStopRule("SMALL"))
         .around(SyntheticHeaderFixtures(
             sizes = List(4) { 120 to 90 },
             folderOf = { "ATLAS-Selection-Pill-17" }))
