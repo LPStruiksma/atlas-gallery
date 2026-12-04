@@ -33,6 +33,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.tap
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -42,8 +43,8 @@ import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 
 /**
- * #556 Samsung selection mode in the real Activity, on twelve invented PNGs
- * (two days of six, newest in the grid) inserted by this test and deleted afterwards: long-press
+ * #556 Samsung selection mode in the real Activity, on sixteen invented PNGs
+ * (two days of eight, newest in the grid) inserted by this test and deleted afterwards: long-press
  * one tile, long-press-drag across six, a date header's check circle, then
  * Share. The chooser launch is intercepted, so no share target ever opens.
  * Screenshots go to the emulator-only UI-evidence folder (UI_EVIDENCE_DEVICE_DIR).
@@ -81,13 +82,14 @@ class SelectionModeJourneyTest {
         compose.tap(hasTestTag("atlas-timeline-media-${ids[2]}"))
         waitFor(hasTestTag("atlas-selection-count") and hasText("Select items"))
 
-        // 2. Long-press the first tile and, without lifting, drag to the sixth (next row).
+        // 2. Long-press the third tile and drag through the eighth (next row): six tiles.
         val grid = compose.onNodeWithTag("atlas-timeline-grid").fetchSemanticsNode().boundsInRoot
         fun centre(id: Long): Offset =
             compose.onNodeWithTag("atlas-timeline-media-$id").fetchSemanticsNode()
                 .boundsInRoot.center - grid.topLeft
-        val from = centre(ids[0])
-        val to = centre(ids[5])
+        val from = centre(ids[2])
+        val to = centre(ids[7])
+        assertTrue("Drag must cross a row", to.y > from.y)
         compose.onNodeWithTag("atlas-timeline-grid").performTouchInput {
             down(from)
             advanceEventTime(viewConfiguration.longPressTimeoutMillis + 150L)
@@ -109,25 +111,37 @@ class SelectionModeJourneyTest {
             if (selected) compose.onNodeWithTag(tag).assertIsSelected()
             else compose.onNodeWithTag(tag).assertIsNotSelected()
         }
-        (0..5).forEach { assertTileSelected(ids[it], selected = true) }
-        assertTileSelected(ids[6], selected = false)
-        // T6: a whole day's selected state belongs to the header itself.
-        // Scroll before each check: headers can also leave the lazy tree.
+        (2..7).forEach { assertTileSelected(ids[it], selected = true) }
+        assertTileSelected(ids[1], selected = false)
+        assertTileSelected(ids[8], selected = false)
+        // Six of eight is not a fully selected day. Finish the day explicitly.
+        waitForHeader(dayOne)
+        compose.onNodeWithTag(dayOne).assertIsNotSelected()
+        compose.waitForIdle()
+        saveUiEvidence("selection-556-drag-range.png")
+        for (i in 0..1) {
+            assertTileSelected(ids[i], selected = false)
+            compose.tap(hasTestTag("atlas-timeline-media-${ids[i]}"))
+        }
+        waitFor(hasTestTag("atlas-selection-count") and hasText("8 selected"))
         waitForHeader(dayOne)
         compose.onNodeWithTag(dayOne).assertIsSelected()
         waitForHeader(dayTwo)
         compose.onNodeWithTag(dayTwo).assertIsNotSelected()
-        compose.waitForIdle()
-        saveUiEvidence("selection-556-drag-range.png")
 
         // 3. The second day's header circle selects its whole group.
         compose.tap(hasTestTag(dayTwo))
-        waitFor(hasTestTag("atlas-selection-count") and hasText("12 selected"))
+        waitFor(hasTestTag("atlas-selection-count") and hasText("16 selected"))
         compose.onNodeWithTag(dayTwo).assertIsSelected()
         compose.waitForIdle()
         saveUiEvidence("selection-556-header-group.png")
-        // ...and a second tap clears it again.
+        // ...and a second tap clears it again. Restore the original six-item range.
         compose.tap(hasTestTag(dayTwo))
+        waitFor(hasTestTag("atlas-selection-count") and hasText("8 selected"))
+        for (i in 0..1) {
+            assertTileSelected(ids[i], selected = true)
+            compose.tap(hasTestTag("atlas-timeline-media-${ids[i]}"))
+        }
         waitFor(hasTestTag("atlas-selection-count") and hasText("6 selected"))
 
         // 4. Share hands Android's chooser exactly the six selected items.
@@ -156,7 +170,7 @@ class SelectionModeJourneyTest {
         val streams = send!!.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
         // The app shares the scanned URIs (external_primary volume) while the
         // fixtures were inserted via "external": compare MediaStore ids.
-        assertEquals((0..5).map { ids[it] }.toSet(),
+        assertEquals((2..7).map { ids[it] }.toSet(),
             streams.map { ContentUris.parseId(it) }.toSet())
 
         // Back leaves selection; the tab bar returns.
@@ -180,8 +194,9 @@ class SelectionModeJourneyTest {
         fun centre(id: Long): Offset =
             compose.onNodeWithTag("atlas-timeline-media-$id").fetchSemanticsNode()
                 .boundsInRoot.center - grid.topLeft
-        val from = centre(ids[0])
-        val to = centre(ids[5])
+        val from = centre(ids[2])
+        val to = centre(ids[7])
+        assertTrue("Drag must cross a row", to.y > from.y)
         compose.onNodeWithTag("atlas-timeline-grid").performTouchInput {
             down(from)
             advanceEventTime(viewConfiguration.longPressTimeoutMillis + 150L)
@@ -192,7 +207,7 @@ class SelectionModeJourneyTest {
         compose.onNodeWithTag("atlas-selection-bottom-bar").assertExists()
         compose.waitForIdle()
         compose.onNodeWithTag("atlas-timeline-media-${ids[1]}").assertExists()
-        compose.onNodeWithTag("atlas-timeline-media-${ids[0]}").assertIsSelected()
+        compose.onNodeWithTag("atlas-timeline-media-${ids[2]}").assertIsSelected()
         saveUiEvidence("selection-959-drag-held.png")
         compose.onNodeWithTag("atlas-timeline-grid").performTouchInput {
             val start = from + Offset(1f, 0f)
@@ -212,8 +227,9 @@ class SelectionModeJourneyTest {
             if (selected) compose.onNodeWithTag(tag).assertIsSelected()
             else compose.onNodeWithTag(tag).assertIsNotSelected()
         }
-        (0..5).forEach { assertTile(ids[it], selected = true) }
-        assertTile(ids[6], selected = false)
+        (2..7).forEach { assertTile(ids[it], selected = true) }
+        assertTile(ids[1], selected = false)
+        assertTile(ids[8], selected = false)
     }
 
     /** Lukas 2026-11-22: at the original-proportions level a long press selected nothing. */
@@ -294,7 +310,7 @@ class SelectionModeJourneyTest {
     /**
      * Lukas 2026-11-22: long-press selected only at the original-proportions
      * level. Every Photos layout and zoom level must start selection with a
-     * still long press and extend it with a drag: the timeline squares (4, 7,
+     * still long press and extend it with a drag: the timeline squares (7,
      * 12 and 28 columns), the real-shape day rows (BRAND-L8: MEDIUM and LARGE),
      * and the plain grid (timeline off) at its three levels.
      */
@@ -305,9 +321,9 @@ class SelectionModeJourneyTest {
         compose.waitForIdle()
         fun timelineTile(id: Long) = "atlas-timeline-media-$id"
 
-        // Timeline squares: the remembered 4 columns, then 7, 12 and 28 (BRAND-L8:
+        // Timeline squares: SMALL (7 columns), then 12 and 28 (BRAND-L8:
         // a step up from 7 columns reaches the real-shape day rows, not squares).
-        val levels = listOf("timeline-4", "timeline-7", "timeline-12", "timeline-28")
+        val levels = listOf("timeline-7", "timeline-12", "timeline-28")
         levels.forEachIndexed { i, level ->
             assertSelects(level, "atlas-timeline-grid", ::timelineTile)
             if (i < levels.lastIndex) {
@@ -347,7 +363,7 @@ class SelectionModeJourneyTest {
             compose.waitForIdle()
             assertSelects("plain-$columns", "atlas-feature-grid") { "atlas-grid-media-$it-photo" }
         }
-        // The plain grid remembers its level (shared with the timeline): leave it at the default.
+        // Return the plain grid to its default; the fixture restores prior preferences.
         compose.tap(hasTestTag("atlas-grid-density-4"))
         compose.waitForIdle()
     }
@@ -453,7 +469,7 @@ class SelectionModeJourneyTest {
     private fun waitFor(matcher: SemanticsMatcher) = compose.waitForNode(matcher)
 }
 
-/** Twelve invented, locally drawn squares: six on [firstDay], six the day before. Newest first. */
+/** Sixteen invented, locally drawn squares: eight on [firstDay], eight the day before. Newest first. */
 private class SelectionFixtures : TestRule {
     val uris = mutableListOf<Uri>()
     val ids: List<Long> get() = uris.map { ContentUris.parseId(it) }
@@ -472,12 +488,20 @@ private class SelectionFixtures : TestRule {
                 // This selection contract requires chronological day groups.
                 target.getSharedPreferences("atlas_media_sort", android.content.Context.MODE_PRIVATE)
                     .edit().clear().commit()
+                val density = target.getSharedPreferences("atlas_featuregrid_density", android.content.Context.MODE_PRIVATE)
+                val previousZoom = density.getString("photos.zoom.v1", null)
+                val previousLegacy = if (density.contains("photos")) density.getInt("photos", 4) else null
+                check(density.edit().putString("photos.zoom.v1", "SMALL").commit())
                 clearGalleryInventoryCacheForTest(target)
                 try {
                     insertAll(target)
                     base.evaluate()
                 } finally {
                     uris.forEach { runCatching { target.contentResolver.delete(it, null, null) } }
+                    val edit = density.edit()
+                    if (previousZoom == null) edit.remove("photos.zoom.v1") else edit.putString("photos.zoom.v1", previousZoom)
+                    if (previousLegacy == null) edit.remove("photos") else edit.putInt("photos", previousLegacy)
+                    check(edit.commit())
                 }
             }
         }
@@ -486,9 +510,9 @@ private class SelectionFixtures : TestRule {
         val nameStamp = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")
         val noon = firstDay.atTime(12, 0)
             .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        repeat(12) { i ->
-            val day = i / 6
-            val taken = noon - day * 86_400_000L - (i % 6) * 60_000L
+        repeat(16) { i ->
+            val day = i / 8
+            val taken = noon - day * 86_400_000L - (i % 8) * 60_000L
             val values = ContentValues().apply {
                 // Camera-style name: if MediaStore's scan drops the app-set
                 // DATE_TAKEN of a PNG, the gallery's filename hint gives the same time.
@@ -506,7 +530,7 @@ private class SelectionFixtures : TestRule {
             }
             uris += uri
             val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
-            bitmap.eraseColor(Color.rgb(40 + 15 * i, 120 + 6 * i, 210 - 12 * i))
+            bitmap.eraseColor(Color.rgb(40 + 12 * i, 120 + 6 * i, 210 - 12 * i))
             try {
                 requireNotNull(context.contentResolver.openOutputStream(uri)).use {
                     check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
