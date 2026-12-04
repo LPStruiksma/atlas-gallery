@@ -21,6 +21,9 @@ import nl.atlas.gallery.featuregrid.ORIGINAL_PROPORTIONS_ACTION
 import nl.atlas.gallery.featuregrid.SMALLER_TILES_ACTION
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performScrollToIndex
+import nl.atlas.gallery.featuregrid.dayHeadingLabel
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -60,11 +63,7 @@ class SelectionModeJourneyTest {
 
     @Test fun longPressDragAcrossSixHeaderCheckThenShare() {
         val ids = fixtures.ids
-        // Header tags carry the day bucket key. The fixtures are dated in the
-        // next two days so they stay on top of Newest first, above any other
-        // emulator image (UI-evidence screenshots land on today).
-        val dayOne = "atlas-timeline-header-header:DAY:${fixtures.firstDay}"
-        val dayTwo = "atlas-timeline-header-header:DAY:${fixtures.firstDay.minusDays(1)}"
+        // SMALL groups by month. Day-header behavior has its own MEDIUM journey below.
         waitFor(hasTestTag("atlas-nav-photos"))
         waitFor(hasTestTag("atlas-timeline-media-${ids[11]}"))
         compose.waitForIdle()
@@ -114,35 +113,8 @@ class SelectionModeJourneyTest {
         (2..7).forEach { assertTileSelected(ids[it], selected = true) }
         assertTileSelected(ids[1], selected = false)
         assertTileSelected(ids[8], selected = false)
-        // Six of eight is not a fully selected day. Finish the day explicitly.
-        waitForHeader(dayOne)
-        compose.onNodeWithTag(dayOne).assertIsNotSelected()
         compose.waitForIdle()
         saveUiEvidence("selection-556-drag-range.png")
-        for (i in 0..1) {
-            assertTileSelected(ids[i], selected = false)
-            compose.tap(hasTestTag("atlas-timeline-media-${ids[i]}"))
-        }
-        waitFor(hasTestTag("atlas-selection-count") and hasText("8 selected"))
-        waitForHeader(dayOne)
-        compose.onNodeWithTag(dayOne).assertIsSelected()
-        waitForHeader(dayTwo)
-        compose.onNodeWithTag(dayTwo).assertIsNotSelected()
-
-        // 3. The second day's header circle selects its whole group.
-        compose.tap(hasTestTag(dayTwo))
-        waitFor(hasTestTag("atlas-selection-count") and hasText("16 selected"))
-        compose.onNodeWithTag(dayTwo).assertIsSelected()
-        compose.waitForIdle()
-        saveUiEvidence("selection-556-header-group.png")
-        // ...and a second tap clears it again. Restore the original six-item range.
-        compose.tap(hasTestTag(dayTwo))
-        waitFor(hasTestTag("atlas-selection-count") and hasText("8 selected"))
-        for (i in 0..1) {
-            assertTileSelected(ids[i], selected = true)
-            compose.tap(hasTestTag("atlas-timeline-media-${ids[i]}"))
-        }
-        waitFor(hasTestTag("atlas-selection-count") and hasText("6 selected"))
 
         // 4. Share hands Android's chooser exactly the six selected items.
         var shared: Intent? = null
@@ -177,6 +149,62 @@ class SelectionModeJourneyTest {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitFor(hasTestTag("atlas-nav-photos"))
         compose.onNodeWithTag("atlas-selection-bottom-bar").assertDoesNotExist()
+    }
+
+    /** MEDIUM has real day headings; SMALL intentionally has month headings. */
+    @Test fun dayRowsSelectExactDayGroups() {
+        val ids = fixtures.ids
+        val container = "atlas-ratio-gallery"
+        fun tile(id: Long) = hasTestTag("atlas-ratio-media-$id-photo")
+        waitFor(hasTestTag("atlas-timeline-media-${ids[3]}"))
+        check(runGridAction("atlas-timeline-grid", LARGER_TILES_ACTION))
+        waitFor(hasTestTag(container) and SemanticsMatcher.expectValue(
+            SemanticsProperties.StateDescription, "Medium rows, real shape"))
+        fun heading(day: java.time.LocalDate): SemanticsMatcher {
+            val label = dayHeadingLabel(day.toEpochDay(), java.time.LocalDate.now(), java.util.Locale.getDefault())
+            return hasTestTag("atlas-day-heading") and hasText(label)
+        }
+        val first = heading(fixtures.firstDay)
+        val second = heading(fixtures.firstDay.minusDays(1))
+        fun show(matcher: SemanticsMatcher) {
+            compose.onNodeWithTag(container).performScrollToNode(matcher)
+            waitFor(matcher)
+            compose.waitForIdle()
+        }
+        fun assertDaySelection(expected: Set<Int>) {
+            waitFor(hasTestTag("atlas-selection-count") and hasText("${expected.size} selected"))
+            ids.forEachIndexed { index, id ->
+                show(tile(id))
+                if (index in expected) compose.onNode(tile(id)).assertIsSelected()
+                else compose.onNode(tile(id)).assertIsNotSelected()
+            }
+        }
+        fun assertHeadingAction(matcher: SemanticsMatcher, action: String) {
+            show(matcher)
+            compose.onNode(matcher and SemanticsMatcher("day heading action $action") { node ->
+                node.config.getOrNull(SemanticsActions.OnClick)?.label?.startsWith("$action ") == true
+            }).assertExists()
+        }
+        show(tile(ids[2]))
+        compose.onNode(tile(ids[2])).performTouchInput { longClick() }
+        waitFor(hasTestTag("atlas-selection-count") and hasText("1 selected"))
+        for (i in 3..7) {
+            show(tile(ids[i]))
+            compose.tap(tile(ids[i]))
+        }
+        assertDaySelection((2..7).toSet())
+        assertHeadingAction(first, "Select")
+        compose.tap(first)
+        assertDaySelection((0..7).toSet())
+        assertHeadingAction(first, "Deselect")
+        assertHeadingAction(second, "Select")
+        compose.tap(second)
+        assertDaySelection((0..15).toSet())
+        assertHeadingAction(second, "Deselect")
+        saveUiEvidence("selection-556-header-group.png")
+        compose.tap(second)
+        assertDaySelection((0..7).toSet())
+        assertHeadingAction(second, "Select")
     }
 
     /**
@@ -406,6 +434,13 @@ class SelectionModeJourneyTest {
         waitFor(hasTestTag(tile(ids[3])))
         compose.waitForIdle()
         try {
+            // The plain grid is a new layout after the ratio/timeline handoff.
+            // Establish its top fixture row before injecting a physical touch.
+            if (mode.startsWith("plain-")) {
+                compose.onNodeWithTag(container).performScrollToIndex(0)
+                compose.waitForIdle()
+            }
+            compose.onNodeWithTag(tile(ids[1])).assertIsDisplayed()
             // 1. Hold still, then lift: exactly that photo, bars swapped.
             compose.onNodeWithTag(tile(ids[1])).performTouchInput { longClick() }
             waitFor(hasTestTag("atlas-selection-count") and hasText("1 selected"))
@@ -441,28 +476,18 @@ class SelectionModeJourneyTest {
             waitFor(hasTestTag("atlas-selection-count") and hasText("4 selected"))
             compose.waitForIdle()
             saveUiEvidence("selection-modes-$mode.png")
+            // Count alone cannot identify a wrong four-item range.
+            for (index in 0..4) {
+                val tag = tile(ids[index])
+                compose.onNodeWithTag(container).performScrollToNode(hasTestTag(tag))
+                if (index < 4) compose.onNodeWithTag(tag).assertIsSelected()
+                else compose.onNodeWithTag(tag).assertIsNotSelected()
+            }
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             waitFor(hasTestTag("atlas-nav-photos"))
             compose.waitForIdle()
         } catch (e: Throwable) {
             throw AssertionError("Selection failed in $mode", e)
-        }
-    }
-
-    /** Fails with the header tags actually on screen, so a date mismatch is visible in CI. */
-    private fun waitForHeader(tag: String) {
-        try {
-            compose.onNodeWithTag("atlas-timeline-grid")
-                .performScrollToNode(hasTestTag(tag))
-            waitFor(hasTestTag(tag))
-        } catch (e: Throwable) {
-            val shown = compose.onAllNodes(SemanticsMatcher("timeline header") { node ->
-                node.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.TestTag) { null }
-                    ?.startsWith("atlas-timeline-header-") == true
-            }).fetchSemanticsNodes().map {
-                it.config[androidx.compose.ui.semantics.SemanticsProperties.TestTag]
-            }
-            throw AssertionError("No $tag; headers shown: $shown", e)
         }
     }
 
