@@ -76,3 +76,17 @@ test('cold PERF-A1A fixture has real-shape inputs and verifies first-start migra
   assert.match(fixture, /assertTrue\("First-start benchmark must not inherit a Pictures zoom",/);
   assert.match(fixture, /phase\("verify"\)[\s\S]*?assertEquals\("Cold Pictures must persist MEDIUM"/);
 });
+
+test('host exercises legacy and versioned startup cases across real process boundaries', () => {
+  const fixture = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery/PerfA1CachedFirstFrameBenchmarkTest.kt'), 'utf8');
+  const host = readFileSync(join(root, 'scripts/ci_android_upgrade_emulator.sh'), 'utf8');
+  assert.match(fixture, /phase\("matrix-seed"\)/);
+  assert.match(fixture, /phase\("matrix-verify"\)/);
+  assert.match(fixture, /assertEquals\("Pictures legacy density must remain untouched"/);
+  assert.match(host, /legacy-missing legacy-3 legacy-4 legacy-7 legacy-12 legacy-28 legacy-invalid/);
+  assert.match(host, /ORIGINAL LARGE MEDIUM SMALL MONTH YEAR invalid-versioned/);
+  assert.match(host, /a1_phase matrix-seed seedPicturesStartupCase/);
+  assert.match(host, /a1_phase matrix-verify verifyPicturesStartupCase/);
+  assert.match(host, /ATLAS_PICTURES_STARTUP/);
+  assert.match(main(), /ATLAS_PICTURES_STARTUP/);
+});
