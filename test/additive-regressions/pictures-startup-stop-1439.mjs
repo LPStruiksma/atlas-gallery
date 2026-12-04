@@ -103,3 +103,22 @@ test('host proves UI-selected stops survive a separate cold process', () => {
   assert.match(host, /a1_phase matrix-verify verifyPicturesStartupCase "\$expected"/);
   assert.match(host, /pictures-startup-choice-\$\{expected\}\.png/);
 });
+
+test('legacy pinch evidence starts at real Pictures stops and verifies touch-selected persistence', () => {
+  const android = 'app/src/androidTest/java/nl/atlas/gallery/';
+  const pinch = readFileSync(join(root, android, 'featuregrid/PinchRealRatioJourneyTest.kt'), 'utf8');
+  const remaining = readFileSync(join(root, android, 'ParityRemainingSurfaceJourneyTest.kt'), 'utf8');
+  const additional = readFileSync(join(root, android, 'ParityAdditionalThemeJourneyTest.kt'), 'utf8');
+  assert.match(pinch, /putString\("photos\.zoom\.v1", "SMALL"\)/);
+  assert.doesNotMatch(pinch, /"4 columns"/);
+  assert.match(pinch, /assertPicturesStop\("ORIGINAL"\)/);
+  assert.match(pinch, /assertPicturesStop\("SMALL"\)/);
+  for (const code of [remaining, additional]) {
+    assert.match(code, /putString\("photos\.zoom\.v1", "MEDIUM"\)/);
+    assert.doesNotMatch(code, /"4 columns"/);
+    assert.match(code, /"Medium rows, real shape"/);
+  }
+  assert.match(remaining, /assertPicturesStop\("LARGE"\)/);
+  assert.match(remaining, /assertPicturesStop\("ORIGINAL"\)/);
+  assert.match(additional, /assertPicturesStop\("SMALL"\)/);
+});
