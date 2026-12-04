@@ -161,6 +161,18 @@ class GalleryMediaStoreObserverJourneyTest {
             val anchoredTag = compose.onAllNodes(mediaTags).fetchSemanticsNodes()
                 .mapNotNull { it.config.getOrElseNullable(SemanticsProperties.TestTag) { null } }
                 .first()
+            fun anchorSnapshot(stage: String) {
+                val pub = vm.publishedInventory.value
+                val grid = compose.onNodeWithTag("atlas-timeline-grid").fetchSemanticsNode()
+                val scroll = grid.config.getOrElseNullable(SemanticsProperties.VerticalScrollAxisRange) { null }
+                val visible = compose.onAllNodes(mediaTags).fetchSemanticsNodes().map { node ->
+                    "${node.config.getOrElseNullable(SemanticsProperties.TestTag) { null }}:${node.boundsInRoot}"
+                }
+                Log.i("ATLAS_PERF10", "event=anchor_snapshot stage=$stage epoch=${pub.epoch} " +
+                    "items=${pub.items.size} incremental=${pub.incremental} grid=${grid.boundsInRoot} " +
+                    "scroll=${scroll?.value?.invoke()} max=${scroll?.maxValue?.invoke()} visible=$visible")
+            }
+            anchorSnapshot("before")
             val beforeY = compose.onNodeWithTag(anchoredTag)
                 .getUnclippedBoundsInRoot().top.value
             saveUiEvidence("perf10-scrolled-before.png")
@@ -180,6 +192,7 @@ class GalleryMediaStoreObserverJourneyTest {
                 nodes.any { it.config.getOrElseNullable(SemanticsProperties.TestTag) { null } == anchoredTag }
             }
             compose.waitForIdle()
+            anchorSnapshot("after")
             val afterY = compose.onNodeWithTag(anchoredTag)
                 .getUnclippedBoundsInRoot().top.value
             assertTrue("An inserted top item moved scrolled anchor $anchoredTag by ${afterY - beforeY}dp",
