@@ -43,6 +43,17 @@ Every wired action records milliseconds under `action_aN_ms`. Only measurements 
 
 To compare future device results: force-stop/relaunch three times with the same authorized cached catalogue; record p50/p95 and n; repeat a fixed scripted grid fling and its refresh Hz; open a synthetic viewer set; run permitted face and visual work under comparable charging/thermal state; and sample heap using an agreed 250k-item test corpus. Record build SHA, device, cache/permission conditions, units, timestamps and counts, **never** identifying media. Do not backfill these pending cells from a JVM unit test, screenshot or proxy metric.
 
+## Face ONNX thread budget: emulator evidence only
+
+These rows are API 35 emulator measurements with the synthetic 24-photo corpus of `FaceScanThroughputBenchmarkTest` (opt-in, `-e atlasFaceScanBench true`). They are **not** the S24+ device baseline above, which stays pending, and they do not by themselves change `FaceOnnxThreads`.
+
+| Unit | Conditions | Result | Evidence |
+|---|---|---|---|
+| PERF-4A (#1058) | 2 vCPU API 35, two independent emulators, idle (no foreground work), 1 → 2 → 1 intra-op thread groups | Median paired gain +58.0% and +60.4%; 3/3 valid groups each; 24/24 photos, 48 faces, raw-bit identical persisted faces | [PR #1341 evidence](https://github.com/LPStruiksma/atlas-gallery/pull/1341#issuecomment-7290024628), [run 46497527266](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46497527266) |
+| PERF-4B (#1390) | Same groups, each scan run competing with continuous cached Pictures-grid flings in the real MainActivity (`measureFaceScanUnderForegroundFling`) | Pending the opt-in stress run | [#1390](https://github.com/LPStruiksma/atlas-gallery/issues/1390) |
+
+Multicore emulators and physical devices are not measured; no general or device policy follows from these rows.
+
 ## Verification and acceptance
 
 Deterministic JVM tests cover percentile/ring-buffer bounds, unknown keys, frame over-budget ratios, and initial-viewer/swipe preview samples. `PerformanceReportTest` pins the Settings copy. `PerformanceSettingsJourneyTest` renders the Settings screen with fixed synthetic aggregates at 1080×2340 and declares nine screenshots (`scripts/ui-evidence.d/63-perf-0.txt`): overview and action details in light and dark, populated and empty, plus the overview at 200% font.
