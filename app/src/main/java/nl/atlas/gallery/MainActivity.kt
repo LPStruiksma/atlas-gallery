@@ -277,7 +277,7 @@ internal fun visualSearchSource(host: PeopleDiscoveryHost, faceEpoch: String): V
 internal val LocalGalleryPublicationEpoch = compositionLocalOf { -1L }
 
 // Only the instrumented top-level Pictures subtree supplies this witness.
-private val LocalPerfA1PhotoDraw = compositionLocalOf<((Long) -> Unit)?> { null }
+internal val LocalPerfA1PhotoDraw = compositionLocalOf<((Long) -> Unit)?> { null }
 
 private fun Modifier.photoDrawModifier(
     witness: ((Long) -> Unit)?, epoch: Long, hasPhoto: () -> Boolean = { true }

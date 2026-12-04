@@ -481,6 +481,19 @@ run_perf_a1_cached_frame() (
         echo "::error::150k first decoded photo surface: $scale_first_draw"; exit 1
       fi
       adb exec-out screencap -p > "ui-evidence/pictures-startup-150k-medium-${i}-post-witness.png"
+      # Keep actual decoded draws, not plan-ready events. Match the epoch and
+      # anchor to distinguish a real prefix handoff from a fresh publication.
+      local plan_record="ui-evidence/pictures-startup-150k-plan-${i}.txt" plan_status=0
+      timeout 30 adb logcat -d -v raw -s ATLAS_PICTURES_PLAN:I > "$plan_record" 2>&1 || plan_status=$?
+      cat "$plan_record"
+      awk -v pid="$pid" -v status="$plan_status" '
+        $1 == "pid=" pid && $5 == "total=150000" {
+          key=$3 SUBSEP $6 SUBSEP $7
+          if ($2 == "stage=prefix" && $4 != "media=150000" && $6 != "anchor=-1") prefix[key]=1
+          if ($2 == "stage=full" && $4 == "media=150000" && prefix[key]) matched=1
+        }
+        END { printf "ATLAS_PICTURES_PLAN pid=%s prefix_full_same_epoch_anchor=%s logcat_exit=%s\\n", pid, (matched ? "yes" : "not_observed"), status }
+      ' "$plan_record"
     fi
     times+=("$ms")
     echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid ms=$ms n=1 frame=completed cached=1 emulator=$model api=$api head=$head fixture_rows=$fixture_count zoom_stop=MEDIUM"

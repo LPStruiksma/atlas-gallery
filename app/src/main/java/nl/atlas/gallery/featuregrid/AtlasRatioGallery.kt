@@ -20,6 +20,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
@@ -61,6 +62,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
+import nl.atlas.gallery.LocalPerfA1PhotoDraw
 import nl.atlas.gallery.MediaRecord
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -359,6 +361,23 @@ fun AtlasRatioGallery(
             // Layout and grant changes remount positional remembered cells;
             // never serialize a raw MediaStore URI as a lazy saveable key.
             key(catalogEpoch, options, ready) {
+            val parentPhotoDraw = LocalPerfA1PhotoDraw.current
+            val planDrawLogged = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+            // Observe the decoded tile, not the moment a planner publishes a list.
+            // Only the instrumented Pictures subtree supplies a parent witness.
+            val planPhotoDraw: ((Long) -> Unit)? = if (parentPhotoDraw != null &&
+                allowFirstViewportPrefix && dayMode) { epoch ->
+                parentPhotoDraw(epoch)
+                if (epoch == catalogueEpoch && planDrawLogged.compareAndSet(false, true)) {
+                    val stage = if (completePlan) "full" else "prefix"
+                    val anchorIndex = ready.rows.getOrNull(state.firstVisibleItemIndex)?.firstMediaIndex ?: -1
+                    android.util.Log.i("ATLAS_PICTURES_PLAN",
+                        "pid=${android.os.Process.myPid()} stage=$stage epoch=$epoch " +
+                            "media=${ready.mediaCount} total=${items.size} " +
+                            "anchor=$anchorIndex offset=${state.firstVisibleItemScrollOffset}")
+                }
+            } else parentPhotoDraw
+            CompositionLocalProvider(LocalPerfA1PhotoDraw provides planPhotoDraw) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().then(zoomOutModifier)
                     // Samsung long-press drag selection, as on the square grid.
@@ -489,6 +508,7 @@ fun AtlasRatioGallery(
                     }
                 }
             }
+            } // Scoped decoded-tile witness.
             } // Scoped to this authorized ratio layout.
             // BRAND-L8: fast scroll and the held sphere work the same as on the squares.
             if (dayMode && completePlan && ready.rows.size > 1) {
