@@ -170,3 +170,9 @@ On a failed Actions run, open the `build` job's Artifacts section and download `
 ```
 ATLAS_UI_DEBT_WRITE=1 node test/additive-regressions/ui-test-reliability.mjs
 ```
+
+### Day-row fling measurement (#1440)
+
+`DayRowsEvidenceTest.flingFrameTimesOn150kLibrary` bypasses the Compose test rule and launches a normal Android activity for each arm (four-column squares, ORIGINAL, LARGE, MEDIUM), with the same 150,000 synthetic records and 64 image files. Memory caches are cleared per arm; disk cache is uncontrolled. The window uses the real Android frame clock, real touchscreen throws (13 steps spaced by 16 ms), and waits for visible content and for each throw to move and settle on physical frames. Setup and inter-throw idle are outside the measured timestamp intervals.
+
+The schema-2 `ATLAS_SCALE 661-day-rows json` report requires at least 300 usable completed window frames **per arm**. It reports p50/p90/p99 render durations, janky frames and percentage using each frame's platform deadline (API 31+, otherwise the display refresh period), refresh rate, invalid samples and dropped metric callbacks, and percentage-point deltas versus squares. Separate `661-day-rows throw` lines retain each throw's position change, callback counts and usable sample count without overflowing one logcat line. First-draw and out-of-interval metrics are excluded. Fewer than 300 frames is an evidence failure, not a jank threshold. Emulator jank is diagnostic only: a day-stop delta over one percentage point requires profiling and before/after evidence under #1440; it is not an emulator pass/fail performance gate. Real S24+ acceptance remains separate.
