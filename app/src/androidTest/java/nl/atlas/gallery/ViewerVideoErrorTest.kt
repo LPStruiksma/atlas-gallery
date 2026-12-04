@@ -10,14 +10,18 @@ import android.media.MediaMuxer
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.*
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -28,7 +32,7 @@ import java.io.File
 /** VIDEO-E1: synthetic local media only; no personal photos or MediaStore mutation. */
 @RunWith(AndroidJUnit4::class)
 open class ViewerVideoErrorTest(private val fontScale: Float = 1f) {
-    private val compose = createComposeRule()
+    private val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val rules: RuleChain = RuleChain.outerRule(KeyboardRule()).around(S24DisplayRule())
         .around(DisplayPrefsRule(dark = true, fontScale = fontScale)).around(compose)
 
@@ -57,12 +61,15 @@ open class ViewerVideoErrorTest(private val fontScale: Float = 1f) {
                 MediaRecord(1201L, Uri.fromFile(photo).toString(), "Synthetic adjacent photo",
                     "DCIM/ATLAS-SYNTHETIC/", photo.length(), 1L, false)
             )
+            val probe = ViewerVideoTimingProbe()
             val dark = mutableStateOf(true)
             val back = java.util.concurrent.atomic.AtomicBoolean(false)
             compose.setContent {
                 AtlasGalleryTheme(dark = dark.value) {
-                    Box(Modifier.fillMaxSize()) {
-                        GalleryViewer(items, items[0].uri, onBack = { back.set(true) })
+                    CompositionLocalProvider(LocalViewerVideoTimingProbe provides probe) {
+                        Box(Modifier.fillMaxSize()) {
+                            GalleryViewer(items, items[0].uri, onBack = { back.set(true) })
+                        }
                     }
                 }
             }
@@ -81,6 +88,21 @@ open class ViewerVideoErrorTest(private val fontScale: Float = 1f) {
             compose.tap(retry)
             awaitError()
             evidence("repeat-error")
+            assertEquals("Retry must reuse the existing player", 1, probe.playerCreateCount.get())
+            assertEquals(0, probe.playerReleaseCount.get())
+            // A stopped viewer releases the failed player. Foreground re-acquires
+            // the still-broken media; its error must remain actionable.
+            compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+            compose.awaitThat("background released the failed player") {
+                probe.playerReleaseCount.get() == 1
+            }
+            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.awaitWindowSettled()
+            compose.awaitThat("foreground acquired one replacement player") {
+                probe.playerCreateCount.get() == 2
+            }
+            awaitError()
+            evidence("foreground-error")
             val surface = hasTestTag("atlas-video-surface") and hasClickAction()
             compose.onNode(surface).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             compose.awaitThat("normal chrome hidden, retry remains") {
@@ -97,12 +119,14 @@ open class ViewerVideoErrorTest(private val fontScale: Float = 1f) {
                     compose.exists(hasTestTag("atlas-video-play-pause") and hasContentDescription("Pause video"))
             }
             evidence("recovered")
+            assertEquals("Recovery does not allocate a third player", 2, probe.playerCreateCount.get())
+            assertEquals(1, probe.playerReleaseCount.get())
             compose.onNode(surface).performTouchInput { swipeLeft() }
             compose.awaitThat("adjacent photo has no video error") {
                 !compose.exists(error) && !compose.exists(hasTestTag("atlas-viewer-video-player"))
             }
             evidence("adjacent")
-            androidx.test.espresso.Espresso.pressBack()
+            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             compose.awaitThat("Back leaves viewer") { back.get() }
             assertTrue(back.get())
         } finally {

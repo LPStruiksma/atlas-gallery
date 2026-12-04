@@ -805,8 +805,10 @@ fun AtlasGalleryLoading(
     bottomInset: Dp = LocalAtlasBottomChrome.current,
     compact: Boolean = false
 ) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    // Explicit compact retry is user-initiated: show feedback immediately.
+    var visible by remember(compact) { mutableStateOf(compact) }
+    LaunchedEffect(compact) {
+        if (compact) return@LaunchedEffect
         kotlinx.coroutines.delay(AtlasQuietState.LoadingQuietMillis)
         visible = true
     }
