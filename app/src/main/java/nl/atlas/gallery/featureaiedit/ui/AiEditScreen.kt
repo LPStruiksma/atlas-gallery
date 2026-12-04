@@ -1,9 +1,12 @@
 package nl.atlas.gallery.featureaiedit.ui
 
 import nl.atlas.gallery.featuredesign.AtlasTokens
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -25,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.padding
@@ -50,6 +52,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -295,6 +298,7 @@ internal fun AiEditScreenContent(
     var recentOpen by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
+    AiEditResizeWindowForIme()
     val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val hasPreview = selectedCandidateUri != null && state.phase in
         setOf(AiEditPhase.Result, AiEditPhase.Accepting, AiEditPhase.Saved)
@@ -311,7 +315,8 @@ internal fun AiEditScreenContent(
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(AiEditColors.Ground)
-            .windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
+            // safeDrawing already includes IME; consume the union once.
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("atlas-ai-edit-screen")
     ) {
         // F: a short, wide window puts the controls beside the photo instead of a clipped pile.
@@ -325,7 +330,8 @@ internal fun AiEditScreenContent(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = AiEditColors.Ink)
                 }
                 Text("AI Edit", style = Title, color = AiEditColors.Ink,
-                    modifier = Modifier.padding(start = 4.dp).semantics { heading() })
+                    modifier = Modifier.padding(start = 4.dp).semantics { heading() }
+                        .testTag("atlas-ai-edit-title"))
                 Spacer(Modifier.weight(1f))
                 if (!noService) Box {
                     ServiceChip(state, enabled = !busy && state.phase != AiEditPhase.Saved,
@@ -628,6 +634,30 @@ internal fun AiEditScreenContent(
         },
         dismissButton = { TextButton(onClick = { confirmClearHistory = false }) { Text("Cancel") } }
     )
+}
+
+/**
+ * An unspecified soft-input adjustment can let Android pan the entire window
+ * to the focused prompt, moving the photo and header above the display even
+ * when Compose has IME insets. Keep the viewport resize/insets-driven while
+ * this editor is mounted, and restore the host's previous mode on exit.
+ */
+@Suppress("DEPRECATION")
+@Composable
+private fun AiEditResizeWindowForIme() {
+    val window = generateSequence(LocalContext.current) { (it as? ContextWrapper)?.baseContext }
+        .filterIsInstance<Activity>().firstOrNull()?.window
+    DisposableEffect(window) {
+        if (window == null) {
+            onDispose { }
+        } else {
+            val previous = window.attributes.softInputMode
+            val resize = (previous and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            window.setSoftInputMode(resize)
+            onDispose { window.setSoftInputMode(previous) }
+        }
+    }
 }
 
 @Composable

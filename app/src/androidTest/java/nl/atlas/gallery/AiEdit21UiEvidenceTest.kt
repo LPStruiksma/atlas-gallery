@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -57,6 +58,7 @@ import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
 import nl.atlas.gallery.testkit.assertFullyVisible
+import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.captureWhole
 import nl.atlas.gallery.testkit.hideKeyboard
 import nl.atlas.gallery.testkit.tap
@@ -122,6 +124,46 @@ class AiEdit21UiEvidenceTest {
         assertTrue("$tag top ${bounds.top} overlaps bars", bounds.top >= (bars?.top ?: 0) - 2f)
         assertTrue("$tag bottom ${bounds.bottom} exceeds $safeBottom", bounds.bottom <= safeBottom + 2f)
         assertTrue("$tag right ${bounds.right} exceeds window", bounds.right <= decor.width - (bars?.right ?: 0) + 2f)
+    }
+
+    /** Compose root-relative bounds alone can pass while Android pans the whole window. */
+    private fun assertKeyboardLayout() {
+        val decor = compose.activity.window.decorView
+        val insets = ViewCompat.getRootWindowInsets(decor)
+        assertTrue("expected a visible IME", insets?.isVisible(WindowInsetsCompat.Type.ime()) == true)
+        val ime = requireNotNull(insets).getInsets(WindowInsetsCompat.Type.ime()).bottom
+        assertTrue("visible IME must have a positive inset: $ime", ime > 0)
+        val tags = listOf("atlas-ai-edit-back", "atlas-ai-edit-title", "atlas-ai-edit-provider",
+            "atlas-ai-edit-compare", "atlas-ai-edit-canvas", "atlas-ai-edit-prompt", "atlas-ai-edit-generate")
+        for (tag in tags) {
+            val node = compose.onNodeWithTag(tag, useUnmergedTree = true)
+                .assertFullyVisible().fetchSemanticsNode()
+            val rootView = (node.root as ViewRootForTest).view
+            val origin = IntArray(2)
+            val visible = android.graphics.Rect()
+            compose.runOnIdle {
+                rootView.getLocationOnScreen(origin)
+                rootView.getWindowVisibleDisplayFrame(visible)
+            }
+            val left = origin[0] + node.positionInRoot.x
+            val top = origin[1] + node.positionInRoot.y
+            val right = left + node.size.width
+            val bottom = top + node.size.height
+            val description = "$tag screen=($left,$top..$right,$bottom) visible=$visible ime=$ime " +
+                "softInputMode=${compose.activity.window.attributes.softInputMode}"
+            Log.i("ATLAS_EVIDENCE", "aie-21 keyboard $description")
+            assertTrue(description, node.size.width > 0 && node.size.height > 0 &&
+                left >= visible.left - 2f && top >= visible.top - 2f &&
+                right <= visible.right + 2f && bottom <= visible.bottom + 2f)
+            if (tag == "atlas-ai-edit-canvas") {
+                val density = compose.activity.resources.displayMetrics.density
+                assertTrue("$description; photo must be at least 160dp", node.size.height / density >= 160f)
+            }
+        }
+        assertWithinBars("atlas-ai-edit-generate")
+        compose.onNodeWithTag("atlas-ai-edit-suggestions").assertDoesNotExist()
+        compose.onNodeWithTag("atlas-ai-edit-recent").assertDoesNotExist()
+        compose.onNodeWithTag("atlas-ai-edit-cost-line").assertDoesNotExist()
     }
 
     private fun heightDp(tag: String): Float =
@@ -221,9 +263,12 @@ class AiEdit21UiEvidenceTest {
             compose.waitUntil(15_000L) { viewer.settled }
             compose.waitForIdle()
         }
-        fun shot(name: String) {
+        fun shot(name: String, assertState: () -> Unit = {}) {
             settle()
-            saveUiEvidence("aie-21-${if (dark) "dark" else "light"}-$name.png") { settle() }
+            saveUiEvidence("aie-21-${if (dark) "dark" else "light"}-$name.png") {
+                settle()
+                assertState()
+            }
         }
         fun set(s: AiEditUiState, e: AiEditExtras = AiEditExtras(services = services, costLine = costLine),
                 refine: Uri? = null) {
@@ -317,7 +362,17 @@ class AiEdit21UiEvidenceTest {
             shot("e-refine-result-2")
             set(composing.copy(phase = AiEditPhase.Generating, prompt = "Make the sky a warm sunset",
                 candidates = four, selectedId = "r2", branchParentId = "r2", submitSent = true), refine = results[1])
-            shot("e-refine-generating")
+            shot("e-refine-generating") {
+                compose.onNodeWithTag("atlas-ai-edit-working").assertFullyVisible()
+                compose.onNodeWithTag("atlas-ai-edit-cancel").assertFullyVisible()
+                compose.onNodeWithTag("atlas-ai-edit-sphere").assertFullyVisible()
+                compose.onNodeWithTag("atlas-ai-edit-generate").assertDoesNotExist()
+                compose.onNodeWithTag("atlas-ai-edit-prompt").assertDoesNotExist()
+                compose.onNodeWithTag("atlas-ai-edit-use-original").assertDoesNotExist()
+                // Semantics can settle before the emulator has presented its new buffer.
+                redrawResumedWindows()
+                compose.awaitScreenStill("AIE-21 refine generating")
+            }
             val saved = result4.copy(phase = AiEditPhase.Saved)
             set(saved, AiEditExtras(services = services, canUndo = true))
             assertTarget48("atlas-ai-edit-undo"); assertTarget48("atlas-ai-edit-view")
@@ -442,18 +497,23 @@ class AiEdit21UiEvidenceTest {
             }
         }
 
-        // B: keyboard open with a long prompt at 1.3; chips hide, photo keeps 160 dp.
-        compose.runOnIdle { dark = false; fontScale = 1.3f }
-        set(composing.copy(prompt = "Make the sky a warm sunset and keep the trees, the people and the " +
-            "shadows exactly as they are, with a soft haze"))
-        compose.tap(hasTestTag("atlas-ai-edit-prompt"))
-        compose.typeText(hasTestTag("atlas-ai-edit-prompt"), " please", KeyboardAfter.Shown)
-        compose.waitForIdle()
-        assertWithinBars("atlas-ai-edit-generate")
-        compose.onNodeWithTag("atlas-ai-edit-suggestions").assertDoesNotExist()
-        assertTrue("photo ${heightDp("atlas-ai-edit-compare")} dp with keyboard", heightDp("atlas-ai-edit-compare") >= 160f)
-        shot("b-keyboard-long-prompt")
-        compose.hideKeyboard()
+        // B: real keyboard at font 1.3 in both themes; verify actual screen coordinates.
+        for (theme in listOf(false, true)) {
+            compose.runOnIdle { dark = theme; fontScale = 1.3f }
+            set(composing.copy(prompt = "Make the sky a warm sunset and keep the trees, the people and the " +
+                "shadows exactly as they are, with a soft haze"))
+            try {
+                compose.tap(hasTestTag("atlas-ai-edit-prompt"))
+                compose.typeText(hasTestTag("atlas-ai-edit-prompt"), " please", KeyboardAfter.Shown)
+                shot("b-keyboard-long-prompt") {
+                    redrawResumedWindows()
+                    compose.awaitScreenStill("AIE-21 long prompt with IME")
+                    assertKeyboardLayout()
+                }
+            } finally {
+                compose.hideKeyboard()
+            }
+        }
 
         // F: landscape puts the controls beside the photo.
         compose.runOnIdle { fontScale = 1f }
