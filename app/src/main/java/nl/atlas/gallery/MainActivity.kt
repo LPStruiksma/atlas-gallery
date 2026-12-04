@@ -275,6 +275,19 @@ internal fun visualSearchSource(host: PeopleDiscoveryHost, faceEpoch: String): V
 /** Scope version travels with every grid, filmstrip, viewer and People preview. */
 internal val LocalGalleryPublicationEpoch = compositionLocalOf { -1L }
 
+// Only the instrumented top-level Pictures subtree supplies this witness.
+internal val LocalPerfA1PhotoDraw = compositionLocalOf<((Long) -> Unit)?> { null }
+
+private fun Modifier.photoDrawModifier(
+    witness: ((Long) -> Unit)?, epoch: Long, hasPhoto: () -> Boolean = { true }
+): Modifier = if (witness == null) this else drawWithContent {
+    drawContent()
+    if (size.width > 0f && size.height > 0f && hasPhoto()) witness(epoch)
+}
+
+// Historical carrier only: actual mounted timeline density, from a decoded tile draw.
+internal val LocalPerfA1SquareDraw = compositionLocalOf<((Long, GridDensity) -> Unit)?> { null }
+
 /** #555: the micro-thumbnail warmer starts this long after a catalogue is published. */
 private const val MICRO_WARM_START_DELAY_MS = 2_000L
 
@@ -398,7 +411,7 @@ internal fun android.content.res.Configuration.isNightMode(): Boolean =
 
 /**
  * PERF-A1A debug-only witness. A drawWithContent after drawContent marks a
- * nonempty, grant-correct Photos grid in the Choreographer frame; Window
+ * decoded photo layer in the grant-correct Pictures grid in the Choreographer frame; Window
  * FrameMetrics confirms that *same vsync* completed on the renderer. Neither
  * composition, withFrameNanos nor an Activity launch is treated as a frame.
  * FrameMetrics vsync and System.nanoTime share a monotonic domain; map its
@@ -4643,16 +4656,33 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                         }
                         } // Photos subtree
-                        if (perfA1Probe != null) {
-                            Box(Modifier.fillMaxSize().drawWithContent {
-                                drawContent()
-                                if (albumRoute == null && visible.isNotEmpty() &&
-                                    publishedGallery.epoch >= 0L &&
+                        if (perfA1Probe != null && albumRoute == null) {
+                            val matrixEnabled = remember {
+                                java.io.File(context.noBackupFilesDir,
+                                    "atlas-pictures-startup-matrix").isFile
+                            }
+                            val matrixFirstDraw = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+                            val squareDraw: (Long, GridDensity) -> Unit = { epoch, density ->
+                                if (matrixEnabled && epoch == publishedGallery.epoch &&
+                                    epoch >= 0L && visible.isNotEmpty() &&
+                                    publishedGallery.showable(grants) &&
+                                    matrixFirstDraw.compareAndSet(false, true)) {
+                                    Log.i("ATLAS_PICTURES_STARTUP",
+                                        "pid=${android.os.Process.myPid()} surface=square stop=${GalleryZoomStop.forDensity(density).name}")
+                                }
+                            }
+                            val photoDraw: (Long) -> Unit = { epoch ->
+                                if (epoch == publishedGallery.epoch &&
+                                    epoch >= 0L && visible.isNotEmpty() &&
                                     publishedGallery.showable(grants) &&
                                     (publishedGallery.fromCache || perfA1Probe.isWarm)) {
                                     perfA1Probe.noteDraw(publishedGallery.fromCache)
                                 }
-                            }) { perfA1PhotosContent() }
+                            }
+                            CompositionLocalProvider(LocalPerfA1PhotoDraw provides photoDraw,
+                                LocalPerfA1SquareDraw provides squareDraw) {
+                                perfA1PhotosContent()
+                            }
                         } else {
                             perfA1PhotosContent() // no extra layout in normal/release builds
                         }
@@ -5421,6 +5451,8 @@ private fun GridTilePreview(
 ) {
     val context = LocalContext.current
     val probe = ThumbnailPipeline.probe
+    val photoDraw = LocalPerfA1PhotoDraw.current
+    val sharpLoaded = if (photoDraw != null) remember(request) { mutableStateOf(false) } else null
     val sharpCached = remember(request) {
         request.memoryCacheKey?.let { key ->
             SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(key)) != null
@@ -5463,12 +5495,14 @@ private fun GridTilePreview(
         if (shown != null) {
             val image = remember(shown) { shown.asImageBitmap() }
             Image(image, contentDescription = null, contentScale = scale,
-                modifier = Modifier.matchParentSize())
+                modifier = Modifier.matchParentSize().photoDrawModifier(photoDraw, publicationEpoch))
         }
         if (showSharp) {
             AsyncImage(model = request, contentDescription = media.name,
-                contentScale = scale, modifier = Modifier.matchParentSize(),
+                contentScale = scale, modifier = Modifier.matchParentSize()
+                    .photoDrawModifier(photoDraw, publicationEpoch) { sharpLoaded?.value == true },
                 onState = { state ->
+                    sharpLoaded?.value = state is AsyncImagePainter.State.Success
                     probe?.record(media.uri, isMicroLayer = false, hasImage = state.painter != null)
                     if (state is AsyncImagePainter.State.Success) {
                         val image = state.result.image

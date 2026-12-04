@@ -90,6 +90,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
+import nl.atlas.gallery.LocalPerfA1PhotoDraw
+import nl.atlas.gallery.LocalPerfA1SquareDraw
 import nl.atlas.gallery.featuremedia.GridThumbnailPrefetch
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.SharedPhotoOrigins
@@ -840,7 +842,15 @@ fun AtlasTimelineGallery(
                 }
                 // Current layout and grant scope the positional saved-state keys.
                 // Header/media URIs must never reach LazyGrid saveable keys.
-                CompositionLocalProvider(LocalGridTileFallbackPixels provides tileFallback) {
+                val parentPhotoDraw = LocalPerfA1PhotoDraw.current
+                val squareDraw = LocalPerfA1SquareDraw.current
+                val measuredPhotoDraw: ((Long) -> Unit)? = if (parentPhotoDraw == null || squareDraw == null)
+                    parentPhotoDraw else { epoch ->
+                        squareDraw(epoch, ready.density)
+                        parentPhotoDraw(epoch)
+                    }
+                CompositionLocalProvider(LocalGridTileFallbackPixels provides tileFallback,
+                    LocalPerfA1PhotoDraw provides measuredPhotoDraw) {
                 Box(Modifier.fillMaxSize().clipToBounds()) {
                 key(sourceKey, sort, ready) {
                 LazyVerticalGrid(

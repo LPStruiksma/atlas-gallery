@@ -28,7 +28,9 @@ test('error dialogs are off and the launcher record is printed before any instal
 
 test('the launcher guard only reports and restarts: it can never fail or skip the suite', () => {
   const start = shell.indexOf('launcher_anr_report_1110() {');
-  const body = shell.slice(start, shell.indexOf('\nlauncher_anr_guard_1110\n', start));
+  const guardEnd = shell.indexOf('\n}\n', shell.indexOf('launcher_anr_guard_1110() {', start));
+  assert.ok(guardEnd > start, 'launcher guard definition has an end');
+  const body = shell.slice(start, guardEnd + '\n}'.length);
   assert.doesNotMatch(body, /::error::|exit 1|return 1/);
   assert.match(body, /am force-stop com\.android\.launcher3/);
 });
@@ -248,7 +250,9 @@ function runGuard(adbBody) {
   mkdirSync(join(dir, 'bin'));
   writeFileSync(join(dir, 'bin', 'adb'), '#!/bin/bash\n' + adbBody + '\n', { mode: 0o755 });
   const start = shell.indexOf('ANR_DIALOG=""');
-  const body = shell.slice(start, shell.indexOf('\nlauncher_anr_guard_1110\n', start));
+  const guardEnd = shell.indexOf('\n}\n', shell.indexOf('launcher_anr_guard_1110() {', start));
+  assert.ok(guardEnd > start, 'launcher guard definition has an end');
+  const body = shell.slice(start, guardEnd + '\n}'.length);
   const r = spawnSync('bash', ['-euo', 'pipefail', '-c', `
 SHARD_INDEX=7
 launcher_anr_report_1110() { :; }
