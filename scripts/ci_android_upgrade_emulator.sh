@@ -660,6 +660,82 @@ run_perf_a1_cached_frame() (
   done
   a1_verify_choice touch-choice MEDIUM LARGE
   a1_verify_choice touch-choice MEDIUM SMALL
+
+  # Explicit S24+ display and both system themes/font scales, outside all timed
+  # samples. Retain the actual launch sequence plus a post-witness screenshot;
+  # adb captures are not synchronized to the exact first presented vsync.
+  a1_capture_startup_variants() (
+    set -euo pipefail
+    local old_size old_density old_font old_night
+    old_size="$(adb shell wm size | tr -d '\r' | sed -n 's/^Override size: //p')"
+    old_density="$(adb shell wm density | tr -d '\r' | sed -n 's/^Override density: //p')"
+    old_font="$(adb shell settings get system font_scale | tr -d '\r')"
+    old_night="$(adb shell cmd uimode night | tr -d '\r' | sed -n 's/^Night mode: //p')"
+    case "$old_night" in yes|no|auto|custom) ;; *) echo "::error::Unknown original night mode: $old_night"; return 1 ;; esac
+    restore_startup_display() {
+      local status="$?"
+      trap - EXIT
+      adb shell am force-stop "$pkg" || status=1
+      if [[ -n "$old_size" ]]; then adb shell wm size "$old_size" || status=1
+      else adb shell wm size reset || status=1; fi
+      if [[ -n "$old_density" ]]; then adb shell wm density "$old_density" || status=1
+      else adb shell wm density reset || status=1; fi
+      if [[ "$old_font" == null ]]; then adb shell settings delete system font_scale || status=1
+      else adb shell settings put system font_scale "$old_font" || status=1; fi
+      adb shell cmd uimode night "$old_night" || status=1
+      exit "$status"
+    }
+    trap restore_startup_display EXIT
+    adb shell wm size 1080x2340
+    adb shell wm density 450
+    local theme font night variant_pid variant_draw variant_log variant_start stem frame
+    for theme in light dark; do
+      night=no; [[ "$theme" == dark ]] && night=yes
+      adb shell cmd uimode night "$night"
+      for font in 1.0 2.0; do
+        stem="ui-evidence/pictures-startup-s24-$theme-$font"
+        adb shell settings put system font_scale "$font"
+        a1_phase matrix-seed seedPicturesStartupCase legacy-missing
+        { adb shell wm size; adb shell wm density; adb shell cmd uimode night;
+          adb shell settings get system font_scale; } > "$stem-display.txt"
+        cat "$stem-display.txt"
+        adb shell am force-stop "$pkg"
+        adb logcat -c
+        adb shell am start -W -n "$pkg/.MainActivity" > "$stem-launch.txt" 2>&1 &
+        variant_start=$!
+        # Sample the launch concurrently, retaining every sampled PNG in order.
+        # These may miss frames; do not use these files for latency acceptance.
+        local frame_status=0 start_status=0
+        for frame in 01 02 03 04 05 06 07 08; do
+          adb exec-out screencap -p > "$stem-frame-$frame.png" 2>> "$stem-launch-capture.txt" || frame_status=$?
+        done
+        wait "$variant_start" || start_status=$?
+        echo "launch_exit=$start_status capture_exit=$frame_status" >> "$stem-launch-capture.txt"
+        cat "$stem-launch.txt" "$stem-launch-capture.txt"
+        [[ "$start_status" == 0 && "$frame_status" == 0 ]]
+        variant_pid="$(adb shell pidof "$pkg" | tr -d '\r')"
+        [[ "$variant_pid" =~ ^[0-9]+$ ]]
+        variant_draw=""
+        for attempt in $(seq 1 60); do
+          variant_log="$(timeout 30 adb logcat -d -v raw -s ATLAS_PICTURES_STARTUP:I)"
+          variant_draw="$(printf '%s\n' "$variant_log" | grep "^pid=$variant_pid " | head -1 || true)"
+          [[ -z "$variant_draw" ]] || break
+          sleep 1
+        done
+        printf '%s\n' "$variant_log" > "$stem-witness.txt"
+        if [[ "$variant_draw" != "pid=$variant_pid surface=day stop=MEDIUM" ]]; then
+          cat "$stem-witness.txt"
+          echo "::error::Pictures S24 startup theme=$theme font=$font actual=$variant_draw"
+          exit 1
+        fi
+        adb exec-out screencap -p > "$stem-post-witness.png"
+        adb shell am force-stop "$pkg"
+        a1_phase matrix-verify verifyPicturesStartupCase legacy-missing
+        echo "ATLAS_PICTURES_STARTUP theme=$theme font=$font head=$head $variant_draw"
+      done
+    done
+  )
+  a1_capture_startup_variants
 )
 
 
