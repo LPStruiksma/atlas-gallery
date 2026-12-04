@@ -296,3 +296,32 @@ test('default Pictures day rows retain quiet empty state and real hosted empty a
   assert.match(host, /a1_phase cleanup cleanupOnlyPerfA1Fixture\s+seeded=0/);
   assert.match(host, /run-as "\$pkg" cat files\/pictures-startup-quiet-\$state\.png/);
 });
+
+test('fresh Pictures loading, failed provider ticket and actual Retry use a debug-only scan seam', () => {
+  const read = path => readFileSync(join(root, path), 'utf8');
+  const repo = read('app/src/main/java/nl/atlas/gallery/GalleryRepository.kt');
+  const debug = read('app/src/debug/java/nl/atlas/gallery/PicturesScanTestSeam.kt');
+  const release = read('app/src/release/java/nl/atlas/gallery/PicturesScanTestSeam.kt');
+  const fixture = read('app/src/androidTest/java/nl/atlas/gallery/PerfA1CachedFirstFrameBenchmarkTest.kt');
+  const host = read('scripts/ci_android_upgrade_emulator.sh');
+  assert.match(repo, /withContext\(Dispatchers.IO\) \{\s*val scanContext = currentCoroutineContext\(\)\s*picturesScanTestBoundary\(ticket\)/);
+  assert.match(debug, /@Volatile.*hook/s);
+  assert.doesNotMatch(release, /hook|throw|Mutable/);
+  assert.match(fixture, /CompletableDeferred<Long>/);
+  assert.match(fixture, /releaseFailure\.await\(\)/);
+  assert.match(fixture, /failedInventoryEpoch\.value == failedTicket/);
+  assert.match(fixture, /hasText\("Retry"\)\)\.performClick\(\)/);
+  assert.match(fixture, /publishedInventory\.value\.epoch > failedTicket/);
+  assert.match(fixture, /PicturesScanTestSeam\.hook = null/);
+  assert.match(host, /a1_phase quiet-failure loadingFailureAndRetry none PicturesStartupQuietStateJourneyTest/);
+});
+
+test('matrix logs decoded-photo vsync and exact FrameMetrics correlation separately from sampled pixels', () => {
+  const code = main();
+  const host = readFileSync(join(root, 'scripts/ci_android_upgrade_emulator.sh'), 'utf8');
+  assert.match(code, /fun noteMatrixPhotoDraw\(/);
+  assert.match(code, /actualVsyncNs == matrixPhotoVsyncNs/);
+  assert.match(code, /perfA1Probe\.noteMatrixPhotoDraw\(surface, stop.name\)/);
+  assert.match(host, /ATLAS_PICTURES_FRAME:I/);
+  assert.match(host, /pixel_alignment=unproven/);
+});
