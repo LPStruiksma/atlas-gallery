@@ -129,3 +129,9 @@ test('#1057 compares normal and suggestion IME geometry without replacing accept
   assert.match(journey, /abs\(list\.bottom - keyboardTop\) <= 2f/);
   assert.match(journey, /touch\.width >= minPx - 1f && touch\.height >= minPx - 1f/);
 });
+
+test('real-Activity keyboard journeys enter People through the current Collections navigation', () => {
+  const journey = read('app/src/androidTest/java/nl/atlas/gallery/UnknownFacesKeyboardInsetsTest.kt');
+  assert.match(journey, /private fun openPeople\(\) \{\s*compose\.openPeopleSection\(\)\s*awaitTag\("atlas-people-home"\)/);
+  assert.doesNotMatch(journey, /"atlas-nav-people"/);
+});

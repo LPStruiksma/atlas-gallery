@@ -793,8 +793,7 @@ class UnknownFacesKeyboardInsetsTest {
     }
 
     private fun openPeople() {
-        awaitTag("atlas-nav-people")
-        compose.onNodeWithTag("atlas-nav-people").performClick()
+        compose.openPeopleSection()
         awaitTag("atlas-people-home")
     }
 
