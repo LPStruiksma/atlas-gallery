@@ -243,7 +243,9 @@ fun AtlasTimelineGallery(
      * so a pinch or TalkBack step onto them goes through
      * [onOriginalProportionsRequested] with that stop as destination.
      */
-    realShapeDayStops: Boolean = false
+    realShapeDayStops: Boolean = false,
+    /** Pictures owns its versioned preference; only explicit settled choices reach this sink. */
+    onExplicitDensityChange: ((GridDensity) -> Unit)? = null
 ) {
     val context = LocalContext.current
     // #435: application context reuses the file StartupPreferenceWarmup loaded off Main.
@@ -260,7 +262,10 @@ fun AtlasTimelineGallery(
     LaunchedEffect(viewKey, entryDensity) {
         if (entryDensity != null && density != entryDensity) density = entryDensity
     }
-    LaunchedEffect(viewKey, density) { prefs.edit().putInt(viewKey, density.columns).apply() }
+    LaunchedEffect(viewKey, density, onExplicitDensityChange == null) {
+        if (onExplicitDensityChange == null) prefs.edit().putInt(viewKey, density.columns).apply()
+    }
+    val explicitDensityCurrent by rememberUpdatedState(onExplicitDensityChange)
     val sourceKey = GridCatalogIdentity(items, catalogueEpoch)
     // Capture the actual visible photo, not a raw LazyGrid index: inserting
     // headers or rows above it otherwise jumps the viewport. The prior plan
@@ -417,6 +422,7 @@ fun AtlasTimelineGallery(
                 pending = anchor?.let { PendingTimelineFocus(sourceKey, it.mediaKey, it.itemIndex, it.fractionY, focusY) }
             } else pending = null
             density = next
+            explicitDensityCurrent?.invoke(next)
         }
     }
 
@@ -767,6 +773,7 @@ fun AtlasTimelineGallery(
                             densityHandoff = true
                         }
                         density = level
+                        explicitDensityCurrent?.invoke(level)
                     }
                     cross = null
                 }
@@ -896,7 +903,10 @@ fun AtlasTimelineGallery(
                             } else {
                                 val target = checkNotNull(next.squareDensityOrNull())
                                 // No photo to anchor on (empty grid): just change level.
-                                if (cross != null) settleCross(target.ordinal) else density = target
+                                if (cross != null) settleCross(target.ordinal) else if (target != density) {
+                                    density = target
+                                    explicitDensityCurrent?.invoke(target)
+                                }
                             }
                         }
                         // #556 Samsung long-press drag selection with edge auto-scroll.

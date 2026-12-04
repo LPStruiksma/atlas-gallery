@@ -168,6 +168,7 @@ import nl.atlas.gallery.featuregrid.buildGridTimelineIndex
 import nl.atlas.gallery.featuregrid.AtlasRatioGallery
 import nl.atlas.gallery.featuregrid.isDayStop
 import nl.atlas.gallery.featuregrid.GalleryZoomStop
+import nl.atlas.gallery.featuregrid.PicturesStartupPreferences
 import nl.atlas.gallery.featuregrid.isCurrentFor
 import nl.atlas.gallery.featureorganization.SamsungSelectionBottomBar
 import nl.atlas.gallery.featureorganization.AlbumTransferMode
@@ -1611,10 +1612,24 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             .putString("pictures.direction", chosen.direction.name).apply()
     }
     var randomSeed by rememberSaveable { mutableLongStateOf(12345L) }
-    var originalProportions by rememberSaveable { mutableStateOf(false) }
+    // Resolve the versioned Pictures stop before mounting either gallery.
+    // Album navigation has its own saveable surface state and never writes it.
+    val picturesStartupPrefs = remember(context) { PicturesStartupPreferences(context) }
+    val picturesStartupStop = remember(picturesStartupPrefs) { picturesStartupPrefs.migrate() }
+    val picturesOriginalState = rememberSaveable { mutableStateOf(picturesStartupStop.isDayStop()) }
+    val albumOriginalState = rememberSaveable { mutableStateOf(false) }
+    var originalProportions by (if (albumRoute == null) picturesOriginalState else albumOriginalState)
     val albumFailed = remember { mutableStateOf(false) }
     var albumRetryEpoch by remember { mutableIntStateOf(0) }
-    var timelineEnabled by rememberSaveable { mutableStateOf(true) }
+    val picturesTimelineState = rememberSaveable { mutableStateOf(true) }
+    val albumTimelineState = rememberSaveable { mutableStateOf(true) }
+    var timelineEnabled by (if (albumRoute == null) picturesTimelineState else albumTimelineState)
+    // Runtime square density can differ from the saved day stop while the
+    // user temporarily uses the legacy plain/timeline toggle.
+    var picturesTimelineDensity by rememberSaveable {
+        mutableStateOf(if (picturesStartupStop.isDayStop()) GridDensity.SMALL
+            else checkNotNull(picturesStartupStop.squareDensityOrNull()))
+    }
     // #641: Photos and an album each keep their own timeline scroll. Sharing
     // one state carried an album's end-of-scroll position into Photos after
     // Back, where the pinned header then folds its count line.
@@ -1626,7 +1641,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var timelineDisplayed by remember {
         mutableStateOf<TimelineDisplayedSlots?>(null, referentialEqualityPolicy())
     }
-    val ratioListState = rememberLazyListState()
+    val picturesRatioListState = rememberLazyListState()
+    val albumRatioListState = rememberLazyListState()
+    val ratioListState = if (albumRoute == null) picturesRatioListState else albumRatioListState
     var ratioCatalog by remember {
         mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
     }
@@ -1639,11 +1656,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // G zoom ladder: a pinch in from original rows enters the timeline at the
     // adjacent large stop once; it is cleared after the timeline adopted it so
     // a later remount restores the user's own remembered density instead.
-    var timelineEntryDensity by remember { mutableStateOf<GridDensity?>(null) }
-    // Return from original rows to the layout the user entered from.
-    var ratioReturnToTimeline by remember { mutableStateOf(true) }
-    // BRAND-L8 (#661): which real-shape day stop Pictures shows (ORIGINAL, LARGE, MEDIUM).
-    var ratioDayStop by rememberSaveable { mutableStateOf(GalleryZoomStop.ORIGINAL) }
+    val picturesEntryDensityState = remember { mutableStateOf<GridDensity?>(null) }
+    val albumEntryDensityState = remember { mutableStateOf<GridDensity?>(null) }
+    var timelineEntryDensity by (if (albumRoute == null) picturesEntryDensityState else albumEntryDensityState)
+    // Return from original rows to the layout the user entered from, including recreation.
+    val picturesReturnState = rememberSaveable { mutableStateOf(true) }
+    val albumReturnState = rememberSaveable { mutableStateOf(true) }
+    var ratioReturnToTimeline by (if (albumRoute == null) picturesReturnState else albumReturnState)
+    val picturesDayState = rememberSaveable {
+        mutableStateOf(picturesStartupStop.takeIf { it.isDayStop() } ?: GalleryZoomStop.ORIGINAL)
+    }
+    val albumDayState = rememberSaveable { mutableStateOf(GalleryZoomStop.ORIGINAL) }
+    var ratioDayStop by (if (albumRoute == null) picturesDayState else albumDayState)
     LaunchedEffect(timelineEntryDensity) {
         if (timelineEntryDensity == null) return@LaunchedEffect
         withFrameNanos { }
@@ -2005,7 +2029,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     // Each browsing context owns its scroll state: Back restores the exact prior location.
-    val photosGridState = rememberLazyGridState()
+    val picturesPlainGridState = rememberLazyGridState()
+    val albumPlainGridState = rememberLazyGridState()
+    val photosGridState = if (albumRoute == null) picturesPlainGridState else albumPlainGridState
     val searchGridState = rememberLazyGridState()
     val personGridState = rememberLazyGridState()
 
@@ -2663,8 +2689,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // never scroll to the raw MediaRecord index after a dated group.
             val shared = context.applicationContext.getSharedPreferences(
                 "atlas_featuregrid_density", android.content.Context.MODE_PRIVATE)
-            val density = GridDensity.fromColumns(
-                shared.getInt("photos", GridDensity.MEDIUM.columns))
+            val density = if (albumRoute == null) picturesTimelineDensity else
+                GridDensity.fromColumns(shared.getInt("photos", GridDensity.MEDIUM.columns))
             val timelineSort = when (sort.key) {
                 MediaSortKey.DATE_CREATED, MediaSortKey.DATE_MODIFIED ->
                     if (sort.direction == SortDirection.DESCENDING) TimelineSort.NEWEST else TimelineSort.OLDEST
@@ -4415,7 +4441,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     dayStop = if (ratioReturnToTimeline) ratioDayStop else null,
                                     onDayStopChange = { next ->
                                         if (originalProportions && ratioReturnToTimeline &&
-                                            next.isDayStop()) ratioDayStop = next
+                                            next.isDayStop() && galleryAccessCurrent()) {
+                                            ratioDayStop = next
+                                            if (albumRoute == null) picturesStartupPrefs.save(next)
+                                        }
                                     },
                                     dateMillisOf = when (sort.key) {
                                         MediaSortKey.DATE_CREATED -> { media -> media.takenAtMillis }
@@ -4448,6 +4477,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                 request.destination?.squareDensityOrNull()
                                                     ?: if (ratioReturnToTimeline) GridDensity.SMALL
                                                     else GridDensity.LARGE
+                                            if (albumRoute == null && ratioReturnToTimeline) {
+                                                val next = request.destination
+                                                if (next != null && !next.isDayStop()) {
+                                                    picturesTimelineDensity = checkNotNull(next.squareDensityOrNull())
+                                                    picturesStartupPrefs.save(next)
+                                                }
+                                            }
                                             timelineEnabled = ratioReturnToTimeline
                                             originalProportions = false
                                         }
@@ -4555,10 +4591,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             }
                                             ratioReturnToTimeline = true
                                             ratioDayStop = dayStop
+                                            if (albumRoute == null) picturesStartupPrefs.save(dayStop)
                                             originalProportions = true
                                         }
                                     },
-                                    entryDensity = timelineEntryDensity,
+                                    entryDensity = if (albumRoute == null) picturesTimelineDensity else timelineEntryDensity,
+                                    onExplicitDensityChange = if (albumRoute == null) ({ chosen ->
+                                        val next = GalleryZoomStop.forDensity(chosen)
+                                        if (galleryAccessCurrent() && !next.isDayStop()) {
+                                            picturesTimelineDensity = chosen
+                                            picturesStartupPrefs.save(next)
+                                        }
+                                    }) else null,
                                     selectedMediaUris = batchSelection?.takeIf {
                                         it.isCurrentFor(visible, publishedGallery.epoch,
                                             galleryAccessCurrent())
