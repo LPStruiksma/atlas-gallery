@@ -2716,48 +2716,48 @@ internal fun VideoPage(
         val currentAttempt = ++attempt
         fun isCurrent() = activeHost.isOwner(token) && attempt == currentAttempt
         val listener = object : androidx.media3.common.Player.Listener {
-                    override fun onRenderedFirstFrame() {
-                        if (isCurrent()) {
-                            firstFrameRendered = true
-                            if (timingProbe != null && !landingRecorder.recordedFirstFrame) {
-                                landingRecorder.recordedFirstFrame = true
-                                timingProbe.recordLanding(
-                                    ViewerVideoTimingProbe.LandingSample(
-                                        index = timingProbe.snapshotLandings().size,
-                                        compositionMs = landingRecorder.compositionNanos / 1_000_000.0,
-                                        playerBuildMs = landingRecorder.playerBuildNanos / 1_000_000.0,
-                                        playerViewCreateMs = landingRecorder.playerViewCreateNanos / 1_000_000.0,
-                                        attachSwapMs = landingRecorder.attachSwapNanos / 1_000_000.0,
-                                        mountToFirstFrameMs = (System.nanoTime() - landingRecorder.mountNanos) / 1_000_000.0,
-                                        createdPlayer = landingRecorder.createdPlayer
-                                    )
-                                )
-                            }
-                        }
-                    }
-                    override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        if (isCurrent()) {
-                            actuallyPlaying = isPlaying
-                            if (isPlaying && retrying) {
-                                playbackFailure = null
-                                retrying = false
-                            }
-                        }
-                    }
-                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                        if (!isCurrent()) return
-                        playbackFailure = error
-                        retrying = false
-                        actuallyPlaying = false
-                        playing = false
-                        firstFrameRendered = false
-                        seeking = false
-                        resumeAfterSeeking = false
-                        android.util.Log.w("AtlasVideoPlayback",
-                            "Media3 " + error.errorCodeName + ": " +
-                                stripPrivateMediaUri(android.util.Log.getStackTraceString(error), uri))
+            override fun onRenderedFirstFrame() {
+                if (isCurrent()) {
+                    firstFrameRendered = true
+                    if (timingProbe != null && !landingRecorder.recordedFirstFrame) {
+                        landingRecorder.recordedFirstFrame = true
+                        timingProbe.recordLanding(
+                            ViewerVideoTimingProbe.LandingSample(
+                                index = timingProbe.snapshotLandings().size,
+                                compositionMs = landingRecorder.compositionNanos / 1_000_000.0,
+                                playerBuildMs = landingRecorder.playerBuildNanos / 1_000_000.0,
+                                playerViewCreateMs = landingRecorder.playerViewCreateNanos / 1_000_000.0,
+                                attachSwapMs = landingRecorder.attachSwapNanos / 1_000_000.0,
+                                mountToFirstFrameMs = (System.nanoTime() - landingRecorder.mountNanos) / 1_000_000.0,
+                                createdPlayer = landingRecorder.createdPlayer
+                            )
+                        )
                     }
                 }
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isCurrent()) {
+                    actuallyPlaying = isPlaying
+                    if (isPlaying && retrying) {
+                        playbackFailure = null
+                        retrying = false
+                    }
+                }
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (!isCurrent()) return
+                playbackFailure = error
+                retrying = false
+                actuallyPlaying = false
+                playing = false
+                firstFrameRendered = false
+                seeking = false
+                resumeAfterSeeking = false
+                android.util.Log.w("AtlasVideoPlayback",
+                    "Media3 " + error.errorCodeName + ": " +
+                        stripPrivateMediaUri(error.stackTraceToString(), uri))
+            }
+        }
         activeListener = listener
         player.addListener(listener)
     }
