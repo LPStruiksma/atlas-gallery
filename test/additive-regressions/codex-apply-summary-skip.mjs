@@ -24,7 +24,8 @@ function summary(status='completed', reviewedSha=sha) {
     '| 📝 **Code Review** | '+status+' | '+reviewedSha.slice(0,7)+' | Draft marked ready |','',
     '<details> <summary>ℹ️ About Codex in GitHub</summary>','</details>','','</details>'].join('\n');
 }
-const actual = summary();
+// Exact public connector summary from atlas-gallery#1266, comment 7335282239.
+const actual = "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {\"code_review\":{\"commit_sha\":\"17e7b05bae7eac12e1be7447fd70b84171406ce3\",\"has_any_findings\":false,\"has_unresolved_findings\":false,\"status\":\"completed\"},\"security_review\":{\"commit_sha\":null,\"has_any_findings\":null,\"has_unresolved_findings\":null,\"status\":null}} -->\n\n<details>\n<summary><strong>Codex Review Summary</strong>: ✅ Completed</summary>\n\nThis comment shows the latest Codex review activity on this pull request.\n\n| Review | Status | Commit | Review trigger |\n| --- | --- | --- | --- |\n| 📝 **Code Review** | ✅ **Completed** <relative-time datetime=\"2026-12-02T04:49:40.189533Z\">2026-12-02T04:49:40.189533Z</relative-time> | `17e7b05` | Draft marked ready |\n\n\n\n<details> <summary>ℹ️ About Codex in GitHub</summary>\n<br/>\n\n[Your team has set up Codex to review pull requests in this repo](https://chatgpt.com/codex/cloud/settings/general). Reviews are triggered when you\n- Open a pull request for review\n- Mark a draft as ready\n- Comment \"@codex review\" or \"@codex security review\".\n\nCodex reacts with 👀 while any review is running, comments if it has suggestions, and reacts with 👍 once all reviews finish with no findings.\n\n</details>\n\n</details>";
 const malformed = 'bad envelope';
 const prRefusal = 'PR must be open same-repo draft on chatgpt/codex-* against main';
 const identityRefusal = 'comment identity or PR association mismatch';
