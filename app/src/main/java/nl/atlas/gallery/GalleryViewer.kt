@@ -68,6 +68,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import nl.atlas.gallery.featuredesign.AtlasEmptyState
+import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
+import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import androidx.compose.ui.graphics.graphicsLayer
@@ -2672,6 +2677,13 @@ internal fun VideoPage(
     var playing by remember(uri) { mutableStateOf(false) }
     var firstFrameRendered by remember(uri) { mutableStateOf(false) }
     var actuallyPlaying by remember(uri) { mutableStateOf(false) }
+    var playbackFailure by remember(uri, activeHost) {
+        mutableStateOf<androidx.media3.common.PlaybackException?>(null)
+    }
+    var retrying by remember(uri, activeHost) { mutableStateOf(false) }
+    var attempt by remember(uri, activeHost) { mutableLongStateOf(0L) }
+    var seeking by remember(uri) { mutableStateOf(false) }
+    var resumeAfterSeeking by remember(uri) { mutableStateOf(false) }
 
     fun detachPageState(player: ExoPlayer) {
         latestLivePosition(null)
@@ -2683,6 +2695,11 @@ internal fun VideoPage(
         latestSavePosition(checkpoint)
         activeListener?.let { player.removeListener(it) }
         activeListener = null
+        ++attempt
+        playbackFailure = null
+        retrying = false
+        seeking = false
+        resumeAfterSeeking = false
         videoView?.let { view ->
             if (view.player === player) view.player = null
         }
@@ -2693,20 +2710,14 @@ internal fun VideoPage(
         playing = false
     }
 
-    // Lazily acquire or reuse the single viewer ExoPlayer off the composition
-    // path on the main looper, attaching the listener before prepare().
-    LaunchedEffect(uri, activeHost, activeHost.foregroundEpoch) {
-        if (activeHost.isBackgrounded) return@LaunchedEffect
-        firstFrameRendered = false
-        actuallyPlaying = false
-        playing = false
-        val result = activeHost.acquireAndLoad(
-            uri = uri,
-            startPositionMs = localResumePositionMs,
-            beforePrepare = { player, token ->
-                val listener = object : androidx.media3.common.Player.Listener {
+    // Each attempt owns its listener, including callbacks delivered during prepare().
+    fun installAttemptListener(player: ExoPlayer, token: Long) {
+        activeListener?.let { player.removeListener(it) }
+        val currentAttempt = ++attempt
+        fun isCurrent() = activeHost.isOwner(token) && attempt == currentAttempt
+        val listener = object : androidx.media3.common.Player.Listener {
                     override fun onRenderedFirstFrame() {
-                        if (activeHost.isOwner(token)) {
+                        if (isCurrent()) {
                             firstFrameRendered = true
                             if (timingProbe != null && !landingRecorder.recordedFirstFrame) {
                                 landingRecorder.recordedFirstFrame = true
@@ -2725,13 +2736,55 @@ internal fun VideoPage(
                         }
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        if (activeHost.isOwner(token)) {
+                        if (isCurrent()) {
                             actuallyPlaying = isPlaying
+                            if (isPlaying && retrying) {
+                                playbackFailure = null
+                                retrying = false
+                            }
                         }
                     }
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        if (!isCurrent()) return
+                        playbackFailure = error
+                        retrying = false
+                        actuallyPlaying = false
+                        playing = false
+                        firstFrameRendered = false
+                        seeking = false
+                        resumeAfterSeeking = false
+                        android.util.Log.w("AtlasVideoPlayback",
+                            "Media3 " + error.errorCodeName + ": " +
+                                stripPrivateMediaUri(android.util.Log.getStackTraceString(error), uri))
+                    }
                 }
-                activeListener = listener
-                player.addListener(listener)
+        activeListener = listener
+        player.addListener(listener)
+    }
+
+    fun retryPlayback() {
+        val player = boundPlayer ?: return
+        val token = activeOwnerToken
+        if (!activeHost.isOwner(token) || playbackFailure == null || retrying) return
+        retrying = true
+        firstFrameRendered = false
+        installAttemptListener(player, token)
+        player.prepare()
+        if (activeHost.isOwner(token) && retrying) player.play()
+    }
+
+    // Lazily acquire or reuse the single viewer ExoPlayer off the composition
+    // path on the main looper, attaching the listener before prepare().
+    LaunchedEffect(uri, activeHost, activeHost.foregroundEpoch) {
+        if (activeHost.isBackgrounded) return@LaunchedEffect
+        firstFrameRendered = false
+        actuallyPlaying = false
+        playing = false
+        val result = activeHost.acquireAndLoad(
+            uri = uri,
+            startPositionMs = localResumePositionMs,
+            beforePrepare = { player, token ->
+                installAttemptListener(player, token)
                 latestLivePosition {
                     if (activeHost.isOwner(token)) player.currentPosition else localResumePositionMs
                 }
@@ -2770,9 +2823,7 @@ internal fun VideoPage(
         }
     }
 
-    var seeking by remember(uri) { mutableStateOf(false) }
     var seekFraction by remember(uri) { mutableFloatStateOf(0f) }
-    var resumeAfterSeeking by remember(uri) { mutableStateOf(false) }
     val progress = if (seeking) seekFraction else if (durationMs > 0L)
         (playbackPositionMs.toDouble() / durationMs.toDouble()).toFloat().coerceIn(0f, 1f)
         else 0f
@@ -2910,7 +2961,37 @@ internal fun VideoPage(
         Box(Modifier.fillMaxSize().pointerInput(uri) {
             detectTapGestures(onTap = { onToggleChrome() })
         })
-        AnimatedVisibility(chromeVisible,
+        // The error is independent of chrome visibility, and only its retry
+        // action handles touches. The poster/black ground and pager stay mounted.
+        if (playbackFailure != null || retrying) {
+            AtlasGalleryTheme(dark = true) {
+                val panel = Modifier.align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                    .padding(start = 14.dp, end = 14.dp, bottom = 164.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(AtlasTokens.Radii.Slab))
+                    .background(AtlasTokens.Colors.Viewer.MediaTrack)
+                    .padding(vertical = 12.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("atlas-video-error-panel")
+                if (retrying) {
+                    AtlasGalleryLoading(
+                        message = "Trying again…", modifier = panel, bottomInset = 0.dp,
+                        compact = true
+                    )
+                } else {
+                    AtlasEmptyState(
+                        title = "Can't play this video", actionLabel = "Try again",
+                        onAction = { retryPlayback() }, modifier = panel,
+                        bottomInset = 0.dp, compact = true,
+                        actionContainerColor = AtlasTokens.Colors.Viewer.ActionPill,
+                        actionContentColor = AtlasTokens.Colors.Dark.OnBrand
+                    )
+                }
+            }
+        }
+        AnimatedVisibility(chromeVisible && playbackFailure == null && !retrying,
             modifier = Modifier.align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(
                     WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
