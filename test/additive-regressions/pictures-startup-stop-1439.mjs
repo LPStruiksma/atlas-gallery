@@ -139,3 +139,20 @@ test('selection journeys seed a real square stop and keep six-item cross-row dra
     assert.ok(evidence.includes('selection-modes-' + mode));
   }
 });
+
+test('PERF-A2A measures genuine Pictures MEDIUM and SMALL surfaces, not obsolete timeline four columns', () => {
+  const code = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery/PerfA2GridFlingFramesBenchmarkTest.kt'), 'utf8');
+  assert.match(code, /MEDIUM\("atlas-ratio-gallery", "atlas-ratio-media-", "Medium rows, real shape", null\)/);
+  assert.match(code, /SMALL\("atlas-timeline-grid", "atlas-timeline-media-", "7 columns", 7\)/);
+  assert.match(code, /putString\("photos\.zoom\.v1", mode\.name\)/);
+  assert.match(code, /mediumRowsFling\(\) = measure\(Mode\.MEDIUM\)/);
+  assert.match(code, /sevenColumnFling\(\) = measure\(Mode\.SMALL\)/);
+  assert.match(code, /mode\.mediaId\(tag\) in ids/);
+  assert.match(code, /mode\.stateDescription/);
+  assert.match(code, /\.put\("zoom_stop", mode\.name\)/);
+  assert.match(code, /\.put\("columns", mode\.columns \?: JSONObject\.NULL\)/);
+  assert.match(code, /\.put\("scroll_delta_semantics",/);
+  assert.match(code, /abs\(after\.scroll - before\.scroll\) > 1f/);
+  assert.match(code, /assertEquals\(5, rounds\.length\(\)\)/);
+  assert.doesNotMatch(code, /fourColumnFling/);
+});
