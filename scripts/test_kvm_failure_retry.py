@@ -109,6 +109,24 @@ class RetryPolicyTests(unittest.TestCase):
         case[3][-1]["steps"][-1]["name"] = "Instrumented tests"
         self.check(case, False)
 
+    def test_scoped_split_requires_event_specific_scope_result(self):
+        for event, conclusion in (("workflow_dispatch", "skipped"),
+                                  ("pull_request", "success")):
+            for name in ("emulator-upgrade", "emulator-ui shard 0",
+                         "emulator-ui shard 1", "emulator-ui shard 2"):
+                with self.subTest(event=event, name=name):
+                    case = split_example(name)
+                    case[0]["workflow_run"]["event"] = case[1]["event"] = event
+                    case[3].append(job(7, "emulator-scope", conclusion))
+                    self.check(case, True)
+                    for bad in ("failure", "cancelled",
+                                "success" if conclusion == "skipped" else "skipped"):
+                        case[3][-1]["conclusion"] = bad
+                        self.check(case, False)
+                    case[3][-1]["conclusion"] = conclusion
+                    case[3][-1]["name"] = "unknown job"
+                    self.check(case, False)
+
     def test_third_and_later_attempt_not_retried(self):
         for attempt in (3, 4):
             self.check(example(attempt), False, "attempt")

@@ -22,6 +22,7 @@ EXPECTED_JOBS = {
     "build", "emulator-ui shard 0", "emulator-ui shard 1", "emulator-ui"
 }
 SPLIT_JOBS = EXPECTED_JOBS | {"emulator-upgrade", "emulator-ui shard 2"}
+SCOPED_JOBS = SPLIT_JOBS | {"emulator-scope"}
 KVM_MESSAGES = (
     "KVM unavailable; /dev/kvm does not exist on this runner, "
     "refusing multi-minute software-emulation fallback",
@@ -114,10 +115,10 @@ def assess(event, current, workflow, jobs, logs):
     if (not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha)
             or current.get("head_sha") != sha):
         return False, "head mismatch"
-    if not isinstance(jobs, list) or len(jobs) not in (4, 6):
+    if not isinstance(jobs, list) or len(jobs) not in (4, 6, 7):
         return False, "unknown or incomplete job set"
 
-    expected = SPLIT_JOBS if len(jobs) == 6 else EXPECTED_JOBS
+    expected = {4: EXPECTED_JOBS, 6: SPLIT_JOBS, 7: SCOPED_JOBS}[len(jobs)]
     if expected == SPLIT_JOBS and run.get("event") != "workflow_dispatch":
         return False, "split job set requires dispatch"
     by_name = {}
@@ -129,10 +130,13 @@ def assess(event, current, workflow, jobs, logs):
         if (name not in expected or name in by_name or
                 not positive_int(job_id) or job_id in ids):
             return False, "unknown or duplicate job id/name"
+        conclusions = ("success", "failure")
+        if name == "emulator-scope":
+            conclusions = ("skipped",) if run.get("event") == "workflow_dispatch" else ("success",)
         if (job.get("run_id") != run_id or
                 job.get("run_attempt") != attempt or
                 job.get("status") != "completed" or
-                job.get("conclusion") not in ("success", "failure")):
+                job.get("conclusion") not in conclusions):
             return False, "unknown, skipped or cancelled job"
         ids.add(job_id)
         by_name[name] = job
@@ -156,7 +160,7 @@ def assess(event, current, workflow, jobs, logs):
         return False, "aggregate lacks exact shard-failure diagnostic"
 
     kvm_failed = 0
-    emulator_jobs = sorted(expected - {"build", "emulator-ui"})
+    emulator_jobs = sorted(expected - {"build", "emulator-ui", "emulator-scope"})
     for name in emulator_jobs:
         job = by_name[name]
         if job["conclusion"] == "success":
