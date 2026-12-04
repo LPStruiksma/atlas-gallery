@@ -46,6 +46,7 @@ class EmulatorScopeTest(unittest.TestCase):
         build = (root / ".github/workflows/build-apk.yml").read_text()
         trigger = (root / ".github/workflows/review-emulator-trigger.yml").read_text()
         for path in ("scripts/ci_emulator_scope.py", "scripts/test_ci_emulator_scope.py",
+                     "scripts/ci_suite_partition.py", "scripts/test_ci_suite_partition.py",
                      ".github/workflows/review-emulator-trigger.yml"):
             with self.subTest(path=path):
                 self.assertTrue(decide([path], reader)[0])
