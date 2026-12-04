@@ -103,11 +103,11 @@ class LapisSlabLargeFontJourneyTest {
         compose.awaitScreenStill("l4-657-pictures-font200-dark")
         saveUiEvidence("l4-657-pictures-font200-dark.png")
         compose.tap(hasTestTag("atlas-nav-albums")) {
-            compose.exists(hasTestTag("atlas-collections-people"))
+            compose.exists(hasTestTag("atlas-collections-landing"))
         }
-        compose.tap(hasTestTag("atlas-collections-people")) {
-            compose.exists(hasTestTag("atlas-people-home"))
-        }
+        compose.awaitScreenStill("l5-658-collections-font200-dark")
+        saveUiEvidence("l5-658-collections-font200-dark.png")
+        compose.openCollectionsCategory("people", hasTestTag("atlas-people-home"))
         compose.awaitScreenStill("l4-657-collections-people-font200-dark")
         saveUiEvidence("l4-657-collections-people-font200-dark.png")
     }
@@ -199,10 +199,14 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         systemBack()
         compose.waitForNode(hasTestTag("atlas-nav-pill"))
 
-        // Collections opens on Albums; People and Stories are its sections.
+        // The slab opens the unified landing; Albums is a separate category.
         compose.tap(hasTestTag("atlas-nav-albums")) {
-            compose.exists(hasTestTag("atlas-album-grid"))
+            compose.exists(hasTestTag("atlas-collections-landing"))
         }
+        compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
+        compose.awaitScreenStill("l5-658-collections-$mode")
+        saveUiEvidence("l5-658-collections-$mode.png")
+        compose.openCollectionsCategory("albums", hasTestTag("atlas-album-grid"))
         compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
         compose.onNodeWithTag("atlas-collections-albums").assertIsSelected()
         compose.onNodeWithTag("atlas-collections-people").assertIsNotSelected()
@@ -210,27 +214,28 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
         compose.awaitScreenStill("l4-657-collections-albums-$mode")
         saveUiEvidence("l4-657-collections-albums-$mode.png")
 
-        // Stories opens from its section; system Back returns to Albums.
-        compose.tap(hasTestTag("atlas-collections-stories")) {
-            listOf("atlas-stories-grid", "atlas-stories-empty", "atlas-stories-planning")
-                .any { compose.exists(hasTestTag(it)) }
-        }
+        // Back from Albums restores the landing. Stories is also reachable there.
+        systemBack()
+        compose.waitForNode(hasTestTag("atlas-collections-landing"))
+        compose.openCollectionsCategory("stories",
+            hasTestTag("atlas-stories-grid") or hasTestTag("atlas-stories-empty") or
+                hasTestTag("atlas-stories-planning"))
         compose.awaitScreenStill("l4-657-collections-stories-$mode")
         saveUiEvidence("l4-657-collections-stories-$mode.png")
         systemBack()
-        compose.waitForNode(hasTestTag("atlas-album-grid"))
-        compose.onNodeWithTag("atlas-collections-albums").assertIsSelected()
+        compose.waitForNode(hasTestTag("atlas-collections-landing"))
         compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
 
-        compose.tap(hasTestTag("atlas-collections-people")) {
-            compose.exists(hasTestTag("atlas-people-home"))
-        }
+        compose.openCollectionsCategory("people", hasTestTag("atlas-people-home"))
         // People keeps Collections current in the slab.
         compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
         compose.onNodeWithTag("atlas-collections-people").assertIsSelected()
         compose.awaitScreenStill("l4-657-collections-people-$mode")
         saveUiEvidence("l4-657-collections-people-$mode.png")
-        // System Back from People behaves as before: back to Pictures.
+        // The category returns to its landing, then Back returns to Pictures.
+        systemBack()
+        compose.waitForNode(hasTestTag("atlas-collections-landing"))
+        compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
         systemBack()
         compose.waitForNode(hasTestTag("atlas-timeline-grid"))
         compose.onNodeWithTag("atlas-nav-photos").assertIsSelected()

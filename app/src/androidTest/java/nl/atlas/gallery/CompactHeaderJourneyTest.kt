@@ -106,7 +106,7 @@ class CompactHeaderJourneyTest {
         waitFor(hasTestTag("atlas-header-title") and hasText("Pictures"))
 
         // Albums: slim header, an opened album shows its name with Back to All albums.
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         waitFor(hasTestTag("atlas-header-more"))
         assertSlimHeader()
         waitFor(hasTestTag("atlas-album-card") and hasText("ATLAS-Header-Fixture", substring = true))
@@ -234,7 +234,8 @@ internal fun saveUiEvidence(filename: String, beforeLook: (() -> Unit)? = null) 
 }
 
 /** Invalidates every resumed activity's window so the next screenshot sees a fresh frame. */
-private fun redrawResumedWindows() {
+/** #570: ask resumed windows to draw again after the emulator GPU dropped a buffer. */
+internal fun redrawResumedWindows() {
     InstrumentationRegistry.getInstrumentation().runOnMainSync {
         androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
             .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
