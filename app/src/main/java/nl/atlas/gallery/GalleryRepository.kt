@@ -880,6 +880,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 cachedCheckpoint = null
                 val scan = withContext(Dispatchers.IO) {
                     val scanContext = currentCoroutineContext()
+                    picturesScanTestBoundary(ticket)
                     val resumed = resumeFrom?.let { checkpoint ->
                         try {
                             repo.loadSinceCheckpoint(shownAtStart, checkpoint,

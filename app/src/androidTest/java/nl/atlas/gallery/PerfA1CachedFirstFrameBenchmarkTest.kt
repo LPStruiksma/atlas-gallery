@@ -484,6 +484,82 @@ class PicturesStartupQuietStateJourneyTest {
         }
     }
 
+    @Test fun loadingFailureAndRetry() {
+        phase("quiet-failure")
+        val grant = readGalleryMediaGrant(target)
+        assertTrue("Failure journey requires real grants", grant.images && grant.videos)
+        val fixtureIds = GalleryRepository(target).load()
+            .filter { it.relativePath == "Pictures/ATLAS-PerfA1A/" && it.name.startsWith("IMG_PERFA1A_") }
+            .map { it.id }
+        assertEquals(6, fixtureIds.size)
+        val cache = File(target.noBackupFilesDir, "gallery-inventory.bin")
+        val prefs = target.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
+        // The host owns these synthetic fixtures and disposable app data.
+        // Remove the cached inventory before a new ViewModel is constructed.
+        check(!cache.exists() || cache.delete())
+        check(prefs.edit().remove("photos").remove("photos.zoom.v1").commit())
+        check(File(target.noBackupFilesDir, "atlas-perf-a1-enabled").isFile)
+        File(target.noBackupFilesDir, "atlas-pictures-startup-matrix").writeText("enabled")
+        val entered = kotlinx.coroutines.CompletableDeferred<Long>()
+        val releaseFailure = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val failure = IllegalStateException("Synthetic Pictures provider scan failure: quiet-failure")
+        PicturesScanTestSeam.hook = { ticket ->
+            if (entered.complete(ticket)) {
+                releaseFailure.await()
+                android.util.Log.e("ATLAS_PICTURES_FAILURE", "injected provider boundary ticket=$ticket", failure)
+                throw failure
+            }
+        }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                lateinit var vm: GalleryViewModel
+                lateinit var probe: PerfA1FrameProbe
+                scenario.onActivity { activity ->
+                    vm = androidx.lifecycle.ViewModelProvider(activity)[GalleryViewModel::class.java]
+                    probe = requireNotNull(activity.perfA1Probe)
+                }
+                compose.waitUntil(60_000L) { entered.isCompleted }
+                val failedTicket = kotlinx.coroutines.runBlocking { entered.await() }
+                compose.waitUntil(60_000L) {
+                    compose.onAllNodes(hasTestTag("atlas-first-scan")).fetchSemanticsNodes().isNotEmpty()
+                }
+                assertTrue(!vm.publishedInventory.value.showable(grant))
+                compose.onNodeWithTag("atlas-timeline-grid").assertDoesNotExist()
+                capture("loading")
+                releaseFailure.complete(Unit)
+                compose.waitUntil(60_000L) {
+                    vm.failedInventoryEpoch.value == failedTicket &&
+                        compose.onAllNodes(hasText("Retry")).fetchSemanticsNodes().isNotEmpty()
+                }
+                android.util.Log.i("ATLAS_PICTURES_FAILURE", "failed_ticket=$failedTicket")
+                compose.onNode(hasText("Couldn't load your photos.")).assertExists()
+                compose.onNodeWithTag("atlas-ratio-gallery").assertDoesNotExist()
+                capture("error")
+                compose.onNode(hasText("Retry")).performClick()
+                compose.waitUntil(60_000L) {
+                    vm.publishedInventory.value.epoch > failedTicket &&
+                        vm.publishedInventory.value.showable(grant) &&
+                        !vm.publishedInventory.value.fromCache &&
+                        fixtureIds.all { id -> vm.publishedInventory.value.items.any { it.id == id } }
+                }
+                compose.waitUntil(60_000L) {
+                    var drawn = false
+                    scenario.onActivity { drawn = probe.matrixPhotoDrawObserved }
+                    drawn && compose.onAllNodes(hasTestTag("atlas-ratio-gallery")).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNode(hasText("Retry")).assertDoesNotExist()
+                compose.onNodeWithTag("atlas-timeline-grid").assertDoesNotExist()
+                assertEquals("MEDIUM", prefs.getString("photos.zoom.v1", null))
+                android.util.Log.i("ATLAS_PICTURES_FAILURE",
+                    "retry_published_ticket=${vm.publishedInventory.value.epoch} failed_ticket=$failedTicket")
+                capture("retry")
+            }
+        } finally {
+            PicturesScanTestSeam.hook = null
+            releaseFailure.complete(Unit)
+        }
+    }
+
     @Test fun emptyPictures() {
         phase("quiet-empty")
         val grant = readGalleryMediaGrant(target)

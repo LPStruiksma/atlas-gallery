@@ -427,6 +427,21 @@ internal class PerfA1FrameProbe(private val window: android.view.Window) {
     private val choreographer = android.view.Choreographer.getInstance()
     private val diagnosticHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var currentFrameVsyncNs = -1L
+    private var matrixPhotoVsyncNs = -1L
+    private var matrixPhotoFrameMatched = false
+    internal var matrixPhotoDrawObserved = false
+        private set
+
+    // Separate from cached-only timing: a first decoded matrix photo can
+    // belong to either the cache or fresh inventory. FrameMetrics correlation
+    // proves a completed app frame, not the display capture's pixel identity.
+    fun noteMatrixPhotoDraw(surface: String, stop: String) {
+        if (matrixPhotoDrawObserved) return
+        matrixPhotoDrawObserved = true
+        matrixPhotoVsyncNs = currentFrameVsyncNs
+        Log.i("ATLAS_PICTURES_FRAME",
+            "event=decoded_draw pid=${android.os.Process.myPid()} surface=$surface stop=$stop vsync_ns=$matrixPhotoVsyncNs")
+    }
     private var diagnosticGeneration = 0
     private var diagnosticsScheduled = false
     private var eligibleDraws = 0
@@ -480,6 +495,17 @@ internal class PerfA1FrameProbe(private val window: android.view.Window) {
         }
     }
     private val listener = android.view.Window.OnFrameMetricsAvailableListener { _, frame, dropped ->
+        if (!closed && !stopped && matrixPhotoDrawObserved && !matrixPhotoFrameMatched) {
+            val actualVsyncNs = frame.getMetric(android.view.FrameMetrics.VSYNC_TIMESTAMP)
+            val totalNs = frame.getMetric(android.view.FrameMetrics.TOTAL_DURATION)
+            val intendedNs = frame.getMetric(android.view.FrameMetrics.INTENDED_VSYNC_TIMESTAMP)
+            if (matrixPhotoVsyncNs > 0L && actualVsyncNs == matrixPhotoVsyncNs &&
+                totalNs > 0L && intendedNs > 0L) {
+                matrixPhotoFrameMatched = true
+                Log.i("ATLAS_PICTURES_FRAME",
+                    "event=completed pid=${android.os.Process.myPid()} vsync_ns=$actualVsyncNs intended_ns=$intendedNs total_ns=$totalNs dropped=$dropped")
+            }
+        }
         if (!closed && !stopped && !reported) {
             metricsCallbacks++
             if (dropped > 0) droppedMetrics += dropped.toLong()
@@ -4726,6 +4752,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         else if (!originalProportions && timelineEnabled) "square" else "plain"
                                     val stop = if (surface == "day") ratioDayStop
                                         else GalleryZoomStop.forDensity(picturesTimelineDensity)
+                                    perfA1Probe.noteMatrixPhotoDraw(surface, stop.name)
                                     Log.i("ATLAS_PICTURES_STARTUP",
                                         "pid=${android.os.Process.myPid()} surface=$surface stop=${stop.name}")
                                 }

@@ -561,6 +561,17 @@ run_perf_a1_cached_frame() (
   # twice. The second launch proves migration is not repeated. The first
   # decoded-photo witness reports the actual mounted surface and runtime stop.
   local case expected surface restart matrix_capture first_draw
+  # FrameMetrics timestamps describe app completion, not SurfaceFlinger
+  # presentation or the frame returned by adb screencap. Preserve both records
+  # without implying that sampled pixels are aligned to the app's exact vsync.
+  a1_matrix_frame_record() {
+    local stem="$1" observed_pid="$2" frame_log status=0
+    frame_log="$stem-frame-metrics.txt"
+    timeout 30 adb logcat -d -v monotonic -s ATLAS_PICTURES_FRAME:I > "$frame_log" 2>&1 || status=$?
+    printf 'pid=%s logcat_exit=%s pixel_alignment=unproven capture=screencap_without_presented_frame_id\n' "$observed_pid" "$status" >> "$frame_log"
+    cat "$frame_log"
+  }
+
   for case in legacy-missing legacy-3 legacy-4 legacy-7 legacy-12 legacy-28 legacy-invalid \
       ORIGINAL LARGE MEDIUM SMALL MONTH YEAR invalid-versioned; do
     case "$case" in
@@ -595,6 +606,7 @@ run_perf_a1_cached_frame() (
       echo "ATLAS_PICTURES_STARTUP case=$case restart=$restart head=$head $first_draw"
       # Post-witness state capture; not synchronized first-frame pixels.
       adb exec-out screencap -p > "ui-evidence/pictures-startup-${case}-${restart}.png"
+      a1_matrix_frame_record "ui-evidence/pictures-startup-${case}-${restart}" "$pid"
       adb shell am force-stop "$pkg"
       a1_phase matrix-verify verifyPicturesStartupCase "$case"
     done
@@ -642,6 +654,7 @@ run_perf_a1_cached_frame() (
     else
       adb exec-out screencap -p > "ui-evidence/${choice_file}.png"
     fi
+    a1_matrix_frame_record "ui-evidence/${choice_file}" "$choice_pid"
     adb shell am force-stop "$pkg"
     a1_phase matrix-verify verifyPicturesStartupCase "$expected"
     echo "ATLAS_PICTURES_STARTUP choice=$expected input=$choice_phase head=$head $first_draw"
@@ -688,6 +701,20 @@ run_perf_a1_cached_frame() (
     trap restore_startup_display EXIT
     adb shell wm size 1080x2340
     adb shell wm density 450
+    if [[ "${1:-variants}" == "failure" ]]; then
+      adb shell cmd uimode night no
+      adb shell settings put system font_scale 1.0
+      adb logcat -c
+      local failure_status=0 state
+      a1_phase quiet-failure loadingFailureAndRetry none PicturesStartupQuietStateJourneyTest || failure_status=$?
+      timeout 30 adb logcat -d -v monotonic -s ATLAS_PICTURES_FAILURE:I ATLAS_SCAN:I ATLAS_PICTURES_FRAME:I ATLAS_PICTURES_STARTUP:I > ui-evidence/pictures-startup-failure-logcat.txt 2>&1 || echo "logcat exit=$?" >> ui-evidence/pictures-startup-failure-logcat.txt
+      cat ui-evidence/pictures-startup-failure-logcat.txt
+      for state in loading error retry; do
+        adb exec-out run-as "$pkg" cat "files/pictures-startup-quiet-$state.png" > "ui-evidence/pictures-startup-quiet-$state.png" || failure_status=1
+        test -s "ui-evidence/pictures-startup-quiet-$state.png" || failure_status=1
+      done
+      return "$failure_status"
+    fi
     if [[ "${1:-variants}" == "quiet" ]]; then
       # Actual denied/empty Pictures on the same S24+ viewport, after the
       # owned fixture is gone. Never delete unrelated provider media to fake empty.
@@ -727,13 +754,20 @@ run_perf_a1_cached_frame() (
         cat "$stem-display.txt"
         adb shell am force-stop "$pkg"
         adb logcat -c
+        # Start a pre-launch sample and retain device monotonic time bounds.
+        # screencap is not a compositor presentation trace; gaps are possible.
+        adb shell cat /proc/uptime > "$stem-frame-00-before.txt"
+        adb exec-out screencap -p > "$stem-frame-00.png"
+        adb shell cat /proc/uptime > "$stem-frame-00-after.txt"
         adb shell am start -W -n "$pkg/.MainActivity" > "$stem-launch.txt" 2>&1 &
         variant_start=$!
         # Sample the launch concurrently, retaining every sampled PNG in order.
         # These may miss frames; do not use these files for latency acceptance.
         local frame_status=0 start_status=0
         for frame in 01 02 03 04 05 06 07 08; do
+          adb shell cat /proc/uptime > "$stem-frame-$frame-before.txt"
           adb exec-out screencap -p > "$stem-frame-$frame.png" 2>> "$stem-launch-capture.txt" || frame_status=$?
+          adb shell cat /proc/uptime > "$stem-frame-$frame-after.txt"
         done
         wait "$variant_start" || start_status=$?
         echo "launch_exit=$start_status capture_exit=$frame_status" >> "$stem-launch-capture.txt"
@@ -755,6 +789,7 @@ run_perf_a1_cached_frame() (
           exit 1
         fi
         adb exec-out screencap -p > "$stem-post-witness.png"
+        a1_matrix_frame_record "$stem" "$variant_pid"
         adb shell am force-stop "$pkg"
         a1_phase matrix-verify verifyPicturesStartupCase legacy-missing
         echo "ATLAS_PICTURES_STARTUP theme=$theme font=$font head=$head $variant_draw"
@@ -762,6 +797,7 @@ run_perf_a1_cached_frame() (
     done
   )
   a1_capture_startup_variants
+  a1_capture_startup_variants failure
   # Clean only our invented MediaStore rows before the actual empty/denied
   # captures. Set the outer trap's ownership flag only after cleanup succeeds.
   a1_phase cleanup cleanupOnlyPerfA1Fixture
