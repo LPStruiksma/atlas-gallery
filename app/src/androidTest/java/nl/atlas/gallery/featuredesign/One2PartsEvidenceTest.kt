@@ -75,7 +75,8 @@ class One2PartsEvidenceTest {
                             AtlasPageHeader(if (screen == "sheet") "Pictures" else "A long synthetic collection title",
                                 variant, onNavigate = { navigations++ },
                                 actions = listOf(AtlasHeaderAction("Search", Icons.Filled.Search) { searches++ }),
-                                more = AtlasHeaderAction("More", Icons.Filled.MoreVert) { moreActions++ })
+                                more = AtlasHeaderAction("More", Icons.Filled.MoreVert) { moreActions++ },
+                                modifier = Modifier.testTag("fixture-page-header"))
                             if (screen == "pictures") TextButton(onClick = { screen = "sheet" },
                                 modifier = Modifier.testTag("open-view")) { Text("Open View") }
                             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -112,6 +113,9 @@ class One2PartsEvidenceTest {
             saveUiEvidence("one2-$name.png")
         }
         fun scrollTo(tag: String) = compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+        // The retained gallery navigation also exposes Search; scope to the header under test.
+        fun headerAction(label: String) = compose.onNode(
+            hasContentDescription(label) and hasAnyAncestor(hasTestTag("fixture-page-header")))
         for (isDark in listOf(false, true)) {
             val theme = if (isDark) "dark" else "light"
             compose.runOnIdle {
@@ -214,14 +218,14 @@ class One2PartsEvidenceTest {
                     shot("$prefix$state-$theme")
                     when (state) {
                         "place" -> {
-                            compose.onNodeWithContentDescription("Back").assertDoesNotExist()
-                            compose.onNodeWithContentDescription("Close").assertDoesNotExist()
+                            headerAction("Back").assertDoesNotExist()
+                            headerAction("Close").assertDoesNotExist()
                         }
-                        "page" -> compose.onNodeWithContentDescription("Back").assertIsDisplayed().performClick()
-                        "task" -> compose.onNodeWithContentDescription("Close").assertIsDisplayed().performClick()
+                        "page" -> headerAction("Back").assertIsDisplayed().performClick()
+                        "task" -> headerAction("Close").assertIsDisplayed().performClick()
                     }
-                    compose.onNodeWithContentDescription("Search").assertIsDisplayed().performClick()
-                    compose.onNodeWithContentDescription("More").assertIsDisplayed().performClick()
+                    headerAction("Search").assertIsDisplayed().performClick()
+                    headerAction("More").assertIsDisplayed().performClick()
                 }
             }
             for (state in listOf("empty", "loading", "error", "large")) {
