@@ -67,3 +67,12 @@ test('PERF-A1A counts drawn photo layers, not a nonempty catalogue or arranging 
   assert.match(code, /photoDrawModifier\(photoDraw, publicationEpoch\) \{ sharpLoaded\?\.value == true \}/);
   assert.match(code, /drawContent\(\)\s+if \(size\.width > 0f && size\.height > 0f && hasPhoto\(\)\) witness\(epoch\)/);
 });
+
+test('cold PERF-A1A fixture has real-shape inputs and verifies first-start migration after a host launch', () => {
+  const fixture = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery/PerfA1CachedFirstFrameBenchmarkTest.kt'), 'utf8');
+  assert.match(fixture, /fixtureShapes = listOf\(96 to 160, 160 to 96, 96 to 96/);
+  assert.match(fixture, /Bitmap\.createBitmap\(width, height,/);
+  assert.match(fixture, /assertEquals\("Fixture dimensions changed", expected, actual\)/);
+  assert.match(fixture, /assertTrue\("First-start benchmark must not inherit a Pictures zoom",/);
+  assert.match(fixture, /phase\("verify"\)[\s\S]*?assertEquals\("Cold Pictures must persist MEDIUM"/);
+});
