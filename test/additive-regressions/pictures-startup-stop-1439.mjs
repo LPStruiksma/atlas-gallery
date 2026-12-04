@@ -245,3 +245,19 @@ test('150k candidate separately exercises the complete day index, deep recreatio
   assert.match(fixture, /assertEquals\(tailIds, selectedIds\)/);
   assert.ok(host.indexOf('a1_phase scale-index exerciseFullIndexAfterColdSamples') > host.indexOf('aggregate mode=cold n='));
 });
+
+
+test('scale evidence observes the actual decoded tile on the prefix and full plan, not planner publication', () => {
+  const code = ratio();
+  const host = readFileSync(join(root, 'scripts/ci_android_upgrade_emulator.sh'), 'utf8');
+  assert.match(main(), /internal val LocalPerfA1PhotoDraw/);
+  assert.match(code, /val parentPhotoDraw = LocalPerfA1PhotoDraw.current/);
+  assert.match(code, /planPhotoDraw[\s\S]*?parentPhotoDraw\(epoch\)[\s\S]*?ATLAS_PICTURES_PLAN/);
+  assert.match(code, /CompositionLocalProvider\(LocalPerfA1PhotoDraw provides planPhotoDraw\)/);
+  assert.match(code, /stage=\$stage.*epoch=\$epoch/);
+  assert.match(code, /media=\$\{ready.mediaCount\} total=\$\{items.size\}/);
+  assert.match(code, /anchor=\$anchorIndex offset=\$\{state.firstVisibleItemScrollOffset\}/);
+  assert.match(host, /ATLAS_PICTURES_PLAN:I/);
+  assert.match(host, /pictures-startup-150k-plan-\$\{i\}.txt/);
+  assert.match(host, /prefix_full_same_epoch_anchor=/);
+});
