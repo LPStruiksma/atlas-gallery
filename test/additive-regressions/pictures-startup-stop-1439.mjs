@@ -325,3 +325,19 @@ test('matrix logs decoded-photo vsync and exact FrameMetrics correlation separat
   assert.match(host, /ATLAS_PICTURES_FRAME:I/);
   assert.match(host, /pixel_alignment=unproven/);
 });
+
+test('square-specific selection, viewer and person-swap journeys explicitly choose an available square stop', () => {
+  for (const file of ['GalleryViewerSharedTransitionJourneyTest', 'SelectionMoveRepublicationJourneyTest',
+    'SelectionPillJourneyTest', 'SelectionResultSnackbarJourneyTest', 'featureidentity/ui/SwapPersonEntryEvidenceTest']) {
+    const code = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery', file + '.kt'), 'utf8');
+    assert.match(code, /\.around\(PicturesTestStopRule\("SMALL"\)\)/, file);
+  }
+});
+
+test('surface-independent Pictures journeys accept the new real-shape surface without dropping checks', () => {
+  for (const file of ['FindSimilarAppJourneyTest', 'StrictModeBaselineTest', 'PeopleForceStopRelaunchTest',
+    'PeopleVisualResumeRetentionTest', 'PeoplePrototypeJourneyTest']) {
+    const code = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery', file + '.kt'), 'utf8');
+    assert.match(code, /atlas-ratio-(gallery|media-)/, file);
+  }
+});
