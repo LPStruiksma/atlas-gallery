@@ -44,7 +44,8 @@ test('Unknown faces list uses atlasImePadding, keeps 16 dp under Create, compact
 
 test('AI Edit is a full-screen route whose safeDrawing already consumes the IME', () => {
   const aiEdit = read(src + 'featureaiedit/ui/AiEditScreen.kt');
-  assert.match(aiEdit, /\.windowInsetsPadding\(WindowInsets\.safeDrawing\)\s*\.imePadding\(\)/);
+  assert.match(aiEdit, /\.windowInsetsPadding\(WindowInsets\.safeDrawing\)/);
+  assert.doesNotMatch(aiEdit, /\.imePadding\(\)/);
 });
 
 test('real-Activity keyboard evidence is declared and measured', () => {
