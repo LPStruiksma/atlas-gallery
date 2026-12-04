@@ -32,6 +32,10 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     private val prefix = "IMG_PERFA1A_"
     private val marker = File(target.noBackupFilesDir, "atlas-perf-a1-enabled")
     private val inventoryFile = File(target.noBackupFilesDir, "gallery-inventory.bin")
+    private val fixtureShapes = listOf(96 to 160, 160 to 96, 96 to 96,
+        72 to 192, 192 to 72, 128 to 96)
+    private val densityPrefs = target.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
+    private val picturesZoomKey = "photos.zoom.v1"
 
     private fun phase(expected: String) {
         assumeTrue(
@@ -79,10 +83,12 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     private fun rows(): List<MediaRecord> = settledLoad()
         .filter { it.relativePath == "Pictures/$folder/" && it.name.startsWith(prefix) }
 
-    /** Six deterministic, made-up PNGs; no personal media or identifiers. */
+    /** Six deterministic real-shape PNGs with contrasting edges; no personal media. */
     private fun insertFixture() {
         assertEquals("Preexisting PERF-A1A rows risk destructive cleanup", 0, rows().size)
-        for (index in 1..6) {
+        for ((offset, shape) in fixtureShapes.withIndex()) {
+            val index = offset + 1
+            val (width, height) = shape
             val uri = requireNotNull(target.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, "$prefix$index.png")
@@ -91,10 +97,14 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }))
             try {
-                val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 try {
-                    Canvas(bitmap).drawColor(
-                        Color.rgb(index * 27, 90 + index * 13, 220 - index * 17))
+                    val canvas = Canvas(bitmap)
+                    canvas.drawColor(Color.rgb(index * 27, 90 + index * 13, 220 - index * 17))
+                    val paint = android.graphics.Paint().apply { color = Color.WHITE }
+                    canvas.drawRect(0f, 0f, width.toFloat(), 6f, paint)
+                    paint.color = Color.BLACK
+                    canvas.drawRect(0f, height - 6f, width.toFloat(), height.toFloat(), paint)
                     requireNotNull(target.contentResolver.openOutputStream(uri)).use {
                         check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
                     }
@@ -121,8 +131,9 @@ class PerfA1CachedFirstFrameBenchmarkTest {
         fixtures.forEach { row ->
             target.contentResolver.openInputStream(android.net.Uri.parse(row.uri)).use { stream ->
                 assertNotNull("Fixture bitmap became inaccessible", stream)
-                assertNotNull("Fixture bitmap became invalid",
-                    BitmapFactoryCompat.decode(stream))
+                val expected = fixtureShapes[row.name.removePrefix(prefix).removeSuffix(".png").toInt() - 1]
+                val actual = BitmapFactoryCompat.dimensions(stream)
+                assertEquals("Fixture dimensions changed", expected, actual)
             }
         }
         val snapshot = GalleryInventoryCacheFile(inventoryFile).read()
@@ -136,6 +147,8 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     @Test fun seedCachedPicturesOutsideTimedWindow() {
         phase("seed")
         if (!marker.exists()) {
+            assertTrue("First-start benchmark must not inherit a Pictures zoom",
+                !densityPrefs.contains("photos") && !densityPrefs.contains(picturesZoomKey))
             // Mark ownership first: even a failed partial insert is removable
             // in the host's unconditional cleanup path.
             assertTrue(marker.createNewFile())
@@ -151,6 +164,8 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     @Test fun verifyFreshPicturesAndCacheAfterColdFrame() {
         phase("verify")
         assertTrue("Host measurement marker disappeared", marker.isFile)
+        assertEquals("Cold Pictures must persist MEDIUM", "MEDIUM",
+            densityPrefs.getString(picturesZoomKey, null))
         assertFixtureAndCache()
     }
 
@@ -170,9 +185,10 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     }
 
     private object BitmapFactoryCompat {
-        fun decode(stream: java.io.InputStream?): Bitmap? {
+        fun dimensions(stream: java.io.InputStream?): Pair<Int, Int>? {
             if (stream == null) return null
-            return android.graphics.BitmapFactory.decodeStream(stream)?.also { it.recycle() }
+            val bitmap = android.graphics.BitmapFactory.decodeStream(stream) ?: return null
+            return try { bitmap.width to bitmap.height } finally { bitmap.recycle() }
         }
     }
 }
