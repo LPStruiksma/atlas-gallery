@@ -1,9 +1,14 @@
 package nl.atlas.gallery.featureorganization
 
+import android.Manifest
+import android.content.Context
 import android.content.ContentResolver
+import android.content.pm.PackageManager
 import android.content.ContentValues
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Log
+import java.io.File
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -36,9 +41,16 @@ object MediaStoreAlbumTransfer {
         return names
     }
 
-    /** Copies one item; true only when a complete, published copy exists. */
-    suspend fun copy(resolver: ContentResolver, step: AlbumTransferStep, target: AlbumTransferTarget): Boolean {
+    private fun failedCopy(reason: String): AlbumCopyResult {
+        Log.w("ATLAS_TRANSFER", reason)
+        return AlbumCopyResult(false, failureReason = reason)
+    }
+
+    /** Copies one item; published only when a complete copy exists. */
+    suspend fun copy(context: Context, step: AlbumTransferStep, target: AlbumTransferTarget): AlbumCopyResult {
+        val resolver = context.contentResolver
         val source = step.source
+        val date = albumCopyDatePlan(source)
         val sourceUri = Uri.parse(source.uri)
         val volume = concreteVolume(target.volumeName)
         val collection = if (source.isVideo) MediaStore.Video.Media.getContentUri(volume)
@@ -49,13 +61,33 @@ object MediaStoreAlbumTransfer {
             put(MediaStore.MediaColumns.DISPLAY_NAME, step.targetName)
             put(MediaStore.MediaColumns.RELATIVE_PATH, target.relativePath)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            if (source.takenAtMillis > 0L) put(MediaStore.MediaColumns.DATE_TAKEN, source.takenAtMillis)
+            date.takenMillis?.let { put(MediaStore.MediaColumns.DATE_TAKEN, it) }
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val created = resolver.insert(collection, values) ?: return false
+        val created = resolver.insert(collection, values)
+            ?: return failedCopy("Copy insert: provider returned null")
         var published = false
+        var locationUnavailable = false
         try {
-            val copied = resolver.openInputStream(sourceUri)?.use { input ->
+            // A plain MediaStore stream can contain redacted EXIF. Only ask
+            // for original bytes with the live runtime grant; a race with
+            // permission revocation falls back to the ordinary readable URI.
+            val locationGranted = context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+            val inputStream = if (!source.isVideo && locationGranted) {
+                try {
+                    resolver.openInputStream(MediaStore.setRequireOriginal(sourceUri))
+                } catch (denial: SecurityException) {
+                    Log.w("ATLAS_TRANSFER", "Original location access refused", denial)
+                    locationUnavailable = true
+                    resolver.openInputStream(sourceUri)
+                }
+            } else {
+                locationUnavailable = !source.isVideo
+                resolver.openInputStream(sourceUri)
+            }
+            if (inputStream == null) return failedCopy("Copy input: provider returned null stream")
+            val copied = inputStream.use { input ->
                 resolver.openOutputStream(created, "w")?.use { output ->
                     val buffer = ByteArray(256 * 1024)
                     var total = 0L
@@ -67,19 +99,38 @@ object MediaStoreAlbumTransfer {
                         total += read
                     }
                     total
-                }
-            } ?: return false
+                } ?: return failedCopy("Copy output: provider returned null stream")
+            }
             // A short read is a broken copy, not a smaller photo.
-            if (copied <= 0L || (source.sizeBytes > 0L && copied != source.sizeBytes)) return false
+            if (copied <= 0L || (source.sizeBytes > 0L && copied != source.sizeBytes))
+                return failedCopy("Copy bytes: copied=$copied expected=${source.sizeBytes}")
+            // DATE_MODIFIED is indexed from the filesystem, not a writable
+            // MediaStore metadata column. Set mtime on the newly owned pending
+            // file after the last byte is closed, before publish triggers scan.
+            // Do this even for DATE_TAKEN: a publish-time scan can replace
+            // the supplied capture date with its own metadata fallback.
+            // Use the provider's actual destination path, never a source path.
+            date.modifiedMillis?.let { millis ->
+                val path = resolver.query(created, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                val failure = albumCopyModifiedTimeFailure(path, millis) { destination, time ->
+                    File(destination).setLastModified(time)
+                }
+                if (failure != null) return failedCopy(checkNotNull(failure.failureReason))
+            }
             val publish = ContentValues().apply {
                 put(MediaStore.MediaColumns.IS_PENDING, 0)
-                if (source.takenAtMillis > 0L) put(MediaStore.MediaColumns.DATE_TAKEN, source.takenAtMillis)
+                date.takenMillis?.let { put(MediaStore.MediaColumns.DATE_TAKEN, it) }
             }
-            published = resolver.update(created, publish, null, null) == 1
-            return published
+            val updated = resolver.update(created, publish, null, null)
+            published = updated == 1
+            if (!published) return failedCopy("Copy publish: updated=$updated expected=1")
+            return AlbumCopyResult(true, locationUnavailable)
         } finally {
             if (!published) withContext(NonCancellable) {
-                runCatching { resolver.delete(created, null, null) }
+                runCatching { resolver.delete(created, null, null) }.onFailure { failure ->
+                    Log.w("ATLAS_TRANSFER", "Copy cleanup failed", failure)
+                }
             }
         }
     }

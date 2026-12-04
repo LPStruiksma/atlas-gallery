@@ -11,15 +11,93 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
 
-/** All wire responses, images and credentials here are synthetic. No external network. */
-class AtlasProtocolProviderContractTest : ImageEditProviderContract() {
-    private val servers = mutableListOf<FakeProviderServer>()
-    private val folders = mutableListOf<File>()
+/** Both adapters use real hosted jobs and loopback HTTP, with a fixture-only streaming budget. */
+abstract class SelfHostedProviderContract : ImageEditProviderContract() {
+    protected val servers = mutableListOf<FakeProviderServer>()
+    protected val folders = mutableListOf<File>()
     @After fun clean() { servers.forEach { it.close() }; folders.forEach { it.deleteRecursively() } }
 
-    override fun providerFor(fixture: Fixture): ImageEditProvider {
+    protected abstract fun providerFor(fixture: Fixture, executor: Executor?): ImageEditProvider
+    override fun providerFor(fixture: Fixture): ImageEditProvider = providerFor(fixture, null)
+
+    private var streamingServer: FakeProviderServer? = null
+    private var streamingBudget = 0
+    private var streamingStartAfter = 0
+    private var streamingPending = 0
+    private var streamingStarted = false
+    private var requestsBeforeWorker = emptyList<String>()
+
+    private fun requests(server: FakeProviderServer): List<String> = synchronized(server.requests) {
+        server.requests.map { "${it.method} ${it.host}${it.path}" }
+    }
+
+    // As in the fal fixture, observe Pending before releasing the real worker. Keep the
+    // normal 30 ms poll wait, but allow a bounded success budget (200 x 30 ms) for socket I/O.
+    override fun streamCancellableFixture(onEvent: (JobSnapshot) -> Unit): EditOutcome =
+        streamWithDeferredWorker(maxPolls = 200, startAfterPending = 1, onEvent = onEvent)
+
+    private fun streamWithDeferredWorker(
+        maxPolls: Int,
+        startAfterPending: Int,
+        onEvent: (JobSnapshot) -> Unit
+    ): EditOutcome {
+        streamingBudget = maxPolls
+        streamingStartAfter = startAfterPending
+        streamingPending = 0
+        streamingStarted = false
+        var task: Runnable? = null
+        val provider = providerFor(Fixture.CANCELLABLE_ASYNC, Executor { task = it })
+        val server = servers.last()
+        streamingServer = server
+        val job = provider.submit(request())
+        // AtlasProtocol negotiates capabilities synchronously before scheduling the worker.
+        requestsBeforeWorker = requests(server)
+        return job.stream(maxPolls = maxPolls) { event ->
+            onEvent(event)
+            if (event is JobSnapshot.Pending && ++streamingPending == startAfterPending) {
+                val worker = checkNotNull(task)
+                task = null
+                streamingStarted = true
+                Thread(worker, "selfhost-contract-deferred-worker").apply { isDaemon = true; start() }
+            }
+        }
+    }
+
+    override fun streamingFixtureTrace(): String =
+        "maxPolls=$streamingBudget startAfterPending=$streamingStartAfter " +
+            "pending=$streamingPending workerStarted=$streamingStarted " +
+            "beforeWorker=$requestsBeforeWorker requests=${requests(checkNotNull(streamingServer))}"
+
+    @Test fun streamingBudgetSurvivesControlledWorkerSchedulingDelay() {
+        // Withhold the worker until seven Pending observations. The former six-poll
+        // budget must time out without starting the edit, regardless of runner speed.
+        val shortEvents = mutableListOf<JobSnapshot>()
+        val short = streamWithDeferredWorker(maxPolls = 6, startAfterPending = 7) { shortEvents.add(it) }
+        val shortTrace = "outcome=$short events=$shortEvents ${streamingFixtureTrace()}"
+        assertEquals(shortTrace, EditOutcome.Failed(FailureKind.TIMEOUT, retryable = true), short)
+        assertEquals(shortTrace, List(6) { JobSnapshot.Pending() } + JobSnapshot.Completed(short), shortEvents)
+        assertFalse(shortTrace, streamingStarted)
+        assertEquals(shortTrace, requestsBeforeWorker, requests(checkNotNull(streamingServer)))
+        assertTrue(shortTrace, requestsBeforeWorker.all { it.endsWith("/v1/capabilities") })
+
+        // Identical scheduling delay and real provider I/O, now with the success budget.
+        val events = mutableListOf<JobSnapshot>()
+        val result = streamWithDeferredWorker(maxPolls = 200, startAfterPending = 7) { events.add(it) }
+        val trace = "outcome=$result events=$events ${streamingFixtureTrace()}"
+        assertTrue(trace, result is EditOutcome.Success)
+        assertEquals(trace, List(7) { JobSnapshot.Pending() }, events.take(7))
+        assertEquals(trace, 1, events.count { it is JobSnapshot.Completed })
+        assertEquals(trace, JobSnapshot.Completed(result), events.last())
+        assertTrue(trace, streamingStarted)
+    }
+}
+
+/** All wire responses, images and credentials here are synthetic. No external network. */
+class AtlasProtocolProviderContractTest : SelfHostedProviderContract() {
+    override fun providerFor(fixture: Fixture, executor: Executor?): ImageEditProvider {
         val polls = AtomicInteger()
         val png = SyntheticPng.encode(8, 8)
         val server = FakeProviderServer { req ->
@@ -55,7 +133,8 @@ class AtlasProtocolProviderContractTest : ImageEditProviderContract() {
             outputDirectory = folder,
             transport = server.transport(),
             pollWaitMs = 30,
-            pollIntervalMs = 1
+            pollIntervalMs = 1,
+            executor = executor
         )
     }
 
@@ -87,12 +166,8 @@ class AtlasProtocolProviderContractTest : ImageEditProviderContract() {
     }
 }
 
-class ComfyUiProviderContractTest : ImageEditProviderContract() {
-    private val servers = mutableListOf<FakeProviderServer>()
-    private val folders = mutableListOf<File>()
-    @After fun clean() { servers.forEach { it.close() }; folders.forEach { it.deleteRecursively() } }
-
-    override fun providerFor(fixture: Fixture): ImageEditProvider {
+class ComfyUiProviderContractTest : SelfHostedProviderContract() {
+    override fun providerFor(fixture: Fixture, executor: Executor?): ImageEditProvider {
         val polls = AtomicInteger()
         val image = SyntheticPng.encode(8, 8)
         val server = FakeProviderServer { req ->
@@ -133,7 +208,8 @@ class ComfyUiProviderContractTest : ImageEditProviderContract() {
                 URL("http://127.0.0.1:${server.port}${url.file}").openConnection() as HttpURLConnection
             },
             pollWaitMs = 30,
-            pollIntervalMs = 1
+            pollIntervalMs = 1,
+            executor = executor
         )
     }
 
