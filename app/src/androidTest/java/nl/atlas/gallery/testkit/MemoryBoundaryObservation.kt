@@ -26,22 +26,29 @@ internal class MemoryBoundaryObservation private constructor(private val test: S
     fun mark(boundary: Boundary, failure: Throwable? = null) {
         try {
             val record = record(
-                pid, test, boundary, SystemClock.elapsedRealtime() - started, failure
+                pid, test, boundary, SystemClock.elapsedRealtime() - started, failure,
+                onReadFailure = { path, error ->
+                    reportFailure("Proc read failed for $path at $test ${boundary.name} pid=$pid", error)
+                }
             ) { File(it).readLines() }
             Log.i(TAG, "$TAG $record")
         } catch (diagnosticFailure: Throwable) {
             // Diagnostics must not change the result or mask a test's original exception.
             // Keep the diagnostic failure itself visible separately from the v1 records.
+            reportFailure("Memory observation failed at $test ${boundary.name} pid=$pid", diagnosticFailure)
+        }
+    }
+
+    private fun reportFailure(message: String, failure: Throwable) {
+        try {
+            Log.e(TAG, message, failure)
+        } catch (loggingFailure: Throwable) {
             try {
-                Log.e(TAG, "Memory observation failed at $test ${boundary.name}", diagnosticFailure)
-            } catch (loggingFailure: Throwable) {
-                try {
-                    System.err.println("Memory observation/logging failed at $test ${boundary.name}")
-                    diagnosticFailure.printStackTrace(System.err)
-                    loggingFailure.printStackTrace(System.err)
-                } catch (_: Throwable) {
-                    // Neither logging channel is usable; preserve the original test result.
-                }
+                System.err.println(message)
+                failure.printStackTrace(System.err)
+                loggingFailure.printStackTrace(System.err)
+            } catch (_: Throwable) {
+                // Neither logging channel is usable; preserve the original test result.
             }
         }
     }
@@ -70,7 +77,8 @@ internal class MemoryBoundaryObservation private constructor(private val test: S
 
         private fun record(
             pid: Int, test: String, boundary: Boundary, elapsedMs: Long,
-            failure: Throwable?, read: (String) -> List<String>
+            failure: Throwable?, onReadFailure: (String, Throwable) -> Unit,
+            read: (String) -> List<String>
         ): JSONObject {
             val missing = JSONObject()
             val event = JSONObject()
@@ -96,6 +104,9 @@ internal class MemoryBoundaryObservation private constructor(private val test: S
                 val lines = try {
                     read(path)
                 } catch (error: Exception) {
+                    // Keep the full throwable in raw logs; the v1 JSON retains its exact
+                    // missing-field reason and remains one record per boundary.
+                    onReadFailure(path, error)
                     for (field in fields) absent(field, error.toString())
                     return
                 }
@@ -129,9 +140,14 @@ internal class MemoryBoundaryObservation private constructor(private val test: S
          */
         fun assertV1Contract() {
             val test = "synthetic.Class#method"
-            val raw = java.io.IOException("denied: \"quoted\"\nsecond line")
+            val cause = IllegalArgumentException("proc read cause")
+            val suppressed = java.io.IOException("proc read cleanup failure")
+            val raw = java.io.IOException("denied: \"quoted\"\nsecond line", cause)
+                .apply { addSuppressed(suppressed) }
             val original = IllegalStateException("original \"failure\"\nmessage")
-            val parsed = JSONObject(record(42, test, Boundary.exit, 17L, original) { path ->
+            val reported = mutableListOf<Pair<String, Throwable>>()
+            val capture: (String, Throwable) -> Unit = { path, error -> reported.add(path to error) }
+            val parsed = JSONObject(record(42, test, Boundary.exit, 17L, original, capture) { path ->
                 when (path) {
                     STATUS -> listOf("VmRSS: 123 kB", "VmSwap: not-a-number kB", "VmHWM: 456 kB")
                     MEMINFO -> throw raw
@@ -153,10 +169,17 @@ internal class MemoryBoundaryObservation private constructor(private val test: S
             check(missing.getString("VmSwap_kB") == "$STATUS: malformed field VmSwap: VmSwap: not-a-number kB")
             check(missing.getString("MemAvailable_kB") == raw.toString())
             check(missing.getString("SwapFree_kB") == raw.toString())
+            // The raw diagnostic sink gets the very same throwable once per failed read,
+            // not a reconstructed exception or a string that discards its trace.
+            check(reported.size == 1 && reported.single().first == MEMINFO)
+            val reportedError = reported.single().second
+            check(reportedError === raw && reportedError.cause === cause)
+            check(reportedError.suppressed.single() === suppressed)
+            check(reportedError.stackTrace.contentEquals(raw.stackTrace))
             check(parsed.getJSONObject("exception").getString("class") == original.javaClass.name)
             check(parsed.getJSONObject("exception").getString("message") == original.message)
 
-            val ok = JSONObject(record(42, test, Boundary.entry, 0L, null) { path ->
+            val ok = JSONObject(record(42, test, Boundary.entry, 0L, null, capture) { path ->
                 when (path) {
                     STATUS -> listOf("VmRSS: 0 kB", "VmSwap: 1 kB", "VmSwap: 2 kB")
                     MEMINFO -> listOf("MemAvailable: 999 kB", "SwapFree: 0 kB")
@@ -164,6 +187,7 @@ internal class MemoryBoundaryObservation private constructor(private val test: S
                 }
             }.toString())
             check(ok.getString("outcome") == "ok" && !ok.has("exception"))
+            check(reported.size == 1)
             check(ok.getLong("VmRSS_kB") == 0L && ok.getLong("SwapFree_kB") == 0L)
             check(ok.getLong("MemAvailable_kB") == 999L)
             check(ok.isNull("VmHWM_kB") && ok.isNull("VmSwap_kB"))
