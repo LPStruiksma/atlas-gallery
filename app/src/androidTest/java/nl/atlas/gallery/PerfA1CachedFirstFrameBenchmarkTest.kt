@@ -32,6 +32,12 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     private val prefix = "IMG_PERFA1A_"
     private val marker = File(target.noBackupFilesDir, "atlas-perf-a1-enabled")
     private val inventoryFile = File(target.noBackupFilesDir, "gallery-inventory.bin")
+    private val fixtureShapes = listOf(96 to 160, 160 to 96, 96 to 96,
+        72 to 192, 192 to 72, 128 to 96)
+    private val densityPrefs = target.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
+    private val fixtureCount: Int
+        get() = (InstrumentationRegistry.getArguments().getString("atlasPerfA1FixtureCount") ?: "6")
+            .toInt().also { require(it in setOf(6, 150_000)) { "Unknown PERF-A1A fixture count: $it" } }
 
     private fun phase(expected: String) {
         assumeTrue(
@@ -79,27 +85,42 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     private fun rows(): List<MediaRecord> = settledLoad()
         .filter { it.relativePath == "Pictures/$folder/" && it.name.startsWith(prefix) }
 
-    /** Six deterministic, made-up PNGs; no personal media or identifiers. */
+    /** Real provider rows and files; six invented PNG shapes reused as bytes, never as row IDs. */
     private fun insertFixture() {
         assertEquals("Preexisting PERF-A1A rows risk destructive cleanup", 0, rows().size)
-        for (index in 1..6) {
+        val pngs = fixtureShapes.mapIndexed { offset, (width, height) ->
+            val index = offset + 1
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(bitmap)
+                canvas.drawColor(Color.rgb(index * 27, 90 + index * 13, 220 - index * 17))
+                val paint = android.graphics.Paint().apply { color = Color.WHITE }
+                canvas.drawRect(0f, 0f, width.toFloat(), 6f, paint)
+                paint.color = Color.BLACK
+                canvas.drawRect(0f, height - 6f, width.toFloat(), height.toFloat(), paint)
+                java.io.ByteArrayOutputStream().use { output ->
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    output.toByteArray()
+                }
+            } finally { bitmap.recycle() }
+        }
+        android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "insert begin rows=$fixtureCount")
+        for (index in 1..fixtureCount) {
             val uri = requireNotNull(target.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, "$prefix$index.png")
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                     put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$folder/")
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    if (fixtureCount > 6) {
+                        // Nine photos per day across decades, rather than one giant day.
+                        put(MediaStore.Images.Media.DATE_TAKEN,
+                            1_700_000_000_000L - ((index - 1) / 9) * 86_400_000L)
+                    }
                 }))
             try {
-                val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
-                try {
-                    Canvas(bitmap).drawColor(
-                        Color.rgb(index * 27, 90 + index * 13, 220 - index * 17))
-                    requireNotNull(target.contentResolver.openOutputStream(uri)).use {
-                        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
-                    }
-                } finally {
-                    bitmap.recycle()
+                requireNotNull(target.contentResolver.openOutputStream(uri)).use {
+                    it.write(pngs[(index - 1) % pngs.size])
                 }
                 assertEquals(1, target.contentResolver.update(uri, ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
@@ -110,39 +131,58 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                 target.contentResolver.delete(uri, null, null)
                 throw error
             }
+            if (index % 5_000 == 0 || index == fixtureCount) {
+                android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "insert rows=$index/$fixtureCount")
+            }
         }
-        assertEquals(6, rows().size)
+        assertEquals(fixtureCount, rows().size)
     }
 
     private fun assertFixtureAndCache() {
         val fixtures = rows()
-        assertEquals("All six synthetic Pictures images must remain granted", 6, fixtures.size)
-        assertEquals(6, fixtures.map { it.id }.distinct().size)
-        fixtures.forEach { row ->
+        assertEquals("All synthetic Pictures images must remain granted", fixtureCount, fixtures.size)
+        assertEquals(fixtureCount, fixtures.map { it.id }.distinct().size)
+        val byId = fixtures.associateBy { it.id }
+        // Decode the six shapes at both ends of the scale fixture; every row
+        // is independently materialized, and every cached identity is checked below.
+        val sample = fixtures.filter { row ->
+            val index = row.name.removePrefix(prefix).removeSuffix(".png").toInt()
+            index <= 6 || index > fixtureCount - 6
+        }
+        assertEquals(minOf(fixtureCount, 12), sample.size)
+        sample.forEach { row ->
             target.contentResolver.openInputStream(android.net.Uri.parse(row.uri)).use { stream ->
                 assertNotNull("Fixture bitmap became inaccessible", stream)
-                assertNotNull("Fixture bitmap became invalid",
-                    BitmapFactoryCompat.decode(stream))
+                val expected = fixtureShapes[(row.name.removePrefix(prefix).removeSuffix(".png").toInt() - 1) % fixtureShapes.size]
+                val actual = BitmapFactoryCompat.dimensions(stream)
+                assertEquals("Fixture dimensions changed", expected, actual)
             }
         }
         val snapshot = GalleryInventoryCacheFile(inventoryFile).read()
         assertNotNull("Synthetic cached catalogue missing", snapshot)
         val cached = requireNotNull(snapshot)
-        assertEquals("Cached inventory must still contain six grant-correct tiles", 6,
-            cached.items.count { candidate -> fixtures.any { it.id == candidate.id &&
-                it.uri == candidate.uri } })
+        assertEquals("Cached inventory must still contain all grant-correct tiles", fixtureCount,
+            cached.items.count { candidate -> byId[candidate.id]?.uri == candidate.uri })
+        assertEquals(fixtureCount, cached.items.filter { byId[it.id]?.uri == it.uri }
+            .map { it.id }.distinct().size)
     }
 
     @Test fun seedCachedPicturesOutsideTimedWindow() {
         phase("seed")
         if (!marker.exists()) {
+            assertTrue("First-start benchmark must not inherit a Pictures zoom",
+                !densityPrefs.contains("photos") && !densityPrefs.contains("photos.zoom.v1"))
             // Mark ownership first: even a failed partial insert is removable
             // in the host's unconditional cleanup path.
+            assertEquals("Fixture folder must be empty before claiming ownership", 0, rows().size)
             assertTrue(marker.createNewFile())
             insertFixture()
         }
+        if (fixtureCount == 150_000) {
+            File(target.noBackupFilesDir, "atlas-pictures-startup-matrix").writeText("enabled")
+        }
         val all = rows()
-        assertEquals(6, all.size)
+        assertEquals(fixtureCount, all.size)
         GalleryInventoryCacheFile(inventoryFile).write(
             GalleryMediaGrant(images = true, videos = true, selected = false), all)
         assertFixtureAndCache()
@@ -151,6 +191,9 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     @Test fun verifyFreshPicturesAndCacheAfterColdFrame() {
         phase("verify")
         assertTrue("Host measurement marker disappeared", marker.isFile)
+        assertEquals("Historical Pictures must persist four-column MEDIUM", 4,
+            densityPrefs.getInt("photos", -1))
+        assertTrue("Historical carrier must not migrate zoom", !densityPrefs.contains("photos.zoom.v1"))
         assertFixtureAndCache()
     }
 
@@ -158,10 +201,14 @@ class PerfA1CachedFirstFrameBenchmarkTest {
         phase("cleanup")
         assertTrue("Cleanup requires its own fixture marker", marker.isFile)
         val fixtures = rows()
-        assertTrue("Cleanup refuses an oversized fixture", fixtures.size <= 6)
-        fixtures.forEach { row ->
+        assertTrue("Cleanup refuses an oversized fixture", fixtures.size <= fixtureCount)
+        android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup begin rows=${fixtures.size}")
+        fixtures.forEachIndexed { index, row ->
             assertTrue("Only one invented MediaStore row may be deleted",
                 target.contentResolver.delete(android.net.Uri.parse(row.uri), null, null) == 1)
+            if ((index + 1) % 5_000 == 0 || index + 1 == fixtures.size) {
+                android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup rows=${index + 1}/${fixtures.size}")
+            }
         }
         assertEquals(0, rows().size)
         // The host also pm-clears this isolated emulator after the test.
@@ -170,9 +217,11 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     }
 
     private object BitmapFactoryCompat {
-        fun decode(stream: java.io.InputStream?): Bitmap? {
+        fun dimensions(stream: java.io.InputStream?): Pair<Int, Int>? {
             if (stream == null) return null
-            return android.graphics.BitmapFactory.decodeStream(stream)?.also { it.recycle() }
+            val bitmap = android.graphics.BitmapFactory.decodeStream(stream) ?: return null
+            return try { bitmap.width to bitmap.height } finally { bitmap.recycle() }
         }
     }
 }
+

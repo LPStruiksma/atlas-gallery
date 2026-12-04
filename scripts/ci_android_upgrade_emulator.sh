@@ -232,6 +232,339 @@ launcher_anr_guard_1110() {
       ;;
   esac
 }
+# #1051: positive evidence that the platform frame reporter stalled, from the
+# app's own four diagnostic snapshots for one PID. Everything else (no
+# snapshots, metrics still arriving, an evicted or dropped frame, an invalid
+# completion, a dead or replaced process, a crash or ANR record) is not this
+# and stays a hard failure.
+#   perf_a1_reporter_stall <capture> <pid> <live pid> <crash/ANR events for pid> <events read: ok|status>
+# perf_a1_read_fatal_events <pid> <package> <record file> reads Android's events
+# buffer once, appends the whole output with stderr and exit status to the
+# record, and sets PERF_A1_EVENTS_READ (ok, or why not) and
+# PERF_A1_FATAL_EVENTS (am_anr/am_crash lines for that PID).
+perf_a1_read_fatal_events() {
+  local pid="$1" pkg="$2" file="$3" out status=0
+  out="$(timeout 30 adb logcat -b events -d -v threadtime 2>&1)" || status=$?
+  {
+    echo "===== events buffer (full): adb logcat -b events -d -v threadtime"
+    printf '%s\n' "$out"
+    echo "===== exit=$status"
+  } >>"$file" || true
+  PERF_A1_FATAL_EVENTS=""
+  if (( status != 0 )); then
+    PERF_A1_EVENTS_READ="exit_$status"
+  elif [[ -z "$out" ]]; then
+    PERF_A1_EVENTS_READ="empty_output"
+  else
+    PERF_A1_EVENTS_READ="ok"
+    PERF_A1_FATAL_EVENTS="$(grep -E "am_(anr|crash)[^[]*\\[[0-9]+,$pid,$pkg," <<<"$out" || true)"
+  fi
+}
+perf_a1_reporter_stall() {
+  local capture="$1" pid="$2" live_pid="$3" fatal_events="$4" events_read="${5:-unread}"
+  [[ "$pid" =~ ^[0-9]+$ && "$live_pid" == "$pid" ]] || { echo "reason=process_dead_or_replaced"; return 1; }
+  # A failed or empty events read proves nothing about crashes: no exception.
+  [[ "$events_read" == "ok" ]] || { echo "reason=crash_anr_read_failed status=$events_read"; return 1; }
+  [[ -z "$fatal_events" ]] || { echo "reason=crash_or_anr_recorded"; return 1; }
+  grep -Fxq "event=cached_draw pid=$pid" <<<"$capture" || { echo "reason=no_cached_draw"; return 1; }
+  ! grep -Fxq "event=vsync_match pid=$pid" <<<"$capture" || { echo "reason=frame_was_matched"; return 1; }
+  local diags n first_metric="" first_choreo="" last_choreo="" line
+  diags="$(grep "^event=frame_diag pid=$pid mode=cold " <<<"$capture" || true)"
+  n="$(grep -c . <<<"$diags" || true)"
+  [[ "$n" == "4" ]] || { echo "reason=diagnostics_missing snapshots=$n"; return 1; }
+  while IFS= read -r line; do
+    [[ "$line" =~ \ eligible_draws=1\ cached_draws=1\ choreo_cb=([0-9]+)\ metric_cb=([0-9]+)\ ledger=1\ max_ledger=1\ evicted=0\ exact=0\ metric_dropped=0\ delta_seen=[01]\ nearest_delta_ns=-?[0-9]+\ invalid_completion=0$ ]] || {
+      echo "reason=not_the_stall_signature"; return 1;
+    }
+    if [[ -z "$first_metric" ]]; then
+      first_metric="${BASH_REMATCH[2]}"; first_choreo="${BASH_REMATCH[1]}"
+    fi
+    [[ "${BASH_REMATCH[2]}" == "$first_metric" ]] || { echo "reason=frame_metrics_still_arriving"; return 1; }
+    last_choreo="${BASH_REMATCH[1]}"
+  done <<<"$diags"
+  (( last_choreo > first_choreo )) || { echo "reason=ui_thread_not_drawing"; return 1; }
+  echo "reason=frame_reporter_stalled metric_cb=$first_metric choreo_cb=$first_choreo..$last_choreo"
+}
+# PERF-A1A #546: run only on shard 0, after the full connected suite.
+# The shell owns process-cold boundaries (the test runner cannot kill itself).
+# Every destructive action is scoped to one GitHub-hosted emulator.
+
+run_perf_a1_cached_frame() (
+  set -euo pipefail
+  local pkg=nl.atlas.gallery fixture_count="${1:-6}"
+  [[ "$fixture_count" == "6" || "$fixture_count" == "150000" ]] || {
+    echo "::error::Unsupported PERF-A1A fixture count: $fixture_count"; exit 1;
+  }
+  [[ "${GITHUB_ACTIONS:-}" == "true" ]] || {
+    echo "::error::PERF-A1A requires a hosted emulator"; exit 1;
+  }
+  [[ "$(adb devices | awk '/^emulator-[0-9]+[[:space:]]+device$/ { n++ } END { print n+0 }')" == "1" ]] || {
+    echo "::error::PERF-A1A requires exactly one emulator"; exit 1;
+  }
+  [[ "$(adb devices | awk '$2 == "device" { n++ } END { print n+0 }')" == "1" ]] || {
+    echo "::error::PERF-A1A refuses any second connected device"; exit 1;
+  }
+  [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] || {
+    echo "::error::PERF-A1A cannot run on a handset"; exit 1;
+  }
+  local head model api
+  head="$(git rev-parse HEAD)"
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Unknown app/test head"; exit 1; }
+  model="$(adb shell getprop ro.product.model | tr -cd '[:alnum:]_.-')"
+  api="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+  [[ -n "$model" && "$api" =~ ^[0-9]+$ ]] || {
+    echo "::error::Cannot identify hosted emulator model/API"; exit 1;
+  }
+
+  local seeded=0 phase_seq=0
+  mkdir -p ui-evidence
+  a1_phase() {
+    local phase="$1" method="$2" test_class="${4:-PerfA1CachedFirstFrameBenchmarkTest}"
+    local capture="/tmp/atlas-perf-a1-${fixture_count}-${phase}.txt" instrument_status=0 phase_record
+    phase_seq=$((phase_seq + 1))
+    phase_record="ui-evidence/perf-a1-${fixture_count}-${phase_seq}-${phase}.txt"
+    echo "ATLAS_PERF_A1 phase=$phase fixture_rows=$fixture_count event=begin"
+    adb shell am instrument -w -r -e atlasPerfA1Phase "$phase" \
+      -e atlasPicturesStartupCase "${3:-none}" \
+      -e atlasPerfA1FixtureCount "$fixture_count" \
+      -e class "nl.atlas.gallery.$test_class#$method" \
+      "$RUNNER" > "$capture" 2>&1 || instrument_status=$?
+    cp "$capture" "$phase_record"
+    if [[ "$fixture_count" == "150000" ]]; then
+      timeout 30 adb logcat -d -v threadtime -s ATLAS_PERF_A1_FIXTURE:I > "${phase_record%.txt}-fixture-logcat.txt" 2>&1 || echo "logcat exit=$?" >> "${phase_record%.txt}-fixture-logcat.txt"
+      cat "${phase_record%.txt}-fixture-logcat.txt"
+    fi
+    echo "ATLAS_PERF_A1 phase=$phase fixture_rows=$fixture_count event=end exit=$instrument_status record=$phase_record"
+    if [[ "$instrument_status" != "0" ]] || ! grep -Fq 'OK (1 test)' "$capture"; then
+      cat "$capture"
+      echo "::error::PERF-A1A $phase instrumentation did not pass"
+      timeout 30 adb logcat -d -b crash -t 200 || true
+      return 1
+    fi
+  }
+  a1_finish() {
+    local status="$?"
+    trap - EXIT
+    if [[ "$seeded" == "1" ]]; then
+      a1_phase cleanup cleanupOnlyPerfA1Fixture || status=1
+    fi
+    # The fixture marker/cache and grant are disposable; never leave them for
+    # the following #31 / #43 test lanes, even on a failing benchmark.
+    adb shell pm clear "$pkg" >/dev/null || status=1
+    if [[ "$status" == "0" ]]; then
+      echo "PASS: PERF-A1A completed-frame witness, synthetic cached Pictures, five distinct cold PIDs, warm control, refresh and cleanup"
+    fi
+    exit "$status"
+  }
+  trap a1_finish EXIT
+
+  adb shell pm clear "$pkg" >/dev/null
+  adb shell pm grant "$pkg" android.permission.READ_MEDIA_IMAGES
+  adb shell pm grant "$pkg" android.permission.READ_MEDIA_VIDEO
+  seeded=1
+  echo "ATLAS_PERF_A1 fixture_rows=$fixture_count surface=square zoom_stop=MEDIUM head=$head"
+  a1_phase seed seedCachedPicturesOutsideTimedWindow
+
+  local -a times=() pids=()
+  local i attempt pid capture line ms logged_pid ready refreshed
+  # A cold launch whose first Photos draw was already the *fresh* publication
+  # (the cache was never drawn) measures nothing: it is an invalid attempt, not
+  # a slow sample. Allow at most two such attempts per run, each a new process,
+  # each printed; they never reach the latency aggregate. A cached draw whose
+  # completed frame cannot be matched stays a hard failure.
+  local invalid_attempts=0 max_invalid_attempts=2
+  # #1051: the emulator sometimes reports no FrameMetrics at or after the one
+  # frame that drew the cached grid (19 of 23 red PERF-A1A steps, 22-29 Nov:
+  # eligible_draws=1, metric_cb frozen, nearest metric 12-16 frames earlier).
+  # That launch has no measurable completion time, which is not evidence of a
+  # slow or missing cached grid. Only when perf_a1_reporter_stall proves that
+  # exact state (same live PID, no crash or ANR, four snapshots with the draw
+  # still outstanding and metric_cb frozen while frames keep coming) is it
+  # counted as unmeasured: new process, printed, never in the aggregate, at
+  # most two per run. Anything else fails as before. A third still fails the step,
+  # because then the witness itself is suspect. Five exact-match samples stay
+  # required.
+  local unreported_frames=0 max_unreported_frames=2 reseed=0
+  while (( ${#times[@]} < 5 )); do
+    i=$(( ${#times[@]} + 1 ))
+    if (( i > 1 )) || [[ "$reseed" == "1" ]]; then
+      reseed=0
+      # The previous verify was in another runner process; rewrite the same
+      # synthetic cache before this sample's timer starts.
+      a1_phase seed seedCachedPicturesOutsideTimedWindow
+    fi
+    adb shell am force-stop "$pkg"
+    adb logcat -c || true
+    adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
+    pid="$(adb shell pidof "$pkg" | tr -d '\r')"
+    [[ "$pid" =~ ^[0-9]+$ ]] || { echo "::error::Missing cold app PID"; exit 1; }
+    for prior in "${pids[@]}"; do
+      [[ "$pid" != "$prior" ]] || {
+        echo "::error::Reused PID across independent cold samples"; exit 1;
+      }
+    done
+    pids+=("$pid")
+    line=""
+    refreshed=0
+    for attempt in $(seq 1 180); do
+      capture="$(timeout 30 adb logcat -d -v raw -s ATLAS_PERF_A1:I || true)"
+      line="$(printf '%s\n' "$capture" | grep "^mode=cold pid=$pid " | tail -1 || true)"
+      if printf '%s\n' "$capture" | grep -Fxq "event=refreshed pid=$pid grant=1"; then
+        refreshed=1
+      fi
+      if [[ -n "$line" && "$refreshed" == "1" ]]; then break; fi
+      sleep 0.5
+    done
+    printf '%s\n' "$capture" > "ui-evidence/perf-a1-${fixture_count}-attempt-${#pids[@]}-pid${pid}.txt"
+    [[ "$refreshed" == "1" ]] || {
+      echo "::error::PERF-A1A fresh background publication did not follow cold render"; exit 1;
+    }
+    if [[ "$line" =~ ^mode=cold[[:space:]]pid=([0-9]+)[[:space:]]elapsed_ms=([0-9]+[.][0-9]+)[[:space:]]cached=1[[:space:]]draw=grid[[:space:]]frame=completed$ ]]; then
+      logged_pid="${BASH_REMATCH[1]}"
+      ms="${BASH_REMATCH[2]}"
+    else
+      # A missing completed cached frame is an unsuccessful measured sample,
+      # never a fast latency. These debug-only app events distinguish an
+      # absent cached draw from an unmatched completed frame.
+      local draw_seen=0 match_seen=0
+      if printf '%s\n' "$capture" | grep -Fxq "event=cached_draw pid=$pid"; then
+        draw_seen=1
+      fi
+      if printf '%s\n' "$capture" | grep -Fxq "event=vsync_match pid=$pid"; then
+        match_seen=1
+      fi
+      echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid outcome=no_completed_cached_frame cached_draw=$draw_seen vsync_match=$match_seen refreshed=$refreshed emulator=$model api=$api head=$head"
+      if [[ "$draw_seen" == "0" && "$refreshed" == "1" ]] &&
+         (( invalid_attempts < max_invalid_attempts )); then
+        invalid_attempts=$(( invalid_attempts + 1 ))
+        echo "ATLAS_PERF_A1 invalid_attempt index=$i pid=$pid reason=fresh_publication_before_cached_draw count=$invalid_attempts max=$max_invalid_attempts retry=new_process"
+        continue
+      fi
+      # Full record of this attempt before the next logcat clear: every
+      # witness line, the live PID, and Android's crash/ANR events for it.
+      local attempt_file="ui-evidence/diag-1051-perf-a1-attempt-${#pids[@]}-pid${pid}.txt"
+      local live_pid fatal_events stall_reason
+      local pid_status=0
+      live_pid="$(adb shell pidof "$pkg" 2>&1 | tr -d '\r')" || pid_status=$?
+      mkdir -p ui-evidence
+      {
+        echo "===== PERF-A1A attempt ${#pids[@]} sample_index=$i pid=$pid head=$head"
+        echo "===== pidof $pkg: output='$live_pid' exit=$pid_status"
+        echo "===== full ATLAS_PERF_A1 capture"
+        printf '%s\n' "$capture"
+      } >"$attempt_file" || true
+      perf_a1_read_fatal_events "$pid" "$pkg" "$attempt_file"
+      fatal_events="$PERF_A1_FATAL_EVENTS"
+      diag_full_1110 "$attempt_file" "main log, this process" adb logcat -d -v threadtime --pid="$pid"
+      diag_full_1110 "$attempt_file" "ATLAS exit-info" adb shell dumpsys activity exit-info "$pkg"
+      # EXCERPT: the four diagnostic snapshots; full record in $attempt_file.
+      echo "ATLAS_PERF_A1 attempt_record file=$attempt_file (full capture; the lines below are an excerpt)"
+      printf '%s\n' "$capture" | grep "^event=frame_diag pid=$pid " | tail -4 || true
+      if stall_reason="$(perf_a1_reporter_stall "$capture" "$pid" "$live_pid" "$fatal_events" "$PERF_A1_EVENTS_READ")" &&
+         (( unreported_frames < max_unreported_frames )); then
+        unreported_frames=$(( unreported_frames + 1 ))
+        reseed=1
+        echo "ATLAS_PERF_A1 unmeasured_attempt index=$i pid=$pid $stall_reason count=$unreported_frames max=$max_unreported_frames retry=new_process"
+        continue
+      fi
+      echo "ATLAS_PERF_A1 not_retried index=$i pid=$pid $stall_reason unmeasured_so_far=$unreported_frames max=$max_unreported_frames"
+      echo "::error::PERF-A1A has no attributable completed cached grid frame"; exit 1;
+    fi
+    [[ "$logged_pid" == "$pid" && "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
+      echo "::error::PERF-A1A cached draw belonged to a different process"; exit 1;
+    }
+    if [[ "$fixture_count" == "150000" ]]; then
+      local scale_capture scale_first_draw
+      scale_capture="$(timeout 30 adb logcat -d -v raw -s ATLAS_PICTURES_STARTUP:I)"
+      printf '%s\n' "$scale_capture" > "ui-evidence/pictures-startup-150k-medium-${i}.txt"
+      scale_first_draw="$(printf '%s\n' "$scale_capture" | grep "^pid=$pid " | head -1 || true)"
+      if [[ "$scale_first_draw" != "pid=$pid surface=square stop=MEDIUM" ]]; then
+        cat "ui-evidence/pictures-startup-150k-medium-${i}.txt"
+        echo "::error::150k first decoded photo surface: $scale_first_draw"; exit 1
+      fi
+      adb exec-out screencap -p > "ui-evidence/pictures-startup-150k-medium-${i}-post-witness.png"
+    fi
+    times+=("$ms")
+    echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid ms=$ms n=1 frame=completed cached=1 emulator=$model api=$api head=$head fixture_rows=$fixture_count surface=square zoom_stop=MEDIUM"
+
+    if (( i == 5 )); then
+      # A separate control: return the Activity, *without* force-stopping the
+      # same PID. The app's debug witness rearms on Activity restart.
+      adb shell input keyevent KEYCODE_HOME
+      adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
+      [[ "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
+        echo "::error::Warm return unexpectedly relaunched the process"; exit 1;
+      }
+      local warm="" warm_ms
+      for attempt in $(seq 1 120); do
+        capture="$(timeout 30 adb logcat -d -v raw -s ATLAS_PERF_A1:I || true)"
+        warm="$(printf '%s\n' "$capture" | grep "^mode=warm pid=$pid " | tail -1 || true)"
+        [[ -n "$warm" ]] && break
+        sleep 0.5
+      done
+      printf '%s\n' "$capture" > "ui-evidence/perf-a1-${fixture_count}-warm-pid${pid}.txt"
+      if [[ "$warm" =~ ^mode=warm[[:space:]]pid=([0-9]+)[[:space:]]elapsed_ms=([0-9]+[.][0-9]+)[[:space:]]cached=[01][[:space:]]draw=grid[[:space:]]frame=completed$ ]]; then
+        warm_ms="${BASH_REMATCH[2]}"
+      else
+        # Preserve the strict warm-frame gate, but retain bounded numeric
+        # evidence from the same PID so Review/Strategy can distinguish an
+        # absent eligible draw, missing callbacks, vsync mismatch or invalid
+        # completion. These diagnostics never count as a warm sample.
+        echo "ATLAS_PERF_A1 sample mode=warm pid=$pid outcome=no_completed_grid_frame emulator=$model api=$api head=$head"
+        printf '%s\\n' "$capture" | grep -E "^event=(frame_diag|cached_draw|vsync_match) pid=$pid( |$)" | tail -6 || true
+        # Hosted run 45040443795 (a6523d0): five valid cold samples, but a plain
+        # HOME + return does not necessarily redraw the already-composed grid,
+        # so no eligible warm draw exists to witness. The warm return is a
+        # same-PID *control*, not the measured cold metric: report it as
+        # unobserved (never as a latency) and keep the cold acceptance intact.
+        echo "::warning::PERF-A1A warm control unobserved: no completed grid frame after same-PID return (control only; cold samples unaffected)"
+        warm_ms=""
+      fi
+      if [[ -n "$warm_ms" ]]; then
+        echo "ATLAS_PERF_A1 sample mode=warm pid=$pid ms=$warm_ms n=1 frame=completed emulator=$model api=$api head=$head"
+      else
+        echo "ATLAS_PERF_A1 sample mode=warm pid=$pid outcome=unobserved_control emulator=$model api=$api head=$head"
+      fi
+    fi
+    a1_phase verify verifyFreshPicturesAndCacheAfterColdFrame
+  done
+  [[ "${#times[@]}" == "5" && "${#pids[@]}" == "$(( 5 + invalid_attempts + unreported_frames ))" ]] || {
+    echo "::error::PERF-A1A fewer than five independent process-cold samples"; exit 1;
+  }
+  printf '%s\n' "${times[@]}" | sort -n | awk \
+    -v model="$model" -v api="$api" -v head="$head" -v inv="$invalid_attempts" -v unrep="$unreported_frames" -v rows="$fixture_count" '{
+      v[NR]=$1
+    } END {
+      p50=v[int((NR*50+99)/100)]
+      p95=v[int((NR*95+99)/100)]
+      printf "ATLAS_PERF_A1 aggregate mode=cold n=%d p50_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s invalid_attempts=%d unmeasured_attempts=%d fixture_rows=%d surface=square zoom_stop=MEDIUM\n", NR, p50, p95, model, api, head, inv, unrep, rows
+    }'
+
+)
+
+# Standalone scale arm: no baseline APK upgrade or connected suite consumes its budget.
+# A future dedicated hosted job invokes this flag with its own timeout and artifact upload.
+if [[ "${ATLAS_PERF_A1_SCALE:-0}" == "1" ]]; then
+  [[ "${GITHUB_ACTIONS:-}" == "true" &&
+     "$(adb devices | awk '$2 == "device" { n++ } END { print n+0 }')" == "1" &&
+     "$(adb devices | awk '/^emulator-[0-9]+[[:space:]]+device$/ { n++ } END { print n+0 }')" == "1" &&
+     "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] || {
+    echo "::error::PERF-A1A scale-only entry requires one isolated hosted emulator"; exit 1;
+  }
+  [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" && "$RECOVERY_ONLY" != "1" ]] || {
+    echo "::error::PERF-A1A scale-only entry cannot combine with recovery modes"; exit 1;
+  }
+  launcher_anr_guard_1110
+  mkdir -p ui-evidence
+  adb logcat -G 16M || true
+  adb logcat -c
+  gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
+  adb install -r "$NEW"
+  adb install -r "$TEST"
+  run_perf_a1_cached_frame 150000
+  exit 0
+fi
+
 launcher_anr_guard_1110
 if [[ "$SHARD_COUNT" -gt 1 && "${ATLAS_SYNTHETIC_MISMATCH:-0}" == "1" ]]; then
   echo "::error::The signer-mismatch lane must run unsharded"; exit 1
@@ -788,284 +1121,6 @@ if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
   lapis_cold_start_splash_986
 fi
 if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi
-# #1051: positive evidence that the platform frame reporter stalled, from the
-# app's own four diagnostic snapshots for one PID. Everything else (no
-# snapshots, metrics still arriving, an evicted or dropped frame, an invalid
-# completion, a dead or replaced process, a crash or ANR record) is not this
-# and stays a hard failure.
-#   perf_a1_reporter_stall <capture> <pid> <live pid> <crash/ANR events for pid> <events read: ok|status>
-# perf_a1_read_fatal_events <pid> <package> <record file> reads Android's events
-# buffer once, appends the whole output with stderr and exit status to the
-# record, and sets PERF_A1_EVENTS_READ (ok, or why not) and
-# PERF_A1_FATAL_EVENTS (am_anr/am_crash lines for that PID).
-perf_a1_read_fatal_events() {
-  local pid="$1" pkg="$2" file="$3" out status=0
-  out="$(timeout 30 adb logcat -b events -d -v threadtime 2>&1)" || status=$?
-  {
-    echo "===== events buffer (full): adb logcat -b events -d -v threadtime"
-    printf '%s\n' "$out"
-    echo "===== exit=$status"
-  } >>"$file" || true
-  PERF_A1_FATAL_EVENTS=""
-  if (( status != 0 )); then
-    PERF_A1_EVENTS_READ="exit_$status"
-  elif [[ -z "$out" ]]; then
-    PERF_A1_EVENTS_READ="empty_output"
-  else
-    PERF_A1_EVENTS_READ="ok"
-    PERF_A1_FATAL_EVENTS="$(grep -E "am_(anr|crash)[^[]*\\[[0-9]+,$pid,$pkg," <<<"$out" || true)"
-  fi
-}
-perf_a1_reporter_stall() {
-  local capture="$1" pid="$2" live_pid="$3" fatal_events="$4" events_read="${5:-unread}"
-  [[ "$pid" =~ ^[0-9]+$ && "$live_pid" == "$pid" ]] || { echo "reason=process_dead_or_replaced"; return 1; }
-  # A failed or empty events read proves nothing about crashes: no exception.
-  [[ "$events_read" == "ok" ]] || { echo "reason=crash_anr_read_failed status=$events_read"; return 1; }
-  [[ -z "$fatal_events" ]] || { echo "reason=crash_or_anr_recorded"; return 1; }
-  grep -Fxq "event=cached_draw pid=$pid" <<<"$capture" || { echo "reason=no_cached_draw"; return 1; }
-  ! grep -Fxq "event=vsync_match pid=$pid" <<<"$capture" || { echo "reason=frame_was_matched"; return 1; }
-  local diags n first_metric="" first_choreo="" last_choreo="" line
-  diags="$(grep "^event=frame_diag pid=$pid mode=cold " <<<"$capture" || true)"
-  n="$(grep -c . <<<"$diags" || true)"
-  [[ "$n" == "4" ]] || { echo "reason=diagnostics_missing snapshots=$n"; return 1; }
-  while IFS= read -r line; do
-    [[ "$line" =~ \ eligible_draws=1\ cached_draws=1\ choreo_cb=([0-9]+)\ metric_cb=([0-9]+)\ ledger=1\ max_ledger=1\ evicted=0\ exact=0\ metric_dropped=0\ delta_seen=[01]\ nearest_delta_ns=-?[0-9]+\ invalid_completion=0$ ]] || {
-      echo "reason=not_the_stall_signature"; return 1;
-    }
-    if [[ -z "$first_metric" ]]; then
-      first_metric="${BASH_REMATCH[2]}"; first_choreo="${BASH_REMATCH[1]}"
-    fi
-    [[ "${BASH_REMATCH[2]}" == "$first_metric" ]] || { echo "reason=frame_metrics_still_arriving"; return 1; }
-    last_choreo="${BASH_REMATCH[1]}"
-  done <<<"$diags"
-  (( last_choreo > first_choreo )) || { echo "reason=ui_thread_not_drawing"; return 1; }
-  echo "reason=frame_reporter_stalled metric_cb=$first_metric choreo_cb=$first_choreo..$last_choreo"
-}
-# PERF-A1A #546: run only on shard 0, after the full connected suite.
-# The shell owns process-cold boundaries (the test runner cannot kill itself).
-# Every destructive action is scoped to one GitHub-hosted emulator.
-run_perf_a1_cached_frame() (
-  set -euo pipefail
-  local pkg=nl.atlas.gallery
-  [[ "${GITHUB_ACTIONS:-}" == "true" ]] || {
-    echo "::error::PERF-A1A requires a hosted emulator"; exit 1;
-  }
-  [[ "$(adb devices | awk '/^emulator-[0-9]+[[:space:]]+device$/ { n++ } END { print n+0 }')" == "1" ]] || {
-    echo "::error::PERF-A1A requires exactly one emulator"; exit 1;
-  }
-  [[ "$(adb devices | awk '$2 == "device" { n++ } END { print n+0 }')" == "1" ]] || {
-    echo "::error::PERF-A1A refuses any second connected device"; exit 1;
-  }
-  [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] || {
-    echo "::error::PERF-A1A cannot run on a handset"; exit 1;
-  }
-  local head model api
-  head="$(git rev-parse HEAD)"
-  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Unknown app/test head"; exit 1; }
-  model="$(adb shell getprop ro.product.model | tr -cd '[:alnum:]_.-')"
-  api="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
-  [[ -n "$model" && "$api" =~ ^[0-9]+$ ]] || {
-    echo "::error::Cannot identify hosted emulator model/API"; exit 1;
-  }
-
-  local seeded=0
-  a1_phase() {
-    local phase="$1" method="$2"
-    local capture="/tmp/atlas-perf-a1-${phase}.txt"
-    adb shell am instrument -w -r -e atlasPerfA1Phase "$phase" \
-      -e class "nl.atlas.gallery.PerfA1CachedFirstFrameBenchmarkTest#$method" \
-      "$RUNNER" > "$capture" 2>&1 || true
-    if ! grep -Fq 'OK (1 test)' "$capture"; then
-      cat "$capture"
-      echo "::error::PERF-A1A $phase instrumentation did not pass"
-      timeout 30 adb logcat -d -b crash -t 200 || true
-      return 1
-    fi
-  }
-  a1_finish() {
-    local status="$?"
-    trap - EXIT
-    if [[ "$seeded" == "1" ]]; then
-      a1_phase cleanup cleanupOnlyPerfA1Fixture || status=1
-    fi
-    # The fixture marker/cache and grant are disposable; never leave them for
-    # the following #31 / #43 test lanes, even on a failing benchmark.
-    adb shell pm clear "$pkg" >/dev/null || status=1
-    if [[ "$status" == "0" ]]; then
-      echo "PASS: PERF-A1A completed-frame witness, synthetic cached Pictures, five distinct cold PIDs, warm control, refresh and cleanup"
-    fi
-    exit "$status"
-  }
-  trap a1_finish EXIT
-
-  adb shell pm clear "$pkg" >/dev/null
-  adb shell pm grant "$pkg" android.permission.READ_MEDIA_IMAGES
-  adb shell pm grant "$pkg" android.permission.READ_MEDIA_VIDEO
-  seeded=1
-  a1_phase seed seedCachedPicturesOutsideTimedWindow
-
-  local -a times=() pids=()
-  local i attempt pid capture line ms logged_pid ready refreshed
-  # A cold launch whose first Photos draw was already the *fresh* publication
-  # (the cache was never drawn) measures nothing: it is an invalid attempt, not
-  # a slow sample. Allow at most two such attempts per run, each a new process,
-  # each printed; they never reach the latency aggregate. A cached draw whose
-  # completed frame cannot be matched stays a hard failure.
-  local invalid_attempts=0 max_invalid_attempts=2
-  # #1051: the emulator sometimes reports no FrameMetrics at or after the one
-  # frame that drew the cached grid (19 of 23 red PERF-A1A steps, 22-29 Nov:
-  # eligible_draws=1, metric_cb frozen, nearest metric 12-16 frames earlier).
-  # That launch has no measurable completion time, which is not evidence of a
-  # slow or missing cached grid. Only when perf_a1_reporter_stall proves that
-  # exact state (same live PID, no crash or ANR, four snapshots with the draw
-  # still outstanding and metric_cb frozen while frames keep coming) is it
-  # counted as unmeasured: new process, printed, never in the aggregate, at
-  # most two per run. Anything else fails as before. A third still fails the step,
-  # because then the witness itself is suspect. Five exact-match samples stay
-  # required.
-  local unreported_frames=0 max_unreported_frames=2 reseed=0
-  while (( ${#times[@]} < 5 )); do
-    i=$(( ${#times[@]} + 1 ))
-    if (( i > 1 )) || [[ "$reseed" == "1" ]]; then
-      reseed=0
-      # The previous verify was in another runner process; rewrite the same
-      # synthetic cache before this sample's timer starts.
-      a1_phase seed seedCachedPicturesOutsideTimedWindow
-    fi
-    adb shell am force-stop "$pkg"
-    adb logcat -c || true
-    adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
-    pid="$(adb shell pidof "$pkg" | tr -d '\r')"
-    [[ "$pid" =~ ^[0-9]+$ ]] || { echo "::error::Missing cold app PID"; exit 1; }
-    for prior in "${pids[@]}"; do
-      [[ "$pid" != "$prior" ]] || {
-        echo "::error::Reused PID across independent cold samples"; exit 1;
-      }
-    done
-    pids+=("$pid")
-    line=""
-    refreshed=0
-    for attempt in $(seq 1 180); do
-      capture="$(timeout 30 adb logcat -d -v raw -s ATLAS_PERF_A1:I || true)"
-      line="$(printf '%s\n' "$capture" | grep "^mode=cold pid=$pid " | tail -1 || true)"
-      if printf '%s\n' "$capture" | grep -Fxq "event=refreshed pid=$pid grant=1"; then
-        refreshed=1
-      fi
-      if [[ -n "$line" && "$refreshed" == "1" ]]; then break; fi
-      sleep 0.5
-    done
-    [[ "$refreshed" == "1" ]] || {
-      echo "::error::PERF-A1A fresh background publication did not follow cold render"; exit 1;
-    }
-    if [[ "$line" =~ ^mode=cold[[:space:]]pid=([0-9]+)[[:space:]]elapsed_ms=([0-9]+[.][0-9]+)[[:space:]]cached=1[[:space:]]draw=grid[[:space:]]frame=completed$ ]]; then
-      logged_pid="${BASH_REMATCH[1]}"
-      ms="${BASH_REMATCH[2]}"
-    else
-      # A missing completed cached frame is an unsuccessful measured sample,
-      # never a fast latency. These debug-only app events distinguish an
-      # absent cached draw from an unmatched completed frame.
-      local draw_seen=0 match_seen=0
-      if printf '%s\n' "$capture" | grep -Fxq "event=cached_draw pid=$pid"; then
-        draw_seen=1
-      fi
-      if printf '%s\n' "$capture" | grep -Fxq "event=vsync_match pid=$pid"; then
-        match_seen=1
-      fi
-      echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid outcome=no_completed_cached_frame cached_draw=$draw_seen vsync_match=$match_seen refreshed=$refreshed emulator=$model api=$api head=$head"
-      if [[ "$draw_seen" == "0" && "$refreshed" == "1" ]] &&
-         (( invalid_attempts < max_invalid_attempts )); then
-        invalid_attempts=$(( invalid_attempts + 1 ))
-        echo "ATLAS_PERF_A1 invalid_attempt index=$i pid=$pid reason=fresh_publication_before_cached_draw count=$invalid_attempts max=$max_invalid_attempts retry=new_process"
-        continue
-      fi
-      # Full record of this attempt before the next logcat clear: every
-      # witness line, the live PID, and Android's crash/ANR events for it.
-      local attempt_file="ui-evidence/diag-1051-perf-a1-attempt-${#pids[@]}-pid${pid}.txt"
-      local live_pid fatal_events stall_reason
-      local pid_status=0
-      live_pid="$(adb shell pidof "$pkg" 2>&1 | tr -d '\r')" || pid_status=$?
-      mkdir -p ui-evidence
-      {
-        echo "===== PERF-A1A attempt ${#pids[@]} sample_index=$i pid=$pid head=$head"
-        echo "===== pidof $pkg: output='$live_pid' exit=$pid_status"
-        echo "===== full ATLAS_PERF_A1 capture"
-        printf '%s\n' "$capture"
-      } >"$attempt_file" || true
-      perf_a1_read_fatal_events "$pid" "$pkg" "$attempt_file"
-      fatal_events="$PERF_A1_FATAL_EVENTS"
-      diag_full_1110 "$attempt_file" "main log, this process" adb logcat -d -v threadtime --pid="$pid"
-      diag_full_1110 "$attempt_file" "ATLAS exit-info" adb shell dumpsys activity exit-info "$pkg"
-      # EXCERPT: the four diagnostic snapshots; full record in $attempt_file.
-      echo "ATLAS_PERF_A1 attempt_record file=$attempt_file (full capture; the lines below are an excerpt)"
-      printf '%s\n' "$capture" | grep "^event=frame_diag pid=$pid " | tail -4 || true
-      if stall_reason="$(perf_a1_reporter_stall "$capture" "$pid" "$live_pid" "$fatal_events" "$PERF_A1_EVENTS_READ")" &&
-         (( unreported_frames < max_unreported_frames )); then
-        unreported_frames=$(( unreported_frames + 1 ))
-        reseed=1
-        echo "ATLAS_PERF_A1 unmeasured_attempt index=$i pid=$pid $stall_reason count=$unreported_frames max=$max_unreported_frames retry=new_process"
-        continue
-      fi
-      echo "ATLAS_PERF_A1 not_retried index=$i pid=$pid $stall_reason unmeasured_so_far=$unreported_frames max=$max_unreported_frames"
-      echo "::error::PERF-A1A has no attributable completed cached grid frame"; exit 1;
-    fi
-    [[ "$logged_pid" == "$pid" && "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
-      echo "::error::PERF-A1A cached draw belonged to a different process"; exit 1;
-    }
-    times+=("$ms")
-    echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid ms=$ms n=1 frame=completed cached=1 emulator=$model api=$api head=$head"
-
-    if (( i == 5 )); then
-      # A separate control: return the Activity, *without* force-stopping the
-      # same PID. The app's debug witness rearms on Activity restart.
-      adb shell input keyevent KEYCODE_HOME
-      adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
-      [[ "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
-        echo "::error::Warm return unexpectedly relaunched the process"; exit 1;
-      }
-      local warm="" warm_ms
-      for attempt in $(seq 1 120); do
-        capture="$(timeout 30 adb logcat -d -v raw -s ATLAS_PERF_A1:I || true)"
-        warm="$(printf '%s\n' "$capture" | grep "^mode=warm pid=$pid " | tail -1 || true)"
-        [[ -n "$warm" ]] && break
-        sleep 0.5
-      done
-      if [[ "$warm" =~ ^mode=warm[[:space:]]pid=([0-9]+)[[:space:]]elapsed_ms=([0-9]+[.][0-9]+)[[:space:]]cached=[01][[:space:]]draw=grid[[:space:]]frame=completed$ ]]; then
-        warm_ms="${BASH_REMATCH[2]}"
-      else
-        # Preserve the strict warm-frame gate, but retain bounded numeric
-        # evidence from the same PID so Review/Strategy can distinguish an
-        # absent eligible draw, missing callbacks, vsync mismatch or invalid
-        # completion. These diagnostics never count as a warm sample.
-        echo "ATLAS_PERF_A1 sample mode=warm pid=$pid outcome=no_completed_grid_frame emulator=$model api=$api head=$head"
-        printf '%s\\n' "$capture" | grep -E "^event=(frame_diag|cached_draw|vsync_match) pid=$pid( |$)" | tail -6 || true
-        # Hosted run 45040443795 (a6523d0): five valid cold samples, but a plain
-        # HOME + return does not necessarily redraw the already-composed grid,
-        # so no eligible warm draw exists to witness. The warm return is a
-        # same-PID *control*, not the measured cold metric: report it as
-        # unobserved (never as a latency) and keep the cold acceptance intact.
-        echo "::warning::PERF-A1A warm control unobserved: no completed grid frame after same-PID return (control only; cold samples unaffected)"
-        warm_ms=""
-      fi
-      if [[ -n "$warm_ms" ]]; then
-        echo "ATLAS_PERF_A1 sample mode=warm pid=$pid ms=$warm_ms n=1 frame=completed emulator=$model api=$api head=$head"
-      else
-        echo "ATLAS_PERF_A1 sample mode=warm pid=$pid outcome=unobserved_control emulator=$model api=$api head=$head"
-      fi
-    fi
-    a1_phase verify verifyFreshPicturesAndCacheAfterColdFrame
-  done
-  [[ "${#times[@]}" == "5" && "${#pids[@]}" == "$(( 5 + invalid_attempts + unreported_frames ))" ]] || {
-    echo "::error::PERF-A1A fewer than five independent process-cold samples"; exit 1;
-  }
-  printf '%s\n' "${times[@]}" | sort -n | awk \
-    -v model="$model" -v api="$api" -v head="$head" -v inv="$invalid_attempts" -v unrep="$unreported_frames" '{
-      v[NR]=$1
-    } END {
-      p50=v[int((NR*50+99)/100)]
-      p95=v[int((NR*95+99)/100)]
-      printf "ATLAS_PERF_A1 aggregate mode=cold n=%d p50_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s invalid_attempts=%d unmeasured_attempts=%d\n", NR, p50, p95, model, api, head, inv, unrep
-    }'
-)
 
 if [[ "$SHARD_INDEX" == "0" && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
   # The connected test task already uninstalled both APKs.
