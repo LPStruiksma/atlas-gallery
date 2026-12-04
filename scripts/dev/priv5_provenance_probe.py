@@ -2,6 +2,7 @@
 """PRIV-5A evidence only; never installs or trusts verification metadata."""
 import concurrent.futures
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -66,7 +67,7 @@ def retrieve(url, mode):
                 result.update(sha256=digest.hexdigest(), bytes=count)
             else:
                 result["text"] = response.read().decode("utf-8")
-    except (OSError, ValueError, UnicodeError) as exc:
+    except (OSError, ValueError, UnicodeError, http.client.HTTPException) as exc:
         result["error"] = repr(exc)
         if isinstance(exc, urllib.error.HTTPError):
             result.update(http_status=exc.code, final_url=exc.geturl())
@@ -81,8 +82,14 @@ def artifact_path(group, module, version, name):
 def published_digest(record):
     value = record.get("text", "").strip()
     parts = value.split(maxsplit=1)
-    if parts and HEX.fullmatch(parts[0]) and "error" not in record:
-        return parts[0].lower()
+    if (parts and HEX.fullmatch(parts[0]) and "error" not in record
+            and record.get("http_status") == 200 and canonical(record.get("final_url", ""))):
+        if len(parts) == 1:
+            return parts[0].lower()
+        # GNU sha256sum format: optional marker followed by the actual filename.
+        expected = urllib.parse.unquote(urllib.parse.urlsplit(record["url"]).path.rsplit("/", 1)[-1])
+        if expected.endswith(".sha256") and parts[1].lstrip("*") == expected[:-7]:
+            return parts[0].lower()
     return None
 
 
@@ -107,7 +114,9 @@ def compare(group, module, version, name, candidate, get=retrieve):
                 source = "independent-canonical-bytes"
             else:
                 continue
-        if remote is not None and canonical(attempts[-1].get("final_url", "")):
+        if (remote is not None and HEX.fullmatch(remote)
+                and attempts[-1].get("http_status") == 200
+                and canonical(attempts[-1].get("final_url", ""))):
             observed.append({"source": source, "sha256": remote,
                              "final_url": attempts[-1]["final_url"]})
             if remote in candidate:
@@ -205,7 +214,7 @@ def mac_probe(group, module, version, name):
         url = root + rel
         data = retrieve(url, "bytes")
         attempts.append(data)
-        if "sha256" not in data:
+        if "sha256" not in data or "error" in data:
             continue
         digest = retrieve(url + ".sha256", "text")
         attempts.append(digest)
