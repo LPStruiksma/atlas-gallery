@@ -74,7 +74,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import coil3.SingletonImageLoader
 import nl.atlas.gallery.featuremedia.MicroThumbnails
-import org.json.JSONArray
 
 /**
  * BRAND-L8 (#661) rendered proof on the S24+ frame with invented, locally
@@ -338,13 +337,17 @@ class DayRowsEvidenceTest {
                 metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L, dropped)
         }
 
+        private var attached = false
+
         fun start() {
             samples.clear()
             window.addOnFrameMetricsAvailableListener(listener, handler)
+            attached = true
         }
 
         fun stop(): List<FrameSample> {
             window.removeOnFrameMetricsAvailableListener(listener)
+            attached = false
             // Drain the callback queue, not a fixed sleep. Timestamp filtering
             // below also excludes frames begun outside the gesture interval.
             val drained = CountDownLatch(1)
@@ -354,7 +357,7 @@ class DayRowsEvidenceTest {
         }
 
         fun quit() {
-            window.removeOnFrameMetricsAvailableListener(listener)
+            if (attached) window.removeOnFrameMetricsAvailableListener(listener)
             thread.quitSafely()
         }
     }
@@ -409,7 +412,7 @@ class DayRowsEvidenceTest {
         var bounds = Rect.Zero
         var ready = false
         val samples = ArrayList<FrameSample>()
-        val throws = JSONArray()
+        var throws = 0
         var invalid = 0
         var dropped = 0
         try {
@@ -461,7 +464,7 @@ class DayRowsEvidenceTest {
             val budgetNs = (1_000_000_000.0 / hz).toLong()
             val recorder = FrameRecorder(activity.window, budgetNs)
             try {
-                while (samples.size < MIN_FRAMES && throws.length() < MAX_THROWS) {
+                while (samples.size < MIN_FRAMES && throws < MAX_THROWS) {
                     var before = 0 to 0
                     var after = 0 to 0
                     scenario.onActivity { before = position() }
@@ -470,7 +473,7 @@ class DayRowsEvidenceTest {
                     injectFling(origin[0] + viewport.center.x,
                         origin[1] + viewport.top + viewport.height * .76f,
                         origin[1] + viewport.top + viewport.height * .30f)
-                    awaitRealFrames("$name throw ${throws.length() + 1} moved and settled", 30_000L) {
+                    awaitRealFrames("$name throw ${throws + 1} moved and settled", 30_000L) {
                         position() != before && !scrolling()
                     }
                     val ended = System.nanoTime()
@@ -481,9 +484,13 @@ class DayRowsEvidenceTest {
                     val usable = during.filter { it.durationNs >= 0L && it.deadlineNs > 0L }
                     invalid += during.size - usable.size
                     samples.addAll(usable)
-                    throws.put(JSONObject().put("from", before.toString()).put("to", after.toString())
+                    throws++
+                    val round = JSONObject().put("arm", name).put("throw", throws)
+                        .put("from", before.toString()).put("to", after.toString())
                         .put("frames", usable.size).put("callbacks", captured.size)
-                        .put("dropped_callbacks", captured.sumOf { it.dropped }))
+                        .put("dropped_callbacks", captured.sumOf { it.dropped })
+                    Log.i(BenchmarkReport.TAG, "661-day-rows throw $round")
+                    println("${BenchmarkReport.TAG} 661-day-rows throw $round")
                 }
             } finally {
                 recorder.quit()
@@ -498,7 +505,7 @@ class DayRowsEvidenceTest {
                 .put("janky_frames", janky)
                 .put("jank_pct", if (ms.isEmpty()) -1.0 else 100.0 * janky / ms.size)
                 .put("dropped_callbacks", dropped).put("invalid_frames", invalid)
-                .put("throws", throws.length()).put("rounds", throws)
+                .put("throws", throws)
         } finally {
             scenario.close()
         }
