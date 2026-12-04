@@ -181,3 +181,18 @@ test('remaining MainActivity journeys distinguish default day rows from explicit
   assert.match(face, /SemanticsProperties\.StateDescription\) == "7 columns"/);
   assert.match(face, /\.put\("foreground_zoom_stop", "SMALL"\)/);
 });
+
+test('host proves touchscreen-selected day and square stops survive a separate cold process', () => {
+  const fixture = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery/PerfA1CachedFirstFrameBenchmarkTest.kt'), 'utf8');
+  const host = readFileSync(join(root, 'scripts/ci_android_upgrade_emulator.sh'), 'utf8');
+  assert.match(fixture, /atlasPerfA1Phase.*|atlasPerfA1Phase/);
+  assert.match(fixture, /phase == "touch-choice"/);
+  assert.match(fixture, /compose\.onRoot\(\)\.performTouchInput/);
+  assert.match(fixture, /pinch\(/);
+  assert.match(fixture, /prefs\.getString\(key, null\) == expected/);
+  assert.match(host, /a1_verify_choice touch-choice MEDIUM LARGE/);
+  assert.match(host, /a1_verify_choice touch-choice MEDIUM SMALL/);
+  assert.match(host, /a1_phase "\$choice_phase" chooseStopThroughGallery/);
+  assert.match(host, /a1_phase matrix-verify verifyPicturesStartupCase "\$expected"/);
+  assert.match(host, /pictures-startup-\$\{case\}-\$\{restart\}\.png/);
+});
