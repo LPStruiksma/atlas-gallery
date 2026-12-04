@@ -35,3 +35,22 @@ test('only accepted explicit Pictures zoom commits write the versioned stop', ()
   assert.match(grid, /density = level\s+explicitDensityCurrent\?\.invoke\(level\)/);
   assert.match(grid, /density = next\s+explicitDensityCurrent\?\.invoke\(next\)/);
 });
+
+const ratio = () => readFileSync(join(root, 'app/src/main/java/nl/atlas/gallery/featuregrid/AtlasRatioGallery.kt'), 'utf8');
+test('Pictures day startup publishes a lazy exact viewport before full background planning', () => {
+  const code = ratio();
+  assert.match(code, /allowFirstViewportPrefix && dayOptions != null && plan == null/);
+  assert.match(code, /object : AbstractList<DayMedia>\(\)/);
+  assert.match(code, /planDayRowsFirstViewport\(projection, dayOptions\)/);
+  assert.match(code, /plan = prefix\s+currentLayoutReady\(prefix\)/);
+  assert.match(code, /val computed = withContext\(Dispatchers.Default\)/);
+  assert.match(main(), /allowFirstViewportPrefix = albumRoute == null/);
+});
+test('incomplete viewport is not a full day selection or fast-scroll index', () => {
+  const code = ratio();
+  assert.match(code, /val completePlan = ready.mediaCount == items.size/);
+  assert.match(code, /selecting = completePlan && selectedMediaUris != null/);
+  assert.match(code, /if \(completePlan && sink != null && now != null\)/);
+  assert.match(code, /if \(dayMode && completePlan && ready.rows.size > 1\)/);
+  assert.match(main(), /if \(ready.mediaCount != visible.size\) return@LaunchedEffect/);
+});
