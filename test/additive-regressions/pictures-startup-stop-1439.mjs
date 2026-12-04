@@ -90,3 +90,16 @@ test('host exercises legacy and versioned startup cases across real process boun
   assert.match(host, /ATLAS_PICTURES_STARTUP/);
   assert.match(main(), /ATLAS_PICTURES_STARTUP/);
 });
+
+test('host proves UI-selected stops survive a separate cold process', () => {
+  const fixture = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery/PerfA1CachedFirstFrameBenchmarkTest.kt'), 'utf8');
+  const host = readFileSync(join(root, 'scripts/ci_android_upgrade_emulator.sh'), 'utf8');
+  assert.match(fixture, /class PicturesStartupChoiceJourneyTest/);
+  assert.match(fixture, /SemanticsActions\.CustomActions/);
+  assert.match(fixture, /assertTrue\("Gallery action rejected", action\.action\(\)\)/);
+  assert.match(fixture, /ActivityScenario\.launch\(MainActivity::class\.java\)/);
+  assert.match(host, /a1_phase matrix-seed seedPicturesStartupCase "\$initial"/);
+  assert.match(host, /a1_phase ui-choice chooseStopThroughGallery "\$expected" PicturesStartupChoiceJourneyTest/);
+  assert.match(host, /a1_phase matrix-verify verifyPicturesStartupCase "\$expected"/);
+  assert.match(host, /pictures-startup-choice-\$\{expected\}\.png/);
+});
