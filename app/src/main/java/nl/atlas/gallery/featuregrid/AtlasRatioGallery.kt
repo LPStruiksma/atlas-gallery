@@ -117,13 +117,15 @@ fun AtlasRatioGallery(
     /** Capture time for day headings and the sphere's month; null for undated sorts. */
     dateMillisOf: ((MediaRecord) -> Long)? = null,
     /** Tests and screenshots: keep the fast-scroll handle shown and grabbable. */
-    fastScrollAlwaysShown: Boolean = false
+    fastScrollAlwaysShown: Boolean = false,
+    /** Pictures startup only: render the exact first viewport before the full index. */
+    allowFirstViewportPrefix: Boolean = false
 ) {
     val dayMode = dayStop != null && dayStop.isDayStop()
     val dayStopChangeCurrent by rememberUpdatedState(onDayStopChange)
     val dateOfCurrent by rememberUpdatedState(dateMillisOf)
     // A day-stop pinch: the photo and the point inside it to restore after re-plan.
-    val stopAnchor = remember { arrayOfNulls<PendingStopAnchor>(1) }
+    val stopAnchor = remember(GridCatalogIdentity(items, catalogueEpoch)) { arrayOfNulls<PendingStopAnchor>(1) }
     val selectionCurrent by rememberUpdatedState(selectedMediaUris)
     val selectionChangeCurrent by rememberUpdatedState(onSelectionChange)
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
@@ -193,6 +195,27 @@ fun AtlasRatioGallery(
             val capturedDate = if (dayOptions?.dayHeaderPx?.let { it > 0 } == true) dateOfCurrent else null
             val learnedNow = if (learnedGeneration == 0) emptyMap() else learned.toMap()
             val parentContext = coroutineContext
+            // A restored deep scroll must wait for its real row, never clamp to a prefix.
+            // Only a fresh top-of-list day surface takes the startup path.
+            if (allowFirstViewportPrefix && dayOptions != null && plan == null &&
+                state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) {
+                val prefix = withContext(Dispatchers.Default) {
+                    val zone = java.time.ZoneId.systemDefault()
+                    val projection = object : AbstractList<DayMedia>() {
+                        override val size: Int get() = items.size
+                        override fun get(index: Int): DayMedia {
+                            val media = items[index]
+                            return DayMedia(media.uri,
+                                capturedAspect(media) ?: learnedNow[media.uri],
+                                capturedDate?.let { epochDayOrNull(it(media), zone) })
+                        }
+                    }
+                    planDayRowsFirstViewport(projection, dayOptions) { parentContext.ensureActive() }
+                }
+                plan = prefix
+                currentLayoutReady(prefix)
+                if (prefix.mediaCount == items.size) return@LaunchedEffect
+            }
             val computed = withContext(Dispatchers.Default) {
                 if (dayOptions != null) {
                     val zone = java.time.ZoneId.systemDefault()
@@ -246,6 +269,7 @@ fun AtlasRatioGallery(
                 Text("Arranging original proportions…", style = MaterialTheme.typography.bodyMedium)
             }
         } else {
+            val completePlan = ready.mediaCount == items.size
             // Observe only the active rows while pinching. The host checks the
             // request's permission epoch before entering the square timeline.
             fun requestCompact(destination: GalleryZoomStop, focusX: Float, focusY: Float) {
@@ -388,15 +412,15 @@ fun AtlasRatioGallery(
                         DayHeading(
                             millis = dateOfCurrent?.invoke(first) ?: 0L,
                             heightDp = with(density) { row.headerPx.toDp() },
-                            selecting = selectedMediaUris != null && onSelectionChange != null,
-                            daySelected = selectedMediaUris != null && run {
+                            selecting = completePlan && selectedMediaUris != null && onSelectionChange != null,
+                            daySelected = completePlan && selectedMediaUris != null && run {
                                 val range = ready.dayMediaRange(rowIndex)
                                 range.all { items.getOrNull(it)?.uri in selectedMediaUris }
                             },
                             onToggleDay = {
                                 val sink = selectionChangeCurrent
                                 val now = selectionCurrent
-                                if (sink != null && now != null) {
+                                if (completePlan && sink != null && now != null) {
                                     val uris = ready.dayMediaRange(rowIndex)
                                         .mapNotNull { items.getOrNull(it)?.uri }
                                     sink(toggleDaySelection(now, uris))
@@ -467,7 +491,7 @@ fun AtlasRatioGallery(
             }
             } // Scoped to this authorized ratio layout.
             // BRAND-L8: fast scroll and the held sphere work the same as on the squares.
-            if (dayMode && ready.rows.size > 1) {
+            if (dayMode && completePlan && ready.rows.size > 1) {
                 DayRowsFastScroll(items, ready, state, dateOfCurrent, fastScrollAlwaysShown)
             }
         }

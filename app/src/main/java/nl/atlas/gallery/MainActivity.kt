@@ -2634,6 +2634,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             pendingRatioAnchor = null
             return@LaunchedEffect
         }
+        // A startup prefix cannot resolve a deep focus; retain the pending URI
+        // until the full plan arrives for this same publication.
+        if (ready.mediaCount != visible.size) return@LaunchedEffect
         val target = ready.scrollTarget(anchor.first, .5f,
             ready.options.viewportHeightPx / 2f)
         withFrameNanos { }
@@ -4439,6 +4442,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     catalogueEpoch = publishedGallery.epoch,
                                     // BRAND-L8: from the timeline, the 1 / ~3 / ~4 real-shape day stops.
                                     dayStop = if (ratioReturnToTimeline) ratioDayStop else null,
+                                    allowFirstViewportPrefix = albumRoute == null,
                                     onDayStopChange = { next ->
                                         if (originalProportions && ratioReturnToTimeline &&
                                             next.isDayStop() && galleryAccessCurrent()) {
