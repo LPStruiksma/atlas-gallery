@@ -45,14 +45,21 @@ abstract class ParityRemainingSurfaceJourney(private val dark: Boolean) {
         .around(RemainingNightModeRule(dark)).around(fixtures).around(compose)
 
     @After fun restoreDensity() =
-        resetRemainingDensity(InstrumentationRegistry.getInstrumentation().targetContext)
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE).edit().clear().commit().let { check(it) }
+
+    private fun assertPicturesStop(expected: String) {
+        val prefs = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
+        compose.waitUntil(10_000L) { prefs.getString("photos.zoom.v1", null) == expected }
+    }
 
     @Test fun photosLargeZoomPaired() {
         compose.waitForNode(hasText("photos & videos", substring = true))
         // #375: the header text can render before the tagged grid is composed.
-        compose.waitForNode(hasTestTag("atlas-timeline-grid"))
-        val grid = compose.onNodeWithTag("atlas-timeline-grid")
-        grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4 columns"))
+        compose.waitForNode(hasTestTag("atlas-ratio-gallery"))
+        val grid = compose.onNodeWithTag("atlas-ratio-gallery")
+        grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Medium rows, real shape"))
         grid.performTouchInput {
             pinch(
                 start0 = center - Offset(75f, 0f),
@@ -72,15 +79,16 @@ abstract class ParityRemainingSurfaceJourney(private val dark: Boolean) {
             node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("atlas-ratio-media-") == true
         })
         compose.waitForIdle()
+        assertPicturesStop("LARGE")
         saveUiEvidence("parity-24-pinch-large-$mode.png")
     }
 
     @Test fun photosOriginalRatioPaired() {
         compose.waitForNode(hasText("photos & videos", substring = true))
         // #375: the header text can render before the tagged grid is composed.
-        compose.waitForNode(hasTestTag("atlas-timeline-grid"))
-        val grid = compose.onNodeWithTag("atlas-timeline-grid")
-        grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4 columns"))
+        compose.waitForNode(hasTestTag("atlas-ratio-gallery"))
+        val grid = compose.onNodeWithTag("atlas-ratio-gallery")
+        grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Medium rows, real shape"))
         grid.performTouchInput {
             val reach = width * 0.4f
             pinch(
@@ -92,7 +100,12 @@ abstract class ParityRemainingSurfaceJourney(private val dark: Boolean) {
             )
         }
         compose.waitForNode(hasTestTag("atlas-ratio-gallery"))
-        compose.onNodeWithTag("atlas-ratio-gallery").assertExists()
+        compose.waitUntil(30_000L) {
+            compose.onAllNodesWithTag("atlas-ratio-gallery").fetchSemanticsNodes().any {
+                it.config.getOrNull(SemanticsProperties.StateDescription) == "One photo per row, real shape"
+            }
+        }
+        assertPicturesStop("ORIGINAL")
         compose.waitForIdle()
         saveUiEvidence("parity-24-original-ratio-$mode.png")
     }
@@ -122,5 +135,5 @@ private class RemainingNightModeRule(private val dark: Boolean) : TestRule {
 
 private fun resetRemainingDensity(context: Context) {
     check(context.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
-        .edit().clear().commit()) { "Cannot reset grid density for parity" }
+        .edit().clear().putString("photos.zoom.v1", "MEDIUM").commit()) { "Cannot reset grid density for parity" }
 }
