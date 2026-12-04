@@ -9,7 +9,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.os.Build
 import android.provider.MediaStore
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
@@ -247,14 +252,15 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     }
 }
 
-/** Host-only: invoke the real Pictures accessibility zoom action, not a preference write. */
+/** Host-only: choose a Pictures stop via accessibility or real touchscreen input. */
 @RunWith(AndroidJUnit4::class)
 class PicturesStartupChoiceJourneyTest {
     @get:Rule val compose = createEmptyComposeRule()
 
     @Test fun chooseStopThroughGallery() {
         val arguments = InstrumentationRegistry.getArguments()
-        assumeTrue(arguments.getString("atlasPerfA1Phase") == "ui-choice")
+        val phase = arguments.getString("atlasPerfA1Phase")
+        assumeTrue(phase == "ui-choice" || phase == "touch-choice")
         val target = InstrumentationRegistry.getInstrumentation().targetContext
         assertTrue(File(target.noBackupFilesDir, "atlas-perf-a1-enabled").isFile)
         val prefs = target.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
@@ -287,10 +293,37 @@ class PicturesStartupChoiceJourneyTest {
             compose.waitUntil(60_000L) {
                 compose.onAllNodes(surface(initial)).fetchSemanticsNodes().isNotEmpty()
             }
-            val actions = compose.onNode(surface(initial)).fetchSemanticsNode()
-                .config[SemanticsActions.CustomActions]
-            val action = actions.single { it.label == label }
-            compose.runOnIdle { assertTrue("Gallery action rejected", action.action()) }
+            if (phase == "touch-choice") {
+                // Use the paired-theme journeys' one-stop span changes and
+                // anchor on a fixture row, not the short gallery's empty centre.
+                check(initial == "MEDIUM" && expected in setOf("LARGE", "SMALL"))
+                val tile = SemanticsMatcher("PERF-A1A ratio fixture") { node ->
+                    node.config.getOrNull(SemanticsProperties.TestTag)
+                        ?.startsWith("atlas-ratio-media-") == true &&
+                        node.config.getOrNull(SemanticsProperties.ContentDescription)
+                            .orEmpty().any { it.startsWith("IMG_PERFA1A_") }
+                }
+                compose.waitUntil(60_000L) {
+                    compose.onAllNodes(tile).fetchSemanticsNodes().isNotEmpty()
+                }
+                val gallery = compose.onNode(surface(initial)).fetchSemanticsNode().boundsInRoot
+                val fixture = compose.onAllNodes(tile).fetchSemanticsNodes().first().boundsInRoot
+                val focus = Offset(gallery.center.x, fixture.center.y)
+                val from = if (expected == "LARGE") 75f else 150f
+                val to = if (expected == "LARGE") 112.5f else 100f
+                compose.onRoot().performTouchInput {
+                    pinch(
+                        start0 = focus - Offset(from, 0f), end0 = focus - Offset(to, 0f),
+                        start1 = focus + Offset(from, 0f), end1 = focus + Offset(to, 0f),
+                        durationMillis = 400L
+                    )
+                }
+            } else {
+                val actions = compose.onNode(surface(initial)).fetchSemanticsNode()
+                    .config[SemanticsActions.CustomActions]
+                val action = actions.single { it.label == label }
+                compose.runOnIdle { assertTrue("Gallery action rejected", action.action()) }
+            }
             compose.waitUntil(60_000L) {
                 compose.onAllNodes(surface(expected)).fetchSemanticsNodes().isNotEmpty() &&
                     prefs.getString(key, null) == expected

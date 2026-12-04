@@ -1103,27 +1103,30 @@ run_perf_a1_cached_frame() (
         exit 1
       fi
       echo "ATLAS_PICTURES_STARTUP case=$case restart=$restart head=$head $first_draw"
+      # Post-witness state capture; not synchronized first-frame pixels.
+      adb exec-out screencap -p > "ui-evidence/pictures-startup-${case}-${restart}.png"
       adb shell am force-stop "$pkg"
       a1_phase matrix-verify verifyPicturesStartupCase "$case"
     done
   done
 
-  # Each target is reached from a different saved stop by a real gallery
-  # accessibility action. Never seed the target stop itself in this phase.
-  local initial choice_pid
-  for expected in ORIGINAL LARGE MEDIUM SMALL MONTH YEAR; do
-    case "$expected" in
-      ORIGINAL) initial=LARGE ;;
-      LARGE|SMALL) initial=MEDIUM ;;
-      MEDIUM|MONTH) initial=SMALL ;;
-      YEAR) initial=MONTH ;;
-    esac
+  # Same process-boundary verifier for accessibility and touch.
+  a1_verify_choice() {
+    local choice_phase="$1" initial="$2" expected="$3" surface choice_pid
     case "$expected" in
       ORIGINAL|LARGE|MEDIUM) surface=day ;;
       *) surface=square ;;
     esac
     a1_phase matrix-seed seedPicturesStartupCase "$initial"
-    a1_phase ui-choice chooseStopThroughGallery "$expected" PicturesStartupChoiceJourneyTest
+    if [[ "$choice_phase" == "ui-choice" ]]; then
+      a1_phase ui-choice chooseStopThroughGallery "$expected" PicturesStartupChoiceJourneyTest
+    else
+      a1_phase "$choice_phase" chooseStopThroughGallery "$expected" PicturesStartupChoiceJourneyTest
+    fi
+    local choice_file="pictures-startup-choice-${expected}"
+    if [[ "$choice_phase" == "touch-choice" ]]; then
+      choice_file="pictures-startup-touch-${expected}"
+    fi
     adb shell am force-stop "$pkg"
     adb logcat -c
     adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
@@ -1136,19 +1139,37 @@ run_perf_a1_cached_frame() (
       [[ -z "$first_draw" ]] || break
       sleep 1
     done
-    printf '%s\n' "$matrix_capture" > "ui-evidence/pictures-startup-choice-${expected}.txt"
+    printf '%s\n' "$matrix_capture" > "ui-evidence/${choice_file}.txt"
     if [[ "$first_draw" != "pid=$choice_pid surface=$surface stop=$expected" ]]; then
-      cat "ui-evidence/pictures-startup-choice-${expected}.txt"
+      cat "ui-evidence/${choice_file}.txt"
       echo "::error::Pictures UI choice=$expected expected surface=$surface actual=$first_draw"
       exit 1
     fi
     # This screenshot follows the first decoded draw; it is not a synchronized
     # first-frame pixel capture or a latency measurement.
-    adb exec-out screencap -p > "ui-evidence/pictures-startup-choice-${expected}.png"
+    if [[ "$choice_phase" == "ui-choice" ]]; then
+      adb exec-out screencap -p > "ui-evidence/pictures-startup-choice-${expected}.png"
+    else
+      adb exec-out screencap -p > "ui-evidence/${choice_file}.png"
+    fi
     adb shell am force-stop "$pkg"
     a1_phase matrix-verify verifyPicturesStartupCase "$expected"
-    echo "ATLAS_PICTURES_STARTUP choice=$expected head=$head $first_draw"
+    echo "ATLAS_PICTURES_STARTUP choice=$expected input=$choice_phase head=$head $first_draw"
+  }
+
+  # Each target is reached from a different saved stop.
+  local initial
+  for expected in ORIGINAL LARGE MEDIUM SMALL MONTH YEAR; do
+    case "$expected" in
+      ORIGINAL) initial=LARGE ;;
+      LARGE|SMALL) initial=MEDIUM ;;
+      MEDIUM|MONTH) initial=SMALL ;;
+      YEAR) initial=MONTH ;;
+    esac
+    a1_verify_choice ui-choice "$initial" "$expected"
   done
+  a1_verify_choice touch-choice MEDIUM LARGE
+  a1_verify_choice touch-choice MEDIUM SMALL
 )
 
 if [[ "$SHARD_INDEX" == "0" && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then

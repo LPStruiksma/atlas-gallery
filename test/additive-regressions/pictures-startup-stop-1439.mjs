@@ -185,7 +185,6 @@ test('remaining MainActivity journeys distinguish default day rows from explicit
 test('host proves touchscreen-selected day and square stops survive a separate cold process', () => {
   const fixture = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery/PerfA1CachedFirstFrameBenchmarkTest.kt'), 'utf8');
   const host = readFileSync(join(root, 'scripts/ci_android_upgrade_emulator.sh'), 'utf8');
-  assert.match(fixture, /atlasPerfA1Phase.*|atlasPerfA1Phase/);
   assert.match(fixture, /phase == "touch-choice"/);
   assert.match(fixture, /compose\.onRoot\(\)\.performTouchInput/);
   assert.match(fixture, /pinch\(/);
