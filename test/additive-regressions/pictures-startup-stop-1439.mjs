@@ -54,3 +54,16 @@ test('incomplete viewport is not a full day selection or fast-scroll index', () 
   assert.match(code, /if \(dayMode && completePlan && ready.rows.size > 1\)/);
   assert.match(main(), /if \(ready.mediaCount != visible.size\) return@LaunchedEffect/);
 });
+
+test('PERF-A1A counts drawn photo layers, not a nonempty catalogue or arranging wrapper', () => {
+  const code = main();
+  assert.match(code, /LocalPerfA1PhotoDraw provides photoDraw/);
+  assert.doesNotMatch(code, /Box\(Modifier\.fillMaxSize\(\)\.drawWithContent/);
+  assert.match(code, /epoch == publishedGallery\.epoch/);
+  assert.match(code, /perfA1Probe\.noteDraw\(publishedGallery\.fromCache\)/);
+  assert.match(code, /val photoDraw = LocalPerfA1PhotoDraw\.current/);
+  assert.match(code, /if \(shown != null\) \{[\s\S]*?photoDrawModifier\(photoDraw, publicationEpoch\)/);
+  assert.match(code, /sharpLoaded\?\.value = state is AsyncImagePainter\.State\.Success/);
+  assert.match(code, /photoDrawModifier\(photoDraw, publicationEpoch\) \{ sharpLoaded\?\.value == true \}/);
+  assert.match(code, /drawContent\(\)\s+if \(size\.width > 0f && size\.height > 0f && hasPhoto\(\)\) witness\(epoch\)/);
+});
