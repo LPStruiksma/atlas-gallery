@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -10,6 +11,15 @@ const script = read('scripts/ci_android_upgrade_emulator.sh');
 const harness = script.slice(script.indexOf('run_perf_a1_cached_frame() ('),
     script.indexOf('\nif [[ "$SHARD_INDEX" == "0" &&', script.indexOf('run_perf_a1_cached_frame() (')));
 assert.ok(harness.startsWith('run_perf_a1_cached_frame() ('));
+// Exercise the real shared terminal-path helpers added on main, not mocks
+// that could make a missing diagnostic or incorrect retry appear to pass.
+const helpers = ['diag_full_1110', 'perf_a1_read_fatal_events', 'perf_a1_reporter_stall'].map(name => {
+    const start = script.indexOf(name + '() {');
+    assert.notEqual(start, -1, 'missing helper: ' + name);
+    const end = script.indexOf('\n}', start);
+    assert.ok(end > start, 'unterminated helper: ' + name);
+    return script.slice(start, end + 2);
+}).join('\n');
 assert.match(harness, /max_invalid_attempts=2/);
 assert.match(harness, /while \(\( \$\{#times\[@\]\} < 5 \)\)/);
 const activity = read('app/src/main/java/nl/atlas/gallery/MainActivity.kt');
@@ -44,6 +54,8 @@ adb() {
     elif [[ "$*" == shell\ pidof* ]]; then
         if [[ "$STUB_CASE" == missing_pid ]]; then return 0; fi
         if [[ "$STUB_CASE" == reused_pid ]]; then echo 1001; else echo $((1000 + stub_launch)); fi
+    elif [[ "$*" == "logcat -b events -d -v threadtime" ]]; then
+        echo 'synthetic events buffer: no crash or ANR'
     elif [[ "$*" == logcat\ -d* ]]; then
         local p=$((1000 + stub_launch))
         if [[ "$STUB_CASE" == reused_pid ]]; then p=1001; fi
@@ -65,12 +77,22 @@ adb() {
 }
 `;
 function run(kind) {
-    const result = spawnSync('bash', ['-c', stub + '\n' + harness + '\nrun_perf_a1_cached_frame'], {
-        env: { ...process.env, STUB_CASE: kind }, encoding: 'utf8', timeout: 60000,
-        maxBuffer: 8 * 1024 * 1024,
-    });
-    assert.ifError(result.error);
-    return { status: result.status, output: result.stdout + result.stderr };
+    const cwd = mkdtempSync(resolve(tmpdir(), 'atlas-perf-a1a-witness-'));
+    try {
+        const result = spawnSync('bash', ['-c', stub + '\n' + helpers + '\n' + harness + '\nrun_perf_a1_cached_frame'], {
+            cwd, env: { ...process.env, STUB_CASE: kind }, encoding: 'utf8', timeout: 60000,
+            maxBuffer: 8 * 1024 * 1024,
+        });
+        assert.ifError(result.error);
+        const output = result.stdout + result.stderr;
+        assert.doesNotMatch(output, /command not found/);
+        const record = kind === 'terminal'
+            ? readFileSync(resolve(cwd, 'ui-evidence/diag-1051-perf-a1-attempt-3-pid1003.txt'), 'utf8')
+            : null;
+        return { status: result.status, output, record };
+    } finally {
+        rmSync(cwd, { recursive: true, force: true });
+    }
 }
 const retry = run('retry');
 assert.equal(retry.status, 0, retry.output);
@@ -86,7 +108,10 @@ const terminal = run('terminal');
 assert.notEqual(terminal.status, 0);
 assert.equal((terminal.output.match(/ATLAS_PERF_A1 cold_attempt /g) || []).length, 3);
 assert.match(terminal.output, /cold_attempt index=1 pid=1003/);
+assert.match(terminal.output, /not_retried index=1 pid=1003 reason=no_cached_draw/);
 assert.match(terminal.output, /no attributable completed cached grid frame/);
+assert.match(terminal.record, /event=cold_witness pid=1003 .*stage=first_draw outcome=fresh/);
+assert.match(terminal.record, /synthetic events buffer: no crash or ANR/);
 
 const missing = run('missing_pid');
 assert.notEqual(missing.status, 0);
