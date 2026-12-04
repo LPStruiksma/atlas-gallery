@@ -109,7 +109,10 @@ class One2PartsEvidenceTest {
             shot("random-$theme")
             scrollTo("size-Original proportions").performClick()
             scrollTo("size-Original proportions").assertIsSelected()
-            scrollTo("size-Years")
+            scrollTo("compact").assertIsDisplayed()
+            scrollTo("size-Years").performClick()
+            scrollTo("size-Years").assertIsSelected()
+            compose.onNodeWithTag("compact").assertDoesNotExist()
             scrollTo("dates").assertIsDisplayed()
             compose.onNodeWithTag("one2-view-close").assertIsDisplayed()
             shot("end-$theme")
@@ -202,10 +205,11 @@ private fun fixtureSections(sort: String, size: String, dates: Boolean, ascendin
     add(AtlasViewSection("Tile size", listOf("Original proportions","Large","Medium","Small","Months","Years").map {
         AtlasViewChoice.Radio("size-$it",it,it == size) { onSize(it) }
     }))
-    if (!partial) add(AtlasViewSection(null, listOf(
-        AtlasViewChoice.Command("compact","Return to small tiles") { onSize("Small") },
-        AtlasViewChoice.Toggle("dates",if(sort.startsWith("Date")) "Show dates" else "Timeline layout",dates,onDates)
-    )))
+    if (!partial) add(AtlasViewSection(null, buildList {
+        if (size in listOf("Original proportions", "Large", "Medium"))
+            add(AtlasViewChoice.Command("compact", "Return to small tiles") { onSize("Small") })
+        add(AtlasViewChoice.Toggle("dates",if(sort.startsWith("Date")) "Show dates" else "Timeline layout",dates,onDates))
+    }))
 }
 
 @Composable
