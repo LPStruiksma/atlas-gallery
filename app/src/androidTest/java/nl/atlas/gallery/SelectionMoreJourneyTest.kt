@@ -57,7 +57,7 @@ class SelectionMoreJourneyTest {
 
     @get:Rule val chain: RuleChain =
         RuleChain.outerRule(KeyboardRule(TestKeyboard.Fixed))
-            .around(S24DisplayRule()).around(fixtures).around(compose)
+            .around(S24DisplayRule()).around(PicturesTestStopRule("SMALL")).around(fixtures).around(compose)
 
     @Test fun copyToAlbumMoveToNewAlbumThenHideAndUnhideTheAlbum() {
         val ids = fixtures.ids
