@@ -846,7 +846,10 @@ perf_a1_reporter_stall() {
 # Every destructive action is scoped to one GitHub-hosted emulator.
 run_perf_a1_cached_frame() (
   set -euo pipefail
-  local pkg=nl.atlas.gallery
+  local pkg=nl.atlas.gallery fixture_count="${1:-6}"
+  [[ "$fixture_count" == "6" || "$fixture_count" == "150000" ]] || {
+    echo "::error::Unsupported PERF-A1A fixture count: $fixture_count"; exit 1;
+  }
   [[ "${GITHUB_ACTIONS:-}" == "true" ]] || {
     echo "::error::PERF-A1A requires a hosted emulator"; exit 1;
   }
@@ -871,9 +874,10 @@ run_perf_a1_cached_frame() (
   local seeded=0
   a1_phase() {
     local phase="$1" method="$2" test_class="${4:-PerfA1CachedFirstFrameBenchmarkTest}"
-    local capture="/tmp/atlas-perf-a1-${phase}.txt"
+    local capture="/tmp/atlas-perf-a1-${fixture_count}-${phase}.txt"
     adb shell am instrument -w -r -e atlasPerfA1Phase "$phase" \
       -e atlasPicturesStartupCase "${3:-none}" \
+      -e atlasPerfA1FixtureCount "$fixture_count" \
       -e class "nl.atlas.gallery.$test_class#$method" \
       "$RUNNER" > "$capture" 2>&1 || true
     if ! grep -Fq 'OK (1 test)' "$capture"; then
@@ -903,6 +907,7 @@ run_perf_a1_cached_frame() (
   adb shell pm grant "$pkg" android.permission.READ_MEDIA_IMAGES
   adb shell pm grant "$pkg" android.permission.READ_MEDIA_VIDEO
   seeded=1
+  echo "ATLAS_PERF_A1 fixture_rows=$fixture_count zoom_stop=MEDIUM head=$head"
   a1_phase seed seedCachedPicturesOutsideTimedWindow
 
   local -a times=() pids=()
@@ -1012,8 +1017,11 @@ run_perf_a1_cached_frame() (
     [[ "$logged_pid" == "$pid" && "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
       echo "::error::PERF-A1A cached draw belonged to a different process"; exit 1;
     }
+    if [[ "$fixture_count" == "150000" ]]; then
+      adb exec-out screencap -p > "ui-evidence/pictures-startup-150k-medium-${i}-post-witness.png"
+    fi
     times+=("$ms")
-    echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid ms=$ms n=1 frame=completed cached=1 emulator=$model api=$api head=$head"
+    echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid ms=$ms n=1 frame=completed cached=1 emulator=$model api=$api head=$head fixture_rows=$fixture_count zoom_stop=MEDIUM"
 
     if (( i == 5 )); then
       # A separate control: return the Activity, *without* force-stopping the
@@ -1059,13 +1067,19 @@ run_perf_a1_cached_frame() (
     echo "::error::PERF-A1A fewer than five independent process-cold samples"; exit 1;
   }
   printf '%s\n' "${times[@]}" | sort -n | awk \
-    -v model="$model" -v api="$api" -v head="$head" -v inv="$invalid_attempts" -v unrep="$unreported_frames" '{
+    -v model="$model" -v api="$api" -v head="$head" -v inv="$invalid_attempts" -v unrep="$unreported_frames" -v rows="$fixture_count" '{
       v[NR]=$1
     } END {
       p50=v[int((NR*50+99)/100)]
       p95=v[int((NR*95+99)/100)]
-      printf "ATLAS_PERF_A1 aggregate mode=cold n=%d p50_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s invalid_attempts=%d unmeasured_attempts=%d\n", NR, p50, p95, model, api, head, inv, unrep
+      printf "ATLAS_PERF_A1 aggregate mode=cold n=%d p50_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s invalid_attempts=%d unmeasured_attempts=%d fixture_rows=%d zoom_stop=MEDIUM\n", NR, p50, p95, model, api, head, inv, unrep, rows
     }'
+
+  # The large provider catalogue measures only the MEDIUM startup path.
+  # The six-row arm owns the migration/choice matrix, not 28 extra scale launches.
+  if [[ "$fixture_count" == "150000" ]]; then
+    exit 0
+  fi
 
   # Separate from timed samples: seed each persisted state, then cold-launch
   # twice. The second launch proves migration is not repeated. The first
@@ -1177,6 +1191,11 @@ if [[ "$SHARD_INDEX" == "0" && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
   adb install -r "$NEW"
   adb install -r "$TEST"
   run_perf_a1_cached_frame
+  # Explicit scale arm: 150k actual provider writes/deletes may exceed the
+  # ordinary shard budget. Enable on a dedicated hosted emulator run.
+  if [[ "${ATLAS_PERF_A1_SCALE:-0}" == "1" ]]; then
+    run_perf_a1_cached_frame 150000
+  fi
 fi
 
 # #31: the two real-process People/visual/grid/Albums phases cannot run in
