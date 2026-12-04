@@ -17,10 +17,12 @@ import nl.atlas.gallery.featureface.FaceFrameReader
 import nl.atlas.gallery.featureface.FaceMediaKey
 import nl.atlas.gallery.featureface.FaceSourceSkipped
 import nl.atlas.gallery.featureface.FaceVisibleMedia
+import nl.atlas.gallery.featureface.OnDeviceFaceLocator
 import nl.atlas.gallery.featureface.embed.FaceEmbeddingPipeline
 import nl.atlas.gallery.featureface.onnx.OnnxFaceDetector
 import nl.atlas.gallery.featureface.onnx.OnnxFaceEmbedder
 import nl.atlas.gallery.featureface.onnx.SyntheticFace
+import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
 import nl.atlas.gallery.featureface.work.runPeopleScanBatch
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
@@ -30,8 +32,10 @@ import nl.atlas.gallery.featurevisual.ImageEmbedder
 import nl.atlas.gallery.featurevisual.store.VisualIndexStore
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -113,7 +117,11 @@ class PeopleRestageReadableTest {
         return true
     }
 
-    private fun install() {
+    private fun install(inferenceFactory: () -> OnDeviceFaceLocator = {
+        FaceEmbeddingPipeline.forOnnx(
+            OnnxFaceDetector.fromAssets(target.assets, scoreThreshold = 0.6f),
+            OnnxFaceEmbedder.fromAssets(target.assets))
+    }) {
         dir.mkdirs()
         faces = FaceIndexStore(dbContext(File(dir, "faces.db")))
         visual = VisualIndexStore(dbContext(File(dir, "visual.db")))
@@ -123,11 +131,7 @@ class PeopleRestageReadableTest {
             optInMemory = memory,
             photoGrantCurrent = ::grantCheck,
             photoGrantToken = { "synthetic-full-grant" },
-            inferenceFactory = {
-                FaceEmbeddingPipeline.forOnnx(
-                    OnnxFaceDetector.fromAssets(target.assets, scoreThreshold = 0.6f),
-                    OnnxFaceEmbedder.fromAssets(target.assets))
-            },
+            inferenceFactory = inferenceFactory,
             readerFor = { directory ->
                 FaceFrameReader { lease, _ ->
                     val id = directory.authorizedUri(lease.media).substringAfterLast('/').toLong()
@@ -295,6 +299,65 @@ class PeopleRestageReadableTest {
         assertEquals("insert: visual counts stayed known ($gaps)", 0, gaps.visualTotalUnknown)
         val after = faces.progress(faces.activeEpoch()!!)!!
         assertEquals("insert: only the added photo is queued", 1, after.pending + after.running)
+    }
+
+    /**
+     * #1452: exercise the actual teardown in one instrumentation process,
+     * without relying on JUnit class/method order or loading another ONNX model.
+     * Each new host owns a separate database and a real committed epoch.
+     */
+    @Test fun workerProviderDoesNotSurviveRestageCleanup() {
+        PeopleScanWorkRuntime.clear()
+        var previousEpoch: String? = null
+        repeat(3) { step ->
+            val fixture = PeopleRestageReadableTest()
+            val injected = IllegalStateException("synthetic fixture failure")
+            var observedFailure: IllegalStateException? = null
+            try {
+                try {
+                    assertFalse("step $step: predecessor provider leaked",
+                        PeopleScanWorkRuntime.installed())
+                    fixture.install { OnDeviceFaceLocator { emptyList() } }
+                    assertNull("step $step: no worker before publication",
+                        PeopleScanWorkRuntime.acquire(target)?.use { it.epoch })
+                    fixture.host.start("fixture-handoff-$step", listOf(fixture.photo(FILLER)))
+                    val epoch = requireNotNull(fixture.faces.activeEpoch())
+                    assertNotEquals("each fixture must have a different committed epoch",
+                        previousEpoch, epoch)
+                    assertEquals("step $step: acquisition belongs to this fixture",
+                        epoch, PeopleScanWorkRuntime.acquire(target)?.use { it.epoch })
+                    fixture.drain()
+                    val progress = requireNotNull(fixture.faces.progress(epoch))
+                    assertEquals("step $step: this fixture's work drained",
+                        0, progress.pending + progress.running)
+                    previousEpoch = epoch
+
+                    // Negative control: the original teardown reset only the
+                    // app singleton. The real old provider was still acquirable.
+                    PeopleDiscoveryHost.replaceAppForTest(null)
+                    assertEquals("singleton reset alone leaves the old worker provider",
+                        epoch, PeopleScanWorkRuntime.acquire(target)?.use { it.epoch })
+                    Log.i(TAG, "fixture_handoff step=$step pid=${android.os.Process.myPid()} " +
+                        "negative_control=old_provider_acquirable")
+                    if (step == 1) throw injected
+                } finally {
+                    fixture.cleanup()
+                }
+            } catch (error: IllegalStateException) {
+                if (error !== injected) throw error
+                observedFailure = error
+            }
+            assertEquals("the injected failure must survive cleanup",
+                step == 1, observedFailure === injected)
+            assertFalse("step $step: cleanup must clear the actual worker registration",
+                PeopleScanWorkRuntime.installed())
+            assertNull("step $step: worker must refuse acquisition after teardown",
+                runBlocking { runPeopleScanBatch(target) { false } })
+            assertFalse("step $step: old fixture directory must not be recreated",
+                fixture.dir.exists())
+            Log.i(TAG, "fixture_handoff step=$step pid=${android.os.Process.myPid()} " +
+                "cleanup=provider_absent failure=${observedFailure != null}")
+        }
     }
 
     private companion object {
