@@ -537,9 +537,10 @@ run_perf_a1_cached_frame() (
       printf "ATLAS_PERF_A1 aggregate mode=cold n=%d p50_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s invalid_attempts=%d unmeasured_attempts=%d fixture_rows=%d zoom_stop=MEDIUM\n", NR, p50, p95, model, api, head, inv, unrep, rows
     }'
 
-  # The large provider catalogue measures only the MEDIUM startup path.
   # The six-row arm owns the migration/choice matrix, not 28 extra scale launches.
+  # The scale journey is separate from all timed samples and their aggregate.
   if [[ "$fixture_count" == "150000" ]]; then
+    a1_phase scale-index exerciseFullIndexAfterColdSamples none PicturesScaleIndexJourneyTest
     exit 0
   fi
 

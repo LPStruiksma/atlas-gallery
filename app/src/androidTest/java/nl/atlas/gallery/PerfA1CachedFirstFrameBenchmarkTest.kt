@@ -18,6 +18,13 @@ import androidx.compose.ui.test.pinch
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.longClick
+import nl.atlas.gallery.featuregrid.dayHeadingLabel
+import nl.atlas.gallery.featuregrid.epochDayOrNull
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -365,5 +372,73 @@ class PicturesStartupChoiceJourneyTest {
             assertEquals("Legacy density was modified by UI choice", 3, prefs.getInt("photos", -1))
         }
         // Host force-stops and verifies this exact chosen stop on a fresh PID.
+    }
+}
+
+/** Outside the timed samples: prove the actual full day index reaches the
+ * far end of the provider catalogue and survives a deep Activity recreation. */
+@RunWith(AndroidJUnit4::class)
+class PicturesScaleIndexJourneyTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun exerciseFullIndexAfterColdSamples() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("atlasPerfA1Phase") == "scale-index")
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        assertEquals("150000", args.getString("atlasPerfA1FixtureCount"))
+        assertTrue(File(target.noBackupFilesDir, "atlas-perf-a1-enabled").isFile)
+        val snapshot = requireNotNull(GalleryInventoryCacheFile(
+            File(target.noBackupFilesDir, "gallery-inventory.bin")).read())
+        val fixtures = snapshot.items.filter {
+            it.relativePath == "Pictures/ATLAS-PerfA1A/" &&
+                it.name.startsWith("IMG_PERFA1A_")
+        }
+        assertEquals(150_000, fixtures.size)
+        val zone = java.time.ZoneId.systemDefault()
+        val oldest = fixtures.minOf { it.takenAtMillis }
+        val tailDay = requireNotNull(epochDayOrNull(oldest, zone))
+        val tailIds = fixtures.filter { epochDayOrNull(it.takenAtMillis, zone) == tailDay }
+            .map { it.id }.toSet()
+        assertTrue("Expected a nonempty oldest fixture day", tailIds.isNotEmpty())
+        val title = dayHeadingLabel(tailDay, java.time.LocalDate.now(zone), java.util.Locale.getDefault())
+        fun tile(id: Long) = hasTestTag("atlas-ratio-media-$id-photo")
+        val heading = hasTestTag("atlas-day-heading") and hasText(title)
+        val scrub = hasTestTag("atlas-timeline-date-scrub")
+        fun waitForTail() {
+            compose.waitUntil(120_000L) {
+                tailIds.all { compose.onAllNodes(tile(it)).fetchSemanticsNodes().isNotEmpty() } &&
+                    compose.onAllNodes(heading).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.waitUntil(120_000L) {
+                compose.onAllNodes(scrub).fetchSemanticsNodes().isNotEmpty()
+            }
+            // This accessibility action uses the actual day fast-scroll index.
+            compose.onNodeWithTag("atlas-timeline-date-scrub")
+                .performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+            waitForTail()
+            scenario.recreate()
+            // Do not scroll again: the saved deep position must restore itself.
+            waitForTail()
+            compose.onNode(tile(tailIds.first())).performTouchInput { longClick() }
+            compose.waitUntil(120_000L) {
+                compose.onAllNodes(hasTestTag("atlas-selection-count") and hasText("1 selected"))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            // The full index, not a first-viewport prefix, owns the day action.
+            compose.onNode(heading).performClick()
+            compose.waitUntil(120_000L) {
+                compose.onAllNodes(hasTestTag("atlas-selection-count") and
+                    hasText("${tailIds.size} selected")).fetchSemanticsNodes().isNotEmpty()
+            }
+            val selectedIds = tailIds.filter { id ->
+                compose.onNode(tile(id)).fetchSemanticsNode().config
+                    .getOrNull(SemanticsProperties.Selected) == true
+            }.toSet()
+            assertEquals(tailIds, selectedIds)
+            android.util.Log.i("ATLAS_PERF_A1_FIXTURE",
+                "scale_index rows=${fixtures.size} oldest_day_items=${tailIds.size} recreated=1 selected=${selectedIds.size}")
+        }
     }
 }
