@@ -51,6 +51,9 @@ class PerfA1CachedFirstFrameBenchmarkTest {
         72 to 192, 192 to 72, 128 to 96)
     private val densityPrefs = target.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
     private val picturesZoomKey = "photos.zoom.v1"
+    private val fixtureCount: Int
+        get() = (InstrumentationRegistry.getArguments().getString("atlasPerfA1FixtureCount") ?: "6")
+            .toInt().also { require(it in setOf(6, 150_000)) { "Unknown PERF-A1A fixture count: $it" } }
 
     private fun phase(expected: String) {
         assumeTrue(
@@ -98,33 +101,41 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     private fun rows(): List<MediaRecord> = settledLoad()
         .filter { it.relativePath == "Pictures/$folder/" && it.name.startsWith(prefix) }
 
-    /** Six deterministic real-shape PNGs with contrasting edges; no personal media. */
+    /** Real provider rows and files; six invented PNG shapes reused as bytes, never as row IDs. */
     private fun insertFixture() {
         assertEquals("Preexisting PERF-A1A rows risk destructive cleanup", 0, rows().size)
-        for ((offset, shape) in fixtureShapes.withIndex()) {
+        val pngs = fixtureShapes.mapIndexed { offset, (width, height) ->
             val index = offset + 1
-            val (width, height) = shape
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(bitmap)
+                canvas.drawColor(Color.rgb(index * 27, 90 + index * 13, 220 - index * 17))
+                val paint = android.graphics.Paint().apply { color = Color.WHITE }
+                canvas.drawRect(0f, 0f, width.toFloat(), 6f, paint)
+                paint.color = Color.BLACK
+                canvas.drawRect(0f, height - 6f, width.toFloat(), height.toFloat(), paint)
+                java.io.ByteArrayOutputStream().use { output ->
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                    output.toByteArray()
+                }
+            } finally { bitmap.recycle() }
+        }
+        for (index in 1..fixtureCount) {
             val uri = requireNotNull(target.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, "$prefix$index.png")
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                     put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$folder/")
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    if (fixtureCount > 6) {
+                        // Nine photos per day across decades, rather than one giant day.
+                        put(MediaStore.Images.Media.DATE_TAKEN,
+                            1_700_000_000_000L - ((index - 1) / 9) * 86_400_000L)
+                    }
                 }))
             try {
-                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                try {
-                    val canvas = Canvas(bitmap)
-                    canvas.drawColor(Color.rgb(index * 27, 90 + index * 13, 220 - index * 17))
-                    val paint = android.graphics.Paint().apply { color = Color.WHITE }
-                    canvas.drawRect(0f, 0f, width.toFloat(), 6f, paint)
-                    paint.color = Color.BLACK
-                    canvas.drawRect(0f, height - 6f, width.toFloat(), height.toFloat(), paint)
-                    requireNotNull(target.contentResolver.openOutputStream(uri)).use {
-                        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
-                    }
-                } finally {
-                    bitmap.recycle()
+                requireNotNull(target.contentResolver.openOutputStream(uri)).use {
+                    it.write(pngs[(index - 1) % pngs.size])
                 }
                 assertEquals(1, target.contentResolver.update(uri, ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
@@ -136,17 +147,25 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                 throw error
             }
         }
-        assertEquals(6, rows().size)
+        assertEquals(fixtureCount, rows().size)
     }
 
     private fun assertFixtureAndCache() {
         val fixtures = rows()
-        assertEquals("All six synthetic Pictures images must remain granted", 6, fixtures.size)
-        assertEquals(6, fixtures.map { it.id }.distinct().size)
-        fixtures.forEach { row ->
+        assertEquals("All synthetic Pictures images must remain granted", fixtureCount, fixtures.size)
+        assertEquals(fixtureCount, fixtures.map { it.id }.distinct().size)
+        val byId = fixtures.associateBy { it.id }
+        // Decode the six shapes at both ends of the scale fixture; every row
+        // is independently materialized, and every cached identity is checked below.
+        val sample = fixtures.filter { row ->
+            val index = row.name.removePrefix(prefix).removeSuffix(".png").toInt()
+            index <= 6 || index > fixtureCount - 6
+        }
+        assertEquals(minOf(fixtureCount, 12), sample.size)
+        sample.forEach { row ->
             target.contentResolver.openInputStream(android.net.Uri.parse(row.uri)).use { stream ->
                 assertNotNull("Fixture bitmap became inaccessible", stream)
-                val expected = fixtureShapes[row.name.removePrefix(prefix).removeSuffix(".png").toInt() - 1]
+                val expected = fixtureShapes[(row.name.removePrefix(prefix).removeSuffix(".png").toInt() - 1) % fixtureShapes.size]
                 val actual = BitmapFactoryCompat.dimensions(stream)
                 assertEquals("Fixture dimensions changed", expected, actual)
             }
@@ -154,9 +173,10 @@ class PerfA1CachedFirstFrameBenchmarkTest {
         val snapshot = GalleryInventoryCacheFile(inventoryFile).read()
         assertNotNull("Synthetic cached catalogue missing", snapshot)
         val cached = requireNotNull(snapshot)
-        assertEquals("Cached inventory must still contain six grant-correct tiles", 6,
-            cached.items.count { candidate -> fixtures.any { it.id == candidate.id &&
-                it.uri == candidate.uri } })
+        assertEquals("Cached inventory must still contain all grant-correct tiles", fixtureCount,
+            cached.items.count { candidate -> byId[candidate.id]?.uri == candidate.uri })
+        assertEquals(fixtureCount, cached.items.filter { byId[it.id]?.uri == it.uri }
+            .map { it.id }.distinct().size)
     }
 
     @Test fun seedCachedPicturesOutsideTimedWindow() {
@@ -170,7 +190,7 @@ class PerfA1CachedFirstFrameBenchmarkTest {
             insertFixture()
         }
         val all = rows()
-        assertEquals(6, all.size)
+        assertEquals(fixtureCount, all.size)
         GalleryInventoryCacheFile(inventoryFile).write(
             GalleryMediaGrant(images = true, videos = true, selected = false), all)
         assertFixtureAndCache()
@@ -205,6 +225,7 @@ class PerfA1CachedFirstFrameBenchmarkTest {
 
     @Test fun seedPicturesStartupCase() {
         phase("matrix-seed")
+        assertEquals(6, fixtureCount)
         assertTrue(marker.isFile)
         val case = startupCase()
         val edit = densityPrefs.edit().remove("photos").remove(picturesZoomKey)
@@ -220,6 +241,7 @@ class PerfA1CachedFirstFrameBenchmarkTest {
 
     @Test fun verifyPicturesStartupCase() {
         phase("matrix-verify")
+        assertEquals(6, fixtureCount)
         val case = startupCase()
         assertEquals("Pictures migration or saved stop", case.expected,
             densityPrefs.getString(picturesZoomKey, null))
@@ -232,7 +254,7 @@ class PerfA1CachedFirstFrameBenchmarkTest {
         phase("cleanup")
         assertTrue("Cleanup requires its own fixture marker", marker.isFile)
         val fixtures = rows()
-        assertTrue("Cleanup refuses an oversized fixture", fixtures.size <= 6)
+        assertTrue("Cleanup refuses an oversized fixture", fixtures.size <= fixtureCount)
         fixtures.forEach { row ->
             assertTrue("Only one invented MediaStore row may be deleted",
                 target.contentResolver.delete(android.net.Uri.parse(row.uri), null, null) == 1)
