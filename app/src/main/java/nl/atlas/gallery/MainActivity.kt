@@ -4244,10 +4244,40 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // scrolls away with it (Samsung); the grid then uses the full height.
             val headerScrollsWithGrid = photosControls && timelineEnabled && !originalProportions &&
                 !settingsOpen && !statusOpen
+            // The same pinned header belongs to the top-level real-shape Pictures
+            // list. Empty/loading and album/plain routes retain their own header.
+            val ratioHeaderScrollsWithGrid = photosControls && originalProportions &&
+                albumRoute == null && ratioReturnToTimeline && visible.isNotEmpty() &&
+                !settingsOpen && !statusOpen
+            val scrollingPhotosHeader: @Composable () -> Unit = {
+                Box(Modifier.fillMaxWidth().background(DeepBg)) {
+                    val selecting = batchSelection
+                    // #556: the selection top bar takes the header's place.
+                    if (selecting != null) {
+                        SamsungSelectionTopBar(
+                            count = selecting.count,
+                            allSelected = visible.isNotEmpty() &&
+                                selecting.count >= visible.size,
+                            enabled = !batchOperating,
+                            onToggleAll = {
+                                val now = batchSelection
+                                if (now != null && !batchOperating &&
+                                    now.isCurrentFor(visible,
+                                        publishedGallery.epoch,
+                                        galleryAccessCurrent())) {
+                                    batchSelection = now.replaced(toggleAll(
+                                        visible.size, now.uris
+                                    ) { visible.getOrNull(it)?.uri })
+                                }
+                            }
+                        )
+                    } else galleryHeader()
+                }
+            }
             // #644: Search is one field with its own ⋮ (Samsung), no title bar.
             val searchOwnsTop = tab == 3 && personFilter == null && !statusOpen && !settingsOpen
             if (((tab != 1 && tab != 2) || personFilter != null || statusOpen || settingsOpen) &&
-                !headerScrollsWithGrid && !searchOwnsTop) {
+                !headerScrollsWithGrid && !ratioHeaderScrollsWithGrid && !searchOwnsTop) {
                 val ratioSelection = batchSelection?.takeIf {
                     photosControls && !settingsOpen
                 }
@@ -4488,6 +4518,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     // BRAND-L8: from the timeline, the 1 / ~3 / ~4 real-shape day stops.
                                     dayStop = if (ratioReturnToTimeline) ratioDayStop else null,
                                     allowFirstViewportPrefix = albumRoute == null,
+                                    header = if (ratioHeaderScrollsWithGrid) scrollingPhotosHeader else null,
+                                    pinHeader = batchSelection != null,
                                     onDayStopChange = { next ->
                                         if (originalProportions && ratioReturnToTimeline &&
                                             next.isDayStop() && galleryAccessCurrent()) {
@@ -4595,31 +4627,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     catalogueEpoch = publishedGallery.epoch,
                                     preserveScrollOnIncremental = publishedGallery.incremental && albumRoute == null,
                                     onDisplayedSlots = { timelineDisplayed = it },
-                                    header = if (headerScrollsWithGrid) ({
-                                        Box(Modifier.fillMaxWidth().background(DeepBg)) {
-                                            val selecting = batchSelection
-                                            // #556: the selection top bar takes the header's place.
-                                            if (selecting != null && photosSelecting) {
-                                                SamsungSelectionTopBar(
-                                                    count = selecting.count,
-                                                    allSelected = visible.isNotEmpty() &&
-                                                        selecting.count >= visible.size,
-                                                    enabled = !batchOperating,
-                                                    onToggleAll = {
-                                                        val now = batchSelection
-                                                        if (now != null && !batchOperating &&
-                                                            now.isCurrentFor(visible,
-                                                                publishedGallery.epoch,
-                                                                galleryAccessCurrent())) {
-                                                            batchSelection = now.replaced(toggleAll(
-                                                                visible.size, now.uris
-                                                            ) { visible.getOrNull(it)?.uri })
-                                                        }
-                                                    }
-                                                )
-                                            } else galleryHeader()
-                                        }
-                                    }) else null,
+                                    header = if (headerScrollsWithGrid) scrollingPhotosHeader else null,
                                     pinHeader = photosSelecting,
                                     // G zoom ladder (#494): pinch out past three columns
                                     // enters uncropped justified rows; there is no button.

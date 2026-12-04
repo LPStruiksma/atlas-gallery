@@ -1,6 +1,8 @@
 package nl.atlas.gallery.featuregrid
 
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasHeaderCollapsed
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -121,7 +123,10 @@ fun AtlasRatioGallery(
     /** Tests and screenshots: keep the fast-scroll handle shown and grabbable. */
     fastScrollAlwaysShown: Boolean = false,
     /** Pictures startup only: render the exact first viewport before the full index. */
-    allowFirstViewportPrefix: Boolean = false
+    allowFirstViewportPrefix: Boolean = false,
+    /** Optional Pictures shell: the slim bar stays over the scrolling rows. */
+    header: (@Composable () -> Unit)? = null,
+    pinHeader: Boolean = false
 ) {
     val dayMode = dayStop != null && dayStop.isDayStop()
     val dayStopChangeCurrent by rememberUpdatedState(onDayStopChange)
@@ -143,7 +148,11 @@ fun AtlasRatioGallery(
     var pinching by remember { mutableStateOf(false) }
     val pinchJob = remember { arrayOfNulls<Job>(1) }
     val pinchScope = rememberCoroutineScope()
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    var shellHeaderPx by remember { mutableIntStateOf(0) }
+    val headerCollapsed by remember(state) {
+        derivedStateOf { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 0 }
+    }
+    BoxWithConstraints(modifier.fillMaxSize().then(if (header != null) Modifier.clipToBounds() else Modifier)) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.roundToPx() }
         val heightPx = with(density) { maxHeight.roundToPx() }
@@ -279,7 +288,7 @@ fun AtlasRatioGallery(
                     RatioVisibleRow(it.index, it.offset)
                 }
                 val anchor = focalRatioAnchor(
-                    ready, visible, focusX, focusY
+                    ready, visible, focusX, focusY + state.layoutInfo.viewportStartOffset
                 ) { index -> items.getOrNull(index)?.uri }
                 compactCurrent?.invoke(GalleryZoomRequest(
                     anchor, focusY, catalogueEpoch, destination = destination
@@ -300,11 +309,12 @@ fun AtlasRatioGallery(
                 val visible = state.layoutInfo.visibleItemsInfo.map {
                     RatioVisibleRow(it.index, it.offset)
                 }
-                val anchor = focalRatioAnchor(ready, visible, focusX, focusY) { index ->
+                val contentFocusY = focusY + state.layoutInfo.viewportStartOffset
+                val anchor = focalRatioAnchor(ready, visible, focusX, contentFocusY) { index ->
                     items.getOrNull(index)?.uri
                 }
                 stopAnchor[0] = anchor?.let {
-                    PendingStopAnchor(it.itemIndex, it.mediaKey, it.fractionY, focusY)
+                    PendingStopAnchor(it.itemIndex, it.mediaKey, it.fractionY, contentFocusY)
                 }
                 sink(next)
                 return true
@@ -386,7 +396,7 @@ fun AtlasRatioGallery(
                         key = ready,
                         frameScope = pinchScope,
                         hitSlot = { x, y -> state.ratioHitMedia(ready, x, y) },
-                        visibleTop = { 0f },
+                        visibleTop = { shellHeaderPx.toFloat() },
                         scrollBy = { state.scrollBy(it) },
                         isMediaSlot = { it in items.indices },
                         onStart = start@{ mediaIndex ->
@@ -421,6 +431,7 @@ fun AtlasRatioGallery(
                     }),
                 state = state,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    top = with(density) { shellHeaderPx.toDp() },
                     bottom = LocalAtlasBottomChrome.current),
                 verticalArrangement = Arrangement.spacedBy(gapDp)
             ) {
@@ -513,6 +524,15 @@ fun AtlasRatioGallery(
             // BRAND-L8: fast scroll and the held sphere work the same as on the squares.
             if (dayMode && completePlan && ready.rows.size > 1) {
                 DayRowsFastScroll(items, ready, state, dateOfCurrent, fastScrollAlwaysShown)
+            }
+        }
+        if (header != null) {
+            Box(Modifier.fillMaxWidth()
+                .onSizeChanged { shellHeaderPx = it.height }
+                .testTag("atlas-scrolling-header")) {
+                CompositionLocalProvider(LocalAtlasHeaderCollapsed provides (headerCollapsed && !pinHeader)) {
+                    header()
+                }
             }
         }
     }
