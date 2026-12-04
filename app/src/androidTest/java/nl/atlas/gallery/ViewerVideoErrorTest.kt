@@ -27,9 +27,15 @@ import java.io.File
 
 /** VIDEO-E1: synthetic local media only; no personal photos or MediaStore mutation. */
 @RunWith(AndroidJUnit4::class)
-class ViewerVideoErrorTest {
+open class ViewerVideoErrorTest(private val fontScale: Float = 1f) {
     private val compose = createComposeRule()
-    @get:Rule val rules: RuleChain = RuleChain.outerRule(KeyboardRule()).around(S24DisplayRule()).around(compose)
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(KeyboardRule()).around(S24DisplayRule())
+        .around(DisplayPrefsRule(dark = true, fontScale = fontScale)).around(compose)
+
+    private fun evidence(name: String) {
+        compose.awaitScreenStill("video error $name")
+        saveUiEvidence("video-e1-$name-${if (fontScale == 2f) "200" else "100"}.png")
+    }
 
     @Test fun truncatedVideoCanRetryAndLeaveViewer() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -39,7 +45,7 @@ class ViewerVideoErrorTest {
         try {
             encodeSolidColourVideo(valid)
             // Keep only the beginning of the MP4, before the complete movie metadata.
-            valid.inputStream().use { input -> broken.writeBytes(input.readNBytes(32)) }
+            broken.writeBytes(valid.readBytes().copyOf(32))
             Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888).also { bitmap ->
                 bitmap.eraseColor(Color.CYAN)
                 photo.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -52,11 +58,11 @@ class ViewerVideoErrorTest {
                     "DCIM/ATLAS-SYNTHETIC/", photo.length(), 1L, false)
             )
             val dark = mutableStateOf(true)
-            var back = false
+            val back = java.util.concurrent.atomic.AtomicBoolean(false)
             compose.setContent {
                 AtlasGalleryTheme(dark = dark.value) {
                     Box(Modifier.fillMaxSize()) {
-                        GalleryViewer(items, items[0].uri, onBack = { back = true })
+                        GalleryViewer(items, items[0].uri, onBack = { back.set(true) })
                     }
                 }
             }
@@ -68,19 +74,19 @@ class ViewerVideoErrorTest {
             awaitError()
             compose.onNode(error).assertIsDisplayed()
             compose.onNodeWithTag("atlas-video-controls").assertDoesNotExist()
-            saveUiEvidence("video-e1-error-dark.png")
+            evidence("error-dark")
             compose.runOnIdle { dark.value = false }
             compose.awaitWindowSettled()
-            saveUiEvidence("video-e1-error-light.png")
+            evidence("error-light")
             compose.tap(retry)
             awaitError()
-            saveUiEvidence("video-e1-repeat-error.png")
+            evidence("repeat-error")
             val surface = hasTestTag("atlas-video-surface") and hasClickAction()
             compose.onNode(surface).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             compose.awaitThat("normal chrome hidden, retry remains") {
                 !compose.exists(hasTestTag("atlas-filmstrip")) && compose.exists(retry)
             }
-            saveUiEvidence("video-e1-hidden-chrome.png")
+            evidence("hidden-chrome")
             compose.onNode(surface).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             compose.awaitThat("filmstrip restored") { compose.exists(hasTestTag("atlas-filmstrip")) }
             // Replace only the synthetic file, then retry against the SAME media URI.
@@ -90,15 +96,15 @@ class ViewerVideoErrorTest {
                 !compose.exists(error) &&
                     compose.exists(hasTestTag("atlas-video-play-pause") and hasContentDescription("Pause video"))
             }
-            saveUiEvidence("video-e1-recovered.png")
+            evidence("recovered")
             compose.onNode(surface).performTouchInput { swipeLeft() }
             compose.awaitThat("adjacent photo has no video error") {
                 !compose.exists(error) && !compose.exists(hasTestTag("atlas-viewer-video-player"))
             }
-            saveUiEvidence("video-e1-adjacent.png")
+            evidence("adjacent")
             androidx.test.espresso.Espresso.pressBack()
-            compose.awaitThat("Back leaves viewer") { back }
-            assertTrue(back)
+            compose.awaitThat("Back leaves viewer") { back.get() }
+            assertTrue(back.get())
         } finally {
             valid.delete()
             broken.delete()
@@ -195,3 +201,7 @@ class ViewerVideoErrorTest {
         }
     }
 }
+
+/** Run the same real viewer journey with system font scaling, not a mock label. */
+@RunWith(AndroidJUnit4::class)
+class ViewerVideoErrorLargeTextTest : ViewerVideoErrorTest(2f)
