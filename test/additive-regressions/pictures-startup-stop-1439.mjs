@@ -214,3 +214,22 @@ test('PERF-A1A scale arm materializes 150k distinct provider rows and reports it
   assert.match(fixture, /if \(fixtureCount == 150_000\) \{\s+File\(target.noBackupFilesDir, "atlas-pictures-startup-matrix"\)/);
   assert.match(host, /if \[\[ "\$fixture_count" == "150000" \]\]; then/);
 });
+
+test('dedicated scale-only hosted entry runs before the upgrade suite and preserves phase diagnostics', () => {
+  const host = readFileSync(join(root, 'scripts/ci_android_upgrade_emulator.sh'), 'utf8');
+  const fixture = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery/PerfA1CachedFirstFrameBenchmarkTest.kt'), 'utf8');
+  const mode = host.indexOf('if [[ "${ATLAS_PERF_A1_SCALE:-0}" == "1" ]]; then');
+  const upgrade = host.indexOf('gradle -p upgrade-baseline :app:assembleDebug');
+  assert.ok(mode >= 0 && mode < upgrade);
+  const entry = host.slice(mode, upgrade);
+  assert.match(entry, /GITHUB_ACTIONS/);
+  assert.match(entry, /ro\.kernel\.qemu/);
+  assert.match(entry, /run_perf_a1_cached_frame 150000/);
+  assert.match(entry, /exit 0/);
+  assert.match(host, /phase_record="ui-evidence\/perf-a1-\$\{fixture_count\}-\$\{phase_seq\}-\$\{phase\}\.txt"/);
+  assert.match(host, /phase=\$phase.*event=begin/);
+  assert.match(host, /phase=\$phase.*event=end.*exit=\$instrument_status/);
+  assert.match(fixture, /ATLAS_PERF_A1_FIXTURE/);
+  assert.match(fixture, /index % 5_000 == 0/);
+  assert.match(fixture, /\(index \+ 1\) % 5_000 == 0/);
+});
