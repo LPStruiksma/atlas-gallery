@@ -75,6 +75,33 @@ class SceneRerankIntegrationTest {
         assertEquals(3, source.lookups.size)
         assertEquals(1, source.pages)
         assertEquals(3, actual.scanned)
+        val semantic = VisualQueryEngine(Source(version, source.rows)).searchScene("church", Locale.ENGLISH,
+            this.encoder) as SceneSearchResult.Ranked
+        val expected = SceneCountNegationRerank.rerank(SceneCountNegationRerank.parse("kerk zonder mensen"),
+            semantic.hits.mapIndexed { i, hit -> SceneCountNegationRerank.Candidate(
+                i.toString(), hit.cosine, personCount = if (hit.media.key == "b") 0 else null,
+                negatedClauseCosine = source.rows.first { it.media == hit.media }.vector[1]) })
+        assertEquals(expected.map { semantic.hits[it.id.toInt()] }, actual.hits)
+    }
+
+    @Test fun absentNegativeVectorsKeepCosineAndNoMoreThanHundredLookups() {
+        val rows = (0..104).map { row("%03d".format(Locale.ROOT, it), .8f - it * .005f) }
+        val source = object : VisualVectorSource {
+            override val modelVersion = version
+            val delegate = Source(version, rows)
+            val reads = mutableListOf<VisualMedia>()
+            override fun page(after: VisualVectorCursor?, limit: Int) = delegate.page(after, limit)
+            override fun lookup(media: VisualMedia): FloatArray? {
+                reads += media
+                return null
+            }
+        }
+        val engine = VisualQueryEngine(source)
+        val plain = engine.searchScene("church", Locale.ENGLISH, encoder, limit = 5)
+        val actual = engine.searchScene("church without people", Locale.ENGLISH, encoder, limit = 5)
+        assertEquals(plain, actual)
+        assertEquals(100, source.reads.size)
+        assertEquals("099", source.reads.last().key)
     }
 
     @Test fun boundedHeadBeforeLimitAndMissingEvidenceFallback() {
