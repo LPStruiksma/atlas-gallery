@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.InputDevice
 import android.view.MotionEvent
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -130,7 +132,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
     @Test fun mediumRowsFling() = measure(Mode.MEDIUM)
     @Test fun sevenColumnFling() = measure(Mode.SMALL)
 
-    private data class GridState(val scroll: Float, val tiles: Int)
+    private data class GridState(val scroll: Float, val maxScroll: Float, val tiles: Int)
 
     /** The grid stays rendered, moves, and displays IDs from a granted publication. */
     private fun readGrid(vm: GalleryViewModel, mode: Mode): GridState {
@@ -154,7 +156,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
             val tag = it.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
             mode.mediaId(tag) in ids
         })
-        return GridState(range.value(), visible.size)
+        return GridState(range.value(), range.maxValue(), visible.size)
     }
 
     private fun measure(mode: Mode) {
@@ -193,7 +195,23 @@ class PerfA2GridFlingFramesBenchmarkTest {
 
         // Five fixed-speed, real-uptime touchscreen throws: two down, two up,
         // one down. Compose synchronization happens only BETWEEN captures.
+        // A preceding throw may hit a list edge (MEDIUM reached zero after
+        // throw 3 in the exact-head emulator). Restore runway outside timing
+        // rather than measuring a gesture that cannot move in its direction.
         for ((index, down) in listOf(true, true, false, false, true).withIndex()) {
+            val atBoundary = if (down) before.scroll >= before.maxScroll else before.scroll <= 1f
+            val reposition = if (atBoundary) {
+                val from = before.scroll
+                compose.onNodeWithTag(mode.gridTag)
+                    .performSemanticsAction(SemanticsActions.ScrollToIndex) { it(20) }
+                compose.waitForIdle()
+                before = readGrid(vm, mode)
+                assertTrue("Cannot establish scroll runway for throw " + (index + 1) +
+                    ": before=" + from + ", positioned=" + before.scroll +
+                    ", max=" + before.maxScroll,
+                    if (down) before.scroll < before.maxScroll else before.scroll > 1f)
+                JSONObject().put("from", from).put("to", before.scroll).put("index", 20)
+            } else JSONObject.NULL
             val sampler = ChoreographerFrames(instrumentation)
             var postGestureFrames = false
             val captured = try {
@@ -225,6 +243,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
             rounds.put(JSONObject()
                 .put("throw", index + 1)
                 .put("direction", if (down) "down_grid" else "up_grid")
+                .put("boundary_reposition_before_capture", reposition)
                 .put("thumbnail_state", if (index == 0)
                     "memory_cleared_disk_unknown" else "repeat_no_cache_clear")
                 .put("tiles_before", before.tiles)
@@ -241,7 +260,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
         val display = context.resources.displayMetrics
         val report = JSONObject()
             .put("unit", "PERF-A2A-547")
-            .put("schema", 2)
+            .put("schema", 3)
             .put("source", "Choreographer")
             .put("fixture", "1000 synthetic MediaStore PNGs 96x72, setup outside measurement")
             .put("zoom_stop", mode.name)
@@ -256,7 +275,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
             .put("frame_budget_ms", rounded(budgetNs / 1e6))
             .put("flings", rounds.length())
             .put("missing_cancelled_frames", "not observable from callback timestamps; long intervals indicate skipped vsyncs")
-            .put("warm_cold_caveat", "first pass memory cleared; disk cache and background warmer uncontrolled")
+            .put("warm_cold_caveat", "first pass memory cleared; disk cache and background warmer uncontrolled; boundary reposition outside timing may warm tiles")
             .put("rounds", rounds)
             .put("pooled", stats(intervals, budgetNs))
         val json = report.toString()
