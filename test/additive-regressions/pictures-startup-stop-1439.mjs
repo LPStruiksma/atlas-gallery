@@ -233,3 +233,15 @@ test('dedicated scale-only hosted entry runs before the upgrade suite and preser
   assert.match(fixture, /index % 5_000 == 0/);
   assert.match(fixture, /\(index \+ 1\) % 5_000 == 0/);
 });
+
+test('150k candidate separately exercises the complete day index, deep recreation and exact day selection', () => {
+  const fixture = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery/PerfA1CachedFirstFrameBenchmarkTest.kt'), 'utf8');
+  const host = readFileSync(join(root, 'scripts/ci_android_upgrade_emulator.sh'), 'utf8');
+  assert.match(fixture, /class PicturesScaleIndexJourneyTest/);
+  assert.match(fixture, /atlasPerfA1Phase.*"scale-index"/);
+  assert.match(fixture, /SemanticsActions\.SetProgress\) \{ it\(1f\) \}/);
+  assert.match(fixture, /scenario\.recreate\(\)/);
+  assert.match(fixture, /tailIds\.all/);
+  assert.match(fixture, /assertEquals\(tailIds, selectedIds\)/);
+  assert.ok(host.indexOf('a1_phase scale-index exerciseFullIndexAfterColdSamples') > host.indexOf('aggregate mode=cold n='));
+});
