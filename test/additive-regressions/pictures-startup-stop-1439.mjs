@@ -156,3 +156,28 @@ test('PERF-A2A measures genuine Pictures MEDIUM and SMALL surfaces, not obsolete
   assert.match(code, /assertEquals\(5, rounds\.length\(\)\)/);
   assert.doesNotMatch(code, /fourColumnFling/);
 });
+
+test('remaining MainActivity journeys distinguish default day rows from explicit square workloads', () => {
+  const android = 'app/src/androidTest/java/nl/atlas/gallery/';
+  const read = name => readFileSync(join(root, android, name + '.kt'), 'utf8');
+  const rule = read('PicturesTestStopRule');
+  assert.match(rule, /if \(stop == null\) edit\.remove\("photos.zoom.v1"\)\.remove\("photos"\)/);
+  assert.match(rule, /finally/);
+  assert.match(rule, /previousZoom/);
+  assert.match(rule, /previousLegacy/);
+  for (const name of ['GalleryMediaStoreObserverJourneyTest', 'SelectionMoreJourneyTest', 'LapisSlabJourneyTest', 'SystemThemeJourneyTest']) {
+    assert.ok(read(name).includes('PicturesTestStopRule("SMALL")'), name);
+  }
+  const cold = read('GalleryColdStartCacheTest');
+  assert.match(cold, /PicturesTestStopRule\(null\)/);
+  assert.match(cold, /hasTestTag\("atlas-ratio-gallery"\)/);
+  assert.match(cold, /onNodeWithTag\("atlas-timeline-grid"\)\.assertDoesNotExist\(\)/);
+  for (const name of ['FloatingTabBarJourneyTest', 'HeaderScrollAwayJourneyTest']) {
+    assert.ok(read(name).includes('PicturesTestStopRule("MEDIUM")'), name);
+    assert.ok(read(name).includes('atlas-ratio-gallery'), name);
+  }
+  const face = read('benchmark/FaceScanThroughputBenchmarkTest');
+  assert.match(face, /PicturesTestStopRule\("SMALL"\)/);
+  assert.match(face, /SemanticsProperties\.StateDescription\) == "7 columns"/);
+  assert.match(face, /\.put\("foreground_zoom_stop", "SMALL"\)/);
+});
