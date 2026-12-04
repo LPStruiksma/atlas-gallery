@@ -728,10 +728,14 @@ fun AtlasEmptyState(
     bottomInset: Dp = LocalAtlasBottomChrome.current,
     /** Screen-specific test tags on the title and body text nodes. */
     titleTag: String = "atlas-quiet-title",
-    bodyTag: String = "atlas-quiet-body"
+    bodyTag: String = "atlas-quiet-body",
+    /** Compact media overlay: preserve shared typography and action semantics. */
+    compact: Boolean = false,
+    actionContainerColor: Color = Color.Transparent,
+    actionContentColor: Color = MaterialTheme.colorScheme.primary
 ) {
     Column(
-        modifier.fillMaxSize()
+        modifier.then(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
             .padding(bottom = bottomInset)
             .padding(horizontal = AtlasQuietState.SideMargin),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -767,7 +771,8 @@ fun AtlasEmptyState(
                 modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)
                     .testTag("atlas-empty-action"),
                 colors = ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.primary)
+                    contentColor = actionContentColor, containerColor = actionContainerColor),
+                shape = RoundedCornerShape(AtlasTokens.Radii.Slab)
             ) { Text(actionLabel, style = MaterialTheme.typography.labelLarge) }
         }
     }
@@ -797,7 +802,8 @@ object AtlasQuietState {
 fun AtlasGalleryLoading(
     message: String = "Loading photos…",
     modifier: Modifier = Modifier,
-    bottomInset: Dp = LocalAtlasBottomChrome.current
+    bottomInset: Dp = LocalAtlasBottomChrome.current,
+    compact: Boolean = false
 ) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -805,7 +811,7 @@ fun AtlasGalleryLoading(
         visible = true
     }
     Column(
-        modifier.fillMaxSize()
+        modifier.then(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
             .padding(bottom = bottomInset)
             .padding(horizontal = AtlasQuietState.SideMargin)
             .semantics { stateDescription = message }
