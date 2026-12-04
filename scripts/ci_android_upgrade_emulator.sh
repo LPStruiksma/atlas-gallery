@@ -649,8 +649,6 @@ run_perf_a1_cached_frame() (
 )
 
 
-launcher_anr_guard_1110
-
 # Standalone scale arm: no baseline APK upgrade or connected suite consumes its budget.
 # A future dedicated hosted job invokes this flag with its own timeout and artifact upload.
 if [[ "${ATLAS_PERF_A1_SCALE:-0}" == "1" ]]; then
@@ -663,6 +661,7 @@ if [[ "${ATLAS_PERF_A1_SCALE:-0}" == "1" ]]; then
   [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" && "$RECOVERY_ONLY" != "1" ]] || {
     echo "::error::PERF-A1A scale-only entry cannot combine with recovery modes"; exit 1;
   }
+  launcher_anr_guard_1110
   mkdir -p ui-evidence
   adb logcat -G 16M || true
   adb logcat -c
@@ -673,6 +672,7 @@ if [[ "${ATLAS_PERF_A1_SCALE:-0}" == "1" ]]; then
   exit 0
 fi
 
+launcher_anr_guard_1110
 if [[ "$SHARD_COUNT" -gt 1 && "${ATLAS_SYNTHETIC_MISMATCH:-0}" == "1" ]]; then
   echo "::error::The signer-mismatch lane must run unsharded"; exit 1
 fi
