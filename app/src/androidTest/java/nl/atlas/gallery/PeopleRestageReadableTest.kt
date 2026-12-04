@@ -122,6 +122,7 @@ class PeopleRestageReadableTest {
             OnnxFaceDetector.fromAssets(target.assets, scoreThreshold = 0.6f),
             OnnxFaceEmbedder.fromAssets(target.assets))
     }) {
+        PeopleScanWorkRuntime.clear()
         dir.mkdirs()
         faces = FaceIndexStore(dbContext(File(dir, "faces.db")))
         visual = VisualIndexStore(dbContext(File(dir, "visual.db")))
@@ -169,17 +170,34 @@ class PeopleRestageReadableTest {
 
     @After fun cleanup() {
         probe = null
-        PeopleDiscoveryHost.replaceAppForTest(null)
-        runCatching { faces.close() }
-        runCatching { visual.close() }
-        dir.deleteRecursively()
+        // This fixture never enqueues WorkManager work (the scheduler is a
+        // no-op); every explicit batch is joined by runBlocking. Pause the
+        // owned host even on a failed test, then detach BOTH process globals
+        // before closing either database.
+        try {
+            if (::host.isInitialized) host.pause()
+        } finally {
+            PeopleScanWorkRuntime.clear()
+            PeopleDiscoveryHost.replaceAppForTest(null)
+            try {
+                if (::faces.isInitialized) faces.close()
+            } finally {
+                try {
+                    if (::visual.isInitialized) visual.close()
+                } finally {
+                    assertTrue("restage fixture directory removed", dir.deleteRecursively())
+                    assertFalse("restage cleanup left a worker provider",
+                        PeopleScanWorkRuntime.installed())
+                }
+            }
+        }
     }
 
     /** Runs the worker's own batch until faces and the visual queue are drained. */
     private fun drain() {
         var guard = 0
         while (guard++ < 60) {
-            val epoch = faces.activeEpoch() ?: continue
+            val epoch = committedPeopleFixtureWorkerEpoch(target, faces, host) ?: continue
             val stop = runBlocking { runPeopleScanBatch(target) { false } }?.stop
             val visualEpoch = memory.publishedVisual?.epoch
             val visualQueued = visualEpoch?.let { visual.progress(it) }
@@ -325,7 +343,7 @@ class PeopleRestageReadableTest {
                     assertNotEquals("each fixture must have a different committed epoch",
                         previousEpoch, epoch)
                     assertEquals("step $step: acquisition belongs to this fixture",
-                        epoch, PeopleScanWorkRuntime.acquire(target)?.use { it.epoch })
+                        epoch, committedPeopleFixtureWorkerEpoch(target, fixture.faces, fixture.host))
                     fixture.drain()
                     val progress = requireNotNull(fixture.faces.progress(epoch))
                     assertEquals("step $step: this fixture's work drained",
@@ -367,4 +385,26 @@ class PeopleRestageReadableTest {
         const val NAME = "Synthetic Restage Person"
         const val MODEL = "ci-restage684-visual-v1"
     }
+}
+
+/**
+ * A non-null global provider alone is not proof of fixture ownership (#1452).
+ * The host's published scope must match the epoch in THIS fixture's store,
+ * and the real worker acquisition must resolve to that epoch. If publication
+ * moved during acquisition, the caller waits for the next committed scope.
+ */
+internal fun committedPeopleFixtureWorkerEpoch(
+    context: Context, store: FaceIndexStore, host: PeopleDiscoveryHost
+): String? {
+    val committed = store.activeEpoch() ?: return null
+    if (!host.scopeCurrent(committed)) return null
+    val acquired = PeopleScanWorkRuntime.acquire(context)?.use {
+        it.epoch to it.scopeCurrent()
+    } ?: return null
+    if (store.activeEpoch() != committed || !host.scopeCurrent(committed)) return null
+    check(acquired.first == committed) {
+        "People fixture worker acquired foreign epoch=${acquired.first}, " +
+            "committed=$committed pid=${android.os.Process.myPid()}"
+    }
+    return committed.takeIf { acquired.second }
 }
