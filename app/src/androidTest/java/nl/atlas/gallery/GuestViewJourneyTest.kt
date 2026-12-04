@@ -440,19 +440,35 @@ class GuestViewViewerEntryTest {
         compose.waitForNode(hasTestTag("atlas-guest-page-0") and hasContentDescription("Photo 1 of 1"))
         // Decline any pinning prompt so the exit runs unpinned here.
         val automation = interactiveUiAutomation()
-        compose.observe(6_000L) {
+        val promptSeen = compose.observe(6_000L) {
             lockState() != ActivityManager.LOCK_TASK_MODE_NONE || findPinButton(automation, false) != null
         }
-        val declined = findPinButton(automation, false)?.first?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        val initialLock = lockState()
+        val declineButton = findPinButton(automation, false)
+        val declined = declineButton?.first?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        Log.i(DIAG1073, "viewer: promptSeen=$promptSeen initialLock=$initialLock " +
+            "declineButton=${declineButton?.second} declined=$declined afterDeclineLock=${lockState()}")
         if (lockState() != ActivityManager.LOCK_TASK_MODE_NONE) shell("am task lock stop")
         compose.awaitThat("unpinned for the viewer exit") { lockState() == ActivityManager.LOCK_TASK_MODE_NONE }
         // A disposed ScreenPinningConfirmation may remain in the WM inventory.
         // Never send Back to ATLAS just because such a record still exists.
-        if (pinPromptFocused()) shell("input keyevent 4")
-        compose.awaitThat("viewer pinning prompt dismissed") { viewerPinPromptDismissed() }
+        val backSent = pinPromptFocused()
+        if (backSent) shell("input keyevent 4")
+        Log.i(DIAG1073, "viewer: backSent=$backSent ${viewerPinPromptDiagnosis().summary}")
+        try {
+            compose.awaitThat("viewer pinning prompt dismissed") { viewerPinPromptDismissed() }
+        } catch (t: Throwable) {
+            logViewerPinFailure("first-await", t)
+            throw t
+        }
         Log.i(PROBE, "viewer: pin prompt declined=$declined windows=[${pinWindows()}]")
         compose.awaitWindowSettled()
-        compose.awaitThat("viewer pinning prompt still dismissed") { viewerPinPromptDismissed() }
+        try {
+            compose.awaitThat("viewer pinning prompt still dismissed") { viewerPinPromptDismissed() }
+        } catch (t: Throwable) {
+            logViewerPinFailure("second-await", t)
+            throw t
+        }
         compose.waitForNode(hasTestTag("atlas-guest-root"))
         compose.waitForNode(hasTestTag("atlas-guest-page-0") and hasContentDescription("Photo 1 of 1"))
         // 200% text: the Exit slab keeps at least 48 dp and stays inside the screen.
@@ -646,6 +662,87 @@ private fun viewerPinPromptDismissed(): Boolean {
     return focus.any { it.startsWith("mCurrentFocus=") && it.contains("nl.atlas.gallery/nl.atlas.gallery.MainActivity") } &&
         focus.any { it.startsWith("mFocusedApp=") && it.contains("nl.atlas.gallery/.MainActivity") } &&
         lockState() == ActivityManager.LOCK_TASK_MODE_NONE
+}
+
+// GUEST-1D (#1073) throwaway diagnostics: read-only, never part of the predicate.
+// ATLAS_WINDOWS is one of the tags the stress lane prints.
+private const val DIAG1073 = "ATLAS_WINDOWS"
+
+private class PinDiagnosis(val summary: String, val windows: String, val focusDump: String)
+
+/** Re-evaluates each condition of [viewerPinPromptDismissed] separately and names every rejection. */
+private fun viewerPinPromptDiagnosis(): PinDiagnosis {
+    val rejected = mutableListOf<String>()
+    val lock1 = lockState()
+    if (lock1 != ActivityManager.LOCK_TASK_MODE_NONE) rejected += "C1 lockState=$lock1 (want NONE=0)"
+    val windows = shell("dumpsys window windows")
+    val header = windows.contains("WINDOW MANAGER WINDOWS")
+    if (!header) rejected += "C2 no 'WINDOW MANAGER WINDOWS' header (len=${windows.length})"
+    val records = windows.split(Regex("""(?m)^\s*Window #\d+ """)).drop(1)
+    if (records.isEmpty()) rejected += "C3 record split empty"
+    val pinRecords = records.filter { it.lineSequence().first().contains("ScreenPinning") }
+    val pinDetail = pinRecords.mapIndexed { i, record ->
+        val first = record.lineSequence().first()
+        val named = first.contains(" ScreenPinningConfirmation}")
+        val noSurface = Regex("""\bmHasSurface=false\b""").containsMatchIn(record)
+        val fields = record.lineSequence().map { it.trim() }.filter { line ->
+            listOf("mHasSurface", "isVisible", "mViewVisibility", "isOnScreen", "mWindowRemovalAllowed",
+                "mRemoveOnExit", "mDestroying", "mRemoved", "mAnimatingExit", "mDrawState", "isReadyForDisplay",
+                "mAttrs=", "ty=", "fl=", "Surface:", "mShownPosition", "mLastShownAlpha", "mDisplayId")
+                .any { line.contains(it) }
+        }.joinToString(" | ").take(1500)
+        if (!named) rejected += "C4 pinRecord[$i] title not ' ScreenPinningConfirmation}': '${first.take(200)}'"
+        if (!noSurface) rejected += "C5 pinRecord[$i] lacks mHasSurface=false"
+        "pinRecord[$i] first='${first.take(200)}' named=$named noSurface=$noSurface fields=[$fields]"
+    }
+    val focusDump = shell("dumpsys window")
+    val focus = focusDump.lineSequence().map { it.trim() }.toList()
+    val current = focus.filter { it.startsWith("mCurrentFocus=") }
+    val focusedApp = focus.filter { it.startsWith("mFocusedApp=") }
+    if (current.none { it.contains("nl.atlas.gallery/nl.atlas.gallery.MainActivity") }) {
+        rejected += "C6 mCurrentFocus not ATLAS MainActivity"
+    }
+    if (focusedApp.none { it.contains("nl.atlas.gallery/.MainActivity") }) {
+        rejected += "C7 mFocusedApp not 'nl.atlas.gallery/.MainActivity'"
+    }
+    val lock2 = lockState()
+    if (lock2 != ActivityManager.LOCK_TASK_MODE_NONE) rejected += "C8 final lockState=$lock2"
+    val summary = "pinDiag verdict=${if (rejected.isEmpty()) "ACCEPT" else "REJECT"} lock=$lock1/$lock2 " +
+        "header=$header records=${records.size} pinRecords=${pinRecords.size} " +
+        "mCurrentFocus=$current mFocusedApp=$focusedApp rejected=$rejected predicate=${viewerPinPromptDismissed()} " +
+        "pins=${pinDetail}"
+    return PinDiagnosis(summary, windows, focusDump)
+}
+
+/** Logs the per-condition breakdown and the raw dumps (synthetic emulator only) in logcat-sized chunks. */
+private fun logViewerPinFailure(where: String, t: Throwable) {
+    val d = viewerPinPromptDiagnosis()
+    Log.e(DIAG1073, "viewer $where FAILED: ${t::class.java.simpleName}: ${t.message?.take(600)}")
+    logChunks("$where summary", d.summary)
+    logChunks("$where focus-lines", d.focusDump.lineSequence().map { it.trim() }
+        .filter { it.startsWith("mCurrentFocus") || it.startsWith("mFocusedApp") || it.startsWith("mFocusedWindow") ||
+            it.contains("mTopFocusedDisplayId") || it.startsWith("mLastFocus") }.joinToString("\n"))
+    logChunks("$where activities", shell("dumpsys activity activities"))
+    logChunks("$where lock-task", shell("dumpsys activity lock-task") + "\n" +
+        shell("dumpsys activity activities").lineSequence().filter { it.contains("ockTask", true) || it.contains("pinn", true) }
+            .joinToString("\n"))
+    logChunks("$where windows-raw", d.windows)
+}
+
+private fun logChunks(label: String, text: String) {
+    val lines = text.lines()
+    var part = 0
+    val buf = StringBuilder()
+    fun flush() {
+        if (buf.isNotEmpty()) Log.i(DIAG1073, "[$label #${part++}]\n$buf")
+        buf.clear()
+    }
+    for (line in lines) {
+        if (buf.length + line.length > 3000) flush()
+        buf.append(line.take(3000)).append('\n')
+    }
+    flush()
+    Log.i(DIAG1073, "[$label] END parts=$part chars=${text.length}")
 }
 
 /**
