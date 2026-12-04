@@ -4702,7 +4702,25 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         }
                         } // Photos subtree
                         if (perfA1Probe != null && albumRoute == null) {
+                            // The host matrix runs after timing. Its opt-in witness
+                            // records only the first decoded photo in this process.
+                            val matrixEnabled = remember {
+                                java.io.File(context.noBackupFilesDir,
+                                    "atlas-pictures-startup-matrix").isFile
+                            }
+                            val matrixFirstDraw = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
                             val photoDraw: (Long) -> Unit = { epoch ->
+                                if (matrixEnabled && epoch == publishedGallery.epoch &&
+                                    epoch >= 0L && visible.isNotEmpty() &&
+                                    publishedGallery.showable(grants) &&
+                                    matrixFirstDraw.compareAndSet(false, true)) {
+                                    val surface = if (originalProportions && ratioReturnToTimeline) "day"
+                                        else if (!originalProportions && timelineEnabled) "square" else "plain"
+                                    val stop = if (surface == "day") ratioDayStop
+                                        else GalleryZoomStop.forDensity(picturesTimelineDensity)
+                                    Log.i("ATLAS_PICTURES_STARTUP",
+                                        "pid=${android.os.Process.myPid()} surface=$surface stop=${stop.name}")
+                                }
                                 if (epoch == publishedGallery.epoch &&
                                     epoch >= 0L && visible.isNotEmpty() &&
                                     publishedGallery.showable(grants) &&

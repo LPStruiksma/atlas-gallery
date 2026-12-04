@@ -169,6 +169,50 @@ class PerfA1CachedFirstFrameBenchmarkTest {
         assertFixtureAndCache()
     }
 
+    private data class StartupCase(val legacy: Int?, val versioned: String?, val expected: String)
+
+    private fun startupCase(): StartupCase {
+        val name = InstrumentationRegistry.getArguments().getString("atlasPicturesStartupCase")
+        return when (name) {
+            "legacy-missing" -> StartupCase(null, null, "MEDIUM")
+            "legacy-3" -> StartupCase(3, null, "LARGE")
+            "legacy-4" -> StartupCase(4, null, "MEDIUM")
+            "legacy-7" -> StartupCase(7, null, "MEDIUM")
+            "legacy-12" -> StartupCase(12, null, "MEDIUM")
+            "legacy-28" -> StartupCase(28, null, "MEDIUM")
+            "legacy-invalid" -> StartupCase(1, null, "MEDIUM")
+            "ORIGINAL", "LARGE", "MEDIUM", "SMALL", "MONTH", "YEAR" ->
+                StartupCase(3, name, requireNotNull(name))
+            "invalid-versioned" -> StartupCase(3, "obsolete", "MEDIUM")
+            else -> error("Unknown Pictures startup case: $name")
+        }
+    }
+
+    @Test fun seedPicturesStartupCase() {
+        phase("matrix-seed")
+        assertTrue(marker.isFile)
+        val case = startupCase()
+        val edit = densityPrefs.edit().remove("photos").remove(picturesZoomKey)
+        case.legacy?.let { edit.putInt("photos", it) }
+        case.versioned?.let { edit.putString(picturesZoomKey, it) }
+        assertTrue(edit.commit())
+        File(target.noBackupFilesDir, "atlas-pictures-startup-matrix").writeText("enabled")
+        val all = rows()
+        GalleryInventoryCacheFile(inventoryFile).write(
+            GalleryMediaGrant(images = true, videos = true, selected = false), all)
+        assertFixtureAndCache()
+    }
+
+    @Test fun verifyPicturesStartupCase() {
+        phase("matrix-verify")
+        val case = startupCase()
+        assertEquals("Pictures migration or saved stop", case.expected,
+            densityPrefs.getString(picturesZoomKey, null))
+        assertEquals("Pictures legacy density must remain untouched", case.legacy,
+            densityPrefs.all["photos"])
+        assertFixtureAndCache()
+    }
+
     @Test fun cleanupOnlyPerfA1Fixture() {
         phase("cleanup")
         assertTrue("Cleanup requires its own fixture marker", marker.isFile)

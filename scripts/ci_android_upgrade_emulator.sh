@@ -873,6 +873,7 @@ run_perf_a1_cached_frame() (
     local phase="$1" method="$2"
     local capture="/tmp/atlas-perf-a1-${phase}.txt"
     adb shell am instrument -w -r -e atlasPerfA1Phase "$phase" \
+      -e atlasPicturesStartupCase "${3:-none}" \
       -e class "nl.atlas.gallery.PerfA1CachedFirstFrameBenchmarkTest#$method" \
       "$RUNNER" > "$capture" 2>&1 || true
     if ! grep -Fq 'OK (1 test)' "$capture"; then
@@ -1065,6 +1066,47 @@ run_perf_a1_cached_frame() (
       p95=v[int((NR*95+99)/100)]
       printf "ATLAS_PERF_A1 aggregate mode=cold n=%d p50_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s invalid_attempts=%d unmeasured_attempts=%d\n", NR, p50, p95, model, api, head, inv, unrep
     }'
+
+  # Separate from timed samples: seed each persisted state, then cold-launch
+  # twice. The second launch proves migration is not repeated. The first
+  # decoded-photo witness reports the actual mounted surface and runtime stop.
+  local case expected surface restart matrix_capture first_draw
+  for case in legacy-missing legacy-3 legacy-4 legacy-7 legacy-12 legacy-28 legacy-invalid \
+      ORIGINAL LARGE MEDIUM SMALL MONTH YEAR invalid-versioned; do
+    case "$case" in
+      legacy-3) expected=LARGE ;;
+      ORIGINAL|LARGE|MEDIUM|SMALL|MONTH|YEAR) expected="$case" ;;
+      *) expected=MEDIUM ;;
+    esac
+    case "$expected" in
+      ORIGINAL|LARGE|MEDIUM) surface=day ;;
+      *) surface=square ;;
+    esac
+    a1_phase matrix-seed seedPicturesStartupCase "$case"
+    for restart in 1 2; do
+      adb shell am force-stop "$pkg"
+      adb logcat -c
+      adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
+      pid="$(adb shell pidof "$pkg" | tr -d '\r')"
+      [[ "$pid" =~ ^[0-9]+$ ]]
+      first_draw=""
+      for attempt in $(seq 1 60); do
+        matrix_capture="$(timeout 30 adb logcat -d -v raw -s ATLAS_PICTURES_STARTUP:I)"
+        first_draw="$(printf '%s\n' "$matrix_capture" | grep "^pid=$pid " | head -1 || true)"
+        [[ -z "$first_draw" ]] || break
+        sleep 1
+      done
+      printf '%s\n' "$matrix_capture" > "ui-evidence/pictures-startup-${case}-${restart}.txt"
+      if [[ "$first_draw" != "pid=$pid surface=$surface stop=$expected" ]]; then
+        cat "ui-evidence/pictures-startup-${case}-${restart}.txt"
+        echo "::error::Pictures startup case=$case restart=$restart expected surface=$surface stop=$expected actual=$first_draw"
+        exit 1
+      fi
+      echo "ATLAS_PICTURES_STARTUP case=$case restart=$restart head=$head $first_draw"
+      adb shell am force-stop "$pkg"
+      a1_phase matrix-verify verifyPicturesStartupCase "$case"
+    done
+  done
 )
 
 if [[ "$SHARD_INDEX" == "0" && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
