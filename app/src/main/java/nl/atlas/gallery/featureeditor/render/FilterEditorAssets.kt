@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featureeditor.render
 
+import android.util.Log
 import nl.atlas.gallery.featureeditor.filter.AtlasFilterCatalogue
 import nl.atlas.gallery.featureeditor.filter.AtlasLut
 import nl.atlas.gallery.featureeditor.filter.CustomFilterStore
@@ -13,12 +14,16 @@ import java.io.InputStream
  * The two LUT implementations share encoded sRGB and R-fastest lattice order. Convert only
  * verified reference samples; the renderer keeps its own wide-gamut residual handling.
  * Conflicting or missing IDs/hashes resolve to null, so strict rendering refuses the edit.
+ * Load exceptions retain their original cause and stack in local diagnostics.
  * As with PlanRenderer, use one instance on the render thread.
  */
 class FilterEditorAssets(
     private val openAsset: (String) -> InputStream,
     private val customStore: CustomFilterStore,
     rasterAssets: EditorAssets = EditorAssets.NONE,
+    private val reportLoadFailure: (Throwable) -> Unit = { failure ->
+        Log.e("AtlasFilterAssets", "Verified LUT load failed", failure)
+    },
 ) : EditorAssets by rasterAssets {
     private val presets = mutableMapOf<String, Lut3D>()
     private var lastCustom: Pair<String, Lut3D>? = null
@@ -38,9 +43,11 @@ class FilterEditorAssets(
                 presets[lutId] ?: AtlasFilterCatalogue.load(lutId, openAsset)?.let(::convert)
                     ?.also { presets[lutId] = it }
             }
-        } catch (_: IOException) {
+        } catch (failure: IOException) {
+            reportLoadFailure(failure)
             null
-        } catch (_: IllegalArgumentException) {
+        } catch (failure: IllegalArgumentException) {
+            reportLoadFailure(failure)
             null
         }
     }
