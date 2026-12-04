@@ -258,6 +258,37 @@ class EvidenceCollectionTest(unittest.TestCase):
                 self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
                 self.assertNotIn("PASS:", proc.stdout)
 
+    # --- #1075: pull on exit never changes the job's status ---
+
+    def test_pull_on_exit_pulls_what_exists(self):
+        files = remote_names("a-shot", "b-shot")
+        proc, copies, outputs = self.run_script("pull-on-exit", files=files)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(outputs, ["a-shot.png", "b-shot.png"])
+
+    def test_pull_on_exit_swallows_failures(self):
+        for label, expected_status, kwargs in (
+            ("failed listing", 1, dict(files=remote_names("a"), list_status=1)),
+            ("failed copy", 3, dict(files=remote_names("a"), read_status=3)),
+            ("no directory", None, dict(dir_exists=False)),
+        ):
+            with self.subTest(label):
+                proc, _, _ = self.run_script("pull-on-exit", **kwargs)
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                if expected_status is not None:  # nothing to pull is not a failure
+                    self.assertIn(f"failed with status {expected_status}", proc.stdout + proc.stderr)
+
+    def test_emulator_script_pulls_evidence_on_any_exit(self):
+        script = Path(__file__).with_name("ci_android_upgrade_emulator.sh").read_text()
+        trap = script.index("trap pull_evidence_on_exit EXIT")
+        suite = script.index("gradle :app:connectedDebugAndroidTest")
+        normal = script.index("evidence_pulled=1")
+        self.assertLess(trap, suite)
+        self.assertLess(suite, normal)
+        trap_body = script[trap - 900:trap]
+        self.assertIn('exit "$status"', trap_body)
+        self.assertIn('pull_exit=$?', trap_body)
+
     def test_unknown_mode_fails_closed(self):
         proc, copies, _ = self.run_script("not-a-mode")
         self.assertNotEqual(proc.returncode, 0)

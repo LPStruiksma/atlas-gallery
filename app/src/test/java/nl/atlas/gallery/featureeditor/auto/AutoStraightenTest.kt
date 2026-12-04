@@ -65,6 +65,16 @@ class AutoStraightenTest {
         )
     }
 
+    @Test fun denseRotatedGridsKeepTheirDominantAngle() {
+        for (horizontal in listOf(true, false)) {
+            for (angle in listOf(-5.0, 4.0)) {
+                val image = grid(512, 384, angle, horizontal, spacing = 16)
+                val suggestion = requireNotNull(AutoStraighten.suggest(image, 512, 384))
+                assertEquals(-angle, suggestion.degrees, 0.5)
+            }
+        }
+    }
+
     private fun grid(width: Int, height: Int, angle: Double, horizontal: Boolean, spacing: Int = 32): ByteArray {
         val radians = angle * PI / 180.0
         val c = cos(radians); val s = sin(radians)

@@ -30,23 +30,55 @@ object AutoStraighten {
         require(width >= 3 && height >= 3) { "Image must be at least 3 by 3" }
         require(width.toLong() * height == luma.size.toLong()) { "Luminance size does not match dimensions" }
 
-        val horizontal = ArrayList<Int>()
-        val vertical = ArrayList<Int>()
+        // One primitive direction plane avoids boxing every dense Sobel edge.
+        val directions = ByteArray(luma.size)
+        var horizontal = 0
+        var vertical = 0
         fun p(x: Int, y: Int) = luma[y * width + x].toInt() and 0xff
         for (y in 1 until height - 1) for (x in 1 until width - 1) {
-            val gx = -p(x - 1, y - 1) + p(x + 1, y - 1) - 2 * p(x - 1, y) +
-                2 * p(x + 1, y) - p(x - 1, y + 1) + p(x + 1, y + 1)
-            val gy = -p(x - 1, y - 1) - 2 * p(x, y - 1) - p(x + 1, y - 1) +
-                p(x - 1, y + 1) + 2 * p(x, y + 1) + p(x + 1, y + 1)
-            val magnitude = hypot(gx.toDouble(), gy.toDouble())
-            if (magnitude < MIN_GRADIENT) continue
-            (if (abs(gy) >= abs(gx)) horizontal else vertical).add(y * width + x)
+            val tl = p(x - 1, y - 1)
+            val tc = p(x, y - 1)
+            val tr = p(x + 1, y - 1)
+            val ml = p(x - 1, y)
+            val mr = p(x + 1, y)
+            val bl = p(x - 1, y + 1)
+            val bc = p(x, y + 1)
+            val br = p(x + 1, y + 1)
+            val gx = -tl + tr - 2 * ml + 2 * mr - bl + br
+            val gy = -tl - 2 * tc - tr + bl + 2 * bc + br
+            // Sobel components are at most 1020; integer squares cannot overflow.
+            if (gx * gx + gy * gy < MIN_GRADIENT_SQUARED) continue
+            val index = y * width + x
+            if (abs(gy) >= abs(gx)) {
+                directions[index] = 1
+                horizontal++
+            } else {
+                directions[index] = 2
+                vertical++
+            }
         }
-        val points = if (horizontal.size >= vertical.size) horizontal else vertical
-        val isHorizontal = points === horizontal
-        if (points.size < maxOf(24, (width + height) / 8)) return null
-        val stride = voteSampleStride(points.size)
-        val sampled = points.filterIndexed { index, _ -> index % stride == 0 }
+        val isHorizontal = horizontal >= vertical
+        val edgeCount = if (isHorizontal) horizontal else vertical
+        if (edgeCount < maxOf(24, (width + height) / 8)) return null
+        val stride = voteSampleStride(edgeCount)
+        val sampledCount = (edgeCount - 1) / stride + 1
+        val sampledX = IntArray(sampledCount)
+        val sampledY = IntArray(sampledCount)
+        val direction: Byte = if (isHorizontal) 1 else 2
+        var skip = 0
+        var sample = 0
+        // Same row-major order and ceiling stride as the previous boxed point list.
+        for (y in 1 until height - 1) for (x in 1 until width - 1) {
+            if (directions[y * width + x] != direction) continue
+            if (skip == 0) {
+                sampledX[sample] = x
+                sampledY[sample] = y
+                sample++
+                skip = stride - 1
+            } else {
+                skip--
+            }
+        }
         val diagonal = hypot(width.toDouble(), height.toDouble()).roundToInt()
         val accumulator = IntArray(diagonal * 2 + 3)
         val scores = DoubleArray(ANGLE_STEPS)
@@ -55,16 +87,16 @@ object AutoStraighten {
             val angle = (-MAX_EVIDENCE_ANGLE + step * ANGLE_STEP) * Math.PI / 180.0
             val nx = if (isHorizontal) -sin(angle) else cos(angle)
             val ny = if (isHorizontal) cos(angle) else sin(angle)
-            for (point in sampled) {
-                val projection = ((point % width) * nx + (point / width) * ny).roundToInt() + diagonal
+            for (i in 0 until sampledCount) {
+                val projection = (sampledX[i] * nx + sampledY[i] * ny).roundToInt() + diagonal
                 accumulator[projection]++
             }
             scores[step] = accumulator.sumOf { it.toDouble() * it }
         }
         val best = scores.indices.maxByOrNull(scores::get) ?: return null
         val runner = scores.indices.filter { abs(it - best) > 4 }.maxOfOrNull(scores::get) ?: 0.0
-        val baseline = sampled.size.toDouble() * sampled.size / accumulator.size + sampled.size
-        val concentration = ((scores[best] - baseline) / (sampled.size.toDouble() * sampled.size) * 12.0).coerceIn(0.0, 1.0)
+        val baseline = sampledCount.toDouble() * sampledCount / accumulator.size + sampledCount
+        val concentration = ((scores[best] - baseline) / (sampledCount.toDouble() * sampledCount) * 12.0).coerceIn(0.0, 1.0)
         val dominance = ((scores[best] - runner) / scores[best]).coerceIn(0.0, 1.0)
         val confidence = (concentration * (dominance * 4.0).coerceAtMost(1.0)).coerceIn(0.0, 1.0)
         if (concentration < 0.08 || dominance < 0.015 || confidence < 0.08) return null
@@ -82,5 +114,5 @@ object AutoStraighten {
     private const val ANGLE_STEP = 0.25
     private const val ANGLE_STEPS = 161
     private const val MAX_POINTS = 8_000
-    private const val MIN_GRADIENT = 80.0
+    private const val MIN_GRADIENT_SQUARED = 80 * 80
 }

@@ -23,7 +23,9 @@ FIXTURES = {
         testTag("atlas-filmstrip")
         testTag("atlas-main-pager")
         atlas-photo-counter
-        userScrollEnabled = currentZoom <= 1.01f
+        val zoomAllowsPaging by remember { derivedStateOf { currentZoom.floatValue <= 1.01f } }
+        userScrollEnabled = zoomAllowsPaging && !stripState.isScrollInProgress &&
+            !detailsShown,
         .windowInsetsPadding(WindowInsets.safeDrawing.only(
             WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
         WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
@@ -102,6 +104,20 @@ class StaticReleaseFloorRegression(unittest.TestCase):
         code, report = self.run_fixture()
         self.assertEqual(code, 0, report)
         self.assertIn('15 of 15 static release checks', report)
+
+    def test_viewer_pager_zoom_boundary_and_other_gates_retained(self):
+        path = 'app/src/main/java/nl/atlas/gallery/GalleryViewer.kt'
+        original = FIXTURES[path]
+        for old, new in (('<= 1.01f', '<= 2f'),
+                         ('zoomAllowsPaging &&', 'true &&'),
+                         ('!stripState.isScrollInProgress &&', 'true &&'),
+                         ('!detailsShown', 'true')):
+            with self.subTest(old=old):
+                changed = original.replace(old, new)
+                self.assertNotEqual(changed, original)
+                code, report = self.run_fixture({path: changed})
+                self.assertNotEqual(code, 0)
+                self.assertIn('FAIL  filmstrip and zoom do not contest swipes', report)
 
     def test_viewer_without_system_bar_insets_fails(self):
         path = 'app/src/main/java/nl/atlas/gallery/GalleryViewer.kt'
