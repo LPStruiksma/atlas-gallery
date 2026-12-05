@@ -607,7 +607,7 @@ media_location_probe_1460() {
   adb shell pm revoke "$pkg" "$location" >>"$dir/grants.txt" 2>&1 || return 1
   diag_full_1110 "$dir/grants.txt" initial-denied adb shell dumpsys package nl.atlas.gallery
   if [[ "$SHARD_INDEX" != 0 ]]; then return 0; fi
-  for mode in full partial denied; do
+  for mode in full partial denied picker; do
     # Revocations happen between instrumentation processes, never inside one.
     for p in "$location" "$images" "$video" "$selected"; do
       adb shell pm revoke "$pkg" "$p" >>"$dir/grants.txt" 2>&1 || return 1
@@ -629,21 +629,26 @@ media_location_probe_1460() {
     diag_full_1110 "$dir/grants.txt" "$mode-after" adb shell dumpsys package nl.atlas.gallery
     diag_full_1110 "$dir/$mode-logcat.txt" "$mode log" adb logcat -d -v threadtime -s ATLAS_LOCATION1460:I
     cat "$dir/$mode-logcat.txt"
-    for phase in before after dialog; do
+    for phase in before after dialog picker-choice picker-grid picker-result settings-app settings-permissions; do
       p="/data/local/tmp/atlas-ui-evidence/diag-1460-$mode-$phase.png"
       if adb shell test -f "$p"; then
         adb pull "$p" "$dir/$mode-$phase.png" || result=1
         adb shell rm "$p" || result=1
-      elif [[ "$phase" != dialog ]]; then
+      elif [[ "$phase" == before || "$phase" == after || ( "$mode" == picker && "$phase" == picker-* ) || ( ( "$mode" == denied || "$mode" == picker ) && "$phase" == settings-* ) ]]; then
         echo "::error::#1460 missing $mode $phase screenshot"
         result=1
       fi
     done
-    p="/data/local/tmp/atlas-ui-evidence/diag-1460-$mode-dialog.txt"
-    if adb shell test -f "$p"; then
-      adb pull "$p" "$dir/$mode-dialog.txt" || result=1
-      adb shell rm "$p" || result=1
-    fi
+    for phase in dialog picker-choice picker-grid picker-result settings-app settings-permissions; do
+      p="/data/local/tmp/atlas-ui-evidence/diag-1460-$mode-$phase.txt"
+      if adb shell test -f "$p"; then
+        adb pull "$p" "$dir/$mode-$phase.txt" || result=1
+        adb shell rm "$p" || result=1
+      elif [[ ( "$mode" == picker && "$phase" == picker-* ) || ( ( "$mode" == denied || "$mode" == picker ) && "$phase" == settings-* ) ]]; then
+        echo "::error::#1460 missing $mode $phase hierarchy"
+        result=1
+      fi
+    done
     if [[ "$status" != 0 ]] || ! grep -Fq 'OK (1 test)' "$dir/$mode-instrumentation.txt" ||
       grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "$dir/$mode-instrumentation.txt"; then
       echo "::error::#1460 $mode permission observation failed; raw output in $dir"
