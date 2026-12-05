@@ -38,4 +38,10 @@ assert.match(test, /Settings\.ACTION_APPLICATION_DETAILS_SETTINGS/);
 assert.match(test, /settings-app/);
 assert.match(test, /settings-permissions/);
 assert.match(script, /picker-choice picker-grid picker-result settings-app settings-permissions/);
+// Settings can expose a clickable row while a previously captured label node is stale.
+assert.match(test, /private fun clickSettingsRow\(/);
+assert.match(test, /clickSettingsRow\("Permissions"\)/);
+assert.match(test, /clickSettingsRow\("Photos and videos"\)/);
+assert.match(test, /settings-photo-detail/);
+assert.match(script, /settings-permissions settings-photo-detail/);
 console.log('PASS: #1460 isolated permission probe wiring');
