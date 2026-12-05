@@ -27,11 +27,12 @@ internal class SharedAdapter(private val transport: ProviderTransport,
     private val slots = mutableMapOf<String, Long>()
     private val scopes = mutableSetOf<AlbumId>()
     private val scopeEpochs = mutableMapOf<AlbumId, Long>()
+    private val readEpochs = mutableMapOf<AlbumId, Long>()
     private var albums: List<AlbumRow> = emptyList()
 
     private class Ticket(val account: Long, val token: SessionToken, val principal: Principal?,
                          val slot: String, val serial: Long, val album: AlbumId?,
-                         val scopeEpoch: Long?, val inviteEpoch: Long?)
+                         val scopeEpoch: Long?, val inviteEpoch: Long?, val readEpoch: Long?)
 
     private fun reset(token: SessionToken?) {
         accountEpoch++
@@ -39,6 +40,7 @@ internal class SharedAdapter(private val transport: ProviderTransport,
         slots.clear()
         scopes.clear()
         scopeEpochs.clear()
+        readEpochs.clear()
         albums = emptyList()
         actor = null
         credential = token
@@ -49,25 +51,30 @@ internal class SharedAdapter(private val transport: ProviderTransport,
     fun listing(): List<AlbumRow> = synchronized(lock) { albums.toList() }
     fun projection(album: AlbumId): Projection = synchronized(lock) { session.projection(album) }
 
-    private fun ticket(slot: String, album: AlbumId? = null, invite: Boolean = false): Ticket? {
+    private fun ticket(slot: String, album: AlbumId? = null, invite: Boolean = false,
+                       bindRead: Boolean = false): Ticket? {
         val token = credential ?: return null
         val next = ++serial
         slots[slot] = next
         return Ticket(accountEpoch, token, actor, slot, next, album,
-            album?.let { scopeEpochs[it] ?: 0L }, inviteEpoch.takeIf { invite })
+            album?.let { scopeEpochs[it] ?: 0L }, inviteEpoch.takeIf { invite },
+            if (bindRead && album != null) readEpochs[album] ?: 0L else null)
     }
     private fun current(t: Ticket): Boolean = accountEpoch == t.account &&
         credential === t.token && actor == t.principal && slots[t.slot] == t.serial &&
         (t.album == null || (scopeEpochs[t.album] ?: 0L) == t.scopeEpoch) &&
-        (t.inviteEpoch == null || t.inviteEpoch == inviteEpoch)
+        (t.inviteEpoch == null || t.inviteEpoch == inviteEpoch) &&
+        (t.readEpoch == null || t.readEpoch == (readEpochs[t.album] ?: 0L))
     private fun invalidate(album: AlbumId, availability: Availability) {
         scopeEpochs[album] = ++serial
+        readEpochs[album] = ++serial
         session.invalidate(album, availability)
         inviteEpoch++
     }
     private fun invalidateAll(availability: Availability) {
         scopes.toList().forEach { invalidate(it, availability) }
         slots.clear()
+        scopes.clear()
         albums = emptyList()
         session.invalidateInvites()
         inviteEpoch++
@@ -92,7 +99,7 @@ internal class SharedAdapter(private val transport: ProviderTransport,
                     key.equals("Cookie", true)) sensitive += value
                 raw["header[$i]:$key"] = value
             }
-            if (response.status != 200 || mime.any { it.second == "application/json" }) {
+            if (!request.path.contains("/media/") || response.status != 200 || mime.any { it.second == "application/json" }) {
                 val body = response.bytes.toString(Charsets.UTF_8)
                 // Secret fields may be echoed even in an invalid envelope.
                 Regex(""""(?:bearer|token|authorization|data)"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"""",
@@ -171,6 +178,9 @@ internal class SharedAdapter(private val transport: ProviderTransport,
             }
             val present = value.albums.map { it.album }.toSet()
             scopes.filter { it !in present }.forEach { invalidate(it, Availability.REVOKED) }
+            val previous = albums.associateBy { it.album }
+            value.albums.filter { row -> previous[row.album]?.let { it.revision != row.revision || it.role != row.role } == true }
+                .forEach { invalidate(it.album, Availability.UNAVAILABLE) }
             scopes.retainAll(present)
             scopes.addAll(present)
             albums = value.albums.toList()
@@ -185,6 +195,7 @@ internal class SharedAdapter(private val transport: ProviderTransport,
             val request = try { ProviderRequests.snapshot(token.token, album, limit) }
                 catch (e: IllegalArgumentException) { return localFailure(e.message ?: "Invalid scope") }
             val key = session.beginRead(album) ?: return localFailure("Cannot bind read")
+            readEpochs[album] = ++serial
             Triple(token, key, request)
         }
         val x = exchange(req)
@@ -205,7 +216,7 @@ internal class SharedAdapter(private val transport: ProviderTransport,
             if (actor == null || item.album !in scopes ||
                 item !in session.projection(item.album).items)
                 return localFailure("Media not in current entitled projection", CommandStatus.DENIED)
-            val token = ticket("media:$item", item.album) ?: return localFailure("No current credential")
+            val token = ticket("media:$item", item.album, bindRead = true) ?: return localFailure("No current credential")
             val request = try { ProviderRequests.media(token.token, item) }
                 catch (e: IllegalArgumentException) { return localFailure(e.message ?: "Invalid item") }
             token to request
@@ -269,7 +280,8 @@ internal class SharedAdapter(private val transport: ProviderTransport,
         val (t, terminal) = synchronized(lock) {
             if (cmd.principal != actor || (receiptAlbum != null && receiptAlbum !in scopes))
                 return localFailure("Command account or recovery scope unavailable", CommandStatus.DENIED)
-            val token = ticket("command", receiptAlbum ?: cmd.album, cmd.kind == Kind.ACCEPT)
+            val token = ticket("command", receiptAlbum ?: cmd.album, cmd.kind == Kind.ACCEPT,
+                bindRead = receiptAlbum != null)
                 ?: return localFailure("No current credential")
             val reserved = session.reserveTerminal(cmd)
                 ?: return localFailure("Command binding unavailable or conflicts", CommandStatus.CONFLICT)
@@ -324,7 +336,11 @@ internal class SharedAdapter(private val transport: ProviderTransport,
                 // Invitation proof is passed only directly to an active local
                 // callback; not retained in outcomes or adapter state.
                 if (wire.bearer != null && handoff != null) {
-                    try { handoff(wire.bearer) }
+                    try {
+                        handoff(wire.bearer)
+                        if (accountEpoch != t.account || credential !== t.token || actor != t.principal)
+                            return@synchronized AdapterResult.Superseded
+                    }
                     catch (e: Exception) {
                         val d = Diagnostic.from(mapOf("reason" to (e.message ?: e.javaClass.name),
                             "trace" to e.stackTraceToString()), setOf(t.token.value, wire.bearer.value))
