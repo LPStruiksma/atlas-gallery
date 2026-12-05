@@ -20,4 +20,12 @@ const probe = script.slice(script.indexOf('media_location_probe_1460() {'), scri
 assert.match(probe, /if \[\[ "\$SHARD_INDEX" != "0" \]\]; then\s+gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace \|\| return 1\s+fi\s+adb install -r "\$NEW"/);
 assert.match(probe, /adb install -r "\$NEW" 2>&1 \| tee "\$dir\/install-app\.txt" \|\| return 1/);
 assert.match(probe, /adb install -r "\$TEST" 2>&1 \| tee "\$dir\/install-test\.txt" \|\| return 1/);
+const copy = readFileSync('app/src/androidTest/java/nl/atlas/gallery/AlbumCopyMetadataTest.kt', 'utf8');
+assert.match(copy, /@MediaLocationProbeOnly\s+@RunWith\(AndroidJUnit4::class\)\s+class GrantedAlbumCopyMetadataTest/);
+assert.match(copy, /assertEquals\("Location grant must match the isolated test premise"/);
+assert.match(copy, /MediaStore\.setRequireOriginal\(sources\[0\]\)/);
+assert.match(script, /-e class nl\.atlas\.gallery\.GrantedAlbumCopyMetadataTest/);
+assert.ok(script.indexOf('if [[ "$mode" == "full" ]]') < script.indexOf('done\n  # Leave the ordinary suite'));
+assert.match(script, /granted-copy-instrumentation\.txt/);
+assert.match(script, /cat "\$dir\/\$mode-logcat\.txt"/);
 console.log('PASS: #1460 isolated permission probe wiring');
