@@ -1,0 +1,68 @@
+# EDIT-6 — Automatic straightening and tone
+
+Status: **pure Kotlin suggestion algorithms implemented**. Render/export and UI integration remain separate work.
+
+## Contract
+
+- Pure Kotlin under `app/src/main/java/nl/atlas/gallery/featureeditor/auto/`; synthetic JVM tests under `app/src/test/java/nl/atlas/gallery/featureeditor/auto/`. No Android UI, Gradle/dependency changes, ML models, or writes to `featureeditor/engine/**`.
+- `AutoStraighten.suggest(luma, width, height): StraightenSuggestion?` operates on a downscaled luminance plane, with a documented pixel representation. Detect consistent horizontal or vertical line evidence (Hough or equivalent gradient voting), report an angle in `-45..45` and meaningful confidence, return `null` for insufficient/ambiguous evidence. Convert an accepted suggestion to `EditOperation.Straighten(id, degrees)` for `EditHistory`. Confirm sign convention and no-op behaviour in tests.
+- `AutoAdjust.suggest(stats): List<EditOperation.Adjust>` uses a documented immutable histogram/statistics representation. Emit deterministic, finite, within-`AdjustParam`-bounds values for exposure, contrast, highlights, shadows, temperature and tint. Stable operation IDs must be suitable for recipes/history. Neutral inputs should be approximately zero.
+- Synthetic tests cover rotated line grids and horizons with maximum absolute angular error 0.5°, texture-only/no-line `null`, under-/over-exposed gradients moving toward mid-grey, white-balance casts, neutral images, determinism, invalid inputs, and bounds.
+- Performance target: both suggestions ≤30 ms each at 512 px long edge on a reproducible JVM benchmark, with machine/JDK, warmup, sample count and percentile documented below. Phone/emulator timings are separate future proof.
+
+## Algorithms
+
+`AutoStraighten` accepts a row-major, stride-free unsigned 8-bit luminance plane. It applies a
+Sobel filter, separates approximately horizontal and vertical evidence, and performs a bounded
+`-20..20` degree Hough projection vote at 0.25 degree resolution. A peak must have both absolute
+line concentration and separation from the next non-neighbouring peak; otherwise the result is
+`null`. The reported angle is the correction (clockwise positive in `EditOperation`), rather than
+the detected source tilt. Ceiling-divided stride keeps **at most 8,000 uniformly selected edge points** in the vote,
+including dense high-contrast 512 px inputs. This prevents a previously unbounded 8,001–15,999
+edge case from overrunning the intended sampling budget. A primitive direction plane and primitive sampled coordinates preserve row-major selection, horizontal tie-breaking, the 80-unit gradient threshold (compared as squared integers), and the full 161-angle vote while eliminating boxed edge lists and per-angle coordinate division.
+
+`ToneStatistics` owns defensive copies of three 256-bin RGB histograms with equal, non-zero sample
+counts. `AutoAdjust` derives mean and 5th/95th percentiles, applies documented neutral targets
+(middle grey and a 5–95% range), and uses channel means for grey-world temperature/tint. It always
+returns the same six stable operation IDs in renderer order and clamps every finite value to its
+`AdjustParam` range.
+
+## Measurement record
+
+Desktop JVM measurement on 2026-11-20: Linux x86_64 container, OpenJDK 21.0.2, Kotlin compiler
+2.0.21. `AutoBenchmarkTest` constructs a 512×384 synthetic grid and neutral histograms, performs
+20 warm-up calls, then records 200 calls per algorithm with `System.nanoTime()`. Run it with:
+
+    gradle :app:testDebugUnitTest --tests nl.atlas.gallery.featureeditor.auto.AutoBenchmarkTest --no-daemon
+
+The repository checkout did not contain `./gradlew`, and the installed Gradle could not resolve the
+future Android Gradle Plugin 8.13.2. Therefore the same benchmark body was compiled directly with
+the installed Kotlin compiler and run with `java`. Results were: auto-straighten median **18.430
+ms**, p95 **20.097 ms**, max **25.807 ms**; auto-tone median **0.042 ms**, p95 **0.150 ms**, max
+**0.312 ms**. The earlier desktop p95 values met the 30 ms target **before the sampling-cap correction**.
+The regression benchmark now also records `straighten-dense` on 512×384 two-pixel stripes;
+record its new timings from a fresh run rather than treating the earlier numbers as exact-head
+measurements. These are reproducible desktop JVM numbers, not hosted-CI or Samsung S24+ measurements.
+
+### Hosted baseline, before dense-loop optimization (2026-11-30)
+
+[Evidence receipt](https://github.com/LPStruiksma/atlas-gallery/issues/1282#issuecomment-7421698388);
+[successful hosted job](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46357677586/job/141645479838).
+Carrier 23414ac8a59673664c2f1a0036a93c210500b49e matched all seven EDIT-6 blobs from
+cd687430fe098bfe5cc086dc7438030a825c1870. Linux amd64 Intel Xeon 6975P-C,
+Eclipse Temurin JDK 17.0.21.1+2, Kotlin 2.4.10, Gradle 8.13; 512×384, 20 warmups,
+200 samples per case, same benchmark body.
+
+| Case | Median (ms) | p95 (ms) | Max (ms) | 30 ms p95 |
+| --- | ---: | ---: | ---: | --- |
+| straighten | 5.878267 | 6.145605 | 10.093213 | pass |
+| straighten-dense | 9.937583 | 36.086013 | 60.65279 | miss |
+| tone | 0.022677 | 0.034032 | 0.061951 | pass |
+
+The dense miss is retained, not attributed to a particular cause without measurement.
+The primitive-loop repair requires a fresh hosted run on matching repaired blobs before
+claiming the target is met. These measurements are not phone timings.
+
+## Parity
+
+The [EDIT-0 ledger](PARITY.md) marks Transform/Auto-straighten and Tone/Auto adjust as planned for M2/M3, with Samsung S24+ specifics still needing device observation. This algorithm unit proves neither Samsung UI parity nor render/export integration.
