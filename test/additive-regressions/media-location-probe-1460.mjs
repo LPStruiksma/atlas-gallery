@@ -44,4 +44,9 @@ assert.match(test, /clickSettingsRow\("Permissions"\)/);
 assert.match(test, /clickSettingsRow\("Photos and videos"\)/);
 assert.match(test, /settings-photo-detail/);
 assert.match(script, /settings-permissions settings-photo-detail/);
+// System UI waits are driven by accessibility changes, not fixed sleeps.
+assert.doesNotMatch(test, /(?:SystemClock|Thread)\.sleep\(/);
+assert.match(test, /setOnAccessibilityEventListener\s*\{/);
+assert.match(test, /setOnAccessibilityEventListener\(null\)/);
+assert.match(test, /changes\.tryAcquire\(/);
 console.log('PASS: #1460 isolated permission probe wiring');
