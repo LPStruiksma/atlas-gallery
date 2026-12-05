@@ -470,8 +470,16 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
         grep -E 'INSTRUMENTATION_STATUS: (test|stack)=|^Error in |^Tests run|^FAILURES|AssertionError|Exception' \
           "$stress_out" | cut -c1-600 | head -60 || true
       fi
+      # #1490 throwaway probe: keep every run's complete raw record (all
+      # buffers incl. events, plus the instrumentation output) as an artifact.
+      mkdir -p ui-evidence
+      stress_raw="ui-evidence/diag-1490-shard${SHARD_INDEX}-${stress_target##*.}-run${stress_run}.txt"
+      { echo "== instrumentation output"; cat "$stress_out";
+        echo "== adb logcat -d -b all -v threadtime,uid (exit status follows)";
+        timeout 60 adb logcat -d -b all -v threadtime,uid 2>&1; echo "__ATLAS_EXIT_STATUS__=$?"; } > "$stress_raw" || true
+      echo "STRESS raw record: $stress_raw ($(wc -c < "$stress_raw") bytes)"
       echo "::group::STRESS $stress_target run $stress_run logcat"
-      timeout 30 adb logcat -d -v time -s ATLAS_TESTKIT:V ATLAS_PERF602:V ATLAS_PINCH:V ATLAS_GROUP_IME:V ATLAS_EDIT2:V \
+      timeout 30 adb logcat -d -v time -s ATLAS_GUEST:V ATLAS_GUEST_PROBE:V ATLAS_TESTKIT:V ATLAS_PERF602:V ATLAS_PINCH:V ATLAS_GROUP_IME:V ATLAS_EDIT2:V \
         ATLAS_TOUCH1:V ATLAS_WINDOWS:V AtlasSystemWindows:V AtlasUiWait:E ImeTracker:I || true
       echo "::endgroup::"
     done

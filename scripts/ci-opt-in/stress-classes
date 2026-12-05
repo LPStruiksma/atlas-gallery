@@ -1,0 +1,3 @@
+4 nl.atlas.gallery.GuestViewDarkJourneyTest#selectionEntryConfinesToChosenPhotosUntilDeviceCredential
+4 nl.atlas.gallery.GuestViewViewerEntryTest#viewerEntryShowsExactlyThePhotoOnScreen
+4 nl.atlas.gallery.GuestViewLightJourneyTest#selectionEntryConfinesToChosenPhotosUntilDeviceCredential

@@ -196,20 +196,28 @@ abstract class GuestViewSelectionJourney(private val dark: Boolean, private val 
         compose.waitForNode(hasTestTag("atlas-guest-root"))
 
         // Exit → system confirmation → cancel keeps guest.
+        CredDiag.start("$theme selection")
+        try {
+        CredDiag.mark("$theme exit#1 tap")
         compose.tap(hasTestTag("atlas-guest-exit"))
         val prompt = credentialScreen()
+        CredDiag.mark("$theme exit#1 credentialScreen opened=${prompt.opened}")
         Log.i(PROBE, "API ${android.os.Build.VERSION.SDK_INT} $theme credential screen while " +
             "lockTaskModeState=${lockState()}: $prompt")
         assertTrue("system credential screen opened: ${describeFocus()}", prompt.opened)
         // Back first hides the PIN keyboard, then cancels the confirmation.
         var backs = 0
         while (credentialOnTop() && backs < 4) {
-            shell("input keyevent 4")
+            CredDiag.mark("$theme back#${backs + 1} send")
+            val backOut = shell("input keyevent 4")
+            CredDiag.mark("$theme back#${backs + 1} input returned out='${backOut.trim()}'")
             backs++
-            compose.observe(4_000L) { !credentialOnTop() }
+            val closed = compose.observe(4_000L) { !credentialOnTop() }
+            CredDiag.mark("$theme back#$backs observe closed=$closed")
         }
         Log.i(PROBE, "credential cancelled with $backs Back press(es)")
         compose.awaitCredentialClosed()
+        CredDiag.mark("$theme exit#1 awaitCredentialClosed done")
         compose.awaitWindowSettled()
         compose.waitForNode(hasTestTag("atlas-guest-root"))
         assertOwnerChromeGone()
@@ -217,10 +225,21 @@ abstract class GuestViewSelectionJourney(private val dark: Boolean, private val 
         assertTrue(GuestGuardCheck.guest(store().boot()))
 
         // Exit again → correct device PIN → the owner's gallery returns.
+        CredDiag.mark("$theme exit#2 tap")
         compose.tap(hasTestTag("atlas-guest-exit"))
-        assertTrue("credential screen again: ${describeFocus()}", credentialScreen().opened)
+        CredDiag.mark("$theme exit#2 tap returned")
+        val again = credentialScreen()
+        CredDiag.mark("$theme exit#2 credentialScreen opened=${again.opened} focus=${again.focus}")
+        assertTrue("credential screen again: ${describeFocus()}", again.opened)
         compose.submitSelectionCredential()
         compose.awaitThat("guest view ended in the store") { store().boot() == GuestBoot.Owner }
+        CredDiag.mark("$theme store Owner")
+        } catch (failure: Throwable) {
+            CredDiag.failure("$theme selection", failure)
+            throw failure
+        } finally {
+            CredDiag.stop("$theme selection")
+        }
         // Ending screen pinning on a device with a screen lock locks the device
         // (the system's "lock device when unpinning" default); unlock it again.
         val lockedByUnpin = compose.unlockIfLocked()
@@ -464,14 +483,29 @@ class GuestViewViewerEntryTest {
                 exit.right <= root.right && exit.bottom <= root.bottom)
         captureGuest(compose.activityRule.scenario, "guest-589-light-c-viewer-font200.png")
 
+        CredDiag.start("viewer")
+        try {
+        CredDiag.mark("viewer exit tap")
         compose.tap(hasTestTag("atlas-guest-exit"))
         compose.awaitThat("the system credential screen") { credentialOnTop() }
+        CredDiag.mark("viewer credentialOnTop")
         compose.awaitThat("the PIN field focused") { credentialFocused() }
-        shell("input text $PIN")
-        shell("input keyevent 66")
+        CredDiag.mark("viewer credentialFocused; sending PIN text (value omitted)")
+        val textOut = shell("input text $PIN")
+        CredDiag.mark("viewer input text returned out='${textOut.trim()}'")
+        val enterOut = shell("input keyevent 66")
+        CredDiag.mark("viewer input enter returned out='${enterOut.trim()}'")
         // Read no Compose tree while the system screen covers the activity.
         compose.awaitCredentialClosed()
+        CredDiag.mark("viewer credential closed")
         compose.awaitThat("guest view ended in the store") { store.boot() == GuestBoot.Owner }
+        CredDiag.mark("viewer store Owner")
+        } catch (failure: Throwable) {
+            CredDiag.failure("viewer", failure)
+            throw failure
+        } finally {
+            CredDiag.stop("viewer")
+        }
         compose.awaitWindowSettled()
         compose.awaitThat("the viewer back on the same photo", 30_000L) {
             compose.exists(hasTestTag("atlas-viewer-more"))
@@ -579,8 +613,10 @@ private fun ComposeTestRule.submitSelectionCredential() {
             credentialOnTop() && credentialFocused() && credentialImeShown() && credentialFocused()
         }
     }
+    CredDiag.mark("selection submit ready; sending PIN text (value omitted)")
     shell("input text $PIN")
     shell("input keyevent 66")
+    CredDiag.mark("selection submit enter returned")
     // Never retry the PIN or treat a covering ANR as credential success.
     var exitAnrHandled = false
     awaitThat("selection credential screen to close", 30_000L) {
@@ -865,5 +901,122 @@ class GuestExistingActivityTest {
             second?.let { activity -> instrumentation.runOnMainSync { if (!activity.isFinishing) activity.finish() } }
         }
         return earlier
+    }
+}
+
+/**
+ * #1490 read-only diagnostic (throwaway branch claude/stress-1490-diag, never a PR).
+ * Marks are cheap timestamped log lines on the test thread; a background sampler
+ * records focus, IME, lock-task, keyguard and the non-ATLAS windows'
+ * accessibility trees (password/edit fields as length only) whenever they
+ * change; the failure path dumps full system state. No input and no waits are
+ * added to the test thread except the marks themselves.
+ */
+private object CredDiag {
+    private const val TAG = "ATLAS_WINDOWS"
+    private val seq = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var running = false
+    @Volatile private var thread: Thread? = null
+
+    private fun stamp() = "up=${android.os.SystemClock.uptimeMillis()} wall=${System.currentTimeMillis()}"
+
+    fun mark(label: String) {
+        Log.i(TAG, "1490 mark#${seq.incrementAndGet()} ${stamp()} $label")
+    }
+
+    fun start(label: String) {
+        stop("restart")
+        running = true
+        mark("$label sampler start")
+        thread = Thread {
+            var last = ""
+            var lastLogged = 0L
+            var samples = 0
+            while (running) {
+                val line = runCatching { sample() }.getOrElse { "sample failed ${it.javaClass.name}: ${it.message}" }
+                samples++
+                val now = android.os.SystemClock.uptimeMillis()
+                if (line != last || now - lastLogged > 2_000L) {
+                    Log.i(TAG, "1490 sample#$samples ${stamp()} ${if (line == last) "(unchanged) " else ""}$line")
+                    last = line
+                    lastLogged = now
+                }
+                try { Thread.sleep(50) } catch (_: InterruptedException) { break }
+            }
+        }.apply { isDaemon = true; name = "cred-diag-1490"; start() }
+    }
+
+    fun stop(label: String) {
+        val t = thread ?: return
+        running = false
+        t.interrupt()
+        runCatching { t.join(3_000L) }
+        thread = null
+        mark("$label sampler stop")
+    }
+
+    private fun sample(): String {
+        val window = shell("dumpsys window").lineSequence().map { it.trim() }
+            .filter { it.startsWith("mCurrentFocus=") || it.startsWith("mFocusedApp=") }
+            .distinct().joinToString(" | ")
+        val ime = shell("dumpsys input_method").lineSequence().map { it.trim() }
+            .filter { it.startsWith("mInputShown=") || it.startsWith("mCurFocusedWindowName=") ||
+                it.startsWith("mCurrentFocusedWindow") || it.contains("mImeWindowVis=") ||
+                it.startsWith("mServedView=") || it.startsWith("mCurClient=") }
+            .map { it.take(160) }.distinct().take(8).joinToString(" | ")
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val lock = ctx.getSystemService(ActivityManager::class.java).lockTaskModeState
+        val keyguard = ctx.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+        return "focus[$window] ime[$ime] lockTask=$lock keyguard=$keyguard a11y[${credentialTree()}]"
+    }
+
+    /** Non-ATLAS windows' trees: text for ordinary nodes, only length for password/edit fields. */
+    private fun credentialTree(): String {
+        val own = InstrumentationRegistry.getInstrumentation().targetContext.packageName
+        val automation = interactiveUiAutomation()
+        val out = StringBuilder()
+        val windows = runCatching { automation.windows }
+            .getOrElse { return "windows failed ${it.javaClass.name}: ${it.message}" }
+        for (w in windows) {
+            val root = w.root ?: continue
+            val pkg = root.packageName?.toString()
+            if (pkg == own || pkg == "com.android.launcher3") continue
+            out.append("{win id=${w.id} type=${w.type} title='${w.title}' pkg=$pkg active=${w.isActive} focused=${w.isFocused}")
+            val pending = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+            pending.addLast(root to 0)
+            var n = 0
+            while (pending.isNotEmpty() && n < 60) {
+                val (node, depth) = pending.removeFirst()
+                n++
+                val id = node.viewIdResourceName?.substringAfter(":id/")
+                val text = node.text?.toString()
+                val shown = when {
+                    node.isPassword || node.className?.toString()?.endsWith("EditText") == true ->
+                        " field(pw=${node.isPassword} len=${text?.length ?: 0} focused=${node.isFocused} editable=${node.isEditable})"
+                    !text.isNullOrBlank() -> " '${text.take(60)}'"
+                    else -> ""
+                }
+                if (id != null || shown.isNotEmpty()) out.append(" [$id$shown]")
+                if (depth < 10) for (i in 0 until node.childCount) node.getChild(i)?.let { pending.addLast(it to depth + 1) }
+            }
+            out.append("}")
+        }
+        return out.toString()
+    }
+
+    fun failure(label: String, failure: Throwable) {
+        mark("$label FAILURE ${failure.javaClass.name}: ${failure.message?.take(300)}")
+        for (cmd in listOf("dumpsys activity activities", "dumpsys window windows", "dumpsys input_method",
+                "dumpsys input", "dumpsys biometric")) {
+            val text = runCatching { shell(cmd) }.getOrElse { "read failed ${it.javaClass.name}: ${it.message}" }
+            val lines = text.lines()
+            Log.i(TAG, "1490 dump begin '$cmd' ${stamp()} lines=${lines.size} chars=${text.length}")
+            // Paced so logcat keeps every chunk (bursts drop their tail on this image).
+            lines.chunked(20).forEachIndexed { i, chunk ->
+                Log.i(TAG, "1490 dump '$cmd' chunk=$i\n" + chunk.joinToString("\n"))
+                try { Thread.sleep(8) } catch (_: InterruptedException) { }
+            }
+            Log.i(TAG, "1490 dump end '$cmd'")
+        }
     }
 }
