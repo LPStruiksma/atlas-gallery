@@ -2337,7 +2337,10 @@ try:
              "provider-reboot-invalid", "recipient reboot retention missing")
         def package_identity(pkg):
             dump = shell("dumpsys", "package", pkg)
-            lines = [l.strip() for l in dump.splitlines()
+            # PackageSignatures{<object id> ...} carries a per-boot Java object
+            # identity (observed on API29); compare the signer digests, not it.
+            lines = [re.sub(r"PackageSignatures\{[0-9a-f]+ ", "PackageSignatures{", l.strip())
+                     for l in dump.splitlines()
                      if re.match(r"\s*(codePath|firstInstallTime|lastUpdateTime|signatures|versionCode|userId|appId)=", l)]
             need(len(lines) >= 4, "provider-reboot-invalid", "package identity unreadable for " + pkg)
             return (uid(pkg), shell("pm", "path", pkg), tuple(lines))
