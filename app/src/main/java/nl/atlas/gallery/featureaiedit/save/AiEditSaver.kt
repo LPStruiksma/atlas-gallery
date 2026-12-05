@@ -226,8 +226,9 @@ internal class AiEditSaver(
             if (current.journalIds.isNotEmpty())
                 throw AiEditSaveUncertainException(current, "UNRESOLVED_PRIOR_SAVE")
         } else {
-            if (acknowledgement.acceptanceKey != key || acknowledgement.journalIds != current.journalIds ||
-                acknowledgement.legacyIds != current.legacyIds || !acknowledgement.consume())
+            val unused = acknowledgement.consume()
+            if (!unused || acknowledgement.acceptanceKey != key || acknowledgement.journalIds != current.journalIds ||
+                acknowledgement.legacyIds != current.legacyIds)
                 throw AiEditSaveUncertainException(current, "ACKNOWLEDGEMENT_MISMATCH")
             lineageStore.acknowledgeLegacy(current.legacyIds)
         }
@@ -323,8 +324,8 @@ internal class AiEditSaver(
     suspend fun save(
         candidate: AiEditCandidate,
         onRefresh: () -> Unit = {},
-        onFocus: (Uri) -> Unit = {},
-        acknowledgement: AiEditSaveChallenge? = null
+        acknowledgement: AiEditSaveChallenge? = null,
+        onFocus: (Uri) -> Unit = {}
     ): AiEditSaveResult {
         val result = withContext(Dispatchers.IO) {
             saveMutex.withLock {
@@ -554,5 +555,14 @@ internal class AiEditSaver(
 
     companion object {
         private val saveMutex = Mutex()
+
+        internal fun reportAdapterFailure(reason: String, failure: Throwable, sensitive: List<String>) {
+            var detail = java.io.StringWriter().also {
+                failure.printStackTrace(java.io.PrintWriter(it))
+            }.toString()
+            for (value in sensitive.filter { it.isNotEmpty() }.sortedByDescending { it.length })
+                detail = detail.replace(value, "[private]")
+            Log.w("AiEditSaver", "$reason\n$detail")
+        }
     }
 }

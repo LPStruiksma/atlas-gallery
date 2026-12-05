@@ -211,7 +211,8 @@ private fun StudioTopBar(state: SwapPersonUiState, machine: SwapPersonMachine) {
                 }
             }
         }
-        val canSave = state.selectedVersion?.status == VersionStatus.READY && state.save != SwapSave.Saving
+        val canSave = state.selectedVersion?.status == VersionStatus.READY &&
+            state.save != SwapSave.Saving && state.save !is SwapSave.Uncertain
         TextButton(machine::save, Modifier.heightIn(min = 48.dp).testTag("swap-save"), enabled = canSave) {
             if (state.save == SwapSave.Saving) CircularProgressIndicator(Modifier.size(18.dp), color = SwapColors.Accent, strokeWidth = 2.dp)
             else Text("Save", color = if (canSave) SwapColors.Accent else SwapColors.OnCanvasMuted,
@@ -344,6 +345,10 @@ private fun StudioCanvasMessages(state: SwapPersonUiState, machine: SwapPersonMa
             tag = "swap-too-few")
         state.save is SwapSave.Saved -> CanvasMessage("Saved as a copy", modifier,
             primary = "View" to { onView((state.save as SwapSave.Saved).handle) }, tag = "swap-saved")
+        state.save is SwapSave.Uncertain -> CanvasMessage(
+            "Previous save may have completed. Check your gallery before saving another copy.", modifier,
+            primary = "Save another copy" to machine::confirmNewCopy,
+            secondary = "Cancel" to machine::cancelNewCopy, tag = "swap-save-uncertain")
         state.save == SwapSave.Failed -> CanvasMessage("Couldn't save this copy.", modifier,
             primary = "Try again" to machine::save, tag = "swap-save-failed")
     }
