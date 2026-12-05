@@ -104,19 +104,20 @@ Kit code that the system starts must be plain Java on `android.*` only. The syst
 
 ## When the full emulator run starts
 
-The full suite (~48 min) is not part of every push or every label. The flow, from goal #986 (U5, #990):
+The full suite (~48 min) runs only where it can catch something. The flow (goal #986, made automatic by owner decision, Lukas 2026-11-29: atlas-gallery is public, so Actions minutes are free; skip only what cannot affect the APK):
 
-1. A push to a PR runs the build and the JVM tests only. `next:review` and `ready_for_review` start no emulator run.
-2. Review reads the code on the build-green head. Findings go back to Dev with no emulator run spent.
-3. When the code verdict is "CLEAN pending CI", Review adds the label `emulator:run` (Dev may add it on request). `review-emulator-trigger.yml` then dispatches `build-apk.yml` once on the PR branch with `run_ui_tests=true`, and removes the label. It refuses a draft and a head that moved after the label was added; both leave no run and need the label again.
-4. A new head needs `emulator:run` again. Adding it twice on one head starts one run at a time: the second dispatch cancels the first.
+0. **Local first.** Before opening or updating a PR, a seat that can run a shell sets up the toolchain with `scripts/dev/seat-android-setup.sh` ([#1246](https://github.com/LPStruiksma/atlas-gallery/pull/1246)), then runs `gradle :app:testDebugUnitTest :app:assembleDebug` and, for a UI change, renders its state frames on the JVM (Robolectric/Roborazzi, [#1245](https://github.com/LPStruiksma/atlas-gallery/issues/1245)). The PR body lists the commands and results. Local runs find the cheap failures before CI does; they never replace exact-head CI, which stays the final gate. JVM renders count as design and pre-build state frames for stateless screens; device behavior (gestures, MediaStore, permissions, lifecycle) still needs the emulator run.
+1. Every app/Gradle/emulator-CI-triggering push to a non-draft PR runs the build and the JVM tests. In the same run, `scripts/ci_emulator_scope.py` reads the changed paths of the test merge commit (both names for a rename, with NUL separators) and starts the emulator suite automatically unless every path is outside the app and emulator/build trigger paths or confined to the JVM test source set (`app/src/test/**`). All production source, resources, assets, the manifest, `androidTest`, Gradle files, deleted production source, emulator workflows and scripts (including the classifier and its tests) start it. A plain Kotlin/Java file without Compose may still be reached from Android runtime; the classifier cannot prove rule-7 isolation from paths or source markers, so even a potentially eligible production-source change runs automatically. The rule-7 exemption remains an independent Review decision for heads where no emulator run applies; it cannot erase a dispatched run. Any doubt (no merge commit, unreadable diff/file) starts the suite, retaining the underlying error in the CI log. A draft PR never starts it; marking it ready for review does.
+2. Review reads the code; findings go back to Dev. The emulator run is usually done by the time Review gets there.
+3. `emulator:run` is now only a manual re-run: Review or Dev adds it to rerun the suite on the same head (for example after a known flake), or to force a run on a head the scope script skipped. `review-emulator-trigger.yml` dispatches `build-apk.yml` once with `run_ui_tests=true` and removes the label; it refuses a draft and a head that moved after the label was added.
+4. A new push starts a new automatic run; the per-ref concurrency group cancels the run on the older head.
 5. Review's receipt names the exact head and the green `emulator-ui` run on it. A red run goes back to Dev (known flakes per `docs/agents/known-flakes.md` in AutoDev); without a green `emulator-ui` run on the exact head there is no CLEAN receipt, so no merge (except for a subsequent PR meeting the owner-authorized rule 7, or a docs-only PR as defined there). The merge join itself still treats a skipped check as passing, so this rule lives in the Review receipt.
-6. UI pull requests still need their rendered evidence from that run. To check only the evidence classes while reviewing, use the stress lane below on a throwaway branch (about 8 minutes). It never replaces the full run on the PR head.
+6. UI pull requests still need their rendered evidence from the emulator run. To check only the evidence classes while reviewing, use the stress lane below on a throwaway branch (about 8 minutes). It never replaces the full run on the PR head.
 
 
 7. **Prospective JVM-only exemption (owner-authorized policy).** This is a change to the Review-side promotion gate, not a change to GitHub required checks or the merge join. It takes effect only after Lukas explicitly approves and merges the policy PR, following independent Review under the preceding live rule 5. A candidate cannot apply this exemption to its own review or use it to authorize itself.
 
-   For a subsequent code PR, Review may omit dispatch of `emulator:run` only if **all** of the following hold on the exact candidate head:
+   For a subsequent code PR, Review may accept a head with no emulator run (the scope script skipped it, or no run applies) only if **all** of the following hold on the exact candidate head:
 
    - The unit explicitly says `UI: no`. The diff and its affected call sites/dependencies positively establish that the changed production behavior runs on a plain JVM and is isolated from Android runtime and instrumented behavior (for example, an unwired, dormant pure-Kotlin algorithm with synthetic inputs). Absence of UI files or presence of JVM tests alone is not evidence of isolation; Android stubs/mocks cannot establish device behavior.
    - The diff does not change `androidTest`, Android resources or manifests, Gradle/build configuration, Compose/UI code, navigation or DI wiring, Android framework calls, MediaStore/ContentResolver or other providers, permissions, activity/process lifecycle, Android persistence/storage, device I/O, or emulator/CI workflows, scripts or evidence. Runtime-facing changes remain under rule 5 even when labelled `UI: no`.
@@ -147,6 +148,10 @@ Each line runs as its own instrumentation run, on both shards (two independent e
 
 For cross-branch failure triage, run `python3 scripts/emulator_flake_census.py` (last three UTC days), or pass `SINCE_ISO` and optional `--until` to reproduce a fixed window. `--json` emits machine-readable counts and `--test Class.method` adds matching run/job links. Counts are per distinct shard job from the latest run attempt; missing logs are reported separately and cause a nonzero exit, not an infrastructure-failure classification. The script uses public GitHub REST endpoints without credentials; anonymous API limits or unavailable logs can prevent a complete census. Run the offline regression with `python3 -m unittest discover -s scripts -p 'test_emulator_flake_census.py'`.
 
+## When JVM unit tests fail
+
+On a failed Actions run, open the `build` job's Artifacts section and download `ATLAS-jvm-test-report` for the HTML and XML test reports.
+
 ## When an emulator test fails
 
 1. Read the failing step's own message first: `awaitThat`, and `tap` print what was on screen and the device state.
@@ -165,3 +170,9 @@ For cross-branch failure triage, run `python3 scripts/emulator_flake_census.py` 
 ```
 ATLAS_UI_DEBT_WRITE=1 node test/additive-regressions/ui-test-reliability.mjs
 ```
+
+### Day-row fling measurement (#1440)
+
+`DayRowsEvidenceTest.flingFrameTimesOn150kLibrary` bypasses the Compose test rule and launches a normal Android activity for each arm (four-column squares, ORIGINAL, LARGE, MEDIUM), with the same 150,000 synthetic records and 64 image files. Memory caches are cleared per arm; disk cache is uncontrolled. The window uses the real Android frame clock, real touchscreen throws (13 steps spaced by 16 ms), and waits for visible content and for each throw to move and settle on physical frames. Setup and inter-throw idle are outside the measured timestamp intervals.
+
+The schema-2 `ATLAS_SCALE 661-day-rows json` report requires at least 300 usable completed window frames **per arm**. It reports p50/p90/p99 render durations, janky frames and percentage using each frame's platform deadline (API 31+, otherwise the display refresh period), refresh rate, invalid samples and dropped metric callbacks, and percentage-point deltas versus squares. Separate `661-day-rows throw` lines retain each throw's position change, callback counts and usable sample count without overflowing one logcat line. First-draw and out-of-interval metrics are excluded. Fewer than 300 frames is an evidence failure, not a jank threshold. Emulator jank is diagnostic only: a day-stop delta over one percentage point requires profiling and before/after evidence under #1440; it is not an emulator pass/fail performance gate. Real S24+ acceptance remains separate.

@@ -47,6 +47,8 @@ import nl.atlas.gallery.featureidentity.engine.FaceBox
 import nl.atlas.gallery.featureidentity.engine.IdentityEditEngine
 import nl.atlas.gallery.featureidentity.engine.IdentityReferenceSet
 import nl.atlas.gallery.featureidentity.engine.TargetFace
+import nl.atlas.gallery.featureidentity.install.IdentityModelInstaller
+import nl.atlas.gallery.featureidentity.install.InstallProgress
 import nl.atlas.gallery.featureidentity.local.HyperSwapNetwork
 import nl.atlas.gallery.featureidentity.local.IdentityModelManifest
 import nl.atlas.gallery.featureidentity.local.IdentityModelStore
@@ -438,10 +440,14 @@ internal class AtlasSwapPersonHost(
         else SwapSetupStatus.Needed(ceil(IdentityModelManifest.downloadBytes / 1_000_000.0).toInt())
 
     /**
-     * The downloader is IDS-19 (#619). Until it lands this host never fakes a successful install:
-     * it reports the download as not done, so the sheet stays honest.
+     * #1203: the user's Download / Try again starts the IDS-19 installer (#619) and follows its
+     * WorkManager run to the end. True only when every model file is verified on disk.
      */
-    override fun download(onProgress: (Float) -> Unit): Boolean = setupStatus() == SwapSetupStatus.Ready
+    override fun download(onProgress: (Float) -> Unit): Boolean {
+        if (setupStatus() == SwapSetupStatus.Ready) return true
+        IdentityModelInstaller.get(app).startAndAwait { state -> InstallProgress.fraction(state)?.let(onProgress) }
+        return setupStatus() == SwapSetupStatus.Ready
+    }
 
     // ---- S8 choose photos ----
 
