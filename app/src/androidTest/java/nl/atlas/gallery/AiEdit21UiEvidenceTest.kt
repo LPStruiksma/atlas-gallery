@@ -585,70 +585,105 @@ class AiEdit21UiEvidenceTest {
         // MainActivity.onCreate calls applyAtlasSystemBars; this is still a synthetic
         // ComponentActivity, not a claim of full production Activity equivalence.
         // Preserve the original bare accepted render names and assertions.
-        var keyboardFailure: AssertionError? = null
-        for (productionBars in listOf(false, true)) {
-            for (theme in listOf(false, true)) {
-                val arm = "${if (productionBars) "production-bars" else "bare"}-${if (theme) "dark" else "light"}"
-                compose.runOnIdle {
-                    dark = theme; fontScale = 1.3f
-                    if (productionBars) applyAtlasSystemBars(compose.activity.window, theme)
-                }
-                set(composing.copy(prompt = "Make the sky a warm sunset and keep the trees, the people and the " +
-                    "shadows exactly as they are, with a soft haze"))
-                var armFailure: AssertionError? = null
-                try {
-                    keyboardSample("$arm-before-tap", readComposeInsets)
-                    compose.tap(hasTestTag("atlas-ai-edit-prompt"))
-                    keyboardSample("$arm-after-tap", readComposeInsets)
-                    compose.typeText(hasTestTag("atlas-ai-edit-prompt"), " please", KeyboardAfter.Shown)
-                    keyboardSample("$arm-shown", readComposeInsets)
-                    val name = if (productionBars) "b-keyboard-production-bars-long-prompt" else "b-keyboard-long-prompt"
-                    var look = 0
-                    shot(name) {
-                        redrawResumedWindows()
-                        compose.awaitScreenStill("AIE-21 long prompt with IME")
-                        val stage = "$arm-settled-${++look}"
-                        keyboardSample("$stage-before-frame", readComposeInsets)
-                        val raw = keyboardDiagnosticFrame(stage)
-                        var assertionFailure: Throwable? = null
-                        try {
-                            keyboardSample("$stage-after-frame", readComposeInsets)
-                            assertKeyboardLayout()
-                        } catch (failure: Throwable) {
-                            assertionFailure = failure
-                            throw failure
-                        } finally {
+        val originalBars = compose.runOnIdle {
+            val w = compose.activity.window
+            val controller = androidx.core.view.WindowCompat.getInsetsController(w, w.decorView)
+            Triple(w.statusBarColor to w.navigationBarColor,
+                controller.isAppearanceLightStatusBars, controller.isAppearanceLightNavigationBars)
+        }
+        var keyboardFailure: Throwable? = null
+        try {
+            for (productionBars in listOf(false, true)) {
+                for (theme in listOf(false, true)) {
+                    val arm = "${if (productionBars) "production-bars" else "bare"}-${if (theme) "dark" else "light"}"
+                    compose.runOnIdle {
+                        dark = theme; fontScale = 1.3f
+                        if (productionBars) applyAtlasSystemBars(compose.activity.window, theme)
+                    }
+                    set(composing.copy(prompt = "Make the sky a warm sunset and keep the trees, the people and the " +
+                        "shadows exactly as they are, with a soft haze"))
+                    var armFailure: Throwable? = null
+                    try {
+                        keyboardSample("$arm-before-tap", readComposeInsets)
+                        compose.tap(hasTestTag("atlas-ai-edit-prompt"))
+                        keyboardSample("$arm-after-tap", readComposeInsets)
+                        compose.typeText(hasTestTag("atlas-ai-edit-prompt"), " please", KeyboardAfter.Shown)
+                        keyboardSample("$arm-shown", readComposeInsets)
+                        var look = 0
+                        val checkLayout: () -> Unit = {
+                            redrawResumedWindows()
+                            compose.awaitScreenStill("AIE-21 long prompt with IME")
+                            val stage = "$arm-settled-${++look}"
+                            keyboardSample("$stage-before-frame", readComposeInsets)
+                            val raw = keyboardDiagnosticFrame(stage)
+                            var assertionFailure: Throwable? = null
                             try {
-                                writeKeyboardDiagnosticFrame(stage, raw)
-                            } catch (captureFailure: Throwable) {
-                                Log.e("ATLAS_EVIDENCE", "diag-1508 $stage raw frame write failed", captureFailure)
-                                if (assertionFailure != null) assertionFailure.addSuppressed(captureFailure)
-                                else throw captureFailure
+                                keyboardSample("$stage-after-frame", readComposeInsets)
+                                assertKeyboardLayout()
+                            } catch (failure: Throwable) {
+                                assertionFailure = failure
+                                throw failure
+                            } finally {
+                                try {
+                                    writeKeyboardDiagnosticFrame(stage, raw)
+                                } catch (captureFailure: Throwable) {
+                                    Log.e("ATLAS_EVIDENCE", "diag-1508 $stage raw frame write failed", captureFailure)
+                                    if (assertionFailure != null) assertionFailure.addSuppressed(captureFailure)
+                                    else throw captureFailure
+                                }
                             }
                         }
-                    }
-                } catch (failure: AssertionError) {
-                    // Let the other arm supply the discriminant, never turn red into green.
-                    Log.e("ATLAS_EVIDENCE", "diag-1508 $arm original assertion", failure)
-                    armFailure = failure
-                    if (keyboardFailure == null) keyboardFailure = failure
-                    else keyboardFailure.addSuppressed(failure)
-                } finally {
-                    try {
-                        keyboardSample("$arm-before-hide", readComposeInsets)
+                        if (productionBars) {
+                            settle()
+                            checkLayout() // comparison pixels stay diagnostic only
+                        } else {
+                            shot("b-keyboard-long-prompt", checkLayout)
+                        }
+                    } catch (failure: Throwable) {
+                        armFailure = failure
+                        Log.e("ATLAS_EVIDENCE", "diag-1508 $arm failure", failure)
+                        val previous = keyboardFailure
+                        if (previous == null) keyboardFailure = failure
+                        else previous.addSuppressed(failure)
+                        // Only assertion failures can continue to the paired arm.
+                        if (failure !is AssertionError) throw requireNotNull(keyboardFailure)
                     } finally {
                         try {
-                            compose.hideKeyboard()
+                            try {
+                                keyboardSample("$arm-before-hide", readComposeInsets)
+                            } finally {
+                                compose.hideKeyboard()
+                            }
                             keyboardSample("$arm-hidden", readComposeInsets)
                         } catch (cleanupFailure: Throwable) {
-                            if (armFailure != null) {
-                                armFailure.addSuppressed(cleanupFailure)
+                            val previous = armFailure ?: keyboardFailure
+                            if (previous != null) {
+                                previous.addSuppressed(cleanupFailure)
                                 throw requireNotNull(keyboardFailure)
                             }
                             throw cleanupFailure
                         }
                     }
                 }
+            }
+        } finally {
+            try {
+                compose.runOnIdle {
+                    val w = compose.activity.window
+                    w.statusBarColor = originalBars.first.first
+                    w.navigationBarColor = originalBars.first.second
+                    androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).apply {
+                        isAppearanceLightStatusBars = originalBars.second
+                        isAppearanceLightNavigationBars = originalBars.third
+                    }
+                }
+            } catch (restoreFailure: Throwable) {
+                val previous = keyboardFailure
+                if (previous != null) {
+                    previous.addSuppressed(restoreFailure)
+                    throw previous
+                }
+                throw restoreFailure
             }
         }
         // Keep the test red if any original or paired keyboard assertion failed.
