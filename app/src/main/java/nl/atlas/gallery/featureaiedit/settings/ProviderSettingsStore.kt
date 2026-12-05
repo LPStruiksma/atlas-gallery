@@ -162,6 +162,32 @@ class ProviderSettingsStore(context: Context) {
         profiles().firstOrNull { it.id == id }?.let { save(it.copy(keyStatus = status)) }
     }
 
+    /**
+     * Change key (#1472): replaces a saved service's key in place. Id, name, address, auth,
+     * model, list position and default stay as they are; only the key and its status change.
+     *
+     * Order: the status first drops to UNCHECKED, so no moment shows the old key's result for
+     * the new key; then [writeKey] (the vault's atomic replacement) commits the key; only then
+     * does [status] land. If [writeKey] fails the old key is still stored and its old status
+     * is restored; the original failure is rethrown (a failed restore is attached as
+     * suppressed). If the final status write fails, the new key stays with "Not checked yet".
+     */
+    fun replaceKey(id: String, status: KeyStatus, writeKey: () -> Unit): ProviderProfile {
+        val current = profiles().firstOrNull { it.id == id }
+            ?: throw IllegalStateException("Service $id is no longer saved")
+        check(current.authType != ProviderAuthType.NONE) { "Service $id takes no key" }
+        save(current.copy(keyStatus = KeyStatus.UNCHECKED))
+        try {
+            writeKey()
+        } catch (failure: Exception) {
+            try { save(current) } catch (restore: Exception) { failure.addSuppressed(restore) }
+            throw failure
+        }
+        val updated = current.copy(keyStatus = status)
+        save(updated)
+        return updated
+    }
+
     fun setDefault(id: String) {
         require(profiles().any { it.id == id })
         preferences.edit().putString("defaultProviderId", id).apply()
