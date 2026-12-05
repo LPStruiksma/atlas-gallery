@@ -11,6 +11,15 @@
 | Android provides guidance for gesture navigation, insets and IME window coordination; device values differ across configurations. | [Android Developers: edge-to-edge displays](https://developer.android.com/develop/ui/views/layout/edge-to-edge) | The 76 px status, ~84 px nav and 408 px V04 IME are labelled layout assumptions; do not treat them as S24+ measurements. Place active edit field and Save above actual IME; preserve swipe-up sheet alternatives. | Record insets on target device with keyboard closed/open and system font enlarged. |
 | Material guidelines describe sheets and modal destinations, not a required Samsung Gallery screen layout. | [Material Design 3: bottom sheets](https://m3.material.io/components/bottom-sheets/overview) | V02 shows a 22 dp soft secondary sheet with explicit Close and Back; V03 sort alternatives use a similar surface. These shapes and navigation belong to Quiet Frame v3, not an observed One UI convention. | Test swipe-down, Back, TalkBack modal semantics and long content. |
 
+## Child-specific reference decisions (#1488)
+
+| Child | Documented observation | Source | Proposed ATLAS adaptation, not a platform observation | Outstanding verification |
+| --- | --- | --- | --- | --- |
+| V04 profile picture | Immich lets the user change a person's feature photo from the person detail view's app bar. | [Immich facial recognition docs](https://immich.app/docs/features/facial-recognition) | Keep the existing full-screen face-crop chooser opened from the person menu ("Change profile picture"), tap-to-choose, conditional "Use automatic", no extra confirmation. | Chooser close/return behaviour after onChoose and crop loading on device. |
+| V04 naming | Google Photos renames a face group from the group's More menu ("Edit name label"). | [Google Photos face groups help](https://support.google.com/photos/answer/6128838) | Keep the existing Edit name / Add name dialog with Cancel / Save above the keyboard; clickable title as a second route. | IME-resized dialog at 200% on device. |
+| V05 identity | Google Photos and Apple Photos let people confirm, merge or remove suggested face groups; neither documents score-ranked suggestions to the user. | [Google Photos face groups help](https://support.google.com/photos/answer/6128838), [Apple People & Pets](https://support.apple.com/en-gb/guide/iphone/iph9c7ee918c/ios) | Keep existing evidence-backed suggestions ("Looks like someone you know?", Add / Not name), Find a person, Create person, same-person No / Skip / Yes and split preview. Show face crops, never scores. | Candidate data contract, undo scope and TalkBack strings in runtime. |
+| V05 search | Material search bar: an expanding field with results below and the keyboard summoned. | [Android Developers: search bar](https://developer.android.com/develop/ui/compose/components/search-bar) | Find a person uses an inline field with a filtered list and a pinned "Add to selected person"; alphabetical, no ranking claim. | Result list scroll above the real IME. |
+
 ## Decisions taken from the approved ATLAS spec
 
 | v3 source decision | Applied proposed evidence |

@@ -16,6 +16,40 @@ Each link opens a distinct **1080 × 2340 SVG** portrait. Light and dark are sep
 | V04 | Person page and cover | [V04 light](v04-light.svg) | [V04 dark](v04-dark.svg) | Real-shape photo strip; chosen cover; editable name; keyboard-open |
 | V05 | Identity decisions | [V05 light](v05-light.svg) | [V05 dark](v05-dark.svg) | Same-person yes/no; unknown face alongside name search and candidate/skip; split, cancel, undo |
 
+## State panels and renderer (#1488)
+
+[Unit #1488](https://github.com/LPStruiksma/atlas-gallery/issues/1488) adds **49 synthetic states in both themes (98 panels)**, drawn from a checked-in renderer, to answer the independent child preflights on [#785](https://github.com/LPStruiksma/atlas-gallery/issues/785), [#786](https://github.com/LPStruiksma/atlas-gallery/issues/786), [#787](https://github.com/LPStruiksma/atlas-gallery/issues/787), [#788](https://github.com/LPStruiksma/atlas-gallery/issues/788) and [#789](https://github.com/LPStruiksma/atlas-gallery/issues/789). The ten frames and five contact sheets above are kept unchanged. Full index with every PNG and SVG: [states/README.md](states/README.md).
+
+| Child | States | Overview (25%, not native) |
+| --- | --- | --- |
+| V01 viewer | chrome revealed (huge library), chrome hidden, More menu, video last item, filmstrip drag, can't open, loading, 200% menu + long filename, reduced motion | [overview-v01.png](states/overview-v01.png) |
+| V02 details | settled full EXIF/GPS + People, partial drag, absent EXIF + Reading…, unavailable, 200% long name/path, video + AI lineage, Settings photo-details dialog, dialog at 200% | [overview-v02.png](states/overview-v02.png) |
+| V03 People | 68 people, sort sheet (all ten choices), search with IME, no match, empty with Discover faces, permission required, scanning arc, paused, needs attention, 200% long names, landscape with cutout | [overview-v03.png](states/overview-v03.png) |
+| V04 person | person page (4.812 photos), menu routes, unnamed + Same person? card, chooser many / one + automatic / loading, Edit name above IME, Edit name 200% long name | [overview-v04.png](states/overview-v04.png) |
+| V05 identity | same-person queue, mixed mark + Undo, queue empty, unknown face with suggestions, Find a person (68), no match → Create person, duplicate name, keyboard 200%, split preview, no clear split, not ready, view only, undo after change | [overview-v05.png](states/overview-v05.png) |
+
+**How to read a panel.** The left area is the app viewport at native size (1080 × 2340 px portrait; V03 landscape 2340 × 1080). The grey board holds every explanation, so no instructional copy sits inside app chrome. Orange dashed boxes are proposed 48 dp hit bounds (144 px at the assumed 3 px/dp); orange numbers are the proposed TalkBack focus order; a dotted orange arc marks assumed right-thumb reach. Type uses the v3 roles at 3 px/dp (title 38/44 sp = 114/132 px); 200% panels assume Android 14+ nonlinear scaling (body 2.0×, section 1.5×, title 1.3×). Keyboard panels assume a 280 dp (840 px) IME, larger than the 408 px used in the first frames. **None of these values is measured**; device insets, IME, font, TalkBack and gesture behaviour remain implementation evidence.
+
+**Parity first.** Every panel names its source composable on `main` and draws only existing actions and copy, except the copy changes listed below. Where v3 and current code disagree, the panel follows code and records the question instead of deciding it.
+
+Corrections to the first frames, each visible in the panels:
+- V01: real top chrome (Back, Find this person, Find similar, More with AI Edit / Swap person, Details) and bottom slab (Favourites, Edit, Share, Trash); ordered selection is a grid feature (brand-fill sphere, 2 dp white halo, pick number), not a viewer badge.
+- V02: the viewer details stay one continuous black surface with no Close button (existing contract); the white/black card with Close is withdrawn. The separate Settings dialog uses the mist surface; its summary drops the middle dots.
+- V03: middle-dot meta lines replaced by separate count and date lines; the three-option sort caption replaced by the real ten-choice sheet; the "scan/search interrupted" card with Retry/Back is **withdrawn** because People has no capability-backed retry (recovery stays in Settings > People); Discover faces shows only when a scan can start.
+- V04: person page, chooser and name dialog are separate viewports; the middle-dot count and held-sphere instruction are removed; chooser keeps tap-to-choose with conditional Use automatic and no added confirmation.
+- V05: synthetic face crops replace landscapes; the light-theme torso is never white; existing No / Skip / Yes, Not one person, Show skipped, Find a person, Create person / Create another, split groups with Unsure and Cancel / Adjust / Accept are drawn; no score or ranking is shown.
+
+Open questions for Strategy (not decided here): mist versus black for viewer details (#786 brief vs code contract); filmstrip tile corner 4 dp in code versus v3 8 dp strip radius; round People crops in the details People row versus the v3 no-circles rule; whether a person with zero photos needs a state.
+
+**Reproduce.** From the repository root, with Node 20+ and Playwright's Chromium (Pillow optional, for 256-colour PNGs):
+
+```
+node docs/design/lapis/preflight/brand-v01-v05/render/build.mjs
+node docs/design/lapis/preflight/brand-v01-v05/render/png.mjs
+```
+
+`build.mjs` writes the SVGs, `states/index.json` and `states/README.md` deterministically (identical bytes on re-run). `png.mjs` renders each SVG at device scale 1 with the bundled Funnel fonts from `app/src/main/res/font/`, writes the PNGs and overviews, records `states/render-index.json` (size and font-load result per panel) and quantises with `render/quantize.py` when Pillow is present. Render notes: [render/RENDER_REPORT.md](render/RENDER_REPORT.md).
+
 ## Viewport, scale, synthetic source and visual grammar
 
 - Canvas: **1080 × 2340 px**, portrait reference for a Galaxy S24+; screen density is **not measured**. Annotative touch bound assumes ~3 px per dp for spatial planning only. The status inset is assumed **76 px**, bottom system navigation region ~**84 px**, and V04 demonstration IME **408 px**; actual window insets and IME sizes must be measured in Android. V02 covers part of the viewer with a proposed scrollable sheet.
