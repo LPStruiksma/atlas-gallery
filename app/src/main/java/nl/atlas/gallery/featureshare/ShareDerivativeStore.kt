@@ -8,7 +8,11 @@ import java.io.StringWriter
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.Files
+import java.nio.file.FileVisitResult
 import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
@@ -63,6 +67,10 @@ class ShareDerivativeStore(
     private val revoker: (token: String) -> Unit,
     private val random: SecureRandom = SecureRandom(),
     private val failureListener: (Failure) -> Unit = {},
+    /** Reads attributes without following links (injectable so tests can force a stat error). */
+    private val attributeReader: (Path) -> BasicFileAttributes = { path ->
+        Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+    },
 ) {
     fun interface ElapsedClock { fun elapsedRealtimeMs(): Long }
 
@@ -133,6 +141,8 @@ class ShareDerivativeStore(
     private val failures = ArrayDeque<Failure>()
     private var droppedFailures = 0
     private var recovered = false
+    /** Something could not be revoked, deleted or measured; cleanup must run again. */
+    private var retryPending = false
 
     /** Admits one still image of [size] bytes and type [mime] under the quota. */
     fun stage(mime: String, size: Long): StageResult = synchronized(lock) {
@@ -167,7 +177,9 @@ class ShareDerivativeStore(
             writing += stage.id
         }
         val part = File(staging, stage.id + ".part")
-        var reason: String? = try {
+        var reason: String? = null
+        var fatal: Throwable? = null
+        try {
             var total = 0L
             // CREATE_NEW never follows or reuses an existing name (link or file).
             FileChannel.open(part.toPath(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE).use { out ->
@@ -183,22 +195,30 @@ class ShareDerivativeStore(
                 }
                 out.force(true)
             }
-            if (total != stage.size) "size-mismatch" else null
-        } catch (e: IOException) {
+            if (total != stage.size) reason = "size-mismatch"
+        } catch (e: Throwable) {
+            // Any exception from the channel or the supplied stream ends this
+            // writer; the stage is always finalized below.
             synchronized(lock) { failLocked("write", "write-failed", e) }
-            "write-failed:" + e.javaClass.simpleName + ":" + e.message
+            reason = "write-failed:" + e.javaClass.simpleName + ":" + e.message
+            if (e !is Exception) fatal = e
         }
         synchronized(lock) {
             writing -= stage.id
-            if (stage.id in cancelRequested || stages[stage.id] !== stage) reason = "stage-canceled"
+            if ((stage.id in cancelRequested || stages[stage.id] !== stage) && fatal == null &&
+                (reason == null || reason == "size-mismatch")
+            ) {
+                reason = "stage-canceled"
+            }
             if (reason != null) {
                 cancelRequested -= stage.id
                 if (deleteLocked(part, "write-abandon")) close(stage) else retainLocked(stage)
-                return reason
+            } else {
+                written += stage.id
             }
-            written += stage.id
         }
-        return null
+        fatal?.let { throw it }
+        return reason
     }
 
     /** Atomically publishes a fully written stage under a fresh random token. */
@@ -283,7 +303,15 @@ class ShareDerivativeStore(
         val rec = File(committed, "$key.rec")
         val bin = File(committed, "$key.bin")
         val tok = File(committed, "$key.tok")
-        if (!exists(rec) && !exists(bin) && !exists(tok)) return null
+        if (!exists(rec) && !exists(bin) && !exists(tok)) {
+            // Nothing stored under this key. Provider callers reach here only
+            // with an exact grant (or as ATLAS / legacy mediated getType), so a
+            // grant for a token whose files are gone (for example after all of
+            // its metadata was lost) is revoked now. Revoking an ungranted URI
+            // is a no-op.
+            if (!revokeLocked(token)) retryPending = true
+            return null
+        }
         val record = readRecord(rec)
         val entry = record?.takeIf { it.token == token }?.let { eligible(it, bin, boot.bootCount(), clock.elapsedRealtimeMs()) }
         if (entry == null) {
@@ -297,8 +325,10 @@ class ShareDerivativeStore(
     /** Removes every ineligible committed entry and abandoned stage. Returns the number removed. */
     fun cleanup(): Int = synchronized(lock) {
         val before = committedKeys()?.size ?: 0
+        retryPending = false
         val failure = recoverLocked() ?: cleanupLocked()
         if (failure != null) {
+            retryPending = true
             failLocked("cleanup", failure, null)
             return 0
         }
@@ -313,12 +343,26 @@ class ShareDerivativeStore(
         synchronized(lock) { failLocked(operation, reason, error) }
 
     /** Milliseconds until the earliest committed deadline, or null if none. */
+    /**
+     * Milliseconds until cleanup must run next: the earliest committed deadline,
+     * or [RETRY_DELAY_MS] while anything awaits a retry (a failed revocation,
+     * deletion or measurement, a stray, or an entry without a readable record),
+     * whichever is sooner. Null only when nothing is stored and nothing is pending.
+     */
     fun nextDeadlineDelayMs(): Long? = synchronized(lock) {
-        if (layoutLocked() != null) return null
+        if (layoutLocked() != null) return RETRY_DELAY_MS
         val now = clock.elapsedRealtimeMs()
-        committedKeys()?.mapNotNull { readRecord(File(committed, "$it.rec"))?.deadline }
-            ?.minOrNull()?.let { (it - now).coerceAtLeast(0) }
+        val keys = committedKeys() ?: return RETRY_DELAY_MS
+        val records = keys.map { readRecord(File(committed, "$it.rec")) }
+        val deadline = records.mapNotNull { it?.deadline }.minOrNull()?.let { (it - now).coerceAtLeast(0) }
+        val strays = (committed.listFiles()?.any { KEY_FILE.matchEntire(it.name) == null } ?: true) ||
+            (staging.listFiles()?.any { it.name.removeSuffix(".part") !in stages } ?: true)
+        val pending = retryPending || strays || records.any { it == null }
+        if (pending) minOf(deadline ?: RETRY_DELAY_MS, RETRY_DELAY_MS) else deadline
     }
+
+    /** True while a retry is pending (see [nextDeadlineDelayMs]). */
+    fun retryPending(): Boolean = synchronized(lock) { retryPending }
 
     /** Persisted publication evidence for a committed token, read back from disk. */
     fun persistedRecord(token: String): Record? = synchronized(lock) {
@@ -364,6 +408,8 @@ class ShareDerivativeStore(
         }
         if (record.deadline != expected || now >= record.deadline) return null
         if (regularSize(bin) != record.size) return null
+        // The token file must be a regular file too (never a link).
+        if (regularSize(File(bin.path.removeSuffix(".bin") + ".tok")) == null) return null
         return Entry(record.token, record.mime, record.size, record.bootCount, record.published, record.deadline, bin)
     }
 
@@ -436,39 +482,45 @@ class ShareDerivativeStore(
     private fun removeLocked(key: String, token: String?): Boolean {
         if (token == null || key(token) != key) {
             // No key-verified token survives (record, token file and this
-            // process's map all lost): no grant can be targeted, and the read
-            // boundary already denies this key. Delete, and keep the record of it.
+            // process's map all lost): no grant can be targeted now. The files
+            // go, the read boundary keeps denying, and a later access with the
+            // exact token revokes that grant (resolve). Recorded, never guessed.
             failLocked("revoke", "revoke-unrecoverable: no key-verified token", null)
-        } else {
-            // Revoke before the bytes go, so no grant outlives the entry.
-            try {
-                revoker(token)
-            } catch (e: Exception) {
-                failLocked("revoke", "revoke-failed: files kept for retry", e, token)
-                return false
-            }
+        } else if (!revokeLocked(token)) {
+            retryPending = true
+            return false
         }
         var ok = true
         // The token file goes last, so a partial removal can still be revoked.
         for (ext in listOf("bin", "rec", "tok")) if (!deleteLocked(File(committed, "$key.$ext"), "remove")) ok = false
-        if (ok) issued.remove(key)
+        if (ok) issued.remove(key) else retryPending = true
         return ok
+    }
+
+    // Resource-wide revocation of one exact token; a failure is recorded.
+    private fun revokeLocked(token: String): Boolean = try {
+        revoker(token)
+        true
+    } catch (e: Exception) {
+        failLocked("revoke", "revoke-failed: files kept for retry", e, token)
+        false
     }
 
     private fun usageLocked(): Usage? {
         val keys = committedKeys() ?: return null
         var bytes = stages.values.sumOf { it.size }
-        // Undeleted parts of released stages still occupy the cache.
+        // Undeleted parts of released stages and strays still occupy the cache.
+        // Any size that cannot be determined makes usage unknown (no admission).
         val active = stages.keys.map { "$it.part" }.toSet()
         val parts = staging.listFiles() ?: return null
-        for (f in parts) if (f.name !in active) bytes += storedSize(f)
+        for (f in parts) if (f.name !in active) bytes += storedSize(f) ?: return null
         for (f in committed.listFiles() ?: return null) {
-            // Undeleted strays count; per-entry record/token files are tiny metadata.
-            if (KEY_FILE.matchEntire(f.name) == null) bytes += storedSize(f)
+            // Per-entry record/token files are tiny metadata; strays count in full.
+            if (KEY_FILE.matchEntire(f.name) == null) bytes += storedSize(f) ?: return null
         }
         for (key in keys) {
             val size = readRecord(File(committed, "$key.rec"))?.size ?: 0L
-            bytes += maxOf(size, storedSize(File(committed, "$key.bin")))
+            bytes += maxOf(size, storedSize(File(committed, "$key.bin")) ?: return null)
         }
         return Usage(keys.size + stages.size, bytes)
     }
@@ -514,13 +566,89 @@ class ShareDerivativeStore(
 
     /** Deletes a file or link itself (never a link target). True if it is gone. */
     private fun deleteLocked(file: File, operation: String): Boolean {
-        if (!exists(file)) return true
+        when (val st = stat(file)) {
+            is Stat.Missing -> return true
+            is Stat.Unknown -> {
+                failLocked(operation, "stat-failed: kept and counted as unknown, retried by cleanup", st.error)
+                retryPending = true
+                return false
+            }
+            is Stat.Present -> Unit
+        }
         return try {
             Files.delete(file.toPath())
             true
+        } catch (e: NoSuchFileException) {
+            true
         } catch (e: IOException) {
+            retryPending = true
             failLocked(operation, "delete-failed: kept and counted, retried by cleanup", e)
             false
+        }
+    }
+
+    private sealed interface Stat {
+        object Missing : Stat
+        class Present(val attrs: BasicFileAttributes) : Stat
+        class Unknown(val error: IOException) : Stat
+    }
+
+    /** No-follow stat: only NoSuchFileException means absent; any other error is unknown. */
+    private fun stat(file: File): Stat = try {
+        Stat.Present(attributeReader(file.toPath()))
+    } catch (e: NoSuchFileException) {
+        Stat.Missing
+    } catch (e: IOException) {
+        Stat.Unknown(e)
+    }
+
+    /** Attributes, or null when absent or unknown (an unknown stat is recorded). */
+    private fun attributes(file: File): BasicFileAttributes? = when (val st = stat(file)) {
+        is Stat.Present -> st.attrs
+        is Stat.Missing -> null
+        is Stat.Unknown -> {
+            failLocked("stat", "stat-failed: treated as ineligible", st.error)
+            retryPending = true
+            null
+        }
+    }
+
+    /** Present or unknown: never assume an unstatable name is absent. */
+    private fun exists(file: File): Boolean = stat(file) !is Stat.Missing
+
+    /** Size of a regular file, never following a link; null for anything else or unknown. */
+    private fun regularSize(file: File): Long? = attributes(file)?.takeIf { it.isRegularFile }?.size()
+
+    /**
+     * Bytes a directory entry occupies for the quota, or null if unknown. A link
+     * counts its own size; a directory (never created by the store) counts every
+     * regular file inside it, walked without following links.
+     */
+    private fun storedSize(file: File): Long? {
+        val attrs = when (val st = stat(file)) {
+            is Stat.Missing -> return 0L
+            is Stat.Unknown -> {
+                failLocked("usage", "stat-failed: usage unknown", st.error)
+                retryPending = true
+                return null
+            }
+            is Stat.Present -> st.attrs
+        }
+        if (!attrs.isDirectory) return attrs.size()
+        var total = attrs.size()
+        return try {
+            Files.walkFileTree(file.toPath(), object : SimpleFileVisitor<Path>() {
+                override fun visitFile(path: Path, a: BasicFileAttributes): FileVisitResult {
+                    total += a.size()
+                    return FileVisitResult.CONTINUE
+                }
+                override fun visitFileFailed(path: Path, exc: IOException): FileVisitResult = throw exc
+            })
+            total
+        } catch (e: IOException) {
+            failLocked("usage", "walk-failed: usage unknown", e)
+            retryPending = true
+            null
         }
     }
 
@@ -553,6 +681,8 @@ class ShareDerivativeStore(
         private const val HEADER = "atlas-share-record-v1"
         private val KEY_FILE = Regex("([0-9a-f]{64})\\.(rec|bin|tok)")
         private const val MAX_FAILURES = 64
+        /** Retry cadence for retained cleanup failures, independent of deadlines. */
+        const val RETRY_DELAY_MS = 60_000L
         private val TOKEN_SHAPE = Regex("[A-Za-z0-9_-]{22}")
         private val ENCODER = Base64.getUrlEncoder().withoutPadding()
 
@@ -594,20 +724,6 @@ class ShareDerivativeStore(
 
         private fun key(token: String): String =
             hex(MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.US_ASCII)))
-
-        private fun attributes(file: File): BasicFileAttributes? = try {
-            Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
-        } catch (e: IOException) {
-            null
-        }
-
-        private fun exists(file: File): Boolean = attributes(file) != null
-
-        /** Size of a regular file, never following a link; null for anything else. */
-        private fun regularSize(file: File): Long? = attributes(file)?.takeIf { it.isRegularFile }?.size()
-
-        /** Bytes a directory entry occupies for the quota (a link counts its own size). */
-        private fun storedSize(file: File): Long = attributes(file)?.size() ?: 0L
 
         private fun scrub(text: String?, token: String?): String? =
             if (text == null || token == null) text else text.replace(token, "[token]")

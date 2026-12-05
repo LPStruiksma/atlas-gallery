@@ -163,7 +163,9 @@ class ShareDerivativeStoreTest {
         assertFalse(ShareDerivativeStore.isCanonicalToken("AAAAAAAAAAAAAAAAAAAAA="))
         assertFalse(ShareDerivativeStore.isCanonicalToken("AAAAAAAAAAAAAAAAAAAAA+"))
         assertNull(store().resolve("AAAAAAAAAAAAAAAAAAAAAA"))
-        assertTrue(revoked.isEmpty())
+        // An unknown canonical token is revoked (a no-op unless a stale grant exists);
+        // noncanonical input never reaches the revoker.
+        assertEquals(listOf("AAAAAAAAAAAAAAAAAAAAAA"), revoked.toList())
     }
 
     @Test fun tokensAreUniqueAndNeverReused() {
@@ -423,7 +425,7 @@ class ShareDerivativeStoreTest {
         val max = ShareDerivativeStore.MAX_TOTAL_BYTES
         val item = ShareDerivativeStore.MAX_ITEM_BYTES
         repeat(3) { assertTrue(s.stage("image/png", item) is StageResult.Staged) }
-        val last = max - 3 * item - orphanBytes
+        val last = max - 3 * item - orphanBytes - PNG.size
         assertEquals(StageResult.BudgetExhausted(BudgetLimit.BYTES), s.stage("image/png", last + 1))
         assertTrue(s.stage("image/png", last) is StageResult.Staged)
         // Retry: once deletable, cleanup removes it.
@@ -507,6 +509,116 @@ class ShareDerivativeStoreTest {
         assertEquals(1, store().cleanup())
         assertEquals(listOf(token), revoked.toList())
         assertTrue(committedFiles().isEmpty())
+    }
+
+    // --- Review 7434204333 ---
+
+    @Test fun unknownStatIsNotAbsenceAndBlocksAdmission() {
+        val s0 = store()
+        val token = publish(s0)
+        val stray = File(root, "staging/stray.part").apply { writeBytes(PNG) }
+        val failing = ShareDerivativeStore(root, { now }, { boot }, { revoked += it }, attributeReader = { path ->
+            if (path.fileName.toString() == "stray.part") throw java.nio.file.AccessDeniedException(path.toString())
+            Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes::class.java,
+                java.nio.file.LinkOption.NOFOLLOW_LINKS)
+        })
+        // Not deleted, not counted as zero: usage is unknown, so no admission.
+        assertEquals(StageResult.StorageFailure("usage-unknown"), failing.stage("image/png", 10))
+        assertTrue(stray.exists())
+        assertTrue(failing.retryPending())
+        assertEquals(ShareDerivativeStore.RETRY_DELAY_MS, failing.nextDeadlineDelayMs())
+        val failure = failing.failures().first.first { it.reason.startsWith("stat-failed") }
+        assertEquals("java.nio.file.AccessDeniedException", failure.exceptionClass)
+        assertNotNull(failure.stack)
+        // Valid entries stay readable; a working stat lets cleanup proceed.
+        assertNotNull(failing.resolve(token))
+        store().cleanup()
+        assertFalse(stray.exists())
+    }
+
+    @Test fun undeletableOrphanCountsItsContents() {
+        val s = store()
+        val orphan = File(root, "staging/orphan.part").apply { mkdirs() }
+        val inner = ByteArray(5_000) { 7 }
+        File(orphan, "inner").writeBytes(inner)
+        s.cleanup()
+        assertTrue(orphan.exists())
+        val dirSize = Files.readAttributes(orphan.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java,
+            java.nio.file.LinkOption.NOFOLLOW_LINKS).size()
+        val item = ShareDerivativeStore.MAX_ITEM_BYTES
+        repeat(3) { assertTrue(s.stage("image/png", item) is StageResult.Staged) }
+        val last = ShareDerivativeStore.MAX_TOTAL_BYTES - 3 * item - dirSize - inner.size
+        assertEquals(StageResult.BudgetExhausted(BudgetLimit.BYTES), s.stage("image/png", last + 1))
+        assertTrue(s.stage("image/png", last) is StageResult.Staged)
+    }
+
+    @Test fun throwingSourceFinalizesTheStage() {
+        val s = store()
+        val big = ShareDerivativeStore.MAX_ITEM_BYTES
+        val stages = List(4) { (s.stage("image/png", big) as StageResult.Staged).stage }
+        val throwing = object : java.io.InputStream() {
+            override fun read(): Int = throw IllegalStateException("source broke")
+            override fun read(b: ByteArray, off: Int, len: Int): Int = throw IllegalStateException("source broke")
+        }
+        val reason = s.write(stages[0], throwing)!!
+        assertTrue(reason, reason.startsWith("write-failed:IllegalStateException:source broke"))
+        assertFalse(File(root, "staging/${stages[0].id}.part").exists())
+        val failure = s.failures().first.single { it.operation == "write" }
+        assertEquals("java.lang.IllegalStateException", failure.exceptionClass)
+        // The reservation is released: exactly one new full item fits again.
+        assertTrue(s.stage("image/png", big) is StageResult.Staged)
+        assertEquals(StageResult.BudgetExhausted(BudgetLimit.BYTES), s.stage("image/png", 1))
+        assertEquals("stage-invalid", s.write(stages[0], ByteArrayInputStream(PNG)))
+    }
+
+    @Test fun corruptRecordRevokeFailureIsRetriedOnCadence() {
+        val token = publish(store())
+        File(root, "committed").listFiles()!!.single { it.name.endsWith(".rec") }.writeText("garbage")
+        var fail = true
+        val s = ShareDerivativeStore(root, { now }, { boot }, {
+            if (fail) throw SecurityException("busy") else revoked += it
+        })
+        assertEquals(0, s.cleanup())
+        assertEquals(3, committedFiles().size) // all kept for retry
+        // No parseable record and no live deadline: retry cadence still scheduled.
+        assertEquals(ShareDerivativeStore.RETRY_DELAY_MS, s.nextDeadlineDelayMs())
+        fail = false
+        assertEquals(1, s.cleanup()) // the scheduled retry
+        assertEquals(listOf(token), revoked.toList())
+        assertTrue(committedFiles().isEmpty())
+        assertNull(s.nextDeadlineDelayMs())
+    }
+
+    @Test fun allMetadataLostThenKnownTokenReadRevokes() {
+        val token = publish(store())
+        File(root, "committed").listFiles()!!.filter { it.name.endsWith(".rec") || it.name.endsWith(".tok") }
+            .forEach { it.writeText("garbage") }
+        store().cleanup()
+        assertTrue(revoked.isEmpty())
+        assertTrue(committedFiles().isEmpty())
+        // A grant holder later presents the exact token: that grant is revoked.
+        assertNull(store().resolve(token))
+        assertEquals(listOf(token), revoked.toList())
+    }
+
+    @Test fun symlinkedTokenFileOnlyMakesEntryIneligible() {
+        val s = store()
+        val healthy = publish(s)
+        val token = publish(s)
+        val tok = File(root, "committed").listFiles()!!
+            .single { it.name.endsWith(".tok") && it.readText().trim() == token }
+        val copy = Files.createTempFile("share-tok", ".tok").toFile()
+        try {
+            copy.writeText(token + "\n")
+            tok.delete()
+            Files.createSymbolicLink(tok.toPath(), copy.toPath())
+            assertNull(store().resolve(token))
+            assertTrue(revoked.contains(token))
+            assertTrue("link target untouched", copy.exists())
+            assertNotNull("healthy ordinary entry still resolves", store().resolve(healthy))
+        } finally {
+            copy.delete()
+        }
     }
 
     private companion object {
