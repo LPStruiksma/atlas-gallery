@@ -29,7 +29,9 @@ test('one shared quiet state: centred above the nav pill, Quiet Frame look', () 
   assert.match(quietState, /if \(actionLabel != null && onAction != null\)/);
   // Accent text action, 44 dp+ target; no filled button, illustration box or primary-tinted icon.
   assert.match(quietState, /TextButton\(/);
-  assert.match(quietState, /contentColor = MaterialTheme\.colorScheme\.primary/);
+  assert.match(quietState, /actionContainerColor: Color = Color\.Transparent/);
+  assert.match(quietState, /actionContentColor: Color = MaterialTheme\.colorScheme\.primary/);
+  assert.match(quietState, /contentColor = actionContentColor, containerColor = actionContainerColor/);
   assert.match(quietState, /heightIn\(min = AtlasSpace\.MinimumTarget\)/);
   assert.doesNotMatch(quietState, /\bButton\(\s*\n?\s*onClick/);
   assert.doesNotMatch(quietState, /EmptyVisual|visual:/);
