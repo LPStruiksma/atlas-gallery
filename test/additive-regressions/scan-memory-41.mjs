@@ -37,7 +37,10 @@ assert.doesNotMatch(report, /\.description/);
 // The inventory cache ran out of heap three times on the phone (decode twice,
 // encode once): reading and writing it must absorb that, not end the app.
 const cache = read('app/src/main/java/nl/atlas/gallery/GalleryInventoryCache.kt');
-assert.match(cache, /catch \(_: OutOfMemoryError\) \{[\s\S]*?event=cache_read_out_of_memory"\)\s*null/);
+// The read catch now names the OOM for the optional debug witness. Restrict
+// the assertion to that catch body: the legacy marker and null fallback must
+// remain together, not merely appear somewhere after an unrelated catch.
+assert.match(cache, /catch \((?:_|[A-Za-z]\w*): OutOfMemoryError\) \{[^{}]*?event=cache_read_out_of_memory"\)\s*null\s*\}/);
 assert.match(cache, /catch \(_: OutOfMemoryError\) \{[\s\S]*?tmp\.delete\(\)[\s\S]*?event=cache_write_out_of_memory/);
 
 // Stopgap approved by the owner on 2026-11-13: nine out-of-memory crashes in one
