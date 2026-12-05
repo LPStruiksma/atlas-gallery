@@ -1,0 +1,1 @@
+ls -la /data/misc/perfetto-traces /data/misc/perfetto-configs /data/local/tmp

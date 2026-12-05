@@ -1,0 +1,826 @@
+{
+ "ledger-day": {
+  "app_layers": {
+   "522": "harness: Surface(name=4ac5c5f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0xfe25221 - animation-leash of starting_reveal",
+   "526": "other: ActivityRecord{1a01038 u0 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "527": "starting-window: 96344d Splash Screen nl.atlas.gallery",
+   "528": "starting-window: Splash Screen nl.atlas.gallery",
+   "530": "other: 7f9749b ActivityRecordInputSink nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "531": "other: 20ff003 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "532": "main: nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "537": "other: Surface(name=20ff003 nl.atlas.gallery/androidx.activity.ComponentActivity)/@0x4534557 - animation-leash of starting_reveal",
+   "538": "starting-window: Surface(name=96344d Splash Screen nl.atlas.gallery)/@0x9b994b0 - animation-leash of window_animation",
+   "133": "other: ActivityRecord{a857cc0 u0 nl.atlas.gallery/.MainActivity",
+   "134": "starting-window: e7b12bb Splash Screen nl.atlas.gallery",
+   "135": "starting-window: Splash Screen nl.atlas.gallery",
+   "139": "other: 3661e43 ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "142": "other: d133577 nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "143": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "146": "other: Surface(name=d133577 nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0x7f30a9a - animation-leash of starting_reveal",
+   "147": "starting-window: Surface(name=e7b12bb Splash Screen nl.atlas.gallery)/@0xb673666 - animation-leash of window_animation",
+   "150": "harness: ActivityRecord{b1ac6dd u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "151": "harness: f6dec4c Splash Screen nl.atlas.gallery.test",
+   "152": "harness: Splash Screen nl.atlas.gallery.test",
+   "154": "harness: e49fab4 ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "156": "harness: 9489481 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "157": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "171": "harness: Surface(name=9489481 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0xdbfc286 - animation-leash of starting_reveal",
+   "202": "other: ActivityRecord{e87348d u0 nl.atlas.gallery/.MainActivity",
+   "203": "starting-window: 656c48e Splash Screen nl.atlas.gallery",
+   "204": "starting-window: Splash Screen nl.atlas.gallery",
+   "208": "other: 4f1d124 ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "211": "other: b369a33 nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "212": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "215": "other: Surface(name=b369a33 nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0xb5ec22e - animation-leash of starting_reveal",
+   "216": "starting-window: Surface(name=656c48e Splash Screen nl.atlas.gallery)/@0xb18d33a - animation-leash of window_animation",
+   "219": "harness: ActivityRecord{58973af u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "220": "harness: e035fa8 Splash Screen nl.atlas.gallery.test",
+   "221": "harness: Splash Screen nl.atlas.gallery.test",
+   "222": "harness: 604a69f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "227": "harness: 45aef8e ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "228": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "242": "harness: Surface(name=604a69f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0x9058d13 - animation-leash of starting_reveal",
+   "268": "other: ActivityRecord{c83f86e u0 nl.atlas.gallery/.MainActivity",
+   "269": "starting-window: e29b92b Splash Screen nl.atlas.gallery",
+   "270": "starting-window: Splash Screen nl.atlas.gallery",
+   "274": "other: d13a3e9 ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "277": "other: 2c82c64 nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "278": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "281": "other: Surface(name=2c82c64 nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0x5b9ce27 - animation-leash of starting_reveal",
+   "282": "starting-window: Surface(name=e29b92b Splash Screen nl.atlas.gallery)/@0xbeb25c3 - animation-leash of window_animation",
+   "294": "harness: ActivityRecord{60bd6e8 u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "295": "harness: 2d60c3d Splash Screen nl.atlas.gallery.test",
+   "296": "harness: Splash Screen nl.atlas.gallery.test",
+   "297": "harness: 582df8a nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "301": "harness: b12680b ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "303": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "315": "harness: Surface(name=582df8a nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0xe2dd78d - animation-leash of starting_reveal",
+   "340": "other: ActivityRecord{881b998 u0 nl.atlas.gallery/.MainActivity",
+   "341": "starting-window: cda4af3 Splash Screen nl.atlas.gallery",
+   "342": "starting-window: Splash Screen nl.atlas.gallery",
+   "344": "other: bdc677b ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "349": "other: 828ca5e nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "350": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "353": "other: Surface(name=828ca5e nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0x1b6ee4d - animation-leash of starting_reveal",
+   "354": "starting-window: Surface(name=cda4af3 Splash Screen nl.atlas.gallery)/@0xac09a05 - animation-leash of window_animation",
+   "366": "harness: ActivityRecord{74eeb55 u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "367": "harness: 51d9236 Splash Screen nl.atlas.gallery.test",
+   "368": "harness: 1458a3c nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "369": "harness: Splash Screen nl.atlas.gallery.test",
+   "370": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "374": "harness: 70e860c ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "376": "harness: Surface(name=1458a3c nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0xf326396 - animation-leash of starting_reveal",
+   "382": "harness: Surface(name=51d9236 Splash Screen nl.atlas.gallery.test)/@0xbdff47a - animation-leash of window_animation",
+   "414": "other: ActivityRecord{1a34b23 u0 nl.atlas.gallery/.MainActivity",
+   "415": "starting-window: 3901695 Splash Screen nl.atlas.gallery",
+   "416": "starting-window: Splash Screen nl.atlas.gallery",
+   "420": "other: e286c52 ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "423": "other: e4e5326 nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "424": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "427": "other: Surface(name=e4e5326 nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0x6860eba - animation-leash of starting_reveal",
+   "428": "starting-window: Surface(name=3901695 Splash Screen nl.atlas.gallery)/@0xba6947 - animation-leash of window_animation",
+   "440": "harness: ActivityRecord{db50bb9 u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "441": "harness: f736a0a Splash Screen nl.atlas.gallery.test",
+   "442": "harness: Splash Screen nl.atlas.gallery.test",
+   "443": "harness: 7b6ae4f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "444": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "452": "harness: Surface(name=7b6ae4f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0x90f57e0 - animation-leash of starting_reveal",
+   "480": "other: ActivityRecord{6e50779 u0 nl.atlas.gallery/.MainActivity",
+   "481": "starting-window: 27066ca Splash Screen nl.atlas.gallery",
+   "482": "starting-window: Splash Screen nl.atlas.gallery",
+   "483": "other: b0482a5 nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "484": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "490": "other: 720ac40 ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "491": "other: Surface(name=b0482a5 nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0xd3911ef - animation-leash of starting_reveal",
+   "492": "starting-window: Surface(name=27066ca Splash Screen nl.atlas.gallery)/@0xd9e14e8 - animation-leash of window_animation",
+   "504": "harness: ActivityRecord{1427a02 u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "505": "harness: e14396f Splash Screen nl.atlas.gallery.test",
+   "506": "harness: Splash Screen nl.atlas.gallery.test",
+   "508": "harness: 9239f4d ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "509": "harness: 4ac5c5f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "511": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity"
+  },
+  "buffers": 15,
+  "present": {
+   "EARLY": 12,
+   "LATE": 2,
+   "null": 1
+  },
+  "latched": 15,
+  "per_role": {
+   "starting-window": 1,
+   "main": 14
+  },
+  "presented_main": [
+   [
+    1,
+    null,
+    null,
+    "LATE",
+    24572
+   ],
+   [
+    2,
+    null,
+    null,
+    "EARLY",
+    24631
+   ],
+   [
+    3,
+    1,
+    "DAY",
+    "LATE",
+    24698
+   ],
+   [
+    4,
+    2,
+    "DAY",
+    "EARLY",
+    24708
+   ],
+   [
+    5,
+    3,
+    "DAY",
+    "EARLY",
+    24716
+   ],
+   [
+    6,
+    4,
+    "DAY",
+    "EARLY",
+    24731
+   ],
+   [
+    7,
+    5,
+    "DAY",
+    "EARLY",
+    24739
+   ],
+   [
+    8,
+    6,
+    "DAY",
+    "EARLY",
+    24747
+   ],
+   [
+    9,
+    7,
+    "DAY",
+    "EARLY",
+    24755
+   ],
+   [
+    10,
+    8,
+    "DAY",
+    "EARLY",
+    24763
+   ],
+   [
+    11,
+    9,
+    "DAY",
+    "EARLY",
+    24771
+   ],
+   [
+    12,
+    10,
+    "DAY",
+    "EARLY",
+    24779
+   ],
+   [
+    13,
+    11,
+    "DAY",
+    "EARLY",
+    24787
+   ],
+   [
+    14,
+    12,
+    "DAY",
+    null,
+    24795
+   ]
+  ],
+  "presented_overlay": [],
+  "join_methods": {
+   "null": 3,
+   "frame_number": 12
+  },
+  "fn_in_records": 12,
+  "records": 12,
+  "fn_errors": [
+   "null"
+  ],
+  "app_vsync_eq_txn_vsync": 12,
+  "layer_snapshots": 32,
+  "reasons": []
+ },
+ "ledger-squarefirst": {
+  "app_layers": {
+   "522": "harness: Surface(name=4ac5c5f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0xfe25221 - animation-leash of starting_reveal",
+   "526": "other: ActivityRecord{1a01038 u0 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "527": "starting-window: 96344d Splash Screen nl.atlas.gallery",
+   "528": "starting-window: Splash Screen nl.atlas.gallery",
+   "530": "other: 7f9749b ActivityRecordInputSink nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "531": "other: 20ff003 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "532": "main: nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "537": "other: Surface(name=20ff003 nl.atlas.gallery/androidx.activity.ComponentActivity)/@0x4534557 - animation-leash of starting_reveal",
+   "538": "starting-window: Surface(name=96344d Splash Screen nl.atlas.gallery)/@0x9b994b0 - animation-leash of window_animation",
+   "541": "harness: ActivityRecord{62e3b37 u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "542": "harness: 1ed2b10 Splash Screen nl.atlas.gallery.test",
+   "543": "harness: Splash Screen nl.atlas.gallery.test",
+   "547": "harness: 9cf8036 ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "550": "harness: 3e07d5d nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "552": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "556": "other: ActivityRecord{fad76f7 u0 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "557": "starting-window: 1cc67d0 Splash Screen nl.atlas.gallery",
+   "558": "starting-window: Splash Screen nl.atlas.gallery",
+   "563": "other: 29b52f6 ActivityRecordInputSink nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "564": "harness: Surface(name=3e07d5d nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0x7cbee3d - animation-leash of starting_reveal",
+   "567": "other: 436d418 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "569": "main: nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "572": "other: Surface(name=436d418 nl.atlas.gallery/androidx.activity.ComponentActivity)/@0xcb16fcf - animation-leash of starting_reveal",
+   "573": "starting-window: Surface(name=1cc67d0 Splash Screen nl.atlas.gallery)/@0x57f39eb - animation-leash of window_animation",
+   "133": "other: ActivityRecord{a857cc0 u0 nl.atlas.gallery/.MainActivity",
+   "134": "starting-window: e7b12bb Splash Screen nl.atlas.gallery",
+   "135": "starting-window: Splash Screen nl.atlas.gallery",
+   "139": "other: 3661e43 ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "142": "other: d133577 nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "143": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "146": "other: Surface(name=d133577 nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0x7f30a9a - animation-leash of starting_reveal",
+   "147": "starting-window: Surface(name=e7b12bb Splash Screen nl.atlas.gallery)/@0xb673666 - animation-leash of window_animation",
+   "150": "harness: ActivityRecord{b1ac6dd u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "151": "harness: f6dec4c Splash Screen nl.atlas.gallery.test",
+   "152": "harness: Splash Screen nl.atlas.gallery.test",
+   "154": "harness: e49fab4 ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "156": "harness: 9489481 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "157": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "171": "harness: Surface(name=9489481 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0xdbfc286 - animation-leash of starting_reveal",
+   "202": "other: ActivityRecord{e87348d u0 nl.atlas.gallery/.MainActivity",
+   "203": "starting-window: 656c48e Splash Screen nl.atlas.gallery",
+   "204": "starting-window: Splash Screen nl.atlas.gallery",
+   "208": "other: 4f1d124 ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "211": "other: b369a33 nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "212": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "215": "other: Surface(name=b369a33 nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0xb5ec22e - animation-leash of starting_reveal",
+   "216": "starting-window: Surface(name=656c48e Splash Screen nl.atlas.gallery)/@0xb18d33a - animation-leash of window_animation",
+   "219": "harness: ActivityRecord{58973af u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "220": "harness: e035fa8 Splash Screen nl.atlas.gallery.test",
+   "221": "harness: Splash Screen nl.atlas.gallery.test",
+   "222": "harness: 604a69f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "227": "harness: 45aef8e ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "228": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "242": "harness: Surface(name=604a69f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0x9058d13 - animation-leash of starting_reveal",
+   "268": "other: ActivityRecord{c83f86e u0 nl.atlas.gallery/.MainActivity",
+   "269": "starting-window: e29b92b Splash Screen nl.atlas.gallery",
+   "270": "starting-window: Splash Screen nl.atlas.gallery",
+   "274": "other: d13a3e9 ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "277": "other: 2c82c64 nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "278": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "281": "other: Surface(name=2c82c64 nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0x5b9ce27 - animation-leash of starting_reveal",
+   "282": "starting-window: Surface(name=e29b92b Splash Screen nl.atlas.gallery)/@0xbeb25c3 - animation-leash of window_animation",
+   "294": "harness: ActivityRecord{60bd6e8 u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "295": "harness: 2d60c3d Splash Screen nl.atlas.gallery.test",
+   "296": "harness: Splash Screen nl.atlas.gallery.test",
+   "297": "harness: 582df8a nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "301": "harness: b12680b ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "303": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "315": "harness: Surface(name=582df8a nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0xe2dd78d - animation-leash of starting_reveal",
+   "340": "other: ActivityRecord{881b998 u0 nl.atlas.gallery/.MainActivity",
+   "341": "starting-window: cda4af3 Splash Screen nl.atlas.gallery",
+   "342": "starting-window: Splash Screen nl.atlas.gallery",
+   "344": "other: bdc677b ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "349": "other: 828ca5e nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "350": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "353": "other: Surface(name=828ca5e nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0x1b6ee4d - animation-leash of starting_reveal",
+   "354": "starting-window: Surface(name=cda4af3 Splash Screen nl.atlas.gallery)/@0xac09a05 - animation-leash of window_animation",
+   "366": "harness: ActivityRecord{74eeb55 u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "367": "harness: 51d9236 Splash Screen nl.atlas.gallery.test",
+   "368": "harness: 1458a3c nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "369": "harness: Splash Screen nl.atlas.gallery.test",
+   "370": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "374": "harness: 70e860c ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "376": "harness: Surface(name=1458a3c nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0xf326396 - animation-leash of starting_reveal",
+   "382": "harness: Surface(name=51d9236 Splash Screen nl.atlas.gallery.test)/@0xbdff47a - animation-leash of window_animation",
+   "414": "other: ActivityRecord{1a34b23 u0 nl.atlas.gallery/.MainActivity",
+   "415": "starting-window: 3901695 Splash Screen nl.atlas.gallery",
+   "416": "starting-window: Splash Screen nl.atlas.gallery",
+   "420": "other: e286c52 ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "423": "other: e4e5326 nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "424": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "427": "other: Surface(name=e4e5326 nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0x6860eba - animation-leash of starting_reveal",
+   "428": "starting-window: Surface(name=3901695 Splash Screen nl.atlas.gallery)/@0xba6947 - animation-leash of window_animation",
+   "440": "harness: ActivityRecord{db50bb9 u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "441": "harness: f736a0a Splash Screen nl.atlas.gallery.test",
+   "442": "harness: Splash Screen nl.atlas.gallery.test",
+   "443": "harness: 7b6ae4f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "444": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "452": "harness: Surface(name=7b6ae4f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0x90f57e0 - animation-leash of starting_reveal",
+   "480": "other: ActivityRecord{6e50779 u0 nl.atlas.gallery/.MainActivity",
+   "481": "starting-window: 27066ca Splash Screen nl.atlas.gallery",
+   "482": "starting-window: Splash Screen nl.atlas.gallery",
+   "483": "other: b0482a5 nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "484": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "490": "other: 720ac40 ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "491": "other: Surface(name=b0482a5 nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0xd3911ef - animation-leash of starting_reveal",
+   "492": "starting-window: Surface(name=27066ca Splash Screen nl.atlas.gallery)/@0xd9e14e8 - animation-leash of window_animation",
+   "504": "harness: ActivityRecord{1427a02 u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "505": "harness: e14396f Splash Screen nl.atlas.gallery.test",
+   "506": "harness: Splash Screen nl.atlas.gallery.test",
+   "508": "harness: 9239f4d ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "509": "harness: 4ac5c5f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "511": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity"
+  },
+  "buffers": 16,
+  "present": {
+   "null": 1,
+   "LATE": 4,
+   "EARLY": 11
+  },
+  "latched": 16,
+  "per_role": {
+   "harness": 1,
+   "starting-window": 1,
+   "main": 14
+  },
+  "presented_main": [
+   [
+    1,
+    null,
+    null,
+    "LATE",
+    25155
+   ],
+   [
+    2,
+    null,
+    null,
+    "LATE",
+    25208
+   ],
+   [
+    3,
+    1,
+    "SQUARE",
+    "LATE",
+    25237
+   ],
+   [
+    4,
+    2,
+    "SQUARE",
+    "EARLY",
+    25304
+   ],
+   [
+    5,
+    3,
+    "DAY",
+    "EARLY",
+    25312
+   ],
+   [
+    6,
+    4,
+    "DAY",
+    "EARLY",
+    25334
+   ],
+   [
+    7,
+    5,
+    "DAY",
+    "EARLY",
+    25342
+   ],
+   [
+    8,
+    6,
+    "DAY",
+    "EARLY",
+    25350
+   ],
+   [
+    9,
+    7,
+    "DAY",
+    "EARLY",
+    25358
+   ],
+   [
+    10,
+    8,
+    "DAY",
+    "EARLY",
+    25366
+   ],
+   [
+    11,
+    9,
+    "DAY",
+    "EARLY",
+    25374
+   ],
+   [
+    12,
+    10,
+    "DAY",
+    "EARLY",
+    25382
+   ],
+   [
+    13,
+    11,
+    "DAY",
+    "EARLY",
+    25390
+   ],
+   [
+    14,
+    12,
+    "DAY",
+    "EARLY",
+    25398
+   ]
+  ],
+  "presented_overlay": [],
+  "join_methods": {
+   "null": 4,
+   "frame_number": 12
+  },
+  "fn_in_records": 12,
+  "records": 12,
+  "fn_errors": [
+   "null"
+  ],
+  "app_vsync_eq_txn_vsync": 12,
+  "layer_snapshots": 30,
+  "reasons": [
+   "square-before-day main n=1 fn=3 display=25237"
+  ]
+ },
+ "ledger-secondlayer": {
+  "app_layers": {
+   "522": "harness: Surface(name=4ac5c5f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0xfe25221 - animation-leash of starting_reveal",
+   "526": "other: ActivityRecord{1a01038 u0 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "527": "starting-window: 96344d Splash Screen nl.atlas.gallery",
+   "528": "starting-window: Splash Screen nl.atlas.gallery",
+   "530": "other: 7f9749b ActivityRecordInputSink nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "531": "other: 20ff003 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "532": "main: nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "537": "other: Surface(name=20ff003 nl.atlas.gallery/androidx.activity.ComponentActivity)/@0x4534557 - animation-leash of starting_reveal",
+   "538": "starting-window: Surface(name=96344d Splash Screen nl.atlas.gallery)/@0x9b994b0 - animation-leash of window_animation",
+   "541": "harness: ActivityRecord{62e3b37 u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "542": "harness: 1ed2b10 Splash Screen nl.atlas.gallery.test",
+   "543": "harness: Splash Screen nl.atlas.gallery.test",
+   "547": "harness: 9cf8036 ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "550": "harness: 3e07d5d nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "552": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "556": "other: ActivityRecord{fad76f7 u0 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "557": "starting-window: 1cc67d0 Splash Screen nl.atlas.gallery",
+   "558": "starting-window: Splash Screen nl.atlas.gallery",
+   "563": "other: 29b52f6 ActivityRecordInputSink nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "564": "harness: Surface(name=3e07d5d nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0x7cbee3d - animation-leash of starting_reveal",
+   "567": "other: 436d418 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "569": "main: nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "572": "other: Surface(name=436d418 nl.atlas.gallery/androidx.activity.ComponentActivity)/@0xcb16fcf - animation-leash of starting_reveal",
+   "573": "starting-window: Surface(name=1cc67d0 Splash Screen nl.atlas.gallery)/@0x57f39eb - animation-leash of window_animation",
+   "576": "harness: ActivityRecord{28301af u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "577": "harness: 36a35a8 Splash Screen nl.atlas.gallery.test",
+   "578": "harness: Splash Screen nl.atlas.gallery.test",
+   "579": "harness: b8889ec nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "584": "harness: 629f58e ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "585": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "588": "harness: Surface(name=b8889ec nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0xc3ed1c6 - animation-leash of starting_reveal",
+   "593": "harness: Surface(name=36a35a8 Splash Screen nl.atlas.gallery.test)/@0xa00f39b - animation-leash of window_animation",
+   "595": "other: ActivityRecord{a0b2150 u0 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "596": "starting-window: 7000705 Splash Screen nl.atlas.gallery",
+   "597": "starting-window: Splash Screen nl.atlas.gallery",
+   "602": "other: d403b13 ActivityRecordInputSink nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "603": "other: 5c8985f nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "606": "main: nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "609": "other: Surface(name=5c8985f nl.atlas.gallery/androidx.activity.ComponentActivity)/@0x490bef3 - animation-leash of starting_reveal",
+   "611": "other: Bounds for - nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "612": "overlay: SurfaceView[nl.atlas.gallery/androidx.activity.ComponentActivity]",
+   "613": "overlay: SurfaceView[nl.atlas.gallery/androidx.activity.ComponentActivity](BLAST)",
+   "614": "starting-window: Surface(name=7000705 Splash Screen nl.atlas.gallery)/@0xee3196b - animation-leash of window_animation",
+   "615": "overlay: Background for SurfaceView[nl.atlas.gallery/androidx.activity.ComponentActivity]",
+   "133": "other: ActivityRecord{a857cc0 u0 nl.atlas.gallery/.MainActivity",
+   "134": "starting-window: e7b12bb Splash Screen nl.atlas.gallery",
+   "135": "starting-window: Splash Screen nl.atlas.gallery",
+   "139": "other: 3661e43 ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "142": "other: d133577 nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "143": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "146": "other: Surface(name=d133577 nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0x7f30a9a - animation-leash of starting_reveal",
+   "147": "starting-window: Surface(name=e7b12bb Splash Screen nl.atlas.gallery)/@0xb673666 - animation-leash of window_animation",
+   "150": "harness: ActivityRecord{b1ac6dd u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "151": "harness: f6dec4c Splash Screen nl.atlas.gallery.test",
+   "152": "harness: Splash Screen nl.atlas.gallery.test",
+   "154": "harness: e49fab4 ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "156": "harness: 9489481 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "157": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "171": "harness: Surface(name=9489481 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0xdbfc286 - animation-leash of starting_reveal",
+   "202": "other: ActivityRecord{e87348d u0 nl.atlas.gallery/.MainActivity",
+   "203": "starting-window: 656c48e Splash Screen nl.atlas.gallery",
+   "204": "starting-window: Splash Screen nl.atlas.gallery",
+   "208": "other: 4f1d124 ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "211": "other: b369a33 nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "212": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "215": "other: Surface(name=b369a33 nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0xb5ec22e - animation-leash of starting_reveal",
+   "216": "starting-window: Surface(name=656c48e Splash Screen nl.atlas.gallery)/@0xb18d33a - animation-leash of window_animation",
+   "219": "harness: ActivityRecord{58973af u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "220": "harness: e035fa8 Splash Screen nl.atlas.gallery.test",
+   "221": "harness: Splash Screen nl.atlas.gallery.test",
+   "222": "harness: 604a69f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "227": "harness: 45aef8e ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "228": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "242": "harness: Surface(name=604a69f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0x9058d13 - animation-leash of starting_reveal",
+   "268": "other: ActivityRecord{c83f86e u0 nl.atlas.gallery/.MainActivity",
+   "269": "starting-window: e29b92b Splash Screen nl.atlas.gallery",
+   "270": "starting-window: Splash Screen nl.atlas.gallery",
+   "274": "other: d13a3e9 ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "277": "other: 2c82c64 nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "278": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "281": "other: Surface(name=2c82c64 nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0x5b9ce27 - animation-leash of starting_reveal",
+   "282": "starting-window: Surface(name=e29b92b Splash Screen nl.atlas.gallery)/@0xbeb25c3 - animation-leash of window_animation",
+   "294": "harness: ActivityRecord{60bd6e8 u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "295": "harness: 2d60c3d Splash Screen nl.atlas.gallery.test",
+   "296": "harness: Splash Screen nl.atlas.gallery.test",
+   "297": "harness: 582df8a nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "301": "harness: b12680b ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "303": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "315": "harness: Surface(name=582df8a nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0xe2dd78d - animation-leash of starting_reveal",
+   "340": "other: ActivityRecord{881b998 u0 nl.atlas.gallery/.MainActivity",
+   "341": "starting-window: cda4af3 Splash Screen nl.atlas.gallery",
+   "342": "starting-window: Splash Screen nl.atlas.gallery",
+   "344": "other: bdc677b ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "349": "other: 828ca5e nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "350": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "353": "other: Surface(name=828ca5e nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0x1b6ee4d - animation-leash of starting_reveal",
+   "354": "starting-window: Surface(name=cda4af3 Splash Screen nl.atlas.gallery)/@0xac09a05 - animation-leash of window_animation",
+   "366": "harness: ActivityRecord{74eeb55 u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "367": "harness: 51d9236 Splash Screen nl.atlas.gallery.test",
+   "368": "harness: 1458a3c nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "369": "harness: Splash Screen nl.atlas.gallery.test",
+   "370": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "374": "harness: 70e860c ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "376": "harness: Surface(name=1458a3c nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0xf326396 - animation-leash of starting_reveal",
+   "382": "harness: Surface(name=51d9236 Splash Screen nl.atlas.gallery.test)/@0xbdff47a - animation-leash of window_animation",
+   "414": "other: ActivityRecord{1a34b23 u0 nl.atlas.gallery/.MainActivity",
+   "415": "starting-window: 3901695 Splash Screen nl.atlas.gallery",
+   "416": "starting-window: Splash Screen nl.atlas.gallery",
+   "420": "other: e286c52 ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "423": "other: e4e5326 nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "424": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "427": "other: Surface(name=e4e5326 nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0x6860eba - animation-leash of starting_reveal",
+   "428": "starting-window: Surface(name=3901695 Splash Screen nl.atlas.gallery)/@0xba6947 - animation-leash of window_animation",
+   "440": "harness: ActivityRecord{db50bb9 u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "441": "harness: f736a0a Splash Screen nl.atlas.gallery.test",
+   "442": "harness: Splash Screen nl.atlas.gallery.test",
+   "443": "harness: 7b6ae4f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "444": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "452": "harness: Surface(name=7b6ae4f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0x90f57e0 - animation-leash of starting_reveal",
+   "480": "other: ActivityRecord{6e50779 u0 nl.atlas.gallery/.MainActivity",
+   "481": "starting-window: 27066ca Splash Screen nl.atlas.gallery",
+   "482": "starting-window: Splash Screen nl.atlas.gallery",
+   "483": "other: b0482a5 nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "484": "other: nl.atlas.gallery/nl.atlas.gallery.MainActivity",
+   "490": "other: 720ac40 ActivityRecordInputSink nl.atlas.gallery/.MainActivity",
+   "491": "other: Surface(name=b0482a5 nl.atlas.gallery/nl.atlas.gallery.MainActivity)/@0xd3911ef - animation-leash of starting_reveal",
+   "492": "starting-window: Surface(name=27066ca Splash Screen nl.atlas.gallery)/@0xd9e14e8 - animation-leash of window_animation",
+   "504": "harness: ActivityRecord{1427a02 u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "505": "harness: e14396f Splash Screen nl.atlas.gallery.test",
+   "506": "harness: Splash Screen nl.atlas.gallery.test",
+   "508": "harness: 9239f4d ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "509": "harness: 4ac5c5f nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "511": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity"
+  },
+  "buffers": 19,
+  "present": {
+   "null": 5,
+   "EARLY": 10,
+   "LATE": 3,
+   "ON_TIME": 1
+  },
+  "latched": 19,
+  "per_role": {
+   "harness": 1,
+   "starting-window": 1,
+   "main": 14,
+   "overlay": 3
+  },
+  "presented_main": [
+   [
+    1,
+    null,
+    null,
+    "LATE",
+    25765
+   ],
+   [
+    2,
+    null,
+    null,
+    "LATE",
+    25883
+   ],
+   [
+    3,
+    1,
+    "DAY",
+    "LATE",
+    25913
+   ],
+   [
+    4,
+    2,
+    "DAY",
+    "EARLY",
+    25922
+   ],
+   [
+    5,
+    3,
+    "DAY",
+    "EARLY",
+    25930
+   ],
+   [
+    6,
+    4,
+    "DAY",
+    "EARLY",
+    25952
+   ],
+   [
+    7,
+    5,
+    "DAY",
+    "EARLY",
+    25960
+   ],
+   [
+    8,
+    6,
+    "DAY",
+    "EARLY",
+    25969
+   ],
+   [
+    9,
+    7,
+    "DAY",
+    "EARLY",
+    25978
+   ],
+   [
+    10,
+    8,
+    "DAY",
+    "EARLY",
+    25987
+   ],
+   [
+    11,
+    9,
+    "DAY",
+    "EARLY",
+    25995
+   ],
+   [
+    12,
+    10,
+    "DAY",
+    "EARLY",
+    26003
+   ],
+   [
+    13,
+    11,
+    "DAY",
+    "ON_TIME",
+    26011
+   ],
+   [
+    14,
+    12,
+    "DAY",
+    null,
+    26019
+   ]
+  ],
+  "presented_overlay": [
+   [
+    1,
+    1005,
+    "SQUARE",
+    null,
+    25961
+   ],
+   [
+    2,
+    1006,
+    "SQUARE",
+    null,
+    25970
+   ],
+   [
+    3,
+    1007,
+    "CLEAR",
+    null,
+    25979
+   ]
+  ],
+  "join_methods": {
+   "null": 4,
+   "frame_number": 15
+  },
+  "fn_in_records": 15,
+  "records": 15,
+  "fn_errors": [
+   "null"
+  ],
+  "app_vsync_eq_txn_vsync": 12,
+  "layer_snapshots": 31,
+  "reasons": [
+   "second-layer-square overlay n=1005 fn=1 display=None",
+   "second-layer-square overlay n=1006 fn=2 display=None"
+  ]
+ },
+ "controls": {
+  "day_positive": {
+   "passed": true,
+   "reasons": []
+  },
+  "wrong_first_frame": {
+   "rejected": true,
+   "expect": "wrong-first-frame",
+   "reasons": [
+    "wrong-first-frame presented=1 claimed=2"
+   ]
+  },
+  "missing_frame": {
+   "rejected": true,
+   "expect": "missing-frame",
+   "reasons": [
+    "missing-frame 6 -> 8",
+    "missing-frame 7 queued but not presented"
+   ]
+  },
+  "intervening_frame": {
+   "rejected": true,
+   "expect": "unaccounted-buffer",
+   "reasons": [
+    "unaccounted-buffer layer=main name=nl.atlas.gallery/androidx.activity.ComponentActivity fn=9999 display=24755"
+   ]
+  },
+  "join_shift": {
+   "rejected": true,
+   "expect": "join-mismatch",
+   "reasons": [
+    "join-mismatch layer=main fn=4 buffer t=248078366730 outside record n=1 [247522097427,247921673328]",
+    "join-mismatch layer=main fn=5 buffer t=248395013205 outside record n=2 [248051428062,248239832725]",
+    "join-mismatch layer=main fn=6 buffer t=248711692113 outside record n=3 [248368231351,248556443202]",
+    "join-mismatch layer=main fn=7 buffer t=249061673070 outside record n=4 [248685808541,248874819297]",
+    "join-mismatch layer=main fn=8 buffer t=249378333795 outside record n=5 [249035041705,249219875005]",
+    "join-mismatch layer=main fn=9 buffer t=249728340311 outside record n=6 [249349133254,249541052822]",
+    "join-mismatch layer=main fn=10 buffer t=250044999249 outside record n=7 [249699139159,249889076615]",
+    "join-mismatch layer=main fn=11 buffer t=250378335889 outside record n=8 [250017072019,250206410173]"
+   ]
+  },
+  "join_drop": {
+   "rejected": true,
+   "expect": "unaccounted-buffer",
+   "reasons": [
+    "unaccounted-buffer layer=main name=nl.atlas.gallery/androidx.activity.ComponentActivity fn=9 display=24755",
+    "missing-frame 6 -> 8"
+   ]
+  },
+  "square_before_day_real": {
+   "rejected": true,
+   "expect": "square-before-day",
+   "reasons": [
+    "square-before-day main n=1 fn=3 display=25237"
+   ]
+  },
+  "second_layer_real": {
+   "rejected": true,
+   "expect": "second-layer-square",
+   "reasons": [
+    "second-layer-square overlay n=1005 fn=1 display=None",
+    "second-layer-square overlay n=1006 fn=2 display=None"
+   ]
+  }
+ }
+}

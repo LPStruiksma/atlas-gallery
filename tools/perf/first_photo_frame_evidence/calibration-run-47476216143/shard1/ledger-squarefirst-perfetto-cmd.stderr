@@ -1,0 +1,5 @@
+Warning: No PTY. CTRL+C won't gracefully stop the trace. If you are running perfetto via adb shell, use the -tt arg (adb shell -t perfetto ...) or consider using the helper script tools/record_android_trace from the Perfetto repository.
+
+[157.297]    perfetto_cmd.cc:1100 Connected to the Perfetto traced service, TTL: 15s
+[172.304]    perfetto_cmd.cc:1263 Wrote 1078063 bytes into /data/misc/perfetto-traces/f1471-ledger-squarefirst.pftrace
+__EXIT=0

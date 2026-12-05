@@ -1,0 +1,557 @@
+{
+ "ledger-day": {
+  "app_layers": {
+   "128": "other: 2ff38e6 ActivityRecordInputSink nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "129": "other: ff6282b nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "130": "main: nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "135": "other: Surface(name=ff6282b nl.atlas.gallery/androidx.activity.ComponentActivity)/@0x7e384ff - animation-leash of starting_reveal",
+   "136": "starting-window: Surface(name=8063a3b Splash Screen nl.atlas.gallery)/@0x8c22191 - animation-leash of window_animation",
+   "124": "other: ActivityRecord{1e57e27 u0 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "125": "starting-window: 8063a3b Splash Screen nl.atlas.gallery",
+   "126": "starting-window: Splash Screen nl.atlas.gallery"
+  },
+  "buffers": 15,
+  "present": {
+   "LATE": 5,
+   "EARLY": 9,
+   "null": 1
+  },
+  "latched": 15,
+  "per_role": {
+   "starting-window": 1,
+   "main": 14
+  },
+  "presented_main": [
+   [
+    1,
+    null,
+    null,
+    "LATE",
+    3809
+   ],
+   [
+    2,
+    null,
+    null,
+    "LATE",
+    3919
+   ],
+   [
+    3,
+    1,
+    "DAY",
+    "LATE",
+    3949
+   ],
+   [
+    4,
+    2,
+    "DAY",
+    "LATE",
+    3981
+   ],
+   [
+    5,
+    3,
+    "DAY",
+    "EARLY",
+    3989
+   ],
+   [
+    6,
+    4,
+    "DAY",
+    "EARLY",
+    4004
+   ],
+   [
+    7,
+    5,
+    "DAY",
+    "EARLY",
+    4012
+   ],
+   [
+    8,
+    6,
+    "DAY",
+    "EARLY",
+    4020
+   ],
+   [
+    9,
+    7,
+    "DAY",
+    "EARLY",
+    4028
+   ],
+   [
+    10,
+    8,
+    "DAY",
+    "EARLY",
+    4036
+   ],
+   [
+    11,
+    9,
+    "DAY",
+    "EARLY",
+    4044
+   ],
+   [
+    12,
+    10,
+    "DAY",
+    "EARLY",
+    4052
+   ],
+   [
+    13,
+    11,
+    "DAY",
+    "EARLY",
+    4060
+   ],
+   [
+    14,
+    12,
+    "DAY",
+    null,
+    4068
+   ]
+  ],
+  "presented_overlay": [],
+  "join_methods": {
+   "null": 3,
+   "frame_number": 12
+  },
+  "fn_in_records": 12,
+  "records": 12,
+  "fn_errors": [
+   "null"
+  ],
+  "app_vsync_eq_txn_vsync": 12,
+  "layer_snapshots": 36,
+  "reasons": []
+ },
+ "ledger-squarefirst": {
+  "app_layers": {
+   "128": "other: 2ff38e6 ActivityRecordInputSink nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "129": "other: ff6282b nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "130": "main: nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "135": "other: Surface(name=ff6282b nl.atlas.gallery/androidx.activity.ComponentActivity)/@0x7e384ff - animation-leash of starting_reveal",
+   "136": "starting-window: Surface(name=8063a3b Splash Screen nl.atlas.gallery)/@0x8c22191 - animation-leash of window_animation",
+   "139": "harness: ActivityRecord{db8b5f5 u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "140": "harness: 2d18506 Splash Screen nl.atlas.gallery.test",
+   "141": "harness: Splash Screen nl.atlas.gallery.test",
+   "145": "harness: 96c572c ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "147": "harness: 4fbb9bb nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "148": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "153": "harness: Surface(name=4fbb9bb nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0x367f387 - animation-leash of starting_reveal",
+   "156": "harness: Surface(name=2d18506 Splash Screen nl.atlas.gallery.test)/@0x301dbd9 - animation-leash of window_animation",
+   "169": "other: ActivityRecord{5638398 u0 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "170": "starting-window: 42c362 Splash Screen nl.atlas.gallery",
+   "171": "other: a0db3ae nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "172": "starting-window: Splash Screen nl.atlas.gallery",
+   "173": "main: nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "177": "other: f5f197b ActivityRecordInputSink nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "178": "other: Surface(name=a0db3ae nl.atlas.gallery/androidx.activity.ComponentActivity)/@0x53348e3 - animation-leash of starting_reveal",
+   "180": "starting-window: Surface(name=42c362 Splash Screen nl.atlas.gallery)/@0xee8adf8 - animation-leash of window_animation",
+   "124": "other: ActivityRecord{1e57e27 u0 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "125": "starting-window: 8063a3b Splash Screen nl.atlas.gallery",
+   "126": "starting-window: Splash Screen nl.atlas.gallery"
+  },
+  "buffers": 17,
+  "present": {
+   "null": 3,
+   "LATE": 4,
+   "EARLY": 10
+  },
+  "latched": 15,
+  "per_role": {
+   "harness": 2,
+   "starting-window": 1,
+   "main": 14
+  },
+  "presented_main": [
+   [
+    1,
+    null,
+    null,
+    "LATE",
+    4615
+   ],
+   [
+    2,
+    null,
+    null,
+    "LATE",
+    4726
+   ],
+   [
+    3,
+    1,
+    "SQUARE",
+    "LATE",
+    4777
+   ],
+   [
+    4,
+    2,
+    "SQUARE",
+    "EARLY",
+    4833
+   ],
+   [
+    5,
+    3,
+    "DAY",
+    "EARLY",
+    4841
+   ],
+   [
+    6,
+    4,
+    "DAY",
+    "EARLY",
+    4863
+   ],
+   [
+    7,
+    5,
+    "DAY",
+    "EARLY",
+    4871
+   ],
+   [
+    8,
+    6,
+    "DAY",
+    "EARLY",
+    4879
+   ],
+   [
+    9,
+    7,
+    "DAY",
+    "EARLY",
+    4887
+   ],
+   [
+    10,
+    8,
+    "DAY",
+    "EARLY",
+    4895
+   ],
+   [
+    11,
+    9,
+    "DAY",
+    "EARLY",
+    4903
+   ],
+   [
+    12,
+    10,
+    "DAY",
+    "EARLY",
+    4911
+   ],
+   [
+    13,
+    11,
+    "DAY",
+    "EARLY",
+    4919
+   ],
+   [
+    14,
+    12,
+    "DAY",
+    null,
+    4927
+   ]
+  ],
+  "presented_overlay": [],
+  "join_methods": {
+   "null": 5,
+   "frame_number": 12
+  },
+  "fn_in_records": 12,
+  "records": 12,
+  "fn_errors": [
+   "null"
+  ],
+  "app_vsync_eq_txn_vsync": 12,
+  "layer_snapshots": 34,
+  "reasons": [
+   "square-before-day main n=1 fn=3 display=4777"
+  ]
+ },
+ "ledger-secondlayer": {
+  "app_layers": {
+   "128": "other: 2ff38e6 ActivityRecordInputSink nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "129": "other: ff6282b nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "130": "main: nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "135": "other: Surface(name=ff6282b nl.atlas.gallery/androidx.activity.ComponentActivity)/@0x7e384ff - animation-leash of starting_reveal",
+   "136": "starting-window: Surface(name=8063a3b Splash Screen nl.atlas.gallery)/@0x8c22191 - animation-leash of window_animation",
+   "139": "harness: ActivityRecord{db8b5f5 u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "140": "harness: 2d18506 Splash Screen nl.atlas.gallery.test",
+   "141": "harness: Splash Screen nl.atlas.gallery.test",
+   "145": "harness: 96c572c ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "147": "harness: 4fbb9bb nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "148": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "153": "harness: Surface(name=4fbb9bb nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0x367f387 - animation-leash of starting_reveal",
+   "156": "harness: Surface(name=2d18506 Splash Screen nl.atlas.gallery.test)/@0x301dbd9 - animation-leash of window_animation",
+   "169": "other: ActivityRecord{5638398 u0 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "170": "starting-window: 42c362 Splash Screen nl.atlas.gallery",
+   "171": "other: a0db3ae nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "172": "starting-window: Splash Screen nl.atlas.gallery",
+   "173": "main: nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "177": "other: f5f197b ActivityRecordInputSink nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "178": "other: Surface(name=a0db3ae nl.atlas.gallery/androidx.activity.ComponentActivity)/@0x53348e3 - animation-leash of starting_reveal",
+   "180": "starting-window: Surface(name=42c362 Splash Screen nl.atlas.gallery)/@0xee8adf8 - animation-leash of window_animation",
+   "182": "harness: ActivityRecord{c08393b u0 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "183": "harness: 2d3d204 Splash Screen nl.atlas.gallery.test",
+   "184": "harness: Splash Screen nl.atlas.gallery.test",
+   "187": "harness: de263ca ActivityRecordInputSink nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "188": "harness: 9a32d46 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "189": "harness: nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity",
+   "205": "harness: Surface(name=9a32d46 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0x352047e - animation-leash of starting_reveal",
+   "209": "other: ActivityRecord{716ed65 u0 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "210": "starting-window: 46a9006 Splash Screen nl.atlas.gallery",
+   "211": "other: 9569863 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "212": "starting-window: Splash Screen nl.atlas.gallery",
+   "213": "main: nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "217": "other: 86c065c ActivityRecordInputSink nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "218": "other: Surface(name=9569863 nl.atlas.gallery/androidx.activity.ComponentActivity)/@0x1d95324 - animation-leash of starting_reveal",
+   "219": "other: Bounds for - nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "220": "overlay: SurfaceView[nl.atlas.gallery/androidx.activity.ComponentActivity]",
+   "221": "overlay: SurfaceView[nl.atlas.gallery/androidx.activity.ComponentActivity](BLAST)",
+   "222": "overlay: Background for SurfaceView[nl.atlas.gallery/androidx.activity.ComponentActivity]",
+   "223": "starting-window: Surface(name=46a9006 Splash Screen nl.atlas.gallery)/@0x8b2368e - animation-leash of window_animation",
+   "124": "other: ActivityRecord{1e57e27 u0 nl.atlas.gallery/androidx.activity.ComponentActivity",
+   "125": "starting-window: 8063a3b Splash Screen nl.atlas.gallery",
+   "126": "starting-window: Splash Screen nl.atlas.gallery"
+  },
+  "buffers": 20,
+  "present": {
+   "null": 5,
+   "LATE": 4,
+   "EARLY": 10,
+   "ON_TIME": 1
+  },
+  "latched": 18,
+  "per_role": {
+   "harness": 2,
+   "starting-window": 1,
+   "main": 14,
+   "overlay": 3
+  },
+  "presented_main": [
+   [
+    1,
+    null,
+    null,
+    "LATE",
+    5384
+   ],
+   [
+    2,
+    null,
+    null,
+    "LATE",
+    5497
+   ],
+   [
+    3,
+    1,
+    "DAY",
+    "LATE",
+    5576
+   ],
+   [
+    4,
+    2,
+    "DAY",
+    "EARLY",
+    5616
+   ],
+   [
+    5,
+    3,
+    "DAY",
+    "EARLY",
+    5624
+   ],
+   [
+    6,
+    4,
+    "DAY",
+    "EARLY",
+    5646
+   ],
+   [
+    7,
+    5,
+    "DAY",
+    "EARLY",
+    5654
+   ],
+   [
+    8,
+    6,
+    "DAY",
+    "EARLY",
+    5663
+   ],
+   [
+    9,
+    7,
+    "DAY",
+    "EARLY",
+    5672
+   ],
+   [
+    10,
+    8,
+    "DAY",
+    "ON_TIME",
+    5681
+   ],
+   [
+    11,
+    9,
+    "DAY",
+    "EARLY",
+    5689
+   ],
+   [
+    12,
+    10,
+    "DAY",
+    "EARLY",
+    5697
+   ],
+   [
+    13,
+    11,
+    "DAY",
+    "EARLY",
+    5705
+   ],
+   [
+    14,
+    12,
+    "DAY",
+    "EARLY",
+    5713
+   ]
+  ],
+  "presented_overlay": [
+   [
+    1,
+    1005,
+    "SQUARE",
+    null,
+    5655
+   ],
+   [
+    2,
+    1006,
+    "SQUARE",
+    null,
+    5664
+   ],
+   [
+    3,
+    1007,
+    "CLEAR",
+    null,
+    5673
+   ]
+  ],
+  "join_methods": {
+   "null": 5,
+   "frame_number": 15
+  },
+  "fn_in_records": 15,
+  "records": 15,
+  "fn_errors": [
+   "null"
+  ],
+  "app_vsync_eq_txn_vsync": 12,
+  "layer_snapshots": 35,
+  "reasons": [
+   "second-layer-square overlay n=1005 fn=1 display=None",
+   "second-layer-square overlay n=1006 fn=2 display=None"
+  ]
+ },
+ "controls": {
+  "day_positive": {
+   "passed": true,
+   "reasons": []
+  },
+  "wrong_first_frame": {
+   "rejected": true,
+   "expect": "wrong-first-frame",
+   "reasons": [
+    "wrong-first-frame presented=1 claimed=2"
+   ]
+  },
+  "missing_frame": {
+   "rejected": true,
+   "expect": "missing-frame",
+   "reasons": [
+    "missing-frame 6 -> 8",
+    "missing-frame 7 queued but not presented"
+   ]
+  },
+  "intervening_frame": {
+   "rejected": true,
+   "expect": "unaccounted-buffer",
+   "reasons": [
+    "unaccounted-buffer layer=main name=nl.atlas.gallery/androidx.activity.ComponentActivity fn=9999 display=4028"
+   ]
+  },
+  "join_shift": {
+   "rejected": true,
+   "expect": "join-mismatch",
+   "reasons": [
+    "join-mismatch layer=main fn=4 buffer t=144232258984 outside record n=1 [143696924681,144052729773]",
+    "join-mismatch layer=main fn=5 buffer t=144548631784 outside record n=2 [144190157612,144393644504]",
+    "join-mismatch layer=main fn=6 buffer t=144865289575 outside record n=3 [144528816802,144712656805]",
+    "join-mismatch layer=main fn=7 buffer t=145215342596 outside record n=4 [144846862437,145037736955]",
+    "join-mismatch layer=main fn=8 buffer t=145548653592 outside record n=5 [145186805824,145381516194]",
+    "join-mismatch layer=main fn=9 buffer t=145881979869 outside record n=6 [145516734135,145712590972]",
+    "join-mismatch layer=main fn=10 buffer t=146215302310 outside record n=7 [145860321025,146050893044]",
+    "join-mismatch layer=main fn=11 buffer t=146548849396 outside record n=8 [146184806368,146379307499]"
+   ]
+  },
+  "join_drop": {
+   "rejected": true,
+   "expect": "unaccounted-buffer",
+   "reasons": [
+    "unaccounted-buffer layer=main name=nl.atlas.gallery/androidx.activity.ComponentActivity fn=9 display=4028",
+    "missing-frame 6 -> 8"
+   ]
+  },
+  "square_before_day_real": {
+   "rejected": true,
+   "expect": "square-before-day",
+   "reasons": [
+    "square-before-day main n=1 fn=3 display=4777"
+   ]
+  },
+  "second_layer_real": {
+   "rejected": true,
+   "expect": "second-layer-square",
+   "reasons": [
+    "second-layer-square overlay n=1005 fn=1 display=None",
+    "second-layer-square overlay n=1006 fn=2 display=None"
+   ]
+  }
+ }
+}

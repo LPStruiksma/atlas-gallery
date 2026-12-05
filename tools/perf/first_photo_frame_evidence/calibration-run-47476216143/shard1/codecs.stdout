@@ -1,0 +1,11 @@
+ 0 registered handlers:
+
+Decoder infos by media types:
+=============================
+
+/vendor/etc/media_codecs.xml
+/vendor/etc/media_codecs_google_audio.xml
+/vendor/etc/media_codecs_google_telephony.xml
+/vendor/etc/media_codecs_google_video.xml
+/vendor/etc/media_codecs_performance.xml
+/vendor/etc/media_codecs_performance_c2.xml

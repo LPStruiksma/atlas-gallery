@@ -1,0 +1,5 @@
+printf '%s\n' 'buffers { size_kb: 65536 fill_policy: RING_BUFFER }
+data_sources { config { name: "android.surfaceflinger.frametimeline" } }
+data_sources { config { name: "android.surfaceflinger.transactions" surfaceflinger_transactions_config { mode: MODE_ACTIVE } } }
+data_sources { config { name: "android.surfaceflinger.layers" surfaceflinger_layers_config { mode: MODE_ACTIVE trace_flags: TRACE_FLAG_BUFFERS trace_flags: TRACE_FLAG_COMPOSITION } } }
+duration_ms: 15000' | perfetto --txt -c - -o /data/misc/perfetto-traces/f1471-ledger-day.pftrace

@@ -1,0 +1,16 @@
+/data/local/tmp:
+total 16
+drwxrwx--x 2 shell shell 4096 2026-12-05 04:05 .
+drwxr-x--x 5 root  root  4096 2026-12-05 04:05 ..
+
+/data/misc/perfetto-configs:
+total 16
+drwxrwxr-x  2 root   shell 4096 2026-12-05 04:05 .
+drwxrwx--t 65 system misc  4096 2026-12-05 04:05 ..
+
+/data/misc/perfetto-traces:
+total 24
+drwxrwx-wx  4 root   shell 4096 2026-12-05 04:05 .
+drwxrwx--t 65 system misc  4096 2026-12-05 04:05 ..
+drwxrwx-wx  2 root   shell 4096 2026-12-05 04:05 bugreport
+d?????????  ? ?      ?        ?                ? profiling

@@ -1,0 +1,1 @@
+dumpsys display | grep -E 'mActiveSfDisplayMode|renderFrameRate|refreshRate' | head -20
