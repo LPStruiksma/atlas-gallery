@@ -22,11 +22,13 @@ class AiEditSaverAndroidTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val resolver = context.contentResolver
     private val created = ArrayList<Uri>()
-    private val folder = "Pictures/ATLAS-AI-Synthetic/"
-    private val store = AiEditLineageStore(context)
+    private val folder = "Pictures/ATLAS-AI-Synthetic-${UUID.randomUUID()}/"
+    private val database = java.io.File(context.cacheDir, "ai-edit-test-${UUID.randomUUID()}.sqlite")
+    private val store = AiEditLineageStore(context, database)
 
     @After fun cleanup() {
         for (uri in created.reversed()) runCatching { resolver.delete(uri, null, null) }
+        android.database.sqlite.SQLiteDatabase.deleteDatabase(database)
     }
 
     private fun image(name: String, color: Int, withExif: Boolean = false): Uri {
@@ -148,7 +150,7 @@ class AiEditSaverAndroidTest {
         assertArrayEquals("Original MediaStore bytes must never change", before, bytes(original))
     }
 
-    @Test fun failedPublishDeletesPendingRowAndRollsBackLineage() = runBlocking {
+    @Test fun failedSaveRetainsRecordedPendingRowAndJournal() = runBlocking {
         val original = image("failure-" + UUID.randomUUID() + ".jpg", Color.RED)
         val candidate = image("candidate-" + UUID.randomUUID() + ".jpg", Color.BLUE)
         var inserted: Uri? = null
@@ -163,14 +165,16 @@ class AiEditSaverAndroidTest {
             assertTrue(expected.message!!.contains("synthetic"))
         }
         val uri = requireNotNull(inserted)
-        assertNull("Failed copy must not remain in MediaStore",
-            resolver.query(uri, arrayOf(MediaStore.Images.Media._ID), null, null, null)?.use {
-                if (it.moveToFirst()) it.getLong(0) else null
-            })
+        created += uri
+        assertEquals("1", value(uri, MediaStore.Images.Media.IS_PENDING))
+        assertTrue(store.pending().any { it.insertedUri == uri.toString() })
+        AiEditSaver(context, AiEditLineageStore(context, database)).recoverInterruptedSaves()
+        assertEquals("1", value(uri, MediaStore.Images.Media.IS_PENDING))
+        assertTrue(store.pending().any { it.insertedUri == uri.toString() })
         assertNull(store.get(uri.toString()))
     }
 
-    @Test fun interruptedSaveBeforeRecordInsertedReclaimsOnlyTokenNamedRow() {
+    @Test fun interruptedSaveBeforeRecordInsertedRetainsTokenNamedRow() {
         val original = image("original-" + UUID.randomUUID() + ".jpg", Color.RED)
         val before = bytes(original)
         val volume = value(original, MediaStore.Images.Media.VOLUME_NAME)
@@ -189,16 +193,12 @@ class AiEditSaverAndroidTest {
 
         // An unrelated app-owned row occupies the desired *final* filename.
         // Crash after insert but before recordInserted: only the token name is
-        // durable, not the inserted URI. Recovery must delete our row alone.
+        // durable, not the inserted URI. Recovery must not mutate either row.
         val unrelated = insertPending(finalName)
         val interrupted = insertPending(temporaryName)
         AiEditSaver(context, store).recoverInterruptedSaves()
 
-        assertNull("Interrupted token-named row must be reclaimed",
-            resolver.query(MediaStore.setIncludePending(interrupted),
-                arrayOf(MediaStore.Images.Media._ID), null, null, null)?.use {
-                if (it.moveToFirst()) it.getLong(0) else null
-            })
+        assertEquals("1", value(interrupted, MediaStore.Images.Media.IS_PENDING))
         assertEquals("Unrelated app-owned pending image must survive", "1",
             resolver.query(MediaStore.setIncludePending(unrelated),
                 arrayOf(MediaStore.Images.Media.IS_PENDING), null, null, null)!!.use {
@@ -206,7 +206,7 @@ class AiEditSaverAndroidTest {
                 it.getString(0)
             })
         assertArrayEquals(before, bytes(original))
-        assertFalse(store.pending().any { it.token == token })
+        assertTrue(store.pending().any { it.token == token })
     }
 
     @Test fun preInsertCrashCannotDeleteLegacySameNamePendingImage() {
@@ -232,11 +232,11 @@ class AiEditSaverAndroidTest {
                 assertTrue(it.moveToFirst())
                 it.getString(0)
             })
-        assertFalse(store.pending().any { it.token == token })
+        assertTrue(store.pending().any { it.token == token })
     }
 
 
-    @Test fun recoveryFindsRecordedUriAfterPublishRenameAndKeepsLineage() {
+    @Test fun legacyPublishedUriAfterRenameRetainsUnboundJournalAndLineage() {
         val original = image("published-original-" + UUID.randomUUID() + ".jpg", Color.RED)
         val volume = value(original, MediaStore.Images.Media.VOLUME_NAME)
         val token = UUID.randomUUID().toString()
@@ -280,10 +280,10 @@ class AiEditSaverAndroidTest {
         assertEquals(finalName, value(published, MediaStore.Images.Media.DISPLAY_NAME))
         assertNotNull("Published lineage must survive final-name rename",
             store.get(published.toString()))
-        assertFalse(store.pending().any { it.token == token })
+        assertTrue(store.pending().any { it.token == token })
     }
 
-    @Test fun recoveryAfterRowDeletionAlsoRemovesDanglingLocalLineage() {
+    @Test fun recoveryAfterExternalRowDeletionRetainsUnresolvedLineage() {
         val token = UUID.randomUUID().toString()
         val original = image("deleted-source-" + UUID.randomUUID() + ".jpg", Color.RED)
         val volume = value(original, MediaStore.Images.Media.VOLUME_NAME)
@@ -306,8 +306,12 @@ class AiEditSaverAndroidTest {
         ))
         assertEquals(1, resolver.delete(pending, null, null))
         AiEditSaver(context, store).recoverInterruptedSaves()
-        assertNull("No lineage may outlive a deleted interrupted row",
+        assertNotNull("Absence does not prove journal ownership or deletion",
             store.get(pending.toString()))
+        assertTrue(store.pending().any { it.token == token })
+        AiEditSaver(context, AiEditLineageStore(context, database)).recoverInterruptedSaves()
+        assertNotNull(store.get(pending.toString()))
+        assertTrue(store.pending().any { it.token == token })
     }
 
     @Test fun explicitKeepGpsCopiesOnlySourceCoordinates() = runBlocking {
