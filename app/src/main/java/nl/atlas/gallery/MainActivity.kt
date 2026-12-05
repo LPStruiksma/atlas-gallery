@@ -97,6 +97,7 @@ import androidx.compose.ui.window.Dialog
 import java.time.ZoneId
 import java.util.UUID
 import nl.atlas.gallery.featureaiedit.ui.AiEditScreen
+import nl.atlas.gallery.featureaiedit.ui.AiEditWorkingStore
 import nl.atlas.gallery.featureidentity.ui.SwapPersonEntry
 import nl.atlas.gallery.featureidentity.ui.SwapPersonEntryPorts
 import nl.atlas.gallery.featureidentity.ui.SwapPersonMediaCheck
@@ -1891,6 +1892,22 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // IDS-11 (#478): the same explicit single-photo route for "Swap person".
     var swapPersonSourceUri by rememberSaveable { mutableStateOf<String?>(null) }
     var swapPersonSession by rememberSaveable { mutableStateOf<String?>(null) }
+    // PRIV-3 (#1238): once the first frame is out and restored routes have supplied their saved
+    // session ids, remove abandoned private working files. Re-runs when the People epoch changes
+    // (turned off, permission lost, new publication). Recent work is never touched (7 day age gate).
+    val sweepPeopleEpoch = discovery.status?.displayEpoch
+    LaunchedEffect(sweepPeopleEpoch) {
+        val live = aiEditSession
+        val swap = swapPersonSession
+        withFrameNanos { }
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val report = PrivateWorkFileSweep.run(
+                context.cacheDir,
+                PrivateWorkFileSweep.Keep(setOfNotNull(live), setOfNotNull(swap), sweepPeopleEpoch)
+            )
+            android.util.Log.i("ATLAS_PRIV3", "sweep deleted=${report.deleted} retained=${report.retained} failures=${report.failures}")
+        }
+    }
     var viewerReturnStartNs by remember { mutableLongStateOf(0L) }
     // USAGE-0 (#173): which screen ID is showing. Dwell seconds per ID only; the tracker
     // stops while the app is in the background. Nothing here is recorded unless the opt-in is on.
@@ -3564,7 +3581,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(24.dp), verticalArrangement = Arrangement.Center) {
                 Text("The selected photo is not currently accessible.")
-                TextButton(onClick = { aiEditSourceUri = null; aiEditSession = null }) {
+                TextButton(onClick = {
+                    // PRIV-3: nulling the id alone would orphan the working folder.
+                    aiEditSession?.let { id ->
+                        try { AiEditWorkingStore(context, id).cleanUp() }
+                        catch (e: Exception) { android.util.Log.w("ATLAS_PRIV3", "AI Edit cleanup failed for $id", e) }
+                    }
+                    aiEditSourceUri = null; aiEditSession = null
+                }) {
                     Text("Back to gallery")
                 }
             }
