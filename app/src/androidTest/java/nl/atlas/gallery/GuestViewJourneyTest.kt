@@ -466,11 +466,9 @@ class GuestViewViewerEntryTest {
 
         compose.tap(hasTestTag("atlas-guest-exit"))
         compose.awaitThat("the system credential screen") { credentialOnTop() }
-        compose.awaitThat("the PIN field focused") { credentialFocused() }
-        shell("input text $PIN")
-        shell("input keyevent 66")
+        // Wait for the credential input connection, not only window focus.
         // Read no Compose tree while the system screen covers the activity.
-        compose.awaitCredentialClosed()
+        compose.submitSelectionCredential()
         compose.awaitThat("guest view ended in the store") { store.boot() == GuestBoot.Owner }
         compose.awaitWindowSettled()
         compose.awaitThat("the viewer back on the same photo", 30_000L) {
