@@ -59,3 +59,31 @@ Multicore emulators and physical devices are not measured; no general or device 
 Deterministic JVM tests cover percentile/ring-buffer bounds, unknown keys, frame over-budget ratios, and initial-viewer/swipe preview samples. `PerformanceReportTest` pins the Settings copy. `PerformanceSettingsJourneyTest` renders the Settings screen with fixed synthetic aggregates at 1080×2340 and declares nine screenshots (`scripts/ui-evidence.d/63-perf-0.txt`): overview and action details in light and dark, populated and empty, plus the overview at 200% font.
 
 The code and tests on this PR are **not automatically evidence of a green run**. The exact-head Android build/JVM checks must pass, followed by the API35 emulator shards, screenshot artifact validation, an independent CLEAN Review and a checked merge join. The PR's current draft/dev state must not be called accepted until the required CI and rendered images actually exist. No owner-phone measurements are claimed.
+
+## PERF-GRID-3 (#1216): per-frame grid tile work during fling
+
+Scope: removes per-frame work from visible grid tiles in `AtlasTimelineGallery`, `AtlasFeatureGrid`, `AtlasRatioGallery`, `MediaPreview` and `GridTilePreview` without changing thumbnail quality, zoom ladder, shared-element motion, selection or TalkBack labels:
+- Replaces per-frame `.onGloballyPositioned { boundsInWindow() }` with `.onPlaced` coordinate retention and click-time `boundsInWindow()` computation for `SharedPhotoOrigins`.
+- Isolates `ThumbnailPipeline.fastScroll` observation inside `FastScrollSharpWaiter` so tiles that already requested their sharp layer do not subscribe or recompose on fast-scroll start/end; initial state is checked via `Snapshot.withoutReadObservation`.
+- Adds `contentType` to `AtlasTimelineGallery`'s `itemsIndexed` so date headers and photo tiles use separate Compose reuse pools.
+- Reads `MediaRecord.uri` once per tile composition; builds one canonical presentation prefix from that URI for the sharp request, timeline alternate-size fallback and in-memory micro key, and builds `"Open …"` / `"Select …"` / `"Deselect …"` labels lazily inside `Modifier.semantics`.
+
+### Post-PERF-LOG-1 (`#1215`) emulator baseline on `main` (`PerfA2GridFlingFramesBenchmarkTest`, API 35 `sdk_phone64_x86_64`, 1080×2340@450, 60 Hz)
+
+| Run (post-`#1250` `main`) | Columns | Pooled samples | Frame p50 (ms) | Frame p95 (ms) | Over-budget (>25 ms) | Throw 1 (memory-cleared) |
+|---|---:|---:|---:|---:|---:|---|
+| [run 46581589408](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46581589408) (`cf583ad`) | 4 | 138 | 16.67 | 16.67 | 0.0% (0/138) | p50 16.67 ms, p95 16.67 ms, 0.0% |
+| [run 46581589408](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46581589408) (`cf583ad`) | 7 | 142 | 16.67 | 50.00 | 15.49% (22/142) | p50 33.33 ms, p95 66.67 ms, 62.86% (22/35) |
+| [run 46573046403](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46573046403) (`974d798`) | 4 | 135 | 16.67 | 16.67 | 0.0% (0/135) | p50 16.67 ms, p95 16.67 ms, 0.0% |
+| [run 46573046403](https://github.com/LPStruiksma/atlas-gallery/actions/runs/46573046403) (`974d798`) | 7 | 142 | 16.67 | 16.67 | 2.11% (3/142) | p50 16.67 ms, p95 33.33 ms, 8.82% (3/34) |
+
+### Paired fast-scroll recomposition counts (JVM Compose, `PerfGrid3TileWorkTest`)
+
+| Scenario (MicroThumbnails active) | Legacy unconditional `fastScroll` read | Candidate (`FastScrollSharpWaiter` + `withoutReadObservation`) |
+|---|---:|---:|
+| 4-column `AtlasTimelineGallery` (24 visible tiles): start / end | 24 / 24 | **0 / 0** |
+| 7-column `AtlasTimelineGallery` (70 visible tiles): start / end | 70 / 70 | **0 / 0** |
+| Mixed (8 already-sharp + 4 waiting during fling): start / end / 2nd start | 8 / 12 / 12 | **0 / 4 (0 already-sharp, 4 waiting woken) / 0** |
+
+Note: `GridThumbnailFlingBenchmarkTest` is the opt-in 20k-photo placeholder benchmark; 4- and 7-column fling frame timing (`fourColumnFling`, `sevenColumnFling`) lives in `PerfA2GridFlingFramesBenchmarkTest` and runs in every standard `emulator:run`. The legacy arm reproduces the old unconditional observation in the candidate build, not a full old-build frame benchmark. Paired legacy-vs-candidate fast-scroll recomposition counts are verified in JVM Compose (`PerfGrid3TileWorkTest`) and on the API 35 emulator (`PerfGrid3FlingRecompositionAndroidTest`, logging `ATLAS_SCALE: PERF-GRID-3`). Exact-head after-change emulator numbers are recorded from the PR's `emulator:run` rather than backfilled from JVM runs.
+

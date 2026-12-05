@@ -98,13 +98,17 @@ import nl.atlas.gallery.featuremedia.GridThumbnailPrefetch
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.SharedPhotoOrigins
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.semantics.onClick
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
 
 private const val TIMELINE_PREFS = "atlas_featuregrid_density"
+private const val TIMELINE_HEADER_CONTENT_TYPE = 0
+private const val TIMELINE_MEDIA_CONTENT_TYPE = 1
 
 /** Accessibility action label that replaces the removed "Original" button (#494). */
 const val ORIGINAL_PROPORTIONS_ACTION = "Original proportions"
@@ -1002,7 +1006,11 @@ fun AtlasTimelineGallery(
                 ) {
                     itemsIndexed(ready.geometry.timeline.slots,
                         key = { index, _ -> gridLazySaveablePositionKey(index) },
-                        span = { _, slot -> if (slot is TimelineSlot.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) }
+                        span = { _, slot -> if (slot is TimelineSlot.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                        contentType = { _, slot ->
+                            if (slot is TimelineSlot.Header) TIMELINE_HEADER_CONTENT_TYPE
+                            else TIMELINE_MEDIA_CONTENT_TYPE
+                        }
                     ) { _, slot ->
                         when (slot) {
                             is TimelineSlot.Header -> {
@@ -1011,18 +1019,24 @@ fun AtlasTimelineGallery(
                                 val groupChecked = selectingNow && groupFullySelected(
                                     slot.firstMediaIndex, slot.mediaCount,
                                     selectedMediaUris.orEmpty()) { items.getOrNull(it)?.uri }
+                                val toggleHeader = {
+                                    val current = selectionCurrent
+                                    if (current != null) {
+                                        selectionChangeCurrent?.invoke(toggleGroup(
+                                            slot.firstMediaIndex, slot.mediaCount, current
+                                        ) { items.getOrNull(it)?.uri })
+                                    }
+                                }
                                 Row(
                                     Modifier.fillMaxWidth().height(with(localDensity) { headerHeightPx.toDp() })
-                                        .then(if (selectingNow) Modifier.clickable(
-                                            role = Role.Checkbox,
-                                            onClickLabel = if (groupChecked) "Deselect ${slot.label}"
-                                                else "Select ${slot.label}"
-                                        ) {
-                                            val current = selectionCurrent ?: return@clickable
-                                            selectionChangeCurrent?.invoke(toggleGroup(
-                                                slot.firstMediaIndex, slot.mediaCount, current
-                                            ) { items.getOrNull(it)?.uri })
-                                        }.semantics { selected = groupChecked } else Modifier)
+                                        .then(if (selectingNow) Modifier.semantics {
+                                            selected = groupChecked
+                                            onClick(label = if (groupChecked) "Deselect ${slot.label}"
+                                                else "Select ${slot.label}") {
+                                                toggleHeader()
+                                                true
+                                            }
+                                        }.clickable(role = Role.Checkbox, onClick = toggleHeader) else Modifier)
                                         .padding(start = 8.dp)
                                         .testTag("atlas-timeline-header-${slot.stableKey}"),
                                     verticalAlignment = Alignment.CenterVertically
@@ -1036,40 +1050,46 @@ fun AtlasTimelineGallery(
                             }
                             is TimelineSlot.Media -> {
                                 val media = items[slot.mediaIndex]
+                                val mediaUri = remember(media) { media.uri }
                                 val selecting = selectedMediaUris != null && onMediaToggle != null
-                                val isSelected = selecting && media.uri in selectedMediaUris.orEmpty()
-                                val sourceBounds = remember(media.uri) { arrayOf<Rect?>(null) }
+                                val isSelected = selecting && mediaUri in selectedMediaUris.orEmpty()
+                                val tileCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+                                val handleClick = {
+                                    // Read live state at click time: a stale frame
+                                    // must never open the viewer mid-selection.
+                                    val toggle = toggleCurrent
+                                    if (selectionCurrent != null && toggle != null) toggle(media)
+                                    else {
+                                        val bounds = tileCoordinates[0]?.takeIf { it.isAttached }?.boundsInWindow()
+                                        SharedPhotoOrigins.offer(media, catalogueEpoch, bounds)
+                                        openCurrent(media)
+                                    }
+                                }
                                 Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(3.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .onGloballyPositioned { sourceBounds[0] = it.boundsInWindow() }
+                                    .onPlaced { tileCoordinates[0] = it }
                                     // The pointer long press belongs to the grid's drag
                                     // detector; TalkBack gets the same start as an action.
-                                    .then(if (onSelectionChange != null && !selecting) Modifier.semantics {
-                                        onLongClick("Select ${media.name}") {
-                                            selectionChangeCurrent?.invoke(
-                                                selectionCurrent.orEmpty() + media.uri)
+                                    // Labels stay inside semantics so flings do not build them per frame (#1216).
+                                    .semantics {
+                                        onClick(label = if (selecting) "Select ${media.name}"
+                                            else "Open ${media.name}") {
+                                            handleClick()
                                             true
                                         }
-                                    } else Modifier)
-                                    .clickable(
-                                        onClickLabel = if (selecting) "Select ${media.name}"
-                                            else "Open ${media.name}",
-                                        onClick = {
-                                            // Read live state at click time: a stale frame
-                                            // must never open the viewer mid-selection.
-                                            val toggle = toggleCurrent
-                                            if (selectionCurrent != null && toggle != null) toggle(media)
-                                            else {
-                                                SharedPhotoOrigins.offer(media, catalogueEpoch, sourceBounds[0])
-                                                openCurrent(media)
+                                        if (onSelectionChange != null && !selecting) {
+                                            onLongClick("Select ${media.name}") {
+                                                selectionChangeCurrent?.invoke(
+                                                    selectionCurrent.orEmpty() + mediaUri)
+                                                true
                                             }
                                         }
-                                    )
-                                    .then(if (selecting) Modifier.semantics { selected = isSelected }
-                                        else Modifier)
+                                        if (selecting) selected = isSelected
+                                    }
+                                    .clickable(onClick = handleClick)
                                     .testTag("atlas-timeline-media-${media.id}")) {
                                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
-                                        gridTile = true, sharp = !scrubbing)
+                                        gridTile = true, sharp = !scrubbing, mediaUri = mediaUri)
                                     if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd).padding(6.dp))
                                     // Samsung: every tile shows its circle while selecting.
                                     if (selecting) SelectionCheckCircle(isSelected,
