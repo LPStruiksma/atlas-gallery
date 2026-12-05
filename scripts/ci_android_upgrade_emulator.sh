@@ -585,10 +585,6 @@ display_startup_1354() {
   } >>"$file" || echo "::warning::#1354 startup evidence write failed: $file"
   return 0
 }
-display_boundary_1354_start
-display_startup_1354 before-set
-s24_display_968 set
-display_startup_1354 after-set
 # #1460 checkpoint: record actual install grants and explicitly request the
 # location permission on one shard, without mixing it into ordinary tests.
 media_location_probe_1460() {
@@ -689,6 +685,10 @@ if [[ "$probe_status" != 0 ]]; then
   echo "::error::#1460 isolated permission probe failed (exit=$probe_status); ordinary suite still runs after location revoke"
 fi
 shard_args+=(-Pandroid.testInstrumentationRunnerArguments.notAnnotation=nl.atlas.gallery.MediaLocationProbeOnly)
+display_boundary_1354_start
+display_startup_1354 before-set
+s24_display_968 set
+display_startup_1354 after-set
 gradle :app:connectedDebugAndroidTest "${shard_args[@]}" --no-daemon --stacktrace || connected_status=$?
 launcher_anr_report_1110 "after the suite"
 display_boundary_1354_stop
