@@ -45,6 +45,8 @@ import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.benchmark.BenchmarkReport
 import nl.atlas.gallery.saveUiEvidence
+import nl.atlas.gallery.uiEvidenceDisplayName
+import nl.atlas.gallery.writeUiEvidenceFile
 import nl.atlas.gallery.testkit.advanceVirtualTime
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
@@ -247,13 +249,31 @@ class PinchCrossFlowEvidenceTest {
         compose.mainClock.advanceTimeBy(48L)
         saveUiEvidence("flow1-$theme-in-settling.png")
         var lastOverlay: Bitmap? = null
+        var prevOverlay: Bitmap? = null
         var firstGrid: Bitmap? = null
+        var overlayIndex = -1
+        var gridIndex = -1
+        val captureTrace = JSONArray()
         for (frame in 0 until 60) {
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
-            val shot = automation.takeScreenshot() ?: continue
-            if (crossLayerShown()) { lastOverlay?.recycle(); lastOverlay = shot }
-            else { firstGrid = shot; break }
+            val shot = automation.takeScreenshot()
+            if (shot == null) {
+                captureTrace.put(JSONObject().put("frame", frame).put("screenshot", "null"))
+                continue
+            }
+            val overlay = crossLayerShown()
+            captureTrace.put(JSONObject().put("frame", frame).put("overlay", overlay)
+                .put("width", shot.width).put("height", shot.height)
+                .put("uptime_ms", android.os.SystemClock.uptimeMillis())
+                .put("compose_clock_ms", compose.mainClock.currentTime))
+            if (overlay) {
+                // Diagnostic: keep the overlay frame before the last one too.
+                prevOverlay?.recycle(); prevOverlay = lastOverlay
+                lastOverlay = shot; overlayIndex = frame
+            } else {
+                firstGrid = shot; gridIndex = frame; break
+            }
         }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
@@ -267,14 +287,35 @@ class PinchCrossFlowEvidenceTest {
         val g = grid.fetchSemanticsNode().boundsInRoot
         val diff = if (lastOverlay != null && firstGrid != null)
             handoverFrameDiff(lastOverlay, firstGrid, g) else null
+        val captureId = "flow1-$theme-handover-${java.util.UUID.randomUUID()}"
         val report = JSONObject().put("unit", "711-timeline-handover").put("theme", theme)
+            .put("capture_id", captureId).put("overlay_index", overlayIndex).put("grid_index", gridIndex)
+            .put("grid_bounds_in_root", g.toString()).put("capture_trace", captureTrace)
             .put("emulator", BenchmarkReport.isEmulator())
             .put("overlay_frame", lastOverlay != null).put("grid_frame", firstGrid != null)
             .put("mean_abs_diff", diff?.first ?: -1.0).put("pixels_over_32_pct", diff?.second ?: -1.0)
             .toString()
         println("${BenchmarkReport.TAG} 711-timeline-handover json $report")
         Log.i(BenchmarkReport.TAG, "711-timeline-handover json $report")
-        lastOverlay?.recycle(); firstGrid?.recycle()
+        // Persist the actual compared bitmaps, not a later recapture. Unique names
+        // keep all samples from the independent stress instrumentation invocations.
+        try {
+            // Also a settled recapture, so a stale or early frame shows against the end state.
+            val settledShot = automation.takeScreenshot()
+            for ((kind, bitmap) in listOf("overlay" to lastOverlay, "grid" to firstGrid,
+                    "prev-overlay" to prevOverlay, "settled" to settledShot)) {
+                if (bitmap == null) continue
+                val png = java.io.ByteArrayOutputStream().also {
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) {
+                        "Handover capture $captureId-$kind encoding failed"
+                    }
+                }.toByteArray()
+                writeUiEvidenceFile(uiEvidenceDisplayName("$captureId-$kind.png"), png)
+            }
+            settledShot?.recycle()
+        } finally {
+            lastOverlay?.recycle(); firstGrid?.recycle(); prevOverlay?.recycle()
+        }
         assertTrue("handover frames captured: $report", diff != null)
         assertTrue("handover frame pair close (mean channel diff < 40): $report", diff!!.first < 40.0)
         assertAnchoredAndStill(tag, focusRoot, "commit 4->7")

@@ -448,6 +448,18 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
   adb install -r "$NEW"
   adb install -r "$TEST"
   adb logcat -G 16M || true
+  # Diagnostic-only branch: the normal EXIT pull is installed below this
+  # early-exit lane. Preserve every unique handover pair even on assertion failure.
+  trap 'status=$?; trap - EXIT; bash scripts/ci_ui_evidence.sh pull-on-exit; exit "$status"' EXIT
+  # #1442 diagnostic: the device state each shard starts the stress loop with.
+  echo "::group::#1442 shard $SHARD_INDEX device state before stress"
+  for q in "cmd uimode night" "wm size" "wm density" "settings get system font_scale" \
+      "settings get global animator_duration_scale" "settings get global window_animation_scale" \
+      "settings get global transition_animation_scale" "settings get secure ui_night_mode" \
+      "getprop ro.build.fingerprint" "dumpsys SurfaceFlinger --display-id"; do
+    echo "\$ $q"; adb shell $q 2>&1 || echo "(exit $?)"
+  done
+  echo "::endgroup::"
   stress_fail=0
   stress_out=/tmp/atlas-stress.txt
   while read -r stress_count stress_target || [[ -n "${stress_count:-}${stress_target:-}" ]]; do
@@ -462,6 +474,9 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
       # </dev/null: adb shell would otherwise read the rest of the list.
       adb shell am instrument -w -r -e class "$stress_target" "$RUNNER" \
         > "$stress_out" 2>&1 < /dev/null || true
+      echo "::group::STRESS $stress_target run $stress_run full instrumentation"
+      cat "$stress_out"
+      echo "::endgroup::"
       if grep -Eq '^OK \([0-9]+ tests?\)' "$stress_out"; then
         echo "STRESS $stress_target run $stress_run/$stress_count: PASS"
       else
@@ -471,7 +486,7 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
           "$stress_out" | cut -c1-600 | head -60 || true
       fi
       echo "::group::STRESS $stress_target run $stress_run logcat"
-      timeout 30 adb logcat -d -v time -s ATLAS_TESTKIT:V ATLAS_PERF602:V ATLAS_PINCH:V ATLAS_GROUP_IME:V ATLAS_EDIT2:V \
+      timeout 30 adb logcat -d -v time -s ATLAS_TESTKIT:V ATLAS_PERF602:V ATLAS_PINCH:V ATLAS_SCALE:V ATLAS_GROUP_IME:V ATLAS_EDIT2:V \
         ATLAS_TOUCH1:V ATLAS_WINDOWS:V AtlasSystemWindows:V AtlasUiWait:E ImeTracker:I || true
       echo "::endgroup::"
     done
