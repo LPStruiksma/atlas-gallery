@@ -142,7 +142,7 @@ launcher_anr_report_1110() {
   diag_full_1110 "$full" "hide_error_dialogs" adb shell settings get global hide_error_dialogs
   echo "::group::#1110 launcher ANR record ($1): EXCERPT, full record in artifact file $full"
   grep -E '^===== ' "$full" || true
-  events="$(grep -E 'am_anr|am_kill.*com[.]android[.]launcher3|am_proc_died.*com[.]android[.]launcher3' "$full" || true)"
+  events="$(grep -E 'am_anr|am_crash.*com[.]android[.]launcher3|am_kill.*com[.]android[.]launcher3|am_proc_died.*com[.]android[.]launcher3' "$full" || true)"
   if [[ -n "$events" ]]; then
     echo "excerpt: last 20 of $(wc -l <<<"$events") launcher ANR, kill or death events"
     tail -20 <<<"$events"
@@ -488,6 +488,28 @@ fi
 adb logcat -G 16M || true
 adb logcat -c || true
 connected_status=0
+# #1075: from here the instrumented suite has run (or is running). Whatever
+# fails next (an unrelated test in connectedDebugAndroidTest, PERF-A1A, a later
+# phase), pull the screenshots the passed tests saved so Review can see the
+# rendered proof. The trap keeps the original exit status; the normal path
+# below pulls once and sets evidence_pulled. PERF-A1A's own EXIT trap lives in a
+# subshell and does not replace this one.
+evidence_pulled=0
+pull_evidence_on_exit() {
+  local status=$?
+  local pull_exit=0
+  trap - EXIT
+  if [[ "$evidence_pulled" != "1" ]]; then
+    echo "::group::UI evidence pull on exit (status $status)"
+    bash scripts/ci_ui_evidence.sh pull-on-exit || pull_exit=$?
+    if [[ "$pull_exit" != "0" ]]; then
+      echo "::warning::ci_ui_evidence.sh pull-on-exit exited with status ${pull_exit}; the job's own exit status ($status) is unchanged"
+    fi
+    echo "::endgroup::"
+  fi
+  exit "$status"
+}
+trap pull_evidence_on_exit EXIT
 shard_args=()
 if [[ "$SHARD_COUNT" -gt 1 ]]; then
   shard_args=(-Pandroid.testInstrumentationRunnerArguments.numShards="$SHARD_COUNT"
@@ -517,14 +539,68 @@ s24_display_968() {
   fi
   return 0
 }
+# #1354: observe the exact JUnit order on shard 1 (or an unsharded run).
+# Stream the dedicated tag before the suite, not a late ring-buffer excerpt.
+# No diagnostic read changes a test verdict or resets the display.
+display_boundary_pid=""
+display_boundary_file="ui-evidence/diag-1354-display-shard${SHARD_INDEX}.txt"
+display_boundary_1354_start() {
+  if [[ "$SHARD_INDEX" == "1" || "$SHARD_COUNT" == "1" ]]; then
+    mkdir -p ui-evidence
+    shard_args+=(-Pandroid.testInstrumentationRunnerArguments.listener=nl.atlas.gallery.ShardDisplayBoundaryListener)
+    adb logcat -v threadtime -s ATLAS_DISPLAY_BOUNDARY:V '*:S' > "$display_boundary_file" 2>&1 &
+    display_boundary_pid=$!
+  fi
+}
+display_boundary_1354_stop() {
+  if [[ -n "$display_boundary_pid" ]]; then
+    local stop_status=0 stream_status=0
+    if kill -0 "$display_boundary_pid" 2>/dev/null; then
+      kill "$display_boundary_pid" 2>> "$display_boundary_file" || stop_status=$?
+    fi
+    wait "$display_boundary_pid" || stream_status=$?
+    printf '\n===== host stop exit=%s; adb logcat exit=%s (143 is host-requested SIGTERM) =====\n' \
+      "$stop_status" "$stream_status" >> "$display_boundary_file"
+    echo "#1354 boundary stream: $display_boundary_file (adb logcat exit=$stream_status)"
+    display_boundary_pid=""
+  fi
+}
+# #1354: bracket the unchanged host override, retaining each raw read and status.
+display_startup_1354() {
+  if [[ "$SHARD_INDEX" != "1" && "$SHARD_COUNT" != "1" ]]; then return 0; fi
+  local phase="$1" file="ui-evidence/diag-1354-startup-shard${SHARD_INDEX}.txt"
+  local command status
+  local -a args
+  mkdir -p ui-evidence || { echo "::warning::#1354 cannot create startup evidence directory"; return 0; }
+  {
+    printf '\n===== phase=%s host_start=%s =====\n' "$phase" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+    for command in 'cat /proc/uptime' 'wm size' 'wm density' 'cmd overlay list' 'dumpsys display' 'dumpsys window displays' 'settings get system user_rotation' 'settings get system accelerometer_rotation' 'cat /proc/uptime'; do
+      read -r -a args <<< "$command"
+      status=0
+      printf '===== adb shell %s host_start=%s =====\n' "$command" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+      timeout 60 adb shell "${args[@]}" 2>&1 || status=$?
+      printf '\nexit=%s\nhost_end=%s\n' "$status" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+    done
+    printf '===== phase=%s host_end=%s =====\n' "$phase" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+  } >>"$file" || echo "::warning::#1354 startup evidence write failed: $file"
+  return 0
+}
+display_boundary_1354_start
+display_startup_1354 before-set
 s24_display_968 set
+display_startup_1354 after-set
 gradle :app:connectedDebugAndroidTest "${shard_args[@]}" --no-daemon --stacktrace || connected_status=$?
 launcher_anr_report_1110 "after the suite"
+display_boundary_1354_stop
 s24_display_968 reset
 echo "::group::ATLAS_PERF10 synthetic MediaStore observer acceptance"
 # Synthetic-only metrics/flag categories from GalleryMediaStoreObserverJourneyTest.
 # Keep the bounded query even on a failed test so review can read the p50.
 timeout 30 adb logcat -d -s ATLAS_PERF10:I || echo "ATLAS_PERF10 logcat unavailable (device gone or timed out)"
+echo "::endgroup::"
+echo "::group::ATLAS_PERF_VIEW5 viewer body recompositions during a 30-step pinch (#1220)"
+# ViewerDoubleTapZoomMotionTest: synthetic legacy-vs-candidate counts; printed even on failure.
+timeout 30 adb logcat -d -s ATLAS_PERF_VIEW5:I || echo "ATLAS_PERF_VIEW5 logcat unavailable (device gone or timed out)"
 echo "::endgroup::"
 echo "::group::ATLAS_PERF602 cold-start checkpoint vs full rescan, 2,000 synthetic images (#602)"
 # ColdStartCheckpointBenchmarkTest: synthetic-only timings; printed even on failure.
@@ -1403,6 +1479,7 @@ if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
   done
 fi
 
+evidence_pulled=1
 # UI evidence (#588, #586): discovery and checks live in scripts/ci_ui_evidence.sh;
 # the expected names are declared per feature in scripts/ui-evidence.d/.
 # A shard pulls only its own screenshots; the aggregate emulator-ui job

@@ -141,6 +141,42 @@ class ExternalIntentContractTest {
         assertFalse(narrow.filter.accepts("image/jpeg"))
     }
 
+    @Test fun mediaStoreDirectoryTypesArePickerOnlyAliases() {
+        for (action in listOf(ExternalIntentParser.ACTION_PICK, ExternalIntentParser.ACTION_GET_CONTENT)) {
+            for ((directory, expected) in listOf(
+                android.provider.MediaStore.Images.Media.CONTENT_TYPE to PickMediaFilter.IMAGES,
+                android.provider.MediaStore.Video.Media.CONTENT_TYPE to PickMediaFilter.VIDEOS
+            )) {
+                for (entry in listOf(
+                    parse(action, type = directory),
+                    parse(action, mimes = listOf(directory)),
+                    parse(action, mimes = listOf(directory.uppercase(), "application/pdf"))
+                )) {
+                    assertEquals(ExternalEntry.Pick(expected, allowMultiple = false,
+                        legacyPick = action == ExternalIntentParser.ACTION_PICK), entry)
+                    val filter = (entry as ExternalEntry.Pick).filter
+                    assertEquals(expected.allowsImages, filter.accepts("image/png"))
+                    assertEquals(expected.allowsVideos, filter.accepts("video/mp4"))
+                    assertFalse(filter.accepts(directory))
+                    assertFalse(filter.accepts("application/pdf"))
+                }
+                assertEquals(ExternalEntry.Rejected(ExternalRejectReason.UNSUPPORTED_TYPE, secure = false),
+                    parse(ExternalIntentParser.ACTION_VIEW, photo, directory))
+            }
+            assertEquals(ExternalEntry.Pick(PickMediaFilter.ANY_MEDIA, allowMultiple = true,
+                legacyPick = action == ExternalIntentParser.ACTION_PICK),
+                parse(action, type = android.provider.MediaStore.Images.Media.CONTENT_TYPE,
+                    mimes = listOf(android.provider.MediaStore.Video.Media.CONTENT_TYPE), multiple = true))
+            for (unsupported in listOf("vnd.android.cursor.dir/audio", "vnd.android.cursor.dir/images",
+                "vnd.android.cursor.item/image", "vnd.android.cursor.dir/unknown")) {
+                val rejected = ExternalEntry.Rejected(ExternalRejectReason.UNSUPPORTED_TYPE,
+                    secure = false, pick = true)
+                assertEquals(rejected, parse(action, type = unsupported))
+                assertEquals(rejected, parse(action, mimes = listOf(unsupported)))
+            }
+        }
+    }
+
     @Test fun legacyPickReadsTheCollectionUri() {
         assertEquals(ExternalEntry.Pick(PickMediaFilter.IMAGES, allowMultiple = false, legacyPick = true),
             parse(ExternalIntentParser.ACTION_PICK, "content://media/external/images/media"))

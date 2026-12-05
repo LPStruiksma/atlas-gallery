@@ -589,14 +589,14 @@ fun LocalSearchControls(
                     enabled = onlyTheseFacesAvailable,
                     onClick = { onFiltersChange(filters.copy(
                         onlyTheseIndexedFaces = !filters.onlyTheseIndexedFaces)) },
-                    label = { Text("Only these indexed faces") },
+                    label = { Text("Only these detected faces") },
                     shape = SearchChipShape,
                         modifier = Modifier.testTag("atlas-search-indexed-faces")
                 )
                 Text(
                     if (onlyTheseFacesAvailable)
-                        "Uses verified V4 detected-face totals, not proof that all faces in a photo were found."
-                    else "Requires a verified, matching V4 face-count sidecar; unavailable without one.",
+                        "Uses the number of faces found in each photo. Some faces may have been missed."
+                    else "Available when face counts for your photos are ready.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
