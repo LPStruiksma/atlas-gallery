@@ -613,10 +613,9 @@ media_location_probe_1460() {
 probe_status=0
 media_location_probe_1460 || probe_status=$?
 # On an early error, try to revoke again before any ordinary instrumentation.
-adb shell pm revoke nl.atlas.gallery android.permission.ACCESS_MEDIA_LOCATION || probe_status=1
+adb shell pm revoke nl.atlas.gallery android.permission.ACCESS_MEDIA_LOCATION || exit 1
 if [[ "$probe_status" != 0 ]]; then
-  echo "::error::#1460 isolated permission probe failed (exit=$probe_status)"
-  exit "$probe_status"
+  echo "::error::#1460 isolated permission probe failed (exit=$probe_status); ordinary suite still runs after location revoke"
 fi
 shard_args+=(-Pandroid.testInstrumentationRunnerArguments.notAnnotation=nl.atlas.gallery.MediaLocationProbeOnly)
 gradle :app:connectedDebugAndroidTest "${shard_args[@]}" --no-daemon --stacktrace || connected_status=$?
@@ -867,6 +866,7 @@ if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
   lapis_cold_start_splash_986
 fi
 if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi
+if [[ "$probe_status" != "0" ]]; then exit "$probe_status"; fi
 # #1051: positive evidence that the platform frame reporter stalled, from the
 # app's own four diagnostic snapshots for one PID. Everything else (no
 # snapshots, metrics still arriving, an evicted or dropped frame, an invalid
