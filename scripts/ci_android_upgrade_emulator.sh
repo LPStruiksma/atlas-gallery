@@ -539,9 +539,37 @@ s24_display_968() {
   fi
   return 0
 }
+# #1354: observe the exact JUnit order on shard 1 (or an unsharded run).
+# Stream the dedicated tag before the suite, not a late ring-buffer excerpt.
+# No diagnostic read changes a test verdict or resets the display.
+display_boundary_pid=""
+display_boundary_file="ui-evidence/diag-1354-display-shard${SHARD_INDEX}.txt"
+display_boundary_1354_start() {
+  if [[ "$SHARD_INDEX" == "1" || "$SHARD_COUNT" == "1" ]]; then
+    mkdir -p ui-evidence
+    shard_args+=(-Pandroid.testInstrumentationRunnerArguments.listener=nl.atlas.gallery.ShardDisplayBoundaryListener)
+    adb logcat -v threadtime -s ATLAS_DISPLAY_BOUNDARY:V '*:S' > "$display_boundary_file" 2>&1 &
+    display_boundary_pid=$!
+  fi
+}
+display_boundary_1354_stop() {
+  if [[ -n "$display_boundary_pid" ]]; then
+    local stop_status=0 stream_status=0
+    if kill -0 "$display_boundary_pid" 2>/dev/null; then
+      kill "$display_boundary_pid" 2>> "$display_boundary_file" || stop_status=$?
+    fi
+    wait "$display_boundary_pid" || stream_status=$?
+    printf '\n===== host stop exit=%s; adb logcat exit=%s (143 is host-requested SIGTERM) =====\n' \
+      "$stop_status" "$stream_status" >> "$display_boundary_file"
+    echo "#1354 boundary stream: $display_boundary_file (adb logcat exit=$stream_status)"
+    display_boundary_pid=""
+  fi
+}
+display_boundary_1354_start
 s24_display_968 set
 gradle :app:connectedDebugAndroidTest "${shard_args[@]}" --no-daemon --stacktrace || connected_status=$?
 launcher_anr_report_1110 "after the suite"
+display_boundary_1354_stop
 s24_display_968 reset
 echo "::group::ATLAS_PERF10 synthetic MediaStore observer acceptance"
 # Synthetic-only metrics/flag categories from GalleryMediaStoreObserverJourneyTest.
