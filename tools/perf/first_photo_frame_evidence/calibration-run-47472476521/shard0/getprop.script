@@ -1,0 +1,1 @@
+getprop ro.build.fingerprint; getprop ro.product.model; getprop ro.kernel.qemu; getprop ro.hardware.egl; getprop ro.build.version.sdk; getprop ro.surface_flinger.present_time_offset_from_vsync_ns; getprop debug.sf.enable_transaction_tracing; getprop ro.boot.qemu.gltransport

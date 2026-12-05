@@ -1,0 +1,1436 @@
+[
+{
+"n": 1,
+"kind": "SQUARE",
+"vsyncId": 52595,
+"present": [
+"LATE"
+],
+"display_tokens": [
+52617
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 2,
+"kind": "SQUARE",
+"vsyncId": 52602,
+"present": [
+"LATE"
+],
+"display_tokens": [
+52639
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 3,
+"kind": "SQUARE",
+"vsyncId": 52627,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 4,
+"kind": "SQUARE",
+"vsyncId": 52644,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 5,
+"kind": "DAY",
+"vsyncId": 52681,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 6,
+"kind": "DAY",
+"vsyncId": 52744,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 7,
+"kind": "DAY",
+"vsyncId": 52762,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 8,
+"kind": "DAY",
+"vsyncId": 52816,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 9,
+"kind": "DAY",
+"vsyncId": 52854,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 10,
+"kind": "DAY",
+"vsyncId": 52879,
+"present": [
+"LATE"
+],
+"display_tokens": [
+52916
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 11,
+"kind": "DAY",
+"vsyncId": 52899,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 12,
+"kind": "DAY",
+"vsyncId": 52931,
+"present": [
+"LATE"
+],
+"display_tokens": [
+52974
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 13,
+"kind": "DAY",
+"vsyncId": 52946,
+"present": [
+"LATE"
+],
+"display_tokens": [
+52989
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 14,
+"kind": "DAY",
+"vsyncId": 52962,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 15,
+"kind": "DAY",
+"vsyncId": 52987,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 16,
+"kind": "DAY",
+"vsyncId": 53005,
+"present": [
+"LATE"
+],
+"display_tokens": [
+53027
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 17,
+"kind": "DAY",
+"vsyncId": 53012,
+"present": [
+"LATE"
+],
+"display_tokens": [
+53042
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 18,
+"kind": "DAY",
+"vsyncId": 53023,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 19,
+"kind": "DAY",
+"vsyncId": 53052,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 20,
+"kind": "DAY",
+"vsyncId": 53072,
+"present": [
+"LATE"
+],
+"display_tokens": [
+53116
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 21,
+"kind": "DAY",
+"vsyncId": 53082,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 22,
+"kind": "DAY",
+"vsyncId": 53103,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 23,
+"kind": "DAY",
+"vsyncId": 53127,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 24,
+"kind": "DAY",
+"vsyncId": 53154,
+"present": [
+"LATE"
+],
+"display_tokens": [
+53197
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 25,
+"kind": "DAY",
+"vsyncId": 53172,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 26,
+"kind": "DAY",
+"vsyncId": 53205,
+"present": [
+"LATE"
+],
+"display_tokens": [
+53255
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 27,
+"kind": "DAY",
+"vsyncId": 53221,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 28,
+"kind": "DAY",
+"vsyncId": 53243,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 29,
+"kind": "DAY",
+"vsyncId": 53265,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 30,
+"kind": "DAY",
+"vsyncId": 53287,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 31,
+"kind": "DAY",
+"vsyncId": 53304,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 32,
+"kind": "DAY",
+"vsyncId": 53322,
+"present": [
+"LATE"
+],
+"display_tokens": [
+53380
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 33,
+"kind": "DAY",
+"vsyncId": 53341,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 34,
+"kind": "DAY",
+"vsyncId": 53373,
+"present": [
+"LATE"
+],
+"display_tokens": [
+53424
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 35,
+"kind": "DAY",
+"vsyncId": 53392,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 36,
+"kind": "DAY",
+"vsyncId": 53417,
+"present": [
+"LATE"
+],
+"display_tokens": [
+53468
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 37,
+"kind": "DAY",
+"vsyncId": 53435,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 38,
+"kind": "DAY",
+"vsyncId": 53464,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 39,
+"kind": "DAY",
+"vsyncId": 53486,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 40,
+"kind": "DAY",
+"vsyncId": 53507,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 41,
+"kind": "DAY",
+"vsyncId": 53516,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 42,
+"kind": "DAY",
+"vsyncId": 53538,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 43,
+"kind": "DAY",
+"vsyncId": 53564,
+"present": [
+"LATE"
+],
+"display_tokens": [
+53608
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 44,
+"kind": "DAY",
+"vsyncId": 53583,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 45,
+"kind": "DAY",
+"vsyncId": 53603,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 46,
+"kind": "DAY",
+"vsyncId": 53623,
+"present": [
+"LATE"
+],
+"display_tokens": [
+53667
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 47,
+"kind": "DAY",
+"vsyncId": 53641,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 48,
+"kind": "DAY",
+"vsyncId": 53662,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 49,
+"kind": "DAY",
+"vsyncId": 53679,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 50,
+"kind": "DAY",
+"vsyncId": 53706,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 51,
+"kind": "DAY",
+"vsyncId": 53722,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 52,
+"kind": "DAY",
+"vsyncId": 53748,
+"present": [
+"LATE"
+],
+"display_tokens": [
+53799
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 53,
+"kind": "DAY",
+"vsyncId": 53767,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 54,
+"kind": "DAY",
+"vsyncId": 53792,
+"present": [
+"LATE"
+],
+"display_tokens": [
+53843
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 55,
+"kind": "DAY",
+"vsyncId": 53810,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 56,
+"kind": "DAY",
+"vsyncId": 53840,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 57,
+"kind": "DAY",
+"vsyncId": 53858,
+"present": [
+"LATE"
+],
+"display_tokens": [
+53909
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 58,
+"kind": "DAY",
+"vsyncId": 53875,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 59,
+"kind": "DAY",
+"vsyncId": 53899,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 60,
+"kind": "DAY",
+"vsyncId": 53934,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 61,
+"kind": "DAY",
+"vsyncId": 53953,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54011
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 62,
+"kind": "DAY",
+"vsyncId": 53972,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 63,
+"kind": "DAY",
+"vsyncId": 54004,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54048
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 64,
+"kind": "DAY",
+"vsyncId": 54022,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 65,
+"kind": "DAY",
+"vsyncId": 54041,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54085
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 66,
+"kind": "DAY",
+"vsyncId": 54059,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 67,
+"kind": "DAY",
+"vsyncId": 54078,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54129
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 68,
+"kind": "DAY",
+"vsyncId": 54098,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 69,
+"kind": "DAY",
+"vsyncId": 54137,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54180
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 70,
+"kind": "DAY",
+"vsyncId": 54147,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 71,
+"kind": "DAY",
+"vsyncId": 54173,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54217
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 72,
+"kind": "DAY",
+"vsyncId": 54191,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 73,
+"kind": "DAY",
+"vsyncId": 54210,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54261
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 74,
+"kind": "DAY",
+"vsyncId": 54230,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 75,
+"kind": "DAY",
+"vsyncId": 54254,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54284
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 76,
+"kind": "DAY",
+"vsyncId": 54272,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 77,
+"kind": "DAY",
+"vsyncId": 54295,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 78,
+"kind": "DAY",
+"vsyncId": 54314,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54357
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 79,
+"kind": "DAY",
+"vsyncId": 54328,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54373
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 80,
+"kind": "DAY",
+"vsyncId": 54347,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 81,
+"kind": "DAY",
+"vsyncId": 54366,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54410
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 82,
+"kind": "DAY",
+"vsyncId": 54383,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 83,
+"kind": "DAY",
+"vsyncId": 54406,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 84,
+"kind": "DAY",
+"vsyncId": 54432,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54483
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 85,
+"kind": "DAY",
+"vsyncId": 54450,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 86,
+"kind": "DAY",
+"vsyncId": 54480,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 87,
+"kind": "DAY",
+"vsyncId": 54498,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54528
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 88,
+"kind": "DAY",
+"vsyncId": 54517,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 89,
+"kind": "DAY",
+"vsyncId": 54538,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 90,
+"kind": "DAY",
+"vsyncId": 54553,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 91,
+"kind": "DAY",
+"vsyncId": 54567,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 92,
+"kind": "DAY",
+"vsyncId": 54591,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 93,
+"kind": "DAY",
+"vsyncId": 54617,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54668
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 94,
+"kind": "DAY",
+"vsyncId": 54637,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 95,
+"kind": "DAY",
+"vsyncId": 54678,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 96,
+"kind": "DAY",
+"vsyncId": 54700,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 97,
+"kind": "DAY",
+"vsyncId": 54713,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54743
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 98,
+"kind": "DAY",
+"vsyncId": 54732,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 99,
+"kind": "DAY",
+"vsyncId": 54753,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 100,
+"kind": "DAY",
+"vsyncId": 54766,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54809
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 101,
+"kind": "DAY",
+"vsyncId": 54780,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54838
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 102,
+"kind": "DAY",
+"vsyncId": 54799,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 103,
+"kind": "DAY",
+"vsyncId": 54833,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 104,
+"kind": "DAY",
+"vsyncId": 54847,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54883
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 105,
+"kind": "DAY",
+"vsyncId": 54865,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 106,
+"kind": "DAY",
+"vsyncId": 54893,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 107,
+"kind": "DAY",
+"vsyncId": 54905,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54956
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 108,
+"kind": "DAY",
+"vsyncId": 54926,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 109,
+"kind": "DAY",
+"vsyncId": 54964,
+"present": [
+"LATE"
+],
+"display_tokens": [
+54986
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": false,
+"cls": "gap:presented-but-not-captured"
+},
+{
+"n": 110,
+"kind": "DAY",
+"vsyncId": 54982,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 111,
+"kind": "DAY",
+"vsyncId": 55003,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 112,
+"kind": "DAY",
+"vsyncId": 55023,
+"present": [
+"LATE"
+],
+"display_tokens": [
+55059
+],
+"layers": [
+"TX - nl.atlas.gallery/androidx.activity.ComponentActivity#594"
+],
+"captured": true,
+"cls": "captured"
+},
+{
+"n": 113,
+"kind": "DAY",
+"vsyncId": 55032,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 114,
+"kind": "DAY",
+"vsyncId": 55055,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 115,
+"kind": "DAY",
+"vsyncId": 55077,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 116,
+"kind": "DAY",
+"vsyncId": 55100,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 117,
+"kind": "DAY",
+"vsyncId": 55129,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 118,
+"kind": "DAY",
+"vsyncId": 55151,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 119,
+"kind": "DAY",
+"vsyncId": 55174,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": false,
+"cls": "no-frametimeline-event"
+},
+{
+"n": 120,
+"kind": "DAY",
+"vsyncId": 55196,
+"present": [],
+"display_tokens": [],
+"layers": [],
+"captured": true,
+"cls": "no-frametimeline-event"
+}
+]

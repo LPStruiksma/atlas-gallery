@@ -1,0 +1,10 @@
+Time limit set to 7 seconds
+Display is 1080x2400 @60.00fps (orientation=ROTATION_0), layerStack=0
+Configuring recorder for 540x1170 video/avc at 3.00Mbps
+Content area is 526x1170 at offset x=7 y=0
+Time limit reached
+Encoder stopping; recorded 79 frames in 7 seconds
+Stopping encoder and muxer
+Executing: /system/bin/am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///data/local/tmp/f1471-squarefirst.mp4
+Broadcasting: Intent { act=android.intent.action.MEDIA_SCANNER_SCAN_FILE dat=file:///... flg=0x400000 }
+Broadcast completed: result=0

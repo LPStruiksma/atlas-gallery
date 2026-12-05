@@ -1,0 +1,1 @@
+screenrecord --verbose --time-limit 7 --size 540x1170 --bit-rate 3000000 /data/local/tmp/f1471-day.mp4

@@ -1,0 +1,94 @@
+RequestedLayerState{WindowedMagnification:0:31#1 parentId=41}
+RequestedLayerState{HideDisplayCutout:0:14#2 parentId=1}
+RequestedLayerState{OneHanded:0:14#3 parentId=2}
+RequestedLayerState{FullscreenMagnification:0:12#4 parentId=3}
+RequestedLayerState{Leaf:0:1#5 parentId=4}
+RequestedLayerState{DefaultTaskDisplayArea#6 parentId=4 z=1}
+RequestedLayerState{Leaf:3:12#7 parentId=4 z=2}
+RequestedLayerState{ImePlaceholder:13:14#8 parentId=3 z=1}
+RequestedLayerState{ImeContainer#9 parentId=75 relativeParentId=102 z=1}
+RequestedLayerState{OneHanded:15:15#10 parentId=1 z=1}
+RequestedLayerState{FullscreenMagnification:15:15#11 parentId=10}
+RequestedLayerState{Leaf:15:15#12 parentId=11}
+RequestedLayerState{HideDisplayCutout:16:16#13 parentId=1 z=2}
+RequestedLayerState{OneHanded:16:16#14 parentId=13}
+RequestedLayerState{FullscreenMagnification:16:16#15 parentId=14}
+RequestedLayerState{Leaf:16:16#16 parentId=15}
+RequestedLayerState{OneHanded:17:17#17 parentId=1 z=3}
+RequestedLayerState{FullscreenMagnification:17:17#18 parentId=17}
+RequestedLayerState{Leaf:17:17#19 parentId=18}
+RequestedLayerState{HideDisplayCutout:18:23#20 parentId=1 z=4}
+RequestedLayerState{OneHanded:18:23#21 parentId=20}
+RequestedLayerState{FullscreenMagnification:18:23#22 parentId=21}
+RequestedLayerState{Leaf:18:23#23 parentId=22}
+RequestedLayerState{Leaf:24:25#24 parentId=1 z=5}
+RequestedLayerState{HideDisplayCutout:26:31#25 parentId=1 z=6}
+RequestedLayerState{OneHanded:26:31#26 parentId=25}
+RequestedLayerState{FullscreenMagnification:26:27#27 parentId=26}
+RequestedLayerState{Leaf:26:27#28 parentId=27}
+RequestedLayerState{Leaf:28:28#29 parentId=26 z=1}
+RequestedLayerState{FullscreenMagnification:29:31#30 parentId=26 z=2}
+RequestedLayerState{Leaf:29:31#31 parentId=30}
+RequestedLayerState{HideDisplayCutout:32:35#32 parentId=41 z=1}
+RequestedLayerState{OneHanded:32:32#33 parentId=32}
+RequestedLayerState{Leaf:32:32#34 parentId=33}
+RequestedLayerState{FullscreenMagnification:33:33#35 parentId=32 z=1}
+RequestedLayerState{Leaf:33:33#36 parentId=35}
+RequestedLayerState{OneHanded:34:35#37 parentId=32 z=2}
+RequestedLayerState{FullscreenMagnification:34:35#38 parentId=37}
+RequestedLayerState{Leaf:34:35#39 parentId=38}
+RequestedLayerState{Leaf:36:36#40 parentId=41 z=2}
+RequestedLayerState{Display 0 name="Built-in Screen"#41}
+RequestedLayerState{Display Overlays#42 parentId=41 z=2147483647}
+RequestedLayerState{Input Overlays#43 parentId=41 z=2147483646}
+RequestedLayerState{Accessibility Overlays#44 parentId=41 z=2147483645}
+RequestedLayerState{Task=1#45 parentId=6}
+RequestedLayerState{home_task_overlay_container#46 parentId=45 z=2147483647}
+RequestedLayerState{Task=2#47 parentId=6 z=1}
+RequestedLayerState{Task=3#48 parentId=47}
+RequestedLayerState{Task=4#49 parentId=47 z=1}
+RequestedLayerState{Surface(name=fb3c49e StatusBar)/@0x4ad2d57 - animation-leash of insets_animation#188 parentId=82}
+RequestedLayerState{Surface(name=Task=1)/@0xddd6cae_transition-leash#190 z=3}
+RequestedLayerState{WindowToken{9b01017 type=2038 android.os.BinderProxy@ee37b44}#52 parentId=7}
+RequestedLayerState{dd8bc1f ShellDropTarget#53 parentId=52}
+RequestedLayerState{Dim layer#54 parentId=48 z=2147483647}
+RequestedLayerState{808877d com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher#102 parentId=75}
+RequestedLayerState{cd06051 ActivityRecordInputSink com.android.launcher3/.uioverrides.QuickstepLauncher#92 parentId=75 z=-2147483648}
+RequestedLayerState{Dim layer#59 parentId=49 z=2147483647}
+RequestedLayerState{Surface(name=d81090 nl.atlas.gallery.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity)/@0xe20deee - animation-leash of starting_reveal#193}
+RequestedLayerState{WallpaperWindowToken{893e5bd token=android.os.Binder@e4ac914}#61 parentId=5}
+RequestedLayerState{4770f75 com.android.systemui.wallpapers.ImageWallpaper#62 parentId=61}
+RequestedLayerState{com.android.systemui.wallpapers.ImageWallpaper#63 parentId=62}
+RequestedLayerState{Wallpaper BBQ wrapper#64 parentId=63}
+RequestedLayerState{WindowToken{f6aa75b type=2011 android.os.Binder@3ef366a}#65 parentId=9}
+RequestedLayerState{WindowToken{9123317 type=2024 android.os.BinderProxy@32aeb96}#66 z=1073741826}
+RequestedLayerState{31af304 ScreenDecorOverlay#67 parentId=66}
+RequestedLayerState{WindowToken{5dc0111 type=2024 android.os.BinderProxy@f79659b}#68 z=1073741826}
+RequestedLayerState{b25d276 ScreenDecorOverlayBottom#69 parentId=68}
+RequestedLayerState{fb3c49e StatusBar#83 parentId=188}
+RequestedLayerState{StatusBar#87 parentId=83}
+RequestedLayerState{Input Consumer recents_animation_input_consumer#72}
+RequestedLayerState{Taskbar#86 parentId=81}
+RequestedLayerState{Task=7#74 parentId=45}
+RequestedLayerState{ActivityRecord{1b7e0b6 u0 com.android.launcher3/.uioverrides.QuickstepLauncher#75 parentId=74}
+RequestedLayerState{c91c9fc InputMethod#76 parentId=195}
+RequestedLayerState{com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher#186 parentId=102}
+RequestedLayerState{WindowToken{9423725 type=2040 android.os.BinderProxy@3a883ee}#78 parentId=19}
+RequestedLayerState{99cf0fa NotificationShade#79 parentId=78}
+RequestedLayerState{WindowToken{7105287 type=2019 android.os.BinderProxy@c16e1b1}#80 parentId=24}
+RequestedLayerState{e0420a1 Taskbar#81 parentId=187}
+RequestedLayerState{WindowToken{e0f42d9 type=2000 android.os.BinderProxy@8959023}#82 parentId=12}
+RequestedLayerState{ScreenDecorOverlay#99 parentId=67}
+RequestedLayerState{ScreenDecorOverlayBottom#100 parentId=69}
+RequestedLayerState{WindowToken{d0df7d2 type=2032 android.os.Binder@83a325d}#110 parentId=31}
+RequestedLayerState{Surface(name=Task=11)/@0x92a55dc_transition-leash#191 z=8}
+RequestedLayerState{Task=8#113 z=2}
+RequestedLayerState{Surface(name=WallpaperWindowToken{893e5bd token=android.os.Binder@e4ac914})/@0xa6b9a60_transition-leash#147 z=-2}
+RequestedLayerState{Surface(name=c91c9fc InputMethod)/@0x8a186da - animation-leash of insets_animation#195 parentId=65}
+RequestedLayerState{Surface(name=Task=9)/@0x2c15492_transition-leash#146 z=8}
+RequestedLayerState{Task=9#128 z=2}
+RequestedLayerState{Surface(name=Task=1)/@0xde342f4_transition-leash#145 z=3}
+RequestedLayerState{Surface(name=e0420a1 Taskbar)/@0x34866d6 - animation-leash of insets_animation#187 parentId=80}
+RequestedLayerState{Task=10#154 z=2}
+RequestedLayerState{Surface(name=WallpaperWindowToken{893e5bd token=android.os.Binder@e4ac914})/@0xb17a5ba_transition-leash#192 z=-2}
+RequestedLayerState{Task=11#169 z=2}

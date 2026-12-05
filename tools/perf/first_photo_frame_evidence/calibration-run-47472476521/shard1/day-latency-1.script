@@ -1,0 +1,1 @@
+dumpsys SurfaceFlinger --latency 'nl.atlas.gallery/androidx.activity.ComponentActivity#114'
