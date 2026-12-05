@@ -432,12 +432,6 @@ run_perf_a1_cached_frame() (
         match_seen=1
       fi
       echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid outcome=no_completed_cached_frame cached_draw=$draw_seen vsync_match=$match_seen refreshed=$refreshed emulator=$model api=$api head=$head"
-      if [[ "$draw_seen" == "0" && "$refreshed" == "1" ]] &&
-         (( invalid_attempts < max_invalid_attempts )); then
-        invalid_attempts=$(( invalid_attempts + 1 ))
-        echo "ATLAS_PERF_A1 invalid_attempt index=$i pid=$pid reason=fresh_publication_before_cached_draw count=$invalid_attempts max=$max_invalid_attempts retry=new_process"
-        continue
-      fi
       # Full record of this attempt before the next logcat clear: every
       # witness line, the live PID, and Android's crash/ANR events for it.
       local attempt_file="ui-evidence/diag-1051-perf-a1-attempt-${#pids[@]}-pid${pid}.txt"
@@ -458,6 +452,12 @@ run_perf_a1_cached_frame() (
       # EXCERPT: the four diagnostic snapshots; full record in $attempt_file.
       echo "ATLAS_PERF_A1 attempt_record file=$attempt_file (full capture; the lines below are an excerpt)"
       printf '%s\n' "$capture" | grep "^event=frame_diag pid=$pid " | tail -4 || true
+      if [[ "$draw_seen" == "0" && "$refreshed" == "1" ]] &&
+         (( invalid_attempts < max_invalid_attempts )); then
+        invalid_attempts=$(( invalid_attempts + 1 ))
+        echo "ATLAS_PERF_A1 invalid_attempt index=$i pid=$pid reason=fresh_publication_before_cached_draw count=$invalid_attempts max=$max_invalid_attempts retry=new_process"
+        continue
+      fi
       if stall_reason="$(perf_a1_reporter_stall "$capture" "$pid" "$live_pid" "$fatal_events" "$PERF_A1_EVENTS_READ")" &&
          (( unreported_frames < max_unreported_frames )); then
         unreported_frames=$(( unreported_frames + 1 ))
