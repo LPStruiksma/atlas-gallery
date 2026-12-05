@@ -73,7 +73,7 @@ internal object ProviderWire {
         val generation = rawGeneration?.toLongOrNull()
         if (provider != "atlas-local" || id.isNullOrBlank() || generation == null || generation <= 0)
             invalid("Invalid principal headers")
-        return Principal(provider, id, generation)
+        return Principal("atlas-local", id, generation)
     }
     private fun ProviderResponse.json(): JsonValue.Obj {
         if (header("Content-Type") != "application/json") invalid("Expected JSON content type")
@@ -118,7 +118,8 @@ internal object ProviderWire {
         } }
         val complete = row.field("completeItems").bool()
         val total = row.field("providerTotal").nullable { it.int() }
-        if (total != null && (total < 0 || !complete)) invalid("Invalid entitled total")
+        if ((!complete && total != null) || (complete && total != items.filter { it.entitled == true }.map { it.id }.distinct().size))
+            invalid("Invalid entitled total")
         val summary = obj.field("authority").obj()
         val role = memberRole(summary.field("role").enum<Role>())
         if (!summary.field("providerAllows").bool() ||
@@ -142,7 +143,8 @@ internal object ProviderWire {
         if (response.status == 200) invalid("Success is not a failure envelope")
         val obj = response.json()
         val actor = obj.fields["principal"]?.principal()
-        if (actor != response.headerPrincipal(false) || (actor != null && actor != expected))
+        if (actor != response.headerPrincipal(false) || (actor != null && actor != expected) ||
+            (actor == null && response.status in setOf(403, 409)))
             invalid("Failure response identity mismatch")
         val status = when (response.status) {
             401, 403 -> CommandStatus.DENIED
