@@ -84,6 +84,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
@@ -105,6 +107,10 @@ import java.util.Locale
 import kotlin.coroutines.coroutineContext
 
 private const val TIMELINE_PREFS = "atlas_featuregrid_density"
+
+// Instrumentation waits on the mounted plan, not a tag from the previous publication.
+internal val TimelineAnchorPublication = SemanticsPropertyKey<Long>("AtlasTimelineAnchorPublication")
+private var SemanticsPropertyReceiver.timelineAnchorPublication by TimelineAnchorPublication
 
 /** Accessibility action label that replaces the removed "Original" button (#494). */
 const val ORIGINAL_PROPORTIONS_ACTION = "Original proportions"
@@ -170,7 +176,8 @@ private const val CROSS_IDLE_PREFETCH_DELAY_MS = 600L
 private data class IncrementalScrollFocus(
     val mediaKey: String,
     val fractionY: Float,
-    val focusYPx: Float
+    val focusYPx: Float,
+    val verticalContentPaddingPx: Int
 )
 
 private data class PendingTimelineFocus(
@@ -247,7 +254,9 @@ fun AtlasTimelineGallery(
      * so a pinch or TalkBack step onto them goes through
      * [onOriginalProportionsRequested] with that stop as destination.
      */
-    realShapeDayStops: Boolean = false
+    realShapeDayStops: Boolean = false,
+    /** Pictures owns its versioned preference; only explicit settled choices reach this sink. */
+    onExplicitDensityChange: ((GridDensity) -> Unit)? = null
 ) {
     val context = LocalContext.current
     // #435: application context reuses the file StartupPreferenceWarmup loaded off Main.
@@ -264,7 +273,10 @@ fun AtlasTimelineGallery(
     LaunchedEffect(viewKey, entryDensity) {
         if (entryDensity != null && density != entryDensity) density = entryDensity
     }
-    LaunchedEffect(viewKey, density) { prefs.edit().putInt(viewKey, density.columns).apply() }
+    LaunchedEffect(viewKey, density, onExplicitDensityChange == null) {
+        if (onExplicitDensityChange == null) prefs.edit().putInt(viewKey, density.columns).apply()
+    }
+    val explicitDensityCurrent by rememberUpdatedState(onExplicitDensityChange)
     val sourceKey = GridCatalogIdentity(items, catalogueEpoch)
     // Capture the actual visible photo, not a raw LazyGrid index: inserting
     // headers or rows above it otherwise jumps the viewport. The prior plan
@@ -294,7 +306,25 @@ fun AtlasTimelineGallery(
     // sorted/hidden-photo projection lands. Carry the captured anchor over
     // that transient state without ever rendering an obsolete media plan.
     val retainedIncrementalFocus = remember { arrayOfNulls<IncrementalScrollFocus>(1) }
+    // Debug-only structural trace: no media names, URIs or provider IDs.
+    val traceAnchor = remember(context) {
+        context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+    }
     val incrementalFocus = remember(sourceKey) {
+        if (traceAnchor && preserveScrollOnIncremental) {
+            val former = displayedPlan
+            val layout = gridState.layoutInfo
+            android.util.Log.i("ATLAS_TIMELINE_ANCHOR", "event=capture_attempt epoch=$catalogueEpoch " +
+                "items=${items.size} retained=${retainedIncrementalFocus[0] != null} " +
+                "former=${former != null} sameSource=${former?.source === items} " +
+                "sameDensity=${former?.density == density} sameSort=${former?.sort == sort} " +
+                "backward=${gridState.canScrollBackward} forward=${gridState.canScrollForward} " +
+                "formerSlots=${former?.geometry?.timeline?.slots?.size} actualSlots=${layout.totalItemsCount} " +
+                "matchesViewport=${former?.bounds?.matchesMeasuredViewport(layout.viewportSize.width, layout.viewportSize.height)} " +
+                "first=${gridState.firstVisibleItemIndex}:${gridState.firstVisibleItemScrollOffset} " +
+                "viewport=${layout.viewportSize} beforePadding=${layout.beforeContentPadding} " +
+                "afterPadding=${layout.afterContentPadding} visible=${layout.visibleItemsInfo.map { "${it.index}:${it.offset}:${it.size}" }}")
+        }
         if (!preserveScrollOnIncremental) {
             retainedIncrementalFocus[0] = null
             null
@@ -313,8 +343,14 @@ fun AtlasTimelineGallery(
                 val oldItem = former.source.getOrNull(mediaSlot.mediaIndex)
                     ?: return@firstNotNullOfOrNull null
                 IncrementalScrollFocus(
-                    oldItem.uri, .5f, visible.offset.y + visible.size.height / 2f
-                ).also { retainedIncrementalFocus[0] = it }
+                    oldItem.uri, .5f, visible.offset.y + visible.size.height / 2f,
+                    layout.beforeContentPadding + layout.afterContentPadding
+                ).also {
+                    retainedIncrementalFocus[0] = it
+                    if (traceAnchor) android.util.Log.i("ATLAS_TIMELINE_ANCHOR",
+                        "event=captured epoch=$catalogueEpoch slot=${visible.index} " +
+                            "mediaIndex=${mediaSlot.mediaIndex} offset=${visible.offset} size=${visible.size} focusY=${it.focusYPx}")
+                }
             }
         }
     }
@@ -424,6 +460,7 @@ fun AtlasTimelineGallery(
                 pending = anchor?.let { PendingTimelineFocus(sourceKey, it.mediaKey, it.itemIndex, it.fractionY, focusY) }
             } else pending = null
             density = next
+            explicitDensityCurrent?.invoke(next)
         }
     }
 
@@ -486,8 +523,15 @@ fun AtlasTimelineGallery(
                         headerHeightPx) { parent.ensureActive() }
                     val scrollTarget = if (incrementalAnchorIndex >= 0)
                         geometry.targetMedia(incrementalAnchorIndex,
-                            focus!!.fractionY, focus.focusYPx)
+                            focus!!.fractionY, focus.focusYPx,
+                            verticalContentPaddingPx = focus.verticalContentPaddingPx)
                     else null
+                    if (traceAnchor && preserveScrollOnIncremental && level == density) {
+                        android.util.Log.i("ATLAS_TIMELINE_ANCHOR", "event=planned epoch=$catalogueEpoch " +
+                            "items=${items.size} focus=${focus != null} index=$incrementalAnchorIndex " +
+                            "focusY=${focus?.focusYPx} contentHeight=${geometry.heightPx} " +
+                            "viewportHeight=${bounds.heightPx} verticalContentPadding=${focus?.verticalContentPaddingPx} target=$scrollTarget")
+                    }
                     TimelinePlan(items, sourceKey, sort, level, bounds, geometry, scrollTarget)
                 }
             }
@@ -577,6 +621,9 @@ fun AtlasTimelineGallery(
                 if (target != null && ready.publication == sourceKey &&
                     lastReanchoredPublication != sourceKey) {
                     lastReanchoredPublication = sourceKey
+                    if (traceAnchor) android.util.Log.i("ATLAS_TIMELINE_ANCHOR",
+                        "event=request epoch=$catalogueEpoch target=$target headerPx=$shellHeaderPx " +
+                            "first=${gridState.firstVisibleItemIndex}:${gridState.firstVisibleItemScrollOffset}")
                     gridState.requestScrollToItem(
                         target.firstSlotIndex, target.firstSlotScrollOffsetPx
                     )
@@ -588,6 +635,16 @@ fun AtlasTimelineGallery(
                 displayedSlotsSink?.invoke(ready?.let {
                     TimelineDisplayedSlots(it.source, catalogueEpoch, it.geometry.timeline)
                 })
+                if (traceAnchor && preserveScrollOnIncremental && ready != null) {
+                    withFrameNanos { }
+                    val layout = gridState.layoutInfo
+                    android.util.Log.i("ATLAS_TIMELINE_ANCHOR", "event=next_frame epoch=$catalogueEpoch " +
+                        "items=${items.size} target=${ready.incrementalScrollTarget} " +
+                        "actualSlots=${layout.totalItemsCount} first=${gridState.firstVisibleItemIndex}:${gridState.firstVisibleItemScrollOffset} " +
+                        "backward=${gridState.canScrollBackward} forward=${gridState.canScrollForward} " +
+                        "beforePadding=${layout.beforeContentPadding} afterPadding=${layout.afterContentPadding} " +
+                        "visible=${layout.visibleItemsInfo.map { "${it.index}:${it.offset}:${it.size}" }}")
+                }
             }
             // A Slider drag is a single navigation command. An effect scoped to
             // the *current measured plan* is cancelled on permission, density,
@@ -799,6 +856,7 @@ fun AtlasTimelineGallery(
                             densityHandoff = true
                         }
                         density = level
+                        explicitDensityCurrent?.invoke(level)
                     }
                     cross = null
                 }
@@ -928,7 +986,10 @@ fun AtlasTimelineGallery(
                             } else {
                                 val target = checkNotNull(next.squareDensityOrNull())
                                 // No photo to anchor on (empty grid): just change level.
-                                if (cross != null) settleCross(target.ordinal) else density = target
+                                if (cross != null) settleCross(target.ordinal) else if (target != density) {
+                                    density = target
+                                    explicitDensityCurrent?.invoke(target)
+                                }
                             }
                         }
                         // #556 Samsung long-press drag selection with edge auto-scroll.
@@ -963,6 +1024,7 @@ fun AtlasTimelineGallery(
                         // (Lukas removed the visible button, #494).
                         .semantics {
                             stateDescription = "${ready.density.columns} columns"
+                            timelineAnchorPublication = catalogueEpoch
                             crossNeighboursPlanned = neighboursPlanned
                             crossNeighboursWarmed = neighboursPlanned && neighboursWarmedFor === ready
                             customActions = buildList {

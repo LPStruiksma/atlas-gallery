@@ -113,10 +113,31 @@ fun planDayRows(
     items: List<DayMedia>,
     options: DayLayoutOptions,
     cancellationCheckpoint: (() -> Unit)? = null
+): RatioLayout = planDayRowsInternal(items, options, null, cancellationCheckpoint)
+
+/**
+ * Exact prefix of the full plan, ending at a complete row after the viewport.
+ * Supply a lazy indexed projection to avoid constructing the entire catalogue.
+ * The result covers only its own mediaCount, not the full catalogue: callers
+ * must not use it as the complete fast-scroll or whole-day selection index.
+ */
+internal fun planDayRowsFirstViewport(
+    items: List<DayMedia>,
+    options: DayLayoutOptions,
+    cancellationCheckpoint: (() -> Unit)? = null
+): RatioLayout = planDayRowsInternal(items, options,
+    options.viewportHeightPx.toLong(), cancellationCheckpoint)
+
+private fun planDayRowsInternal(
+    items: List<DayMedia>,
+    options: DayLayoutOptions,
+    minimumContentHeightPx: Long?,
+    cancellationCheckpoint: (() -> Unit)?
 ): RatioLayout {
     val shared = options.asRatioOptions()
     if (items.isEmpty()) return RatioLayout(emptyList(), shared, 0, 0)
-    val rows = ArrayList<RatioRow>((items.size / 2).coerceAtLeast(1))
+    val rows = ArrayList<RatioRow>(if (minimumContentHeightPx == null)
+        (items.size / 2).coerceAtLeast(1) else minOf(items.size, 32))
     val width = options.viewportWidthPx
     val gap = options.gapPx
     val target = options.targetRowHeightPx.toDouble()
@@ -163,6 +184,8 @@ fun planDayRows(
     }
 
     while (offset < items.size) {
+        // Stop only between complete rows, with full-list lookahead preserved.
+        if (minimumContentHeightPx != null && top - gap >= minimumContentHeightPx) break
         if ((offset and 1023) == 0) cancellationCheckpoint?.invoke()
         val day = items[offset].day
         if (options.stop == GalleryZoomStop.ORIGINAL) {
@@ -223,7 +246,7 @@ fun planDayRows(
         offset += count
     }
     cancellationCheckpoint?.invoke()
-    return RatioLayout(rows, shared, items.size, top - gap)
+    return RatioLayout(rows, shared, offset, top - gap)
 }
 
 /** Local calendar day of a capture time, or null for a missing or impossible time. */

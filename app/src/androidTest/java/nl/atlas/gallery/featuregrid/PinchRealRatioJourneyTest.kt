@@ -57,13 +57,14 @@ class PinchRealRatioJourneyTest {
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)
 
     @After fun restoreDensity() =
-        resetDensity(InstrumentationRegistry.getInstrumentation().targetContext)
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE).edit().clear().commit().let { check(it) }
 
     @Test fun spreadOnGridOpensRealRatioRowsAndActionReturnsToLargeGrid() {
         waitFor(hasTestTag("atlas-timeline-grid"))
         waitFor(hasText("photos & videos", substring = true))
         compose.onNodeWithTag("atlas-timeline-grid")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4 columns"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "7 columns"))
         compose.waitForIdle()
         saveUiEvidence("pinch-494-before-grid.png")
 
@@ -118,6 +119,9 @@ class PinchRealRatioJourneyTest {
         }
         waitFor(hasTestTag("atlas-ratio-gallery"))
         compose.onNodeWithTag("atlas-grid-view-as").assertDoesNotExist()
+        compose.onNodeWithTag("atlas-ratio-gallery").assert(SemanticsMatcher.expectValue(
+            SemanticsProperties.StateDescription, "One photo per row, real shape"))
+        assertPicturesStop("ORIGINAL")
         compose.waitForIdle()
         val settled = tallestRatioTile()
         assertTrue("original rows enter at pinch size, then settle ($entering -> $settled px)",
@@ -132,6 +136,13 @@ class PinchRealRatioJourneyTest {
         // BRAND-L8 (#661): above the real-shape day stops the square grid is 7 columns.
         compose.onNodeWithTag("atlas-timeline-grid")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "7 columns"))
+        assertPicturesStop("SMALL")
+    }
+
+    private fun assertPicturesStop(expected: String) {
+        val prefs = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
+        compose.waitUntil(10_000L) { prefs.getString("photos.zoom.v1", null) == expected }
     }
 
     /**
@@ -296,10 +307,10 @@ class PinchRealRatioJourneyTest {
 private val FIXTURE_SIZES =
     listOf(90 to 160, 160 to 90, 240 to 80, 100 to 100, 90 to 120, 160 to 100)
 
-/** Start from the default four-column grid regardless of earlier tests. */
+/** Start at the largest supported Pictures square stop, regardless of earlier tests. */
 private fun resetDensity(context: Context) {
     context.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
-        .edit().clear().commit()
+        .edit().clear().putString("photos.zoom.v1", "SMALL").commit().let { check(it) }
     // SORT-0 persists Pictures order across launches: another journey can
     // leave Random/Size selected, changing which fixture lies under the pinch.
     context.getSharedPreferences("atlas_media_sort", Context.MODE_PRIVATE)

@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.InputDevice
 import android.view.MotionEvent
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -40,7 +42,7 @@ import kotlin.math.abs
 
 /**
  * PERF-A2A (#547): real MainActivity Pictures-grid fling timing with disposable
- * MediaStore images at 4 and 7 grid columns. Fixture insertion, publication
+ * MediaStore images in MEDIUM real-shape rows and SMALL seven-column squares. Fixture insertion, publication
  * and thumbnail-memory reset happen BEFORE each measured series.
  * Frame cadence comes from real Choreographer.FrameCallback timestamps (as in
  * GridThumbnailFlingBenchmarkTest); the callback re-arms each frame so the
@@ -68,23 +70,44 @@ class PerfA2GridFlingFramesBenchmarkTest {
             }
         }
     }
-    // Select density before activity launch, restore the prior preference.
+    private enum class Mode(
+        val gridTag: String, val tilePrefix: String, val stateDescription: String, val columns: Int?
+    ) {
+        MEDIUM("atlas-ratio-gallery", "atlas-ratio-media-", "Medium rows, real shape", null),
+        SMALL("atlas-timeline-grid", "atlas-timeline-media-", "7 columns", 7);
+
+        fun mediaId(tag: String): Long? {
+            if (!tag.startsWith(tilePrefix)) return null
+            val suffix = tag.removePrefix(tilePrefix)
+            return if (this == MEDIUM) {
+                if (!suffix.endsWith("-photo")) null else suffix.removeSuffix("-photo").toLongOrNull()
+            } else suffix.toLongOrNull()
+        }
+    }
+
+    // Select the actual persisted Pictures stop before launch; restore it afterwards.
     private val densityRule = TestRule { base, description ->
         object : Statement() {
             override fun evaluate() {
-                val columns = when (description.methodName) {
-                    "fourColumnFling" -> 4
-                    "sevenColumnFling" -> 7
+                val mode = when (description.methodName) {
+                    "mediumRowsFling" -> Mode.MEDIUM
+                    "sevenColumnFling" -> Mode.SMALL
                     else -> error("Unknown PERF-A2A method " + description.methodName)
                 }
                 val prefs = context.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
-                val previous = if (prefs.contains("photos")) prefs.getInt("photos", 4) else null
-                check(prefs.edit().putInt("photos", columns).commit())
+                val previous = prefs.all["photos.zoom.v1"]
+                val legacy = prefs.all["photos"]
+                check(prefs.edit().putString("photos.zoom.v1", mode.name).commit())
                 try {
                     base.evaluate()
                 } finally {
                     val edit = prefs.edit()
-                    if (previous == null) edit.remove("photos") else edit.putInt("photos", previous)
+                    if (previous == null) edit.remove("photos.zoom.v1")
+                    else if (previous is String) edit.putString("photos.zoom.v1", previous)
+                    else error("Unexpected prior Pictures stop: " + previous)
+                    if (legacy == null) edit.remove("photos")
+                    else if (legacy is Int) edit.putInt("photos", legacy)
+                    else error("Unexpected prior legacy density: " + legacy)
                     check(edit.commit()) { "Cannot restore original grid density" }
                 }
             }
@@ -101,22 +124,22 @@ class PerfA2GridFlingFramesBenchmarkTest {
     @get:Rule val chain: TestRule = RuleChain.outerRule(emulatorOnly)
         .around(S24DisplayRule()).around(densityRule).around(fixtures).around(compose)
 
-    private val tile = SemanticsMatcher("Pictures media tile") {
+    private fun tile(mode: Mode) = SemanticsMatcher("Pictures media tile in " + mode.name) {
         it.config.getOrNull(SemanticsProperties.TestTag)
-            ?.startsWith("atlas-timeline-media-") == true
+            ?.startsWith(mode.tilePrefix) == true
     }
 
-    @Test fun fourColumnFling() = measure(4)
-    @Test fun sevenColumnFling() = measure(7)
+    @Test fun mediumRowsFling() = measure(Mode.MEDIUM)
+    @Test fun sevenColumnFling() = measure(Mode.SMALL)
 
-    private data class GridState(val scroll: Float, val tiles: Int)
+    private data class GridState(val scroll: Float, val maxScroll: Float, val tiles: Int)
 
     /** The grid stays rendered, moves, and displays IDs from a granted publication. */
-    private fun readGrid(vm: GalleryViewModel, columns: Int): GridState {
-        val grid = compose.onNodeWithTag(GRID_TAG)
+    private fun readGrid(vm: GalleryViewModel, mode: Mode): GridState {
+        val grid = compose.onNodeWithTag(mode.gridTag)
         grid.assertExists()
         grid.assert(SemanticsMatcher.expectValue(
-            SemanticsProperties.StateDescription, columns.toString() + " columns"))
+            SemanticsProperties.StateDescription, mode.stateDescription))
         val range = requireNotNull(grid.fetchSemanticsNode().config
             .getOrNull(SemanticsProperties.VerticalScrollAxisRange)) { "No scroll range" }
         val publication = vm.publishedInventory.value
@@ -126,17 +149,17 @@ class PerfA2GridFlingFramesBenchmarkTest {
                 it.name.startsWith("IMG_HEADER_FIXTURE_") &&
                     it.relativePath == "Pictures/" + FIXTURE_FOLDER + "/"
             } >= FIXTURE_COUNT)
-        val visible = compose.onAllNodes(tile, useUnmergedTree = true).fetchSemanticsNodes()
+        val visible = compose.onAllNodes(tile(mode), useUnmergedTree = true).fetchSemanticsNodes()
         assertTrue("No displayed media tiles", visible.isNotEmpty())
         val ids = publication.items.mapTo(HashSet<Long>()) { it.id }
         assertTrue("Visible tile does not match granted publication", visible.all {
             val tag = it.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
-            tag.removePrefix("atlas-timeline-media-").toLongOrNull() in ids
+            mode.mediaId(tag) in ids
         })
-        return GridState(range.value(), visible.size)
+        return GridState(range.value(), range.maxValue(), visible.size)
     }
 
-    private fun measure(columns: Int) {
+    private fun measure(mode: Mode) {
         val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
         compose.waitUntil(90_000L) {
             val pub = vm.publishedInventory.value
@@ -147,13 +170,13 @@ class PerfA2GridFlingFramesBenchmarkTest {
                 } >= FIXTURE_COUNT
         }
         compose.waitUntil(60_000L) {
-            compose.onAllNodesWithTag(GRID_TAG).fetchSemanticsNodes().any {
+            compose.onAllNodesWithTag(mode.gridTag).fetchSemanticsNodes().any {
                 (it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
                     ?.maxValue() ?: 0f) > 50f
             }
         }
         compose.waitForIdle()
-        var before = readGrid(vm, columns)
+        var before = readGrid(vm, mode)
         // First pass is memory-cleared, NOT guaranteed disk- or provider-cold.
         SingletonImageLoader.get(context).memoryCache?.clear()
         MicroThumbnails.memory.clear()
@@ -161,7 +184,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
         assertTrue("Display refresh rate unknown", hz > 0f)
         val budgetNs = 1_000_000_000.0 / hz
 
-        val bounds = compose.onNodeWithTag(GRID_TAG).fetchSemanticsNode().boundsInWindow
+        val bounds = compose.onNodeWithTag(mode.gridTag).fetchSemanticsNode().boundsInWindow
         val origin = IntArray(2)
         compose.activity.window.decorView.getLocationOnScreen(origin)
         val x = origin[0] + bounds.center.x
@@ -172,7 +195,23 @@ class PerfA2GridFlingFramesBenchmarkTest {
 
         // Five fixed-speed, real-uptime touchscreen throws: two down, two up,
         // one down. Compose synchronization happens only BETWEEN captures.
+        // A preceding throw may hit a list edge (MEDIUM reached zero after
+        // throw 3 in the exact-head emulator). Restore runway outside timing
+        // rather than measuring a gesture that cannot move in its direction.
         for ((index, down) in listOf(true, true, false, false, true).withIndex()) {
+            val atBoundary = if (down) before.scroll >= before.maxScroll else before.scroll <= 1f
+            val reposition = if (atBoundary) {
+                val from = before.scroll
+                compose.onNodeWithTag(mode.gridTag)
+                    .performSemanticsAction(SemanticsActions.ScrollToIndex) { it(20) }
+                compose.waitForIdle()
+                before = readGrid(vm, mode)
+                assertTrue("Cannot establish scroll runway for throw " + (index + 1) +
+                    ": before=" + from + ", positioned=" + before.scroll +
+                    ", max=" + before.maxScroll,
+                    if (down) before.scroll < before.maxScroll else before.scroll > 1f)
+                JSONObject().put("from", from).put("to", before.scroll).put("index", 20)
+            } else JSONObject.NULL
             val sampler = ChoreographerFrames(instrumentation)
             var postGestureFrames = false
             val captured = try {
@@ -186,7 +225,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
                 sampler.close()
             }
             compose.waitForIdle()
-            val after = readGrid(vm, columns)
+            val after = readGrid(vm, mode)
             assertTrue("Gesture did not scroll on throw " + (index + 1) +
                 ": before=" + before.scroll + ", after=" + after.scroll,
                 abs(after.scroll - before.scroll) > 1f)
@@ -204,11 +243,12 @@ class PerfA2GridFlingFramesBenchmarkTest {
             rounds.put(JSONObject()
                 .put("throw", index + 1)
                 .put("direction", if (down) "down_grid" else "up_grid")
+                .put("boundary_reposition_before_capture", reposition)
                 .put("thumbnail_state", if (index == 0)
                     "memory_cleared_disk_unknown" else "repeat_no_cache_clear")
                 .put("tiles_before", before.tiles)
                 .put("tiles_after", after.tiles)
-                .put("scroll_delta_px", rounded(after.scroll - before.scroll))
+                .put("scroll_delta_semantics", rounded(after.scroll - before.scroll))
                 .put("frames", sample.frames)
                 .put("frame_callbacks", captured.size)
                 .put("nonpositive_vsync_intervals", sample.nonPositive)
@@ -220,10 +260,13 @@ class PerfA2GridFlingFramesBenchmarkTest {
         val display = context.resources.displayMetrics
         val report = JSONObject()
             .put("unit", "PERF-A2A-547")
-            .put("schema", 1)
+            .put("schema", 3)
             .put("source", "Choreographer")
             .put("fixture", "1000 synthetic MediaStore PNGs 96x72, setup outside measurement")
-            .put("columns", columns)
+            .put("zoom_stop", mode.name)
+            .put("surface", if (mode == Mode.MEDIUM) "day_rows" else "timeline_squares")
+            .put("columns", mode.columns ?: JSONObject.NULL)
+            .put("scroll_delta_unit", "Compose vertical scroll semantics; not physical pixels")
             .put("api", Build.VERSION.SDK_INT)
             .put("emulator", Build.PRODUCT)
             .put("screen", display.widthPixels.toString() + "x" +
@@ -232,7 +275,7 @@ class PerfA2GridFlingFramesBenchmarkTest {
             .put("frame_budget_ms", rounded(budgetNs / 1e6))
             .put("flings", rounds.length())
             .put("missing_cancelled_frames", "not observable from callback timestamps; long intervals indicate skipped vsyncs")
-            .put("warm_cold_caveat", "first pass memory cleared; disk cache and background warmer uncontrolled")
+            .put("warm_cold_caveat", "first pass memory cleared; disk cache and background warmer uncontrolled; boundary reposition outside timing may warm tiles")
             .put("rounds", rounds)
             .put("pooled", stats(intervals, budgetNs))
         val json = report.toString()
@@ -341,7 +384,6 @@ class PerfA2GridFlingFramesBenchmarkTest {
     }
 
     private companion object {
-        const val GRID_TAG = "atlas-timeline-grid"
         const val FIXTURE_FOLDER = "ATLAS-PERF-A2A-547"
         const val FIXTURE_COUNT = 1_000
 

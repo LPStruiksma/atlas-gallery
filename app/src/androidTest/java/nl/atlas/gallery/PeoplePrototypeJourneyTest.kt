@@ -446,6 +446,8 @@ class PeoplePrototypeJourneyTest {
 
     private fun tileId(tag: String): Long? = when {
         tag.startsWith("atlas-timeline-media-") -> tag.removePrefix("atlas-timeline-media-").toLongOrNull()
+        tag.startsWith("atlas-ratio-media-") && tag.endsWith("-photo") ->
+            tag.removePrefix("atlas-ratio-media-").removeSuffix("-photo").toLongOrNull()
         tag.startsWith("atlas-grid-media-") -> tag.removePrefix("atlas-grid-media-")
             .substringBefore('-').toLongOrNull()
         else -> null

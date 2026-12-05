@@ -28,6 +28,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.MainActivity
+import nl.atlas.gallery.PicturesTestStopRule
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.clearGalleryInventoryCacheForTest
 import nl.atlas.gallery.saveUiEvidence
@@ -70,6 +71,7 @@ abstract class SwapPersonEntryJourney(private val dark: Boolean, private val fon
     private val compose = createAndroidComposeRule<MainActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
         .around(DisplayPrefsRule(dark, fontScale))
+        .around(PicturesTestStopRule("SMALL"))
         .around(fixtures)
         .around(compose)
 
