@@ -426,4 +426,69 @@ class RealProviderAdapterTest {
             assertEquals(AdapterResult.Superseded, client.snapshot(album))
             assertEquals(2, client.projection(album).count)
         }
+
+    @Test fun malformedEchoAndWrongIdentityCannotPublishOrResetAccount() = LocalProviderHarness().use { h ->
+        val token = h.credential("alice")
+        val bearer = InviteBearer("synthetic-malformed-proof")
+        var injected: ProviderResponse? = null
+        val client = SharedAdapter(ProviderTransport { request ->
+            injected ?: h.transport.execute(request)
+        })
+        client.connect(token)
+        value(client.list())
+        val album = value(client.execute(prepare(client, null, Kind.CREATE, "echo-create",
+            Payload(title = "Synthetic")))).album
+        value(client.snapshot(album))
+        assertEquals(0, client.projection(album).count)
+        val headers = listOf("Content-Type" to "application/json",
+            "X-Atlas-Provider" to "atlas-local", "X-Atlas-Principal" to "alice",
+            "X-Atlas-Generation" to "1")
+        injected = ProviderResponse(200, headers,
+            """{"token":"${token.value}","bearer":"${bearer.value}","extra":"retain-malformed"} trailing""".toByteArray())
+        val malformed = client.redeem(bearer)
+        denied(malformed, CommandStatus.ERROR)
+        val record = (malformed as AdapterResult.Failed).diagnostic.toString()
+        assertTrue(record.contains("retain-malformed"))
+        assertFalse(record.contains(token.value))
+        assertFalse(record.contains(bearer.value))
+        assertFalse(malformed.toString().contains(token.value))
+        assertFalse(malformed.toString().contains(bearer.value))
+        assertNull(client.projection(album).count)
+        assertEquals("alice", client.principal()?.id)
+        injected = null
+        value(client.list())
+        value(client.snapshot(album))
+        injected = ProviderResponse(401, headers.map {
+            if (it.first == "X-Atlas-Principal") it.first to "bob" else it
+        }, """{"status":"DENIED","principal":{"provider":"atlas-local","id":"bob","generation":1},"diagnostic":{"httpStatus":401,"reason":"wrong actor"}}""".toByteArray())
+        val wrongActor = client.list()
+        denied(wrongActor, CommandStatus.ERROR)
+        assertTrue((wrongActor as AdapterResult.Failed).diagnostic.toString().contains("wrong actor"))
+        assertEquals("alice", client.principal()?.id)
+        assertNull(client.projection(album).count)
+        injected = null
+        assertEquals("alice", value(client.list()).principal.id)
+    }
+
+    @Test fun realSignoutAcknowledgementCannotAlterNewAccount() = LocalProviderHarness().use { h ->
+        val alice = h.credential("alice")
+        val bob = h.credential("bob")
+        lateinit var client: SharedAdapter
+        client = SharedAdapter(ProviderTransport { request ->
+            if (request.path == "/v1/signout") {
+                assertNull(client.principal())
+                assertTrue(client.listing().isEmpty())
+                val response = h.transport.execute(request)
+                client.connect(bob)
+                value(client.list())
+                response
+            } else h.transport.execute(request)
+        })
+        client.connect(alice)
+        value(client.list())
+        assertTrue(value(client.signout()))
+        assertEquals("bob", client.principal()?.id)
+        assertEquals("bob", value(client.list()).principal.id)
+    }
+
 }
