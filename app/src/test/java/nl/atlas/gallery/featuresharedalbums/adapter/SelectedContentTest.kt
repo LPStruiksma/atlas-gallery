@@ -2,6 +2,7 @@ package nl.atlas.gallery.featuresharedalbums.adapter
 
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -40,6 +41,11 @@ class SelectedContentTest {
         file.writeBytes(byteArrayOf(1, 2, 3))
         val provider = FixtureProvider(file)
         val authority = "synthetic.shared.selection"
+        val info = ProviderInfo()
+        info.authority = authority
+        info.packageName = app.packageName
+        info.grantUriPermissions = true
+        provider.attachInfo(app, info)
         ShadowContentResolver.registerProviderInternal(authority, provider)
         val refs = mapOf("one" to Uri.parse("content://$authority/one"),
             "two" to Uri.parse("content://$authority/two"))

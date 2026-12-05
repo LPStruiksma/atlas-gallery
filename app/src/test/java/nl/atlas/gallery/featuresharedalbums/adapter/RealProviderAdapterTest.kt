@@ -251,4 +251,71 @@ class RealProviderAdapterTest {
         offline = false
         assertEquals("bob", value(client.list()).principal.id)
     }
+
+    @Test fun everyEndpointAdmitsOnlyCurrentTypedFailureAndClearsEntitlements() = LocalProviderHarness().use { h ->
+        val fixture = png()
+        val selection = SelectedContent(SelectedReader { ref -> SelectedBytes(ref, "image/png", fixture.copyOf()) })
+        val (owner, token) = connect(h, "alice", selection)
+        val original = prepare(owner, null, Kind.CREATE, "matrix-create", Payload(title = "Synthetic"))
+        val album = value(owner.execute(original)).album
+        val uploaded = value(owner.execute(prepare(owner, album, Kind.CONTRIBUTE, "matrix-upload",
+            Payload(selected = listOf("one")))))
+        val item = ItemId(album, uploaded.items.single())
+        val endpoints = listOf("list", "snapshot", "media", "command", "redeem", "receipt", "signout")
+        for (endpoint in endpoints) for (http in listOf(400, 401, 403, 404, 409, 413, 503, 302, 418, -1, 200)) {
+            var inject = false
+            var injected = 0
+            val expected = when (http) {
+                401, 403 -> CommandStatus.DENIED
+                409 -> CommandStatus.CONFLICT
+                -1 -> CommandStatus.OFFLINE
+                else -> CommandStatus.ERROR
+            }
+            val client = SharedAdapter(ProviderTransport { request ->
+                if (!inject) h.transport.execute(request) else {
+                    injected++
+                    if (http == -1) throw java.io.IOException("Synthetic matrix offline")
+                    val headers = mutableListOf("Content-Type" to "application/json")
+                    val who = if (http == 401) "" else {
+                        headers += listOf("X-Atlas-Provider" to "atlas-local",
+                            "X-Atlas-Principal" to "alice", "X-Atlas-Generation" to "1")
+                        ""","principal":{"provider":"atlas-local","id":"alice","generation":1}"""
+                    }
+                    val body = if (http == 200) """{"malformed":true}""" else
+                        """{"status":"${expected.name}"$who,"diagnostic":{"httpStatus":$http,"reason":"matrix","extra":"keep-this","token":"${token.value}"}}"""
+                    ProviderResponse(http, headers, body.toByteArray())
+                }
+            })
+            client.connect(token)
+            value(client.list())
+            val revision = value(client.snapshot(album)).revision
+            val command = if (endpoint == "command")
+                value(client.prepare(album, Kind.CLOSE, "matrix-close", revision, Payload())) else null
+            val recovery = if (endpoint == "receipt") value(client.rebind(original)) else null
+            inject = true
+            val result = when (endpoint) {
+                "list" -> client.list()
+                "snapshot" -> client.snapshot(album)
+                "media" -> client.openMedia(item)
+                "command" -> client.execute(requireNotNull(command))
+                "redeem" -> client.redeem(InviteBearer("synthetic-matrix-invite"))
+                "receipt" -> client.recover(requireNotNull(recovery), album, revision)
+                else -> client.signout()
+            }
+            val context = "$endpoint/$http"
+            assertEquals(context, 1, injected)
+            assertTrue(context, result is AdapterResult.Failed)
+            val failed = result as AdapterResult.Failed
+            assertEquals(context, expected, failed.status)
+            assertTrue(context, client.projection(album).items.isEmpty())
+            assertNull(context, client.projection(album).count)
+            if (http == 401 || endpoint == "signout") assertNull(context, client.principal())
+            else assertEquals(context, "alice", client.principal()?.id)
+            if (endpoint == "snapshot" && http == 403)
+                assertEquals(context, Availability.REVOKED, failed.availability)
+            if (http == -1) assertTrue(context, failed.diagnostic.toString().contains("Synthetic matrix offline"))
+            else if (http != 200) assertTrue(context, failed.diagnostic.toString().contains("keep-this"))
+            assertFalse(context, failed.diagnostic.toString().contains(token.value))
+        }
+    }
 }
