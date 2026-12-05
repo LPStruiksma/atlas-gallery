@@ -15,4 +15,9 @@ assert.match(test, /@MediaLocationProbeOnly/);
 assert.match(test, /ActivityResultContracts\.RequestPermission\(\)/);
 assert.match(test, /callback\.countDown\(\)/);
 assert.match(test, /takeScreenshot\(\)/);
+// Shard 1 skips the upgrade build/install; prepare APKs before any manual install.
+const probe = script.slice(script.indexOf('media_location_probe_1460() {'), script.indexOf('\nprobe_status=0'));
+assert.match(probe, /if \[\[ "\$SHARD_INDEX" != "0" \]\]; then\s+gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace \|\| return 1\s+fi\s+adb install -r "\$NEW"/);
+assert.match(probe, /adb install -r "\$NEW" 2>&1 \| tee "\$dir\/install-app\.txt" \|\| return 1/);
+assert.match(probe, /adb install -r "\$TEST" 2>&1 \| tee "\$dir\/install-test\.txt" \|\| return 1/);
 console.log('PASS: #1460 isolated permission probe wiring');
