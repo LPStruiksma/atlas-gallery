@@ -31,11 +31,12 @@ class AiEditSaverAndroidTest {
         android.database.sqlite.SQLiteDatabase.deleteDatabase(database)
     }
 
-    private fun image(name: String, color: Int, withExif: Boolean = false): Uri {
+    private fun image(name: String, color: Int, withExif: Boolean = false,
+                      fixtureFolder: String = folder): Uri {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            put(MediaStore.Images.Media.RELATIVE_PATH, folder)
+            put(MediaStore.Images.Media.RELATIVE_PATH, fixtureFolder)
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
@@ -325,10 +326,10 @@ class AiEditSaverAndroidTest {
     }
 
 
-    private fun folderCount(volume: String): Int = resolver.query(
+    private fun folderCount(volume: String, fixtureFolder: String = folder): Int = resolver.query(
         MediaStore.setIncludePending(MediaStore.Images.Media.getContentUri(volume)),
         arrayOf(MediaStore.Images.Media._ID),
-        MediaStore.Images.Media.RELATIVE_PATH + " = ?", arrayOf(folder), null
+        MediaStore.Images.Media.RELATIVE_PATH + " = ?", arrayOf(fixtureFolder), null
     )!!.use { it.count }
 
     private suspend fun uncertainty(block: suspend () -> AiEditSaveResult): AiEditSaveUncertainException {
@@ -390,13 +391,38 @@ class AiEditSaverAndroidTest {
                 arrayOf("legacy-a", volume, folder, "old-a.jpg"))
         }
         assertFalse(store.pending().single().legacyAcknowledged)
-        val saver = AiEditSaver(context, store)
+        val diagnostics = mutableListOf<String>()
+        val saver = AiEditSaver(context, store, diagnosticObserver = { diagnostics += it })
+        fun refusedDiagnostic(detail: String): String {
+            val record = diagnostics.last { it.startsWith("SAVE_REFUSED_OR_FAILED correlation=") }
+            java.util.UUID.fromString(record.substringBefore('\n').substringAfter("correlation="))
+            assertTrue(record.contains(detail))
+            assertTrue(record.contains("AiEditSaver"))
+            return record
+        }
         val request = recipe(original, candidate)
         val count = folderCount(volume)
         val stale = uncertainty { saver.save(request) }
+        assertEquals("UNRESOLVED_PRIOR_SAVE", stale.reason)
+        val firstDiagnostic = refusedDiagnostic("UNRESOLVED_PRIOR_SAVE")
+        // A real unrelated original in a different isolated folder must not inherit this prompt.
+        val outsideFolder = "Pictures/ATLAS-AI-Synthetic-${UUID.randomUUID()}/"
+        val outside = image("outside-source.jpg", Color.MAGENTA, fixtureFolder = outsideFolder)
+        val outsideBefore = bytes(outside)
+        val outsideVolume = value(outside, MediaStore.Images.Media.VOLUME_NAME)
+        val outsideCount = folderCount(outsideVolume, outsideFolder)
+        val outsideCopy = saver.save(recipe(outside, candidate))
+        created += outsideCopy.uri
+        assertEquals(outsideCount + 1, folderCount(outsideVolume, outsideFolder))
+        assertEquals(outsideFolder, value(outsideCopy.uri, MediaStore.Images.Media.RELATIVE_PATH))
+        assertArrayEquals(outsideBefore, bytes(outside))
+        assertFalse(store.pending().single().legacyAcknowledged)
+        assertEquals(count, folderCount(volume))
         store.registerIntent("legacy-b", volume, folder, "old-b.jpg")
         val current = uncertainty { saver.save(request, acknowledgement = stale.challenge) }
         assertEquals("ACKNOWLEDGEMENT_MISMATCH", current.reason)
+        val mismatchDiagnostic = refusedDiagnostic("ACKNOWLEDGEMENT_MISMATCH")
+        assertNotEquals(firstDiagnostic.substringBefore('\n'), mismatchDiagnostic.substringBefore('\n'))
         assertEquals(setOf("legacy-a", "legacy-b"), current.challenge.legacyIds)
         assertTrue(store.pending().none { it.legacyAcknowledged })
         assertEquals(count, folderCount(volume))
@@ -413,6 +439,7 @@ class AiEditSaverAndroidTest {
             fail("Acknowledgement transaction should fail")
         } catch (expected: android.database.sqlite.SQLiteException) {
             assertTrue(expected.message.orEmpty().contains("synthetic legacy acknowledgement failure"))
+            refusedDiagnostic("synthetic legacy acknowledgement failure")
         }
         assertTrue(store.pending().none { it.legacyAcknowledged })
         assertEquals(count, folderCount(volume))
@@ -705,6 +732,17 @@ class AiEditSaverAndroidTest {
         assertTrue("Cancellation must not become uncertainty", diagnostics.isEmpty())
         retained("startup cancellation")
         val reopened = AiEditLineageStore(context, database)
+        // A published exact provider row cannot compensate for mismatched durable operation binding.
+        val mismatched = lineage.copy(operationToken = UUID.randomUUID().toString())
+        reopened.put(mismatched)
+        diagnostics.clear()
+        AiEditSaver(context, reopened, diagnosticObserver = { diagnostics += it }).recoverInterruptedSaves()
+        diagnostic("LINEAGE_BINDING_MISMATCH")
+        assertEquals(durable, reopened.pending().single())
+        assertEquals(mismatched, reopened.get(uri.toString()))
+        assertEquals("0", value(uri, MediaStore.Images.Media.IS_PENDING))
+        assertEquals(count + 1, folderCount(volume))
+        reopened.put(lineage)
         AiEditSaver(context, reopened).recoverInterruptedSaves()
         assertTrue(reopened.pending().isEmpty())
         assertEquals(lineage, reopened.get(uri.toString()))
