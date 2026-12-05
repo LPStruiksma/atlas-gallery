@@ -536,6 +536,144 @@ class AiEditSaverAndroidTest {
         assertEquals(retained.toSet(), reopened.pending().toSet())
     }
 
+
+    @Test fun lostInsertReplyRetainsUnrecordedUriAndNeverReinsertsAutomatically() = runBlocking<Unit> {
+        val original = image("lost-reply-source.jpg", Color.RED)
+        val candidate = image("lost-reply-candidate.jpg", Color.BLUE)
+        val before = bytes(original)
+        val volume = value(original, MediaStore.Images.Media.VOLUME_NAME)
+        val count = folderCount(volume)
+        val fault = IllegalStateException("synthetic provider inserted but reply was lost")
+        val saver = AiEditSaver(context, store, beforeInsertReply = {
+            created += it
+            throw fault
+        })
+        val failed = uncertainty { saver.save(recipe(original, candidate)) }
+        assertEquals(fault.message, failed.cause?.message)
+        val durable = store.pending().single()
+        assertTrue(durable.bound)
+        assertNull(durable.insertedUri)
+        val orphan = created.last()
+        assertEquals("1", value(orphan, MediaStore.Images.Media.IS_PENDING))
+        assertEquals(count + 1, folderCount(volume))
+        val reopened = AiEditLineageStore(context, database)
+        val resumed = AiEditSaver(context, reopened)
+        repeat(2) { resumed.recoverInterruptedSaves() }
+        assertEquals(durable, reopened.pending().single())
+        assertEquals("1", value(orphan, MediaStore.Images.Media.IS_PENDING))
+        assertEquals(setOf(durable.token), uncertainty {
+            resumed.save(recipe(original, candidate))
+        }.challenge.journalIds)
+        assertEquals(count + 1, folderCount(volume))
+        assertArrayEquals(before, bytes(original))
+    }
+
+    @Test fun publishThenThrowReturnsSuccessOnlyWithDurableProof() = runBlocking<Unit> {
+        val original = image("publish-reply-source.jpg", Color.RED)
+        val candidate = image("publish-reply-candidate.jpg", Color.BLUE)
+        val before = bytes(original)
+        val volume = value(original, MediaStore.Images.Media.VOLUME_NAME)
+        val count = folderCount(volume)
+        var refreshes = 0
+        val fault = IllegalStateException("synthetic publication reply lost")
+        val saved = AiEditSaver(context, store, afterPublish = {
+            created += it
+            throw fault
+        }).save(recipe(original, candidate), onRefresh = { refreshes++ })
+        assertEquals(1, refreshes)
+        assertEquals("0", value(saved.uri, MediaStore.Images.Media.IS_PENDING))
+        assertEquals(saved.lineage, store.get(saved.uri.toString()))
+        assertTrue(store.pending().isEmpty())
+        assertEquals(count + 1, folderCount(volume))
+        // A different accepted candidate reaches publication, but its durable
+        // lineage is absent: the same provider outcome must stay uncertain.
+        val other = image("publish-missing-lineage.jpg", Color.GREEN)
+        val countBeforeOther = folderCount(volume)
+        val missing = uncertainty {
+            AiEditSaver(context, store, afterPublish = { uri ->
+                created += uri
+                android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(database, null).use { db ->
+                    assertEquals(1, db.delete("edit_lineage", "edited_uri = ?", arrayOf(uri.toString())))
+                }
+                throw fault
+            }).save(recipe(original, other), onRefresh = { refreshes++ })
+        }
+        assertEquals(fault.message, missing.cause?.message)
+        val row = store.pending().single()
+        val uri = Uri.parse(requireNotNull(row.insertedUri))
+        assertNull(store.get(uri.toString()))
+        assertEquals(1, refreshes)
+        assertEquals("0", value(uri, MediaStore.Images.Media.IS_PENDING))
+        val reopened = AiEditLineageStore(context, database)
+        AiEditSaver(context, reopened).recoverInterruptedSaves()
+        assertEquals(row, reopened.pending().single())
+        assertEquals(countBeforeOther + 1, folderCount(volume))
+        assertArrayEquals(before, bytes(original))
+    }
+
+    @Test fun recoveryQueryFaultModelsRetainPublishedJournalAndActualProviderRow() = runBlocking<Unit> {
+        val original = image("query-fault-source.jpg", Color.RED)
+        val candidate = image("query-fault-candidate.jpg", Color.BLUE)
+        val volume = value(original, MediaStore.Images.Media.VOLUME_NAME)
+        val count = folderCount(volume)
+        val fault = IllegalStateException("synthetic publication reply lost")
+        var refreshes = 0
+        val failed = uncertainty {
+            AiEditSaver(context, store, afterPublish = {
+                created += it
+                throw fault
+            }, recoveryQuery = { _, _ -> null }).save(recipe(original, candidate),
+                onRefresh = { refreshes++ })
+        }
+        assertEquals(fault.message, failed.cause?.message)
+        assertEquals(0, refreshes)
+        val durable = store.pending().single()
+        val uri = Uri.parse(requireNotNull(durable.insertedUri))
+        val id = android.content.ContentUris.parseId(uri)
+        val lineage = requireNotNull(store.get(uri.toString()))
+        val name = value(uri, MediaStore.Images.Media.DISPLAY_NAME)
+        val correct = arrayOf<Any?>(id, 0, context.packageName, folder)
+        // Explicitly modeled cursor faults; real provider state is checked
+        // independently after each recovery, not inferred from these models.
+        val models = listOf(
+            "zero" to emptyList<Array<Any?>>(),
+            "multiple" to listOf(correct, correct),
+            "id" to listOf(arrayOf<Any?>(id + 1, 0, context.packageName, folder)),
+            "owner" to listOf(arrayOf<Any?>(id, 0, "synthetic.other.package", folder)),
+            "path" to listOf(arrayOf<Any?>(id, 0, context.packageName, "Pictures/Elsewhere/")),
+            "null state" to listOf(arrayOf<Any?>(id, null, context.packageName, folder)),
+            "invalid state" to listOf(arrayOf<Any?>(id, 2, context.packageName, folder)),
+            "pending" to listOf(arrayOf<Any?>(id, 1, context.packageName, folder))
+        )
+        fun retained(label: String) {
+            val reopened = AiEditLineageStore(context, database)
+            assertEquals(label, durable, reopened.pending().single())
+            assertEquals(label, lineage, reopened.get(uri.toString()))
+            assertEquals(label, "0", value(uri, MediaStore.Images.Media.IS_PENDING))
+            assertEquals(label, name, value(uri, MediaStore.Images.Media.DISPLAY_NAME))
+            assertEquals(label, count + 1, folderCount(volume))
+        }
+        retained("null cursor in catch")
+        for ((label, rows) in models) {
+            val reopened = AiEditLineageStore(context, database)
+            AiEditSaver(context, reopened, recoveryQuery = { queried, columns ->
+                assertEquals(MediaStore.setIncludePending(uri), queried)
+                android.database.MatrixCursor(columns).apply { rows.forEach { addRow(it) } }
+            }).recoverInterruptedSaves()
+            retained(label)
+        }
+        AiEditSaver(context, store, recoveryQuery = { _, _ ->
+            throw IllegalStateException("synthetic provider query failure")
+        }).recoverInterruptedSaves()
+        retained("query exception")
+        val reopened = AiEditLineageStore(context, database)
+        AiEditSaver(context, reopened).recoverInterruptedSaves()
+        assertTrue(reopened.pending().isEmpty())
+        assertEquals(lineage, reopened.get(uri.toString()))
+        assertEquals(name, value(uri, MediaStore.Images.Media.DISPLAY_NAME))
+        assertEquals(count + 1, folderCount(volume))
+    }
+
     @Test fun undoFinalizesExactLeftoverJournalAfterPublication() = runBlocking<Unit> {
         val original = image("undo-journal-source.jpg", Color.RED)
         val candidate = image("undo-journal-candidate.jpg", Color.BLUE)

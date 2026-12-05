@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.media.ExifInterface
@@ -34,6 +35,10 @@ import java.nio.ByteBuffer
 internal class AiEditSaver(
     private val context: Context,
     private val lineageStore: AiEditLineageStore = AiEditLineageStore(context),
+    // Test-only fault seams; defaults use the real provider and no callbacks.
+    private val beforeInsertReply: (Uri) -> Unit = {},
+    private val afterPublish: (Uri) -> Unit = {},
+    private val recoveryQuery: ((Uri, Array<String>) -> Cursor?)? = null,
     /** Deterministic fault injection for instrumented tests, after journaling. */
     private val afterInsert: (Uri) -> Unit = {}
 ) {
@@ -240,7 +245,7 @@ internal class AiEditSaver(
         var insertedForDiagnostic: Uri? = null
         try {
             val inserted = resolver.insert(collection(source.volume),
-                pendingValues(source, temporaryName, candidate.format))
+                pendingValues(source, temporaryName, candidate.format))?.also(beforeInsertReply)
                 ?: error("MediaStore refused the new AI edit")
             insertedForDiagnostic = inserted
             // After this durable write, recovery uses the exact URI even
@@ -279,6 +284,7 @@ internal class AiEditSaver(
             check(resolver.update(inserted, update, null, null) == 1) {
                 "MediaStore did not publish AI edit"
             }
+            afterPublish(inserted)
             try {
                 lineageStore.finishIntent(token)
             } catch (cancelled: CancellationException) {
@@ -388,7 +394,10 @@ internal class AiEditSaver(
                 return unresolved("AMBIGUOUS_JOURNAL_BINDING")
             val projection = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.IS_PENDING,
                 MediaStore.Images.Media.OWNER_PACKAGE_NAME, MediaStore.Images.Media.RELATIVE_PATH)
-            val cursor = resolver.query(MediaStore.setIncludePending(recorded), projection, null, null, null)
+            val queryUri = MediaStore.setIncludePending(recorded)
+            val cursor = (if (recoveryQuery == null)
+                resolver.query(queryUri, projection, null, null, null)
+            else recoveryQuery.invoke(queryUri, projection))
                 ?: return unresolved("PROVIDER_NULL_CURSOR")
             cursor.use {
                 if (!it.moveToFirst()) return unresolved("PROVIDER_ZERO_ROWS")
