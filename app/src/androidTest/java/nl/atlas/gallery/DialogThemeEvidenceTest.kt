@@ -16,6 +16,8 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -93,7 +95,7 @@ class DialogThemeEvidenceTest {
         check("dialog-657-csv-approval.png", darkGalleryColors)
     }
 
-    @Test fun declutterTrashConfirmFollowsAppTheme() {
+    @Test fun declutterDiscardConfirmFollowsAppTheme() {
         val deck = listOf(MediaRecord(1, "content://media/external/images/media/1",
             "synthetic-large", "DCIM/Fictional/", 10_000_000L, 12L, false))
         var phoneDark by mutableStateOf(true)
@@ -112,8 +114,8 @@ class DialogThemeEvidenceTest {
         rule.waitForIdle()
         saveUiEvidence("audit-657-declutter.png")
         rule.onNodeWithTag("atlas-declutter-discard").performClick()
-        rule.onNodeWithTag("atlas-declutter-review").performClick()
-        rule.onNodeWithTag("atlas-declutter-trash").performClick()
+        rule.onNodeWithContentDescription("Back to Gallery").performClick()
+        rule.onNodeWithText("Discard your choices?").assertExists()
         check("dialog-657-declutter-confirm.png", darkGalleryColors)
     }
 

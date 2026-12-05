@@ -10,6 +10,22 @@ class DeclutterLogicTest {
             "fictional-$id.jpg", folder, bytes, id, video
         )
 
+    @Test fun trashOwnerCannotLaunchOrConsumeAfterGrantOrDeckChanges() {
+        val original = listOf(media(1, "DCIM/Owner/", 100L))
+        val replacement = original.map { it.copy() }
+        val full = GalleryMediaGrant(images = true, videos = true, selected = false)
+        val narrowed = GalleryMediaGrant(images = true, videos = false, selected = false)
+        val lost = GalleryMediaGrant(images = false, videos = false, selected = false)
+        val owner = DeclutterTrashOwner(original, original.take(1), full)
+        assertTrue(owner.isCurrent(original, full, full))
+        assertFalse(owner.isCurrent(original, full, narrowed))
+        assertFalse(owner.isCurrent(original, narrowed, narrowed))
+        assertFalse(owner.isCurrent(original, lost, lost))
+        assertFalse(owner.isCurrent(null, full, full))
+        assertEquals(original, replacement)
+        assertFalse(owner.isCurrent(replacement, full, full))
+    }
+
     @Test fun folderStrictlyScopedAndLargestFirstEvenWithVideos() {
         val a = media(1, "DCIM/Target/", 2_000_000)
         val b = media(2, "DCIM/Target/", 8_000_000, true)
@@ -82,6 +98,69 @@ class DeclutterLogicTest {
             val once = session.unstage(staged.first().uri)
             assertSame(once, once.unstage(staged.first().uri))
         }
+    }
+
+    @Test fun boundedRoundConsumesOnlyExactSubmittedRowsAndNeverResurrectsThem() {
+        for (count in listOf(0, 1, 199, 200, 201, 340)) {
+            val deck = (1L..count.toLong()).map { media(it, "DCIM/Batch/", it * 1024) }
+            var session = DeclutterSession()
+            repeat(count) { session = session.decide(deck, true) }
+            val first = session.nextTrashBatch()
+            assertEquals(deck.take(200), first)
+            if (count == 0) continue
+            assertThrows(IllegalArgumentException::class.java) {
+                session.completeTrashBatch(emptyList())
+            }
+            if (first.size > 1) assertThrows(IllegalArgumentException::class.java) {
+                session.completeTrashBatch(first.reversed())
+            }
+            val before = session
+            session = session.completeTrashBatch(first)
+            assertEquals(deck.drop(200), session.staged())
+            assertEquals(deck.drop(200).sumOf { it.sizeBytes }, session.stagedBytes())
+            assertEquals(deck, before.staged())
+            assertThrows(IllegalArgumentException::class.java) {
+                session.completeTrashBatch(first)
+            }
+            while (session.lastDecision != null) session = session.undo()
+            assertEquals(first.size, session.position)
+            assertTrue(session.staged().isEmpty())
+            assertSame(session, session.undo())
+        }
+    }
+
+    @Test fun neutralUnstageExcludesOnlyThatRowFromTheNextRound() {
+        val deck = (1L..201L).map { media(it, "DCIM/Batch/", it * 1024) }
+        var session = DeclutterSession()
+        repeat(deck.size) { session = session.decide(deck, true) }
+        session = session.unstage(deck[99].uri)
+        assertEquals(deck.filterIndexed { index, _ -> index != 99 }, session.nextTrashBatch())
+        assertEquals(200, session.stagedCount)
+        val completed = session.completeTrashBatch(session.nextTrashBatch())
+        assertEquals(0, completed.stagedCount)
+        assertEquals(0L, completed.stagedBytes())
+        assertEquals(deck[99], completed.lastDecision?.media)
+        assertEquals(99, completed.undo().position)
+        assertEquals(201, completed.undo().decide(deck, false).position)
+    }
+
+    @Test fun undoAfterSuccessfulRoundPreservesEarlierKeepAndSkipsCommittedCards() {
+        val deck = (1L..4L).map { media(it, "DCIM/Mixed/", it * 1024) }
+        var session = DeclutterSession()
+        session = session.decide(deck, false).decide(deck, true)
+            .decide(deck, false).decide(deck, true)
+        session = session.completeTrashBatch(session.nextTrashBatch())
+        assertEquals(listOf(deck[0], deck[2]), session.history.map { it.media })
+        assertEquals(4, session.position)
+        session = session.undo()
+        assertEquals(2, session.position)
+        session = session.undo()
+        assertEquals(0, session.position)
+        session = session.decide(deck, true)
+        assertEquals(2, session.position)
+        session = session.decide(deck, false)
+        assertEquals(4, session.position)
+        assertEquals(listOf(deck[0]), session.staged())
     }
 
     @Test fun heavyMediaStopsOnAnyDragOrPendingTrashVerification() {

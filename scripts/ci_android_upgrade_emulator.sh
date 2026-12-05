@@ -1122,6 +1122,15 @@ if [[ "$SHARD_INDEX" == "0" && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
   adb install -r "$NEW"
   adb install -r "$TEST"
   run_perf_a1_cached_frame
+  # #1195: SystemUI overlay must not change in the shared connected suite.
+  # The isolated test verifies its original navigation mode is restored.
+  gesture1195_out=/tmp/atlas-declutter-gesture1195.txt
+  adb shell am instrument -w -r -e class nl.atlas.gallery.DeclutterGesture1195Test "$RUNNER" \
+    > "$gesture1195_out" 2>&1 || true
+  cat "$gesture1195_out"
+  if ! grep -Fq 'OK (1 test)' "$gesture1195_out"; then
+    echo "::error::#1195 isolated edge Back journey failed"; exit 1
+  fi
 fi
 
 # #31: the two real-process People/visual/grid/Albums phases cannot run in
