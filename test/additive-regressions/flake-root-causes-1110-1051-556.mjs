@@ -150,6 +150,11 @@ test('PERF-A1A: the retry is bounded, recorded in full, and never a latency', ()
   const record = shell.indexOf('attempt_file="ui-evidence/diag-1051-perf-a1-attempt-');
   assert.ok(record > 0 && record < shell.indexOf('if stall_reason='), 'the full attempt record is written before the decision');
   assert.match(shell, /printf '%s\\n' "\$capture"\n\s+\} >"\$attempt_file" \|\| true\n\s+perf_a1_read_fatal_events "\$pid" "\$pkg" "\$attempt_file"/);
+  const freshRetry = shell.indexOf('echo "ATLAS_PERF_A1 invalid_attempt index=$i');
+  const rawProcess = shell.indexOf('diag_full_1110 "$attempt_file" "main log, this process"');
+  const rawExit = shell.indexOf('diag_full_1110 "$attempt_file" "ATLAS exit-info"');
+  assert.ok(record < rawProcess && rawProcess < rawExit && rawExit < freshRetry,
+    'fresh-before-cached retries must retain raw PID evidence before clearing logcat');
   const loop = shell.slice(shell.indexOf('run_perf_a1_cached_frame() ('));
   assert.doesNotMatch(loop.slice(loop.indexOf('attempt_file=')), /logcat -b events[^\n]*2>\/dev\/null/, 'no silent events read in the decision');
   // Still five exact-match samples, each in its own process, and a third miss is red.
