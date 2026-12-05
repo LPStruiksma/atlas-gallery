@@ -279,4 +279,38 @@ class SharedContractTest {
         assertTrue(session.admitOutcome(cmd))
         assertFalse(session.admitTerminal(request, CommandOutcome(cmd, CommandStatus.SUCCEEDED, "11")))
     }
+
+    @Test fun authorizedTerminalSuccessConsumesExactRequest() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        val cmd = session.command(null, Kind.CREATE, "success-once", null, Payload(title = "Trips"))!!
+        val first = session.reserveTerminal(cmd)!!
+        val second = session.reserveTerminal(cmd)!!
+        val authority = Authority(alice, null, null, Role.NONMEMBER, null,
+            providerAllows = true, authorizedPayload = cmd.payload)
+        val result = CommandOutcome(cmd, CommandStatus.SUCCEEDED, "11")
+        assertFalse(session.admitAuthorized(second, result))
+        assertEquals(Decision.ALLOW, session.authorize(cmd, authority))
+        assertFalse(session.admitAuthorized(first, result))
+        assertTrue(session.admitAuthorized(second, result))
+        assertFalse(session.admitAuthorized(second, result))
+    }
+
+    @Test fun recoveredReceiptRequiresFreshPublishedScopeAndNeverSetsAllow() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        val create = session.command(null, Kind.CREATE, "recover-create", null, Payload(title = "Trips"))!!
+        val request = session.reserveTerminal(create)!!
+        val recovered = CommandOutcome(create, CommandStatus.SUCCEEDED, "original")
+        assertFalse(session.admitRecovered(request, recovered, album, "current"))
+        assertTrue(session.publish(session.beginRead(album)!!, snapshot(revision = "current")))
+        assertFalse(session.admitRecovered(request, recovered, album, "old"))
+        assertFalse(session.admitRecovered(request, recovered, other, "current"))
+        assertTrue(session.admitRecovered(request, recovered, album, "current"))
+        assertFalse(session.admitOutcome(create))
+        assertFalse(session.admitRecovered(request, recovered, album, "current"))
+        val next = session.reserveTerminal(create)!!
+        session.beginRead(album)
+        assertFalse(session.admitRecovered(next, recovered, album, "current"))
+    }
 }
