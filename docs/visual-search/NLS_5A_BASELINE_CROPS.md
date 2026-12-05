@@ -78,3 +78,20 @@ python3 -m unittest discover -s tools/visual_search_bench/nls5/baseline -p 'test
 ```
 
 Commands per stage are in the script. Results: `docs/visual-search/results/nls5/{baseline,crops}/`. Nothing here ships in the APK or runs in CI beyond the offline unit tests; no personal photos, identities, raw images or model bytes are committed.
+
+## Independent rerun
+
+Tracked by [#1367](https://github.com/LPStruiksma/atlas-gallery/issues/1367). The 2026-12-03 Codex rerun was **blocked before benchmark execution** and is not independent proof. The required live `LPStruiksma/autodev` `main` rulebook and the original-author/same-host receipt could not be retrieved from this environment: `git clone --depth 1 --branch main https://github.com/LPStruiksma/autodev.git …` failed with `fatal: unable to access 'https://github.com/LPStruiksma/autodev.git/': CONNECT tunnel failed, response 403`, and direct GitHub/raw-GitHub retrieval was unavailable as well. Consequently the original execution host's provenance could not be established from the available evidence, so host independence could not be verified and `run_nls5a.sh` was not run.
+
+Actual blocked-seat environment evidence: UTC date `2026-12-03`; Linux `6.18.64` x86_64 KVM guest; 3 online vCPUs (`Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz`); 17 GiB RAM and no swap (`free -h`); Python `3.12.13`. This differs from the reported original measurements (4 vCPU, 15 GB, Python 3.13, ONNX Runtime 1.31.1), but resource differences alone do not establish distinct-host provenance.
+
+The checkout was verified at required parent `40163affa1af24278e3ceb5c4d63fbf648f1f71b`. These pre-execution SHA-256 values were captured for every committed result file; there are no post-execution hashes, ranking/metric comparison, raw benchmark log, or benchmark exit status because execution did not start:
+
+| Result file | Pre-execution SHA-256 |
+|---|---|
+| `baseline/nls0.json` | `ec99ebd739943a2bf7bb54458ddd2af0fb9d0e9c758535f3c5052459c7228cbe` |
+| `baseline/nls0_rankings.json` | `1dd3676a8b960d4ec213ff6ce128b1802314ce83aab8f8a3a7ba0dbaab394b9c` |
+| `baseline/outfit.json` | `e96f5ed9afa29677fca709080a382b0c319be8bfe3e479b03313960f4fb4afee` |
+| `baseline/outfit_rankings.json` | `430661fa8ee5d7203b53dce1b42ae360bb17188bcdfa36704e514e069c3aa5d3` |
+| `crops/outfit_crops.json` | `cd4b7fd97a682f33e5b36cd228ef6d1ba85ec05f6bb8512a10edd814adfc416d` |
+| `crops/outfit_crops_plain_top100.json` | `0b710d21b0fa563f1513048652fd9ad862f869aaf5760adddf2e162d85765a31` |
