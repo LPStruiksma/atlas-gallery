@@ -552,8 +552,12 @@ media_location_probe_1460() {
   local dir="ui-evidence/diag-1460-shard${SHARD_INDEX}"
   mkdir -p "$dir"
   # A fresh/reinstalled candidate must be observed before any explicit grant.
-  adb install -r "$NEW" >"$dir/install-app.txt" 2>&1 || return 1
-  adb install -r "$TEST" >"$dir/install-test.txt" 2>&1 || return 1
+  # Shard 0 built the APKs during upgrade; other shards skip that build.
+  if [[ "$SHARD_INDEX" != "0" ]]; then
+    gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace || return 1
+  fi
+  adb install -r "$NEW" 2>&1 | tee "$dir/install-app.txt" || return 1
+  adb install -r "$TEST" 2>&1 | tee "$dir/install-test.txt" || return 1
   diag_full_1110 "$dir/grants.txt" post-install adb shell dumpsys package nl.atlas.gallery
   adb shell pm revoke "$pkg" "$location" >>"$dir/grants.txt" 2>&1 || return 1
   diag_full_1110 "$dir/grants.txt" initial-denied adb shell dumpsys package nl.atlas.gallery
