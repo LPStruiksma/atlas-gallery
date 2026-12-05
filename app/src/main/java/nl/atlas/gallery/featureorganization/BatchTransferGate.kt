@@ -15,6 +15,5 @@ fun gateBatchTransfer(
     !sdkOk || operating -> BatchTransferGate.IGNORE
     selection == null || selection.count == 0 -> BatchTransferGate.SELECTION_CHANGED
     !accessCurrent -> BatchTransferGate.ACCESS_CHANGED
-    selection.count > MAX_BATCH_SHARE_ITEMS -> BatchTransferGate.TOO_MANY
     else -> BatchTransferGate.PROCEED
 }
