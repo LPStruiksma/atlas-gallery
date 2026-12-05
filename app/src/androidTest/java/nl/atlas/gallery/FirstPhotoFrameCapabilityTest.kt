@@ -74,250 +74,253 @@ class FirstPhotoFrameCapabilityTest {
         log("probe end")
     }
 
+
+    /**
+     * Calibration 3 (#1471 Strategy https://github.com/LPStruiksma/atlas-gallery/issues/1471#issuecomment-7431337577):
+     * render step by step; after each queued buffer read the buffer back (PixelCopy) and record
+     * its frame number, so the content record is bound to a buffer, not to app state. The
+     * ledger (transactions buffer frame numbers -> FrameTimeline present -> display frame, all
+     * app layers) is joined off-device from the lossless trace by ledger.py. Render-only run:
+     * readback changes timing, so nothing here is a PERF-A1A timing sample.
+     */
     @Test
-    fun b_syntheticPresentCaptureAndControls() {
-        val day = runScenario("day", squareFrames = 0)
-        val square = runScenario("squarefirst", squareFrames = 4)
-
-        // Positive same-frame correlation on the real capture (recorded, not asserted:
-        // a gap here is a capability result, not a harness error).
-        val positive = check(day.drawn, day.captured, claimedFirstN = 1)
-        log("control day_positive pass=${positive.pass} reasons=${positive.reasons}")
-
+    fun c_bufferLedger() {
+        val config = chooseLedgerConfig()
         val failures = mutableListOf<String>()
-        fun mustReject(name: String, verdict: Verdict, expect: String) {
-            val ok = !verdict.pass && verdict.reasons.any { it.startsWith(expect) }
-            log("control $name rejected=$ok expect=$expect reasons=${verdict.reasons}")
-            if (!ok) failures += "$name: expected rejection '$expect', got ${verdict.reasons}"
-        }
-
-        val decodedDay = day.captured.filter { it.n != null }
-        if (decodedDay.size >= 3) {
-            // Wrong frame: claim the second frame was the first presented.
-            mustReject("day_wrong_frame", check(day.drawn, day.captured, claimedFirstN = 2), "wrong-first-frame")
-            // Missing frame: drop every capture of one mid-sequence frame id.
-            val distinct = decodedDay.map { it.n!! }.distinct()
-            val dropN = distinct[distinct.size / 2]
-            mustReject(
-                "day_missing_frame",
-                check(day.drawn, day.captured.filter { it.n != dropN }, claimedFirstN = 1),
-                "missing-frame",
-            )
-            // Intervening frame: a captured frame the app never drew.
-            val at = day.captured.indexOfFirst { it.n == dropN }
-            val inserted = day.captured.toMutableList().apply {
-                add(at, Captured(index = -1, ptsUs = -1, n = 4000, kind = Kind.DAY))
-            }
-            mustReject("day_intervening_frame", check(day.drawn, inserted, claimedFirstN = 1), "intervening-frame")
-            // Unidentified frame after content starts.
-            val blank = day.captured.toMutableList().apply {
-                add(at, Captured(index = -1, ptsUs = -1, n = null, kind = null))
-            }
-            mustReject("day_unidentified_frame", check(day.drawn, blank, claimedFirstN = 1), "unidentified-frame")
-        } else {
-            failures += "day capture decoded only ${decodedDay.size} frames; mutation controls impossible"
-            log("control day_mutations impossible decoded=${decodedDay.size}")
-        }
-        // Square-before-day: the real square-first capture must be rejected.
-        mustReject(
-            "squarefirst_real",
-            check(square.drawn, square.captured, claimedFirstN = 1),
-            "square-before-day",
-        )
-
-        // Pure synthetic controls (no device capture) prove the checker itself.
-        val synthDrawn = (1..10).map { Drawn(it, Kind.DAY, null, null) }
-        val synthCap = listOf(Captured(0, 0, null, null)) + (1..10).map { Captured(it, it * 16_667L, it, Kind.DAY) }
-        val synthOk = check(synthDrawn, synthCap, 1)
-        log("control synth_positive pass=${synthOk.pass} reasons=${synthOk.reasons}")
-        if (!synthOk.pass) failures += "synthetic positive rejected: ${synthOk.reasons}"
-        mustReject("synth_wrong", check(synthDrawn, synthCap, 3), "wrong-first-frame")
-        mustReject("synth_missing", check(synthDrawn, synthCap.filter { it.n != 5 }, 1), "missing-frame")
-        mustReject(
-            "synth_intervening",
-            check(synthDrawn, synthCap.toMutableList().apply { add(6, Captured(-1, -1, 3, Kind.DAY)) }, 1),
-            "intervening-frame",
-        )
-        val sqDrawn = listOf(Drawn(1, Kind.SQUARE, null, null)) + (2..10).map { Drawn(it, Kind.DAY, null, null) }
-        val sqCap = sqDrawn.map { Captured(it.n, it.n * 16_667L, it.n, it.kind) }
-        mustReject("synth_square_before_day", check(sqDrawn, sqCap, 1), "square-before-day")
-
-        log("controls end failures=${failures.size} $failures")
-        assertTrue("control failures: $failures", failures.isEmpty())
+        failures += ledgerScenario("ledger-day", config, squareFrames = 0, overlaySquareAt = emptySet())
+        failures += ledgerScenario("ledger-squarefirst", config, squareFrames = 2, overlaySquareAt = emptySet())
+        failures += ledgerScenario("ledger-secondlayer", config, squareFrames = 0, overlaySquareAt = setOf(5, 6))
+        log("ledger end readback-failures=${failures.size} $failures")
+        assertTrue("readback identity failures: $failures", failures.isEmpty())
     }
 
-    // ---------------------------------------------------------------- scenario
+    /** Layers trace on every buffer latch needs TRACE_FLAG_BUFFERS; fall back, with the record, if refused. */
+    private fun chooseLedgerConfig(): String {
+        val path = "/data/misc/perfetto-traces/f1471-validate.pftrace"
+        val full = ledgerConfig(withFlags = true, durationMs = 300)
+        val r = runShell("printf '%s\\n' '$full' | perfetto --txt -c - -o $path; rm -f $path")
+        emitResult("ledger-config-validate", r)
+        val ok = r.stderr.decodeToString().contains("__EXIT=0")
+        log("ledger config flags=${if (ok) "TRACE_FLAG_BUFFERS+COMPOSITION" else "none (validate failed, see ledger-config-validate)"}")
+        return ledgerConfig(withFlags = ok, durationMs = LEDGER_TRACE_MS)
+    }
 
-    private class ScenarioResult(val drawn: List<Drawn>, val captured: List<Captured>)
+    private fun ledgerConfig(withFlags: Boolean, durationMs: Int): String {
+        val flags = if (withFlags) " trace_flags: TRACE_FLAG_BUFFERS trace_flags: TRACE_FLAG_COMPOSITION" else ""
+        return """
+            buffers { size_kb: 65536 fill_policy: RING_BUFFER }
+            data_sources { config { name: "android.surfaceflinger.frametimeline" } }
+            data_sources { config { name: "android.surfaceflinger.transactions" surfaceflinger_transactions_config { mode: MODE_ACTIVE } } }
+            data_sources { config { name: "android.surfaceflinger.layers" surfaceflinger_layers_config { mode: MODE_ACTIVE$flags } } }
+            duration_ms: $durationMs
+        """.trimIndent()
+    }
 
-    private fun runScenario(name: String, squareFrames: Int): ScenarioResult {
+    data class ContentRecord(
+        val layer: String,
+        val n: Int,
+        val kind: String,
+        val frameNumber: Long?,
+        val frameNumberError: String?,
+        val appVsyncId: Long?,
+        val tInvalidateNs: Long,
+        val tCommitNs: Long,
+        val tReadbackNs: Long,
+        val pixelCopyResult: Int,
+        val decodedN: Int?,
+        val decodedKind: String?,
+        val readbackSha: String?,
+    )
+
+    private fun ledgerScenario(name: String, config: String, squareFrames: Int, overlaySquareAt: Set<Int>): List<String> {
         val trace = "/data/misc/perfetto-traces/f1471-$name.pftrace"
-        val video = "/data/local/tmp/f1471-$name.mp4"
-        runShell("rm -f $trace $video")
-        log("scenario $name begin squareFrames=$squareFrames")
-
-        val perfettoResult = arrayOfNulls<ShellResult>(1)
+        runShell("rm -f $trace")
+        log("scenario $name begin squareFrames=$squareFrames overlaySquareAt=$overlaySquareAt")
+        val perfetto = arrayOfNulls<ShellResult>(1)
         val perfettoThread = Thread {
-            perfettoResult[0] = runShell(
-                "printf '%s\\n' '${PERFETTO_CONFIG.replace("'", "")}' | perfetto --txt -c - -o $trace",
-            )
-        }.apply { start() }
-        Thread.sleep(1_500)
-        val recordResult = arrayOfNulls<ShellResult>(1)
-        val recordThread = Thread {
-            recordResult[0] = runShell(
-                "screenrecord --verbose --time-limit $RECORD_SECONDS --size 540x1170 --bit-rate 3000000 $video",
-            )
+            perfetto[0] = runShell("printf '%s\\n' '$config' | perfetto --txt -c - -o $trace")
         }.apply { start() }
         Thread.sleep(1_500)
 
-        val view = arrayOfNulls<FiducialView>(1)
-        val metrics = Collections.synchronizedList(mutableListOf<String>())
+        val records = Collections.synchronizedList(mutableListOf<ContentRecord>())
+        val failures = mutableListOf<String>()
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val stepView = arrayOfNulls<StepView>(1)
+        val overlay = arrayOfNulls<android.view.SurfaceView>(1)
+        val overlayReady = CountDownLatch(1)
         val scenario = ActivityScenario.launch(ComponentActivity::class.java)
         try {
             scenario.onActivity { activity ->
                 activity.window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
-                activity.window.addOnFrameMetricsAvailableListener(
-                    { _: Window, m: FrameMetrics, dropped: Int ->
-                        metrics += "intended=${m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP)} " +
-                            "vsync=${m.getMetric(FrameMetrics.VSYNC_TIMESTAMP)} " +
-                            "first=${m.getMetric(FrameMetrics.FIRST_DRAW_FRAME)} " +
-                            "total=${m.getMetric(FrameMetrics.TOTAL_DURATION)} dropped=$dropped"
-                    },
-                    android.os.Handler(android.os.Looper.getMainLooper()),
-                )
-                val v = FiducialView(activity, FRAMES, squareFrames)
-                view[0] = v
-                activity.setContentView(v)
-            }
-            assertTrue("fiducial frames finished", view[0]!!.done.await(20, TimeUnit.SECONDS))
-            Thread.sleep(500)
-            // Per-buffer present times for our layers while they still exist.
-            val list = runShell("dumpsys SurfaceFlinger --list").stdoutText()
-            emitText("$name-sf-list", list)
-            Regex("""[^\s{}()]*ComponentActivity[^\s{}()]*#\d+""").findAll(list).map { it.value }.distinct()
-                .forEachIndexed { i, layer ->
-                    emitShell("$name-latency-$i", "dumpsys SurfaceFlinger --latency '${layer.replace("'", "")}'")
+                val root = android.widget.FrameLayout(activity)
+                val v = StepView(activity)
+                stepView[0] = v
+                root.addView(v, android.widget.FrameLayout.LayoutParams(-1, -1))
+                if (overlaySquareAt.isNotEmpty()) {
+                    val sv = android.view.SurfaceView(activity)
+                    sv.setZOrderOnTop(true)
+                    sv.holder.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
+                    sv.holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                        override fun surfaceCreated(h: android.view.SurfaceHolder) = overlayReady.countDown()
+                        override fun surfaceChanged(h: android.view.SurfaceHolder, f: Int, w: Int, ht: Int) {}
+                        override fun surfaceDestroyed(h: android.view.SurfaceHolder) {}
+                    })
+                    overlay[0] = sv
+                    root.addView(sv, android.widget.FrameLayout.LayoutParams(-1, 600, android.view.Gravity.TOP))
+                } else {
+                    overlayReady.countDown()
                 }
-            emitShell("$name-frametimeline", "dumpsys SurfaceFlinger --frametimeline -a")
+                activity.setContentView(root)
+            }
+            assertTrue("overlay surface", overlayReady.await(10, TimeUnit.SECONDS))
+            val activityRef = arrayOfNulls<ComponentActivity>(1)
+            scenario.onActivity { activityRef[0] = it }
+            val activity = activityRef[0]!!
+            for (n in 1..LEDGER_FRAMES) {
+                val kind = if (n <= squareFrames) Kind.SQUARE else Kind.DAY
+                val committed = CountDownLatch(1)
+                val vsync = arrayOfNulls<Long>(1)
+                var tInvalidate = 0L
+                var tCommit = 0L
+                main.post {
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        // Posted with the invalidate, so it runs in the same doFrame that draws n.
+                        Choreographer.getInstance().postVsyncCallback { vsync[0] = it.preferredFrameTimeline.vsyncId }
+                    }
+                    activity.window.decorView.viewTreeObserver.registerFrameCommitCallback {
+                        tCommit = android.os.SystemClock.elapsedRealtimeNanos()
+                        committed.countDown()
+                    }
+                    tInvalidate = android.os.SystemClock.elapsedRealtimeNanos()
+                    stepView[0]!!.show(n, kind)
+                }
+                if (!committed.await(5, TimeUnit.SECONDS)) failures += "$name main n=$n no frame commit in 5 s"
+                Thread.sleep(COMMIT_SETTLE_MS)
+                val (fn, fnErr) = frameNumber { viewRootSurface(activity) }
+                val rb = readback { bmp, cb -> android.view.PixelCopy.request(activity.window, bmp, cb, main) }
+                records += ContentRecord("main", n, kind.name, fn, fnErr, vsync[0], tInvalidate, tCommit, rb.t, rb.result, rb.decoded?.first, rb.decoded?.second?.name, rb.sha)
+                if (rb.decoded?.first != n || rb.decoded?.second != kind) {
+                    failures += "$name main n=$n readback decoded=${rb.decoded} pixelCopy=${rb.result}"
+                }
+                val sv = overlay[0]
+                if (sv != null && (n in overlaySquareAt || n == (overlaySquareAt.maxOrNull() ?: -9) + 1)) {
+                    val square = n in overlaySquareAt
+                    val id = OVERLAY_ID_BASE + n
+                    val tInv = android.os.SystemClock.elapsedRealtimeNanos()
+                    val canvas = sv.holder.lockHardwareCanvas()
+                    if (square) drawFiducialFrame(canvas, canvas.width.toFloat(), canvas.height.toFloat(), id, Kind.SQUARE)
+                    else canvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+                    sv.holder.unlockCanvasAndPost(canvas)
+                    val tPost = android.os.SystemClock.elapsedRealtimeNanos()
+                    Thread.sleep(COMMIT_SETTLE_MS)
+                    val (ofn, ofnErr) = frameNumber { sv.holder.surface }
+                    val orb = readback(width = sv.width, height = sv.height) { bmp, cb -> android.view.PixelCopy.request(sv, bmp, cb, main) }
+                    records += ContentRecord(
+                        "overlay", id, if (square) "SQUARE" else "CLEAR", ofn, ofnErr, null, tInv, tPost, orb.t,
+                        orb.result, orb.decoded?.first, orb.decoded?.second?.name, orb.sha,
+                    )
+                    if (square && (orb.decoded?.first != id || orb.decoded?.second != Kind.SQUARE)) {
+                        failures += "$name overlay id=$id readback decoded=${orb.decoded} pixelCopy=${orb.result}"
+                    }
+                }
+                Thread.sleep(STEP_GAP_MS)
+            }
+            Thread.sleep(500)
         } finally {
-            recordThread.join(30_000)
-            perfettoThread.join(30_000)
+            perfettoThread.join(40_000)
             scenario.close()
         }
-        val drawn = view[0]!!.drawn.toList()
-        emitResult("$name-perfetto-cmd", perfettoResult[0])
-        emitResult("$name-screenrecord-cmd", recordResult[0])
-        emitText("$name-drawn", drawn.joinToString("\n") { "${it.n} ${it.kind} vsyncId=${it.vsyncId} frameTimeNs=${it.frameTimeNs}" })
-        emitText("$name-framemetrics", metrics.toList().joinToString("\n"))
-
-        val traceBytes = readFile(trace, "$name-trace-read")
-        emitBlob("$name-trace", traceBytes)
-        val videoBytes = readFile(video, "$name-video-read")
-        emitBlob("$name-video", videoBytes)
-        val captured = decodeVideo(name, videoBytes)
-        runShell("rm -f $trace $video")
-        log("scenario $name end drawn=${drawn.size} captured=${captured.size} decoded=${captured.count { it.n != null }}")
-        return ScenarioResult(drawn, captured)
+        emitResult("$name-perfetto-cmd", perfetto[0])
+        emitText(
+            "$name-records",
+            records.joinToString("\n") { r ->
+                listOf(
+                    r.layer, r.n, r.kind, r.frameNumber, r.appVsyncId, r.tInvalidateNs, r.tCommitNs, r.tReadbackNs,
+                    r.pixelCopyResult, r.decodedN, r.decodedKind, r.readbackSha, r.frameNumberError?.replace("\n", "\\n"),
+                ).joinToString("\t")
+            },
+        )
+        emitBlob("$name-trace", readFile(trace, "$name-trace-read"))
+        runShell("rm -f $trace")
+        log("scenario $name end records=${records.size} failures=${failures.size}")
+        return failures
     }
 
-    private fun decodeVideo(name: String, bytes: ByteArray?): List<Captured> {
-        if (bytes == null || bytes.isEmpty()) {
-            log("decode $name no-video bytes=${bytes?.size}")
-            return emptyList()
+    private class Readback(val result: Int, val decoded: Pair<Int, Kind>?, val sha: String?, val t: Long)
+
+    private fun readback(width: Int = 0, height: Int = 0, request: (Bitmap, android.view.PixelCopy.OnPixelCopyFinishedListener) -> Unit): Readback {
+        val dm = instrumentation.targetContext.resources.displayMetrics
+        val w = if (width > 0) width else dm.widthPixels
+        val h = if (height > 0) height else instrumentation.targetContext.resources.displayMetrics.heightPixels
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val done = CountDownLatch(1)
+        var result = -1
+        instrumentation.runOnMainSync {
+            request(bmp, android.view.PixelCopy.OnPixelCopyFinishedListener { r -> result = r; done.countDown() })
         }
-        val file = File(instrumentation.targetContext.cacheDir, "f1471-$name.mp4").apply { writeBytes(bytes) }
-        val pts = mutableListOf<Long>()
-        val extractor = MediaExtractor()
-        try {
-            extractor.setDataSource(file.path)
-            log("decode $name tracks=${extractor.trackCount} format0=${extractor.getTrackFormat(0)}")
-            extractor.selectTrack(0)
-            while (true) {
-                val t = extractor.sampleTime
-                if (t < 0) break
-                pts += t
-                extractor.advance()
-            }
-        } catch (e: Exception) {
-            log("decode $name extractor-error ${Log.getStackTraceString(e)}")
-        } finally {
-            extractor.release()
-        }
-        val retriever = MediaMetadataRetriever()
-        val out = mutableListOf<Captured>()
-        val sortedPts = pts.sorted()
-        try {
-            retriever.setDataSource(file.path)
-            val count = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull() ?: -1
-            log("decode $name frameCount=$count samples=${pts.size}")
-            for (i in 0 until count) {
-                val bmp = try {
-                    retriever.getFrameAtIndex(i)
-                } catch (e: Exception) {
-                    log("decode $name frame=$i error ${Log.getStackTraceString(e)}")
-                    null
-                }
-                val decoded = bmp?.let { Fiducial.decode(it) }
-                bmp?.recycle()
-                // Display order equals sample order here only without B-frames; the raw
-                // video is emitted so this can be cross-checked off-device.
-                out += Captured(i, sortedPts.getOrElse(i) { -1L }, decoded?.first, decoded?.second)
-            }
-        } catch (e: Exception) {
-            log("decode $name retriever-error ${Log.getStackTraceString(e)}")
-        } finally {
-            retriever.release()
-            file.delete()
-        }
-        emitText("$name-captured", out.joinToString("\n") { "${it.index} pts=${it.ptsUs} n=${it.n} kind=${it.kind}" })
-        return out
+        done.await(5, TimeUnit.SECONDS)
+        val t = android.os.SystemClock.elapsedRealtimeNanos()
+        val decoded = if (result == android.view.PixelCopy.SUCCESS) Fiducial.decode(bmp) else null
+        val sha = if (result == android.view.PixelCopy.SUCCESS) {
+            val buf = java.nio.ByteBuffer.allocate(bmp.byteCount)
+            bmp.copyPixelsToBuffer(buf)
+            sha256(buf.array())
+        } else null
+        bmp.recycle()
+        return Readback(result, decoded, sha, t)
     }
 
-    // ---------------------------------------------------------------- checker
+    /** Hidden Surface#getNextFrameNumber: last queued = next - 1. Any refusal is recorded verbatim. */
+    private fun frameNumber(surface: () -> android.view.Surface?): Pair<Long?, String?> = try {
+        val s = surface() ?: return null to "surface null"
+        val m = android.view.Surface::class.java.getDeclaredMethod("getNextFrameNumber").apply { isAccessible = true }
+        ((m.invoke(s) as Long) - 1) to null
+    } catch (e: Throwable) {
+        null to Log.getStackTraceString(e)
+    }
+
+    private fun viewRootSurface(activity: ComponentActivity): android.view.Surface? {
+        val root = activity.window.decorView.parent ?: return null
+        val f = root.javaClass.getDeclaredField("mSurface").apply { isAccessible = true }
+        return f.get(root) as android.view.Surface?
+    }
 
     enum class Kind { DAY, SQUARE }
 
-    data class Drawn(val n: Int, val kind: Kind, val vsyncId: Long?, val frameTimeNs: Long?)
+    private fun drawFiducialFrame(canvas: Canvas, w: Float, h: Float, n: Int, kind: Kind) {
+        val paint = Paint()
+        canvas.drawColor(if (kind == Kind.SQUARE) Color.rgb(230, 120, 20) else Color.rgb(20, 90, 200))
+        paint.color = Color.rgb(128, 128, 128)
+        if (kind == Kind.SQUARE) canvas.drawRect(w * 0.25f, h * 0.6f, w * 0.75f, h * 0.6f + w * 0.3f, paint)
+        else canvas.drawRect(w * 0.05f, h * 0.6f, w * 0.95f, h * 0.8f, paint)
+        val bits = Fiducial.bits(n, kind)
+        val cellW = w / Fiducial.CELLS
+        for (i in 0 until Fiducial.CELLS) {
+            val left = i * cellW
+            paint.color = if (bits[i]) Color.WHITE else Color.BLACK
+            canvas.drawRect(left, h * Fiducial.ROW_A_TOP, left + cellW, h * (Fiducial.ROW_A_TOP + Fiducial.ROW_H), paint)
+            paint.color = if (bits[i]) Color.BLACK else Color.WHITE
+            canvas.drawRect(left, h * Fiducial.ROW_B_TOP, left + cellW, h * (Fiducial.ROW_B_TOP + Fiducial.ROW_H), paint)
+        }
+    }
 
-    data class Captured(val index: Int, val ptsUs: Long, val n: Int?, val kind: Kind?)
+    private inner class StepView(context: Context) : View(context) {
+        private var n = 0
+        private var kind = Kind.DAY
 
-    data class Verdict(val pass: Boolean, val reasons: List<String>)
+        fun show(n: Int, kind: Kind) {
+            this.n = n
+            this.kind = kind
+            invalidate()
+        }
 
-    /**
-     * Gap-free same-frame check of a pixel capture against the frames the app drew.
-     * Frames before the first identified frame are pre-content (launcher, window).
-     * A missing frame may be a SurfaceFlinger drop rather than a capture gap: only
-     * FrameTimeline can tell, so the reason says so instead of guessing.
-     */
-    fun check(drawn: List<Drawn>, captured: List<Captured>, claimedFirstN: Int): Verdict {
-        val reasons = mutableListOf<String>()
-        val drawnById = drawn.associateBy { it.n }
-        val first = captured.indexOfFirst { it.n != null }
-        if (first < 0) return Verdict(false, listOf("no-identified-frame captured=${captured.size}"))
-        val content = captured.subList(first, captured.size)
-        content.forEachIndexed { i, c ->
-            if (c.n == null) reasons += "unidentified-frame at capture ${first + i} pts=${c.ptsUs}"
+        override fun onDraw(canvas: Canvas) {
+            if (n == 0) {
+                canvas.drawColor(Color.BLACK)
+                return
+            }
+            drawFiducialFrame(canvas, width.toFloat(), height.toFloat(), n, kind)
         }
-        val ids = content.mapNotNull { it.n }
-        if (ids.first() != claimedFirstN) reasons += "wrong-first-frame captured=${ids.first()} claimed=$claimedFirstN"
-        ids.zipWithNext().forEach { (a, b) ->
-            if (b < a) reasons += "intervening-frame out-of-order $a then $b"
-        }
-        ids.distinct().filter { it !in drawnById }.forEach { reasons += "intervening-frame $it never drawn" }
-        content.mapNotNull { c -> c.n?.let { drawnById[it] }?.let { d -> if (d.kind != c.kind) "kind-mismatch n=${c.n}" else null } }
-            .forEach { reasons += it }
-        val seen = ids.toSet()
-        val last = ids.maxOrNull() ?: 0
-        drawn.filter { it.n in claimedFirstN..last && it.n !in seen }.forEach {
-            reasons += "missing-frame ${it.n} vsyncId=${it.vsyncId} (capture gap or SF drop: check FrameTimeline)"
-        }
-        val firstDay = content.indexOfFirst { it.kind == Kind.DAY }
-        val firstSquare = content.indexOfFirst { it.kind == Kind.SQUARE }
-        if (firstSquare >= 0 && (firstDay < 0 || firstSquare < firstDay)) {
-            reasons += "square-before-day square at capture ${first + firstSquare} n=${content[firstSquare].n}"
-        }
-        return Verdict(reasons.isEmpty(), reasons)
     }
 
     // ---------------------------------------------------------------- fiducial view
@@ -373,55 +376,6 @@ class FirstPhotoFrameCapabilityTest {
         }
     }
 
-    private class FiducialView(context: Context, val frames: Int, val squareFrames: Int) : View(context) {
-        val drawn = Collections.synchronizedList(mutableListOf<Drawn>())
-        val done = CountDownLatch(1)
-        private val paint = Paint()
-        private var n = 0
-        @Volatile private var vsyncId: Long? = null
-        @Volatile private var frameTimeNs: Long? = null
-
-        init {
-            postVsync()
-        }
-
-        private fun postVsync() {
-            if (Build.VERSION.SDK_INT >= 33) {
-                Choreographer.getInstance().postVsyncCallback { data ->
-                    vsyncId = data.preferredFrameTimeline.vsyncId
-                    frameTimeNs = data.frameTimeNanos
-                }
-            }
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            if (n >= frames) return
-            n++
-            val kind = if (n <= squareFrames) Kind.SQUARE else Kind.DAY
-            drawn += Drawn(n, kind, vsyncId, frameTimeNs)
-            val w = width.toFloat()
-            val h = height.toFloat()
-            canvas.drawColor(if (kind == Kind.SQUARE) Color.rgb(230, 120, 20) else Color.rgb(20, 90, 200))
-            paint.color = Color.rgb(128, 128, 128)
-            if (kind == Kind.SQUARE) canvas.drawRect(w * 0.25f, h * 0.6f, w * 0.75f, h * 0.6f + w * 0.5f, paint)
-            else canvas.drawRect(w * 0.05f, h * 0.6f, w * 0.95f, h * 0.8f, paint)
-            val bits = Fiducial.bits(n, kind)
-            val cellW = w / Fiducial.CELLS
-            for (i in 0 until Fiducial.CELLS) {
-                val left = i * cellW
-                paint.color = if (bits[i]) Color.WHITE else Color.BLACK
-                canvas.drawRect(left, h * Fiducial.ROW_A_TOP, left + cellW, h * (Fiducial.ROW_A_TOP + Fiducial.ROW_H), paint)
-                paint.color = if (bits[i]) Color.BLACK else Color.WHITE
-                canvas.drawRect(left, h * Fiducial.ROW_B_TOP, left + cellW, h * (Fiducial.ROW_B_TOP + Fiducial.ROW_H), paint)
-            }
-            if (n < frames) {
-                postVsync()
-                postInvalidateOnAnimation()
-            } else {
-                done.countDown()
-            }
-        }
-    }
 
     // ---------------------------------------------------------------- shell + transport
 
@@ -509,16 +463,10 @@ class FirstPhotoFrameCapabilityTest {
         const val CHUNK = 3_000
         const val CHUNK_PACE_MS = 8L
         const val MAX_PAYLOAD = 4_000_000
-        const val FRAMES = 120
-        const val RECORD_SECONDS = 7
-        val PERFETTO_CONFIG = """
-            buffers { size_kb: 65536 fill_policy: RING_BUFFER }
-            data_sources { config { name: "android.surfaceflinger.frametimeline" } }
-            data_sources { config { name: "android.surfaceflinger.transactions" surfaceflinger_transactions_config { mode: MODE_ACTIVE } } }
-            data_sources { config { name: "android.surfaceflinger.layers" surfaceflinger_layers_config { mode: MODE_ACTIVE } } }
-            data_sources { config { name: "linux.process_stats" } }
-            data_sources { config { name: "android.packages_list" } }
-            duration_ms: 12000
-        """.trimIndent()
+        const val LEDGER_FRAMES = 12
+        const val LEDGER_TRACE_MS = 15_000
+        const val COMMIT_SETTLE_MS = 150L
+        const val STEP_GAP_MS = 100L
+        const val OVERLAY_ID_BASE = 1000
     }
 }
