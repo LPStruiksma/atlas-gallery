@@ -28,4 +28,14 @@ assert.match(script, /-e class nl\.atlas\.gallery\.GrantedAlbumCopyMetadataTest/
 assert.ok(script.indexOf('if [[ "$mode" == "full" ]]') < script.indexOf('done\n  # Leave the ordinary suite'));
 assert.match(script, /granted-copy-instrumentation\.txt/);
 assert.match(script, /cat "\$dir\/\$mode-logcat\.txt"/);
+// Picker scope is observed through an actual runtime selection, not shell-granted bits.
+assert.match(script, /for mode in full partial denied picker/);
+assert.match(test, /ActivityResultContracts\.RequestMultiplePermissions\(\)/);
+assert.match(test, /permission_allow_selected_button/);
+assert.match(test, /assertEquals\("Picker selection must expose exactly one synthetic fixture"/);
+assert.match(test, /assertEquals\("Location request must not change picker row scope"/);
+assert.match(test, /Settings\.ACTION_APPLICATION_DETAILS_SETTINGS/);
+assert.match(test, /settings-app/);
+assert.match(test, /settings-permissions/);
+assert.match(script, /picker-choice picker-grid picker-result settings-app settings-permissions/);
 console.log('PASS: #1460 isolated permission probe wiring');
