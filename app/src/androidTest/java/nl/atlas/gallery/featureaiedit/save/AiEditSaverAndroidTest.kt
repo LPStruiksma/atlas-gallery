@@ -713,6 +713,69 @@ class AiEditSaverAndroidTest {
     }
 
 
+    @Test fun failedSaveRetainsOriginalAndSuppressedLocalRecoveryFailure() = runBlocking<Unit> {
+        val original = image("cleanup-fault-source.jpg", Color.RED)
+        val candidate = image("cleanup-fault-candidate.jpg", Color.BLUE)
+        val before = bytes(original)
+        val diagnostics = mutableListOf<String>()
+        val primary = IllegalStateException("synthetic post-record fault")
+        var durable: AiEditLineageStore.PendingSave? = null
+        fun sql(statement: String) {
+            android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(database, null).use {
+                it.execSQL(statement)
+            }
+        }
+        var renamed = false
+        try {
+            val failure = uncertainty {
+                AiEditSaver(context, store, diagnosticObserver = { diagnostics += it }, afterInsert = {
+                    created += it
+                    durable = store.pending().single()
+                    // Isolated SQLite fixture: journal read fails while original row remains intact.
+                    sql("ALTER TABLE pending_save RENAME COLUMN token TO synthetic_hidden_token")
+                    renamed = true
+                    throw primary
+                }).save(recipe(original, candidate))
+            }
+            val recorded = requireNotNull(durable)
+            assertSame(primary, failure.cause)
+            val suppressed = primary.suppressed.single()
+            assertTrue(suppressed is android.database.sqlite.SQLiteException)
+            assertTrue(suppressed.message.orEmpty().contains("token"))
+            assertEquals(setOf(recorded.token), failure.challenge.journalIds)
+            val cleanup = diagnostics.single {
+                it.startsWith("FAILED_SAVE_LOCAL_RECOVERY_FAILED correlation=${recorded.token}\n")
+            }
+            assertTrue(cleanup.contains(suppressed.message.orEmpty()))
+            val outcome = diagnostics.single {
+                it.startsWith("SAVE_REFUSED_OR_FAILED correlation=${recorded.token}\n")
+            }
+            assertTrue(outcome.contains("synthetic post-record fault"))
+            assertTrue(outcome.contains("Suppressed:"))
+            assertTrue(outcome.contains("token"))
+            diagnostics.clear()
+            try {
+                AiEditSaver(context, store, diagnosticObserver = { diagnostics += it }).recoverOnStartup()
+                fail("Startup journal read failure must propagate")
+            } catch (expected: android.database.sqlite.SQLiteException) {
+                val startup = diagnostics.single()
+                assertTrue(startup.startsWith("STARTUP_RECOVERY_FAILED correlation="))
+                assertFalse(startup.startsWith("STARTUP_RECOVERY_FAILED correlation=none"))
+                assertTrue(startup.contains(expected.message.orEmpty()))
+            }
+        } finally {
+            if (renamed) sql("ALTER TABLE pending_save RENAME COLUMN synthetic_hidden_token TO token")
+        }
+        val recorded = requireNotNull(durable)
+        val reopened = AiEditLineageStore(context, database)
+        AiEditSaver(context, reopened).recoverOnStartup()
+        assertEquals(recorded, reopened.pending().single())
+        val uri = Uri.parse(requireNotNull(recorded.insertedUri))
+        assertEquals("1", value(uri, MediaStore.Images.Media.IS_PENDING))
+        assertNull(reopened.get(uri.toString()))
+        assertArrayEquals(before, bytes(original))
+    }
+
     @Test fun movedPublishedRowAndWrongCollectionRemainUnresolvedUntilExactProof() = runBlocking<Unit> {
         val original = image("moved-source.jpg", Color.RED)
         val candidate = image("moved-candidate.jpg", Color.BLUE)

@@ -39,10 +39,10 @@ internal class AiEditSaver(
     private val beforeInsertReply: (Uri) -> Unit = {},
     private val afterPublish: (Uri) -> Unit = {},
     private val recoveryQuery: ((Uri, Array<String>) -> Cursor?)? = null,
-    /** Deterministic fault injection for instrumented tests, after journaling. */
-    private val afterInsert: (Uri) -> Unit = {},
     // Observe exactly the local diagnostic text in synthetic instrumentation.
-    private val diagnosticObserver: (String) -> Unit = {}
+    private val diagnosticObserver: (String) -> Unit = {},
+    /** Deterministic fault injection for instrumented tests, after journaling. */
+    private val afterInsert: (Uri) -> Unit = {}
 ) {
     private val resolver: ContentResolver = context.contentResolver
 
@@ -319,7 +319,9 @@ internal class AiEditSaver(
                 failure.addSuppressed(cleanupFailure)
                 report("FAILED_SAVE_LOCAL_RECOVERY_FAILED", token, cleanupFailure, sensitive)
             }
-            throw AiEditSaveUncertainException(current, "SAVE_OUTCOME_UNRESOLVED", failure)
+            val unresolved = AiEditSaveUncertainException(current, "SAVE_OUTCOME_UNRESOLVED", failure)
+            report("SAVE_REFUSED_OR_FAILED", token, unresolved, sensitive)
+            throw unresolved
         }
     }
 
@@ -343,7 +345,10 @@ internal class AiEditSaver(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    report("SAVE_REFUSED_OR_FAILED", token, failure, privateValues(candidate))
+                    // The post-insert path already logged with its inserted URI and source facts.
+                    // Avoid logging that throwable again with fewer known private values.
+                    if (failure !is AiEditSaveUncertainException || failure.reason != "SAVE_OUTCOME_UNRESOLVED")
+                        report("SAVE_REFUSED_OR_FAILED", token, failure, privateValues(candidate))
                     throw failure
                 }
             }
@@ -369,7 +374,7 @@ internal class AiEditSaver(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                report("STARTUP_RECOVERY_FAILED", null, failure)
+                report("STARTUP_RECOVERY_FAILED", UUID.randomUUID().toString(), failure)
                 throw failure
             }
         }

@@ -33,7 +33,7 @@ function ordered(text, ...markers) {
 
 const save = section(source, 'private fun saveBlocking(', 'suspend fun save(');
 const recovery = section(source, 'fun recoverInterruptedSaves()', 'private fun privateValues(');
-const failedSave = section(save, '// Only the committed journal', 'throw AiEditSaveUncertainException(current, "SAVE_OUTCOME_UNRESOLVED", failure)');
+const failedSave = section(save, '// Only the committed journal', 'throw unresolved');
 
 test('unrecorded MediaStore row uses a persisted unique temporary identity', () => {
   assert.match(models, /fun pendingName\(token: String, format: AiEditImageFormat\)/);
