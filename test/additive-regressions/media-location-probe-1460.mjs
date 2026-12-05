@@ -9,8 +9,8 @@ assert.match(script, /notAnnotation=nl\.atlas\.gallery\.MediaLocationProbeOnly/)
 assert.match(script, /for mode in full partial denied/);
 assert.match(script, /dumpsys package nl\.atlas\.gallery/);
 assert.match(script, /-e class nl\.atlas\.gallery\.MediaLocationPermissionProbeTest/);
-assert.match(script, /OK \\\(1 test\\\)/);
-assert.ok(script.indexOf('media_location_probe_1460\n') < script.indexOf('gradle :app:connectedDebugAndroidTest'), 'probe precedes connected suite');
+assert.ok(script.includes("OK (1 test)"));
+assert.ok(script.indexOf('media_location_probe_1460 || probe_status=$?') >= 0 && script.indexOf('media_location_probe_1460 || probe_status=$?') < script.indexOf('gradle :app:connectedDebugAndroidTest'), 'probe precedes connected suite');
 assert.match(test, /@MediaLocationProbeOnly/);
 assert.match(test, /ActivityResultContracts\.RequestPermission\(\)/);
 assert.match(test, /callback\.countDown\(\)/);
