@@ -428,6 +428,114 @@ class AiEditSaverAndroidTest {
         assertEquals(3, reopened.pending().size)
     }
 
+    @Test fun registerAndRecordFailuresDoNotDiscardUnresolvedEvidence() = runBlocking<Unit> {
+        val original = image("record-source.jpg", Color.RED)
+        val candidate = image("record-candidate.jpg", Color.BLUE)
+        val before = bytes(original)
+        val volume = value(original, MediaStore.Images.Media.VOLUME_NAME)
+        val collection = MediaStore.Images.Media.getContentUri(volume)
+        fun folderIds(): Set<Long> = resolver.query(
+            MediaStore.setIncludePending(collection), arrayOf(MediaStore.Images.Media._ID),
+            MediaStore.Images.Media.RELATIVE_PATH + " = ?", arrayOf(folder), null
+        )!!.use { cursor ->
+            buildSet { while (cursor.moveToNext()) add(cursor.getLong(0)) }
+        }
+        fun sql(statement: String) {
+            android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(database, null).use {
+                it.execSQL(statement)
+            }
+        }
+        store.pending()
+        val ids = folderIds()
+        val request = recipe(original, candidate)
+        val saver = AiEditSaver(context, store)
+        sql("""CREATE TRIGGER reject_register BEFORE INSERT ON pending_save
+            BEGIN SELECT RAISE(ABORT, 'synthetic register failure'); END""")
+        try {
+            val unexpected = saver.save(request)
+            created += unexpected.uri
+            fail("Register failure must prevent insert")
+        } catch (expected: android.database.sqlite.SQLiteException) {
+            assertTrue(expected.message.orEmpty().contains("synthetic register failure"))
+        }
+        assertEquals(ids, folderIds())
+        assertTrue(store.pending().isEmpty())
+        sql("DROP TRIGGER reject_register")
+        sql("""CREATE TRIGGER reject_record BEFORE UPDATE OF inserted_uri ON pending_save
+            BEGIN SELECT RAISE(ABORT, 'synthetic durable URI record failure'); END""")
+        val failure = uncertainty { saver.save(request) }
+        val newIds = folderIds() - ids
+        // Collect only newly inserted rows in this test's UUID-specific folder.
+        val newUris = newIds.map { android.content.ContentUris.withAppendedId(collection, it) }
+        created.addAll(newUris)
+        assertEquals(1, newUris.size)
+        val orphan = newUris.single()
+        assertEquals("SAVE_OUTCOME_UNRESOLVED", failure.reason)
+        assertTrue(failure.cause?.message.orEmpty().contains("synthetic durable URI record failure"))
+        val retained = store.pending().single()
+        assertTrue(retained.bound)
+        assertNull(retained.insertedUri)
+        assertEquals("1", value(orphan, MediaStore.Images.Media.IS_PENDING))
+        assertNull(store.get(orphan.toString()))
+        sql("DROP TRIGGER reject_record")
+        val reopened = AiEditLineageStore(context, database)
+        val resumed = AiEditSaver(context, reopened)
+        repeat(2) { resumed.recoverOnStartup() }
+        assertEquals(retained, reopened.pending().single())
+        assertEquals(ids + newIds, folderIds())
+        assertEquals("1", value(orphan, MediaStore.Images.Media.IS_PENDING))
+        assertEquals(setOf(retained.token), uncertainty { resumed.save(request) }.challenge.journalIds)
+        assertEquals(ids + newIds, folderIds())
+        assertArrayEquals(before, bytes(original))
+    }
+
+    @Test fun mixedKeyedAndLegacyChallengeRetainsHistoryAfterFailedConfirmedAttempt() = runBlocking<Unit> {
+        val original = image("mixed-source.jpg", Color.RED)
+        val candidate = image("mixed-candidate.jpg", Color.BLUE)
+        val otherCandidate = image("mixed-other.jpg", Color.GREEN)
+        val volume = value(original, MediaStore.Images.Media.VOLUME_NAME)
+        val request = recipe(original, candidate)
+        val other = recipe(original, otherCandidate)
+        val failing = AiEditSaver(context, store, afterInsert = {
+            created += it
+            throw IllegalStateException("synthetic mixed attempt failure")
+        })
+        uncertainty { failing.save(request) }
+        val first = store.pending().single()
+        store.registerIntent("legacy-mixed", volume, folder, "legacy-mixed.jpg")
+        val saver = AiEditSaver(context, store)
+        val count = folderCount(volume)
+        val initial = uncertainty { saver.save(request) }
+        assertEquals(setOf(first.token, "legacy-mixed"), initial.challenge.journalIds)
+        assertEquals(setOf("legacy-mixed"), initial.challenge.legacyIds)
+        // Leaving without a confirmation does not change the durable history.
+        assertFalse(store.pending().single { it.token == "legacy-mixed" }.legacyAcknowledged)
+        assertEquals("ACKNOWLEDGEMENT_MISMATCH",
+            uncertainty { saver.save(other, acknowledgement = initial.challenge) }.reason)
+        assertEquals(count, folderCount(volume))
+        assertFalse(store.pending().single { it.token == "legacy-mixed" }.legacyAcknowledged)
+        val fresh = uncertainty { saver.save(request) }
+        val failedNew = uncertainty { failing.save(request, acknowledgement = fresh.challenge) }
+        assertEquals("SAVE_OUTCOME_UNRESOLVED", failedNew.reason)
+        assertEquals(count + 1, folderCount(volume))
+        val reopened = AiEditLineageStore(context, database)
+        val retained = reopened.pending()
+        assertTrue(retained.single { it.token == "legacy-mixed" }.legacyAcknowledged)
+        assertEquals(first, retained.single { it.token == first.token })
+        val keyed = retained.filter { it.bound }
+        assertEquals(2, keyed.size)
+        assertTrue(keyed.none { it.legacyAcknowledged })
+        val resumed = AiEditSaver(context, reopened)
+        val next = uncertainty { resumed.save(request) }
+        assertEquals(keyed.map { it.token }.toSet(), next.challenge.journalIds)
+        assertTrue(next.challenge.legacyIds.isEmpty())
+        assertEquals(count + 1, folderCount(volume))
+        val healthy = resumed.save(other)
+        created += healthy.uri
+        assertEquals(count + 2, folderCount(volume))
+        assertEquals(retained.toSet(), reopened.pending().toSet())
+    }
+
     @Test fun undoFinalizesExactLeftoverJournalAfterPublication() = runBlocking<Unit> {
         val original = image("undo-journal-source.jpg", Color.RED)
         val candidate = image("undo-journal-candidate.jpg", Color.BLUE)
