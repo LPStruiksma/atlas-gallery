@@ -74,6 +74,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
      * old installed APK and the new installed APK, in both Android themes at
      * both font scales. The normal test suite skips this opt-in capture.
      */
+    // #1454: investigate the controlled dark-200 People-entry checked tap before changing readiness.
     @Test fun brandL2PairedEvidence() {
         val args = InstrumentationRegistry.getArguments()
         val revision = args.getString("atlasBrandRevision") ?: return
