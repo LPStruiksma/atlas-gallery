@@ -161,8 +161,9 @@ class AiEditSaverAndroidTest {
         try {
             saver.save(recipe(original, candidate))
             fail("Expected failure")
-        } catch (expected: IllegalStateException) {
-            assertTrue(expected.message!!.contains("synthetic"))
+        } catch (expected: AiEditSaveUncertainException) {
+            assertEquals("SAVE_OUTCOME_UNRESOLVED", expected.reason)
+            assertEquals("synthetic post-insert failure", expected.cause?.message)
         }
         val uri = requireNotNull(inserted)
         created += uri
@@ -312,6 +313,152 @@ class AiEditSaverAndroidTest {
         AiEditSaver(context, AiEditLineageStore(context, database)).recoverInterruptedSaves()
         assertNotNull(store.get(pending.toString()))
         assertTrue(store.pending().any { it.token == token })
+    }
+
+
+    private fun folderCount(volume: String): Int = resolver.query(
+        MediaStore.setIncludePending(MediaStore.Images.Media.getContentUri(volume)),
+        arrayOf(MediaStore.Images.Media._ID),
+        MediaStore.Images.Media.RELATIVE_PATH + " = ?", arrayOf(folder), null
+    )!!.use { it.count }
+
+    private suspend fun uncertainty(block: suspend () -> AiEditSaveResult): AiEditSaveUncertainException {
+        try {
+            val unexpected = block()
+            created += unexpected.uri
+            throw AssertionError("Expected unresolved save, but inserted a copy")
+        } catch (expected: AiEditSaveUncertainException) {
+            return expected
+        }
+    }
+
+    @Test fun sameKeyRequiresFreshConfirmationButDifferentCandidateSaves() = runBlocking<Unit> {
+        val original = image("retry-source.jpg", Color.RED)
+        val candidate = image("retry-candidate.jpg", Color.BLUE)
+        val different = image("different-candidate.jpg", Color.GREEN)
+        val before = bytes(original)
+        val volume = value(original, MediaStore.Images.Media.VOLUME_NAME)
+        val request = recipe(original, candidate)
+        val failing = AiEditSaver(context, store, afterInsert = {
+            created += it
+            throw IllegalStateException("synthetic retry fault")
+        })
+        val initial = uncertainty { failing.save(request) }
+        assertEquals("SAVE_OUTCOME_UNRESOLVED", initial.reason)
+        assertEquals("synthetic retry fault", initial.cause?.message)
+        val old = store.pending().single()
+        assertTrue(old.bound)
+        val saver = AiEditSaver(context, AiEditLineageStore(context, database))
+        val count = folderCount(volume)
+        val challenge = uncertainty { saver.save(request) }
+        assertEquals("UNRESOLVED_PRIOR_SAVE", challenge.reason)
+        assertEquals(setOf(old.token), challenge.challenge.journalIds)
+        assertEquals(count, folderCount(volume))
+        val unrelated = saver.save(recipe(original, different))
+        created += unrelated.uri
+        assertEquals(count + 1, folderCount(volume))
+        val confirmed = saver.save(request, acknowledgement = challenge.challenge)
+        created += confirmed.uri
+        assertEquals(count + 2, folderCount(volume))
+        assertEquals("ACKNOWLEDGEMENT_MISMATCH",
+            uncertainty { saver.save(request, acknowledgement = challenge.challenge) }.reason)
+        assertEquals(count + 2, folderCount(volume))
+        assertEquals(old, store.pending().single())
+        assertArrayEquals(before, bytes(original))
+    }
+
+    @Test fun legacyAcknowledgementIsExactTransactionalAndSurvivesReopen() = runBlocking<Unit> {
+        val original = image("legacy-source.jpg", Color.RED)
+        val other = image("legacy-other.jpg", Color.YELLOW)
+        val candidate = image("legacy-candidate.jpg", Color.BLUE)
+        val volume = value(original, MediaStore.Images.Media.VOLUME_NAME)
+        // Construct the previous schema before the first store access.
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(database, null).use { db ->
+            db.execSQL("""CREATE TABLE pending_save(token TEXT PRIMARY KEY NOT NULL,
+                volume TEXT NOT NULL, relative_path TEXT NOT NULL, display_name TEXT NOT NULL,
+                inserted_uri TEXT)""")
+            db.execSQL("INSERT INTO pending_save VALUES (?, ?, ?, ?, NULL)",
+                arrayOf("legacy-a", volume, folder, "old-a.jpg"))
+        }
+        assertFalse(store.pending().single().legacyAcknowledged)
+        val saver = AiEditSaver(context, store)
+        val request = recipe(original, candidate)
+        val count = folderCount(volume)
+        val stale = uncertainty { saver.save(request) }
+        store.registerIntent("legacy-b", volume, folder, "old-b.jpg")
+        val current = uncertainty { saver.save(request, acknowledgement = stale.challenge) }
+        assertEquals("ACKNOWLEDGEMENT_MISMATCH", current.reason)
+        assertEquals(setOf("legacy-a", "legacy-b"), current.challenge.legacyIds)
+        assertTrue(store.pending().none { it.legacyAcknowledged })
+        assertEquals(count, folderCount(volume))
+        // Force the local transaction to abort; neither row may be acknowledged
+        // and no provider insert may follow, irrespective of update ordering.
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(database, null).use { db ->
+            db.execSQL("""CREATE TRIGGER reject_legacy_ack BEFORE UPDATE OF legacy_acknowledged
+                ON pending_save WHEN NEW.token = 'legacy-b'
+                BEGIN SELECT RAISE(ABORT, 'synthetic legacy acknowledgement failure'); END""")
+        }
+        try {
+            val unexpected = saver.save(request, acknowledgement = current.challenge)
+            created += unexpected.uri
+            fail("Acknowledgement transaction should fail")
+        } catch (expected: android.database.sqlite.SQLiteException) {
+            assertTrue(expected.message.orEmpty().contains("synthetic legacy acknowledgement failure"))
+        }
+        assertTrue(store.pending().none { it.legacyAcknowledged })
+        assertEquals(count, folderCount(volume))
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(database, null).use {
+            it.execSQL("DROP TRIGGER reject_legacy_ack")
+        }
+        assertEquals("ACKNOWLEDGEMENT_MISMATCH",
+            uncertainty { saver.save(request, acknowledgement = current.challenge) }.reason)
+        val fresh = uncertainty { saver.save(request) }
+        val published = saver.save(request, acknowledgement = fresh.challenge)
+        created += published.uri
+        assertEquals(count + 1, folderCount(volume))
+        val reopened = AiEditLineageStore(context, database)
+        assertEquals(setOf("legacy-a", "legacy-b"), reopened.pending().filter { it.legacyAcknowledged }.map { it.token }.toSet())
+        val next = AiEditSaver(context, reopened).save(recipe(other, candidate))
+        created += next.uri
+        assertEquals(count + 2, folderCount(volume))
+        reopened.registerIntent("legacy-c", volume, folder, "old-c.jpg")
+        val newChallenge = uncertainty { AiEditSaver(context, reopened).save(request) }
+        assertEquals(setOf("legacy-c"), newChallenge.challenge.legacyIds)
+        assertEquals(count + 2, folderCount(volume))
+        assertEquals(3, reopened.pending().size)
+    }
+
+    @Test fun undoFinalizesExactLeftoverJournalAfterPublication() = runBlocking<Unit> {
+        val original = image("undo-journal-source.jpg", Color.RED)
+        val candidate = image("undo-journal-candidate.jpg", Color.BLUE)
+        val before = bytes(original)
+        val saver = AiEditSaver(context, store)
+        // Simulate a failed journal finalization without changing the provider.
+        store.pending()
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(database, null).use { db ->
+            db.execSQL("""CREATE TRIGGER reject_finish BEFORE DELETE ON pending_save
+                BEGIN SELECT RAISE(ABORT, 'synthetic finish failure'); END""")
+        }
+        val saved = saver.save(recipe(original, candidate))
+        created += saved.uri
+        assertEquals(saved.uri.toString(), store.pending().single().insertedUri)
+        assertNotNull(store.get(saved.uri.toString()))
+        // Local cleanup fails after successful provider Undo; both local rows survive.
+        assertEquals(AiEditUndoOutcome.REMOVED, saver.undoPublished(saved))
+        assertNotNull(store.get(saved.uri.toString()))
+        assertEquals(1, store.pending().size)
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(database, null).use {
+            it.execSQL("DROP TRIGGER reject_finish")
+        }
+        // The ALREADY_GONE path uses the exact Save result, not absence alone.
+        val reopened = AiEditLineageStore(context, database)
+        val resumed = AiEditSaver(context, reopened)
+        assertEquals(AiEditUndoOutcome.REMOVED, resumed.undoPublished(saved))
+        assertNull(reopened.get(saved.uri.toString()))
+        assertTrue(reopened.pending().isEmpty())
+        val next = resumed.save(recipe(original, candidate))
+        created += next.uri
+        assertArrayEquals(before, bytes(original))
     }
 
     @Test fun explicitKeepGpsCopiesOnlySourceCoordinates() = runBlocking {
