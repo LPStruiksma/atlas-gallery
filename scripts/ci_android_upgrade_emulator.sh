@@ -565,8 +565,30 @@ display_boundary_1354_stop() {
     display_boundary_pid=""
   fi
 }
+# #1354: bracket the unchanged host override, retaining each raw read and status.
+display_startup_1354() {
+  if [[ "$SHARD_INDEX" != "1" && "$SHARD_COUNT" != "1" ]]; then return 0; fi
+  local phase="$1" file="ui-evidence/diag-1354-startup-shard${SHARD_INDEX}.txt"
+  local command status
+  local -a args
+  mkdir -p ui-evidence || { echo "::warning::#1354 cannot create startup evidence directory"; return 0; }
+  {
+    printf '\n===== phase=%s host_start=%s =====\n' "$phase" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+    for command in 'cat /proc/uptime' 'wm size' 'wm density' 'cmd overlay list' 'dumpsys display' 'dumpsys window displays' 'settings get system user_rotation' 'settings get system accelerometer_rotation' 'cat /proc/uptime'; do
+      read -r -a args <<< "$command"
+      status=0
+      printf '===== adb shell %s host_start=%s =====\n' "$command" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+      timeout 60 adb shell "${args[@]}" 2>&1 || status=$?
+      printf '\nexit=%s\nhost_end=%s\n' "$status" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+    done
+    printf '===== phase=%s host_end=%s =====\n' "$phase" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+  } >>"$file" || echo "::warning::#1354 startup evidence write failed: $file"
+  return 0
+}
 display_boundary_1354_start
+display_startup_1354 before-set
 s24_display_968 set
+display_startup_1354 after-set
 gradle :app:connectedDebugAndroidTest "${shard_args[@]}" --no-daemon --stacktrace || connected_status=$?
 launcher_anr_report_1110 "after the suite"
 display_boundary_1354_stop

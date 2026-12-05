@@ -24,7 +24,7 @@ test('display listener records both boundaries without changing device state or 
     assert.ok(listener.includes(field), field);
   }
   assert.match(listener, /Log\.w\(TAG,.*error\)/s);
-  assert.doesNotMatch(listener, /setRotation|wm size|wm density|Thread\.sleep|SystemClock\.sleep/);
+  assert.doesNotMatch(listener, /setRotation|wm size (?:reset|[0-9])|wm density (?:reset|[0-9])|Thread\.sleep|SystemClock\.sleep/);
 });
 
 test('startup diagnostics bracket the unchanged host override and preserve all read results', () => {
