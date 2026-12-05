@@ -386,3 +386,12 @@ test('selection exercises SMALL cross-row sharing separately from actual MEDIUM 
   assert.match(code, /assertDaySelection\(\(0\.\.7\)\.toSet\(\)\)/);
   assert.doesNotMatch(code, /atlas-timeline-header-header:DAY:/);
 });
+
+test('incremental timeline anchor uses measured vertical content padding without changing other target callers', () => {
+  const geometry = readFileSync(join(root, 'app/src/main/java/nl/atlas/gallery/featuregrid/TimelineGridGeometry.kt'), 'utf8');
+  const gallery = readFileSync(join(root, 'app/src/main/java/nl/atlas/gallery/featuregrid/AtlasTimelineGallery.kt'), 'utf8');
+  assert.match(geometry, /verticalContentPaddingPx: Int = 0/);
+  assert.match(geometry, /heightPx \+ verticalContentPaddingPx - viewport\.heightPx/);
+  assert.match(gallery, /layout\.beforeContentPadding \+ layout\.afterContentPadding/);
+  assert.match(gallery, /verticalContentPaddingPx = focus\.verticalContentPaddingPx/);
+});

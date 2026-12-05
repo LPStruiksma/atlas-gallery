@@ -65,6 +65,28 @@ class TimelineGridGeometryTest {
         }
     }
 
+    @Test fun measuredContentPaddingPreservesTheObserverAnchorAtTheEnd() {
+        // Exact dimensions from the #1451 synthetic observer failure.
+        val items = fixture(247)
+        val timeline = buildGridTimelineIndex(items, TimelineSort.NEWEST, GridDensity.SMALL, zone, Locale.UK)
+        val bounds = GridViewportGeometry(1080, 2215, 8, 8, items.size)
+        val geometry = planTimelineVisualRows(timeline, 7, bounds, 118)
+        assertEquals(5662L, geometry.heightPx)
+        val unpadded = geometry.targetMedia(162, .5f, -213f)
+        assertEquals(TimelineScrollTarget(148, 87, true), unpadded)
+        val padded = geometry.targetMedia(162, .5f, -213f, verticalContentPaddingPx = 158 + 349)
+        assertEquals(TimelineScrollTarget(169, 132, false), padded)
+        val row = geometry.rowOfMedia(162)
+        val start = geometry.rowForSlot(padded.firstSlotIndex)
+        val actualFocus = row.topPx + row.heightPx * .5f - start.topPx - padded.firstSlotScrollOffsetPx
+        assertEquals(-213f, actualFocus, .51f)
+        val beyondEnd = geometry.targetMedia(162, .5f, -800f, verticalContentPaddingPx = 507)
+        assertEquals(TimelineScrollTarget(169, 132, true), beyondEnd)
+        val interior = geometry.targetMedia(120, .5f, 500f)
+        assertFalse(interior.clampedByBounds)
+        assertEquals(interior, geometry.targetMedia(120, .5f, 500f, verticalContentPaddingPx = 507))
+    }
+
     @Test fun emptyAndUnsortedLayoutsStaySafe() {
         val empty = buildGridTimelineIndex(emptyList(), TimelineSort.RANDOM, GridDensity.MEDIUM, zone)
         val bounds = GridViewportGeometry(420, 820, 3, 3, 0)
