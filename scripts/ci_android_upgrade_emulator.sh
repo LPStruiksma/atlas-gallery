@@ -629,7 +629,7 @@ media_location_probe_1460() {
     diag_full_1110 "$dir/grants.txt" "$mode-after" adb shell dumpsys package nl.atlas.gallery
     diag_full_1110 "$dir/$mode-logcat.txt" "$mode log" adb logcat -d -v threadtime -s ATLAS_LOCATION1460:I
     cat "$dir/$mode-logcat.txt"
-    for phase in before after dialog picker-choice picker-grid picker-result settings-app settings-permissions; do
+    for phase in before after dialog picker-choice picker-grid picker-result settings-app settings-permissions settings-photo-detail; do
       p="/data/local/tmp/atlas-ui-evidence/diag-1460-$mode-$phase.png"
       if adb shell test -f "$p"; then
         adb pull "$p" "$dir/$mode-$phase.png" || result=1
@@ -639,7 +639,7 @@ media_location_probe_1460() {
         result=1
       fi
     done
-    for phase in dialog picker-choice picker-grid picker-result settings-app settings-permissions; do
+    for phase in dialog picker-choice picker-grid picker-result settings-app settings-permissions settings-photo-detail; do
       p="/data/local/tmp/atlas-ui-evidence/diag-1460-$mode-$phase.txt"
       if adb shell test -f "$p"; then
         adb pull "$p" "$dir/$mode-$phase.txt" || result=1

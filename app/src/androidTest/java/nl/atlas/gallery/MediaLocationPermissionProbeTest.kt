@@ -188,6 +188,25 @@ class MediaLocationPermissionProbeTest {
         }
     }
 
+    // Settings Compose rows may change between the captured snapshot and the action.
+    // Resolve the clickable row from a fresh root instead of walking stale label parents.
+    private fun clickSettingsRow(label: String) {
+        val deadline = SystemClock.elapsedRealtime() + 30_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val root = automation.rootInActiveWindow
+            val row = nodes(root).firstOrNull { candidate ->
+                candidate.isClickable && candidate.isEnabled &&
+                    nodes(candidate).any { it.text?.toString() == label }
+            }
+            if (row != null) {
+                if (row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+                record("settings", "row action rejected", "$label; root:\n${tree(root)}")
+            }
+            SystemClock.sleep(100)
+        }
+        error("Settings row '$label' could not be clicked; root:\n${tree(automation.rootInActiveWindow)}")
+    }
+
     private fun observeSettings(mode: String) {
         // Launch the real app-details Settings page from the synthetic test.
         // No permission is changed here; the UI hierarchy is the observation.
@@ -198,12 +217,25 @@ class MediaLocationPermissionProbeTest {
                     nodes(root).any { it.text?.toString() == "Permissions" }
             }
             capture(mode, "settings-app", app)
-            click(nodes(app).first { it.text?.toString() == "Permissions" })
+            clickSettingsRow("Permissions")
             val permissions = waitRoot("App permissions Settings") { root ->
                 nodes(root).any { it.text?.toString() == "App permissions" }
             }
             capture(mode, "settings-permissions", permissions)
             record(mode, "settings observation", tree(permissions))
+            clickSettingsRow("Photos and videos")
+            val detail = waitRoot("Photos and videos permission detail") { root ->
+                root.packageName?.toString()?.endsWith("permissioncontroller") == true &&
+                    nodes(root).none { it.text?.toString() == "App permissions" } &&
+                    nodes(root).any {
+                        it.text?.toString()?.startsWith("Photos and videos") == true ||
+                            it.contentDescription?.toString()?.startsWith("Photos and videos") == true
+                    }
+            }
+            capture(mode, "settings-photo-detail", detail)
+            record(mode, "settings photo detail", tree(detail))
+            record(mode, "settings grant state (unchanged by probe)", state())
+            shell("input keyevent 4")
         } finally {
             shell("input keyevent 4")
             shell("input keyevent 4")
