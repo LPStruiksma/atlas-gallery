@@ -7,6 +7,11 @@ import android.graphics.Color
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.Settings
+import android.net.Uri
+import android.content.ContentUris
+import android.provider.MediaStore
+import java.io.FileNotFoundException
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.result.ActivityResultLauncher
@@ -30,7 +35,7 @@ import java.util.concurrent.atomic.AtomicReference
 annotation class MediaLocationProbeOnly
 
 /**
- * Observation checkpoint, not production consent or partial-picker acceptance.
+ * Observation checkpoint, not production consent. The picker mode measures actual selected-row scope.
  * No real media, no production Copy invocation, and no shell grant of location.
  */
 @MediaLocationProbeOnly
@@ -87,10 +92,128 @@ class MediaLocationPermissionProbeTest {
         return stdout
     }
 
+    private fun capture(mode: String, phase: String, root: AccessibilityNodeInfo?) {
+        val hierarchy = tree(root)
+        writeUiEvidenceFile("diag-1460-$mode-$phase.txt", hierarchy.toByteArray())
+        screenshot(mode, phase)
+    }
+
+    private fun nodes(root: AccessibilityNodeInfo?): List<AccessibilityNodeInfo> {
+        if (root == null) return emptyList()
+        return listOf(root) + (0 until root.childCount).flatMap { nodes(root.getChild(it)) }
+    }
+
+    private fun waitRoot(description: String, predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
+        val deadline = SystemClock.elapsedRealtime() + 30_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val root = automation.rootInActiveWindow
+            if (root != null && predicate(root)) return root
+            SystemClock.sleep(100)
+        }
+        error("$description did not appear; root:\n${tree(automation.rootInActiveWindow)}")
+    }
+
+    private fun click(node: AccessibilityNodeInfo) {
+        var target: AccessibilityNodeInfo? = node
+        while (target != null) {
+            if (target.isClickable && target.isEnabled &&
+                target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+            target = target.parent
+        }
+        error("No actionable ancestor for ${tree(node)}; root:\n${tree(automation.rootInActiveWindow)}")
+    }
+
+    private fun selectOne(scenario: ActivityScenario<MainActivity>) {
+        val callback = CountDownLatch(1)
+        lateinit var launcher: ActivityResultLauncher<Array<String>>
+        scenario.onActivity { activity ->
+            launcher = activity.activityResultRegistry.register(
+                "atlas-location-picker-probe", ActivityResultContracts.RequestMultiplePermissions()
+            ) { result ->
+                record("picker", "media callback", "$result ${state()}")
+                callback.countDown()
+            }
+            launcher.launch(arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            ))
+        }
+        try {
+            val choice = waitRoot("Selected photos permission choice") { root ->
+                nodes(root).any { it.viewIdResourceName?.endsWith(":id/permission_allow_selected_button") == true }
+            }
+            capture("picker", "picker-choice", choice)
+            click(nodes(choice).first { it.viewIdResourceName?.endsWith(":id/permission_allow_selected_button") == true })
+            val grid = waitRoot("Photo picker thumbnail grid") { root ->
+                nodes(root).any { it.viewIdResourceName?.endsWith(":id/icon_thumbnail") == true }
+            }
+            capture("picker", "picker-grid", grid)
+            // Never infer which row was selected from grid order: verify access to both URIs.
+            click(nodes(grid).first { it.viewIdResourceName?.endsWith(":id/icon_thumbnail") == true })
+            val confirmation = waitRoot("Photo picker confirmation") { root ->
+                nodes(root).any { isPickerConfirm(it) }
+            }
+            capture("picker", "picker-result", confirmation)
+            click(nodes(confirmation).first { isPickerConfirm(it) })
+            assertTrue("No selected-media callback; root:\n${tree(automation.rootInActiveWindow)}",
+                callback.await(30, TimeUnit.SECONDS))
+            assertFalse("Picker must not grant full photos", granted(Manifest.permission.READ_MEDIA_IMAGES))
+            assertFalse("Picker must not grant full videos", granted(Manifest.permission.READ_MEDIA_VIDEO))
+            assertTrue("Actual picker must grant selected-only access", granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))
+        } finally {
+            scenario.onActivity { launcher.unregister() }
+        }
+    }
+
+    private fun isPickerConfirm(node: AccessibilityNodeInfo): Boolean {
+        val id = node.viewIdResourceName.orEmpty()
+        val label = node.text?.toString().orEmpty()
+        return node.isEnabled && (id.endsWith(":id/button_add") ||
+            id.endsWith(":id/button_apply") || label == "Done" ||
+            label.startsWith("Add (") || label.startsWith("Allow ("))
+    }
+
+    private fun readableRows(uris: List<Uri>): List<Uri> = uris.filter { uri ->
+        try {
+            val opened = context.contentResolver.openInputStream(uri)?.use { it.read() != -1 } == true
+            record("picker", "row access", "$uri readable=$opened")
+            opened
+        } catch (failure: SecurityException) {
+            Log.i("ATLAS_LOCATION1460", "picker row access $uri", failure)
+            false
+        } catch (failure: FileNotFoundException) {
+            Log.i("ATLAS_LOCATION1460", "picker row access $uri", failure)
+            false
+        }
+    }
+
+    private fun observeSettings(mode: String) {
+        // Launch the real app-details Settings page from the synthetic test.
+        // No permission is changed here; the UI hierarchy is the observation.
+        shell("am start -W -a ${Settings.ACTION_APPLICATION_DETAILS_SETTINGS} -d package:${context.packageName}")
+        try {
+            val app = waitRoot("App details Settings") { root ->
+                root.packageName?.toString() == "com.android.settings" &&
+                    nodes(root).any { it.text?.toString() == "Permissions" }
+            }
+            capture(mode, "settings-app", app)
+            click(nodes(app).first { it.text?.toString() == "Permissions" })
+            val permissions = waitRoot("App permissions Settings") { root ->
+                nodes(root).any { it.text?.toString() == "App permissions" }
+            }
+            capture(mode, "settings-permissions", permissions)
+            record(mode, "settings observation", tree(permissions))
+        } finally {
+            shell("input keyevent 4")
+            shell("input keyevent 4")
+        }
+    }
+
     @Test fun explicitRequestObservation() {
         assertEquals("API 35 observation only", 35, Build.VERSION.SDK_INT)
         val mode = requireNotNull(InstrumentationRegistry.getArguments().getString("atlasMediaLocationMode"))
-        assertTrue(mode in listOf("full", "partial", "denied"))
+        assertTrue(mode in listOf("full", "partial", "denied", "picker"))
         record(mode, "initial", state())
         assertFalse("Probe must start without location grant", granted(permission))
         assertEquals(mode == "full", granted(Manifest.permission.READ_MEDIA_IMAGES))
@@ -98,6 +221,7 @@ class MediaLocationPermissionProbeTest {
 
         val name = "atlas_location1460_${java.util.UUID.randomUUID()}.png"
         val remote = "/sdcard/DCIM/Camera/$name"
+        val secondRemote = "/sdcard/DCIM/Camera/atlas_location1460_second_${java.util.UUID.randomUUID()}.png"
         try {
             val bitmap = Bitmap.createBitmap(32, 24, Bitmap.Config.ARGB_8888)
             val bytes = try {
@@ -120,7 +244,41 @@ class MediaLocationPermissionProbeTest {
             assertTrue("Synthetic fixture scan did not complete", scanned.await(30, TimeUnit.SECONDS))
             checkNotNull(uri.get()) { "Synthetic fixture scan returned no URI" }
             record(mode, "fixture URI", uri.get().toString())
+            val fixtureUris = mutableListOf(ContentUris.withAppendedId(
+                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                ContentUris.parseId(requireNotNull(uri.get()))
+            ))
+            if (mode == "picker") {
+                val secondBitmap = Bitmap.createBitmap(32, 24, Bitmap.Config.ARGB_8888)
+                val secondBytes = try {
+                    secondBitmap.eraseColor(Color.RED)
+                    ByteArrayOutputStream().also {
+                        check(secondBitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                    }.toByteArray()
+                } finally { secondBitmap.recycle() }
+                val secondPipes = automation.executeShellCommandRw("dd of=$secondRemote")
+                ParcelFileDescriptor.AutoCloseOutputStream(secondPipes[1]).use { it.write(secondBytes) }
+                record(mode, "second fixture write", ParcelFileDescriptor.AutoCloseInputStream(secondPipes[0]).use { it.bufferedReader().readText() })
+                assertEquals(secondBytes.size.toString(), shell("stat -c %s $secondRemote").trim())
+                val secondScanned = CountDownLatch(1)
+                val secondUri = AtomicReference<Uri>()
+                android.media.MediaScannerConnection.scanFile(context, arrayOf(secondRemote), null) { _, result ->
+                    secondUri.set(result)
+                    secondScanned.countDown()
+                }
+                assertTrue("Second fixture scan did not complete", secondScanned.await(30, TimeUnit.SECONDS))
+                fixtureUris += ContentUris.withAppendedId(
+                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                    ContentUris.parseId(requireNotNull(secondUri.get()))
+                )
+            }
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val beforeScope = if (mode == "picker") {
+                    selectOne(scenario)
+                    readableRows(fixtureUris).also {
+                        assertEquals("Picker selection must expose exactly one synthetic fixture", 1, it.size)
+                    }
+                } else emptyList()
                 val callback = CountDownLatch(1)
                 val result = AtomicReference<Boolean>()
                 lateinit var launcher: ActivityResultLauncher<String>
@@ -167,6 +325,11 @@ class MediaLocationPermissionProbeTest {
                         callback.await(30, TimeUnit.SECONDS))
                     record(mode, "observed", "dialogSeen=$dialogSeen result=${result.get()} ${state()}")
                     assertEquals("Callback must match current grant", result.get(), granted(permission))
+                    if (mode == "picker") {
+                        assertEquals("Location request must not change picker row scope", beforeScope, readableRows(fixtureUris))
+                        assertFalse("Location request must not widen full photo access", granted(Manifest.permission.READ_MEDIA_IMAGES))
+                        assertFalse("Location request must not widen full video access", granted(Manifest.permission.READ_MEDIA_VIDEO))
+                    }
                     instrumentation.waitForIdleSync()
                     screenshot(mode, "after")
                     scenario.onActivity { activity ->
@@ -176,7 +339,12 @@ class MediaLocationPermissionProbeTest {
                     scenario.onActivity { launcher.unregister() }
                 }
             }
+            if (mode == "denied" || mode == "picker") observeSettings(mode)
         } finally {
+            if (mode == "picker") {
+                shell("rm -f $secondRemote")
+                shell("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://$secondRemote")
+            }
             shell("rm -f $remote")
             shell("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://$remote")
         }
