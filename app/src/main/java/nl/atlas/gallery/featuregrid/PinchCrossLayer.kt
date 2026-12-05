@@ -9,12 +9,11 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -64,6 +63,8 @@ internal fun PinchCrossLayer(
     selectedMediaUris: Set<String>?,
     selecting: Boolean,
     modifier: Modifier = Modifier,
+    /** The pinch/settle position; read only while a photo cell still lacks its bitmap (#1442). */
+    motion: () -> Float = { 0f },
     /** URI of catalogue item i, for a header's "whole group selected" circle. */
     mediaUriAt: ((mediaIndex: Int) -> String?)? = null
 ) {
@@ -85,17 +86,18 @@ internal fun PinchCrossLayer(
     // #1442: the grid underneath decodes its new level while the settle runs.
     // A tile that reaches the memory cache after the lookup above must reach
     // this layer too, or the layer draws an empty tile on its last frame and
-    // the real grid opens with the photo (a blink). Memory lookups only, for
-    // the still-missing photo cells, once per frame while any are missing.
-    LaunchedEffect(cells, lookup, bitmaps) {
-        val wanted = { i: Int -> !cells[i].header && mediaAt(cells[i].slotIndex) != null }
-        if (missingTileIndices(bitmaps, wanted).isEmpty()) return@LaunchedEffect
-        while (true) {
-            withFrameNanos { }
-            val filled = PinchCrossTiming.measure("bitmaps") {
+    // the real grid opens with the photo (a blink). While a photo cell is
+    // missing, every pinch or settle step ([motion]) re-checks only those
+    // cells, memory cache only. It adds no frames of its own: a held pinch
+    // does no work, and the layer stays idle for Compose tests.
+    val wanted = remember(cells, mediaAt) { { i: Int -> !cells[i].header && mediaAt(cells[i].slotIndex) != null } }
+    val missing = remember(bitmaps, wanted) { missingTileIndices(bitmaps, wanted).isNotEmpty() }
+    if (missing) {
+        motion()
+        SideEffect {
+            PinchCrossTiming.measure("bitmaps") {
                 fillMissingTiles(bitmaps, wanted) { lookup(cells[it]) }
-            }
-            if (filled != null) { bitmaps = filled; break }
+            }?.let { bitmaps = it }
         }
     }
     val cornerPx = with(density) { 3.dp.toPx() }

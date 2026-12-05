@@ -1065,6 +1065,7 @@ fun AtlasTimelineGallery(
                     PinchCrossLayer(ghost.cells, mediaAt, headerAt, candidates,
                         selectedMediaUris, selectedMediaUris != null && onMediaToggle != null,
                         mediaUriAt = { items.getOrNull(it)?.uri },
+                        motion = { crossPosition.floatValue },
                         modifier = Modifier.zIndex(if (onTop) 1f else 0f).fillMaxSize().graphicsLayer { PinchCrossTiming.measure("pose") {
                             val v = crossPosition.floatValue
                             val pose = poseAt(crossNow, level, v)
