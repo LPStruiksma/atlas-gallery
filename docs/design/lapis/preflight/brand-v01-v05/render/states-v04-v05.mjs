@@ -314,10 +314,10 @@ export function v05(theme, t) {
   }
   // i/i2: split preview, drawn as the existing scrolling list in two viewports
   {
-    const faceRowItem = (y, sd, v, label, sel) => {
+    const faceRowItem = (y, sd, v, label, sel, fnum) => {
       let q = face(72, y + 12, 144, 144, sd, 8 * DP, v) + text(252, y + 98, label, { size: T1.body.size, weight: sel ? 600 : 400, fill: t.ink });
       if (sel) q += selectSphere(200, y + 30, t);
-      return q + hit(48, y, VW - 96, 168);
+      return q + hit(48, y, VW - 96, 168) + focus(fnum, VW - 76, y + 30);
     };
     const card = (y, h) => rect(24, y, VW - 48, h, t.mist, 22 * DP);
     // top viewport
@@ -331,10 +331,10 @@ export function v05(theme, t) {
     s += card(y, 150 + g1.length * 180 + 170);
     s += text(72, y + 70, 'Group 1', { size: T1.section.size, weight: 600, fill: t.ink }) + text(72, y + 124, '4 faces', { size: T1.secondary.size, fill: t.muted });
     let fy = y + 150;
-    g1.forEach((lab, i) => { s += faceRowItem(fy, i === 3 ? 8 : 1, i, lab, i === 3); fy += 180; });
+    g1.forEach((lab, i) => { s += faceRowItem(fy, i === 3 ? 8 : 1, i, lab, i === 3, 5 + i); fy += 180; });
     s += outlineButton(72, fy + 10, 600, 'Move selected face here', t, T1.nav) + hit(72, fy + 10, 600, 144);
-    s += focus(1, VW - 60, STATUS + 100) + focus(2, VW - 60, yCount + 20) + focus(3, VW - 60, yNote + 30) + focus(4, VW - 70, y + 60) + focus(5, VW - 70, y + 170) + focus(6, VW - 70, y + 350) + focus(7, VW - 70, fy - 160) + focus(8, 700, fy + 20);
-    add('i-split-preview-top', s + navBar(t.ink), ['Split this group', '2 suggested people, 9 faces', 'Suggestions only. Review every face before confirming.', 'Group 1, 4 faces', 'Select face 1 in Group 1', 'Faces 2 and 3 (one focus stop each)', 'Selected face 4 (Select face 4 in Group 1)', 'Move selected face here (Group 1)'], [
+    s += focus(1, VW - 60, STATUS + 100) + focus(2, VW - 60, yCount + 20) + focus(3, VW - 60, yNote + 30) + focus(4, VW - 70, y + 60) + focus(9, 700, fy + 20);
+    add('i-split-preview-top', s + navBar(t.ink), ['Split this group', '2 suggested people, 9 faces', 'Suggestions only. Review every face before confirming.', 'Group 1, 4 faces', 'Select face 1 in Group 1', 'Select face 2 in Group 1', 'Select face 3 in Group 1', 'Selected face 4 (Select face 4 in Group 1)', 'Move selected face here (Group 1)'], [
       { h: 'State', items: ['Split preview, top of the existing scrolling list (SplitPreviewScreen.kt ~L84-L135). Count line and each group card keep their counts. Faces are one row each (crop + "Face N"), every row its own focus stop and 48 dp+ target. Face 4 is selected (v3 sphere with 2 dp halo plus "Selected face 4" text).', 'Copy: "2 suggested people · 9 faces" becomes "2 suggested people, 9 faces" (no middle dot).', 'Continues in panel i2 (scrolled).'] },
     ]);
     // scrolled viewport
@@ -344,7 +344,7 @@ export function v05(theme, t) {
     s2 += card(y, 150 + g2.length * 180 + 170);
     s2 += text(72, y + 70, 'Group 2', { size: T1.section.size, weight: 600, fill: t.ink }) + text(72, y + 124, '3 faces', { size: T1.secondary.size, fill: t.muted });
     fy = y + 150;
-    g2.forEach((lab, i) => { s2 += faceRowItem(fy, 8, i + 1, lab, false); fy += 180; });
+    g2.forEach((lab, i) => { s2 += faceRowItem(fy, 8, i + 1, lab, false, 11 + i); fy += 180; });
     s2 += outlineButton(72, fy + 10, 600, 'Move selected face here', t, T1.nav) + hit(72, fy + 10, 600, 144);
     const f2 = fy + 10;
     y = fy + 200;
@@ -352,16 +352,16 @@ export function v05(theme, t) {
     s2 += card(y, 150 + u.length * 180 + 170);
     s2 += text(72, y + 70, 'Unsure, 2 faces', { size: T1.section.size, weight: 600, fill: t.ink }) + text(72, y + 124, 'Not assigned to a suggested person', { size: T1.secondary.size, fill: t.muted });
     fy = y + 150;
-    u.forEach((lab, i) => { s2 += faceRowItem(fy, i ? 20 : 13, 0, lab, false); fy += 180; });
+    u.forEach((lab, i) => { s2 += faceRowItem(fy, i ? 20 : 13, 0, lab, false, 16 + i); fy += 180; });
     s2 += outlineButton(72, fy + 10, 720, 'Move selected face to Unsure', t, T1.nav) + hit(72, fy + 10, 720, 144);
     const fu = fy + 10;
     const bY = fy + 210, bw = (VW - 96 - 48) / 3;
     s2 += outlineButton(48, bY, bw, 'Cancel', t, T1.nav) + hit(48, bY, bw, 144) + outlineButton(48 + bw + 24, bY, bw, 'Adjust', t, T1.nav) + hit(48 + bw + 24, bY, bw, 144) + filledButton(48 + 2 * (bw + 24), bY, bw, 'Accept', t, T1.nav) + hit(48 + 2 * (bw + 24), bY, bw, 144);
-    s2 += focus(9, VW - 70, STATUS + 60) + focus(13, 700, f2 + 10) + focus(14, VW - 70, y + 50) + focus(17, 820, fu + 10) + focus(18, 48 + bw - 10, bY + 10) + focus(19, 48 + 2 * bw + 14, bY + 10) + focus(20, VW - 60, bY + 10);
+    s2 += focus(10, VW - 70, STATUS + 60) + focus(14, 700, f2 + 10) + focus(15, VW - 70, y + 50) + focus(18, 820, fu + 10) + focus(19, 48 + bw - 10, bY + 10) + focus(20, 48 + 2 * bw + 14, bY + 10) + focus(21, VW - 60, bY + 10);
     add('i2-split-preview-scrolled', s2 + navBar(t.ink), ['Group 2, 3 faces', 'Select face 1 in Group 2', 'Select face 2 in Group 2', 'Select face 3 in Group 2', 'Move selected face here (Group 2)', 'Unsure, 2 faces', 'Select unsure face 1', 'Select unsure face 2', 'Move selected face to Unsure', 'Cancel', 'Adjust', 'Accept'], [
       { h: 'State', items: ['Same split preview scrolled down: Group 2 with its count and move button, the Unsure card with both faces and the existing "Move selected face to Unsure" (onMoveFace(handle, null)), shown because a face is selected and Unsure is not empty.', 'Cancel / Adjust / Accept are the last list item, as in code (not pinned); they are reached by scrolling. Pinning them would be a layout change for Strategy, not drawn here.', 'Copy: "Unsure · 2 faces" becomes "Unsure, 2 faces".'] },
-      { h: 'Focus numbering', items: ['Numbers continue from panel i (1-8).'] },
-    ], { focusStart: 9 });
+      { h: 'Focus numbering', items: ['Numbers continue from panel i (1-9). Every face row has its own stop: 5-8 in i, 11-13 and 16-17 here.'] },
+    ], { focusStart: 10 });
   }
   // j: no clear split
   {
