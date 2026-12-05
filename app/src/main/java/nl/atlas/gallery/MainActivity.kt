@@ -186,6 +186,7 @@ import nl.atlas.gallery.featureorganization.albumNameProblemText
 import nl.atlas.gallery.featureorganization.albumTransferMessage
 import nl.atlas.gallery.featureorganization.newAlbumRelativePath
 import nl.atlas.gallery.featureorganization.planAlbumTransfer
+import nl.atlas.gallery.featureorganization.shouldOfferMediaLocation
 import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
 import nl.atlas.gallery.featureorganization.toggleAll
 import nl.atlas.gallery.featureorganization.GalleryBatchSelection
@@ -1547,6 +1548,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var pendingMove by remember {
         mutableStateOf<AlbumTransferPlan?>(null, referentialEqualityPolicy())
     }
+    // Never serialize media URIs or replay a lost transfer plan.
+    var pendingCopy by remember {
+        mutableStateOf<AlbumTransferPlan?>(null, referentialEqualityPolicy())
+    }
+    var copyAwaitingChoice by rememberSaveable { mutableStateOf(false) }
+    var copyRequestInFlight by rememberSaveable { mutableStateOf(false) }
     var albumMediaFilter by rememberSaveable { mutableStateOf(AlbumMediaFilter.ALL) }
     var album by rememberSaveable { mutableStateOf<String?>(null) }
     var albumVolume by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2914,6 +2921,79 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             vm.refresh()
         }
     }
+    fun recordMediaLocationChoice() {
+        albumOrderStore.edit().putBoolean("mediaLocationAsked", true).apply()
+    }
+    fun finishPendingCopy() {
+        val plan = pendingCopy
+        pendingCopy = null
+        copyAwaitingChoice = false
+        if (plan == null) {
+            batchOperating = false
+            selectionResults.show("Selection changed · select again")
+            return
+        }
+        atlasScope.launch {
+            try {
+                // MediaStoreAlbumTransfer rechecks the live location grant at each original read.
+                finishAlbumTransfer(plan, runAlbumTransfer(plan))
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (failure: Exception) {
+                Log.w(TRANSFER_LOG, "copy after location consent failed", failure)
+                selectionResults.show("Couldn't copy the selection")
+            } finally {
+                batchOperating = false
+            }
+        }.invokeOnCompletion { cause ->
+            if (cause != null) batchOperating = false
+        }
+    }
+    val mediaLocationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (copyRequestInFlight) {
+            copyRequestInFlight = false
+            Log.i(TRANSFER_LOG, "original location request result=$granted")
+            finishPendingCopy()
+        }
+    }
+    fun answerCopyLocation(allow: Boolean) {
+        if (!copyAwaitingChoice) return
+        copyAwaitingChoice = false
+        recordMediaLocationChoice()
+        if (allow && pendingCopy != null) {
+            copyRequestInFlight = true
+            try {
+                mediaLocationLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
+            } catch (failure: Exception) {
+                Log.w(TRANSFER_LOG, "original location request failed", failure)
+                copyRequestInFlight = false
+                finishPendingCopy()
+            }
+        } else {
+            finishPendingCopy()
+        }
+    }
+    LaunchedEffect(copyAwaitingChoice) {
+        // Recreation can retain the fact of a prompt, but not its plan.
+        if (copyAwaitingChoice && pendingCopy == null) answerCopyLocation(false)
+    }
+    if (copyAwaitingChoice && pendingCopy != null) {
+        AlertDialog(
+            onDismissRequest = { answerCopyLocation(false) },
+            title = { Text("Keep photo locations?") },
+            text = { Text("Let ATLAS read where photos were taken, so copies keep their location.") },
+            confirmButton = {
+                TextButton(onClick = { answerCopyLocation(true) },
+                    modifier = Modifier.testTag("atlas-copy-location-allow")) { Text("Allow") }
+            },
+            dismissButton = {
+                TextButton(onClick = { answerCopyLocation(false) },
+                    modifier = Modifier.testTag("atlas-copy-location-not-now")) { Text("Not now") }
+            }
+        )
+    }
     // Move rewrites rows ATLAS may not own: only after Android's write consent.
     val batchMoveLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -3159,7 +3239,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // while the picker was up can leave no selection (or one rebased to
         // zero items); say so with the existing snackbar and do nothing else.
         val selection = batchSelection
-        when (gateBatchTransfer(selection, batchOperating, galleryAccessCurrent(),
+        when (gateBatchTransfer(selection, batchOperating || copyRequestInFlight || copyAwaitingChoice, galleryAccessCurrent(),
             Build.VERSION.SDK_INT >= 30)) {
             BatchTransferGate.IGNORE -> return
             BatchTransferGate.SELECTION_CHANGED -> {
@@ -3214,8 +3294,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     finishAlbumTransfer(plan, AlbumTransferResult(0, plan.otherVolume.size,
                         plan.alreadyThere.size))
                 } else if (mode == AlbumTransferMode.COPY) {
-                    // A copy only creates new rows that ATLAS owns: no consent needed.
-                    finishAlbumTransfer(plan, runAlbumTransfer(plan))
+                    // Ordinary copy never requires a grant. Ask only for optional original GPS.
+                    val granted = ContextCompat.checkSelfPermission(context,
+                        Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    if (shouldOfferMediaLocation(mode, plan.steps.any { !it.source.isVideo },
+                            albumOrderStore.getBoolean("mediaLocationAsked", false), granted)) {
+                        pendingCopy = plan
+                        copyAwaitingChoice = true
+                        handedOff = true
+                    } else {
+                        finishAlbumTransfer(plan, runAlbumTransfer(plan))
+                    }
                 } else {
                     val request = MediaStore.createWriteRequest(context.contentResolver,
                         plan.steps.map { Uri.parse(it.source.uri) })
@@ -3229,7 +3318,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 throw cancel
             } catch (failure: Exception) {
                 pendingMove = null
-                Log.w(TRANSFER_LOG, "transfer failed: ${failure.javaClass.simpleName}")
+                Log.w(TRANSFER_LOG, "transfer failed: ${failure.javaClass.simpleName}", failure)
                 selectionResults.show(if (mode == AlbumTransferMode.COPY)
                     "Couldn't copy the selection" else "Couldn't move the selection")
             } finally {
@@ -3239,7 +3328,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // A job cancelled before its body ran never reaches its finally.
             if (cause != null) {
                 Log.i(TRANSFER_LOG, "ended ${cause.javaClass.simpleName}")
-                if (pendingMove == null) batchOperating = false
+                if (pendingMove == null && pendingCopy == null) batchOperating = false
             }
         }
     }
