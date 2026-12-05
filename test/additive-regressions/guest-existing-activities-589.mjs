@@ -54,3 +54,18 @@ test('viewer dismissal rejects a live pin surface and requires app focus and unp
   assert.match(check, /mFocusedApp=/);
   assert.match(check, /LOCK_TASK_MODE_NONE/);
 });
+
+test('pin prompt locator falls back to bounded child traversal only after platform searches miss', () => {
+  const journey = read('app/src/androidTest/java/nl/atlas/gallery/GuestViewJourneyTest.kt');
+  const locator = journey.slice(journey.indexOf('private fun findPinButton('), journey.indexOf('private class UnpinRule'));
+  assert.match(locator, /findAccessibilityNodeInfosByViewId/);
+  assert.match(locator, /findAccessibilityNodeInfosByText/);
+  assert.match(locator, /if \(byId == null && byText == null\)/);
+  assert.match(locator, /depth < 8/);
+  assert.match(locator, /nodes\.size \+ pending\.size >= 80/);
+  assert.match(locator, /candidate\.getChild\(childIndex\)/);
+  assert.match(locator, /nodes\.firstOrNull \{ it\.viewIdResourceName == "com\.android\.systemui:id\/\$id" \}/);
+  assert.ok(locator.indexOf('nodes.firstOrNull { it.viewIdResourceName') < locator.indexOf('nodes.firstOrNull { candidate ->'));
+  assert.match(locator, /val node = byId \?: byText \?: fallback \?: continue/);
+  assert.match(locator, /generateSequence\(node\) \{ it\.parent \}\.firstOrNull \{ it\.isClickable \}/);
+});
