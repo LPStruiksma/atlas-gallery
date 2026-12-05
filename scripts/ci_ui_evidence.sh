@@ -77,6 +77,27 @@ pull_discovered() {
       echo "Pulled DESIGN-8M measurement report: $report"
     fi
   done
+  # BENCH-RUN-1: the owning shard produces both fixed report files.
+  # Other shards produce neither. Never export arbitrary device text files.
+  local benchmark_json=0 benchmark_text=0
+  if adb shell test -f "$remote_dir/atlas-benchmark.json"; then benchmark_json=1; fi
+  if adb shell test -f "$remote_dir/atlas-benchmark.txt"; then benchmark_text=1; fi
+  if [[ "$benchmark_json" != "$benchmark_text" ]]; then
+    echo "::error::Incomplete ATLAS benchmark report pair"
+    return 1
+  fi
+  if [[ "$benchmark_json" == 1 ]]; then
+    adb exec-out cat "$remote_dir/atlas-benchmark.json" > ui-evidence/atlas-benchmark.json
+    adb exec-out cat "$remote_dir/atlas-benchmark.txt" > ui-evidence/atlas-benchmark.txt
+    python3 -m json.tool ui-evidence/atlas-benchmark.json >/dev/null
+    if [[ ! -s ui-evidence/atlas-benchmark.txt ]]; then
+      echo "::error::Empty ATLAS benchmark text report"
+      return 1
+    fi
+    echo "Pulled ATLAS benchmark report"
+    cat ui-evidence/atlas-benchmark.json
+    cat ui-evidence/atlas-benchmark.txt
+  fi
   if [[ "$require_any" == 1 && "$pulled" == "0" ]]; then
     echo "::error::No ATLAS UI screenshot evidence found on the device"
     exit 1
