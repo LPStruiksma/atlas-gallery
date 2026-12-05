@@ -30,7 +30,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -54,10 +53,13 @@ import nl.atlas.gallery.featureaiedit.settings.ProviderRuntime
 import nl.atlas.gallery.featureaiedit.settings.ProviderSettingsStore
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featuredesign.AtlasSystemBarIcons
+import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.typeText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -184,16 +186,15 @@ class AiEditSettingsEvidenceTest {
             shot("aie-1472-change-key-form-$t")
 
             // Keyboard open: Save stays above it.
-            compose.onNodeWithTag("aie-key-field").performClick()
-            compose.onNodeWithTag("aie-key-field").performTextInput("synthetic-new-gemini-key")
+            compose.typeText(hasTestTag("aie-key-field"), "synthetic-new-gemini-key", KeyboardAfter.Shown)
             assertSaveAboveKeyboard(t)
             shot("aie-1472-change-key-ime-$t")
 
             // Invalid (inner space): refused locally, never checked, nothing written.
             val before = fake.calls.get()
             compose.onNodeWithTag("aie-key-field").performTextClearance()
-            compose.onNodeWithTag("aie-key-field").performTextInput("synthetic bad-key")
-            compose.onNodeWithTag("aie-save").performClick()
+            compose.typeText(hasTestTag("aie-key-field"), "synthetic bad-key")
+            compose.tap(hasTestTag("aie-save"))
             compose.awaitThat("invalid key message", 10_000) {
                 compose.exists(hasText("This key was not accepted"), useUnmergedTree = true)
             }
@@ -204,8 +205,8 @@ class AiEditSettingsEvidenceTest {
             // the old key and its "works" status stay.
             synchronized(fake.queued) { fake.queued.addLast(KeyCheckOutcome.REJECTED) }
             compose.onNodeWithTag("aie-key-field").performTextClearance()
-            compose.onNodeWithTag("aie-key-field").performTextInput("synthetic-rejected-key")
-            compose.onNodeWithTag("aie-save").performClick()
+            compose.typeText(hasTestTag("aie-key-field"), "synthetic-rejected-key")
+            compose.tap(hasTestTag("aie-save"))
             compose.awaitThat("rejected check", 10_000) { fake.calls.get() == before + 1 }
             compose.awaitThat("rejected key message", 10_000) {
                 compose.exists(hasText("This key was not accepted"), useUnmergedTree = true)
@@ -229,8 +230,8 @@ class AiEditSettingsEvidenceTest {
             waitFor("aie-change-key-form")
             val gate = CountDownLatch(1)
             fake.gate = gate
-            compose.onNodeWithTag("aie-key-field").performTextInput("synthetic-new-gemini-key")
-            compose.onNodeWithTag("aie-save").performClick()
+            compose.typeText(hasTestTag("aie-key-field"), "synthetic-new-gemini-key")
+            compose.tap(hasTestTag("aie-save"))
             waitFor("aie-checking")
             compose.onNodeWithTag("aie-save").assertIsNotEnabled()
             shot("aie-1472-change-key-checking-$t")
@@ -249,8 +250,8 @@ class AiEditSettingsEvidenceTest {
             fake.gate = held
             compose.onNodeWithTag("aie-change-key").performClick()
             waitFor("aie-change-key-form")
-            compose.onNodeWithTag("aie-key-field").performTextInput("synthetic-abandoned-key")
-            compose.onNodeWithTag("aie-save").performClick()
+            compose.typeText(hasTestTag("aie-key-field"), "synthetic-abandoned-key")
+            compose.tap(hasTestTag("aie-save"))
             waitFor("aie-checking")
             compose.onNodeWithTag("aie-back").performClick()
             waitFor("aie-key-saved")
@@ -278,8 +279,8 @@ class AiEditSettingsEvidenceTest {
             }
             compose.onNodeWithTag("aie-change-key").performClick()
             waitFor("aie-change-key-form")
-            compose.onNodeWithTag("aie-key-field").performTextInput("synthetic-commit-key")
-            compose.onNodeWithTag("aie-save").performClick()
+            compose.typeText(hasTestTag("aie-key-field"), "synthetic-commit-key")
+            compose.tap(hasTestTag("aie-save"))
             // Pump Compose while waiting: the check result resumes on the test-driven main clock.
             compose.awaitThat("final status commit reached", 10_000) { reached.count == 0L }
             compose.onNodeWithTag("aie-back").performClick()
@@ -301,8 +302,8 @@ class AiEditSettingsEvidenceTest {
             }
             compose.onNodeWithTag("aie-change-key").performClick()
             waitFor("aie-change-key-form")
-            compose.onNodeWithTag("aie-key-field").performTextInput("synthetic-unsaved-status-key")
-            compose.onNodeWithTag("aie-save").performClick()
+            compose.typeText(hasTestTag("aie-key-field"), "synthetic-unsaved-status-key")
+            compose.tap(hasTestTag("aie-save"))
             waitFor("aie-key-saved")
             compose.onNodeWithText("Key changed, but its check result couldn't be saved. Not checked yet.")
                 .assertExists()
@@ -322,8 +323,8 @@ class AiEditSettingsEvidenceTest {
             synchronized(fake.queued) { fake.queued.addLast(KeyCheckOutcome.NO_CONNECTION) }
             compose.onNodeWithTag("aie-change-key").performClick()
             waitFor("aie-change-key-form")
-            compose.onNodeWithTag("aie-key-field").performTextInput("synthetic-offline-key")
-            compose.onNodeWithTag("aie-save").performClick()
+            compose.typeText(hasTestTag("aie-key-field"), "synthetic-offline-key")
+            compose.tap(hasTestTag("aie-save"))
             waitFor("aie-key-saved")
             compose.onNodeWithText("Couldn't check. No connection.").assertExists()
             assertTrue(vault.get(gemini.id) == "synthetic-offline-key")
@@ -338,8 +339,8 @@ class AiEditSettingsEvidenceTest {
             compose.onNodeWithTag("aie-service-row-" + fal.id).performClick()
             waitFor("aie-change-key").performClick()
             waitFor("aie-change-key-form")
-            compose.onNodeWithTag("aie-key-field").performTextInput("synthetic-new-fal-key")
-            compose.onNodeWithTag("aie-save").performClick()
+            compose.typeText(hasTestTag("aie-key-field"), "synthetic-new-fal-key")
+            compose.tap(hasTestTag("aie-save"))
             waitFor("aie-key-saved")
             compose.onNodeWithText("Saved. Checked on your first edit.").assertExists()
             compose.onNodeWithText("Default service").performScrollTo().assertExists()
@@ -426,14 +427,13 @@ class AiEditSettingsEvidenceTest {
                 .assertExists()
             compose.onNodeWithTag("aie-privacy-line")
                 .assertTextContains("your instruction", substring = true)
-            compose.onNodeWithTag("aie-key-field").performClick()
-            compose.onNodeWithTag("aie-key-field").performTextInput("synthetic-wrong-key")
+            compose.typeText(hasTestTag("aie-key-field"), "synthetic-wrong-key", KeyboardAfter.Shown)
             assertSaveAboveKeyboard(t)
             shot("aie-19-key-ime-$t")
 
             // Rejected: message under the field, field keeps its content, nothing saved.
             synchronized(fake.queued) { fake.queued.addLast(KeyCheckOutcome.REJECTED) }
-            compose.onNodeWithTag("aie-save").performClick()
+            compose.tap(hasTestTag("aie-save"))
             compose.awaitThat("rejected key message", 10_000) {
                 compose.exists(hasText("This key was not accepted"), useUnmergedTree = true)
             }
@@ -444,8 +444,8 @@ class AiEditSettingsEvidenceTest {
             val gate = CountDownLatch(1)
             fake.gate = gate
             compose.onNodeWithTag("aie-key-field").performTextClearance()
-            compose.onNodeWithTag("aie-key-field").performTextInput("synthetic-gemini-key")
-            compose.onNodeWithTag("aie-save").performClick()
+            compose.typeText(hasTestTag("aie-key-field"), "synthetic-gemini-key")
+            compose.tap(hasTestTag("aie-save"))
             waitFor("aie-checking")
             shot("aie-19-checking-$t")
             gate.countDown()
@@ -466,8 +466,8 @@ class AiEditSettingsEvidenceTest {
                     .put("kind", "SOME_LATER_KIND")).toString()).commit()
             compose.onNodeWithTag("aie-add-service").performScrollTo().performClick()
             compose.onNodeWithTag("aie-preset-FAL").performClick()
-            compose.onNodeWithTag("aie-key-field").performTextInput("synthetic-fal-key")
-            compose.onNodeWithTag("aie-save").performClick()
+            compose.typeText(hasTestTag("aie-key-field"), "synthetic-fal-key")
+            compose.tap(hasTestTag("aie-save"))
             waitFor("aie-services")
             waitFor("aie-unavailable-later-1")
             compose.onNodeWithText("Saved. Checked on your first edit.").assertExists()
@@ -479,10 +479,10 @@ class AiEditSettingsEvidenceTest {
             synchronized(fake.queued) { fake.queued.addLast(KeyCheckOutcome.NO_CONNECTION) }
             compose.onNodeWithTag("aie-add-service").performScrollTo().performClick()
             compose.onNodeWithTag("aie-preset-ATLAS_PROTOCOL").performClick()
-            compose.onNodeWithTag("aie-custom-name").performTextInput("Home server")
-            compose.onNodeWithTag("aie-custom-url").performTextInput("https://editor.example/v1/")
-            compose.onNodeWithTag("aie-key-field").performTextInput("synthetic-home-key")
-            compose.onNodeWithTag("aie-save").performClick() // pinned under the form, not in the scroll
+            compose.typeText(hasTestTag("aie-custom-name"), "Home server")
+            compose.typeText(hasTestTag("aie-custom-url"), "https://editor.example/v1/")
+            compose.typeText(hasTestTag("aie-key-field"), "synthetic-home-key")
+            compose.tap(hasTestTag("aie-save")) // pinned under the form, not in the scroll
             waitFor("aie-key-saved")
             compose.onNodeWithText("Couldn't check. No connection.").assertExists()
             compose.onNodeWithText("Key saved ••••").assertExists()
