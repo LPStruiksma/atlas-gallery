@@ -1,2 +1,2 @@
 # GUEST-1D #1073 throwaway diagnostic; never open a PR from this branch
-8 nl.atlas.gallery.GuestViewViewerEntryTest#viewerEntryShowsExactlyThePhotoOnScreen
+4 nl.atlas.gallery.GuestViewViewerEntryTest#viewerEntryShowsExactlyThePhotoOnScreen

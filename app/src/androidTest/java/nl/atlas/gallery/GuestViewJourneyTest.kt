@@ -448,6 +448,7 @@ class GuestViewViewerEntryTest {
         val declined = declineButton?.first?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         Log.i(DIAG1073, "viewer: promptSeen=$promptSeen initialLock=$initialLock " +
             "declineButton=${declineButton?.second} declined=$declined afterDeclineLock=${lockState()}")
+        if (declineButton == null) logPinWindowProbe("no-decline-button", automation)
         if (lockState() != ActivityManager.LOCK_TASK_MODE_NONE) shell("am task lock stop")
         compose.awaitThat("unpinned for the viewer exit") { lockState() == ActivityManager.LOCK_TASK_MODE_NONE }
         // A disposed ScreenPinningConfirmation may remain in the WM inventory.
@@ -717,6 +718,7 @@ private fun viewerPinPromptDiagnosis(): PinDiagnosis {
 /** Logs the per-condition breakdown and the raw dumps (synthetic emulator only) in logcat-sized chunks. */
 private fun logViewerPinFailure(where: String, t: Throwable) {
     val d = viewerPinPromptDiagnosis()
+    logPinWindowProbe("$where-probe", interactiveUiAutomation())
     Log.e(DIAG1073, "viewer $where FAILED: ${t::class.java.simpleName}: ${t.message?.take(600)}")
     logChunks("$where summary", d.summary)
     logChunks("$where focus-lines", d.focusDump.lineSequence().map { it.trim() }
@@ -727,6 +729,56 @@ private fun logViewerPinFailure(where: String, t: Throwable) {
         shell("dumpsys activity activities").lineSequence().filter { it.contains("ockTask", true) || it.contains("pinn", true) }
             .joinToString("\n"))
     logChunks("$where windows-raw", d.windows)
+}
+
+/**
+ * GUEST-1D step 2: what the live pin window holds. Logs every non-ATLAS
+ * accessibility window with its node tree (depth <= 8, <= 80 nodes), the
+ * SurfaceFlinger lines for the pin layer, and a downscaled JPEG of the screen
+ * as base64 with its sha256 (synthetic emulator only). Read-only.
+ */
+private fun logPinWindowProbe(where: String, automation: UiAutomation) {
+    val own = InstrumentationRegistry.getInstrumentation().targetContext.packageName
+    val windows = runCatching { automation.windows }.getOrElse { e ->
+        Log.e(DIAG1073, "[$where a11y] windows failed: ${e::class.java.name}: ${e.message}"); emptyList()
+    }
+    Log.i(DIAG1073, "[$where a11y] windowCount=${windows.size}")
+    for (w in windows) {
+        val root = w.root
+        val pkg = root?.packageName?.toString()
+        val bounds = android.graphics.Rect().also { w.getBoundsInScreen(it) }
+        val head = "window id=${w.id} type=${w.type} layer=${w.layer} title='${w.title}' pkg=$pkg " +
+            "bounds=$bounds active=${w.isActive} focused=${w.isFocused} rootNull=${root == null}"
+        if (pkg == own) { Log.i(DIAG1073, "[$where a11y] $head (ATLAS, tree skipped)"); continue }
+        val lines = mutableListOf<String>()
+        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || depth > 8 || lines.size >= 80) return
+            val b = android.graphics.Rect().also { n.getBoundsInScreen(it) }
+            lines += "  ".repeat(depth) + "${n.className} id=${n.viewIdResourceName} text='${n.text}' " +
+                "desc='${n.contentDescription}' click=${n.isClickable} vis=${n.isVisibleToUser} bounds=$b kids=${n.childCount}"
+            for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)
+        }
+        walk(root, 0)
+        logChunks("$where a11y $head", lines.joinToString("\n"))
+    }
+    val sf = shell("dumpsys SurfaceFlinger").lines()
+    val sfLines = sf.indices.filter { sf[it].contains("ScreenPinning") }
+        .flatMap { (it - 2..it + 14).filter { j -> j in sf.indices } }.distinct().map { sf[it] }
+    logChunks("$where surfaceflinger", sfLines.take(200).joinToString("\n"))
+    logChunks("$where sf-list", shell("dumpsys SurfaceFlinger --list").lines()
+        .filter { it.contains("ScreenPinning") || it.contains("nl.atlas.gallery") }.joinToString("\n"))
+    val shot = runCatching { automation.takeScreenshot() }.getOrNull()
+    if (shot == null) { Log.e(DIAG1073, "[$where shot] takeScreenshot returned null"); return }
+    val small = Bitmap.createScaledBitmap(shot, shot.width / 4, shot.height / 4, true)
+    val out = java.io.ByteArrayOutputStream()
+    small.compress(Bitmap.CompressFormat.JPEG, 70, out)
+    val bytes = out.toByteArray()
+    val sha = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    Log.i(DIAG1073, "[$where shot] full=${shot.width}x${shot.height} jpeg=${small.width}x${small.height} " +
+        "bytes=${bytes.size} sha256=$sha")
+    val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+    b64.chunked(3000).forEachIndexed { i, c -> Log.i(DIAG1073, "[$where shot b64 $i/${(b64.length + 2999) / 3000}] $c") }
+    Log.i(DIAG1073, "[$where shot] END sha256=$sha")
 }
 
 private fun logChunks(label: String, text: String) {
