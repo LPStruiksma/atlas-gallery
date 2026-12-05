@@ -187,6 +187,7 @@ import nl.atlas.gallery.featureorganization.albumTransferMessage
 import nl.atlas.gallery.featureorganization.newAlbumRelativePath
 import nl.atlas.gallery.featureorganization.planAlbumTransfer
 import nl.atlas.gallery.featureorganization.shouldOfferMediaLocation
+import nl.atlas.gallery.featureorganization.shouldOpenMediaLocationSettings
 import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
 import nl.atlas.gallery.featureorganization.toggleAll
 import nl.atlas.gallery.featureorganization.GalleryBatchSelection
@@ -1554,6 +1555,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var copyAwaitingChoice by rememberSaveable { mutableStateOf(false) }
     var copyRequestInFlight by rememberSaveable { mutableStateOf(false) }
+    var retryLocationChoice by rememberSaveable { mutableStateOf(false) }
+    var retryLocationRequestInFlight by rememberSaveable { mutableStateOf(false) }
+    var retryLocationSettingsChoice by rememberSaveable { mutableStateOf(false) }
     var albumMediaFilter by rememberSaveable { mutableStateOf(AlbumMediaFilter.ALL) }
     var album by rememberSaveable { mutableStateOf<String?>(null) }
     var albumVolume by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2914,7 +2918,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     fun finishAlbumTransfer(plan: AlbumTransferPlan, result: AlbumTransferResult) {
         Log.i(TRANSFER_LOG, "done ${plan.mode.name} ok=${result.done} failed=${result.failed} " +
             "skipped=${result.skipped}")
-        selectionResults.show(albumTransferMessage(plan.mode, plan.target.title, result))
+        selectionResults.show(albumTransferMessage(plan.mode, plan.target.title, result),
+            retryMediaLocation = plan.mode == AlbumTransferMode.COPY && result.locationUnavailable > 0)
         if (result.done > 0) {
             batchSelection = null
             pendingSelectionRestore = null
@@ -2949,11 +2954,40 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             if (cause != null) batchOperating = false
         }
     }
+    fun locationGrantedNow(): Boolean = ContextCompat.checkSelfPermission(
+        context, Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+    fun locationRationaleNow(): Boolean = (context as? Activity)?.let {
+        androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
+            it, Manifest.permission.ACCESS_MEDIA_LOCATION)
+    } ?: false
+    fun retryNeedsSettings(): Boolean = shouldOpenMediaLocationSettings(
+        albumOrderStore.getBoolean("mediaLocationRequestDenied", false),
+        locationRationaleNow(), locationGrantedNow())
+    fun openLocationSettings() {
+        try {
+            context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null)))
+        } catch (failure: Exception) {
+            Log.w(TRANSFER_LOG, "original location Settings failed", failure)
+            selectionResults.show("Couldn't open Android Settings")
+        }
+    }
     val mediaLocationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (copyRequestInFlight) {
+        if (retryLocationRequestInFlight) {
+            retryLocationRequestInFlight = false
+            albumOrderStore.edit().putBoolean("mediaLocationRequestDenied", !granted).apply()
+            Log.i(TRANSFER_LOG, "original location retry result=$granted")
+            if (!granted && retryNeedsSettings()) {
+                retryLocationSettingsChoice = true
+            } else {
+                selectionResults.show(if (granted) "Photo location access enabled for future copies"
+                    else "Location access not granted · future copies may omit location")
+            }
+        } else if (copyRequestInFlight) {
             copyRequestInFlight = false
+            albumOrderStore.edit().putBoolean("mediaLocationRequestDenied", !granted).apply()
             Log.i(TRANSFER_LOG, "original location request result=$granted")
             finishPendingCopy()
         }
@@ -2991,6 +3025,58 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             dismissButton = {
                 TextButton(onClick = { answerCopyLocation(false) },
                     modifier = Modifier.testTag("atlas-copy-location-not-now")) { Text("Not now") }
+            }
+        )
+    }
+    // A completed copy is never replayed by retry: no transfer plan is created here.
+    if (retryLocationChoice) {
+        val settings = retryNeedsSettings()
+        AlertDialog(
+            onDismissRequest = { retryLocationChoice = false },
+            title = { Text("Keep photo locations?") },
+            text = { Text("Let ATLAS read where photos were taken, so future copies keep their location." +
+                if (settings) " You can check photo permissions in Android Settings." else "") },
+            confirmButton = {
+                TextButton(onClick = {
+                    retryLocationChoice = false
+                    recordMediaLocationChoice()
+                    if (locationGrantedNow()) {
+                        selectionResults.show("Photo location access enabled for future copies")
+                    } else if (retryNeedsSettings()) {
+                        openLocationSettings()
+                    } else {
+                        retryLocationRequestInFlight = true
+                        try {
+                            mediaLocationLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
+                        } catch (failure: Exception) {
+                            Log.w(TRANSFER_LOG, "original location retry request failed", failure)
+                            retryLocationRequestInFlight = false
+                            retryLocationSettingsChoice = true
+                        }
+                    }
+                }, modifier = Modifier.testTag("atlas-copy-location-retry-allow")) {
+                    Text(if (settings) "Open Settings" else "Allow")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { retryLocationChoice = false },
+                    modifier = Modifier.testTag("atlas-copy-location-retry-not-now")) { Text("Not now") }
+            }
+        )
+    }
+    if (retryLocationSettingsChoice) {
+        AlertDialog(
+            onDismissRequest = { retryLocationSettingsChoice = false },
+            title = { Text("Photo location access") },
+            text = { Text("Location access was not granted. You can check photo permissions in Android Settings for future copies.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    retryLocationSettingsChoice = false
+                    openLocationSettings()
+                }) { Text("Open Settings") }
+            },
+            dismissButton = {
+                TextButton(onClick = { retryLocationSettingsChoice = false }) { Text("Not now") }
             }
         )
     }
@@ -4001,7 +4087,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // #365: Scaffold puts this slot on top of the measured bottom bar, so the
         // result follows whichever pill is visible (selection or nav) and stays
         // above the system navigation bar when neither is shown.
-        snackbarHost = { SelectionResultSnackbarHost(selectionResults) },
+        snackbarHost = { SelectionResultSnackbarHost(selectionResults,
+            onRetryLocation = { retryLocationChoice = true }) },
         bottomBar = {
             if (!settingsOpen && !statusOpen) {
             val photosSelection = batchSelection?.takeIf {
