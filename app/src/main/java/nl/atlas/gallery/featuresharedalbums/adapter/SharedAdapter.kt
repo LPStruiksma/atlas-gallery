@@ -64,7 +64,7 @@ internal class SharedAdapter(private val transport: ProviderTransport,
         credential === t.token && actor == t.principal && slots[t.slot] == t.serial &&
         (t.album == null || (scopeEpochs[t.album] ?: 0L) == t.scopeEpoch) &&
         (t.inviteEpoch == null || t.inviteEpoch == inviteEpoch) &&
-        (t.readEpoch == null || t.readEpoch == (readEpochs[t.album] ?: 0L))
+        (t.readEpoch == null || t.readEpoch == (t.album?.let { readEpochs[it] } ?: 0L))
     private fun invalidate(album: AlbumId, availability: Availability) {
         scopeEpochs[album] = ++serial
         readEpochs[album] = ++serial
