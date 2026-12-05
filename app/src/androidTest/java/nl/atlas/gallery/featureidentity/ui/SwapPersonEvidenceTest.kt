@@ -193,7 +193,9 @@ class SwapPersonEvidenceTest {
 
     private class Saver(val outcome: SwapSaveOutcome?) : SwapPersonSaver {
         override fun save(candidate: IdentityCandidate, profileId: String, variantId: String?,
-                          refinementParent: String?, done: (SwapSaveOutcome) -> Unit) { outcome?.let(done) }
+                          refinementParent: String?,
+                          acknowledgement: nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge?,
+                          done: (SwapSaveOutcome) -> Unit) { outcome?.let(done) }
     }
 
     /** One flow: its machine, its live state and a hand-driven worker queue. */
