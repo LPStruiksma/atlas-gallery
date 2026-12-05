@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Run the JVM harness through a private pipe; report only aggregate evidence."""
+import argparse
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from speech_bench import Whisper, aggregate, environment, score_pair, sha256_file
+
+MODEL_FILES = ("onnx/encoder_model_quantized.onnx", "onnx/decoder_model_merged_quantized.onnx",
+               "tokenizer.json", "generation_config.json", "preprocessor_config.json")
+LIMITS = {"en": (653, .078), "nl": (696, .256)}
+
+
+def main():
+    import numpy as np
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--model", type=Path, required=True)
+    p.add_argument("--fixtures", type=Path, required=True)
+    p.add_argument("--launcher", type=Path, required=True)
+    p.add_argument("--model-pins", type=Path, required=True,
+                   help="JSON with independently pinned revision and full sha256 map under files")
+    p.add_argument("--fixture-report", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True)
+    a = p.parse_args()
+    pins = json.loads(a.model_pins.read_text())
+    actual = {name: sha256_file(a.model / name) for name in MODEL_FILES}
+    if actual != pins["files"]:
+        raise ValueError(f"Model identity mismatch: expected {pins['files']}, got {actual}")
+    fixture_report = json.loads(a.fixture_report.read_text())
+    entries = json.loads((a.fixtures / "fixtures.json").read_text())
+    lookup = {(e["lang"], e["id"]): e for e in entries}
+    for lang, (words, _) in LIMITS.items():
+        ids = sorted(e["id"] for e in entries if e["lang"] == lang)
+        if len(ids) != 30 or len(set(ids)) != 30 or ids != fixture_report["languages"][lang]["sample_ids"]:
+            raise ValueError(f"{lang}: wrong fixture identity: {ids}")
+        if sum(score_pair(e["reference"], "")["ref_words"] for e in entries if e["lang"] == lang) != words:
+            raise ValueError(f"{lang}: wrong reference word count")
+    if len(entries) != 60 or len(lookup) != 60:
+        raise ValueError("Expected 60 distinct clips")
+    # GNU time captures peak resident memory separately from hypotheses.
+    # stderr is inherited for full native diagnostics; stdout is never logged.
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="speech1-rss-") as tmp:
+        rss = Path(tmp) / "rss"
+        process = subprocess.Popen(
+            ["/usr/bin/time", "-f", "%M", "-o", str(rss), str(a.launcher.resolve()),
+             str(a.model.resolve()), str(a.fixtures.resolve())],
+            stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        kotlin, seen, metadata = [], set(), None
+        try:
+            for line in process.stdout:
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    # stdout is exclusively a hypothesis transport, not a diagnostic stream.
+                    raise RuntimeError("Invalid host hypothesis protocol") from None
+                if row["kind"] == "metadata":
+                    if metadata is not None:
+                        raise ValueError("Duplicate host metadata")
+                    metadata = row
+                    continue
+                if row["kind"] != "clip":
+                    raise ValueError("Unexpected host protocol record")
+                key = (row["lang"], row["id"])
+                if key not in lookup or key in seen:
+                    raise ValueError(f"Unexpected or duplicate clip: {key}")
+                seen.add(key)
+                entry = lookup[key]
+                if row["samples"] != entry["samples"] or not math.isfinite(row["wall_s"]) or row["wall_s"] <= 0:
+                    raise ValueError(f"Invalid host timing or length: {key}")
+                kotlin.append({"lang": key[0], "id": key[1], "audio_s": entry["samples"] / 16000,
+                               "wall_s": row["wall_s"], **score_pair(entry["reference"], row["hypothesis"])})
+        finally:
+            process.stdout.close()
+            if sys.exc_info()[0] is not None:
+                process.kill()
+            status = process.wait()
+        if status != 0:
+            raise RuntimeError(f"JVM inference exited {status}")
+        if seen != set(lookup) or metadata is None:
+            raise ValueError(f"Missing JVM clips: {set(lookup) - seen}")
+        kotlin_rss = int(rss.read_text().strip()) / 1024
+
+    pre = json.loads((a.model / "preprocessor_config.json").read_text())
+    python = Whisper(str(a.model), MODEL_FILES[0], MODEL_FILES[1],
+                     np.array(pre["mel_filters"], dtype="float32"), 4)
+    def pcm(entry):
+        path = a.fixtures / entry["pcm"]
+        if sha256_file(path) != entry["pcm_sha256"]:
+            raise ValueError(f"PCM hash mismatch: {entry['id']}")
+        audio = np.fromfile(path, dtype="<f4")
+        if len(audio) != entry["samples"] or not np.isfinite(audio).all():
+            raise ValueError(f"Invalid PCM: {entry['id']}")
+        return audio
+    for lang in LIMITS:
+        python.transcribe_audio(pcm(next(e for e in entries if e["lang"] == lang)), lang)
+    observations = []
+    for entry in entries:
+        audio = pcm(entry)
+        start = time.perf_counter()
+        hypothesis = python.transcribe_audio(audio, entry["lang"])
+        elapsed = time.perf_counter() - start
+        observations.append({"lang": entry["lang"], "id": entry["id"], "audio_s": len(audio) / 16000,
+                             "wall_s": elapsed, **score_pair(entry["reference"], hypothesis)})
+    import resource
+    kr, pr = aggregate(kotlin), aggregate(observations)
+    failures = []
+    for lang, (words, limit) in LIMITS.items():
+        # Use raw counts, not rounded report ratios, for acceptance.
+        def wer(row):
+            return (row["substitutions"] + row["deletions"] + row["insertions"]) / words
+        k, q = wer(kr[lang]), wer(pr[lang])
+        if kr[lang]["ref_words"] != words or pr[lang]["ref_words"] != words:
+            failures.append(f"{lang}: wrong word count")
+        if k > limit or k - q > .02:
+            failures.append(f"{lang}: Kotlin WER {k:.6f}, Python {q:.6f}, ceiling {limit}")
+    if python.loop_stops:
+        failures.append(f"Python loop guard stops: {python.loop_stops}")
+    report = {"schema": "speech1-host-proof/1", "model": {"revision": pins["revision"], "files": actual,
+              "bytes": sum((a.model / name).stat().st_size for name in MODEL_FILES)},
+              "fixtures": fixture_report, "kotlin": {"results": kr, "peak_rss_mb": kotlin_rss,
+              "environment": metadata}, "python": {"results": pr, "model_load_s": python.load_s,
+              "peak_rss_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
+              "environment": environment()}, "failures": failures}
+    a.out.write_text(json.dumps(report, indent=2, sort_keys=True))
+    print(json.dumps(report, indent=2, sort_keys=True))
+    if failures:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
