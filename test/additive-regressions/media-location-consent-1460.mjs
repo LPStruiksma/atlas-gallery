@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const main = readFileSync('app/src/main/java/nl/atlas/gallery/MainActivity.kt', 'utf8');
+assert.match(main, /shouldOfferMediaLocation\(mode, plan\.steps\.any \{ !it\.source\.isVideo \}/);
+assert.match(main, /albumOrderStore\.edit\(\)\.putBoolean\("mediaLocationAsked", true\)/);
+assert.match(main, /ActivityResultContracts\.RequestPermission\(\)/);
+assert.match(main, /mediaLocationLauncher\.launch\(Manifest\.permission\.ACCESS_MEDIA_LOCATION\)/);
+assert.match(main, /title = \{ Text\("Keep photo locations\?"\) \}/);
+assert.match(main, /onDismissRequest = \{ answerCopyLocation\(false\) \}/);
+assert.match(main, /val plan = pendingCopy\s+pendingCopy = null/);
+assert.match(main, /if \(plan == null\) \{\s+batchOperating = false\s+selectionResults\.show\("Selection changed · select again"\)/);
+assert.match(main, /copyRequestInFlight by rememberSaveable/);
+console.log('PASS: #1460 contextual Copy location consent wiring');
