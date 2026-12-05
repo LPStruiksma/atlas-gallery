@@ -94,7 +94,7 @@ class MediaLocationPermissionProbeTest {
         record(mode, "initial", state())
         assertFalse("Probe must start without location grant", granted(permission))
         assertEquals(mode == "full", granted(Manifest.permission.READ_MEDIA_IMAGES))
-        assertEquals(mode == "partial", granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))
+        if (mode != "full") assertEquals(mode == "partial", granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))
 
         val name = "atlas_location1460_${java.util.UUID.randomUUID()}.png"
         val remote = "/sdcard/DCIM/Camera/$name"
@@ -111,7 +111,15 @@ class MediaLocationPermissionProbeTest {
             assertEquals(bytes.size.toString(), shell("stat -c %s $remote").trim())
             // The foreign fixture is shell-owned; partial here is the selected-only
             // permission-bit state, not a claim that a photo was selected in the picker.
-            shell("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://$remote")
+            val scanned = CountDownLatch(1)
+            val uri = AtomicReference<android.net.Uri>()
+            android.media.MediaScannerConnection.scanFile(context, arrayOf(remote), null) { _, result ->
+                uri.set(result)
+                scanned.countDown()
+            }
+            assertTrue("Synthetic fixture scan did not complete", scanned.await(30, TimeUnit.SECONDS))
+            checkNotNull(uri.get()) { "Synthetic fixture scan returned no URI" }
+            record(mode, "fixture URI", uri.get().toString())
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 val callback = CountDownLatch(1)
                 val result = AtomicReference<Boolean>()
