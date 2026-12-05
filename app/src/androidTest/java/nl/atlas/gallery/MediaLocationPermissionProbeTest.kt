@@ -27,6 +27,7 @@ import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicReference
 
 /** The CI driver owns permission changes outside the instrumented process. */
@@ -103,15 +104,29 @@ class MediaLocationPermissionProbeTest {
         return listOf(root) + (0 until root.childCount).flatMap { nodes(root.getChild(it)) }
     }
 
-    private fun waitRoot(description: String, predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
-        val deadline = SystemClock.elapsedRealtime() + 30_000L
-        while (SystemClock.elapsedRealtime() < deadline) {
-            val root = automation.rootInActiveWindow
-            if (root != null && predicate(root)) return root
-            SystemClock.sleep(100)
+    // System Settings and the permission controller are outside Compose's clock.
+    // Wake on accessibility changes, with a bounded recheck for quiet windows.
+    private fun <T : Any> awaitAccessibility(description: String, attempt: () -> T?): T {
+        val changes = Semaphore(0)
+        automation.setOnAccessibilityEventListener { changes.release() }
+        try {
+            val deadline = SystemClock.elapsedRealtime() + 30_000L
+            while (SystemClock.elapsedRealtime() < deadline) {
+                changes.drainPermits()
+                attempt()?.let { return it }
+                val remaining = deadline - SystemClock.elapsedRealtime()
+                if (remaining > 0) changes.tryAcquire(minOf(remaining, 250L), TimeUnit.MILLISECONDS)
+            }
+            error("$description; root:\n${tree(automation.rootInActiveWindow)}")
+        } finally {
+            automation.setOnAccessibilityEventListener(null)
         }
-        error("$description did not appear; root:\n${tree(automation.rootInActiveWindow)}")
     }
+
+    private fun waitRoot(description: String, predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo =
+        awaitAccessibility("$description did not appear") {
+            automation.rootInActiveWindow?.takeIf(predicate)
+        }
 
     private fun click(node: AccessibilityNodeInfo) {
         var target: AccessibilityNodeInfo? = node
@@ -191,20 +206,19 @@ class MediaLocationPermissionProbeTest {
     // Settings Compose rows may change between the captured snapshot and the action.
     // Resolve the clickable row from a fresh root instead of walking stale label parents.
     private fun clickSettingsRow(label: String) {
-        val deadline = SystemClock.elapsedRealtime() + 30_000L
-        while (SystemClock.elapsedRealtime() < deadline) {
+        awaitAccessibility("Settings row '$label' could not be clicked") {
             val root = automation.rootInActiveWindow
             val row = nodes(root).firstOrNull { candidate ->
                 candidate.isClickable && candidate.isEnabled &&
                     nodes(candidate).any { it.text?.toString() == label }
             }
-            if (row != null) {
-                if (row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+            if (row == null) null
+            else if (row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) Unit
+            else {
                 record("settings", "row action rejected", "$label; root:\n${tree(root)}")
+                null
             }
-            SystemClock.sleep(100)
         }
-        error("Settings row '$label' could not be clicked; root:\n${tree(automation.rootInActiveWindow)}")
     }
 
     private fun observeSettings(mode: String) {
