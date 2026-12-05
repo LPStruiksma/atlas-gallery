@@ -2367,6 +2367,24 @@ try:
         poll(lambda: re.search(r"(?m)^\s*(topResumedActivity|mResumedActivity|ResumedActivity):?\s*[=:]?\s*ActivityRecord",
                                shell("dumpsys", "activity", "activities")) or None,
              "provider-reboot-invalid", "no resumed activity after reboot", 120)
+        # API 35 run 47494916229: SystemUI applied its theme overlay ~5 s after the
+        # probe started (ThemeOverlayController ready -> global config change
+        # 0x80000000, assets paths), which relaunched every activity, so the
+        # recipient lost its probe state and wrote no record. Wait for that
+        # one-time post-boot overlay before starting the probe (API 31+).
+        # A readiness wait, not a check: if the line never appears (other
+        # images log differently) the probe proceeds and the wait is recorded.
+        if API >= 31:
+            waited_until = time.monotonic() + budget(90, "post-boot theme overlay")
+            theme_ready = False
+            while time.monotonic() < waited_until:
+                if "ready with user 0" in shell("logcat", "-d", "-b", "main,system", "-s", "ThemeOverlayController:D"):
+                    theme_ready = True
+                    break
+                time.sleep(2)
+            receipt["postBootThemeOverlayReady"] = theme_ready
+            if theme_ready:
+                time.sleep(3)
         devices = [l.split()[0] for l in run("adb", "devices").splitlines()[1:] if l.strip().endswith("device")]
         need(devices == [serial], "provider-reboot-invalid", "not the same single emulator after reboot: " + repr(devices))
         new_boot_id = shell("cat", "/proc/sys/kernel/random/boot_id")
