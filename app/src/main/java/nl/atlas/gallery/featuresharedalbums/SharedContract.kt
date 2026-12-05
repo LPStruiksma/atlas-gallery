@@ -59,6 +59,10 @@ enum class CommandStatus { SUCCEEDED, DENIED, CONFLICT, ERROR, OFFLINE }
 data class CommandOutcome(val command: Command, val status: CommandStatus, val revision: String?,
                           val diagnostic: Diagnostic? = null)
 
+// Reference identity distinguishes successive submissions of an identical command.
+// This is only a local admission handle, never remote authority.
+class TerminalRequest internal constructor(internal val command: Command)
+
 // Adapter supplies the exact sensitive values identified at its trust boundary, including
 // credentials/private data embedded in raw error text. Keep every other field verbatim.
 class Diagnostic private constructor(val entries: List<Pair<String, String>>) {
@@ -86,12 +90,14 @@ class SharedSession {
     private var sessionEpoch = 0L
     private var inviteEpoch = 0L
     private data class Scope(var epoch: Long, var pending: ReadKey? = null,
-                             var projection: Projection = Projection(Availability.UNAVAILABLE))
+                             var projection: Projection = Projection(Availability.UNAVAILABLE),
+                             var revision: String? = null)
     private val scopes = mutableMapOf<AlbumId, Scope>()
     private data class Operation(val provider: String, val principal: String, val album: AlbumId?,
                                  val kind: Kind, val key: String)
     private data class Binding(val command: Command, var allowed: Boolean = false)
     private val operations = mutableMapOf<Operation, Binding>()
+    private var terminalPending: TerminalRequest? = null
 
     fun switchAccount(value: Principal?) {
         // Even a sign-out followed by the same provider generation cannot revive old callbacks.
@@ -99,6 +105,7 @@ class SharedSession {
         inviteEpoch = ++sequence
         principal = value?.takeIf { it.provider.isNotBlank() && it.id.isNotBlank() }
         scopes.clear()
+        terminalPending = null
         // Keep only non-secret operation identities for the lifetime of this coordinator.
     }
 
@@ -111,6 +118,7 @@ class SharedSession {
         val scope = scopes.getOrPut(album) { Scope(++sequence) }
         val key = ReadKey(actor, album, scope.epoch, ++sequence)
         scope.pending = key
+        scope.revision = null
         scope.projection = Projection(Availability.LOADING)
         return key
     }
@@ -165,6 +173,7 @@ class SharedSession {
         }.take(4)
         val ambiguous = snapshot.items.groupBy { it.id }.values.any { it.distinct().size > 1 || it.first().entitled == null || (it.first().id.isBlank() && it.first().entitled == true) }
         val complete = snapshot.completeItems && !ambiguous
+        scope.revision = snapshot.revision
         scope.projection = Projection(
             availability = if (entitled.isEmpty() && complete) Availability.EMPTY else Availability.READY,
             items = ordered.map { ItemId(key.album, it.id) },
@@ -201,6 +210,52 @@ class SharedSession {
             else -> command.album?.let { scopes[it]?.epoch }
         }
         return command.epoch == epoch
+    }
+
+    // Reserve the immutable binding before a transport submission. Reuse of an
+    // operation identity with a different payload or epoch cannot acquire a request.
+    // A later reservation supersedes the earlier callback even for an exact retry.
+    fun reserveTerminal(command: Command): TerminalRequest? {
+        if (!current(command) || command.operation.isBlank()) return null
+        val binding = operations.getOrPut(operation(command)) {
+            Binding(command.copy(payload = command.payload.copy(selected = command.payload.selected.toList())))
+        }
+        if (binding.command != command) return null
+        return TerminalRequest(binding.command).also { terminalPending = it }
+    }
+
+    // Terminal failures can be reported without pretending that the provider
+    // granted authority. Consume the request once, before any caller invalidation.
+    // Success and recovered receipts are deliberately not admitted by this method.
+    fun admitTerminal(request: TerminalRequest, outcome: CommandOutcome): Boolean {
+        if (terminalPending !== request || !current(request.command) ||
+            request.command != outcome.command || outcome.status == CommandStatus.SUCCEEDED) return false
+        terminalPending = null
+        return true
+    }
+
+    // A normal success must pass both the current request and existing ALLOW fence.
+    fun admitAuthorized(request: TerminalRequest, outcome: CommandOutcome): Boolean {
+        if (terminalPending !== request || request.command != outcome.command ||
+            outcome.status != CommandStatus.SUCCEEDED || !admitOutcome(outcome)) return false
+        terminalPending = null
+        return true
+    }
+
+    // The adapter must first validate the actual provider receipt against the exact
+    // canonical original command. This checks local currency only, never ALLOW.
+    fun admitRecovered(request: TerminalRequest, outcome: CommandOutcome,
+                       album: AlbumId, currentRevision: String): Boolean {
+        if (terminalPending !== request || !current(request.command) ||
+            request.command != outcome.command || outcome.status != CommandStatus.SUCCEEDED ||
+            (request.command.album != null && request.command.album != album) ||
+            album.provider != request.command.principal.provider ||
+            currentRevision.isBlank()) return false
+        val scope = scopes[album] ?: return false
+        if (scope.pending != null || scope.revision != currentRevision ||
+            scope.projection.availability !in setOf(Availability.READY, Availability.EMPTY)) return false
+        terminalPending = null
+        return true
     }
 
     // Authority is a fresh service-side assertion, never derived from the displayed row.
