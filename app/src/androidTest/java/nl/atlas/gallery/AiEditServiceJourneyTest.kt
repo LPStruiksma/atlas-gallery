@@ -255,11 +255,11 @@ class AiEditServiceJourneyTest {
             saveUiEvidence("edit3c1-ai-uncertain-light-130-$orientation.png")
             compose.onNodeWithTag("atlas-ai-edit-save-another").performClick()
             compose.awaitThat("saved", 30_000L) { shown(hasTestTag("atlas-ai-edit-saved")) }
+            val saved = requireNotNull(savedUri) { "Save copy reported no uri" }
+            inserted += saved
             assertEquals(initialRows + 1, countRows())
             assertEquals(legacy.copy(legacyAcknowledged = true), journalStore.pending().single())
             saveUiEvidence("edit3c1-ai-confirm-light-130-$orientation.png")
-            val saved = requireNotNull(savedUri) { "Save copy reported no uri" }
-            inserted += saved
             val lineage = AiEditLineageStore(synthetic).all().single { it.editedUri == saved.toString() }
             assertEquals(source.toString(), lineage.originalUri)
             assertEquals("fal.ai", lineage.provider)

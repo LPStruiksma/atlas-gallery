@@ -674,6 +674,104 @@ class AiEditSaverAndroidTest {
         assertEquals(count + 1, folderCount(volume))
     }
 
+
+    @Test fun movedPublishedRowAndWrongCollectionRemainUnresolvedUntilExactProof() = runBlocking<Unit> {
+        val original = image("moved-source.jpg", Color.RED)
+        val candidate = image("moved-candidate.jpg", Color.BLUE)
+        val before = bytes(original)
+        val volume = value(original, MediaStore.Images.Media.VOLUME_NAME)
+        val failed = uncertainty {
+            AiEditSaver(context, store, afterPublish = {
+                created += it
+                throw IllegalStateException("synthetic publish reply lost")
+            }, recoveryQuery = { _, _ -> null }).save(recipe(original, candidate))
+        }
+        assertEquals("SAVE_OUTCOME_UNRESOLVED", failed.reason)
+        val durable = store.pending().single()
+        val uri = Uri.parse(requireNotNull(durable.insertedUri))
+        val lineage = requireNotNull(store.get(uri.toString()))
+        // A real provider move within this test's unique synthetic directory.
+        val moved = folder + "Moved/"
+        val renamed = "renamed-synthetic.jpg"
+        assertEquals(1, resolver.update(uri, ContentValues().apply {
+            put(MediaStore.Images.Media.RELATIVE_PATH, moved)
+            put(MediaStore.Images.Media.DISPLAY_NAME, renamed)
+        }, null, null))
+        assertEquals(moved, value(uri, MediaStore.Images.Media.RELATIVE_PATH))
+        assertEquals(renamed, value(uri, MediaStore.Images.Media.DISPLAY_NAME))
+        val wrongToken = UUID.randomUUID().toString()
+        val wrongCollection = android.content.ContentUris.withAppendedId(
+            MediaStore.Files.getContentUri(volume), android.content.ContentUris.parseId(uri)).toString()
+        store.registerIntent(wrongToken, volume, folder, durable.displayName,
+            durable.originalUri, durable.originalRevision, durable.acceptanceKey)
+        store.recordInserted(wrongToken, wrongCollection)
+        val wrong = store.pending().single { it.token == wrongToken }
+        val reopened = AiEditLineageStore(context, database)
+        repeat(2) { AiEditSaver(context, reopened).recoverInterruptedSaves() }
+        assertEquals(setOf(durable, wrong), reopened.pending().toSet())
+        assertEquals(lineage, reopened.get(uri.toString()))
+        assertEquals(moved, value(uri, MediaStore.Images.Media.RELATIVE_PATH))
+        assertEquals(renamed, value(uri, MediaStore.Images.Media.DISPLAY_NAME))
+        // Restore the original folder, but not the original temporary/final
+        // name: exact durable URI binding, not a filename, proves publication.
+        assertEquals(1, resolver.update(uri, ContentValues().apply {
+            put(MediaStore.Images.Media.RELATIVE_PATH, folder)
+        }, null, null))
+        AiEditSaver(context, reopened).recoverInterruptedSaves()
+        assertEquals(wrong, reopened.pending().single())
+        assertEquals(lineage, reopened.get(uri.toString()))
+        assertEquals("0", value(uri, MediaStore.Images.Media.IS_PENDING))
+        assertEquals(renamed, value(uri, MediaStore.Images.Media.DISPLAY_NAME))
+        assertArrayEquals(before, bytes(original))
+    }
+
+    @Test fun refusedAndAmbiguousUndoKeepJournalAndLineageAcrossReopen() = runBlocking<Unit> {
+        val original = image("ambiguous-undo-source.jpg", Color.RED)
+        val other = image("ambiguous-undo-other.jpg", Color.YELLOW)
+        val candidate = image("ambiguous-undo-candidate.jpg", Color.BLUE)
+        val before = bytes(original)
+        val otherBefore = bytes(other)
+        val volume = value(original, MediaStore.Images.Media.VOLUME_NAME)
+        store.pending()
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(database, null).use { db ->
+            db.execSQL("""CREATE TRIGGER reject_finish BEFORE DELETE ON pending_save
+                BEGIN SELECT RAISE(ABORT, 'synthetic finish failure'); END""")
+        }
+        val saver = AiEditSaver(context, store)
+        val saved = saver.save(recipe(original, candidate))
+        created += saved.uri
+        val durable = store.pending().single()
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(database, null).use {
+            it.execSQL("DROP TRIGGER reject_finish")
+        }
+        val secondToken = UUID.randomUUID().toString()
+        store.registerIntent(secondToken, volume, folder, durable.displayName,
+            durable.originalUri, durable.originalRevision, durable.acceptanceKey)
+        store.recordInserted(secondToken, saved.uri.toString())
+        val history = store.pending().toSet()
+        val lineage = requireNotNull(store.get(saved.uri.toString()))
+        val count = folderCount(volume)
+        assertEquals(AiEditUndoOutcome.FAILED, saver.undoPublished(saved.copy(originalUri = other)))
+        assertEquals(history, store.pending().toSet())
+        assertEquals(lineage, store.get(saved.uri.toString()))
+        assertEquals(count, folderCount(volume))
+        // Existing authorized Undo may remove the published copy; ambiguity
+        // must prevent only the local journal/lineage finalization.
+        assertEquals(AiEditUndoOutcome.REMOVED, saver.undoPublished(saved))
+        assertEquals(count - 1, folderCount(volume))
+        val reopened = AiEditLineageStore(context, database)
+        assertEquals(history, reopened.pending().toSet())
+        assertEquals(lineage, reopened.get(saved.uri.toString()))
+        val resumed = AiEditSaver(context, reopened)
+        resumed.recoverInterruptedSaves()
+        assertEquals(AiEditUndoOutcome.REMOVED, resumed.undoPublished(saved))
+        assertEquals(history, reopened.pending().toSet())
+        assertEquals(lineage, reopened.get(saved.uri.toString()))
+        assertEquals(count - 1, folderCount(volume))
+        assertArrayEquals(before, bytes(original))
+        assertArrayEquals(otherBefore, bytes(other))
+    }
+
     @Test fun undoFinalizesExactLeftoverJournalAfterPublication() = runBlocking<Unit> {
         val original = image("undo-journal-source.jpg", Color.RED)
         val candidate = image("undo-journal-candidate.jpg", Color.BLUE)
