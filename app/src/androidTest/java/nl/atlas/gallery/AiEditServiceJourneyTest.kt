@@ -79,7 +79,9 @@ class AiEditServiceJourneyTest {
     private val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(KeyboardRule(TestKeyboard.Fixed))
         .around(TestRule { base, description ->
-            S24DisplayRule(landscape = description.methodName == "uncertainCopyLandscape130").apply(base, description)
+            val display = if (description.methodName == "uncertainCopyLandscape130")
+                S24DisplayRule(landscape = true) else S24DisplayRule()
+            display.apply(base, description)
         }).around(compose)
 
     /** Scripted fal queue for request id req-1; records every call it sees. */
