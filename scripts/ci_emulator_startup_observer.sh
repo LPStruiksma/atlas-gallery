@@ -74,7 +74,7 @@ read_identity() {
 }
 
 capture_loop() {
-    local stopping=0 rc state attempt=0 child info
+    local stopping=0 rc state attempt=0 child info status completed
     trap 'stopping=1' TERM INT HUP
     record "logcat supervisor pid=$BASHPID"
     while (( ! stopping )); do
@@ -94,21 +94,51 @@ capture_loop() {
         fi
         (( attempt += 1 ))
         record "logcat begin attempt=$attempt (buffered plus live)"
-        "${adb[@]}" logcat -b all -v threadtime >> "$out/logcat.raw" 2>> "$out/logcat.stderr" &
+        # Bash 5.2 loses a background child's status when a trapped TERM
+        # interrupts the wait builtin: the SIGCHLD handler reaps the child, but
+        # the job stays "Running" and the next wait returns 127 (CI) or -1
+        # (seen locally), never the real exit. See #1430 for the raw records.
+        # So adb runs as the FOREGROUND command of a small wrapper, whose
+        # no-op trap is deferred until adb really ends (Bash never interrupts
+        # a foreground wait) and whose children get default signal handling.
+        # The wrapper writes adb's exact status, then exits with it.
+        status="$out/logcat.exit.$attempt"
+        rm -f -- "$status" "$status.tmp"
+        (
+            trap ':' TERM INT HUP
+            "${adb[@]}" logcat -b all -v threadtime >> "$out/logcat.raw" 2>> "$out/logcat.stderr"
+            adb_rc=$?
+            printf '%s\n' "$adb_rc" > "$status.tmp" && mv -- "$status.tmp" "$status"
+            exit "$adb_rc"
+        ) &
         child=$!
         info=$(proc_info "$child" 2>/dev/null) || info="process already exited before identity read"
-        record "adb logcat pid=$child proc(start,group,state)=$info"
+        record "adb logcat wrapper pid=$child proc(start,group,state)=$info"
         printf '%s\n' "$attempt" > "$connection.tmp"
         mv -- "$connection.tmp" "$connection"
-        wait "$child"
-        rc=$?
-        # A trapped signal interrupts Bash wait; collect the real child exit.
-        if (( stopping )); then
-            wait "$child"
+        # Each raw wait result is kept (wait errors go to worker.stderr). The
+        # adb exit comes only from the wrapper's status file, never from a
+        # wait code: after an interrupted wait those can be 127 or -1 for a
+        # child that already ended. Wait again only while the wrapper lives;
+        # stop's bounded deadline (then group KILL) ends a hung wrapper.
+        while :; do
+            completed=''
+            wait -p completed "$child"
             rc=$?
-        fi
+            record "logcat wait exit=$rc attempt=$attempt pid=$child completed=${completed:-none} stopping=$stopping"
+            [[ -f $status ]] && break
+            info=$(proc_info "$child" 2>/dev/null) || break
+            [[ $info == *' Z' ]] && break
+            # Wrapper still running: an interrupted wait, or Bash lost track.
+            [[ $rc == 127 || $rc == -1 || $rc == 255 ]] && sleep 0.1
+        done
         rm -f -- "$connection"
-        record "logcat exit=$rc attempt=$attempt pid=$child"
+        if [[ -f $status ]] && read -r rc < "$status" && [[ $rc =~ ^[0-9]+$ ]]; then
+            record "logcat exit=$rc attempt=$attempt pid=$child"
+        else
+            record "gap: logcat exit unavailable attempt=$attempt pid=$child; last wait exit=$rc; status file: $(cat -- "$status" 2>&1)"
+        fi
+        rm -f -- "$status"
         if (( ! stopping )); then
             record "gap: logcat ended; reconnect may repeat or miss buffered records"
             sleep 1
