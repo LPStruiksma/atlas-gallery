@@ -59,4 +59,17 @@ class ExternalPickerPeopleTest {
         assertTrue(pickerPersonMedia(offered, null).isEmpty())
         assertTrue(pickerPersonMedia(offered, emptySet()).isEmpty())
     }
+
+    @Test fun aFailedReadFailsClosedButKeepsItsOwnReason() {
+        val offered = listOf(record(2), record(1))
+        val ok = readPickerPersonMedia(offered, "p") { setOf(record(1).uri) }
+        assertEquals(listOf(1L), ok.items.map { it.id })
+        assertNull(ok.failure)
+        val gone = readPickerPersonMedia(offered, "p") { null }
+        assertTrue(gone.items.isEmpty())
+        assertNull(gone.failure)
+        val broken = readPickerPersonMedia(offered, "p") { throw IllegalStateException("store closed: SQLITE_BUSY") }
+        assertTrue(broken.items.isEmpty())
+        assertEquals("java.lang.IllegalStateException: store closed: SQLITE_BUSY", broken.failure)
+    }
 }

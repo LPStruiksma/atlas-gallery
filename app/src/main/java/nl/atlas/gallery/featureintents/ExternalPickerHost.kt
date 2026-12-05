@@ -291,6 +291,7 @@ internal fun ExternalPickerHost(
                     items = items,
                     person = visiblePerson,
                     mediaUris = people.mediaUris,
+                    peopleRevision = people.revision,
                     epoch = inventory.epoch,
                     chosen = pick.chosen,
                     allowMultiple = request.allowMultiple,
@@ -540,6 +541,7 @@ private fun PickerPersonGrid(
     items: List<MediaRecord>,
     person: PickerPerson,
     mediaUris: (String) -> Set<String>?,
+    peopleRevision: Long,
     epoch: Long,
     chosen: List<String>,
     allowMultiple: Boolean,
@@ -547,13 +549,10 @@ private fun PickerPersonGrid(
     onReplace: (Set<String>, List<String>) -> Unit,
     onBack: () -> Unit
 ) {
-    // Keyed by the person and the offer: a new grant or catalogue re-reads the person's media.
-    val shown by produceState<List<MediaRecord>?>(null, items, person.key) {
-        value = null
-        value = withContext(Dispatchers.Default) {
-            val uris = withContext(Dispatchers.IO) { mediaUris(person.key) }
-            pickerPersonMedia(items, uris)
-        }
+    // Keyed by the person, the offer and the People publication: a new grant, catalogue
+    // or newly matched face re-reads the person's media. The old list stays while it reads.
+    val read by produceState<PickerPersonRead?>(null, items, person.key, peopleRevision) {
+        value = withContext(Dispatchers.IO) { readPickerPersonMedia(items, person.key, mediaUris) }
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -564,11 +563,14 @@ private fun PickerPersonGrid(
             Text(person.name, Modifier.testTag(ExternalPickerPeopleTags.PERSON_TITLE),
                 style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        val list = shown
+        val current = read
+        val list = current?.items
         when {
             list == null -> AtlasGalleryLoading(bottomInset = 0.dp)
             list.isEmpty() -> AtlasEmptyState(
-                title = "Nothing of ${person.name} to choose here",
+                title = if (current?.failure != null) "Couldn't read ${person.name}'s photos"
+                    else "Nothing of ${person.name} to choose here",
+                explanation = current?.failure.orEmpty(),
                 bottomInset = 0.dp,
                 modifier = Modifier.testTag(ExternalPickerPeopleTags.PERSON_EMPTY)
             )

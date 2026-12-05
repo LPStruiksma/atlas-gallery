@@ -22,6 +22,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,9 +70,14 @@ internal data class PickerPerson(val key: String, val name: String, val coverFac
 internal class PickerPeople(
     val people: List<PickerPerson>?,
     val available: Boolean,
-    /** Content URIs of [key]'s photos and videos under the live grant; null fails closed. Blocking: call on IO. */
+    /**
+     * Content URIs of [key]'s photos and videos under the live grant; null fails closed.
+     * Blocking: call on IO. May throw; the caller logs and shows the full reason.
+     */
     val mediaUris: (key: String) -> Set<String>?,
-    val avatar: @Composable (PickerPerson, Modifier) -> Unit
+    val avatar: @Composable (PickerPerson, Modifier) -> Unit,
+    /** Changes whenever People publishes (new matches, merges): an open person re-reads its media. */
+    val revision: Long = 0L
 ) {
     companion object {
         /** An instrumented test installs synthetic People; app code never sets it. */
@@ -98,6 +105,31 @@ internal fun pickerPeopleMatching(people: List<PickerPerson>, query: String): Li
 internal fun pickerVisiblePerson(key: String?, people: List<PickerPerson>?): PickerPerson? =
     key?.let { k -> people?.firstOrNull { it.key == k } }
 
+/**
+ * One read of a person's media for the picker grid. A thrown read is logged
+ * with its full stack trace and returned as [failure] (the exception's own
+ * text), so the grid fails closed but says why instead of "nothing here".
+ */
+internal class PickerPersonRead(val items: List<MediaRecord>, val failure: String?)
+
+internal fun readPickerPersonMedia(
+    offered: List<MediaRecord>, key: String, mediaUris: (String) -> Set<String>?
+): PickerPersonRead = try {
+    val uris = mediaUris(key)
+    if (uris == null) {
+        android.util.Log.w(PICKER_PEOPLE_LOG, "personAlbumUris returned null for the open person " +
+            "(People scope not current for this grant); showing nothing")
+    }
+    PickerPersonRead(pickerPersonMedia(offered, uris), null)
+} catch (stopped: kotlinx.coroutines.CancellationException) {
+    throw stopped
+} catch (failure: Exception) {
+    android.util.Log.w(PICKER_PEOPLE_LOG, "Reading the open person's media failed", failure)
+    PickerPersonRead(emptyList(), failure.toString())
+}
+
+internal const val PICKER_PEOPLE_LOG = "ATLAS_PICKER_PEOPLE"
+
 /** The offered items (already kind- and hidden-album-filtered) that hold the person, in offer order. */
 internal fun pickerPersonMedia(offered: List<MediaRecord>, uris: Set<String>?): List<MediaRecord> =
     if (uris.isNullOrEmpty()) emptyList() else offered.filter { it.uri in uris }
@@ -110,10 +142,11 @@ internal fun rememberPickerPeople(grants: GalleryMediaGrant, published: nl.atlas
     // The same grant token and inventory the library binds People to.
     val grant = if (published.showable(grants) && published.epoch >= 0L) published.epoch.toString() else null
     val discovery = rememberPeopleDiscovery(host, grant, published.displayItems(grants))
+    val revision by host.changes.collectAsState()
     val status = discovery.status
     val summary = status?.people
     val epoch = status?.displayEpoch
-    return remember(host, grant, summary, epoch, status == null, status?.peoplePending) {
+    return remember(host, grant, summary, epoch, status == null, status?.peoplePending, revision) {
         val people = when {
             status == null -> null
             summary == null -> if (status.peoplePending) null else emptyList()
@@ -122,7 +155,8 @@ internal fun rememberPickerPeople(grants: GalleryMediaGrant, published: nl.atlas
         PickerPeople(
             people = people,
             available = status != null && (summary != null || status.peoplePending),
-            mediaUris = { key -> runCatching { host.personAlbumUris(grant, PersonKey(key)) }.getOrNull() },
+            mediaUris = { key -> host.personAlbumUris(grant, PersonKey(key)) },
+            revision = revision,
             avatar = { person, modifier ->
                 val face = person.coverFaceUid
                 Box(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
