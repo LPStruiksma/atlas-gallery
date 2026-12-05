@@ -1,0 +1,11 @@
+ 3 registered handlers:
+  3: CCodecWatchdog: 1 messages processed, delivering 0, current msg 0, current msg durationUs 0
+  4: <stale>
+  5: <stale>
+
+/vendor/etc/media_codecs.xml
+/vendor/etc/media_codecs_google_audio.xml
+/vendor/etc/media_codecs_google_telephony.xml
+/vendor/etc/media_codecs_google_video.xml
+/vendor/etc/media_codecs_performance.xml
+/vendor/etc/media_codecs_performance_c2.xml

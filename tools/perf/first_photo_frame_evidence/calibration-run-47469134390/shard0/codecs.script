@@ -1,0 +1,1 @@
+dumpsys media.player | head -5; ls /vendor/etc/media_codecs*.xml /system/etc/media_codecs*.xml

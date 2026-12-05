@@ -1,0 +1,2 @@
+ls: /data/misc/perfetto-traces/f1471-day.pftrace: No such file or directory
+__EXIT=1

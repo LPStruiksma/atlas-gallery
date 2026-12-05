@@ -159,7 +159,7 @@ class FirstPhotoFrameCapabilityTest {
         val perfettoResult = arrayOfNulls<ShellResult>(1)
         val perfettoThread = Thread {
             perfettoResult[0] = runShell(
-                "perfetto --txt -c - -o $trace <<'EOF'\n$PERFETTO_CONFIG\nEOF",
+                "printf '%s\\n' '${PERFETTO_CONFIG.replace("'", "")}' | perfetto --txt -c - -o $trace",
             )
         }.apply { start() }
         Thread.sleep(1_500)
@@ -194,9 +194,11 @@ class FirstPhotoFrameCapabilityTest {
             Thread.sleep(500)
             // Per-buffer present times for our layers while they still exist.
             val list = runShell("dumpsys SurfaceFlinger --list").stdoutText()
-            list.lines().filter { it.contains("ComponentActivity") }.forEach { layer ->
-                emitShell("$name-latency[$layer]", "dumpsys SurfaceFlinger --latency '${layer.replace("'", "")}'")
-            }
+            emitText("$name-sf-list", list)
+            Regex("""[^\s{}()]*ComponentActivity[^\s{}()]*#\d+""").findAll(list).map { it.value }.distinct()
+                .forEachIndexed { i, layer ->
+                    emitShell("$name-latency-$i", "dumpsys SurfaceFlinger --latency '${layer.replace("'", "")}'")
+                }
             emitShell("$name-frametimeline", "dumpsys SurfaceFlinger --frametimeline -a")
         } finally {
             recordThread.join(30_000)
@@ -489,7 +491,10 @@ class FirstPhotoFrameCapabilityTest {
             log("BLOB $name skipped payload=${payload.size} over transport budget $MAX_PAYLOAD")
             return
         }
-        chunks.forEachIndexed { i, c -> log("BLOB $name ${i + 1}/${chunks.size} $c") }
+        chunks.forEachIndexed { i, c ->
+            log("BLOB $name ${i + 1}/${chunks.size} $c")
+            Thread.sleep(CHUNK_PACE_MS)
+        }
         log("BLOB $name end chunks=${chunks.size}")
     }
 
@@ -502,6 +507,7 @@ class FirstPhotoFrameCapabilityTest {
     private companion object {
         const val TAG = "ATLAS_TESTKIT"
         const val CHUNK = 3_000
+        const val CHUNK_PACE_MS = 8L
         const val MAX_PAYLOAD = 4_000_000
         const val FRAMES = 120
         const val RECORD_SECONDS = 7
