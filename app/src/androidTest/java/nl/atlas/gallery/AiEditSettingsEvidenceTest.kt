@@ -291,6 +291,31 @@ class AiEditSettingsEvidenceTest {
             assertTrue(vault.get(gemini.id) == "synthetic-commit-key")
             assertEquals(gemini, profile(gemini.id))
             assertOthersUnchanged()
+
+            // The final status write fails after reaching the in-memory map (as the platform's
+            // commit() can): the page says so, and leaving and reopening shows "Not checked yet",
+            // never the unsaved "Key works".
+            val writes = AtomicInteger()
+            store.commitEditor = { editor ->
+                if (writes.getAndIncrement() == 1) { editor.apply(); false } else editor.commit()
+            }
+            compose.onNodeWithTag("aie-change-key").performClick()
+            waitFor("aie-change-key-form")
+            compose.onNodeWithTag("aie-key-field").performTextInput("synthetic-unsaved-status-key")
+            compose.onNodeWithTag("aie-save").performClick()
+            waitFor("aie-key-saved")
+            compose.onNodeWithText("Key changed, but its check result couldn't be saved. Not checked yet.")
+                .assertExists()
+            assertTrue(vault.get(gemini.id) == "synthetic-unsaved-status-key")
+            assertEquals(gemini.copy(keyStatus = KeyStatus.UNCHECKED), profile(gemini.id))
+            compose.onNodeWithTag("aie-back").performClick()
+            waitFor("aie-service-row-" + gemini.id)
+            compose.onNodeWithTag("aie-service-row-" + gemini.id)
+                .assertTextContains("Not checked yet", substring = true)
+            compose.onNodeWithTag("aie-service-row-" + gemini.id).performClick()
+            waitFor("aie-key-saved")
+            compose.onNodeWithText("Not checked yet", substring = true).assertExists()
+            compose.onNodeWithText("Key works").assertDoesNotExist()
             store.commitEditor = { it.commit() }
 
             // Offline at Save: the new key is kept, "Not checked yet", never the old "works".

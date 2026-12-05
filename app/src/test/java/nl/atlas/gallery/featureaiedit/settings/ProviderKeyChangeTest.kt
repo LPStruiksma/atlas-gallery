@@ -101,6 +101,60 @@ class ProviderKeyChangeTest {
         assertEquals(gemini.copy(keyStatus = KeyStatus.UNCHECKED), store.profiles().first { it.id == gemini.id })
     }
 
+    /** Like the platform: the editor's change reaches the shared in-memory map, then false. */
+    private fun failingCommits(vararg failAt: Int): () -> Int {
+        var n = 0
+        store.commitEditor = { editor -> if (n++ in failAt) { editor.apply(); false } else editor.commit() }
+        return { n }
+    }
+
+    private fun statusSeenAfterReopen(id: String): KeyStatus =
+        ProviderSettingsStore(RuntimeEnvironment.getApplication()).profiles().first { it.id == id }.keyStatus
+
+    @Test fun failedResetThatReachedMemoryPutsTheOldStatusBack() {
+        seed()
+        failingCommits(0)
+        var writes = 0
+        try {
+            store.replaceKey(gemini.id, KeyStatus.WORKS) { writes++ }
+            fail("expected the reset write to fail")
+        } catch (failed: KeyStatusWriteFailed) {
+            assertEquals("reset", failed.step)
+            assertEquals(0, failed.suppressed.size)
+        }
+        assertEquals(0, writes)
+        assertEquals(listOf(gemini, fal, open), store.profiles())
+        assertEquals(KeyStatus.WORKS, statusSeenAfterReopen(gemini.id))
+    }
+
+    @Test fun failedFinalThatReachedMemoryNeverShowsTheUnsavedResult() {
+        seed()
+        failingCommits(1)
+        try {
+            store.replaceKey(gemini.id, KeyStatus.WORKS) {}
+            fail("expected the final write to fail")
+        } catch (failed: KeyStatusWriteFailed) {
+            assertEquals("final", failed.step)
+        }
+        assertEquals(gemini.copy(keyStatus = KeyStatus.UNCHECKED), store.profiles().first { it.id == gemini.id })
+        assertEquals(KeyStatus.UNCHECKED, statusSeenAfterReopen(gemini.id))
+        // A later ordinary edit persists the conservative state, never the unsaved WORKS.
+        store.setDefault(gemini.id)
+        assertEquals(KeyStatus.UNCHECKED, statusSeenAfterReopen(gemini.id))
+    }
+
+    @Test fun failedRecoveryIsKeptWithTheOriginalFailure() {
+        seed()
+        failingCommits(0, 1)
+        try {
+            store.replaceKey(gemini.id, KeyStatus.WORKS) {}
+            fail("expected the reset write to fail")
+        } catch (failed: KeyStatusWriteFailed) {
+            assertEquals("reset", failed.step)
+            assertEquals("reset-recovery", (failed.suppressed.single() as KeyStatusWriteFailed).step)
+        }
+    }
+
     @Test fun changesMadeDuringTheKeyWriteAreKeptAndARemovalIsNeverUndone() {
         seed()
         store.replaceKey(gemini.id, KeyStatus.WORKS) {

@@ -169,11 +169,21 @@ class ProviderSettingsStore(context: Context) {
 
     /**
      * Durable write for [replaceKey]: `commit()` (synchronous, reports failure) instead of
-     * `apply()`. Tests may swap [commitEditor] to fail or pause a write.
+     * `apply()`. SharedPreferences updates its shared in-memory map even when `commit()`
+     * returns false, so a failed write puts the previous list back (memory, and disk when it
+     * can) before throwing: what the app shows then matches the last durable state. A failed
+     * restore is attached to the thrown failure as suppressed. Tests may swap [commitEditor].
      */
     private fun saveDurably(profile: ProviderProfile, step: String) {
+        val before = preferences.getString("profiles", "[]") ?: "[]"
         val editor = preferences.edit().putString("profiles", profilesWith(profile))
-        if (!commitEditor(editor)) throw KeyStatusWriteFailed(profile.id, step)
+        if (commitEditor(editor)) return
+        val failure = KeyStatusWriteFailed(profile.id, step)
+        try {
+            if (!commitEditor(preferences.edit().putString("profiles", before)))
+                failure.addSuppressed(KeyStatusWriteFailed(profile.id, "$step-recovery"))
+        } catch (recovery: Exception) { failure.addSuppressed(recovery) }
+        throw failure
     }
 
     /** Seam for tests; production always commits synchronously. */
