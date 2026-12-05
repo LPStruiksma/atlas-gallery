@@ -12,4 +12,10 @@ class MediaLocationConsentTest {
         assertFalse(shouldOfferMediaLocation(AlbumTransferMode.COPY, true, true, false))
         assertFalse(shouldOfferMediaLocation(AlbumTransferMode.COPY, true, false, true))
     }
+    @Test fun retrySettingsOnlyAfterAnActualPriorRequestWithoutRationale() {
+        assertFalse(shouldOpenMediaLocationSettings(false, false, false))
+        assertFalse(shouldOpenMediaLocationSettings(true, true, false))
+        assertFalse(shouldOpenMediaLocationSettings(true, false, true))
+        assertTrue(shouldOpenMediaLocationSettings(true, false, false))
+    }
 }
