@@ -30,16 +30,23 @@ if a[:3] == ["shell", "test", "-d"]:
     sys.exit(0 if os.environ["FAKE_DIR_EXISTS"] == "1" else 1)
 if a[:3] == ["shell", "ls", "-1"]:
     sys.stdout.buffer.write(Path(os.environ["FAKE_LISTING"]).read_bytes())
-    sys.exit(int(os.environ["FAKE_LIST_STATUS"]))
+    status = int(os.environ["FAKE_LIST_STATUS"])
+    if status:
+        print("ls: fixture listing failure", file=sys.stderr)
+    sys.exit(status)
 if a[:2] == ["exec-out", "cat"]:
     name = a[-1].rsplit("/", 1)[-1]
     p = remote / name
     if not p.is_file():
+        print(f"cat: {a[-1]}: No such file or directory", file=sys.stderr)
         sys.exit(2)
     sys.stdout.buffer.write(p.read_bytes())
     with open(os.environ["FAKE_COPIES"], "a") as f:
         f.write(name + "\n")
-    sys.exit(int(os.environ["FAKE_READ_STATUS"]))
+    status = int(os.environ["FAKE_READ_STATUS"])
+    if status:
+        print(f"cat: {a[-1]}: fixture read failure", file=sys.stderr)
+    sys.exit(status)
 sys.exit(4)
 """
 
@@ -54,7 +61,8 @@ class EvidenceCollectionTest(unittest.TestCase):
                    dir_exists: bool = True, read_status: int = 0,
                    local: dict[str, bytes] | None = None,
                    declared: dict[str, str] | None = None,
-                   extra_env: dict[str, str] | None = None):
+                   extra_env: dict[str, str] | None = None,
+                   output_bytes: bool = False, exit_status: int | None = None):
         files = files or {}
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -72,7 +80,9 @@ class EvidenceCollectionTest(unittest.TestCase):
             work = root / "work"
             (work / "ui-evidence").mkdir(parents=True)
             for name, data in (local or {}).items():
-                (work / "ui-evidence" / name).write_bytes(data)
+                p = work / "ui-evidence" / name
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(data)
             env = dict(os.environ)
             env.update(PATH=f"{fake.parent}:{env.get('PATH', '')}",
                        FAKE_REMOTE=str(remote), FAKE_LISTING=str(root / "listing.bin"),
@@ -94,11 +104,23 @@ class EvidenceCollectionTest(unittest.TestCase):
             if declared is None:
                 env["ATLAS_UI_EVIDENCE_DECLARED_DIR"] = str(DECLARED)
             env.update(extra_env or {})
-            proc = subprocess.run(["bash", str(SCRIPT), mode], cwd=work, env=env,
+            command = ["bash", str(SCRIPT), mode]
+            if exit_status is not None:
+                command = [
+                    "bash", "-c",
+                    'finish() { status=$?; bash "$1" pull-on-exit; exit "$status"; }; '
+                    'trap \'finish "$1"\' EXIT; exit "$2"',
+                    "fixture", str(SCRIPT), str(exit_status),
+                ]
+            proc = subprocess.run(command, cwd=work, env=env,
                                   text=True, capture_output=True, timeout=30)
             copies_log = root / "copies.log"
             copies = copies_log.read_text().splitlines() if copies_log.exists() else []
-            outputs = sorted(p.name for p in (work / "ui-evidence").glob("*.png"))
+            evidence = work / "ui-evidence"
+            outputs = sorted(p.name for p in evidence.glob("*.png"))
+            if output_bytes:
+                outputs = {str(p.relative_to(evidence)): p.read_bytes()
+                           for p in evidence.rglob("*") if p.is_file()}
             return proc, copies, outputs
 
     # --- discovery (pull / pull-some) ---
@@ -172,6 +194,103 @@ class EvidenceCollectionTest(unittest.TestCase):
             "pull-some", files=remote_names("viewer-after-swipe"), read_status=3)
         self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(copies, [PREFIX + "viewer-after-swipe.png"])
+
+    # --- raw #1508 diagnostic PNG transport (not canonical evidence) ---
+    def diagnostic_files(self):
+        return {
+            f"diag-1508-{arm}-{theme}-settled-1.png":
+                PNG + bytes([index, 0, 255, 13, 10])
+            for index, (arm, theme) in enumerate(
+                (arm, theme) for arm in ("bare", "production-bars")
+                for theme in ("light", "dark")
+            )
+        }
+
+    def test_diagnostics_mixed_listing_and_byte_identity(self):
+        diagnostics = self.diagnostic_files()
+        files = {**diagnostics, **remote_names("a-shot")}
+        listing = "\r\n".join([
+            *files, *diagnostics, "unrelated.png", "diag-1509-other.png",
+            "diag-1508-../escape.png", "../diag-1508-bare-light-settled-1.png",
+            "diag-1508-bad name.png", "diag-1508-$(touch x).png",
+            "diag-1508-bad.png/../other.png",
+        ]).encode() + b"\r\n"
+        for mode in ("pull", "pull-some", "pull-on-exit"):
+            with self.subTest(mode=mode):
+                proc, copies, outputs = self.run_script(
+                    mode, files=files, listing=listing, output_bytes=True)
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                self.assertCountEqual(copies, list(files))
+                self.assertEqual(outputs, {
+                    "a-shot.png": PNG,
+                    **{f"diagnostics/{n}": data for n, data in diagnostics.items()},
+                })
+                self.assertIn("Pulled 1 UI-evidence screenshots", proc.stdout)
+                self.assertIn("Pulled 4 diagnostic screenshots", proc.stdout)
+
+    def test_diagnostic_only_does_not_count_as_canonical(self):
+        diagnostics = self.diagnostic_files()
+        expected = {f"diagnostics/{n}": data for n, data in diagnostics.items()}
+        proc, _, outputs = self.run_script(
+            "pull", files=diagnostics, output_bytes=True)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("No ATLAS UI screenshot evidence", proc.stdout)
+        self.assertEqual(outputs, expected)
+        proc, _, outputs = self.run_script(
+            "pull-some", files=diagnostics, output_bytes=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(outputs, expected)
+        proc, _, _ = self.run_script(
+            "verify", local=expected, declared={"one.txt": "a-shot\n"})
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("Missing UI-evidence PNGs: ['a-shot']", proc.stdout)
+        proc, _, _ = self.run_script(
+            "verify", local={**expected, "a-shot.png": PNG},
+            declared={"one.txt": "a-shot\n"})
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("PASS: 1 real PNG screenshots", proc.stdout)
+        self.assertNotIn("base64 diag-1508", proc.stdout)
+
+    def test_diagnostic_read_failure_keeps_reason_and_no_partial_png(self):
+        name = next(iter(self.diagnostic_files()))
+        for status, kwargs, reason in (
+            (2, {"listing": (name + "\n").encode()}, "No such file or directory"),
+            (3, {"files": {name: PNG}, "read_status": 3}, "fixture read failure"),
+        ):
+            with self.subTest(status=status):
+                proc, _, outputs = self.run_script(
+                    "pull-some", output_bytes=True, **kwargs)
+                self.assertEqual(proc.returncode, status, proc.stdout + proc.stderr)
+                self.assertIn(name, proc.stderr)
+                self.assertIn(reason, proc.stderr)
+                self.assertIn(f"status {status}", proc.stderr)
+                self.assertEqual(outputs, {})
+
+    def test_diagnostic_listing_failure_preserves_reason(self):
+        proc, copies, outputs = self.run_script(
+            "pull-some", files=self.diagnostic_files(), list_status=7,
+            output_bytes=True)
+        self.assertEqual(proc.returncode, 7, proc.stdout + proc.stderr)
+        self.assertIn("ls: fixture listing failure", proc.stderr)
+        self.assertIn("status 7", proc.stderr)
+        self.assertEqual(copies, [])
+        self.assertEqual(outputs, {})
+
+    def test_diagnostics_exit_trap_preserves_suite_status(self):
+        diagnostics = self.diagnostic_files()
+        proc, _, outputs = self.run_script(
+            "pull-on-exit", files=diagnostics, exit_status=37, output_bytes=True)
+        self.assertEqual(proc.returncode, 37, proc.stdout + proc.stderr)
+        self.assertEqual(outputs, {
+            f"diagnostics/{n}": data for n, data in diagnostics.items()
+        })
+        proc, _, outputs = self.run_script(
+            "pull-on-exit", files=diagnostics, read_status=3, exit_status=37,
+            output_bytes=True)
+        self.assertEqual(proc.returncode, 37, proc.stdout + proc.stderr)
+        self.assertIn("fixture read failure", proc.stderr)
+        self.assertIn("failed with status 3", proc.stdout + proc.stderr)
+        self.assertEqual(outputs, {})
 
     # --- verify against the declared set ---
 

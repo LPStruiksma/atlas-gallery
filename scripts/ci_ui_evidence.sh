@@ -29,22 +29,37 @@ remote_dir=/data/local/tmp/atlas-ui-evidence
 prefix=IMG_20010101_000000_
 name_re='^[A-Za-z0-9][A-Za-z0-9_-]*$'
 
-# Prints the evidence names (without prefix and .png) found on the device.
+# #1508: raw synthetic keyboard diagnostic PNGs use a separate device name
+# and are retained in each shard's diagnostics/ directory. They are not
+# canonical captures and must never contribute to verification or its count.
+# Only safe basenames in this producer's namespace are exported.
+diagnostic_re='^diag-1508-[A-Za-z0-9][A-Za-z0-9_-]*\.png$'
+
+# Prints canonical evidence names (without prefix and .png), or a
+# diagnostics/<raw basename> marker for the noncanonical PNG namespace.
 discover() {
   if ! adb shell test -d "$remote_dir"; then
     echo "No $remote_dir on the device" >&2
     return 0
   fi
-  local listing
+  local listing status
   # A failed listing must fail the job, even when it printed something (#596).
-  if ! listing="$(adb shell ls -1 "$remote_dir")"; then
-    echo "::error::Could not list $remote_dir on the device" >&2
-    return 1
+  # adb stderr remains unmodified; keep the actual exit code as well.
+  if listing="$(adb shell ls -1 "$remote_dir")"; then
+    :
+  else
+    status=$?
+    echo "::error::Could not list $remote_dir on the device (status $status)" >&2
+    return "$status"
   fi
   local entry name
   while IFS= read -r entry; do
     entry="${entry%$'\r'}"
     [[ -n "$entry" ]] || continue
+    if [[ "$entry" =~ $diagnostic_re ]]; then
+      echo "diagnostics/$entry"
+      continue
+    fi
     name="${entry#"$prefix"}"
     name="${name%.png}"
     if [[ "$entry" != "$prefix$name.png" || ! "$name" =~ $name_re ]]; then
@@ -59,7 +74,7 @@ pull_discovered() {
   local require_any="$1" names shot pulled=0
   names="$(discover)"
   while IFS= read -r shot; do
-    [[ -n "$shot" ]] || continue
+    [[ -n "$shot" && "$shot" != diagnostics/* ]] || continue
     adb exec-out cat "$remote_dir/$prefix$shot.png" >"ui-evidence/$shot.png"
     pulled=$((pulled + 1))
   done <<<"$names"
@@ -77,6 +92,25 @@ pull_discovered() {
       echo "Pulled DESIGN-8M measurement report: $report"
     fi
   done
+  # Ordinary and EXIT pulls share this path. Publish a diagnostic PNG
+  # only after adb has read it successfully, without transforming bytes.
+  local diagnostic_count=0 raw tmp status
+  while IFS= read -r shot; do
+    [[ "$shot" == diagnostics/* ]] || continue
+    raw="${shot#diagnostics/}"
+    mkdir -p ui-evidence/diagnostics
+    tmp="$(mktemp ui-evidence/diagnostics/.pull-XXXXXX)"
+    if adb exec-out cat "$remote_dir/$raw" >"$tmp"; then
+      mv -- "$tmp" "ui-evidence/$shot"
+      diagnostic_count=$((diagnostic_count + 1))
+    else
+      status=$?
+      echo "::error::Could not read $remote_dir/$raw (status $status)" >&2
+      rm -f -- "$tmp"
+      return "$status"
+    fi
+  done <<<"$names"
+  echo "Pulled $diagnostic_count diagnostic screenshots from the device"
   if [[ "$require_any" == 1 && "$pulled" == "0" ]]; then
     echo "::error::No ATLAS UI screenshot evidence found on the device"
     exit 1
