@@ -1,0 +1,254 @@
+package nl.atlas.gallery.featuresharedalbums.adapter
+
+import nl.atlas.gallery.featuresharedalbums.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.Closeable
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.ByteBuffer
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.zip.CRC32
+import java.util.zip.DeflaterOutputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+
+private class LocalProviderHarness : Closeable {
+    private val stderr = File.createTempFile("shared-provider", ".stderr")
+    private val script = File("src/test/resources/shared_albums/harness.py").absoluteFile
+    private val process: Process
+    private val reader = Executors.newSingleThreadExecutor()
+    private val input: java.io.BufferedReader
+    private val output: java.io.BufferedWriter
+    private var port = 0
+
+    init {
+        require(script.isFile) { "Missing provider harness: " + script.path }
+        process = try {
+            ProcessBuilder("python3", "-B", script.path).redirectError(stderr).start()
+        } catch (error: Exception) {
+            stderr.delete()
+            throw error
+        }
+        input = process.inputStream.bufferedReader()
+        output = process.outputStream.bufferedWriter()
+        try { port = number(read(), "port") }
+        catch (error: Exception) {
+            close()
+            throw error
+        }
+    }
+
+    private fun read(): JsonValue.Obj {
+        val line = try { reader.submit<String?> { input.readLine() }.get(15, TimeUnit.SECONDS) }
+            catch (e: Exception) { throw IllegalStateException("Provider control read failed: " + stderr.readText(), e) }
+            ?: throw IllegalStateException("Provider control pipe closed: " + stderr.readText())
+        // Never print a control response, which may contain runtime credentials.
+        return StrictJson.decode(line.toByteArray()) as? JsonValue.Obj
+            ?: throw IllegalStateException("Expected control object")
+    }
+    private fun number(obj: JsonValue.Obj, key: String) =
+        (obj.fields[key] as? JsonValue.Num)?.lexeme?.toIntOrNull()
+            ?: throw IllegalStateException("Missing control number: $key")
+    private fun send(json: String): JsonValue.Obj {
+        output.write(json)
+        output.newLine()
+        output.flush()
+        return read()
+    }
+    fun credential(id: String): SessionToken {
+        require(id.matches(Regex("[a-z]+")))
+        val obj = send("""{"action":"credential","identity":"$id"}""")
+        return SessionToken((obj.fields["token"] as? JsonValue.Str)?.value
+            ?: throw IllegalStateException("Missing synthetic credential"))
+    }
+    fun revoke(id: String) {
+        require(id.matches(Regex("[a-z]+")))
+        send("""{"action":"revoke","identity":"$id"}""")
+    }
+    fun restart() { port = number(send("""{"action":"restart"}"""), "port") }
+    fun advance(milliseconds: Long) { send("""{"action":"advance","milliseconds":$milliseconds}""") }
+
+    val transport = ProviderTransport { request ->
+        val connection = URL("http://127.0.0.1:$port" + request.path).openConnection() as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 5000
+            connection.readTimeout = 5000
+            connection.requestMethod = request.method
+            connection.setRequestProperty("Authorization", "Bearer " + request.token.value)
+            request.body?.let { body ->
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.setFixedLengthStreamingMode(body.size)
+                connection.outputStream.use { it.write(body) }
+            }
+            val status = connection.responseCode
+            val headers = connection.headerFields.entries.flatMap { (name, values) ->
+                if (name == null) emptyList() else values.map { name to it }
+            }
+            val data = (if (status >= 400) connection.errorStream else connection.inputStream)
+                ?.use { it.readBytes() } ?: ByteArray(0)
+            ProviderResponse(status, headers, data)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    override fun close() {
+        try {
+            if (process.isAlive) {
+                // EOF is also a normal stop; no control values are logged.
+                output.close()
+                if (!process.waitFor(10, TimeUnit.SECONDS)) {
+                    process.destroyForcibly()
+                    process.waitFor(5, TimeUnit.SECONDS)
+                    throw IllegalStateException("Provider child did not exit: " + stderr.readText())
+                }
+            }
+            if (process.exitValue() != 0) throw IllegalStateException("Provider child exit " +
+                process.exitValue() + ": " + stderr.readText())
+        } finally {
+            if (process.isAlive) process.destroyForcibly()
+            reader.shutdownNow()
+            input.close()
+            stderr.delete()
+        }
+    }
+}
+
+class RealProviderAdapterTest {
+    private fun png(): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        val out = DataOutputStream(bytes)
+        out.write(byteArrayOf(0x89.toByte(), 80, 78, 71, 13, 10, 26, 10))
+        fun chunk(name: String, data: ByteArray) {
+            val tag = name.toByteArray(Charsets.US_ASCII)
+            val crc = CRC32().also { it.update(tag); it.update(data) }
+            out.writeInt(data.size); out.write(tag); out.write(data); out.writeInt(crc.value.toInt())
+        }
+        chunk("IHDR", ByteBuffer.allocate(13).putInt(1).putInt(1).put(byteArrayOf(8, 2, 0, 0, 0)).array())
+        val compressed = ByteArrayOutputStream()
+        DeflaterOutputStream(compressed).use { it.write(byteArrayOf(0, 0xff.toByte(), 0, 0)) }
+        chunk("IDAT", compressed.toByteArray())
+        chunk("IEND", byteArrayOf())
+        return bytes.toByteArray()
+    }
+    private fun <T> value(result: AdapterResult<T>): T = when (result) {
+        is AdapterResult.Value -> result.value
+        else -> throw AssertionError("Expected current successful result: $result")
+    }
+    private fun denied(result: AdapterResult<*>, status: CommandStatus = CommandStatus.DENIED) {
+        assertTrue("Expected refusal: $result", result is AdapterResult.Failed)
+        assertEquals(status, (result as AdapterResult.Failed).status)
+    }
+    private fun prepare(client: SharedAdapter, album: AlbumId?, kind: Kind, op: String,
+                        payload: Payload = Payload()): PreparedCommand =
+        value(client.prepare(album, kind, op, album?.let { value(client.snapshot(it)).revision }, payload))
+    private fun connect(harness: LocalProviderHarness, id: String, reader: SelectedContent? = null): Pair<SharedAdapter, SessionToken> {
+        val token = harness.credential(id)
+        val client = SharedAdapter(harness.transport, reader)
+        client.connect(token)
+        assertEquals(id, value(client.list()).principal.id)
+        return client to token
+    }
+
+    @Test fun realTwoPrincipalLifecyclePartialListingAndRevocation() = LocalProviderHarness().use { h ->
+        val fixture = png()
+        val selection = SelectedContent(SelectedReader { ref -> SelectedBytes(ref, "image/png", fixture.copyOf()) })
+        val (alice, _) = connect(h, "alice")
+        val (bob, _) = connect(h, "bob", selection)
+        val created = value(alice.execute(prepare(alice, null, Kind.CREATE, "create", Payload(title = "Synthetic"))))
+        val album = created.album
+        assertTrue(value(bob.list()).albums.isEmpty())
+        var proof: InviteBearer? = null
+        val invitation = prepare(alice, album, Kind.INVITE, "invite", Payload(target = "invite-ref", inviteRole = Role.CONTRIBUTOR))
+        val invited = value(alice.execute(invitation) { proof = it })
+        val pending = value(bob.redeem(requireNotNull(proof)))
+        assertEquals("invite-ref", pending.reference)
+        assertFalse(invited.toString().contains(requireNotNull(proof).value))
+        proof = null
+        value(bob.execute(prepare(bob, null, Kind.ACCEPT, "accept", Payload(target = pending.reference))))
+        value(bob.list())
+        val contribution = prepare(bob, album, Kind.CONTRIBUTE, "contribute", Payload(selected = listOf("one", "two")))
+        val uploaded = value(bob.execute(contribution))
+        assertEquals(2, uploaded.items.size)
+        val partial = value(alice.snapshot(album, 1))
+        assertFalse(partial.completeItems)
+        assertNull(alice.projection(album).count)
+        value(alice.snapshot(album))
+        assertEquals(2, alice.projection(album).count)
+        val item = ItemId(album, uploaded.items.first())
+        assertArrayEquals(fixture, value(alice.openMedia(item)).bytes)
+        value(bob.snapshot(album))
+        value(alice.execute(prepare(alice, album, Kind.REMOVE_OTHER_ITEM, "remove-item", Payload(target = item.id))))
+        denied(bob.openMedia(item))
+        value(bob.snapshot(album))
+        value(alice.execute(prepare(alice, album, Kind.REMOVE_MEMBER, "remove-member", Payload(target = "bob"))))
+        denied(bob.openMedia(ItemId(album, uploaded.items.last())))
+        assertTrue(bob.projection(album).items.isEmpty())
+        denied(bob.snapshot(album))
+        value(alice.execute(prepare(alice, album, Kind.CLOSE, "close")))
+        assertTrue(value(alice.list()).albums.isEmpty())
+        assertTrue(value(alice.signout()))
+        assertNull(alice.principal())
+    }
+
+    @Test fun realRestartReceiptAndGenerationRejection() = LocalProviderHarness().use { h ->
+        val (alice, originalToken) = connect(h, "alice")
+        val original = prepare(alice, null, Kind.CREATE, "create-recover", Payload(title = "Synthetic"))
+        val created = value(alice.execute(original))
+        val scope = created.album
+        // The same original mutation cannot execute again.
+        denied(alice.execute(original), CommandStatus.CONFLICT)
+        h.restart()
+        val fresh = SharedAdapter(h.transport)
+        fresh.connect(originalToken)
+        value(fresh.list())
+        val revision = value(fresh.snapshot(scope)).revision
+        val rebound = value(fresh.rebind(original))
+        val recovered = value(fresh.recover(rebound, scope, revision))
+        assertTrue(recovered.recovered)
+        assertEquals(created.outcome.revision, recovered.outcome.revision)
+        assertEquals(1, value(fresh.list()).albums.size)
+        val replacement = h.credential("alice")
+        denied(fresh.list())
+        assertNull(fresh.principal())
+        fresh.connect(replacement)
+        assertEquals(2L, value(fresh.list()).principal.generation)
+        h.revoke("alice")
+        denied(fresh.list())
+        assertNull(fresh.principal())
+    }
+
+    @Test fun realTransportLateOldAccountAndOfflineRecovery() = LocalProviderHarness().use { h ->
+        val a = h.credential("alice")
+        val b = h.credential("bob")
+        var switchOnResponse = false
+        var offline = false
+        lateinit var client: SharedAdapter
+        client = SharedAdapter(ProviderTransport { request ->
+            if (offline) throw java.io.IOException("Synthetic transport unavailable")
+            val response = h.transport.execute(request)
+            if (switchOnResponse) {
+                switchOnResponse = false
+                client.connect(b)
+                value(client.list())
+            }
+            response
+        })
+        client.connect(a)
+        value(client.list())
+        h.revoke("alice")
+        switchOnResponse = true
+        assertEquals(AdapterResult.Superseded, client.list())
+        assertEquals("bob", client.principal()?.id)
+        offline = true
+        denied(client.list(), CommandStatus.OFFLINE)
+        assertEquals("bob", client.principal()?.id)
+        offline = false
+        assertEquals("bob", value(client.list()).principal.id)
+    }
+}
