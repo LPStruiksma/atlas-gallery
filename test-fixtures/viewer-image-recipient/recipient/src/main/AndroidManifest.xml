@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Disposable fixture only, never included in the gallery APK. -->
+    <queries><package android:name="nl.atlas.gallery" /></queries>
+    <application android:label="ATLAS recipient proof" android:allowBackup="false"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".RecipientActivity" android:exported="true" android:launchMode="standard">
+            <intent-filter>
+                <action android:name="android.intent.action.ATTACH_DATA" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="image/png" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
