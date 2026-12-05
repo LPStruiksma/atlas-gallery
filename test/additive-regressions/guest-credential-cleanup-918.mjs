@@ -60,3 +60,16 @@ test('guest frame C evidence includes the 200 percent viewer and both landscape 
   assert.match(helper, /PixelCopy\.request\(activity\.window/);
   assert.match(helper, /PixelCopy\.SUCCESS/);
 });
+
+test('viewer exit shares the selection credential IME readiness and single-submit contract (#1504)', () => {
+  const journey = read('app/src/androidTest/java/nl/atlas/gallery/GuestViewJourneyTest.kt');
+  const viewer = journey.slice(journey.indexOf('class GuestViewViewerEntryTest'), journey.indexOf('private object GuestGuardCheck'));
+  const exit = viewer.slice(viewer.indexOf('compose.tap(hasTestTag("atlas-guest-exit"))'));
+  assert.match(exit, /compose\.submitSelectionCredential\(\)/);
+  assert.doesNotMatch(exit, /shell\("input (?:text|keyevent 66)/);
+  assert.ok(exit.indexOf('compose.submitSelectionCredential()') < exit.indexOf('store.boot() == GuestBoot.Owner'));
+  assert.match(exit, /store\.boot\(\) == GuestBoot\.Owner/);
+  const helper = journey.slice(journey.indexOf('private fun ComposeTestRule.submitSelectionCredential()'), journey.indexOf('private fun lockState()'));
+  assert.match(helper, /credentialOnTop\(\) && credentialFocused\(\) && credentialImeShown\(\) && credentialFocused\(\)/);
+  assert.equal((helper.match(/shell\("input keyevent 66"\)/g) || []).length, 1);
+});
