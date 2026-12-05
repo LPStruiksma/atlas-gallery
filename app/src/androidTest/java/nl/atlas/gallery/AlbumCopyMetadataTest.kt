@@ -48,6 +48,13 @@ class AlbumCopyMetadataTest {
             Build.VERSION.SDK_INT == 35 &&
                 (Build.HARDWARE.contains("ranchu", true) || Build.HARDWARE.contains("goldfish", true)) &&
                 (Build.FINGERPRINT.contains("generic", true) || Build.PRODUCT.contains("sdk", true)))
+        val rawGrantState = shell("dumpsys package ${context.packageName}")
+        rawGrantState.chunked(700).forEachIndexed { index, chunk ->
+            Log.i("ATLAS_PERF10", "COPY-1 post-install package state [$index] $chunk")
+        }
+        assertEquals("Ordinary suite must start denied after Gradle installation",
+            PackageManager.PERMISSION_DENIED,
+            context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION))
         if (context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.READ_MEDIA_IMAGES)
         }
