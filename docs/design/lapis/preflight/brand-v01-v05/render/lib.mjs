@@ -199,7 +199,7 @@ export function focus(n, x, y) {
 }
 export function reach(fromY = 1380) {
   return `<g data-annot="reach"><path d="M${VW} ${fromY} A 980 980 0 0 0 ${150} ${VH - NAV}" fill="none" stroke="${ANNOT}" stroke-width="5" stroke-dasharray="4 14" stroke-linecap="round" opacity="0.85"/>` +
-    `${text(VW - 24, fromY - 18, 'reach', { size: 26, weight: 700, fill: ANNOT, anchor: 'end' })}</g>`;
+    `</g>`;
 }
 export function gesture(x1, y1, x2, y2) {
   return `<g data-annot="gesture"><circle cx="${x1}" cy="${y1}" r="34" fill="none" stroke="${ANNOT}" stroke-width="6"/>` +
@@ -229,8 +229,7 @@ export function ime(t, y = VH - IME, w = VW, label = 'Assumed IME, 280 dp (840 p
   });
   s += rect(12 + kw * 2 + 6, y + 480, kw * 6 - 12, 126, t.imeKey, 14);
   s += rect(12 + kw * 8 + 6, y + 480, kw * 2 - 12, 126, t.fill, 14);
-  s += text(w / 2, y + VH - y - 60, label, { size: 24, weight: 600, fill: ANNOT, anchor: 'middle' });
-  return s;
+  return `<g data-ime="${esc(label)}">${s}</g>`;
 }
 
 // Material-like buttons with Quiet Frame tokens. Visual height 48 dp == hit height.
@@ -262,7 +261,7 @@ export function loadingArc(cx, cy, t, progress = 0.58) {
 
 // ---------- panel ----------
 // notes: [{ h: 'Heading', items: ['line', ...] }]; focusList: ['label', ...]
-export function panel({ id, child, state, theme, notes = [], focusList = [], body, w = VW, h = VH, landscape = false }) {
+export function panel({ id, child, state, theme, notes = [], focusList = [], focusStart = 1, body, w = VW, h = VH, landscape = false }) {
   // The public text guard reads one-line SVGs; synthetic coordinates are declared here.
   const allow = body.includes('52.37000') ? ' Location value is a synthetic public city-centre coordinate (guard: allow-public).' : '';
   const W = landscape ? w : w + GUTTER;
@@ -274,15 +273,19 @@ export function panel({ id, child, state, theme, notes = [], focusList = [], bod
   const colW = landscape ? (gw - 80) / 3 : gw - 56;
   let col = 0, cx = gx + 28, cy = gy + 56;
   const lineH = 34, size = 25;
-  g += text(cx, cy, `${child.toUpperCase()} ${state}`, { size: 30, weight: 700, fill: '#1A1A1A' });
-  cy += 40;
-  g += text(cx, cy, `${theme} theme. Synthetic proposal, not a screenshot.`, { size: 23, fill: '#555' });
-  cy += 50;
+  g += text(cx, cy, child.toUpperCase(), { size: 30, weight: 700, fill: '#1A1A1A' }); cy += 38;
+  for (const wl of wrap(state, colW, 26, SANS, 700)) { g += text(cx, cy, wl, { size: 26, weight: 700, fill: '#1A1A1A' }); cy += 34; }
+  for (const wl of wrap(`${theme} theme. Synthetic proposal, not a screenshot.`, colW, 23)) { g += text(cx, cy, wl, { size: 23, fill: '#555' }); cy += 30; }
+  cy += 20;
   const legend = [`dashed = proposed 48 dp hit bound (144 px at assumed 3 px/dp)`, `numbers = proposed TalkBack focus order`];
+  if (body.includes('data-annot="reach"')) legend.push('dotted arc = assumed right-thumb reach');
+  if (body.includes('data-annot="cutout"')) legend.push('tinted strip = assumed display cutout inset');
+  const imeM = body.match(/data-ime="([^"]+)"/);
+  if (imeM) notes = [...notes, { h: 'Keyboard', items: [`${imeM[1]}. Drawn keyboard is a stand-in for the system IME, not app chrome.`] }];
   for (const l of legend) for (const wl of wrap(l, colW, 23)) { g += text(cx, cy, wl, { size: 23, fill: ANNOT, weight: 600 }); cy += 30; }
   cy += 20;
   const blocks = [];
-  if (focusList.length) blocks.push({ h: 'Focus order', items: focusList.map((f, i) => `${i + 1}. ${f}`) });
+  if (focusList.length) blocks.push({ h: 'Focus order', items: focusList.map((f, i) => `${i + focusStart}. ${f}`) });
   blocks.push(...notes);
   const maxY = H - 40;
   for (const b of blocks) {

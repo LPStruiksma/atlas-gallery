@@ -18,12 +18,13 @@ Review item 1 (rendered inspection): done at the exact head, nits above are non-
 
 ## State panels (#1488)
 
-Method: `render/build.mjs` generates 49 states × 2 themes = 98 SVG panels from `render/lib.mjs` and the per-child state files; `render/png.mjs` opens each SVG inline in Chromium (Playwright) at its own size, device scale 1, with the bundled Funnel Display and Funnel Sans fonts loaded from `app/src/main/res/font/` (font load confirmed in 98 of 98 panels, see `states/render-index.json`), then palette-quantises to 256 colours with Pillow. Panels are 1540 × 2340 (1080 × 2340 app viewport + 460 px annotation board) or 2340 × 1840 for the landscape panel (2340 × 1080 viewport + board below).
+Method: `render/build.mjs` generates 50 states × 2 themes = 100 SVG panels from `render/lib.mjs` and the per-child state files; `render/png.mjs` opens each SVG inline in Chromium (Playwright) at its own size, device scale 1, with the bundled Funnel Display and Funnel Sans fonts loaded from `app/src/main/res/font/` (font load confirmed in 100 of 100 panels), then palette-quantises to 256 colours with Pillow. Panels are 1540 × 2340 (1080 × 2340 app viewport + 460 px annotation board) or 2340 × 1840 for the landscape panel (2340 × 1080 viewport + board below).
 
-Checks done by the author (not an independent review):
-- `build.mjs` flags any panel whose annotation text overflows its board; the final run reports none.
-- SVG output is byte-identical on two consecutive runs (sha256 of all SVGs compared).
-- Visual pass over all five overview sheets and native-size crops of V01 a, V02 a/c/e/g/h, V03 k, V04 c/d, V05 a/d/i. Fixed during that pass: wrong focus-number placement in V02 a, identical face crops (now varied framing/background per crop), status clock hidden by the landscape cutout, annotation overflow in V01 a.
-- Contrast is judged visually against the v3 token table, not computed per composition.
+Automated checks:
+- `build.mjs` flags annotation text that runs past the bottom of its board.
+- `png.mjs` measures every text element with the real Funnel metrics (`getBBox`) and reports board text past the panel edge or app text past the viewport; result per panel in `states/render-index.json` (`clippedText`), non-zero exit if any. Final run: 0 panels with clipped text. The check reproduces the clipped board subtitle Review found at 8e25faa.
+- SVG output is byte-identical on two consecutive runs.
 
-Known limits: the V01 and V02 viewer panels are near-identical across themes because the viewer is black in both (only the More menu and the Settings dialog change). Text widths in the generator are approximated for wrapping; the PNGs show the real Funnel metrics, so wrapped lines can sit slightly short of the margin. Nothing here is a runtime screenshot; 200% type, IME, insets, TalkBack and gestures still need device evidence in each child's implementation.
+Visual pass by the author (not an independent review): all five overview sheets plus native crops of V01 a, V02 a/c/e/g/h, V03 k, V04 c/d/h, V05 a/d/i/i2. Fixed in that pass: focus-number placement (V02 a), identical face crops, landscape clock under the cutout, board overflow (V01 a). Fixed after Review 8e25faa: wrapped board header, IME/reach/cutout explanations moved from the viewport to the board, split preview redrawn as the real scrolling list with counts and Move selected face to Unsure. Contrast is judged visually against the v3 table, not computed.
+
+Known limits: V01 and V02 viewer panels look alike across themes because the viewer is black in both. Nothing here is a runtime screenshot; 200% type, IME, insets, TalkBack and gestures still need device evidence in each child's implementation.

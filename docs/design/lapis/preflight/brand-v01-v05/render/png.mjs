@@ -35,9 +35,27 @@ for (const child of [...new Set(index.map((e) => e.child))]) {
     await page.setContent(`<!doctype html><html><head><style>${CSS}</style></head><body>${svg}</body></html>`);
     await page.evaluate(async () => { await document.fonts.load("700 40px 'Funnel Display'"); await document.fonts.load("40px 'Funnel Sans'"); await document.fonts.load("600 40px 'Funnel Sans'"); await document.fonts.ready; });
     const fontsOk = await page.evaluate(() => document.fonts.check("40px 'Funnel Sans'") && document.fonts.check("40px 'Funnel Display'"));
+    // Measure real text extents (Funnel metrics): board text past the panel edge,
+    // or app text past the viewport, is reported as clipped.
+    const clipped = await page.evaluate(() => {
+      const svg = document.querySelector('svg');
+      const W = +svg.getAttribute('width');
+      const vp = svg.querySelector('g[data-viewport]');
+      const [vw, vh] = vp.getAttribute('data-viewport').split('x').map(Number);
+      const out = [];
+      for (const t of svg.querySelectorAll('text')) {
+        const b = t.getBBox();
+        const inVp = vp.contains(t);
+        const limit = inVp ? vw : W;
+        if (inVp && b.y > vh) continue; // below a portrait viewport is never drawn
+        if (b.x + b.width > limit + 1 || b.x < -1) out.push(`${inVp ? 'viewport' : 'board'}: ${t.textContent.slice(0, 60)}`);
+      }
+      return out;
+    });
     const out = path.join(STATES, e.svg.replace(/\.svg$/, '.png'));
     await page.screenshot({ path: out, clip: { x: 0, y: 0, width: +w, height: +h } });
-    report.push({ ...e, png: e.svg.replace(/\.svg$/, '.png'), width: +w, height: +h, fontsOk });
+    report.push({ ...e, png: e.svg.replace(/\.svg$/, '.png'), width: +w, height: +h, fontsOk, clippedText: clipped });
+    if (clipped.length) console.error(`clipped text in ${e.svg}:\n  ${clipped.join('\n  ')}`);
   }
   // Overview: light row above dark row, 25% scale.
   const states = [...new Set(entries.map((e) => e.state))];
@@ -59,4 +77,6 @@ console.log(q.status === 0 ? 'quantised to 256 colours' : `quantise skipped (exi
 const prev = fs.existsSync(path.join(STATES, 'render-index.json')) ? JSON.parse(fs.readFileSync(path.join(STATES, 'render-index.json'), 'utf8')) : [];
 const merged = [...prev.filter((p) => !report.some((r) => r.svg === p.svg)), ...report].sort((a, b) => a.svg.localeCompare(b.svg));
 fs.writeFileSync(path.join(STATES, 'render-index.json'), JSON.stringify(merged, null, 1) + '\n');
-console.log(`rendered ${report.length} PNGs; fonts loaded in ${report.filter((r) => r.fontsOk).length}`);
+const nClip = report.filter((r) => r.clippedText.length).length;
+console.log(`rendered ${report.length} PNGs; fonts loaded in ${report.filter((r) => r.fontsOk).length}; panels with clipped text: ${nClip}`);
+if (nClip) process.exitCode = 1;

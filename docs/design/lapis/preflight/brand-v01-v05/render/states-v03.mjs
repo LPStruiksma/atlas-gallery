@@ -205,7 +205,7 @@ export function v03(theme, t) {
     const colW = (LW - CUT - 48 - 72 - 48) / 2;
     PEOPLE.slice(0, 2).forEach((p, i) => { s += personRow(t, T, CUT + 48 + i * (colW + 72), 300, colW, { ...p }).svg; });
     s += navBar(t.ink, LW, LH);
-    s += `<rect x="0" y="0" width="${CUT}" height="${LH}" fill="${ANNOT}" opacity="0.10"/>` + text(CUT / 2, LH / 2, 'cutout', { size: 22, fill: ANNOT, anchor: 'middle', weight: 700 });
+    s += `<rect x="0" y="0" width="${CUT}" height="${LH}" fill="${ANNOT}" opacity="0.10" data-annot="cutout"/>`;
     add('k-landscape', s, ['Back', 'People', 'Sort', 'Search', 'More', 'Rows, left column then right'], [
       { h: 'State', items: ['Landscape 2340 x 1080 with an assumed 96 px display-cutout inset on the left (tinted). Content stays inside safe drawing insets; rows flow in two columns; header compacts the title onto the top bar.', 'Assumption only: cutout side, size and nav inset differ per device and rotation.'] },
       { h: 'Focus', items: ['Reading order goes row by row: left column item, then right column item.'] },

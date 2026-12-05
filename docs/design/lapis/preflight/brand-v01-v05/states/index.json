@@ -641,11 +641,19 @@
  },
  {
   "child": "v05",
-  "state": "i-split-preview",
+  "state": "i-split-preview-top",
   "theme": "light",
-  "svg": "v05/i-split-preview-light.svg",
+  "svg": "v05/i-split-preview-top-light.svg",
   "landscape": false,
-  "summary": "Split preview with two suggested groups and an Unsure set (SplitPreviewScreen.kt). Face 4 of group 1 is selected (v3 sphere with halo) and can move to another group or to Unsure; Cancel / Adjust / Accept stay pinned in the thumb zone."
+  "summary": "Split preview, top of the existing scrolling list (SplitPreviewScreen.kt ~L84-L135). Count line and each group card keep their counts. Faces are one row each (crop + \"Face N\"), every row its own focus stop and 48 dp+ target. Face 4 is selected (v3 sphere with 2 dp halo plus \"Selected face 4\" text)."
+ },
+ {
+  "child": "v05",
+  "state": "i2-split-preview-scrolled",
+  "theme": "light",
+  "svg": "v05/i2-split-preview-scrolled-light.svg",
+  "landscape": false,
+  "summary": "Same split preview scrolled down: Group 2 with its count and move button, the Unsure card with both faces and the existing \"Move selected face to Unsure\" (onMoveFace(handle, null)), shown because a face is selected and Unsure is not empty."
  },
  {
   "child": "v05",
@@ -745,11 +753,19 @@
  },
  {
   "child": "v05",
-  "state": "i-split-preview",
+  "state": "i-split-preview-top",
   "theme": "dark",
-  "svg": "v05/i-split-preview-dark.svg",
+  "svg": "v05/i-split-preview-top-dark.svg",
   "landscape": false,
-  "summary": "Split preview with two suggested groups and an Unsure set (SplitPreviewScreen.kt). Face 4 of group 1 is selected (v3 sphere with halo) and can move to another group or to Unsure; Cancel / Adjust / Accept stay pinned in the thumb zone."
+  "summary": "Split preview, top of the existing scrolling list (SplitPreviewScreen.kt ~L84-L135). Count line and each group card keep their counts. Faces are one row each (crop + \"Face N\"), every row its own focus stop and 48 dp+ target. Face 4 is selected (v3 sphere with 2 dp halo plus \"Selected face 4\" text)."
+ },
+ {
+  "child": "v05",
+  "state": "i2-split-preview-scrolled",
+  "theme": "dark",
+  "svg": "v05/i2-split-preview-scrolled-dark.svg",
+  "landscape": false,
+  "summary": "Same split preview scrolled down: Group 2 with its count and move button, the Unsure card with both faces and the existing \"Move selected face to Unsure\" (onMoveFace(handle, null)), shown because a face is selected and Unsure is not empty."
  },
  {
   "child": "v05",

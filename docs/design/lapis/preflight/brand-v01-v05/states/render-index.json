@@ -5,10 +5,12 @@
   "theme": "dark",
   "svg": "v01/a-chrome-revealed-dark.svg",
   "landscape": false,
+  "summary": "Photo 4.812 of 12.305, chrome visible.",
   "png": "v01/a-chrome-revealed-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -16,10 +18,12 @@
   "theme": "light",
   "svg": "v01/a-chrome-revealed-light.svg",
   "landscape": false,
+  "summary": "Photo 4.812 of 12.305, chrome visible.",
   "png": "v01/a-chrome-revealed-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -27,10 +31,12 @@
   "theme": "dark",
   "svg": "v01/b-chrome-hidden-dark.svg",
   "landscape": false,
+  "summary": "A single tap on the photo hides chrome and filmstrip; another tap shows them (existing toggle, GalleryViewer.kt ~L1770-L1780).",
   "png": "v01/b-chrome-hidden-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -38,10 +44,12 @@
   "theme": "light",
   "svg": "v01/b-chrome-hidden-light.svg",
   "landscape": false,
+  "summary": "A single tap on the photo hides chrome and filmstrip; another tap shows them (existing toggle, GalleryViewer.kt ~L1770-L1780).",
   "png": "v01/b-chrome-hidden-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -49,10 +57,12 @@
   "theme": "dark",
   "svg": "v01/c-more-menu-dark.svg",
   "landscape": false,
+  "summary": "More photo actions opened. Items are the existing DropdownMenu entries (GalleryViewer.kt ~L1000-L1018). No new item.",
   "png": "v01/c-more-menu-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -60,10 +70,12 @@
   "theme": "light",
   "svg": "v01/c-more-menu-light.svg",
   "landscape": false,
+  "summary": "More photo actions opened. Items are the existing DropdownMenu entries (GalleryViewer.kt ~L1000-L1018). No new item.",
   "png": "v01/c-more-menu-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -71,10 +83,12 @@
   "theme": "dark",
   "svg": "v01/d-video-last-item-dark.svg",
   "landscape": false,
+  "summary": "Last item of the library is a video. The strip centres the last tile (content padding), so nothing sits to its right. More is absent because AI Edit is photo-only.",
   "png": "v01/d-video-last-item-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -82,10 +96,12 @@
   "theme": "light",
   "svg": "v01/d-video-last-item-light.svg",
   "landscape": false,
+  "summary": "Last item of the library is a video. The strip centres the last tile (content padding), so nothing sits to its right. More is absent because AI Edit is photo-only.",
   "png": "v01/d-video-last-item-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -93,10 +109,12 @@
   "theme": "dark",
   "svg": "v01/e-filmstrip-drag-dark.svg",
   "landscape": false,
+  "summary": "Finger dragging the filmstrip left (annotation arrow). The strip is a LazyRow with snap fling; only visible items are composed, so a 12.305-item library scrolls without a position bar.",
   "png": "v01/e-filmstrip-drag-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -104,10 +122,12 @@
   "theme": "light",
   "svg": "v01/e-filmstrip-drag-light.svg",
   "landscape": false,
+  "summary": "Finger dragging the filmstrip left (annotation arrow). The strip is a LazyRow with snap fling; only visible items are composed, so a 12.305-item library scrolls without a position bar.",
   "png": "v01/e-filmstrip-drag-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -115,10 +135,12 @@
   "theme": "dark",
   "svg": "v01/f-cannot-open-dark.svg",
   "landscape": false,
+  "summary": "Decode failed or the grant was revoked. Existing copy \"Can’t open photo\" (GalleryViewer.kt ~L1838) centred on the mist track; no new retry action.",
   "png": "v01/f-cannot-open-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -126,10 +148,12 @@
   "theme": "light",
   "svg": "v01/f-cannot-open-light.svg",
   "landscape": false,
+  "summary": "Decode failed or the grant was revoked. Existing copy \"Can’t open photo\" (GalleryViewer.kt ~L1838) centred on the mist track; no new retry action.",
   "png": "v01/f-cannot-open-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -137,10 +161,12 @@
   "theme": "dark",
   "svg": "v01/g-loading-dark.svg",
   "landscape": false,
+  "summary": "Before the first frame: the media area shows the plain mist track; chrome and filmstrip are already usable.",
   "png": "v01/g-loading-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -148,10 +174,12 @@
   "theme": "light",
   "svg": "v01/g-loading-light.svg",
   "landscape": false,
+  "summary": "Before the first frame: the media area shows the plain mist track; chrome and filmstrip are already usable.",
   "png": "v01/g-loading-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -159,10 +187,12 @@
   "theme": "dark",
   "svg": "v01/h-text-200-dark.svg",
   "landscape": false,
+  "summary": "System font size 200% with the More menu open. Rows grow to 80 dp; labels may wrap; the menu becomes wider and scrolls if it would pass the slab.",
   "png": "v01/h-text-200-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -170,10 +200,12 @@
   "theme": "light",
   "svg": "v01/h-text-200-light.svg",
   "landscape": false,
+  "summary": "System font size 200% with the More menu open. Rows grow to 80 dp; labels may wrap; the menu becomes wider and scrolls if it would pass the slab.",
   "png": "v01/h-text-200-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -181,10 +213,12 @@
   "theme": "dark",
   "svg": "v01/i-reduced-motion-dark.svg",
   "landscape": false,
+  "summary": "Remove animations is on. After tapping the next tile, the new photo, white ring and sphere appear in the same frame: no Lift, no fade, no slide.",
   "png": "v01/i-reduced-motion-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v01",
@@ -192,10 +226,12 @@
   "theme": "light",
   "svg": "v01/i-reduced-motion-light.svg",
   "landscape": false,
+  "summary": "Remove animations is on. After tapping the next tile, the new photo, white ring and sphere appear in the same frame: no Lift, no fade, no slide.",
   "png": "v01/i-reduced-motion-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v02",
@@ -203,10 +239,12 @@
   "theme": "dark",
   "svg": "v02/a-settled-full-dark.svg",
   "landscape": false,
+  "summary": "Details settled after swipe-up on a photo with full EXIF and GPS. Photo slides up and stays visible above the facts.",
   "png": "v02/a-settled-full-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v02",
@@ -214,10 +252,12 @@
   "theme": "light",
   "svg": "v02/a-settled-full-light.svg",
   "landscape": false,
+  "summary": "Details settled after swipe-up on a photo with full EXIF and GPS. Photo slides up and stays visible above the facts.",
   "png": "v02/a-settled-full-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v02",
@@ -225,10 +265,12 @@
   "theme": "dark",
   "svg": "v02/b-partial-drag-dark.svg",
   "landscape": false,
+  "summary": "Mid swipe-up: the photo moves with the finger and the facts follow from below on the same black ground. Releasing below the threshold returns to the photo.",
   "png": "v02/b-partial-drag-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v02",
@@ -236,10 +278,12 @@
   "theme": "light",
   "svg": "v02/b-partial-drag-light.svg",
   "landscape": false,
+  "summary": "Mid swipe-up: the photo moves with the finger and the facts follow from below on the same black ground. Releasing below the threshold returns to the photo.",
   "png": "v02/b-partial-drag-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v02",
@@ -247,10 +291,12 @@
   "theme": "dark",
   "svg": "v02/c-absent-exif-loading-dark.svg",
   "landscape": false,
+  "summary": "No EXIF and no GPS: there is no capture date line and the Camera details section is omitted entirely (existing behaviour), not shown with empty values.",
   "png": "v02/c-absent-exif-loading-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v02",
@@ -258,10 +304,12 @@
   "theme": "light",
   "svg": "v02/c-absent-exif-loading-light.svg",
   "landscape": false,
+  "summary": "No EXIF and no GPS: there is no capture date line and the Camera details section is omitted entirely (existing behaviour), not shown with empty values.",
   "png": "v02/c-absent-exif-loading-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v02",
@@ -269,10 +317,12 @@
   "theme": "dark",
   "svg": "v02/d-unavailable-dark.svg",
   "landscape": false,
+  "summary": "The MediaStore grant was revoked or the provider refused width/height: Resolution \"Unavailable\", missing name \"Unnamed item\", negative size \"Unknown\", Path row omitted (existing ViewerDetailsFacts/ViewerDetailsSheet copy).",
   "png": "v02/d-unavailable-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v02",
@@ -280,10 +330,12 @@
   "theme": "light",
   "svg": "v02/d-unavailable-light.svg",
   "landscape": false,
+  "summary": "The MediaStore grant was revoked or the provider refused width/height: Resolution \"Unavailable\", missing name \"Unnamed item\", negative size \"Unknown\", Path row omitted (existing ViewerDetailsFacts/ViewerDetailsSheet copy).",
   "png": "v02/d-unavailable-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v02",
@@ -291,10 +343,12 @@
   "theme": "dark",
   "svg": "v02/e-text-200-long-dark.svg",
   "landscape": false,
+  "summary": "200% system font, scrolled to the top of the facts. Long filename and path wrap onto several lines; nothing is ellipsised.",
   "png": "v02/e-text-200-long-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v02",
@@ -302,10 +356,12 @@
   "theme": "light",
   "svg": "v02/e-text-200-long-light.svg",
   "landscape": false,
+  "summary": "200% system font, scrolled to the top of the facts. Long filename and path wrap onto several lines; nothing is ellipsised.",
   "png": "v02/e-text-200-long-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v02",
@@ -313,10 +369,12 @@
   "theme": "dark",
   "svg": "v02/f-video-ai-people-dark.svg",
   "landscape": false,
+  "summary": "A video that is also an AI-edit original: existing \"Edited with AI\" row, \"AI versions (2) Saved AI edits\" lineage row, and the Video details section (Duration, Codec, Frame rate). Camera details never show for video.",
   "png": "v02/f-video-ai-people-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v02",
@@ -324,10 +382,12 @@
   "theme": "light",
   "svg": "v02/f-video-ai-people-light.svg",
   "landscape": false,
+  "summary": "A video that is also an AI-edit original: existing \"Edited with AI\" row, \"AI versions (2) Saved AI edits\" lineage row, and the Video details section (Duration, Codec, Frame rate). Camera details never show for video.",
   "png": "v02/f-video-ai-people-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v02",
@@ -335,10 +395,12 @@
   "theme": "dark",
   "svg": "v02/g-settings-dialog-dark.svg",
   "landscape": false,
+  "summary": "Settings > Advanced > Photo details count dialog with a huge library (48.213 photos). Separate from the viewer details; uses the mist secondary surface with 22 dp corners.",
   "png": "v02/g-settings-dialog-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v02",
@@ -346,10 +408,12 @@
   "theme": "light",
   "svg": "v02/g-settings-dialog-light.svg",
   "landscape": false,
+  "summary": "Settings > Advanced > Photo details count dialog with a huge library (48.213 photos). Separate from the viewer details; uses the mist secondary surface with 22 dp corners.",
   "png": "v02/g-settings-dialog-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v02",
@@ -357,10 +421,12 @@
   "theme": "dark",
   "svg": "v02/h-settings-dialog-200-dark.svg",
   "landscape": false,
+  "summary": "200% system font. The dialog grows to the safe area; its content scrolls (scroll indicator at right) while Close stays pinned and visible above the nav inset.",
   "png": "v02/h-settings-dialog-200-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v02",
@@ -368,10 +434,12 @@
   "theme": "light",
   "svg": "v02/h-settings-dialog-200-light.svg",
   "landscape": false,
+  "summary": "200% system font. The dialog grows to the safe area; its content scrolls (scroll indicator at right) while Close stays pinned and visible above the nav inset.",
   "png": "v02/h-settings-dialog-200-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -379,10 +447,12 @@
   "theme": "dark",
   "svg": "v03/a-populated-68-dark.svg",
   "landscape": false,
+  "summary": "Opened from Collections with 68 people. The list is lazy and scrolls; a thin system scroll indicator appears only while scrolling.",
   "png": "v03/a-populated-68-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -390,10 +460,12 @@
   "theme": "light",
   "svg": "v03/a-populated-68-light.svg",
   "landscape": false,
+  "summary": "Opened from Collections with 68 people. The list is lazy and scrolls; a thin system scroll indicator appears only while scrolling.",
   "png": "v03/a-populated-68-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -401,10 +473,12 @@
   "theme": "dark",
   "svg": "v03/b-sort-sheet-dark.svg",
   "landscape": false,
+  "summary": "Sort people sheet with all ten existing choices: five keys (media count, name, most recent, first appearance, random) in both directions (PeopleSortSheet). Selected choice shows the filled radio and is announced \"selected\".",
   "png": "v03/b-sort-sheet-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -412,10 +486,12 @@
   "theme": "light",
   "svg": "v03/b-sort-sheet-light.svg",
   "landscape": false,
+  "summary": "Sort people sheet with all ten existing choices: five keys (media count, name, most recent, first appearance, random) in both directions (PeopleSortSheet). Selected choice shows the filled radio and is announced \"selected\".",
   "png": "v03/b-sort-sheet-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -423,10 +499,12 @@
   "theme": "dark",
   "svg": "v03/c-search-ime-dark.svg",
   "landscape": false,
+  "summary": "Search opened from the header; keyboard up. Matches filter by name as you type (existing scopedNameMatches); unnamed groups are not matched.",
   "png": "v03/c-search-ime-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -434,10 +512,12 @@
   "theme": "light",
   "svg": "v03/c-search-ime-light.svg",
   "landscape": false,
+  "summary": "Search opened from the header; keyboard up. Matches filter by name as you type (existing scopedNameMatches); unnamed groups are not matched.",
   "png": "v03/c-search-ime-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -445,10 +525,12 @@
   "theme": "dark",
   "svg": "v03/d-no-match-ime-dark.svg",
   "landscape": false,
+  "summary": "No name matches. Existing empty title \"No matching people\" (one line, no extra action). Clear or Whole library are the next steps, both already on screen.",
   "png": "v03/d-no-match-ime-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -456,10 +538,12 @@
   "theme": "light",
   "svg": "v03/d-no-match-ime-light.svg",
   "landscape": false,
+  "summary": "No name matches. Existing empty title \"No matching people\" (one line, no extra action). Clear or Whole library are the next steps, both already on screen.",
   "png": "v03/d-no-match-ime-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -467,10 +551,12 @@
   "theme": "dark",
   "svg": "v03/e-empty-ready-dark.svg",
   "landscape": false,
+  "summary": "Nothing scanned yet and a scan may start (phase READY and mayStartScan). Existing title \"No people\" with the existing \"Discover faces\" action; status line \"Not started\".",
   "png": "v03/e-empty-ready-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -478,10 +564,12 @@
   "theme": "light",
   "svg": "v03/e-empty-ready-light.svg",
   "landscape": false,
+  "summary": "Nothing scanned yet and a scan may start (phase READY and mayStartScan). Existing title \"No people\" with the existing \"Discover faces\" action; status line \"Not started\".",
   "png": "v03/e-empty-ready-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -489,10 +577,12 @@
   "theme": "dark",
   "svg": "v03/f-permission-denied-dark.svg",
   "landscape": false,
+  "summary": "Photo access was denied or revoked. Status \"Permission required\" (PeopleStatusCopy.kt). No Discover faces button and no Scan now in the menu (both gated off).",
   "png": "v03/f-permission-denied-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -500,10 +590,12 @@
   "theme": "light",
   "svg": "v03/f-permission-denied-light.svg",
   "landscape": false,
+  "summary": "Photo access was denied or revoked. Status \"Permission required\" (PeopleStatusCopy.kt). No Discover faces button and no Scan now in the menu (both gated off).",
   "png": "v03/f-permission-denied-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -511,10 +603,12 @@
   "theme": "dark",
   "svg": "v03/g-scanning-dark.svg",
   "landscape": false,
+  "summary": "Scan running with people already found. The held sphere sits on its arc beside a plain count; no bar or banner (BRAND-L4 PeopleScanProgress).",
   "png": "v03/g-scanning-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -522,10 +616,12 @@
   "theme": "light",
   "svg": "v03/g-scanning-light.svg",
   "landscape": false,
+  "summary": "Scan running with people already found. The held sphere sits on its arc beside a plain count; no bar or banner (BRAND-L4 PeopleScanProgress).",
   "png": "v03/g-scanning-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -533,10 +629,12 @@
   "theme": "dark",
   "svg": "v03/h-paused-dark.svg",
   "landscape": false,
+  "summary": "Scan paused (by the user, battery or charger rules). Status shows the existing phase word: Paused, Waiting for charger, Battery low or Storage low.",
   "png": "v03/h-paused-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -544,10 +642,12 @@
   "theme": "light",
   "svg": "v03/h-paused-light.svg",
   "landscape": false,
+  "summary": "Scan paused (by the user, battery or charger rules). Status shows the existing phase word: Paused, Waiting for charger, Battery low or Storage low.",
   "png": "v03/h-paused-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -555,10 +655,12 @@
   "theme": "dark",
   "svg": "v03/i-needs-attention-dark.svg",
   "landscape": false,
+  "summary": "The scan failed. Existing status \"Needs attention\"; the people already found stay listed and nothing changes.",
   "png": "v03/i-needs-attention-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -566,10 +668,12 @@
   "theme": "light",
   "svg": "v03/i-needs-attention-light.svg",
   "landscape": false,
+  "summary": "The scan failed. Existing status \"Needs attention\"; the people already found stay listed and nothing changes.",
   "png": "v03/i-needs-attention-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -577,10 +681,12 @@
   "theme": "dark",
   "svg": "v03/j-text-200-long-dark.svg",
   "landscape": false,
+  "summary": "200% system font with long names. Names wrap onto two lines; count and date stay on their own lines; the strip shortens to 200 px but keeps real shapes. Rows grow; nothing is ellipsised.",
   "png": "v03/j-text-200-long-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -588,10 +694,12 @@
   "theme": "light",
   "svg": "v03/j-text-200-long-light.svg",
   "landscape": false,
+  "summary": "200% system font with long names. Names wrap onto two lines; count and date stay on their own lines; the strip shortens to 200 px but keeps real shapes. Rows grow; nothing is ellipsised.",
   "png": "v03/j-text-200-long-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -599,10 +707,12 @@
   "theme": "dark",
   "svg": "v03/k-landscape-dark.svg",
   "landscape": true,
+  "summary": "Landscape 2340 x 1080 with an assumed 96 px display-cutout inset on the left (tinted). Content stays inside safe drawing insets; rows flow in two columns; header compacts the title onto the top bar.",
   "png": "v03/k-landscape-dark.png",
   "width": 2340,
   "height": 1840,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v03",
@@ -610,10 +720,12 @@
   "theme": "light",
   "svg": "v03/k-landscape-light.svg",
   "landscape": true,
+  "summary": "Landscape 2340 x 1080 with an assumed 96 px display-cutout inset on the left (tinted). Content stays inside safe drawing insets; rows flow in two columns; header compacts the title onto the top bar.",
   "png": "v03/k-landscape-light.png",
   "width": 2340,
   "height": 1840,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v04",
@@ -621,10 +733,12 @@
   "theme": "dark",
   "svg": "v04/a-person-page-dark.svg",
   "landscape": false,
+  "summary": "Separate person page (not combined with the chooser or dialog). 4.812 photos in a lazy, justified real-shape grid; it scrolls without a new jump control.",
   "png": "v04/a-person-page-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v04",
@@ -632,10 +746,12 @@
   "theme": "light",
   "svg": "v04/a-person-page-light.svg",
   "landscape": false,
+  "summary": "Separate person page (not combined with the chooser or dialog). 4.812 photos in a lazy, justified real-shape grid; it scrolls without a new jump control.",
   "png": "v04/a-person-page-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v04",
@@ -643,10 +759,12 @@
   "theme": "dark",
   "svg": "v04/b-menu-dark.svg",
   "landscape": false,
+  "summary": "Existing menu routes, unchanged and in the existing order: Edit name (Add name when unnamed), Change profile picture, Merge with…, Remove from this person (turns the grid into a selection with Cancel and \"N selected\"), Hide this person (Show this person when hidden).",
   "png": "v04/b-menu-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v04",
@@ -654,10 +772,12 @@
   "theme": "light",
   "svg": "v04/b-menu-light.svg",
   "landscape": false,
+  "summary": "Existing menu routes, unchanged and in the existing order: Edit name (Add name when unnamed), Change profile picture, Merge with…, Remove from this person (turns the grid into a selection with Cancel and \"N selected\"), Hide this person (Show this person when hidden).",
   "png": "v04/b-menu-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v04",
@@ -665,10 +785,12 @@
   "theme": "dark",
   "svg": "v04/c-no-name-same-person-dark.svg",
   "landscape": false,
+  "summary": "Unnamed person with 3 photos: title reads \"Add name\" and opens naming (existing). The open \"Same person?\" question for this person sits under the header with No / Yes (#580).",
   "png": "v04/c-no-name-same-person-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v04",
@@ -676,10 +798,12 @@
   "theme": "light",
   "svg": "v04/c-no-name-same-person-light.svg",
   "landscape": false,
+  "summary": "Unnamed person with 3 photos: title reads \"Add name\" and opens naming (existing). The open \"Same person?\" question for this person sits under the header with No / Yes (#580).",
   "png": "v04/c-no-name-same-person-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v04",
@@ -687,10 +811,12 @@
   "theme": "dark",
   "svg": "v04/d-chooser-many-dark.svg",
   "landscape": false,
+  "summary": "Full-screen face-crop chooser opened from the menu. Host supplies only current permission-gated face crops (photos and video frames). Adaptive 112 dp grid gives two columns on this width; it scrolls for many faces.",
   "png": "v04/d-chooser-many-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v04",
@@ -698,10 +824,12 @@
   "theme": "light",
   "svg": "v04/d-chooser-many-light.svg",
   "landscape": false,
+  "summary": "Full-screen face-crop chooser opened from the menu. Host supplies only current permission-gated face crops (photos and video frames). Adaptive 112 dp grid gives two columns on this width; it scrolls for many faces.",
   "png": "v04/d-chooser-many-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v04",
@@ -709,10 +837,12 @@
   "theme": "dark",
   "svg": "v04/e-chooser-one-automatic-dark.svg",
   "landscape": false,
+  "summary": "Only one face crop available and the picture is automatic: no \"Use automatic\" button (it appears only when a custom picture is set and the host allows reset). Nothing is selected yet.",
   "png": "v04/e-chooser-one-automatic-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v04",
@@ -720,10 +850,12 @@
   "theme": "light",
   "svg": "v04/e-chooser-one-automatic-light.svg",
   "landscape": false,
+  "summary": "Only one face crop available and the picture is automatic: no \"Use automatic\" button (it appears only when a custom picture is set and the host allows reset). Nothing is selected yet.",
   "png": "v04/e-chooser-one-automatic-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v04",
@@ -731,10 +863,12 @@
   "theme": "dark",
   "svg": "v04/f-chooser-loading-dark.svg",
   "landscape": false,
+  "summary": "Crops still decoding: mist placeholder tiles at final size so nothing jumps. No spinner; tiles fill in as crops arrive.",
   "png": "v04/f-chooser-loading-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v04",
@@ -742,10 +876,12 @@
   "theme": "light",
   "svg": "v04/f-chooser-loading-light.svg",
   "landscape": false,
+  "summary": "Crops still decoding: mist placeholder tiles at final size so nothing jumps. No spinner; tiles fill in as crops arrive.",
   "png": "v04/f-chooser-loading-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v04",
@@ -753,10 +889,12 @@
   "theme": "dark",
   "svg": "v04/g-name-dialog-ime-dark.svg",
   "landscape": false,
+  "summary": "Edit name dialog (Add name when unnamed) with the keyboard up. Field, Cancel and Save sit above the assumed IME. Field is 56 dp tall; buttons have 48 dp hit rows.",
   "png": "v04/g-name-dialog-ime-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v04",
@@ -764,10 +902,12 @@
   "theme": "light",
   "svg": "v04/g-name-dialog-ime-light.svg",
   "landscape": false,
+  "summary": "Edit name dialog (Add name when unnamed) with the keyboard up. Field, Cancel and Save sit above the assumed IME. Field is 56 dp tall; buttons have 48 dp hit rows.",
   "png": "v04/g-name-dialog-ime-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v04",
@@ -775,10 +915,12 @@
   "theme": "dark",
   "svg": "v04/h-name-dialog-200-long-dark.svg",
   "landscape": false,
+  "summary": "200% font with a long name. The single-line field scrolls horizontally to the caret (end of the name visible); TalkBack reads the whole name.",
   "png": "v04/h-name-dialog-200-long-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v04",
@@ -786,10 +928,12 @@
   "theme": "light",
   "svg": "v04/h-name-dialog-200-long-light.svg",
   "landscape": false,
+  "summary": "200% font with a long name. The single-line field scrolls horizontally to the caret (end of the name visible); TalkBack reads the whole name.",
   "png": "v04/h-name-dialog-200-long-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -797,10 +941,12 @@
   "theme": "dark",
   "svg": "v05/a-same-person-queue-dark.svg",
   "landscape": false,
+  "summary": "Same-person queue (SamePersonQueueScreen.kt): named side and unnamed group as distinguishable synthetic face crops, each with \"Not one person\"; No, Skip and Yes in the bottom thumb zone, each a 48 dp target (the earlier 140 px buttons are now 144 px).",
   "png": "v05/a-same-person-queue-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -808,10 +954,12 @@
   "theme": "light",
   "svg": "v05/a-same-person-queue-light.svg",
   "landscape": false,
+  "summary": "Same-person queue (SamePersonQueueScreen.kt): named side and unnamed group as distinguishable synthetic face crops, each with \"Not one person\"; No, Skip and Yes in the bottom thumb zone, each a 48 dp target (the earlier 140 px buttons are now 144 px).",
   "png": "v05/a-same-person-queue-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -819,10 +967,12 @@
   "theme": "dark",
   "svg": "v05/b-mixed-mark-undo-dark.svg",
   "landscape": false,
+  "summary": "User marked the named side \"Not one person (selected)\"; the existing \"Mark this group\" action appears (\"Mark both groups\" when both are marked). Undo shows in the header while the mixed mark can be undone (canUndoMixed).",
   "png": "v05/b-mixed-mark-undo-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -830,10 +980,12 @@
   "theme": "light",
   "svg": "v05/b-mixed-mark-undo-light.svg",
   "landscape": false,
+  "summary": "User marked the named side \"Not one person (selected)\"; the existing \"Mark this group\" action appears (\"Mark both groups\" when both are marked). Undo shows in the header while the mixed mark can be undone (canUndoMixed).",
   "png": "v05/b-mixed-mark-undo-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -841,10 +993,12 @@
   "theme": "dark",
   "svg": "v05/c-queue-empty-dark.svg",
   "landscape": false,
+  "summary": "Queue exhausted but some were skipped: existing \"No unskipped questions.\" with \"Show skipped\". With none skipped: \"No open questions.\" and no button.",
   "png": "v05/c-queue-empty-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -852,10 +1006,12 @@
   "theme": "light",
   "svg": "v05/c-queue-empty-light.svg",
   "landscape": false,
+  "summary": "Queue exhausted but some were skipped: existing \"No unskipped questions.\" with \"Show skipped\". With none skipped: \"No open questions.\" and no button.",
   "png": "v05/c-queue-empty-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -863,10 +1019,12 @@
   "theme": "dark",
   "svg": "v05/d-unknown-face-suggestions-dark.svg",
   "landscape": false,
+  "summary": "Unknown-face group with evidence-backed suggestions (existing \"Looks like someone you know?\" rows with Add and Not <name>). Each suggestion shows that person’s synthetic face crop; no score or rank is shown or invented.",
   "png": "v05/d-unknown-face-suggestions-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -874,10 +1032,12 @@
   "theme": "light",
   "svg": "v05/d-unknown-face-suggestions-light.svg",
   "landscape": false,
+  "summary": "Unknown-face group with evidence-backed suggestions (existing \"Looks like someone you know?\" rows with Add and Not <name>). Each suggestion shows that person’s synthetic face crop; no score or rank is shown or invented.",
   "png": "v05/d-unknown-face-suggestions-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -885,10 +1045,12 @@
   "theme": "dark",
   "svg": "v05/e-find-person-68-dark.svg",
   "landscape": false,
+  "summary": "Find a person opened with 68 named people; typing \"a\" filters. Results show each person’s synthetic face crop and a radio; list scrolls under a pinned \"Add to selected person\" (existing).",
   "png": "v05/e-find-person-68-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -896,10 +1058,12 @@
   "theme": "light",
   "svg": "v05/e-find-person-68-light.svg",
   "landscape": false,
+  "summary": "Find a person opened with 68 named people; typing \"a\" filters. Results show each person’s synthetic face crop and a radio; list scrolls under a pinned \"Add to selected person\" (existing).",
   "png": "v05/e-find-person-68-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -907,10 +1071,12 @@
   "theme": "dark",
   "svg": "v05/f-no-match-create-dark.svg",
   "landscape": false,
+  "summary": "Typed name matches nobody: suggestions disappear and the existing \"Create person\" button appears. Too long shows \"Use a shorter name.\" under the field (existing).",
   "png": "v05/f-no-match-create-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -918,10 +1084,12 @@
   "theme": "light",
   "svg": "v05/f-no-match-create-light.svg",
   "landscape": false,
+  "summary": "Typed name matches nobody: suggestions disappear and the existing \"Create person\" button appears. Too long shows \"Use a shorter name.\" under the field (existing).",
   "png": "v05/f-no-match-create-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -929,10 +1097,12 @@
   "theme": "dark",
   "svg": "v05/g-duplicate-name-dark.svg",
   "landscape": false,
+  "summary": "Typed name equals an existing person: existing notice, Add (to that person) and \"Create another Avery\". No silent merge.",
   "png": "v05/g-duplicate-name-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -940,10 +1110,12 @@
   "theme": "light",
   "svg": "v05/g-duplicate-name-light.svg",
   "landscape": false,
+  "summary": "Typed name equals an existing person: existing notice, Add (to that person) and \"Create another Avery\". No silent merge.",
   "png": "v05/g-duplicate-name-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -951,10 +1123,12 @@
   "theme": "dark",
   "svg": "v05/h-keyboard-200-dark.svg",
   "landscape": false,
+  "summary": "200% font, keyboard up. The page scrolls so the face crops, question, field and action share one viewport above the assumed IME; the explanation and Back scroll off the top and return on scroll.",
   "png": "v05/h-keyboard-200-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -962,32 +1136,64 @@
   "theme": "light",
   "svg": "v05/h-keyboard-200-light.svg",
   "landscape": false,
+  "summary": "200% font, keyboard up. The page scrolls so the face crops, question, field and action share one viewport above the assumed IME; the explanation and Back scroll off the top and return on scroll.",
   "png": "v05/h-keyboard-200-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
-  "state": "i-split-preview",
+  "state": "i-split-preview-top",
   "theme": "dark",
-  "svg": "v05/i-split-preview-dark.svg",
+  "svg": "v05/i-split-preview-top-dark.svg",
   "landscape": false,
-  "png": "v05/i-split-preview-dark.png",
+  "summary": "Split preview, top of the existing scrolling list (SplitPreviewScreen.kt ~L84-L135). Count line and each group card keep their counts. Faces are one row each (crop + \"Face N\"), every row its own focus stop and 48 dp+ target. Face 4 is selected (v3 sphere with 2 dp halo plus \"Selected face 4\" text).",
+  "png": "v05/i-split-preview-top-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
-  "state": "i-split-preview",
+  "state": "i-split-preview-top",
   "theme": "light",
-  "svg": "v05/i-split-preview-light.svg",
+  "svg": "v05/i-split-preview-top-light.svg",
   "landscape": false,
-  "png": "v05/i-split-preview-light.png",
+  "summary": "Split preview, top of the existing scrolling list (SplitPreviewScreen.kt ~L84-L135). Count line and each group card keep their counts. Faces are one row each (crop + \"Face N\"), every row its own focus stop and 48 dp+ target. Face 4 is selected (v3 sphere with 2 dp halo plus \"Selected face 4\" text).",
+  "png": "v05/i-split-preview-top-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
+ },
+ {
+  "child": "v05",
+  "state": "i2-split-preview-scrolled",
+  "theme": "dark",
+  "svg": "v05/i2-split-preview-scrolled-dark.svg",
+  "landscape": false,
+  "summary": "Same split preview scrolled down: Group 2 with its count and move button, the Unsure card with both faces and the existing \"Move selected face to Unsure\" (onMoveFace(handle, null)), shown because a face is selected and Unsure is not empty.",
+  "png": "v05/i2-split-preview-scrolled-dark.png",
+  "width": 1540,
+  "height": 2340,
+  "fontsOk": true,
+  "clippedText": []
+ },
+ {
+  "child": "v05",
+  "state": "i2-split-preview-scrolled",
+  "theme": "light",
+  "svg": "v05/i2-split-preview-scrolled-light.svg",
+  "landscape": false,
+  "summary": "Same split preview scrolled down: Group 2 with its count and move button, the Unsure card with both faces and the existing \"Move selected face to Unsure\" (onMoveFace(handle, null)), shown because a face is selected and Unsure is not empty.",
+  "png": "v05/i2-split-preview-scrolled-light.png",
+  "width": 1540,
+  "height": 2340,
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -995,10 +1201,12 @@
   "theme": "dark",
   "svg": "v05/j-no-clear-split-dark.svg",
   "landscape": false,
+  "summary": "Model proposes only one group: existing \"No clear split\" copy with \"Split manually\". No forced suggestion.",
   "png": "v05/j-no-clear-split-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -1006,10 +1214,12 @@
   "theme": "light",
   "svg": "v05/j-no-clear-split-light.svg",
   "landscape": false,
+  "summary": "Model proposes only one group: existing \"No clear split\" copy with \"Split manually\". No forced suggestion.",
   "png": "v05/j-no-clear-split-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -1017,10 +1227,12 @@
   "theme": "dark",
   "svg": "v05/k-not-ready-dark.svg",
   "landscape": false,
+  "summary": "Discovery still running or permission missing: existing pending copy. Back to People is the next step; status lives on People (V03 g, f).",
   "png": "v05/k-not-ready-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -1028,10 +1240,12 @@
   "theme": "light",
   "svg": "v05/k-not-ready-light.svg",
   "landscape": false,
+  "summary": "Discovery still running or permission missing: existing pending copy. Back to People is the next step; status lives on People (V03 g, f).",
   "png": "v05/k-not-ready-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -1039,10 +1253,12 @@
   "theme": "dark",
   "svg": "v05/l-view-only-dark.svg",
   "landscape": false,
+  "summary": "Read-only scope (for example a stale permission epoch): faces visible, no name field, no Add or Split. Existing copy and \"View only\" label.",
   "png": "v05/l-view-only-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -1050,10 +1266,12 @@
   "theme": "light",
   "svg": "v05/l-view-only-light.svg",
   "landscape": false,
+  "summary": "Read-only scope (for example a stale permission epoch): faces visible, no name field, no Add or Split. Existing copy and \"View only\" label.",
   "png": "v05/l-view-only-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -1061,10 +1279,12 @@
   "theme": "dark",
   "svg": "v05/m-after-change-undo-dark.svg",
   "landscape": false,
+  "summary": "Right after Add, Create person, Separate or Accept: the existing \"Undo last People review change\" button sits at the top and the next group follows. Undo reverses only the last change.",
   "png": "v05/m-after-change-undo-dark.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  },
  {
   "child": "v05",
@@ -1072,9 +1292,11 @@
   "theme": "light",
   "svg": "v05/m-after-change-undo-light.svg",
   "landscape": false,
+  "summary": "Right after Add, Create person, Separate or Accept: the existing \"Undo last People review change\" button sits at the top and the next group follows. Undo reverses only the last change.",
   "png": "v05/m-after-change-undo-light.png",
   "width": 1540,
   "height": 2340,
-  "fontsOk": true
+  "fontsOk": true,
+  "clippedText": []
  }
 ]
