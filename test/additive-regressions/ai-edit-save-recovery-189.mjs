@@ -37,7 +37,9 @@ const failedSave = section(save, '// Only the committed journal', 'throw AiEditS
 
 test('unrecorded MediaStore row uses a persisted unique temporary identity', () => {
   assert.match(models, /fun pendingName\(token: String, format: AiEditImageFormat\)/);
-  assert.match(save, /val token = UUID\.randomUUID\(\)\.toString\(\)/);
+  const entry = section(source, "suspend fun save(", "suspend fun saveForGallery(");
+  ordered(entry, "val token = UUID.randomUUID().toString()", "saveBlocking(candidate, acknowledgement, token)");
+  assert.match(entry, /report\("SAVE_REFUSED_OR_FAILED", token, failure,/);
   assert.match(save, /val temporaryName = AiEditNaming\.pendingName\(token, candidate\.format\)/);
   assert.match(save, /registerIntent\(token, source\.volume, source\.relativePath, temporaryName,\s*candidate\.originalUri\.toString\(\), candidate\.originalRevision, key\)/);
   assert.match(save, /pendingValues\(source, temporaryName, candidate\.format\)/);

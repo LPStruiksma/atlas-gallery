@@ -40,7 +40,9 @@ internal class AiEditSaver(
     private val afterPublish: (Uri) -> Unit = {},
     private val recoveryQuery: ((Uri, Array<String>) -> Cursor?)? = null,
     /** Deterministic fault injection for instrumented tests, after journaling. */
-    private val afterInsert: (Uri) -> Unit = {}
+    private val afterInsert: (Uri) -> Unit = {},
+    // Observe exactly the local diagnostic text in synthetic instrumentation.
+    private val diagnosticObserver: (String) -> Unit = {}
 ) {
     private val resolver: ContentResolver = context.contentResolver
 
@@ -221,7 +223,8 @@ internal class AiEditSaver(
         return AiEditSaveChallenge(key, legacy + keyed, legacy)
     }
 
-    private fun saveBlocking(candidate: AiEditCandidate, acknowledgement: AiEditSaveChallenge?): AiEditSaveResult {
+    private fun saveBlocking(candidate: AiEditCandidate, acknowledgement: AiEditSaveChallenge?,
+                             token: String): AiEditSaveResult {
         checkCandidateLocation(candidate.candidateUri)
         recoverInterruptedSaves()
         val source = sourceFacts(candidate.originalUri)
@@ -238,7 +241,6 @@ internal class AiEditSaver(
             lineageStore.acknowledgeLegacy(current.legacyIds)
         }
         val name = AiEditNaming.next(source.name, candidate.format, existingNames(source))
-        val token = UUID.randomUUID().toString()
         val temporaryName = AiEditNaming.pendingName(token, candidate.format)
         lineageStore.registerIntent(token, source.volume, source.relativePath, temporaryName,
             candidate.originalUri.toString(), candidate.originalRevision, key)
@@ -335,12 +337,13 @@ internal class AiEditSaver(
     ): AiEditSaveResult {
         val result = withContext(Dispatchers.IO) {
             saveMutex.withLock {
+                val token = UUID.randomUUID().toString()
                 try {
-                    saveBlocking(candidate, acknowledgement)
+                    saveBlocking(candidate, acknowledgement, token)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    report("SAVE_REFUSED_OR_FAILED", null, failure, privateValues(candidate))
+                    report("SAVE_REFUSED_OR_FAILED", token, failure, privateValues(candidate))
                     throw failure
                 }
             }
@@ -436,7 +439,9 @@ internal class AiEditSaver(
         }.toString() } ?: ""
         for (value in sensitive.filter { it.isNotEmpty() }.sortedByDescending { it.length })
             detail = detail.replace(value, "[private]")
-        Log.w("AiEditSaver", "$reason correlation=${correlation ?: "none"}\n$detail")
+        val message = "$reason correlation=${correlation ?: "none"}\n$detail"
+        Log.w("AiEditSaver", message)
+        diagnosticObserver(message)
     }
 
     /**

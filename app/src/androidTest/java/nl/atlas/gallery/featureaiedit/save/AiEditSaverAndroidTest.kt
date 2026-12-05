@@ -173,6 +173,15 @@ class AiEditSaverAndroidTest {
         assertEquals("1", value(uri, MediaStore.Images.Media.IS_PENDING))
         assertTrue(store.pending().any { it.insertedUri == uri.toString() })
         assertNull(store.get(uri.toString()))
+        val volume = value(original, MediaStore.Images.Media.VOLUME_NAME)
+        val collection = MediaStore.Images.Media.getContentUri(volume)
+        val rowId = android.content.ContentUris.parseId(uri).toString()
+        fun count(queryUri: Uri) = resolver.query(queryUri,
+            arrayOf(MediaStore.Images.Media._ID), MediaStore.Images.Media._ID + " = ? AND " +
+                MediaStore.Images.Media.RELATIVE_PATH + " = ?", arrayOf(rowId, folder), null)!!.use { it.count }
+        assertEquals("Default collection filters pending row", 0, count(collection))
+        assertEquals("Explicit pending observation retains exact row", 1,
+            count(MediaStore.setIncludePending(collection)))
     }
 
     @Test fun interruptedSaveBeforeRecordInsertedRetainsTokenNamedRow() {
@@ -616,18 +625,28 @@ class AiEditSaverAndroidTest {
         val candidate = image("query-fault-candidate.jpg", Color.BLUE)
         val volume = value(original, MediaStore.Images.Media.VOLUME_NAME)
         val count = folderCount(volume)
-        val fault = IllegalStateException("synthetic publication reply lost")
+        val fault = IllegalStateException("synthetic publication reply lost", IllegalArgumentException("synthetic nested cause"))
+        fault.addSuppressed(IllegalStateException("synthetic suppressed detail"))
+        val diagnostics = mutableListOf<String>()
         var refreshes = 0
         val failed = uncertainty {
             AiEditSaver(context, store, afterPublish = {
                 created += it
                 throw fault
-            }, recoveryQuery = { _, _ -> null }).save(recipe(original, candidate),
+            }, recoveryQuery = { _, _ -> null }, diagnosticObserver = { diagnostics += it }).save(recipe(original, candidate),
                 onRefresh = { refreshes++ })
         }
-        assertEquals(fault.message, failed.cause?.message)
+        assertSame(fault, failed.cause)
         assertEquals(0, refreshes)
         val durable = store.pending().single()
+        fun diagnostic(reason: String): String = diagnostics.single { it.startsWith("$reason correlation=${durable.token}\n") }
+        val attempt = diagnostic("SAVE_ATTEMPT_FAILED")
+        assertTrue(attempt.contains("synthetic publication reply lost"))
+        assertTrue(attempt.contains("Caused by: java.lang.IllegalArgumentException: synthetic nested cause"))
+        assertTrue(attempt.contains("Suppressed: java.lang.IllegalStateException: synthetic suppressed detail"))
+        assertTrue(attempt.contains("AiEditSaverAndroidTest"))
+        diagnostic("PROVIDER_NULL_CURSOR")
+        diagnostic("SAVE_REFUSED_OR_FAILED")
         val uri = Uri.parse(requireNotNull(durable.insertedUri))
         val id = android.content.ContentUris.parseId(uri)
         val lineage = requireNotNull(store.get(uri.toString()))
@@ -654,18 +673,37 @@ class AiEditSaverAndroidTest {
             assertEquals(label, count + 1, folderCount(volume))
         }
         retained("null cursor in catch")
-        for ((label, rows) in models) {
+        val reasons = listOf("PROVIDER_ZERO_ROWS", "PROVIDER_MULTIPLE_ROWS", "PROVIDER_ID_MISMATCH",
+            "PROVIDER_OWNER_MISMATCH", "PROVIDER_PATH_MISMATCH", "PROVIDER_PENDING_STATE_UNKNOWN",
+            "PROVIDER_PENDING_STATE_UNKNOWN", "PROVIDER_STILL_PENDING")
+        for ((index, model) in models.withIndex()) {
+            val (label, rows) = model
+            diagnostics.clear()
             val reopened = AiEditLineageStore(context, database)
             AiEditSaver(context, reopened, recoveryQuery = { queried, columns ->
                 assertEquals(MediaStore.setIncludePending(uri), queried)
                 android.database.MatrixCursor(columns).apply { rows.forEach { addRow(it) } }
-            }).recoverInterruptedSaves()
+            }, diagnosticObserver = { diagnostics += it }).recoverInterruptedSaves()
+            diagnostic(reasons[index])
             retained(label)
         }
+        diagnostics.clear()
         AiEditSaver(context, store, recoveryQuery = { _, _ ->
             throw IllegalStateException("synthetic provider query failure")
-        }).recoverInterruptedSaves()
+        }, diagnosticObserver = { diagnostics += it }).recoverInterruptedSaves()
+        assertTrue(diagnostic("RECOVERY_QUERY_OR_JOURNAL_FAILED").contains("synthetic provider query failure"))
         retained("query exception")
+        diagnostics.clear()
+        val cancellation = kotlinx.coroutines.CancellationException("synthetic recovery cancellation")
+        try {
+            AiEditSaver(context, store, recoveryQuery = { _, _ -> throw cancellation },
+                diagnosticObserver = { diagnostics += it }).recoverOnStartup()
+            fail("Cancellation must escape startup recovery")
+        } catch (expected: kotlinx.coroutines.CancellationException) {
+            assertEquals(cancellation.message, expected.message)
+        }
+        assertTrue("Cancellation must not become uncertainty", diagnostics.isEmpty())
+        retained("startup cancellation")
         val reopened = AiEditLineageStore(context, database)
         AiEditSaver(context, reopened).recoverInterruptedSaves()
         assertTrue(reopened.pending().isEmpty())
