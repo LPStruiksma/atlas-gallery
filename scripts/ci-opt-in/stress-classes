@@ -1,2 +1,4 @@
 10 nl.atlas.gallery.featuregrid.PinchCrossFlowEvidenceTest#pinchFlowsBetweenLevelsLight
 10 nl.atlas.gallery.featuregrid.PinchCrossFlowEvidenceTest#pinchFlowsBetweenLevelsDark
+4 nl.atlas.gallery.featuregrid.PinchCrossFlowEvidenceTest#hugeLibraryPinchFrameTimes
+3 nl.atlas.gallery.featuregrid.PinchCrossFlowEvidenceTest#pinchFollowsMovingFingers
