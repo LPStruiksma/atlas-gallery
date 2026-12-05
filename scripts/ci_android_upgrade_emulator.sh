@@ -583,6 +583,7 @@ media_location_probe_1460() {
     cat "$dir/$mode-instrumentation.txt"
     diag_full_1110 "$dir/grants.txt" "$mode-after" adb shell dumpsys package nl.atlas.gallery
     diag_full_1110 "$dir/$mode-logcat.txt" "$mode log" adb logcat -d -v threadtime -s ATLAS_LOCATION1460:I
+    cat "$dir/$mode-logcat.txt"
     for phase in before after dialog; do
       p="/data/local/tmp/atlas-ui-evidence/diag-1460-$mode-$phase.png"
       if adb shell test -f "$p"; then
@@ -602,6 +603,23 @@ media_location_probe_1460() {
       grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "$dir/$mode-instrumentation.txt"; then
       echo "::error::#1460 $mode permission observation failed; raw output in $dir"
       result=1
+    fi
+    # Full mode's explicit runtime request is the only grant source for
+    # this separate process. A denied or missing grant must fail its test.
+    if [[ "$mode" == "full" ]]; then
+      status=0
+      adb shell am instrument -w -r -e class nl.atlas.gallery.GrantedAlbumCopyMetadataTest "$RUNNER" >"$dir/granted-copy-instrumentation.txt" 2>&1 || status=$?
+      echo "instrumentation exit=$status" >>"$dir/granted-copy-instrumentation.txt"
+      cat "$dir/granted-copy-instrumentation.txt"
+      diag_full_1110 "$dir/granted-copy-logcat.txt" "granted copy log" adb logcat -d -v threadtime -s ATLAS_PERF10:I
+      cat "$dir/granted-copy-logcat.txt"
+      diag_full_1110 "$dir/grants.txt" granted-copy-after adb shell dumpsys package nl.atlas.gallery
+      if [[ "$status" != 0 ]] || ! grep -Fq 'OK (1 test)' "$dir/granted-copy-instrumentation.txt" ||
+        ! grep -Fq 'INSTRUMENTATION_STATUS: class=nl.atlas.gallery.GrantedAlbumCopyMetadataTest' "$dir/granted-copy-instrumentation.txt" ||
+        grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "$dir/granted-copy-instrumentation.txt"; then
+        echo "::error::#1460 isolated granted copy proof failed; raw output in $dir"
+        result=1
+      fi
     fi
     adb shell pm revoke "$pkg" "$location" >>"$dir/grants.txt" 2>&1 || return 1
   done
