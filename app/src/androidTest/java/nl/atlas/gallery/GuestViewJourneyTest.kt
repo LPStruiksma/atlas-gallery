@@ -662,15 +662,41 @@ private fun findPinButton(automation: UiAutomation, accept: Boolean): Pair<Acces
     val labels = if (accept) listOf("Got it", "Pin", "Start", "Yes", "OK") else listOf("No thanks", "Cancel", "No")
     for (root in roots) {
         val byId = runCatching { root.findAccessibilityNodeInfosByViewId("com.android.systemui:id/$id") }
+            .onFailure { android.util.Log.w("ATLAS_GUEST", "Pin button view-id lookup failed", it) }
             .getOrDefault(emptyList()).firstOrNull()
-        val node = byId ?: labels.firstNotNullOfOrNull { label ->
+        val byText = if (byId == null) labels.firstNotNullOfOrNull { label ->
             root.findAccessibilityNodeInfosByText(label).firstOrNull {
                 it.text?.toString()?.trim().equals(label, ignoreCase = true) ||
                     it.contentDescription?.toString()?.trim().equals(label, ignoreCase = true)
             }
-        } ?: continue
+        } else null
+        // #1073: API-35 SystemUI can expose the actual button through the
+        // prefetched accessibility tree even when both remote searches miss.
+        val fallback = if (byId == null && byText == null) {
+            val pending = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+            val nodes = ArrayList<AccessibilityNodeInfo>(80)
+            pending.addLast(root to 0)
+            while (pending.isNotEmpty() && nodes.size < 80) {
+                val (candidate, depth) = pending.removeFirst()
+                nodes.add(candidate)
+                if (depth < 8) {
+                    for (childIndex in 0 until candidate.childCount) {
+                        if (nodes.size + pending.size >= 80) break
+                        candidate.getChild(childIndex)?.let { pending.addLast(it to depth + 1) }
+                    }
+                }
+            }
+            nodes.firstOrNull { it.viewIdResourceName == "com.android.systemui:id/$id" }
+                ?: labels.firstNotNullOfOrNull { label ->
+                    nodes.firstOrNull { candidate ->
+                        candidate.text?.toString()?.trim().equals(label, ignoreCase = true) ||
+                            candidate.contentDescription?.toString()?.trim().equals(label, ignoreCase = true)
+                    }
+                }
+        } else null
+        val node = byId ?: byText ?: fallback ?: continue
         val clickable = generateSequence(node) { it.parent }.firstOrNull { it.isClickable } ?: continue
-        return clickable to "${root.packageName}:${if (byId != null) id else node.text}"
+        return clickable to "${root.packageName}:${if (byId != null || node.viewIdResourceName == "com.android.systemui:id/$id") id else node.text}"
     }
     return null
 }
