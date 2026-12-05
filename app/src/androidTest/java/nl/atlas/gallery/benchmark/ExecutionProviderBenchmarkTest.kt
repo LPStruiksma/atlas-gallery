@@ -33,6 +33,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import nl.atlas.gallery.testkit.MemoryBoundaryObservation
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -115,7 +116,9 @@ class ExecutionProviderBenchmarkTest {
     private class Outputs(val byGraph: Map<String, List<Map<String, FloatArray>>>)
 
     @Test
-    fun measureExecutionProviders() {
+    fun measureExecutionProviders() = MemoryBoundaryObservation.observe(
+        "nl.atlas.gallery.benchmark.ExecutionProviderBenchmarkTest#measureExecutionProviders"
+    ) {
         workDir = File(context.cacheDir, "perf-ep-bench").apply { deleteRecursively(); mkdirs() }
         val available = OrtEnvironment.getAvailableProviders()
         val root = JSONObject()
