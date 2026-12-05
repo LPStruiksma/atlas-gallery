@@ -90,7 +90,8 @@ class SharedSession {
     private var sessionEpoch = 0L
     private var inviteEpoch = 0L
     private data class Scope(var epoch: Long, var pending: ReadKey? = null,
-                             var projection: Projection = Projection(Availability.UNAVAILABLE))
+                             var projection: Projection = Projection(Availability.UNAVAILABLE),
+                             var revision: String? = null)
     private val scopes = mutableMapOf<AlbumId, Scope>()
     private data class Operation(val provider: String, val principal: String, val album: AlbumId?,
                                  val kind: Kind, val key: String)
@@ -117,6 +118,7 @@ class SharedSession {
         val scope = scopes.getOrPut(album) { Scope(++sequence) }
         val key = ReadKey(actor, album, scope.epoch, ++sequence)
         scope.pending = key
+        scope.revision = null
         scope.projection = Projection(Availability.LOADING)
         return key
     }
@@ -171,6 +173,7 @@ class SharedSession {
         }.take(4)
         val ambiguous = snapshot.items.groupBy { it.id }.values.any { it.distinct().size > 1 || it.first().entitled == null || (it.first().id.isBlank() && it.first().entitled == true) }
         val complete = snapshot.completeItems && !ambiguous
+        scope.revision = snapshot.revision
         scope.projection = Projection(
             availability = if (entitled.isEmpty() && complete) Availability.EMPTY else Availability.READY,
             items = ordered.map { ItemId(key.album, it.id) },
@@ -227,6 +230,30 @@ class SharedSession {
     fun admitTerminal(request: TerminalRequest, outcome: CommandOutcome): Boolean {
         if (terminalPending !== request || !current(request.command) ||
             request.command != outcome.command || outcome.status == CommandStatus.SUCCEEDED) return false
+        terminalPending = null
+        return true
+    }
+
+    // A normal success must pass both the current request and existing ALLOW fence.
+    fun admitAuthorized(request: TerminalRequest, outcome: CommandOutcome): Boolean {
+        if (terminalPending !== request || request.command != outcome.command ||
+            outcome.status != CommandStatus.SUCCEEDED || !admitOutcome(outcome)) return false
+        terminalPending = null
+        return true
+    }
+
+    // The adapter must first validate the actual provider receipt against the exact
+    // canonical original command. This checks local currency only, never ALLOW.
+    fun admitRecovered(request: TerminalRequest, outcome: CommandOutcome,
+                       album: AlbumId, currentRevision: String): Boolean {
+        if (terminalPending !== request || !current(request.command) ||
+            request.command != outcome.command || outcome.status != CommandStatus.SUCCEEDED ||
+            (request.command.album != null && request.command.album != album) ||
+            album.provider != request.command.principal.provider ||
+            currentRevision.isBlank()) return false
+        val scope = scopes[album] ?: return false
+        if (scope.pending != null || scope.revision != currentRevision ||
+            scope.projection.availability !in setOf(Availability.READY, Availability.EMPTY)) return false
         terminalPending = null
         return true
     }
