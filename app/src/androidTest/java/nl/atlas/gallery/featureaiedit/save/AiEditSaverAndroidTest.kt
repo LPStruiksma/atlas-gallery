@@ -734,6 +734,8 @@ class AiEditSaverAndroidTest {
         val reopened = AiEditLineageStore(context, database)
         // A published exact provider row cannot compensate for mismatched durable operation binding.
         val mismatched = lineage.copy(operationToken = UUID.randomUUID().toString())
+        // put is deliberately insert-only; replace just this synthetic fixture row.
+        assertTrue(reopened.remove(uri.toString()))
         reopened.put(mismatched)
         diagnostics.clear()
         AiEditSaver(context, reopened, diagnosticObserver = { diagnostics += it }).recoverInterruptedSaves()
@@ -742,6 +744,7 @@ class AiEditSaverAndroidTest {
         assertEquals(mismatched, reopened.get(uri.toString()))
         assertEquals("0", value(uri, MediaStore.Images.Media.IS_PENDING))
         assertEquals(count + 1, folderCount(volume))
+        assertTrue(reopened.remove(uri.toString()))
         reopened.put(lineage)
         AiEditSaver(context, reopened).recoverInterruptedSaves()
         assertTrue(reopened.pending().isEmpty())

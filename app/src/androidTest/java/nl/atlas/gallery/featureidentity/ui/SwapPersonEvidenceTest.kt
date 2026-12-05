@@ -45,6 +45,8 @@ import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.advanceVirtualTime
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.awaitWindowSettled
+import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
@@ -479,26 +481,28 @@ class SwapPersonEvidenceTest {
         }
         setFlow()
         show(Harness(saver = saver)) { studio() }
+        compose.awaitWindowSettled()
         val selected = current!!.state.selected
         val suffix = if (landscape) "landscape" else "portrait"
         fun warning() {
+            compose.awaitThat("uncertain copy warning") { compose.exists(hasTestTag("swap-save-uncertain")) }
             compose.onNodeWithTag("swap-save-uncertain").assertIsDisplayed()
             compose.onNodeWithTag("swap-save-uncertain-primary").assertIsDisplayed()
             compose.onNodeWithTag("swap-save-uncertain-secondary").assertIsDisplayed()
         }
-        compose.onNodeWithTag("swap-save").performClick()
+        compose.tap(hasTestTag("swap-save")) { current!!.state.save is SwapSave.Uncertain }
         warning()
         assertEquals(listOf<AiEditSaveChallenge?>(null), calls)
         shot("edit3c1-uncertain-$suffix")
-        compose.onNodeWithTag("swap-save-uncertain-secondary").performClick()
+        compose.tap(hasTestTag("swap-save-uncertain-secondary")) { current!!.state.save == SwapSave.Idle }
         assertEquals(SwapSave.Idle, current!!.state.save)
         assertEquals(selected, current!!.state.selected)
         assertEquals(1, calls.size)
         shot("edit3c1-cancel-$suffix")
-        compose.onNodeWithTag("swap-save").performClick()
+        compose.tap(hasTestTag("swap-save")) { current!!.state.save is SwapSave.Uncertain }
         warning()
         assertEquals(listOf<AiEditSaveChallenge?>(null, null), calls)
-        compose.onNodeWithTag("swap-save-uncertain-primary").performClick()
+        compose.tap(hasTestTag("swap-save-uncertain-primary")) { current!!.state.save is SwapSave.Saved }
         compose.onNodeWithTag("swap-saved").assertIsDisplayed()
         assertEquals(listOf(null, null, challenge), calls)
         assertEquals(selected, current!!.state.selected)
