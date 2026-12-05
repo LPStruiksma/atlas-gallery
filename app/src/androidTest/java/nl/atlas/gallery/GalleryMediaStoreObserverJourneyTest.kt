@@ -36,6 +36,7 @@ import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 import java.util.concurrent.TimeUnit
 import java.util.Collections
+import nl.atlas.gallery.featuregrid.TimelineAnchorPublication
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -64,7 +65,7 @@ class GalleryMediaStoreObserverJourneyTest {
             }
         }
     }
-    private val fixtures = SyntheticHeaderFixtures(sizes = List(72) { 48 to 48 })
+    private val fixtures = SyntheticHeaderFixtures(sizes = List(240) { 48 to 48 })
     private val compose = createAndroidComposeRule<MainActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(emulatorOnly)
         .around(S24DisplayRule()).around(PicturesTestStopRule("SMALL")).around(fixtures).around(compose)
@@ -95,12 +96,12 @@ class GalleryMediaStoreObserverJourneyTest {
         }
         resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, trace)
         try {
-            compose.awaitThat("the 72 synthetic images published with full gallery access", timeoutMs = 90_000L) {
+            compose.awaitThat("the 240 synthetic images published with full gallery access", timeoutMs = 90_000L) {
                 val publication = vm.publishedInventory.value
                 !vm.busy.value && !publication.fromCache &&
                     publication.observedGrant?.images == true &&
                     publication.observedGrant?.videos == true &&
-                    publication.items.count { it.name.startsWith("IMG_HEADER_FIXTURE_") } >= 72
+                    publication.items.count { it.name.startsWith("IMG_HEADER_FIXTURE_") } >= 240
             }
             // SORT-0 (#176): newest first is Date created + Descending; the
             // sheet closes after each choice, so pick key and direction apart.
@@ -154,50 +155,74 @@ class GalleryMediaStoreObserverJourneyTest {
                 medianMs <= 1_000L)
             saveUiEvidence("perf10-top-insert.png")
 
-            // A new item above an already scrolled viewport must not replace
-            // the first visible photo or shift its pixel position.
-            compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(48)
-            compose.waitForIdle()
-            val anchoredTag = compose.onAllNodes(mediaTags).fetchSemanticsNodes()
-                .mapNotNull { it.config.getOrElseNullable(SemanticsProperties.TestTag) { null } }
-                .first()
-            fun anchorSnapshot(stage: String) {
+            // Exercise both a genuinely interior viewport and the bottom
+            // boundary. The previous 72-image SMALL fixture clamped index 48
+            // to the end, so it could not establish interior anchor behavior.
+            fun anchorSnapshot(stage: String): Pair<Float, Float> {
                 val pub = vm.publishedInventory.value
                 val grid = compose.onNodeWithTag("atlas-timeline-grid").fetchSemanticsNode()
-                val scroll = grid.config.getOrElseNullable(SemanticsProperties.VerticalScrollAxisRange) { null }
+                val scroll = requireNotNull(grid.config.getOrElseNullable(
+                    SemanticsProperties.VerticalScrollAxisRange) { null })
+                val position = scroll.value()
+                val maximum = scroll.maxValue()
                 val visible = compose.onAllNodes(mediaTags).fetchSemanticsNodes().map { node ->
                     "${node.config.getOrElseNullable(SemanticsProperties.TestTag) { null }}:${node.boundsInRoot}"
                 }
                 Log.i("ATLAS_PERF10", "event=anchor_snapshot stage=$stage epoch=${pub.epoch} " +
                     "items=${pub.items.size} incremental=${pub.incremental} grid=${grid.boundsInRoot} " +
-                    "scroll=${scroll?.value?.invoke()} max=${scroll?.maxValue?.invoke()} visible=$visible")
+                    "scroll=$position max=$maximum visible=$visible")
+                return position to maximum
             }
-            anchorSnapshot("before")
-            val beforeY = compose.onNodeWithTag(anchoredTag)
-                .getUnclippedBoundsInRoot().top.value
-            saveUiEvidence("perf10-scrolled-before.png")
-            val (scrolledUri, _) = insertFictionalImage(resolver, 100)
-            disposable += scrolledUri
-            val scrolledId = ContentUris.parseId(scrolledUri)
-            compose.awaitThat("scrolled insertion published incrementally",
-                timeoutMs = 12_000L) {
-                val pub = vm.publishedInventory.value
-                pub.incremental && pub.items.any { it.id == scrolledId }
+
+            fun insertAboveAnchor(stage: String, index: Int, boundary: Boolean): Uri {
+                compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(index)
+                compose.waitForIdle()
+                val (scroll, maxScroll) = anchorSnapshot("$stage-before")
+                assertTrue("$stage must have actual backward runway: $scroll/$maxScroll", scroll > 1f)
+                if (boundary) {
+                    assertTrue("boundary must be at the actual end: $scroll/$maxScroll",
+                        abs(maxScroll - scroll) <= 1f)
+                } else {
+                    assertTrue("interior must have actual forward runway: $scroll/$maxScroll",
+                        maxScroll - scroll > 1f)
+                }
+                val anchoredTag = compose.onAllNodes(mediaTags).fetchSemanticsNodes()
+                    .mapNotNull { it.config.getOrElseNullable(SemanticsProperties.TestTag) { null } }
+                    .first()
+                val beforeY = compose.onNodeWithTag(anchoredTag)
+                    .getUnclippedBoundsInRoot().top.value
+                saveUiEvidence("perf10-$stage-before.png")
+                val beforeEpoch = vm.publishedInventory.value.epoch
+                val (uri, _) = insertFictionalImage(resolver, if (boundary) 101 else 100)
+                disposable += uri
+                val id = ContentUris.parseId(uri)
+                compose.awaitThat("$stage insertion published incrementally", timeoutMs = 12_000L) {
+                    val pub = vm.publishedInventory.value
+                    pub.epoch > beforeEpoch && pub.incremental && pub.items.any { it.id == id }
+                }
+                // The old node can still exist while sorting/packing. Require
+                // the actual mounted plan's publication, not just its tag.
+                compose.awaitThat("$stage new timeline plan and same tile rendered", timeoutMs = 12_000L) {
+                    val epoch = vm.publishedInventory.value.epoch
+                    compose.exists(hasTestTag("atlas-timeline-grid") and
+                        SemanticsMatcher.expectValue(TimelineAnchorPublication, epoch)) &&
+                        compose.exists(hasTestTag(anchoredTag))
+                }
+                compose.waitForIdle()
+                anchorSnapshot("$stage-after")
+                val afterY = compose.onNodeWithTag(anchoredTag)
+                    .getUnclippedBoundsInRoot().top.value
+                assertTrue("$stage: an inserted top item moved scrolled anchor $anchoredTag by ${afterY - beforeY}dp",
+                    abs(afterY - beforeY) <= 12f)
+                saveUiEvidence("perf10-$stage-after.png")
+                return uri
             }
-            // Await Compose's asynchronous sort and anchor re-plan, not merely
-            // the ViewModel flow emission.
-            compose.awaitThat("the same scrolled tile stays rendered",
-                timeoutMs = 12_000L) {
-                val nodes = compose.onAllNodes(mediaTags).fetchSemanticsNodes()
-                nodes.any { it.config.getOrElseNullable(SemanticsProperties.TestTag) { null } == anchoredTag }
-            }
-            compose.waitForIdle()
-            anchorSnapshot("after")
-            val afterY = compose.onNodeWithTag(anchoredTag)
-                .getUnclippedBoundsInRoot().top.value
-            assertTrue("An inserted top item moved scrolled anchor $anchoredTag by ${afterY - beforeY}dp",
-                abs(afterY - beforeY) <= 12f)
-            saveUiEvidence("perf10-scrolled-after.png")
+
+            val scrolledUri = insertAboveAnchor("scrolled", 120, boundary = false)
+            // The fixture spans months. At the end, inserting in the newest
+            // month shifts older rows together with the content extent, so the
+            // old bottom-area anchor remains attainable. Preserve its 12dp proof.
+            insertAboveAnchor("boundary", vm.publishedInventory.value.items.lastIndex, boundary = true)
 
             // Real provider generation filters after 50 pending->visible
             // changes; the final inventory must contain every unique ID.
