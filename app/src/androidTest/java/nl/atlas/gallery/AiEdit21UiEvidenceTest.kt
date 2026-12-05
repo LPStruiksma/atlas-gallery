@@ -8,9 +8,13 @@ import android.net.Uri
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -40,6 +44,7 @@ import androidx.compose.ui.unit.Density
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.featureaiedit.engine.AiEditStateCopy
 import nl.atlas.gallery.featureaiedit.preview.CompareViewportPlanner
 import nl.atlas.gallery.featureaiedit.ui.AiEditActions
@@ -126,6 +131,77 @@ class AiEdit21UiEvidenceTest {
         assertTrue("$tag right ${bounds.right} exceeds window", bounds.right <= decor.width - (bars?.right ?: 0) + 2f)
     }
 
+    private val keyboardTags = listOf("atlas-ai-edit-back", "atlas-ai-edit-title", "atlas-ai-edit-provider",
+        "atlas-ai-edit-compare", "atlas-ai-edit-canvas", "atlas-ai-edit-prompt", "atlas-ai-edit-generate")
+
+    // Node discovery uses the Compose test API off the UI thread. Geometry and both
+    // inset sources are then read together in ONE main-thread callback, not a sum
+    // of coordinates read on different clocks. This is an observer, not a new oracle.
+    private fun keyboardSample(stage: String, composeInsets: () -> String) {
+        val nodes = compose.onAllNodes(keyboardTags.map { hasTestTag(it) }.reduce { a, b -> a or b },
+            useUnmergedTree = true).fetchSemanticsNodes()
+        compose.runOnIdle {
+            val uptime = android.os.SystemClock.uptimeMillis()
+            val window = compose.activity.window
+            val decor = window.decorView
+            fun location(view: android.view.View): String {
+                val screen = IntArray(2)
+                val inWindow = IntArray(2)
+                val visible = android.graphics.Rect()
+                view.getLocationOnScreen(screen)
+                view.getLocationInWindow(inWindow)
+                view.getWindowVisibleDisplayFrame(visible)
+                val insets = ViewCompat.getRootWindowInsets(view)
+                return "class=${view.javaClass.name} screen=${screen.contentToString()} " +
+                    "window=${inWindow.contentToString()} size=${view.width}x${view.height} " +
+                    "visible=$visible attached=${view.isAttachedToWindow} focus=${view.hasWindowFocus()} " +
+                    "ime=${insets?.getInsets(WindowInsetsCompat.Type.ime())} " +
+                    "imeVisible=${insets?.isVisible(WindowInsetsCompat.Type.ime())} " +
+                    "bars=${insets?.getInsets(WindowInsetsCompat.Type.systemBars())} " +
+                    "cutout=${insets?.getInsets(WindowInsetsCompat.Type.displayCutout())}"
+            }
+            val attrs = window.attributes
+            Log.i("ATLAS_EVIDENCE", "diag-1508 $stage uptime=$uptime decor ${location(decor)} " +
+                "softInputMode=${attrs.softInputMode} flags=${attrs.flags} " +
+                "layoutInDisplayCutoutMode=${attrs.layoutInDisplayCutoutMode} " +
+                "systemUiVisibility=${decor.systemUiVisibility} statusColor=${window.statusBarColor} " +
+                "navColor=${window.navigationBarColor} currentFocus=${window.currentFocus?.javaClass?.name} " +
+                "composeInsets=${composeInsets()} nodes=${nodes.size}")
+            for (node in nodes) {
+                val root = (node.root as ViewRootForTest).view
+                val tag = node.config.getOrNull(SemanticsProperties.TestTag)
+                Log.i("ATLAS_EVIDENCE", "diag-1508 $stage uptime=$uptime tag=$tag " +
+                    "positionInRoot=${node.positionInRoot} boundsInRoot=${node.boundsInRoot} " +
+                    "boundsInWindow=${node.boundsInWindow} size=${node.size} " +
+                    "focused=${node.config.getOrNull(SemanticsProperties.Focused)} root ${location(root)}")
+            }
+        }
+    }
+
+    // Raw full-device pixels deliberately bypass accepted-evidence validation.
+    // Only synthetic test content, in a separate diag-* file; never a passing render.
+    private fun keyboardDiagnosticFrame(stage: String): Bitmap {
+        val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()) {
+            "diag-1508 $stage: screenshot acquisition failed"
+        }
+        Log.i("ATLAS_EVIDENCE", "diag-1508 $stage frame uptime=${android.os.SystemClock.uptimeMillis()} " +
+            "size=${bitmap.width}x${bitmap.height}")
+        return bitmap
+    }
+
+    private fun writeKeyboardDiagnosticFrame(stage: String, bitmap: Bitmap) {
+        try {
+            val bytes = java.io.ByteArrayOutputStream().also {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) {
+                    "diag-1508 $stage: screenshot encoding failed"
+                }
+            }.toByteArray()
+            writeUiEvidenceFile("diag-1508-$stage.png", bytes)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     /** Compose root-relative bounds alone can pass while Android pans the whole window. */
     private fun assertKeyboardLayout() {
         val decor = compose.activity.window.decorView
@@ -133,9 +209,7 @@ class AiEdit21UiEvidenceTest {
         assertTrue("expected a visible IME", insets?.isVisible(WindowInsetsCompat.Type.ime()) == true)
         val ime = requireNotNull(insets).getInsets(WindowInsetsCompat.Type.ime()).bottom
         assertTrue("visible IME must have a positive inset: $ime", ime > 0)
-        val tags = listOf("atlas-ai-edit-back", "atlas-ai-edit-title", "atlas-ai-edit-provider",
-            "atlas-ai-edit-compare", "atlas-ai-edit-canvas", "atlas-ai-edit-prompt", "atlas-ai-edit-generate")
-        for (tag in tags) {
+        for (tag in keyboardTags) {
             val node = compose.onNodeWithTag(tag, useUnmergedTree = true)
                 .assertFullyVisible().fetchSemanticsNode()
             val rootView = (node.root as ViewRootForTest).view
@@ -242,10 +316,20 @@ class AiEdit21UiEvidenceTest {
             onView = { calls += "view" },
             onHintSeen = { calls += "hint" }
         )
+        var readComposeInsets: () -> String = { "not yet composed" }
         compose.setContent {
             AtlasGalleryTheme(dark = dark) {
                 val base = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale)) {
+                    val density = LocalDensity.current
+                    val ime = WindowInsets.ime
+                    val safe = WindowInsets.safeDrawing
+                    SideEffect {
+                        readComposeInsets = {
+                            "imeBottom=${ime.getBottom(density)} safeTop=${safe.getTop(density)} " +
+                                "safeBottom=${safe.getBottom(density)}"
+                        }
+                    }
                     Surface(Modifier.fillMaxSize()) {
                         Box(Modifier.fillMaxSize().testTag("atlas-ai-edit-host")) {
                             AiEditScreenContent(
@@ -497,23 +581,78 @@ class AiEdit21UiEvidenceTest {
             }
         }
 
-        // B: real keyboard at font 1.3 in both themes; verify actual screen coordinates.
-        for (theme in listOf(false, true)) {
-            compose.runOnIdle { dark = theme; fontScale = 1.3f }
-            set(composing.copy(prompt = "Make the sky a warm sunset and keep the trees, the people and the " +
-                "shadows exactly as they are, with a soft haze"))
-            try {
-                compose.tap(hasTestTag("atlas-ai-edit-prompt"))
-                compose.typeText(hasTestTag("atlas-ai-edit-prompt"), " please", KeyboardAfter.Shown)
-                shot("b-keyboard-long-prompt") {
-                    redrawResumedWindows()
-                    compose.awaitScreenStill("AIE-21 long prompt with IME")
-                    assertKeyboardLayout()
+        // B: paired bare and production system-bar setup, same font/theme/keyboard.
+        // MainActivity.onCreate calls applyAtlasSystemBars; this is still a synthetic
+        // ComponentActivity, not a claim of full production Activity equivalence.
+        // Preserve the original bare accepted render names and assertions.
+        var keyboardFailure: AssertionError? = null
+        for (productionBars in listOf(false, true)) {
+            for (theme in listOf(false, true)) {
+                val arm = "${if (productionBars) "production-bars" else "bare"}-${if (theme) "dark" else "light"}"
+                compose.runOnIdle {
+                    dark = theme; fontScale = 1.3f
+                    if (productionBars) applyAtlasSystemBars(compose.activity.window, theme)
                 }
-            } finally {
-                compose.hideKeyboard()
+                set(composing.copy(prompt = "Make the sky a warm sunset and keep the trees, the people and the " +
+                    "shadows exactly as they are, with a soft haze"))
+                var armFailure: AssertionError? = null
+                try {
+                    keyboardSample("$arm-before-tap", readComposeInsets)
+                    compose.tap(hasTestTag("atlas-ai-edit-prompt"))
+                    keyboardSample("$arm-after-tap", readComposeInsets)
+                    compose.typeText(hasTestTag("atlas-ai-edit-prompt"), " please", KeyboardAfter.Shown)
+                    keyboardSample("$arm-shown", readComposeInsets)
+                    val name = if (productionBars) "b-keyboard-production-bars-long-prompt" else "b-keyboard-long-prompt"
+                    var look = 0
+                    shot(name) {
+                        redrawResumedWindows()
+                        compose.awaitScreenStill("AIE-21 long prompt with IME")
+                        val stage = "$arm-settled-${++look}"
+                        keyboardSample("$stage-before-frame", readComposeInsets)
+                        val raw = keyboardDiagnosticFrame(stage)
+                        var assertionFailure: Throwable? = null
+                        try {
+                            keyboardSample("$stage-after-frame", readComposeInsets)
+                            assertKeyboardLayout()
+                        } catch (failure: Throwable) {
+                            assertionFailure = failure
+                            throw failure
+                        } finally {
+                            try {
+                                writeKeyboardDiagnosticFrame(stage, raw)
+                            } catch (captureFailure: Throwable) {
+                                Log.e("ATLAS_EVIDENCE", "diag-1508 $stage raw frame write failed", captureFailure)
+                                if (assertionFailure != null) assertionFailure.addSuppressed(captureFailure)
+                                else throw captureFailure
+                            }
+                        }
+                    }
+                } catch (failure: AssertionError) {
+                    // Let the other arm supply the discriminant, never turn red into green.
+                    Log.e("ATLAS_EVIDENCE", "diag-1508 $arm original assertion", failure)
+                    armFailure = failure
+                    if (keyboardFailure == null) keyboardFailure = failure
+                    else keyboardFailure.addSuppressed(failure)
+                } finally {
+                    try {
+                        keyboardSample("$arm-before-hide", readComposeInsets)
+                    } finally {
+                        try {
+                            compose.hideKeyboard()
+                            keyboardSample("$arm-hidden", readComposeInsets)
+                        } catch (cleanupFailure: Throwable) {
+                            if (armFailure != null) {
+                                armFailure.addSuppressed(cleanupFailure)
+                                throw requireNotNull(keyboardFailure)
+                            }
+                            throw cleanupFailure
+                        }
+                    }
+                }
             }
         }
+        // Keep the test red if any original or paired keyboard assertion failed.
+        keyboardFailure?.let { throw it }
 
         // F: landscape puts the controls beside the photo.
         compose.runOnIdle { fontScale = 1f }
