@@ -280,7 +280,8 @@ class AiEditSettingsEvidenceTest {
             waitFor("aie-change-key-form")
             compose.onNodeWithTag("aie-key-field").performTextInput("synthetic-commit-key")
             compose.onNodeWithTag("aie-save").performClick()
-            assertTrue(reached.await(10, TimeUnit.SECONDS))
+            // Pump Compose while waiting: the check result resumes on the test-driven main clock.
+            compose.awaitThat("final status commit reached", 10_000) { reached.count == 0L }
             compose.onNodeWithTag("aie-back").performClick()
             compose.onNodeWithTag("aie-change-key-form").assertExists()
             compose.onNodeWithTag("aie-change-key").assertDoesNotExist()
