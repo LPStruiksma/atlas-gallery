@@ -318,4 +318,112 @@ class RealProviderAdapterTest {
             assertFalse(context, failed.diagnostic.toString().contains(token.value))
         }
     }
+
+    @Test fun realRevokedInviteLeaveAndDeniedReceiptAfterRestart() = LocalProviderHarness().use { h ->
+        val (alice, _) = connect(h, "alice")
+        val (bob, token) = connect(h, "bob")
+        val album = value(alice.execute(prepare(alice, null, Kind.CREATE, "leave-create",
+            Payload(title = "Synthetic")))).album
+        fun invite(reference: String): InviteBearer {
+            var proof: InviteBearer? = null
+            value(alice.execute(prepare(alice, album, Kind.INVITE, reference,
+                Payload(target = reference, inviteRole = Role.CONTRIBUTOR))) { proof = it })
+            return requireNotNull(proof)
+        }
+        val revoked = invite("revoked-link")
+        val pending = value(bob.redeem(revoked))
+        val pendingAccept = prepare(bob, null, Kind.ACCEPT, "revoked-accept", Payload(target = pending.reference))
+        value(alice.execute(prepare(alice, album, Kind.REVOKE_INVITE, "revoke",
+            Payload(target = pending.reference))))
+        denied(bob.execute(pendingAccept))
+        denied(bob.redeem(revoked))
+        assertTrue(value(bob.list()).albums.isEmpty())
+
+        val valid = value(bob.redeem(invite("leave-link")))
+        val accepted = prepare(bob, null, Kind.ACCEPT, "leave-accept", Payload(target = valid.reference))
+        value(bob.execute(accepted))
+        value(bob.list())
+        h.restart()
+        val stale = SharedAdapter(h.transport)
+        stale.connect(token)
+        value(stale.list())
+        val revision = value(stale.snapshot(album)).revision
+        val rebound = value(stale.rebind(accepted))
+        value(bob.execute(prepare(bob, album, Kind.LEAVE, "leave")))
+        assertTrue(value(bob.list()).albums.isEmpty())
+        denied(stale.recover(rebound, album, revision))
+        assertTrue(stale.projection(album).items.isEmpty())
+        assertNull(stale.projection(album).count)
+        assertTrue(value(stale.list()).albums.isEmpty())
+    }
+
+    @Test fun realRestartRejectsStaleRevisionAndChangedReceiptBinding() = LocalProviderHarness().use { h ->
+        val (alice, token) = connect(h, "alice")
+        val original = prepare(alice, null, Kind.CREATE, "receipt-create", Payload(title = "Synthetic"))
+        val album = value(alice.execute(original)).album
+        val oldRevision = value(alice.snapshot(album)).revision
+        value(alice.execute(prepare(alice, album, Kind.INVITE, "receipt-invite",
+            Payload(target = "receipt-link", inviteRole = Role.VIEWER))))
+        h.restart()
+        val fresh = SharedAdapter(h.transport)
+        fresh.connect(token)
+        value(fresh.list())
+        val newRevision = value(fresh.snapshot(album)).revision
+        assertNotEquals(oldRevision, newRevision)
+        denied(fresh.recover(value(fresh.rebind(original)), album, oldRevision), CommandStatus.CONFLICT)
+        assertNull(fresh.projection(album).count)
+        val changedClient = SharedAdapter(h.transport)
+        changedClient.connect(token)
+        value(changedClient.list())
+        val current = value(changedClient.snapshot(album)).revision
+        val changed = original.copy(command = original.command.copy(payload = Payload(title = "Different")))
+        denied(changedClient.recover(value(changedClient.rebind(changed)), album, current), CommandStatus.CONFLICT)
+        assertEquals(1, value(changedClient.list()).albums.size)
+    }
+
+    @Test fun realTransferRefusalSendsNoPartialCommandAndLateReadFailureCannotClearFreshProjection() =
+        LocalProviderHarness().use { h ->
+            val fixture = png()
+            var revoked = false
+            var sends = 0
+            var late = false
+            lateinit var client: SharedAdapter
+            lateinit var album: AlbumId
+            val selected = SelectedContent(SelectedReader { ref ->
+                if (ref == "two" && revoked) throw SelectionFailure(Diagnostic.from(
+                    mapOf("reason" to "Synthetic second-item access revoked"), emptySet()))
+                SelectedBytes(ref, "image/png", fixture.copyOf())
+            })
+            client = SharedAdapter(ProviderTransport { request ->
+                if (request.path == "/v1/command") sends++
+                if (late) {
+                    late = false
+                    value(client.snapshot(album))
+                    ProviderResponse(503, listOf("Content-Type" to "application/json"),
+                        """{"status":"ERROR","diagnostic":{"reason":"old read failed"}}""".toByteArray())
+                } else h.transport.execute(request)
+            }, selected)
+            client.connect(h.credential("alice"))
+            value(client.list())
+            album = value(client.execute(prepare(client, null, Kind.CREATE, "grant-create",
+                Payload(title = "Synthetic")))).album
+            val revision = value(client.snapshot(album)).revision
+            val before = sends
+            val prepared = value(client.prepare(album, Kind.CONTRIBUTE, "grant-upload", revision,
+                Payload(selected = listOf("one", "two"))))
+            revoked = true
+            val refusal = client.execute(prepared)
+            denied(refusal)
+            assertTrue((refusal as AdapterResult.Failed).diagnostic.toString().contains("Synthetic second-item access revoked"))
+            assertEquals(before, sends)
+            assertTrue(value(client.snapshot(album)).items.isEmpty())
+            revoked = false
+            value(client.execute(prepare(client, album, Kind.CONTRIBUTE, "grant-retry",
+                Payload(selected = listOf("one", "two")))))
+            value(client.snapshot(album))
+            assertEquals(2, client.projection(album).count)
+            late = true
+            assertEquals(AdapterResult.Superseded, client.snapshot(album))
+            assertEquals(2, client.projection(album).count)
+        }
 }
