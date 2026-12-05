@@ -2331,7 +2331,7 @@ try:
         committed_dir = "cache/atlas-share-v1/committed"
         def committed_names():
             return set(shell("run-as", PRODUCT, "ls", "-1", committed_dir).split())
-        need({case_key + ".rec", case_key + ".bin"} <= committed_names(),
+        need({case_key + ".rec", case_key + ".bin", case_key + ".tok"} <= committed_names(),
              "provider-reboot-invalid", "reboot case entry not committed before reboot")
         need(shell("run-as", R, "ls", "-1", "files").split().count("reboot-" + NONCE + ".retained") == 1,
              "provider-reboot-invalid", "recipient reboot retention missing")
@@ -2411,7 +2411,7 @@ try:
              and probe_pub["outcome"] == "reboot-invalidated" and probe_pub["grantIssuedCount"] == 1,
              "provider-reboot-invalid", "provider cleanup witness: " + repr(probe_pub["outcome"]))
         need(no_grant(), "provider-reboot-invalid", "grant present after reboot probe")
-        need(not ({case_key + ".rec", case_key + ".bin"} & committed_names()),
+        need(not ({case_key + ".rec", case_key + ".bin", case_key + ".tok"} & committed_names()),
              "provider-reboot-invalid", "invalidated derivative or record remained")
         poll(lambda: not any(f.endswith(".retained") for f in shell("run-as", R, "ls", "-1", "files").split()) or None,
              "provider-reboot-invalid", "recipient reboot retention not deleted", 15)
@@ -2437,6 +2437,16 @@ try:
         receipt["outcome"] = "record-integrity-probe-pass"
 except Exception as e:
     record_failure(receipt, e)
+    # Raw app-side records into the command journal: proof-control failures and
+    # the provider/store failure log (tag AtlasShare), plus recent logcat.
+    if serial is not None:
+        for diag in (("run-as", PRODUCT, "cat", "files/proof-control-failures.log"),
+                     ("logcat", "-d", "-v", "threadtime", "-s", "AtlasShare:V", "AtlasShareProof:V"),
+                     ("logcat", "-d", "-v", "threadtime", "-t", "3000")):
+            try:
+                shell(*diag)
+            except Exception:
+                pass
 finally:
     if receipt["outcome"] == "failed":
         receipt["budget"]["failedPhase"] = budget_state["phase"]

@@ -16,6 +16,10 @@ import android.os.Process
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.util.Log
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.InputStream
@@ -74,10 +78,40 @@ class ShareDerivativeProvider : ContentProvider() {
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (mode != "r") throw SecurityException("share: read-only")
         val entry = readableEntry(uri)
-        return try {
-            ParcelFileDescriptor.open(entry.file, ParcelFileDescriptor.MODE_READ_ONLY)
-        } catch (e: FileNotFoundException) {
+        val path = entry.file.path
+        // O_NOFOLLOW: a link substituted at the payload name is refused, and the
+        // opened descriptor must be the same regular file of the committed size
+        // that the eligibility check saw (dev/inode equal to the name's lstat).
+        val fd = try {
+            Os.open(path, OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or OsConstants.O_CLOEXEC, 0)
+        } catch (e: ErrnoException) {
+            store(context!!).reportFailure("open", "open-refused", e)
             throw FileNotFoundException("share: entry unavailable: " + e.message)
+        }
+        try {
+            val opened = Os.fstat(fd)
+            val named = Os.lstat(path)
+            if (!OsConstants.S_ISREG(opened.st_mode) || opened.st_size != entry.size ||
+                opened.st_dev != named.st_dev || opened.st_ino != named.st_ino
+            ) {
+                store(context!!).reportFailure(
+                    "open",
+                    "open-mismatch: regular=${OsConstants.S_ISREG(opened.st_mode)} sizeMatch=${opened.st_size == entry.size} " +
+                        "sameFile=${opened.st_dev == named.st_dev && opened.st_ino == named.st_ino}",
+                    null,
+                )
+                throw FileNotFoundException("share: entry unavailable: not the committed file")
+            }
+            return ParcelFileDescriptor.dup(fd)
+        } catch (e: ErrnoException) {
+            store(context!!).reportFailure("open", "open-stat-failed", e)
+            throw FileNotFoundException("share: entry unavailable: " + e.message)
+        } finally {
+            try {
+                Os.close(fd)
+            } catch (e: ErrnoException) {
+                store(context!!).reportFailure("open", "close-failed", e)
+            }
         }
     }
 
@@ -119,6 +153,7 @@ class ShareDerivativeProvider : ContentProvider() {
 
     companion object {
         const val AUTHORITY_SUFFIX = ".share"
+        private const val LOG_TAG = "AtlasShare"
         private const val MIN_CLEANUP_DELAY_MS = 1_000L
         private val COLUMNS = listOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
 
@@ -154,6 +189,9 @@ class ShareDerivativeProvider : ContentProvider() {
                         // which includes Activity-result owners; never package-specific.
                         app.revokeUriPermission(uriFor(app, token), Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     },
+                    // Full record (operation, reason, exception, stack; never the
+                    // token) in the app's own log, plus store.failures().
+                    failureListener = { failure -> Log.w(LOG_TAG, failure.toString()) },
                 )
                 instance = created
                 return created
@@ -213,25 +251,42 @@ class ShareDerivativeProvider : ContentProvider() {
         private fun cleanupSoon(context: Context, delayMs: Long) {
             synchronized(this) {
                 next?.cancel(false)
-                next = executor.schedule({
-                    runCatching { store(context).cleanup() }
-                    scheduleNext(context)
-                }, delayMs, TimeUnit.MILLISECONDS)
+                next = executor.schedule({ cleanupTask(context) }, delayMs, TimeUnit.MILLISECONDS)
             }
+        }
+
+        private fun cleanupTask(context: Context) {
+            try {
+                store(context).cleanup()
+            } catch (e: Exception) {
+                report(context, "cleanup-task", e)
+            }
+            scheduleNext(context)
         }
 
         /** Re-arms cleanup at the earliest committed deadline while the process lives. */
         fun scheduleNext(context: Context) {
             executor.execute {
-                val delay = runCatching { store(context).nextDeadlineDelayMs() }.getOrNull()
-                    ?.coerceAtLeast(MIN_CLEANUP_DELAY_MS) ?: return@execute
+                val delay = try {
+                    store(context).nextDeadlineDelayMs()
+                } catch (e: Exception) {
+                    report(context, "deadline-task", e)
+                    null
+                }?.coerceAtLeast(MIN_CLEANUP_DELAY_MS) ?: return@execute
                 synchronized(this) {
                     next?.cancel(false)
-                    next = executor.schedule({
-                        runCatching { store(context).cleanup() }
-                        scheduleNext(context)
-                    }, delay, TimeUnit.MILLISECONDS)
+                    next = executor.schedule({ cleanupTask(context) }, delay, TimeUnit.MILLISECONDS)
                 }
+            }
+        }
+
+        private fun report(context: Context, operation: String, error: Exception) {
+            try {
+                store(context).reportFailure(operation, "background-task-failed", error)
+            } catch (inner: Exception) {
+                // The store itself failed: keep both records in the app log.
+                Log.w(LOG_TAG, "share-store $operation: background-task-failed", error)
+                Log.w(LOG_TAG, "share-store $operation: failure record unavailable", inner)
             }
         }
     }

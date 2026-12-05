@@ -39,9 +39,35 @@ class ShareProofControlActivity : Activity() {
         try {
             handle(savedInstanceState == null)
         } catch (failure: Exception) {
+            recordFailure(failure)
             setResult(RESULT_CANCELED)
         } finally {
             finish()
+        }
+    }
+
+    /**
+     * Full proof-control failure record (phase, ids, exception, stack, store
+     * failures) appended to `files/proof-control-failures.log` and the log; the
+     * host harness copies both into failure-diagnostics.json. The token is never
+     * in it (store failures already replace it).
+     */
+    private fun recordFailure(failure: Exception) {
+        val stack = java.io.StringWriter().also { failure.printStackTrace(java.io.PrintWriter(it)) }.toString()
+        val storeFailures = try {
+            val (kept, dropped) = ShareDerivativeProvider.store(this).failures()
+            kept.joinToString("\n") + "\nstore failures dropped: $dropped"
+        } catch (e: Exception) {
+            "store failures unavailable: " + e
+        }
+        val text = "elapsed=${SystemClock.elapsedRealtime()} phase=${intent.getStringExtra("phase")} " +
+            "caseNonce=${intent.getStringExtra("caseNonce")} invocationId=${intent.getStringExtra("invocationId")}\n" +
+            stack + storeFailures + "\n---\n"
+        android.util.Log.e("AtlasShareProof", text)
+        try {
+            FileOutputStream(File(filesDir, "proof-control-failures.log"), true).use { it.write(text.toByteArray()) }
+        } catch (e: java.io.IOException) {
+            android.util.Log.e("AtlasShareProof", "failure log write failed", e)
         }
     }
 
@@ -149,7 +175,7 @@ class ShareProofControlActivity : Activity() {
                 store.cleanup()
                 val dir = File(cacheDir, "atlas-share-v1/committed")
                 val gone = store.resolve(token) == null &&
-                    !File(dir, key(token) + ".rec").exists() && !File(dir, key(token) + ".bin").exists()
+                    listOf(".rec", ".bin", ".tok").none { File(dir, key(token) + it).exists() }
                 prefs.edit().remove("token-$nonce").commit()
                 writeRecord(output, nonce, invocation, phase, caller, if (gone) "reboot-invalidated" else "reboot-entry-remained", 1)
                 setResult(RESULT_OK, Intent())

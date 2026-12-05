@@ -56,7 +56,7 @@ class ShareDerivativeStoreTest {
         assertEquals(PNG.size.toLong(), entry.size)
         assertTrue(entry.file.readBytes().contentEquals(PNG))
         // No token, source path or original name in any stored file name.
-        assertTrue(committedFiles().all { Regex("[0-9a-f]{64}\\.(rec|bin)").matches(it) })
+        assertTrue(committedFiles().all { Regex("[0-9a-f]{64}\\.(rec|bin|tok)").matches(it) })
         assertFalse(committedFiles().any { it.contains(token) })
     }
 
@@ -78,7 +78,7 @@ class ShareDerivativeStoreTest {
     @Test fun deadlinePlusOneDeniesWithoutPriorCleanup() {
         val token = publish(store())
         now += ShareDerivativeStore.TTL_MS + 1
-        assertEquals(2, committedFiles().size)
+        assertEquals(3, committedFiles().size)
         assertNull(store().resolve(token))
         assertEquals(listOf(token), revoked.toList())
         assertTrue(committedFiles().isEmpty())
@@ -284,7 +284,229 @@ class ShareDerivativeStoreTest {
         File(root, "committed/notes.txt").writeText("x")
         File(root, "committed/" + "0".repeat(64) + ".rec.tmp").writeText("x")
         store().cleanup()
-        assertEquals(2, committedFiles().size)
+        assertEquals(3, committedFiles().size)
+    }
+
+    // --- Review 7432871926 finding 1: no symlinks anywhere in the layout. ---
+
+    @Test fun ordinaryFilePositiveControl() {
+        val s = store()
+        val token = publish(s)
+        val entry = s.resolve(token)!!
+        assertTrue(Files.isRegularFile(entry.file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assertTrue(entry.file.readBytes().contentEquals(PNG))
+        assertTrue(revoked.isEmpty())
+    }
+
+    @Test fun symlinkSubstitutedPayloadIsIneligibleAndTargetUntouched() {
+        val s = store()
+        val token = publish(s)
+        val bin = s.resolve(token)!!.file
+        val outside = Files.createTempFile("share-outside", ".bin").toFile()
+        try {
+            val secret = ByteArray(PNG.size) { 0x5a }
+            outside.writeBytes(secret)
+            bin.delete()
+            Files.createSymbolicLink(bin.toPath(), outside.toPath())
+            assertEquals(PNG.size.toLong(), outside.length())
+            assertNull(store().resolve(token))
+            assertEquals(listOf(token), revoked.toList())
+            assertFalse("link removed", Files.exists(bin.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            assertTrue("target never deleted", outside.readBytes().contentEquals(secret))
+        } finally {
+            outside.delete()
+        }
+    }
+
+    @Test fun symlinkedRecordOrTokenFileIsNotRead() {
+        val s = store()
+        val token = publish(s)
+        val committed = File(root, "committed")
+        val rec = committed.listFiles()!!.single { it.name.endsWith(".rec") }
+        val copy = Files.createTempFile("share-rec", ".rec").toFile()
+        try {
+            copy.writeBytes(rec.readBytes())
+            rec.delete()
+            Files.createSymbolicLink(rec.toPath(), copy.toPath())
+            assertNull(store().resolve(token))
+            assertTrue(copy.exists())
+            assertTrue(committedFiles().isEmpty())
+        } finally {
+            copy.delete()
+        }
+    }
+
+    @Test fun symlinkedCommittedOrStagingDirectoryFailsClosed() {
+        for (dir in listOf("committed", "staging")) {
+            tearDown(); setUp(); revoked.clear()
+            val s = store()
+            val token = publish(s)
+            val elsewhere = Files.createTempDirectory("share-elsewhere").toFile()
+            try {
+                val real = File(root, dir)
+                File(elsewhere, "keep.bin").writeBytes(PNG)
+                real.copyRecursively(elsewhere, overwrite = true)
+                real.deleteRecursively()
+                Files.createSymbolicLink(real.toPath(), elsewhere.toPath())
+                val fresh = store()
+                assertNull(fresh.resolve(token))
+                assertEquals(StageResult.StorageFailure("storage-symlink"), fresh.stage("image/png", 10))
+                assertEquals(0, fresh.cleanup())
+                assertTrue("nothing deleted through the link", File(elsewhere, "keep.bin").exists())
+                assertEquals(elsewhere.listFiles()!!.size, elsewhere.listFiles()!!.size)
+            } finally {
+                File(root, dir).delete()
+                elsewhere.deleteRecursively()
+            }
+        }
+    }
+
+    // --- Finding 2: reservations held until the writer returns. ---
+
+    @Test fun cancelDuringWriteKeepsReservationAtFullQuota() {
+        val s = store()
+        val big = ShareDerivativeStore.MAX_ITEM_BYTES
+        val stages = List(4) { (s.stage("image/png", big) as StageResult.Staged).stage }
+        assertEquals(StageResult.BudgetExhausted(BudgetLimit.BYTES), s.stage("image/png", 1))
+        val reading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val blocking = object : java.io.InputStream() {
+            var sent = false
+            override fun read(): Int = throw UnsupportedOperationException()
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (!sent) { sent = true; b[off] = 1; return 1 }
+                reading.countDown()
+                release.await(10, TimeUnit.SECONDS)
+                b[off] = 2
+                return 1
+            }
+        }
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            val result = pool.submit<String?> { s.write(stages[0], blocking) }
+            assertTrue(reading.await(10, TimeUnit.SECONDS))
+            // Overlapping write of the same stage is rejected.
+            assertEquals("stage-invalid", s.write(stages[0], ByteArrayInputStream(PNG)))
+            s.cancel(stages[0])
+            // The writer is still running: its reservation still counts.
+            assertEquals(StageResult.BudgetExhausted(BudgetLimit.BYTES), s.stage("image/png", 1))
+            assertTrue(File(root, "staging/${stages[0].id}.part").exists())
+            release.countDown()
+            assertEquals("stage-canceled", result.get(10, TimeUnit.SECONDS))
+            assertFalse(File(root, "staging/${stages[0].id}.part").exists())
+            // Released only now, and exactly once.
+            assertTrue(s.stage("image/png", big) is StageResult.Staged)
+            assertEquals(StageResult.BudgetExhausted(BudgetLimit.BYTES), s.stage("image/png", 1))
+            assertEquals(CommitResult.StorageFailure("stage-invalid"), s.commit(stages[0]))
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test fun undeletableOrphanIsRecordedCountedAndRetried() {
+        val s = store()
+        // A non-empty directory cannot be deleted by Files.delete, even as root.
+        val orphan = File(root, "staging/orphan.part").apply { mkdirs() }
+        File(orphan, "inner").writeBytes(PNG)
+        val orphanBytes = Files.readAttributes(orphan.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java,
+            java.nio.file.LinkOption.NOFOLLOW_LINKS).size()
+        assertEquals(0, s.cleanup())
+        assertTrue(orphan.exists())
+        val (kept, _) = s.failures()
+        val failure = kept.first()
+        assertEquals("recover", failure.operation)
+        assertTrue(failure.reason.startsWith("delete-failed"))
+        assertEquals("java.nio.file.DirectoryNotEmptyException", failure.exceptionClass)
+        assertNotNull(failure.stack)
+        // The undeleted bytes still occupy the aggregate cap.
+        val max = ShareDerivativeStore.MAX_TOTAL_BYTES
+        val item = ShareDerivativeStore.MAX_ITEM_BYTES
+        repeat(3) { assertTrue(s.stage("image/png", item) is StageResult.Staged) }
+        val last = max - 3 * item - orphanBytes
+        assertEquals(StageResult.BudgetExhausted(BudgetLimit.BYTES), s.stage("image/png", last + 1))
+        assertTrue(s.stage("image/png", last) is StageResult.Staged)
+        // Retry: once deletable, cleanup removes it.
+        File(orphan, "inner").delete()
+        s.cleanup()
+        assertFalse(orphan.exists())
+    }
+
+    // --- Finding 3: revocation only under the entry's own verified token. ---
+
+    @Test fun copiedRecordNeverRevokesAnotherLiveEntry() {
+        val s = store()
+        val a = publish(s)
+        val b = publish(s)
+        val committed = File(root, "committed")
+        val recs = committed.listFiles()!!.filter { it.name.endsWith(".rec") }
+        val recA = recs.single { it.readText().contains("token=$a\n") }
+        val recB = recs.single { it.readText().contains("token=$b\n") }
+        recA.writeBytes(recB.readBytes())
+        assertNull(s.resolve(a))
+        assertEquals(listOf(a), revoked.toList())
+        assertNotNull(s.resolve(b))
+        // Same through background cleanup in a fresh process.
+        revoked.clear()
+        val c = publish(s)
+        val recC = committed.listFiles()!!.single { it.name.endsWith(".rec") && it.readText().contains("token=$c\n") }
+        recC.writeBytes(recB.readBytes())
+        store().cleanup()
+        assertEquals(listOf(c), revoked.toList())
+        assertNotNull(store().resolve(b))
+    }
+
+    @Test fun cleanupBeforeReadRevokesMissingOrCorruptRecordFromTokenFile() {
+        val s = store()
+        val missing = publish(s)
+        val corrupt = publish(s)
+        val committed = File(root, "committed")
+        fun rec(t: String) = committed.listFiles()!!.single { it.name.endsWith(".rec") && it.readText().contains("token=$t\n") }
+        rec(corrupt).writeText("garbage")
+        rec(missing).delete()
+        // A fresh store (process recreation) has no in-memory map: the token files carry it.
+        store().cleanup()
+        assertEquals(setOf(missing, corrupt), revoked.toSet())
+        assertTrue(committedFiles().isEmpty())
+    }
+
+    @Test fun noVerifiedTokenIsRecordedNotGuessed() {
+        val s = store()
+        val token = publish(s)
+        File(root, "committed").listFiles()!!.filter { it.name.endsWith(".rec") || it.name.endsWith(".tok") }
+            .forEach { it.writeText("garbage") }
+        val fresh = store()
+        fresh.cleanup()
+        assertTrue(revoked.isEmpty())
+        assertTrue(committedFiles().isEmpty())
+        assertTrue(fresh.failures().first.any { it.reason.startsWith("revoke-unrecoverable") })
+        assertNull(fresh.resolve(token))
+    }
+
+    // --- Finding 4: full failure records; failed revocation keeps files for retry. ---
+
+    @Test fun failedRevocationIsRecordedAndRetried() {
+        val token = publish(store())
+        now += ShareDerivativeStore.TTL_MS
+        val listened = mutableListOf<ShareDerivativeStore.Failure>()
+        val failing = ShareDerivativeStore(root, { now }, { boot }, {
+            throw SecurityException("revoke refused for content://x/v1/$it")
+        }, failureListener = { listened += it })
+        assertNull(failing.resolve(token))
+        assertEquals(3, committedFiles().size)
+        val failure = failing.failures().first.single()
+        assertEquals(listOf(failure), listened)
+        assertEquals("revoke", failure.operation)
+        assertEquals("java.lang.SecurityException", failure.exceptionClass)
+        assertTrue(failure.message!!.contains("[token]"))
+        assertFalse(failure.toString().contains(token))
+        assertTrue(failure.stack!!.contains("failedRevocationIsRecordedAndRetried"))
+        assertEquals(0, failing.cleanup())
+        assertEquals(3, committedFiles().size)
+        // Retry with a working revoker removes it.
+        assertEquals(1, store().cleanup())
+        assertEquals(listOf(token), revoked.toList())
+        assertTrue(committedFiles().isEmpty())
     }
 
     private companion object {
