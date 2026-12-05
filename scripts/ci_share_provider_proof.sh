@@ -646,7 +646,8 @@ def select_product_variant(normal_manifest, normal_classes, ephemeral_digest, so
     declarations = [node for node in root.findall("permission")
                     if node.get(NS+"name") == permission]
     need(permission == PRODUCT_PERMISSION and len(declarations) == 1
-         and declarations[0].get(NS+"protectionLevel") == "signature",
+         # apkanalyzer prints the compiled level as hex: 0x2 is exactly "signature".
+         and declarations[0].get(NS+"protectionLevel") in ("signature", "0x2"),
          "provider-phases-missing", "product control signature permission missing")
     need(not any(component_name(normal_manifest, node) == PRODUCT_CONTROL
                  for node in normal_manifest.findall(".//activity"))
