@@ -46,11 +46,24 @@ test('change form: blank secure field, candidate checked with the preset rule be
 
 test('store replaces only the key and never leaves the old verified status on a new key', () => {
   const fn = store.slice(store.indexOf('fun replaceKey('), store.indexOf('fun setDefault('));
-  const unchecked = fn.indexOf('save(current.copy(keyStatus = KeyStatus.UNCHECKED))');
+  const unchecked = fn.indexOf('saveDurably(current.copy(keyStatus = KeyStatus.UNCHECKED), "reset")');
   const write = fn.indexOf('writeKey()');
-  const final = fn.indexOf('save(updated)');
+  const final = fn.indexOf('saveDurably(updated, "final")');
   assert.ok(unchecked > 0 && write > unchecked && final > write);
   assert.match(fn, /addSuppressed/);
+  assert.doesNotMatch(fn, /\bsave\(/, 'replaceKey never uses the async apply() save');
+  assert.match(store, /commitEditor: \(SharedPreferences\.Editor\) -> Boolean = \{ it\.commit\(\) \}/);
+});
+
+test('Back waits for a running commit, and a check left by Back writes nothing', () => {
+  assert.match(panel, /if \(committing\) return/);
+  const page = body(panel, 'private fun ChangeKeyPage(');
+  const open = page.indexOf('if (!isOpen())');
+  const commit = page.indexOf('onCommitting(true)');
+  assert.ok(open > 0 && commit > open);
+  assert.match(page, /finally \{ onCommitting\(false\) \}/);
+  assert.ok(evidence.includes('Back during the commit waits for it'));
+  assert.ok(evidence.includes('Back during the check cancels it'));
 });
 
 test('evidence, render list and docs cover the change-key states', () => {

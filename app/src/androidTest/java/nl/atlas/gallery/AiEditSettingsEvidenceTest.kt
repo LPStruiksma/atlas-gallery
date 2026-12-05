@@ -242,6 +242,53 @@ class AiEditSettingsEvidenceTest {
             assertEquals(gemini, profile(gemini.id)) // id, name, auth, model, status WORKS
             assertOthersUnchanged()
 
+            // Back during the check cancels it: nothing is written, the current key stays.
+            val held = CountDownLatch(1)
+            fake.gate = held
+            compose.onNodeWithTag("aie-change-key").performClick()
+            waitFor("aie-change-key-form")
+            compose.onNodeWithTag("aie-key-field").performTextInput("synthetic-abandoned-key")
+            compose.onNodeWithTag("aie-save").performClick()
+            waitFor("aie-checking")
+            compose.onNodeWithTag("aie-back").performClick()
+            waitFor("aie-key-saved")
+            held.countDown()
+            fake.gate = null
+            compose.waitForIdle()
+            Thread.sleep(500)
+            compose.waitForIdle()
+            assertTrue(vault.get(gemini.id) == "synthetic-new-gemini-key")
+            assertEquals(gemini, profile(gemini.id))
+            compose.onNodeWithTag("aie-key-saved").assertExists()
+
+            // Back during the commit waits for it: the page stays until the write ends, so no
+            // other page can change or remove the service mid-replacement.
+            val reached = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val commits = AtomicInteger()
+            store.commitEditor = { editor ->
+                if (commits.getAndIncrement() == 1) { // the final status write
+                    reached.countDown()
+                    release.await(30, TimeUnit.SECONDS)
+                }
+                editor.commit()
+            }
+            compose.onNodeWithTag("aie-change-key").performClick()
+            waitFor("aie-change-key-form")
+            compose.onNodeWithTag("aie-key-field").performTextInput("synthetic-commit-key")
+            compose.onNodeWithTag("aie-save").performClick()
+            assertTrue(reached.await(10, TimeUnit.SECONDS))
+            compose.onNodeWithTag("aie-back").performClick()
+            compose.onNodeWithTag("aie-change-key-form").assertExists()
+            compose.onNodeWithTag("aie-change-key").assertDoesNotExist()
+            release.countDown()
+            waitFor("aie-key-saved")
+            compose.onNodeWithText("Key works").assertExists()
+            assertTrue(vault.get(gemini.id) == "synthetic-commit-key")
+            assertEquals(gemini, profile(gemini.id))
+            assertOthersUnchanged()
+            store.commitEditor = { it.commit() }
+
             // Offline at Save: the new key is kept, "Not checked yet", never the old "works".
             synchronized(fake.queued) { fake.queued.addLast(KeyCheckOutcome.NO_CONNECTION) }
             compose.onNodeWithTag("aie-change-key").performClick()

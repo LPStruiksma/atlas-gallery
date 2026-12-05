@@ -61,6 +61,61 @@ class ProviderKeyChangeTest {
         assertEquals(listOf(gemini, fal, open), store.profiles())
     }
 
+    @Test fun everyMetadataStepIsADurableCommitAndAReopenSeesTheReset() {
+        seed()
+        var commits = 0
+        store.commitEditor = { commits++; it.commit() }
+        store.replaceKey(gemini.id, KeyStatus.WORKS) {
+            val reopened = ProviderSettingsStore(RuntimeEnvironment.getApplication())
+            assertEquals(KeyStatus.UNCHECKED, reopened.profiles().first { it.id == gemini.id }.keyStatus)
+        }
+        assertEquals(2, commits)
+    }
+
+    @Test fun failedResetWritesNoKeyAndChangesNothing() {
+        seed()
+        store.commitEditor = { false }
+        var writes = 0
+        try {
+            store.replaceKey(gemini.id, KeyStatus.WORKS) { writes++ }
+            fail("expected the reset write to fail")
+        } catch (failed: KeyStatusWriteFailed) {
+            assertEquals("reset", failed.step)
+        }
+        assertEquals(0, writes)
+        assertEquals(listOf(gemini, fal, open), store.profiles())
+    }
+
+    @Test fun failedFinalWriteKeepsTheNewKeyUnverified() {
+        seed()
+        var commits = 0
+        store.commitEditor = { commits++ == 0 && it.commit() }
+        var writes = 0
+        try {
+            store.replaceKey(gemini.id, KeyStatus.WORKS) { writes++ }
+            fail("expected the final write to fail")
+        } catch (failed: KeyStatusWriteFailed) {
+            assertEquals("final", failed.step)
+        }
+        assertEquals(1, writes)
+        assertEquals(gemini.copy(keyStatus = KeyStatus.UNCHECKED), store.profiles().first { it.id == gemini.id })
+    }
+
+    @Test fun changesMadeDuringTheKeyWriteAreKeptAndARemovalIsNeverUndone() {
+        seed()
+        store.replaceKey(gemini.id, KeyStatus.WORKS) {
+            store.save(store.profiles().first { it.id == gemini.id }.copy(modelId = "gemini-3.1-flash-image"))
+        }
+        assertEquals(gemini.copy(modelId = "gemini-3.1-flash-image"), store.profiles().first { it.id == gemini.id })
+        try {
+            store.replaceKey(gemini.id, KeyStatus.WORKS) { store.delete(gemini.id) }
+            fail("expected removal to be reported")
+        } catch (removed: IllegalStateException) {
+            assertTrue(removed.message!!.contains("removed"))
+        }
+        assertEquals(listOf(fal, open), store.profiles())
+    }
+
     @Test fun refusesUnknownAndKeylessServicesWithoutWriting() {
         seed()
         var writes = 0
