@@ -85,6 +85,7 @@ class AiEditSettingsEvidenceTest {
         val queued = ArrayDeque<KeyCheckOutcome>()
         @Volatile var gate: CountDownLatch? = null
         val calls = AtomicInteger()
+        val returned = AtomicInteger()
         // #1472: what the last check received, compared in memory only (never printed).
         @Volatile var lastSecret: String? = null
         @Volatile var lastRule: KeyCheckRule? = null
@@ -94,7 +95,8 @@ class AiEditSettingsEvidenceTest {
             lastSecret = secret
             lastRule = rule
             gate?.await(30, TimeUnit.SECONDS)
-            return synchronized(queued) { queued.removeFirstOrNull() } ?: KeyCheckOutcome.WORKS
+            return (synchronized(queued) { queued.removeFirstOrNull() } ?: KeyCheckOutcome.WORKS)
+                .also { returned.incrementAndGet() }
         }
     }
 
@@ -254,8 +256,9 @@ class AiEditSettingsEvidenceTest {
             waitFor("aie-key-saved")
             held.countDown()
             fake.gate = null
-            compose.waitForIdle()
-            Thread.sleep(500)
+            compose.awaitThat("abandoned check returned", 10_000) {
+                fake.returned.get() == fake.calls.get()
+            }
             compose.waitForIdle()
             assertTrue(vault.get(gemini.id) == "synthetic-new-gemini-key")
             assertEquals(gemini, profile(gemini.id))
