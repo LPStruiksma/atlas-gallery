@@ -172,7 +172,8 @@ private const val CROSS_IDLE_PREFETCH_DELAY_MS = 600L
 private data class IncrementalScrollFocus(
     val mediaKey: String,
     val fractionY: Float,
-    val focusYPx: Float
+    val focusYPx: Float,
+    val verticalContentPaddingPx: Int
 )
 
 private data class PendingTimelineFocus(
@@ -338,7 +339,8 @@ fun AtlasTimelineGallery(
                 val oldItem = former.source.getOrNull(mediaSlot.mediaIndex)
                     ?: return@firstNotNullOfOrNull null
                 IncrementalScrollFocus(
-                    oldItem.uri, .5f, visible.offset.y + visible.size.height / 2f
+                    oldItem.uri, .5f, visible.offset.y + visible.size.height / 2f,
+                    layout.beforeContentPadding + layout.afterContentPadding
                 ).also {
                     retainedIncrementalFocus[0] = it
                     if (traceAnchor) android.util.Log.i("ATLAS_TIMELINE_ANCHOR",
@@ -514,13 +516,14 @@ fun AtlasTimelineGallery(
                         headerHeightPx) { parent.ensureActive() }
                     val scrollTarget = if (incrementalAnchorIndex >= 0)
                         geometry.targetMedia(incrementalAnchorIndex,
-                            focus!!.fractionY, focus.focusYPx)
+                            focus!!.fractionY, focus.focusYPx,
+                            verticalContentPaddingPx = focus.verticalContentPaddingPx)
                     else null
                     if (traceAnchor && preserveScrollOnIncremental && level == density) {
                         android.util.Log.i("ATLAS_TIMELINE_ANCHOR", "event=planned epoch=$catalogueEpoch " +
                             "items=${items.size} focus=${focus != null} index=$incrementalAnchorIndex " +
                             "focusY=${focus?.focusYPx} contentHeight=${geometry.heightPx} " +
-                            "viewportHeight=${bounds.heightPx} target=$scrollTarget")
+                            "viewportHeight=${bounds.heightPx} verticalContentPadding=${focus?.verticalContentPaddingPx} target=$scrollTarget")
                     }
                     TimelinePlan(items, sourceKey, sort, level, bounds, geometry, scrollTarget)
                 }
