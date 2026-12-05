@@ -2356,8 +2356,17 @@ try:
              "provider-reboot-invalid", "sys.boot_completed not observed after reboot", 300)
         poll(lambda: "package:" + R in shell("pm", "list", "packages") or None,
              "provider-reboot-invalid", "package manager not ready after reboot", 60)
+        # API 35 after a cold reboot accepted `am start` before the credential-
+        # encrypted user storage and the launcher were up, and the probe activity
+        # never ran (run 47475830902). Wait for the unlocked user and a resumed
+        # top activity before starting the probe.
+        poll(lambda: shell("getprop", "sys.user.0.ce_available") == "true" or None,
+             "provider-reboot-invalid", "user 0 credential storage not available after reboot", 120)
         shell("wm", "dismiss-keyguard")
         shell("input", "keyevent", "82")
+        poll(lambda: re.search(r"(?m)^\s*(topResumedActivity|mResumedActivity|ResumedActivity):?\s*[=:]?\s*ActivityRecord",
+                               shell("dumpsys", "activity", "activities")) or None,
+             "provider-reboot-invalid", "no resumed activity after reboot", 120)
         devices = [l.split()[0] for l in run("adb", "devices").splitlines()[1:] if l.strip().endswith("device")]
         need(devices == [serial], "provider-reboot-invalid", "not the same single emulator after reboot: " + repr(devices))
         new_boot_id = shell("cat", "/proc/sys/kernel/random/boot_id")
@@ -2377,11 +2386,22 @@ try:
         mark("product-reboot-probe")
         inv = uuid.uuid4().hex
         rn, pn = slot(R, inv), slot(PRODUCT, inv)
-        need("Error" not in shell("am", "start", "-n", R + "/.RecipientActivity", "--es", "caseNonce", NONCE,
-                                  "--es", "invocationId", inv, "--es", "phase", "product-reboot-probe"),
-             "missing-result", "reboot probe recipient start failed")
-        probe = record(R, inv, "reboot-probe", 2, rn, seconds=60)
-        probe_pub = record(PRODUCT, inv, "reboot-probe", 1, pn, seconds=60)
+        started = shell("am", "start", "-W", "-n", R + "/.RecipientActivity", "--es", "caseNonce", NONCE,
+                        "--es", "invocationId", inv, "--es", "phase", "product-reboot-probe")
+        need("Error" not in started, "missing-result", "reboot probe recipient start failed: " + started)
+        try:
+            probe = record(R, inv, "reboot-probe", 2, rn, seconds=60)
+            probe_pub = record(PRODUCT, inv, "reboot-probe", 1, pn, seconds=60)
+        except Failed:
+            # Raw post-reboot state into the command journal (failure-diagnostics.json).
+            for diag in (("dumpsys", "activity", "activities"), ("dumpsys", "window", "windows"),
+                         ("dumpsys", "window", "policy"), ("ps", "-A", "-o", "USER,PID,NAME"),
+                         ("logcat", "-d", "-v", "threadtime", "-t", "3000")):
+                try:
+                    shell(*diag)
+                except Failed:
+                    pass
+            raise
         recipient_actor(probe, recipient_uid, "product-reboot-probe-recipient")
         need(probe["exceptionClass"] == "SecurityException"
              and all(probe[k] is None for k in ("mime", "length", "sha256")),
