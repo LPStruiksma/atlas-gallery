@@ -924,8 +924,12 @@ private object CredDiag {
         Log.i(TAG, "1490 mark#${seq.incrementAndGet()} ${stamp()} $label")
     }
 
+    /** #1505: sampler off so the probe does not perturb timing; marks and full logcat stay. */
+    private const val SAMPLER = false
+
     fun start(label: String) {
         stop("restart")
+        if (!SAMPLER) { mark("$label sampler disabled (#1505)"); return }
         running = true
         mark("$label sampler start")
         thread = Thread {
