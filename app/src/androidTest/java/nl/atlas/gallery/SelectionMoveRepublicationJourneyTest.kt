@@ -78,7 +78,7 @@ abstract class SelectionMoveRepublicationJourney(private val dark: Boolean) {
         val ids = fixtures.ids
         openPhotos()
 
-        // 1. Copy two originals into the target album (no consent: new rows).
+        // 1. Copy two originals into the target album (optional location consent; new rows).
         step("select(ids[0], ids[1])")
         select(ids[0], ids[1])
         step("compose.tap(hasTestTag('atlas-selection-more'))")
@@ -88,7 +88,14 @@ abstract class SelectionMoveRepublicationJourney(private val dark: Boolean) {
         compose.tap(hasTestTag("atlas-selection-copy-to-album"))
         shown(hasText(fixtures.targetAlbum))
         step("compose.tap(hasText(fixtures.targetAlbum))")
+        nl.atlas.gallery.featurealbums.HiddenAlbums.preferences(
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        ).edit().remove("mediaLocationAsked").commit()
         compose.tap(hasText(fixtures.targetAlbum))
+        shown(hasTestTag("atlas-copy-location-not-now"))
+        assertEquals(1, fixtures.namesIn(fixtures.targetPath).size)
+        saveUiEvidence("media-location-1460-$theme-consent.png")
+        compose.tap(hasTestTag("atlas-copy-location-not-now"))
         compose.awaitThat("two copies in the target", timeoutMs = 60_000L) { fixtures.namesIn(fixtures.targetPath).size == 3 }
         assertEquals(fixtures.fixturePath, fixtures.relativePathOf(ids[0]))
         assertEquals(fixtures.fixturePath, fixtures.relativePathOf(ids[1]))

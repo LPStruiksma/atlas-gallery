@@ -38,17 +38,45 @@ import java.util.concurrent.TimeUnit
  */
 @RunWith(AndroidJUnit4::class)
 class AlbumCopyMetadataTest {
+    @Test fun copyForeignPhotoGpsAndUndatedTimelineDate() =
+        AlbumCopyMetadataFixture().copyForeignPhotoGpsAndUndatedTimelineDate(expectedGrant = false)
+}
+
+/** Only the isolated CI invocation after a successful explicit runtime request. */
+@MediaLocationProbeOnly
+@RunWith(AndroidJUnit4::class)
+class GrantedAlbumCopyMetadataTest {
+    @Test fun copyForeignPhotoGpsAndUndatedTimelineDate() =
+        AlbumCopyMetadataFixture().copyForeignPhotoGpsAndUndatedTimelineDate(expectedGrant = true)
+}
+
+private class AlbumCopyMetadataFixture {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val resolver = context.contentResolver
     private val images = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
-    @Test fun copyForeignPhotoGpsAndUndatedTimelineDate() = runBlocking {
-        assumeTrue("COPY-1 synthetic shell fixture requires an API35 emulator",
-            Build.VERSION.SDK_INT == 35 &&
-                (Build.HARDWARE.contains("ranchu", true) || Build.HARDWARE.contains("goldfish", true)) &&
-                (Build.FINGERPRINT.contains("generic", true) || Build.PRODUCT.contains("sdk", true)))
-        if (context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
+    fun copyForeignPhotoGpsAndUndatedTimelineDate(expectedGrant: Boolean) = runBlocking {
+        val supported = Build.VERSION.SDK_INT == 35 &&
+            (Build.HARDWARE.contains("ranchu", true) || Build.HARDWARE.contains("goldfish", true)) &&
+            (Build.FINGERPRINT.contains("generic", true) || Build.PRODUCT.contains("sdk", true))
+        if (expectedGrant) {
+            assertTrue("Isolated granted proof requires an API35 synthetic emulator", supported)
+        } else {
+            assumeTrue("COPY-1 synthetic shell fixture requires an API35 emulator", supported)
+        }
+        val rawGrantState = shell("dumpsys package ${context.packageName}")
+        rawGrantState.chunked(700).forEachIndexed { index, chunk ->
+            Log.i("ATLAS_PERF10", "COPY-1 post-install package state [$index] $chunk")
+        }
+        assertEquals("Location grant must match the isolated test premise",
+            if (expectedGrant) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED,
+            context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION))
+        if (expectedGrant) {
+            assertEquals("Explicit full-access probe must leave full photo access granted",
+                PackageManager.PERMISSION_GRANTED,
+                context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES))
+        } else if (context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.READ_MEDIA_IMAGES)
         }
         val suffix = UUID.randomUUID().toString()
@@ -110,6 +138,15 @@ class AlbumCopyMetadataTest {
             assertTrue("Fixture should predate 2021: ${pngSource.takenAtMillis}",
                 pngSource.takenAtMillis in 1_577_836_800_000L..1_609_459_200_000L)
             val locationGranted = context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+            assertEquals("Location grant must remain unchanged at copy time", expectedGrant, locationGranted)
+            if (expectedGrant) {
+                val originalBytes = requireNotNull(
+                    resolver.openInputStream(MediaStore.setRequireOriginal(sources[0]))
+                ) { "Explicitly authorized original JPEG stream was null" }.use { it.readBytes() }
+                assertEquals("Foreign original read must retain exact GPS", originalGps, gps(originalBytes))
+                assertArrayEquals("Foreign original read must return the source bytes", jpeg, originalBytes)
+                Log.i("ATLAS_PERF10", "COPY-1 isolated original read GPS=${gps(originalBytes)} bytes=${originalBytes.size}")
+            }
             val jpgResult = MediaStoreAlbumTransfer.copy(context, AlbumTransferStep(jpgSource, jpgName), target)
             val pngResult = MediaStoreAlbumTransfer.copy(context, AlbumTransferStep(pngSource, pngName), target)
             val jpgOk = jpgResult.published
@@ -144,7 +181,7 @@ class AlbumCopyMetadataTest {
             } else {
                 assertTrue("Without location grant the foreign JPEG is redacted", gpsLost)
                 assertTrue("Successful redacted copy must report missing location", jpgResult.locationUnavailable)
-                Log.i("ATLAS_PERF10", "COPY-1 granted path not exercised: ACCESS_MEDIA_LOCATION not granted")
+                Log.i("ATLAS_PERF10", "COPY-1 denied-path proof; granted path is a separate required instrumentation class")
             }
             assertArrayEquals(jpeg, Base64.decode(shell("base64 ${paths[0]}"), Base64.DEFAULT))
             assertArrayEquals(png, Base64.decode(shell("base64 ${paths[1]}"), Base64.DEFAULT))

@@ -54,17 +54,17 @@ test('the honest result copy is kept word for word', () => {
 });
 
 test('one host lives in the Scaffold snackbar slot, above whichever bar is shown', () => {
-  assert.match(main, /snackbarHost = \{ SelectionResultSnackbarHost\(selectionResults\) \}/);
+  assert.match(main, /snackbarHost = \{ SelectionResultSnackbarHost\(selectionResults,\s*onRetryLocation = \{ retryLocationChoice = true \}\) \}/);
   assert.equal(main.match(/SelectionResultSnackbarHost\(/g).length, 1);
   assert.equal(main.match(/rememberSaveable\(saver = SelectionResultMessages\.Saver\) \{ SelectionResultMessages\(\) \}/g).length, 1);
 });
 
-test('the host replaces instead of stacking, auto-dismisses and offers no Undo', () => {
+test('the host replaces instead of stacking, auto-dismisses and offers no Undo (only future-copy location retry)', () => {
   assert.match(host, /generation/);
   assert.match(host, /calculateRecommendedTimeoutMillis/);
   assert.match(host, /LiveRegionMode\.Polite/);
   assert.match(host, /inverseSurface/);
-  assert.doesNotMatch(host, /\bSnackbarHostState\b|\bactionLabel\b|TextButton|onAction/);
+  assert.doesNotMatch(host, /\bSnackbarHostState\b|\bactionLabel\b|onAction/);
   assert.doesNotMatch(host.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ''), /Undo/i);
 });
 
