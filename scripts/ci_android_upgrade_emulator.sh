@@ -540,6 +540,85 @@ s24_display_968() {
   return 0
 }
 s24_display_968 set
+# #1460 checkpoint: record actual install grants and explicitly request the
+# location permission on one shard, without mixing it into ordinary tests.
+media_location_probe_1460() {
+  local mode p phase status=0 result=0
+  local pkg=nl.atlas.gallery
+  local location=android.permission.ACCESS_MEDIA_LOCATION
+  local images=android.permission.READ_MEDIA_IMAGES
+  local video=android.permission.READ_MEDIA_VIDEO
+  local selected=android.permission.READ_MEDIA_VISUAL_USER_SELECTED
+  local dir="ui-evidence/diag-1460-shard${SHARD_INDEX}"
+  mkdir -p "$dir"
+  # A fresh/reinstalled candidate must be observed before any explicit grant.
+  adb install -r "$NEW" >"$dir/install-app.txt" 2>&1 || return 1
+  adb install -r "$TEST" >"$dir/install-test.txt" 2>&1 || return 1
+  diag_full_1110 "$dir/grants.txt" post-install adb shell dumpsys package nl.atlas.gallery
+  adb shell pm revoke "$pkg" "$location" >>"$dir/grants.txt" 2>&1 || return 1
+  diag_full_1110 "$dir/grants.txt" initial-denied adb shell dumpsys package nl.atlas.gallery
+  if [[ "$SHARD_INDEX" != 0 ]]; then return 0; fi
+  for mode in full partial denied; do
+    # Revocations happen between instrumentation processes, never inside one.
+    for p in "$location" "$images" "$video" "$selected"; do
+      adb shell pm revoke "$pkg" "$p" >>"$dir/grants.txt" 2>&1 || return 1
+      adb shell pm clear-permission-flags "$pkg" "$p" user-set user-fixed >>"$dir/grants.txt" 2>&1 || return 1
+    done
+    case "$mode" in
+      full)
+        adb shell pm grant "$pkg" "$images" >>"$dir/grants.txt" 2>&1 || return 1
+        adb shell pm grant "$pkg" "$video" >>"$dir/grants.txt" 2>&1 || return 1 ;;
+      partial)
+        adb shell pm grant "$pkg" "$selected" >>"$dir/grants.txt" 2>&1 || return 1 ;;
+    esac
+    diag_full_1110 "$dir/grants.txt" "$mode-before" adb shell dumpsys package nl.atlas.gallery
+    status=0
+    adb shell am instrument -w -r -e atlasMediaLocationMode "$mode" \
+      -e class nl.atlas.gallery.MediaLocationPermissionProbeTest "$RUNNER" >"$dir/$mode-instrumentation.txt" 2>&1 || status=$?
+    echo "instrumentation exit=$status" >>"$dir/$mode-instrumentation.txt"
+    cat "$dir/$mode-instrumentation.txt"
+    diag_full_1110 "$dir/grants.txt" "$mode-after" adb shell dumpsys package nl.atlas.gallery
+    diag_full_1110 "$dir/$mode-logcat.txt" "$mode log" adb logcat -d -v threadtime -s ATLAS_LOCATION1460:I
+    for phase in before after dialog; do
+      p="/data/local/tmp/atlas-ui-evidence/diag-1460-$mode-$phase.png"
+      if adb shell test -f "$p"; then
+        adb pull "$p" "$dir/$mode-$phase.png" || result=1
+        adb shell rm "$p" || result=1
+      elif [[ "$phase" != dialog ]]; then
+        echo "::error::#1460 missing $mode $phase screenshot"
+        result=1
+      fi
+    done
+    p="/data/local/tmp/atlas-ui-evidence/diag-1460-$mode-dialog.txt"
+    if adb shell test -f "$p"; then
+      adb pull "$p" "$dir/$mode-dialog.txt" || result=1
+      adb shell rm "$p" || result=1
+    fi
+    if [[ "$status" != 0 ]] || ! grep -Fq 'OK (1 test)' "$dir/$mode-instrumentation.txt" ||
+      grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "$dir/$mode-instrumentation.txt"; then
+      echo "::error::#1460 $mode permission observation failed; raw output in $dir"
+      result=1
+    fi
+    adb shell pm revoke "$pkg" "$location" >>"$dir/grants.txt" 2>&1 || return 1
+  done
+  # Leave the ordinary suite in a denied location state; Android tests assert
+  # it again after Gradle's own reinstall rather than relying on this snapshot.
+  for p in "$location" "$images" "$video" "$selected"; do
+    adb shell pm revoke "$pkg" "$p" >>"$dir/grants.txt" 2>&1 || return 1
+    adb shell pm clear-permission-flags "$pkg" "$p" user-set user-fixed >>"$dir/grants.txt" 2>&1 || return 1
+  done
+  diag_full_1110 "$dir/grants.txt" final-denied adb shell dumpsys package nl.atlas.gallery
+  return "$result"
+}
+probe_status=0
+media_location_probe_1460 || probe_status=$?
+# On an early error, try to revoke again before any ordinary instrumentation.
+adb shell pm revoke nl.atlas.gallery android.permission.ACCESS_MEDIA_LOCATION || probe_status=1
+if [[ "$probe_status" != 0 ]]; then
+  echo "::error::#1460 isolated permission probe failed (exit=$probe_status)"
+  exit "$probe_status"
+fi
+shard_args+=(-Pandroid.testInstrumentationRunnerArguments.notAnnotation=nl.atlas.gallery.MediaLocationProbeOnly)
 gradle :app:connectedDebugAndroidTest "${shard_args[@]}" --no-daemon --stacktrace || connected_status=$?
 launcher_anr_report_1110 "after the suite"
 s24_display_968 reset
