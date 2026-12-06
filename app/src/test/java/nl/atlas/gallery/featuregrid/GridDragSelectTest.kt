@@ -1,5 +1,8 @@
 package nl.atlas.gallery.featuregrid
 
+import androidx.compose.ui.geometry.Offset
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -33,5 +36,25 @@ class GridDragSelectTest {
 
     @Test fun aHeaderRowIsReportedAsItsOwnSlot() {
         assertEquals(0, dragHitSlot(cells, 150f, 20f))
+    }
+    @Test fun reflowUnderOnePixelOfJitterDoesNotStartRangeExtension() {
+        val activation = DragRangeActivation(touchSlop = 22f)
+        // The first selected cell has moved up when the selection bars swap.
+        val shifted = cells.map { it.copy(top = it.top - 100) }
+        assertEquals(1, dragHitSlot(cells, 50f, 90f))
+        assertEquals(4, dragHitSlot(shifted, 51f, 90f))
+        assertFalse(activation.onMovement(Offset(1f, 0f)))
+        assertFalse(activation.onMovement(Offset.Zero))
+        assertFalse(activation.onMovement(Offset(-1f, 0f)))
+    }
+
+    @Test fun smallCellDragActivatesAndThenTracksEvenSubSlopMovement() {
+        // At 1080px / 28 columns, an adjacent-cell centre is ~38px away.
+        val activation = DragRangeActivation(touchSlop = 22f)
+        assertFalse(activation.onMovement(Offset(12f, 0f)))
+        assertTrue(activation.onMovement(Offset(26f, 0f)))
+        // Once deliberate drag begins, there is no per-cell slop or dead zone.
+        assertTrue(activation.onMovement(Offset(1f, 0f)))
+        assertTrue(activation.onMovement(Offset(-39f, 0f)))
     }
 }

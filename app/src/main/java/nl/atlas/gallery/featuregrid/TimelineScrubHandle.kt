@@ -50,9 +50,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -73,44 +70,6 @@ import kotlin.math.roundToInt
 // The full-height track that takes every touch stays 28 dp wide, as before,
 // so taps on the right-hand grid column still open photos; only at the
 // thumb does the touch area widen to the sphere's full 48 dp.
-// #1523 diagnostic only. Instrumentation opts in before Activity launch;
-// ordinary app execution never installs the passive pointer observers.
-internal object L6GestureTrace {
-    @Volatile var enabled = false
-    private val lines = mutableListOf<String>()
-    @Synchronized fun begin() { lines.clear(); enabled = true }
-    @Synchronized fun note(message: () -> String) {
-        if (enabled) lines += "${android.os.SystemClock.uptimeMillis()} ${message()}"
-    }
-    @Synchronized fun finish(): String {
-        enabled = false
-        return lines.joinToString("\n").also { lines.clear() }
-    }
-}
-
-@Composable
-internal fun Modifier.l6TracePointer(label: String): Modifier {
-    if (!L6GestureTrace.enabled) return this
-    val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    return this.onGloballyPositioned { coordinates[0] = it }
-        .pointerInput(label) {
-            awaitPointerEventScope {
-                while (true) {
-                    for (pass in listOf(PointerEventPass.Initial, PointerEventPass.Main, PointerEventPass.Final)) {
-                        val event = awaitPointerEvent(pass)
-                        L6GestureTrace.note {
-                            val c = coordinates[0]?.takeIf { it.isAttached }
-                            "$label pass=$pass origin=${c?.localToRoot(androidx.compose.ui.geometry.Offset.Zero)} size=${c?.size} " +
-                                event.changes.joinToString { p ->
-                                    "id=${p.id} time=${p.uptimeMillis} pressed=${p.previousPressed}->${p.pressed} local=${p.position} root=${c?.localToRoot(p.position)} consumed=${p.isConsumed}"
-                                }
-                        }
-                    }
-                }
-            }
-        }
-}
-
 private val TrackTouchWidth = 28.dp
 private val ScrubWidth = nl.atlas.gallery.featuredesign.AtlasTokens.Spacing.MinimumTarget
 private val ThumbHeight = nl.atlas.gallery.featuredesign.AtlasTokens.Spacing.MinimumTarget
@@ -221,7 +180,6 @@ internal fun TimelineFastScroller(
         ) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                L6GestureTrace.note { "scrub down id=${down.id} time=${down.uptimeMillis} local=${down.position} consumed=${down.isConsumed}" }
                 onDown()
                 down.consume()
                 // The Pictures sphere alone has a tap action. Preserve direct
@@ -229,7 +187,6 @@ internal fun TimelineFastScroller(
                 val downY = yOffset() + down.position.y
                 val tapCandidate = tapCurrent != null && !flinging &&
                     downY >= thumbYCurrent && downY <= thumbYCurrent + thumbPx
-                L6GestureTrace.note { "arbitration downY=$downY thumb=$thumbYCurrent thumbPx=$thumbPx offset=${yOffset()} tapCandidate=$tapCandidate flinging=$flinging density=${density.density} fontScale=${density.fontScale}" }
                 flingJob?.cancel()
                 flingJob = null
                 flinging = false
@@ -242,7 +199,6 @@ internal fun TimelineFastScroller(
                 try {
                     if (scrubbing) dragCurrent(last)
                     completed = drag(down.id) { change ->
-                        L6GestureTrace.note { "scrub move id=${change.id} time=${change.uptimeMillis} local=${change.position} consumed=${change.isConsumed} scrubbing=$scrubbing" }
                         change.consume()
                         tracker.addPosition(change.uptimeMillis, change.position)
                         if (!scrubbing && (change.position - down.position).getDistance() >= viewConfiguration.touchSlop) {
@@ -260,15 +216,11 @@ internal fun TimelineFastScroller(
                     currentEvent.changes.firstOrNull { it.id == down.id }
                         ?.let { tracker.addPosition(it.uptimeMillis, it.position) }
                 } finally {
-                    L6GestureTrace.note { "scrub finally completed=$completed scrubbing=$scrubbing events=${currentEvent.changes.joinToString { "id=${it.id} time=${it.uptimeMillis} local=${it.position} pressed=${it.pressed} consumed=${it.isConsumed}" }}" }
                     onUp()
                     dragging = false
                     val velocityPx = if (completed) tracker.calculateVelocity().y else 0f
                     if (!scrubbing) {
-                        if (completed) {
-                            L6GestureTrace.note { "scrub invokes tap callback present=${tapCurrent != null}" }
-                            tapCurrent?.invoke()
-                        }
+                        if (completed) tapCurrent?.invoke()
                     } else if (travelPx > 0f && abs(velocityPx) > MIN_FLING_PX_PER_S) {
                         // §0 fling: the platform spline decay at full
                         // velocity carries the thumb on and settles softly;
@@ -309,7 +261,6 @@ internal fun TimelineFastScroller(
             // The full-height track: the old 28 dp strip at the edge.
             Box(
                 Modifier.align(Alignment.TopEnd).width(TrackTouchWidth).fillMaxHeight()
-                    .l6TracePointer("track")
                     // Unlike the always-laid-out sphere tag, this tag proves
                     // the physical hit handler is installed right now.
                     .then(if (visible) Modifier.testTag("atlas-fast-scroll-hit-active")
@@ -323,7 +274,6 @@ internal fun TimelineFastScroller(
                     .offset { IntOffset(0, if (hitPointerDown) hitAnchorY else thumbY) }
                     .size(ScrubWidth - TrackTouchWidth, ThumbHeight)
                     .onPlaced { hitPlacedY = it.positionInParent().y.roundToInt() }
-                    .l6TracePointer("thumb-extra")
                     .then(if (visible) Modifier.pointerInput(trackPx, thumbPx) {
                         scrub(
                             yOffset = { hitAnchorY.toFloat() },

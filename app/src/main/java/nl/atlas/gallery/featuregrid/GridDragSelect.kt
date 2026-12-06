@@ -97,11 +97,32 @@ internal fun Modifier.gridDragSelect(
     isMediaSlot = isMediaSlot, onStart = onStart, onExtend = onExtend, onEnd = onEnd)
 
 /**
+ * The long press selects its anchor immediately. Range extension begins only
+ * after deliberate pointer motion, not when the selection bars reflow cells
+ * under a still finger. Use physical deltas in the same event coordinate space,
+ * rather than re-hitting changed layout geometry to decide whether a drag began.
+ * After activation even tiny moves track the live cells (including dense grids).
+ */
+internal class DragRangeActivation(private val touchSlop: Float) {
+    private var displacement = Offset.Zero
+    private var active = false
+
+    fun onMovement(delta: Offset): Boolean {
+        if (!active) {
+            displacement += delta
+            active = displacement.getDistance() > touchSlop
+        }
+        return active
+    }
+}
+
+/**
  * Samsung long-press drag selection over any lazy layout.
  *
  * A finger held still for the long-press timeout over a media slot starts
- * selection there ([onStart] returns false to refuse). Without lifting, every
- * move reports the media slot under the finger to [onExtend]; gaps and headers
+ * selection there ([onStart] returns false to refuse). After deliberate motion
+ * crosses touch slop, every move reports the media slot under the finger to
+ * [onExtend]; gaps and headers
  * keep the last slot. Within 28 dp of the visible top ([visibleTop], below a
  * pinned bar over the top content padding) or the bottom edge the layout
  * scrolls itself, faster the deeper the finger is in the zone, and the range
@@ -144,6 +165,7 @@ internal fun Modifier.dragSelectGesture(
             ?.takeIf(isMediaSlot) ?: return@awaitEachGesture
         if (!onStart(startSlot)) return@awaitEachGesture
         var finger: Offset = down.position
+        val activation = DragRangeActivation(slop)
         var lastSlot = startSlot
         fun extend() {
             val slot = hitSlot(finger.x, finger.y)
@@ -162,6 +184,9 @@ internal fun Modifier.dragSelectGesture(
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                 if (!change.pressed) break
                 finger = change.position
+                // Layout-only displacement and tiny held-finger jitter must not
+                // change the initial range or start edge auto-scroll.
+                if (!activation.onMovement(change.position - change.previousPosition)) continue
                 extend()
                 val step = dragAutoScrollStep(finger.y, height, edge, maxStep,
                     top = visibleTop())

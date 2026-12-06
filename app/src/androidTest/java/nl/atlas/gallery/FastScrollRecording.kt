@@ -171,22 +171,3 @@ internal fun encodeApng(frames: List<ByteArray>, delaysMs: List<Int>, comment: S
 /** Frame count in an APNG's acTL, or null for a still PNG. For the test's own check. */
 internal fun apngFrameCount(apng: ByteArray): Int? =
     readChunks(apng).firstOrNull { it.type == "acTL" }?.let { readInt(it.data, 0) }
-
-// #1523: trace is attached to the original failure (JUnit XML), and emitted
-// line by line to the existing testkit log stream. No assertion is replaced.
-internal fun l6TraceRule(accept: (String) -> Boolean = { true }) =
-    org.junit.rules.TestRule { base, description ->
-        object : org.junit.runners.model.Statement() {
-            override fun evaluate() {
-                if (!accept(description.methodName.orEmpty())) { base.evaluate(); return }
-                nl.atlas.gallery.featuregrid.L6GestureTrace.begin()
-                var failure: Throwable? = null
-                try { base.evaluate() } catch (t: Throwable) { failure = t; throw t }
-                finally {
-                    val trace = nl.atlas.gallery.featuregrid.L6GestureTrace.finish()
-                    trace.lineSequence().forEach { android.util.Log.i("ATLAS_TESTKIT", "L6-1523 $it") }
-                    failure?.addSuppressed(AssertionError("L6-1523 diagnostic trace:\n$trace"))
-                }
-            }
-        }
-    }

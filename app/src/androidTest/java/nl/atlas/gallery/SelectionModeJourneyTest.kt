@@ -55,7 +55,7 @@ class SelectionModeJourneyTest {
 
     // #645: evidence at the owner's S24+ size (1080x2340).
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(fixtures).around(l6TraceRule { it == "longPressAndDragSelectInEveryGridModeAndZoomLevel" }).around(compose)
+        .around(fixtures).around(compose)
 
     @Test fun longPressDragAcrossSixHeaderCheckThenShare() {
         val ids = fixtures.ids
@@ -391,13 +391,7 @@ class SelectionModeJourneyTest {
         val ids = fixtures.ids
         waitFor(hasTestTag(tile(ids[3])))
         compose.waitForIdle()
-        fun traceSelection(moment: String) {
-            val grid = compose.onNodeWithTag(container).fetchSemanticsNode().boundsInRoot
-            val tiles = ids.map { id -> id to compose.onAllNodes(hasTestTag(tile(id))).fetchSemanticsNodes().map { node -> "${node.boundsInRoot} selected=${node.config.getOrNull(SemanticsProperties.Selected)}" } }
-            nl.atlas.gallery.featuregrid.L6GestureTrace.note { "$mode $moment clock=${compose.mainClock.currentTime} density=${compose.density.density} grid=$grid tiles=$tiles" }
-        }
         try {
-            traceSelection("before still hold")
             // 1. Hold still, then lift: exactly that photo, bars swapped.
             compose.onNodeWithTag(tile(ids[1])).performTouchInput { longClick() }
             waitFor(hasTestTag("atlas-selection-count") and hasText("1 selected"))
@@ -407,22 +401,18 @@ class SelectionModeJourneyTest {
             waitFor(hasTestTag("atlas-nav-photos"))
             compose.waitForIdle()
 
-            traceSelection("after Back/reset")
             // 2. Hold the first photo, then drag to the fourth without lifting.
             val box = compose.onNodeWithTag(container).fetchSemanticsNode().boundsInRoot
             fun centre(id: Long): Offset =
                 compose.onNodeWithTag(tile(id)).fetchSemanticsNode().boundsInRoot.center - box.topLeft
             val from = centre(ids[0])
             compose.onNodeWithTag(container).performTouchInput {
-                nl.atlas.gallery.featuregrid.L6GestureTrace.note { "$mode injected down local=$from root=${box.topLeft + from} expected=${ids[0]} timeout=${viewConfiguration.longPressTimeoutMillis}" }
                 down(from)
                 advanceEventTime(viewConfiguration.longPressTimeoutMillis + 150L)
-                nl.atlas.gallery.featuregrid.L6GestureTrace.note { "$mode injected after timeout move local=${from + Offset(1f, 0f)} root=${box.topLeft + from + Offset(1f, 0f)}" }
                 moveBy(Offset(1f, 0f))
             }
             waitFor(hasTestTag("atlas-selection-count") and hasText("1 selected"))
             compose.waitForIdle()
-            traceSelection("after 1px held move before planned drag")
             // Read the target after the bars swapped, as the user sees it.
             val held = from + Offset(1f, 0f)
             val to = centre(ids[3])
@@ -441,7 +431,6 @@ class SelectionModeJourneyTest {
             waitFor(hasTestTag("atlas-nav-photos"))
             compose.waitForIdle()
         } catch (e: Throwable) {
-            try { traceSelection("failure") } catch (observation: Throwable) { e.addSuppressed(observation) }
             throw AssertionError("Selection failed in $mode", e)
         }
     }
