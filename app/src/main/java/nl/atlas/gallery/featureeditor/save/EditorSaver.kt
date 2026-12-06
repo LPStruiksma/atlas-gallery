@@ -149,7 +149,7 @@ internal class EditorSaver(
                 "Media changed outside Atlas; cannot bind a stale recipe"
             }
             val base = if (record == null) current else checkNotNull(store.baseFile(uri.toString())).readBytes()
-            OpenedEditorSource(uri, identity, readableSha, original?.let(EditorSaveStore::sha256),
+            OpenedEditorSource(uri, identity, readableSha, original?.let { EditorSaveStore.sha256(it) },
                 version, record, store.recipe(uri.toString()), base)
         }
     }
@@ -300,7 +300,7 @@ internal class EditorSaver(
                 opened.originalSha == null && sourceRowVersion(uri) != opened.rowVersion ->
                     "MediaStore version changed while unredacted bytes were unavailable"
                 opened.originalSha != null &&
-                    readOriginalOrNull(uri)?.let(EditorSaveStore::sha256) != opened.originalSha ->
+                    readOriginalOrNull(uri)?.let { EditorSaveStore.sha256(it) } != opened.originalSha ->
                     "Original source digest changed or is no longer readable"
                 mediaIdentity(uri) != opened.identity -> "MediaStore identity changed during verification"
                 else -> null
