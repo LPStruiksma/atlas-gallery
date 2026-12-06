@@ -31,8 +31,8 @@ import java.util.UUID
  * Each test enters the real AI Edit or Swap person route with real taps, then calls
  * `ActivityScenario.recreate()` so the saved route/session ids are restored by
  * `rememberSaveable` / `SavedStateHandle`. This is ACTIVITY RECREATION, not process death: the
- * process id is asserted unchanged. True process-kill restoration needs an external emulator
- * driver (returned to Strategy as a scope amendment).
+ * process id is asserted unchanged. True process-kill restoration runs in the external emulator
+ * driver (`scripts/ci/private_work_lifecycle.sh` on shard 0).
  *
  * The startup sweep is never invoked by a test. An equally old unowned control folder is seeded
  * before the recreate; its disappearance is the signal that the sweep ran, and only then are the

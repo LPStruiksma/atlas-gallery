@@ -1894,16 +1894,27 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var swapPersonSession by rememberSaveable { mutableStateOf<String?>(null) }
     // PRIV-3 (#1238): once the first frame is out and restored routes have supplied their saved
     // session ids, remove abandoned private working files. Re-runs when the People epoch changes
-    // (turned off, permission lost, new publication). Recent work is never touched (7 day age gate).
-    val sweepPeopleEpoch = discovery.status?.displayEpoch
-    LaunchedEffect(sweepPeopleEpoch) {
+    // (turned off, permission lost, new publication). While an opted-in People catalogue is still
+    // restoring under an active photo grant, keep avatars untouched until the published epoch lands.
+    val peopleOptedInForSweep = remember(faceHostVersion) { discoveryHost.hasSavedScanOptIn() }
+    val publishedAvatarEpoch = remember(faceHostVersion, searchGrant, discovery.status?.displayEpoch) {
+        discoveryHost.publishedAvatarEpoch(searchGrant)
+    }
+    val sweepAvatarsNow = !access || !peopleOptedInForSweep || publishedAvatarEpoch != null
+    val sweepPeopleEpoch = if (access && peopleOptedInForSweep) publishedAvatarEpoch else null
+    LaunchedEffect(sweepAvatarsNow, sweepPeopleEpoch) {
         val live = aiEditSession
         val swap = swapPersonSession
         withFrameNanos { }
         kotlinx.coroutines.withContext(Dispatchers.IO) {
             val report = PrivateWorkFileSweep.run(
                 context.cacheDir,
-                PrivateWorkFileSweep.Keep(setOfNotNull(live), setOfNotNull(swap), sweepPeopleEpoch)
+                PrivateWorkFileSweep.Keep(
+                    setOfNotNull(live),
+                    setOfNotNull(swap),
+                    sweepPeopleEpoch,
+                    sweepAvatars = sweepAvatarsNow
+                )
             )
             android.util.Log.i("ATLAS_PRIV3", "sweep deleted=${report.deleted} retained=${report.retained} failures=${report.failures}")
         }

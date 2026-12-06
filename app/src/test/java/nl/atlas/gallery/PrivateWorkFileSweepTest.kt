@@ -110,4 +110,97 @@ class PrivateWorkFileSweepTest {
         run(keep())
         assertTrue(File(outside, "stale").exists()); assertTrue(victim.exists())
     }
+
+    @Test fun unreadableNestedDirectoryRetainsWholeTreeAndRecordsOriginalPathAndError() {
+        val ai = dir("atlas-ai-edit", "unreadable-ai", old, "candidate.png")
+        val nested = File(ai, "nested/locked").apply { mkdirs() }
+        val inner = File(nested, "recent.png").apply { writeText("keep"); setLastModified(fresh) }
+        nested.setLastModified(old)
+        ai.setLastModified(old)
+        assertTrue(nested.setReadable(false, false))
+        try {
+            assumeTrue("filesystem honours chmod -r for this user", nested.listFiles() == null)
+            val report = run(keep())
+            assertTrue("unreadable nested subtree must retain whole AI session", ai.exists())
+            assertTrue("retained list records the folder", report.retained.any { it.contains("unreadable-ai") })
+            assertTrue(
+                "failures must keep exact path and listFiles-null reason: ${report.failures}",
+                report.failures.any { it.contains(nested.canonicalPath) && it.contains("listFiles() returned null") }
+            )
+        } finally {
+            nested.setReadable(true, false)
+            assertTrue("inner file survived intact", inner.isFile)
+        }
+    }
+
+    @Test fun unreadableOwnerMarkerRetainsSwapFolderAndRecordsExactFailure() {
+        val flow = dir("atlas-identity-kept", "unreadable-owner", old, "version-0.png")
+        val marker = File(flow, PrivateWorkFileSweep.OWNER_MARKER).apply {
+            writeText("gone-caller")
+            setLastModified(old)
+        }
+        flow.setLastModified(old)
+        assertTrue(marker.setReadable(false, false))
+        try {
+            assumeTrue("filesystem honours chmod -r on files", !marker.canRead())
+            val report = run(keep())
+            assertTrue("swap folder with unreadable marker must survive", flow.isDirectory)
+            assertTrue(report.retained.any { it.contains("unreadable-owner") })
+            assertTrue(
+                "failures must preserve exact marker path and exception: ${report.failures}",
+                report.failures.any {
+                    it.contains("atlas-identity-kept/unreadable-owner/${PrivateWorkFileSweep.OWNER_MARKER}") &&
+                        it.contains("unreadable")
+                }
+            )
+        } finally {
+            marker.setReadable(true, false)
+        }
+    }
+
+    @Test fun sweepAvatarsFalsePreservesAvatarsWhileStillSweepingAiEditAndSwap() {
+        val staleAi = dir("atlas-ai-edit", "stale-ai", old, "candidate.png")
+        val a = File(cache, "atlas-identity-avatars").apply { mkdirs() }
+        val avatar = File(a, PrivateWorkFileSweep.avatarName("e1", "face1")).apply { writeText("jpg") }
+        val report = run(PrivateWorkFileSweep.Keep(emptySet(), emptySet(), peopleEpoch = null, sweepAvatars = false))
+        assertFalse("stale AI session still swept", staleAi.exists())
+        assertTrue("avatar untouched while People is restoring", avatar.isFile)
+        assertEquals(emptyList<String>(), report.failures)
+    }
+
+    @Test fun purgeAvatarsRemovesOnlyAvatarsAndLeavesOtherRootsUntouched() {
+        val a = File(cache, "atlas-identity-avatars").apply { mkdirs() }
+        val av1 = File(a, PrivateWorkFileSweep.avatarName("e1", "face1")).apply { writeText("jpg") }
+        val av2 = File(a, "legacy-avatar.jpg").apply { writeText("jpg") }
+        val ai = dir("atlas-ai-edit", "keep-ai", old, "candidate.png")
+        val sibling = dir("other-cache", "keep", old, "file.bin")
+        val report = PrivateWorkFileSweep.purgeAvatars(cache)
+        assertFalse(av1.exists())
+        assertFalse(av2.exists())
+        assertTrue("AI Edit untouched by purgeAvatars", ai.isDirectory)
+        assertTrue("sibling untouched by purgeAvatars", sibling.isDirectory)
+        assertEquals(emptyList<String>(), report.failures)
+    }
+
+    @Test fun noisyInputsDoNotCrashOrDeleteWrongFiles() {
+        val aiRoot = File(cache, "atlas-ai-edit").apply { mkdirs() }
+        val looseFile = File(aiRoot, "stray file (1) — .tmp").apply { writeText("x"); setLastModified(old) }
+        val weirdSession = dir("atlas-ai-edit", "weird session [v2] café", old, "sub dir/a b.bin")
+        val emptyDir = File(aiRoot, "empty-old").apply { mkdirs(); setLastModified(old) }
+        val keptRoot = File(cache, "atlas-identity-kept").apply { mkdirs() }
+        val looseKept = File(keptRoot, "not-a-dir.txt").apply { writeText("x"); setLastModified(old) }
+        val avatars = File(cache, "atlas-identity-avatars").apply { mkdirs() }
+        // Prefix without trailing dash must NOT match the current epoch prefix.
+        val partialPrefix = File(avatars, PrivateWorkFileSweep.avatarPrefix("e1") + "notdash.jpg").apply { writeText("x") }
+        val current = File(avatars, PrivateWorkFileSweep.avatarName("e1", "face-with spaces")).apply { writeText("x") }
+
+        val report = run(keep(epoch = "e1"))
+        assertTrue("non-folder under AI Edit root retained", looseFile.isFile)
+        assertTrue("non-folder under Swap kept root retained", looseKept.isFile)
+        assertFalse("aged weird-name AI Edit session removed", weirdSession.exists())
+        assertFalse("aged empty AI Edit dir removed", emptyDir.exists())
+        assertFalse("partial avatar prefix without dash removed", partialPrefix.exists())
+        assertTrue("current epoch avatar with spaces in faceUid retained", current.isFile)
+        assertEquals(emptyList<String>(), report.failures)
+    }
 }

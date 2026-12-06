@@ -29,7 +29,9 @@ internal object PrivateWorkFileSweep {
         val aiEditSessions: Set<String>,
         val swapCallerSessions: Set<String>,
         /** Current People epoch, or null when People is off or the photo grant is gone. */
-        val peopleEpoch: String?
+        val peopleEpoch: String?,
+        /** False while an opted-in People host is still restoring its published epoch. */
+        val sweepAvatars: Boolean = true
     )
 
     data class Report(val deleted: List<String>, val retained: List<String>, val failures: List<String>)
@@ -45,6 +47,20 @@ internal object PrivateWorkFileSweep {
         val dir = File(File(cacheDir, KEPT), flowId)
         check(dir.isDirectory || dir.mkdirs()) { "Cannot create kept folder $dir" }
         File(dir, OWNER_MARKER).writeText(callerSession)
+    }
+
+    /** Purge every cached Swap person avatar under the canonical [AVATARS] root without touching other folders. */
+    fun purgeAvatars(cacheDir: File): Report {
+        val deleted = ArrayList<String>()
+        val retained = ArrayList<String>()
+        val failures = ArrayList<String>()
+        val cache = cacheDir.canonicalFile
+        children(cache, AVATARS)?.forEach { file ->
+            val label = "$AVATARS/${file.name}"
+            try { if (deleteTree(file)) deleted += label else failures += "$label: not fully deleted" }
+            catch (e: Exception) { failures += "$label: $e" }
+        }
+        return Report(deleted, retained, failures)
     }
 
     fun run(cacheDir: File, keep: Keep, now: Long = System.currentTimeMillis()): Report {
@@ -80,10 +96,12 @@ internal object PrivateWorkFileSweep {
                 else -> drop(dir, label)
             }
         }
-        val prefix = keep.peopleEpoch?.let { avatarPrefix(it) + "-" }
-        children(cache, AVATARS)?.forEach { file ->
-            val label = "$AVATARS/${file.name}"
-            if (prefix != null && file.name.startsWith(prefix)) retained += "$label (current epoch)" else drop(file, label)
+        if (keep.sweepAvatars) {
+            val prefix = keep.peopleEpoch?.let { avatarPrefix(it) + "-" }
+            children(cache, AVATARS)?.forEach { file ->
+                val label = "$AVATARS/${file.name}"
+                if (prefix != null && file.name.startsWith(prefix)) retained += "$label (current epoch)" else drop(file, label)
+            }
         }
         return Report(deleted, retained, failures)
     }
