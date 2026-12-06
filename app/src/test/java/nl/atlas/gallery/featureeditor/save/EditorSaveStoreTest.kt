@@ -92,6 +92,42 @@ class EditorSaveStoreTest {
         assertFalse(s.originalFile(copy).exists())
     }
 
+    @Test fun copyDiscardWitnessAndSameRequestTombstoneSurviveRestart() {
+        val copy = "content://media/external/images/media/43"
+        val id = "discard-id"
+        val s = store()
+        s.prepareCopy(copy, uri, id, "identity", "copy.jpg", original, "image/jpeg", edit1, recipe1)
+        s.beginCopyDiscard(checkNotNull(s.entry(copy)))
+        val restarted = store()
+        val discarding = checkNotNull(restarted.copyAttempt(id))
+        assertEquals(EditorSaveStore.State.COPY_DISCARDING, discarding.state)
+        assertArrayEquals(edit1, restarted.pendingBytes(discarding))
+        // No release until a successful provider deletion has been recorded.
+        assertTrue(runCatching { restarted.finishCopyGone(discarding) }.isFailure)
+        restarted.recordCopyDeleted(discarding)
+        val again = store()
+        val gone = checkNotNull(again.copyAttempt(id))
+        assertEquals(EditorSaveStore.State.COPY_GONE, gone.state)
+        again.finishCopyGone(gone)
+        assertTrue(store().copyGone(id))
+        assertNull(store().entry(copy))
+        assertTrue(runCatching {
+            store().prepareCopy(copy, uri, id, "identity", "copy.jpg", original, "image/jpeg", edit1, recipe1)
+        }.isFailure)
+    }
+
+    @Test fun ambiguousCopyAbandonKeepsItsJournalAndReservesRequestId() {
+        val copy = "content://media/external/images/media/43"
+        val s = store()
+        s.prepareCopy(copy, uri, "ambiguous", "identity", "copy.jpg", original, "image/jpeg", edit1, recipe1)
+        s.beginCopyDiscard(checkNotNull(s.entry(copy)))
+        s.abandonCopy(checkNotNull(s.entry(copy)))
+        val e = checkNotNull(store().copyAttempt("ambiguous"))
+        assertEquals(EditorSaveStore.State.COPY_ABANDONED, e.state)
+        assertFalse(store().copyGone("ambiguous"))
+        assertArrayEquals(edit1, store().pendingBytes(e))
+    }
+
     @Test fun unresolvedTransactionCannotReplaceOriginalAndCommitIsIdempotent() {
         val s = store()
         s.prepareInPlace(uri, original, edit1, recipe1)
