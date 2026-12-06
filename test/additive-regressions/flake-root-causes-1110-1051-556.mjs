@@ -20,6 +20,8 @@ test('error dialogs are off and the launcher record is printed before any instal
   assert.ok(guard < shell.indexOf(':app:connectedDebugAndroidTest "${shard_args[@]}"'), 'before the suite');
   assert.match(shell, /settings put global hide_error_dialogs 1/);
   assert.match(shell, /logcat -b events -d[\s\S]*?am_anr/);
+  // The launcher's render-context crash (ReferenceQueueDaemon) is an am_crash, not an ANR.
+  assert.ok(shell.includes("am_crash.*com[.]android[.]launcher3"), "launcher crashes are in the excerpt");
   assert.match(shell, /dumpsys activity exit-info com\.android\.launcher3/);
   assert.match(shell, /connected_status=\$\?\nlauncher_anr_report_1110 "after the suite"/);
 });
@@ -159,15 +161,30 @@ test('#968: one display for the suite; the rule changes it only when it must, an
     rule.indexOf('private fun changeDisplay'),
   );
   // A display that is already the wanted one is left alone: no change, no reset.
-  const untouched = evaluate.slice(evaluate.indexOf('if (found?.mode == wanted)'), evaluate.indexOf('changeDisplay('));
+  const untouched = evaluate.slice(evaluate.indexOf('if (found.mode == wanted)'), evaluate.indexOf('changeDisplay('));
   assert.match(untouched, /base\.evaluate\(\)\s+return/);
   assert.doesNotMatch(untouched, /shell\(/);
   // Otherwise both the change and the way back go through the awaited path,
   // and the way back restores what was found, not a blanket reset.
   assert.equal(evaluate.match(/changeDisplay\(/g).length, 2);
   assert.doesNotMatch(evaluate, /shell\(/);
-  assert.match(evaluate, /found\?\.takeIf \{ it\.sizeOverridden \}/);
-  assert.match(evaluate, /found\?\.takeIf \{ it\.densityOverridden \}/);
+  assert.match(evaluate, /if \(found\.sizeOverridden\) "wm size \$\{found\.mode\.size\}" else "wm size reset"/);
+  assert.match(evaluate, /if \(found\.densityOverridden\) "wm density \$\{found\.mode\.density\}"/);
+  // A display whose state could not be read is neither changed nor reset.
+  const unknown = evaluate.slice(evaluate.indexOf('if (found == null)'), evaluate.indexOf('if (found.mode == wanted)'));
+  assert.match(unknown, /base\.evaluate\(\)\s+return/);
+  assert.doesNotMatch(unknown, /changeDisplay|shell\(/);
+  // The unreadable case keeps both commands' whole output and the failure in the log,
+  // and the parser has its own failed, empty and malformed cases on the device.
+  const read = rule.slice(rule.indexOf('private fun readDisplay'), rule.indexOf('/** The navigation bar inset'));
+  assert.match(read, /output <<\$it>>/);
+  assert.match(read, /failed: \$it/);
+  assert.doesNotMatch(rule, /runCatching \{ display\(\)/);
+  const parseTest = readFileSync(new URL(
+    '../../app/src/androidTest/java/nl/atlas/gallery/S24DisplayStateParseTest.kt', import.meta.url), 'utf8');
+  for (const name of ['aFailedReadIsUnknown', 'anEmptyReadIsUnknown', 'aMalformedReadIsUnknown']) {
+    assert.ok(parseTest.includes(`fun ${name}()`), name);
+  }
   const change = rule.slice(
     rule.indexOf('private fun changeDisplay'),
     rule.indexOf('* Never fails a test'),
@@ -180,7 +197,7 @@ test('#968: one display for the suite; the rule changes it only when it must, an
   assert.match(rule, /basis\.toFloat\(\) \* displayNow\.density \/ displayBefore\.density/);
   const wait = rule.slice(
     rule.indexOf('private fun awaitNavigationBarRescaled'),
-    rule.indexOf('private fun display()'),
+    rule.indexOf('* What `wm size` and `wm density` report'),
   );
   assert.doesNotMatch(wait, /throw |error\(|check\(|assert/);
   assert.match(wait, /navigation bar did not reach/);
@@ -199,7 +216,11 @@ test('#968: one display for the suite; the rule changes it only when it must, an
   assert.ok(set > 0 && set < suite && suite < reset);
   assert.match(script, /adb shell wm size 1080x2340 && adb shell wm density 450/);
   // A display that did not take is said out loud, with the commands' own output.
-  const fn = script.slice(script.indexOf('s24_display_968() {'), set);
+  // Extract only the definition, not later host setup or executable commands.
+  const fnStart = script.indexOf('s24_display_968() {');
+  const fnEnd = script.indexOf('\n}\n', fnStart);
+  assert.ok(fnStart >= 0 && fnEnd > fnStart && fnEnd < set);
+  const fn = script.slice(fnStart, fnEnd + 2);
   const dir = mkdtempSync(join(tmpdir(), 'atlas-968-display-'));
   mkdirSync(join(dir, 'bin'));
   const stub = (body) => writeFileSync(join(dir, 'bin', 'adb'), '#!/bin/bash\n' + body + '\n', { mode: 0o755 });
