@@ -1,6 +1,6 @@
 # PLACES-0: GPS visibility and offline place-name feasibility
 
-Status: **Part 1 accepted on API 35; Part 2 measured on public NL data (desktop), with two failed accuracy cases. Conditional GO for further offline feasibility; NO-GO for production city-level grouping as measured.** Unit: [#579](https://github.com/LPStruiksma/atlas-gallery/issues/579). Vision C [#100](https://github.com/LPStruiksma/atlas-gallery/issues/100), Vision F [#103](https://github.com/LPStruiksma/atlas-gallery/issues/103).
+Status: **Part 1 accepted on API 35; Part 2 measured on public NL and NL + BE data (desktop). Conditional GO for further offline feasibility (polygon/municipality-backed design); NO-GO for shipping proximity-only GeoNames class-P city grouping.** Unit: [#579](https://github.com/LPStruiksma/atlas-gallery/issues/579). Vision C [#100](https://github.com/LPStruiksma/atlas-gallery/issues/100), Vision F [#103](https://github.com/LPStruiksma/atlas-gallery/issues/103).
 
 ## Scope and evidence rules
 
@@ -54,7 +54,7 @@ python3 tools/places_geonames/test_places_geonames.py
 
 ## 2b. Locality correction and adjacent-country (NL + BE) experiment
 
-**Result: MEASURED on public NL and NL + BE data (2026-12-06 UTC). Conditional GO for further offline feasibility (polygon/municipality-backed design); NO-GO for shipping proximity-only GeoNames class-P city grouping.** [Full raw download provenance, commands, stdout/stderr, and all case records](PLACES_0_PUBLIC_NL_BE_EVIDENCE.md). Host: `Linux-6.8.0-1015-gcp-x86_64-with-glibc2.39`, Python `3.12.3`.
+**Result: MEASURED on public NL and NL + BE data (2026-12-06 UTC). Conditional GO for further offline feasibility (polygon/municipality-backed design); NO-GO for shipping proximity-only GeoNames class-P city grouping.** [Full raw download provenance, commands, stdout/stderr, and all case records](PLACES_0_PUBLIC_NL_BE_EVIDENCE.md). Host: `Linux-6.18.65-x86_64-with-glibc2.39`, Python `3.12.16`.
 
 Three locality resolution strategies were compared on both the preserved 9-case NL set (`places_queries.json`) and a 15-case NL + BE set (`places_queries_nl_be.json` adding Belgian cities, Dutch/Belgian border towns, and the Baarle-Hertog exclave):
 1. `baseline`: nearest class-`P` hit within 15 km (ties: lower `geonameid`).
@@ -73,7 +73,7 @@ Three locality resolution strategies were compared on both the preserved 9-case 
 Key findings from the NL + BE experiment:
 1. **Why `feature_filtered` is necessary but insufficient:** Excluding `PPLX`/`PPLH`/`PPLCH`/`PPLQ`/`PPLW` fixes the NL `PPLX` regressions (`Maastricht`, `Den Haag`) without dropping small towns (`Oost-Vlieland`, `Kanne`), **but** GeoNames BE tags urban neighborhoods of Liège (`La Boverie`, `Amercoeur`) as `PPL` (`pop=0`), so feature-code filtering alone still returns `La Boverie` instead of `Liège`.
 2. **Why `admin_parent_mapped` trades one error for another:** Promoting `pop == 0` `PPL` entries within the same deepest admin key fixes `La Boverie → Liège` (`en="Liège"`, `nl="Luik"`), **but** in rural Belgian municipalities (`BE/VLG/VLI/73/73066`) it over-promotes a valid village (`Neerkanne`, 0.51 km) to the municipality's largest town (`Riemst`, 4.16 km). Promoting only `SUB_LOCALITY_CODES` via admin parent avoids the rural over-promotion, at the cost of still missing `PPL`-tagged urban neighborhoods like `La Boverie`.
-3. **Proximity ≠ administrative containment:** Both `feature_filtered` and `admin_parent_mapped` fail `border-baarle-hertog-exclave` (`51.4385, 4.9295`, inside Belgium), snapping to `Tommel`/`Baarle-Nassau` in `NL` (0.74–1.00 km). Every result sets `containment_proven: false`: true country/state/municipality containment near borders and exclaves requires boundary polygons (e.g., GeoBoundaries, Natural Earth, or Kadaster), not a 15 km nearest-point lookup.
+3. **Proximity ≠ administrative containment:** Both `feature_filtered` and `admin_parent_mapped` fail `border-baarle-hertog-exclave` (`51.4385, 4.9295`, inside Belgium), snapping to `Tommel`/`Baarle-Nassau` in `NL` (0.74–1.00 km). Every result sets `containment_proven: false`: true country/state/municipality containment near borders and exclaves requires boundary polygons (e.g., GeoBoundaries, Natural Earth, or Kadaster), not a 15 km nearest-point lookup. <!-- guard: allow-public -->
 4. **Alternate-name coverage and fallback:** Independent EN/NL alternate names cover 14.1% / 17.7% of NL rows and 7.0% / 8.5% of NL+BE rows. Small towns (`Oost-Vlieland`, `Kanne`) have empty `en`/`nl` fields; UI must fall back to the primary `name` (marking translation coverage absent) and show unknown/ambiguous when near-ties or uncontained border hits occur.
 5. **Scale:** Adding BE (2.62× rows: 7,799 → 20,472) increased compressed index size 2.44× (165 KB → 402 KB), load time 3.13× (0.264 s → 0.827 s), Python heap peak 2.76× (6.15 MB → 16.98 MB), and p95 lookup latency ~3× (2.9 ms → 8.6 ms) due to dense `0.1°` latitude-band scanning. Global scale (~5M+ rows) and Android/Kotlin latency/memory remain unmeasured.
 
