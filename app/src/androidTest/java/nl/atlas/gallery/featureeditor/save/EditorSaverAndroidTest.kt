@@ -408,6 +408,29 @@ class EditorSaverAndroidTest {
         assertTrue(saver().recover().isEmpty())
     }
 
+    @Test fun revertConfirmationCannotAuthorizeANewerExternalEdit() = runBlocking {
+        val src = card(64, 48)
+        val before = jpegBytes(src)
+        val uri = insert("revert-confirm-" + UUID.randomUUID() + ".jpg", "image/jpeg", before)
+        val recipe = rotate(64, 48)
+        saver().save(uri, render(src, recipe), recipe, SaveMode.IN_PLACE)
+        val externalB = jpegBytes(card(32, 24))
+        resolver.openOutputStream(uri, "wt")!!.use { it.write(externalB) }
+        val observed = saver().revert(uri) as RevertResult.ChangedOutside
+        val confirmation = requireNotNull(observed.confirmation)
+        assertArrayEquals(externalB, bytes(uri))
+        val externalC = jpegBytes(card(24, 32))
+        resolver.openOutputStream(uri, "wt")!!.use { it.write(externalC) }
+        val stale = saver().revert(uri, confirmation = confirmation)
+        assertTrue("a stale confirmation must not authorize C", stale is RevertResult.ChangedOutside)
+        assertArrayEquals(externalC, bytes(uri))
+        assertEquals(EditorSaveStore.State.COMMITTED, store.entry(uri.toString())!!.state)
+        assertArrayEquals(before, store.originalFile(uri.toString()).readBytes())
+        val fresh = requireNotNull((stale as RevertResult.ChangedOutside).confirmation)
+        assertEquals(RevertResult.Reverted, saver().revert(uri, confirmation = fresh))
+        assertArrayEquals(before, bytes(uri))
+    }
+
     @Test fun corruptPendingAndInterruptedRevertAreNeverBlindlyWritten() = runBlocking {
         val src = card(64, 48)
         val uri = insert("corrupt-" + UUID.randomUUID() + ".jpg", "image/jpeg", jpegBytes(src))
