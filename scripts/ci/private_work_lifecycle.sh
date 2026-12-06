@@ -58,6 +58,37 @@ for m in re.finditer(r"<node [^>]*>", xml):
 ' "$1" "${2:-}"
 }
 
+pw_save_diag() { # tag, reason
+  local tag="$1" reason="$2"
+  mkdir -p ui-evidence
+  local diag="ui-evidence/diag-priv3-${tag}-$(date -u +%Y%m%dT%H%M%SZ).txt"
+  {
+    echo "=== PRIV-3 diagnostic: $reason ==="
+    echo "=== dumpsys activity activities ==="
+    local rc=0
+    adb shell dumpsys activity activities 2>&1 || rc=$?
+    echo "[dumpsys exit=$rc]"
+    echo "=== uiautomator XML ==="
+    rc=0
+    pw_dump 2>&1 || rc=$?
+    echo ""
+    echo "[pw_dump exit=$rc]"
+    echo "=== run-as ls -laR cache ==="
+    rc=0
+    adb shell "run-as $pw_pkg ls -laR cache" 2>&1 || rc=$?
+    echo "[run-as ls exit=$rc]"
+    echo "=== logcat ATLAS_PRIV3 ==="
+    rc=0
+    timeout 30 adb logcat -d -s ATLAS_PRIV3:V 2>&1 || rc=$?
+    echo "[logcat ATLAS_PRIV3 exit=$rc]"
+    echo "=== logcat crash ==="
+    rc=0
+    timeout 30 adb logcat -d -b crash 2>&1 || rc=$?
+    echo "[logcat crash exit=$rc]"
+  } >"$diag"
+  echo "$diag"
+}
+
 pw_wait_node() { # rid_regex, text_exact_or_empty, timeout_seconds
   local rid="$1" text="${2:-}" secs="${3:-45}" at deadline
   deadline=$((SECONDS + secs))
@@ -69,7 +100,9 @@ pw_wait_node() { # rid_regex, text_exact_or_empty, timeout_seconds
     fi
     sleep 1
   done
-  echo "::error::PRIV-3 node rid=/$rid/ text='$text' never appeared within ${secs}s; raw UI dump follows" >&2
+  local diag
+  diag="$(pw_save_diag "wait-node" "node rid=/$rid/ text='$text' never appeared within ${secs}s")"
+  echo "::error::PRIV-3 node rid=/$rid/ text='$text' never appeared within ${secs}s; full raw capture saved to $diag (excerpt below)" >&2
   pw_dump >&2 || true
   return 1
 }
@@ -82,8 +115,12 @@ pw_task() { # the standard task of the app, from dumpsys; raw excerpt kept on fa
 }
 
 pw_fail() {
-  echo "::error::PRIV-3 $*"
-  adb shell dumpsys activity activities | tr -d '\r' | grep -i -B1 -A4 "$pw_pkg" | head -60
+  local diag
+  diag="$(pw_save_diag "route-fail" "$*")"
+  echo "::error::PRIV-3 $* (full raw capture saved to $diag; marked excerpt below)"
+  echo "--- excerpt from $diag (activity lines matching $pw_pkg) ---"
+  grep -i -B1 -A4 "$pw_pkg" "$diag" | head -60 || true
+  echo "--- excerpt from $diag (tail of ATLAS_PRIV3 logcat) ---"
   timeout 30 adb logcat -d -s ATLAS_PRIV3:I | tail -30 || true
   return 1
 }
@@ -111,10 +148,13 @@ pw_route() {
     flow_tag='swap-person-flow'
   fi
   echo "::group::PRIV-3 $kind saved-task process death"
-  # Start each independent route journey on a clean Photos timeline (not a leftover editor
-  # from an earlier journey). Inside the journey below, process death uses run-as kill -9 only.
-  adb shell am force-stop "$pw_pkg" || true
-  pw_ra rm -rf cache/atlas-ai-edit cache/atlas-identity-kept cache/atlas-identity-entry || true
+  # Clear app state and task history before each independent route journey so `pw_route swap`
+  # always launches cleanly onto the Photos timeline rather than resuming AI Edit from `pw_route ai`
+  # (MediaStore synthetic fixtures seeded by `pw_phase seed` are unaffected by pm clear).
+  # Inside the journey below, process death uses run-as kill -9 + same-task launcher resume only.
+  adb shell pm clear "$pw_pkg" >/dev/null
+  adb shell pm grant "$pw_pkg" android.permission.READ_MEDIA_IMAGES
+  adb shell pm grant "$pw_pkg" android.permission.READ_MEDIA_VIDEO
   adb shell input keyevent KEYCODE_HOME
   adb shell monkey -p "$pw_pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
   pw_tap_tag 'atlas-timeline-media-[0-9]+' "" 90 || return 1
@@ -183,7 +223,12 @@ pw_avatar_phase() { # seed | verify | cleanup
   adb shell am instrument -w -r -e atlasPrivAvatarPhase "$phase" \
     -e class "nl.atlas.gallery.PeopleAvatarPurgeJourneyTest#$method" "$RUNNER" >"$out" 2>&1 || true
   cat "$out"
-  grep -Fq 'OK (1 test)' "$out" || { echo "::error::PRIV-3 avatar grant-loss $phase failed"; timeout 30 adb logcat -d -b crash -t 200 || true; return 1; }
+  if ! grep -Fq 'OK (1 test)' "$out"; then
+    local diag
+    diag="$(pw_save_diag "avatar-$phase" "PRIV-3 avatar grant-loss $phase instrumentation failed")"
+    echo "::error::PRIV-3 avatar grant-loss $phase failed (full raw capture saved to $diag)"
+    return 1
+  fi
 }
 
 pw_avatar_grant_loss() {
@@ -195,11 +240,11 @@ pw_avatar_grant_loss() {
   pw_avatar_phase seed grantLossAvatarSeed || status=1
   if [[ "$status" == 0 ]]; then
     echo "PRIV-3 avatar grant-loss before revoke: $(pw_ra ls cache/atlas-identity-avatars 2>/dev/null | tr '\n' ' ')"
-    adb shell dumpsys package "$pw_pkg" | tr -d '\r' | grep -E 'READ_MEDIA_(IMAGES|VIDEO):' | head -6 || true
+    adb shell dumpsys package "$pw_pkg" | tr -d '\r' | grep -E 'READ_MEDIA_(IMAGES|VIDEO):' || true
     # Real OS permission revoke (kills the app process, as on a phone).
     adb shell pm revoke "$pw_pkg" android.permission.READ_MEDIA_IMAGES
     adb shell pm revoke "$pw_pkg" android.permission.READ_MEDIA_VIDEO
-    adb shell dumpsys package "$pw_pkg" | tr -d '\r' | grep -E 'READ_MEDIA_(IMAGES|VIDEO):' | head -6 || true
+    adb shell dumpsys package "$pw_pkg" | tr -d '\r' | grep -E 'READ_MEDIA_(IMAGES|VIDEO):' || true
     pw_avatar_phase verify grantLossAvatarVerify || status=1
     echo "PRIV-3 avatar grant-loss after verify: $(pw_ra ls cache/atlas-identity-avatars 2>/dev/null | tr '\n' ' ')"
   fi
@@ -207,7 +252,7 @@ pw_avatar_grant_loss() {
   adb shell pm grant "$pw_pkg" android.permission.READ_MEDIA_IMAGES
   adb shell pm grant "$pw_pkg" android.permission.READ_MEDIA_VIDEO
   pw_avatar_phase cleanup grantLossAvatarCleanup || status=1
-  timeout 30 adb logcat -d -s ATLAS_PRIV3:I | tail -40 || true
+  timeout 30 adb logcat -d -s ATLAS_PRIV3:I || true
   adb shell pm clear "$pw_pkg"
   echo "::endgroup::"
   [[ "$status" == 0 ]] || { echo "::error::PRIV-3 avatar grant-loss phases failed"; return 1; }
