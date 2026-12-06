@@ -243,7 +243,7 @@ class EvidenceCollectionTest(unittest.TestCase):
         proc, _, _ = self.run_script(
             "verify", local=expected, declared={"one.txt": "a-shot\n"})
         self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("Missing UI-evidence PNGs: ['a-shot']", proc.stdout)
+        self.assertIn("Missing UI-evidence PNGs: ['a-shot']", proc.stderr)
         proc, _, _ = self.run_script(
             "verify", local={**expected, "a-shot.png": PNG},
             declared={"one.txt": "a-shot\n"})
