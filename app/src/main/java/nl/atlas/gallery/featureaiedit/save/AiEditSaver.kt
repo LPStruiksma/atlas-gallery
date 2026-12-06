@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.media.ExifInterface
@@ -21,6 +22,8 @@ import nl.atlas.gallery.clearViewerMetadataCache
 import java.io.File
 import java.io.OutputStream
 import java.util.UUID
+import java.security.MessageDigest
+import java.nio.ByteBuffer
 
 /**
  * Save ONLY an accepted candidate, always as a new MediaStore image. Never opens
@@ -32,6 +35,12 @@ import java.util.UUID
 internal class AiEditSaver(
     private val context: Context,
     private val lineageStore: AiEditLineageStore = AiEditLineageStore(context),
+    // Test-only fault seams; defaults use the real provider and no callbacks.
+    private val beforeInsertReply: (Uri) -> Unit = {},
+    private val afterPublish: (Uri) -> Unit = {},
+    private val recoveryQuery: ((Uri, Array<String>) -> Cursor?)? = null,
+    // Observe exactly the local diagnostic text in synthetic instrumentation.
+    private val diagnosticObserver: (String) -> Unit = {},
     /** Deterministic fault injection for instrumented tests, after journaling. */
     private val afterInsert: (Uri) -> Unit = {}
 ) {
@@ -178,20 +187,69 @@ internal class AiEditSaver(
         }
     }
 
-    private fun saveBlocking(candidate: AiEditCandidate): AiEditSaveResult {
+    private fun acceptanceKey(candidate: AiEditCandidate, source: SourceFacts): String {
+        val originalId = ContentUris.parseId(candidate.originalUri)
+        check(originalId >= 0) { "Original MediaStore id is invalid" }
+        val canonical = ContentUris.withAppendedId(collection(source.volume), originalId).toString()
+        val pixels = MessageDigest.getInstance("SHA-256")
+        resolver.openInputStream(candidate.candidateUri)?.use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count > 0) pixels.update(buffer, 0, count)
+            }
+        } ?: error("Cannot read accepted candidate for retry correlation")
+        val digest = MessageDigest.getInstance("SHA-256")
+        fun field(value: ByteArray) {
+            digest.update(ByteBuffer.allocate(4).putInt(value.size).array())
+            digest.update(value)
+        }
+        fun field(value: String) = field(value.toByteArray(Charsets.UTF_8))
+        field("atlas-copy-acceptance-v1")
+        field(canonical); field(candidate.originalRevision); field(pixels.digest())
+        field(candidate.format.name); field(candidate.keepGps.toString())
+        // These fields affect the EXIF description. Other provenance-only settings
+        // do not affect the encoded output and do not widen the retry correlation.
+        field(if (candidate.identity == null) candidate.provider + "/" + candidate.model else "identity")
+        return "v1:" + digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
+
+    private fun challenge(key: String, source: SourceFacts): AiEditSaveChallenge {
+        val pending = lineageStore.pending()
+        val legacy = pending.filter { !it.bound && !it.legacyAcknowledged &&
+            it.volume == source.volume && it.relativePath == source.relativePath }.map { it.token }.toSet()
+        val keyed = pending.filter { it.bound && it.acceptanceKey == key }.map { it.token }.toSet()
+        return AiEditSaveChallenge(key, legacy + keyed, legacy)
+    }
+
+    private fun saveBlocking(candidate: AiEditCandidate, acknowledgement: AiEditSaveChallenge?,
+                             token: String): AiEditSaveResult {
         checkCandidateLocation(candidate.candidateUri)
         recoverInterruptedSaves()
         val source = sourceFacts(candidate.originalUri)
+        val key = acceptanceKey(candidate, source)
+        val current = challenge(key, source)
+        if (acknowledgement == null) {
+            if (current.journalIds.isNotEmpty())
+                throw AiEditSaveUncertainException(current, "UNRESOLVED_PRIOR_SAVE")
+        } else {
+            val unused = acknowledgement.consume()
+            if (!unused || acknowledgement.acceptanceKey != key || acknowledgement.journalIds != current.journalIds ||
+                acknowledgement.legacyIds != current.legacyIds)
+                throw AiEditSaveUncertainException(current, "ACKNOWLEDGEMENT_MISMATCH")
+            lineageStore.acknowledgeLegacy(current.legacyIds)
+        }
         val name = AiEditNaming.next(source.name, candidate.format, existingNames(source))
-        val token = UUID.randomUUID().toString()
         val temporaryName = AiEditNaming.pendingName(token, candidate.format)
-        lineageStore.registerIntent(token, source.volume, source.relativePath, temporaryName)
-        var inserted: Uri? = null
-        var published = false
+        lineageStore.registerIntent(token, source.volume, source.relativePath, temporaryName,
+            candidate.originalUri.toString(), candidate.originalRevision, key)
+        var insertedForDiagnostic: Uri? = null
         try {
-            inserted = resolver.insert(collection(source.volume),
-                pendingValues(source, temporaryName, candidate.format))
+            val inserted = resolver.insert(collection(source.volume),
+                pendingValues(source, temporaryName, candidate.format))?.also(beforeInsertReply)
                 ?: error("MediaStore refused the new AI edit")
+            insertedForDiagnostic = inserted
             // After this durable write, recovery uses the exact URI even
             // when MediaStore has renamed the image for publication.
             lineageStore.recordInserted(token, inserted.toString())
@@ -212,10 +270,12 @@ internal class AiEditSaver(
                 settingsJson = candidate.settingsJson,
                 createdAtMillis = candidate.createdAtMillis,
                 candidateParentUri = candidate.candidateParentUri?.toString(),
-                identity = candidate.identity
+                identity = candidate.identity,
+                operationToken = token,
+                acceptanceKey = key
             )
-            // Persist lineage before publishing; a crash while still pending
-            // rolls this back during recovery.
+            // Persist the exact operation binding before publishing. Recovery
+            // retains unresolved evidence rather than rolling it back.
             lineageStore.put(lineage)
             val update = ContentValues().apply {
                 // Rename and publish together: there is no unjournaled
@@ -226,31 +286,42 @@ internal class AiEditSaver(
             check(resolver.update(inserted, update, null, null) == 1) {
                 "MediaStore did not publish AI edit"
             }
-            published = true
-            // If journal cleanup fails, next save/recovery sees a published row
-            // and retains its lineage. Never delete an already published photo.
-            runCatching { lineageStore.finishIntent(token, discardLineage = false) }
-            return AiEditSaveResult(inserted, candidate.originalUri, name, lineage)
-        } catch (failure: Throwable) {
-            if (!published) {
-                try {
-                    val row = pendingItem(AiEditLineageStore.PendingSave(
-                        token, source.volume, source.relativePath,
-                        temporaryName, inserted?.toString()))
-                    if (row?.second == true) {
-                        check(resolver.delete(row.first, null, null) == 1) {
-                            "Could not delete failed AI edit pending row"
-                        }
-                    }
-                    // A provider may have published before raising an error.
-                    // Never delete a published row or its existing lineage.
-                    lineageStore.finishIntent(token, discardLineage = row?.second != false)
-                } catch (cleanupFailure: Throwable) {
-                    // Keep the journal for process-death recovery on next open.
-                    failure.addSuppressed(cleanupFailure)
-                }
+            afterPublish(inserted)
+            try {
+                lineageStore.finishIntent(token)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                report("PUBLISHED_JOURNAL_FINALIZE_FAILED", token, failure,
+                    privateValues(candidate, source, inserted))
             }
-            throw failure
+            return AiEditSaveResult(inserted, candidate.originalUri, name, lineage)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // Only the committed journal may identify an operation; never use the
+            // insert reply, token filename or a first-of-many row for recovery.
+            val sensitive = privateValues(candidate, source, insertedForDiagnostic)
+            report("SAVE_ATTEMPT_FAILED", token, failure, sensitive)
+            var current = AiEditSaveChallenge(key, setOf(token), emptySet())
+            try {
+                val rows = lineageStore.pending()
+                val durable = rows.singleOrNull { it.token == token }
+                if (durable != null) {
+                    val proven = recoverOne(durable, rows)
+                    if (proven != null) return AiEditSaveResult(Uri.parse(proven.editedUri),
+                        candidate.originalUri, name, proven)
+                }
+                current = challenge(key, source)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (cleanupFailure: Exception) {
+                failure.addSuppressed(cleanupFailure)
+                report("FAILED_SAVE_LOCAL_RECOVERY_FAILED", token, cleanupFailure, sensitive)
+            }
+            val unresolved = AiEditSaveUncertainException(current, "SAVE_OUTCOME_UNRESOLVED", failure)
+            report("SAVE_REFUSED_OR_FAILED", token, unresolved, sensitive)
+            throw unresolved
         }
     }
 
@@ -263,10 +334,24 @@ internal class AiEditSaver(
     suspend fun save(
         candidate: AiEditCandidate,
         onRefresh: () -> Unit = {},
+        acknowledgement: AiEditSaveChallenge? = null,
         onFocus: (Uri) -> Unit = {}
     ): AiEditSaveResult {
         val result = withContext(Dispatchers.IO) {
-            saveMutex.withLock { saveBlocking(candidate) }
+            saveMutex.withLock {
+                val token = UUID.randomUUID().toString()
+                try {
+                    saveBlocking(candidate, acknowledgement, token)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    // The post-insert path already logged with its inserted URI and source facts.
+                    // Avoid logging that throwable again with fewer known private values.
+                    if (failure !is AiEditSaveUncertainException || failure.reason != "SAVE_OUTCOME_UNRESOLVED")
+                        report("SAVE_REFUSED_OR_FAILED", token, failure, privateValues(candidate))
+                    throw failure
+                }
+            }
         }
         withContext(Dispatchers.Main.immediate) {
             clearViewerMetadataCache()
@@ -281,91 +366,87 @@ internal class AiEditSaver(
         onFocus: (Uri) -> Unit
     ): AiEditSaveResult = save(candidate, onRefresh = { gallery.refresh() }, onFocus = onFocus)
 
-    /**
-     * Reopen a journal after process death. Before recordInserted, only a
-     * token-bound temporary filename proves ownership. After recordInserted,
-     * use the exact URI (regardless of the final DISPLAY_NAME). An old
-     * name-only journal cannot prove identity and must fail closed.
-     */
-    /** Called by AtlasApplication after process relaunch, serialized with saves. */
+    /** Serialized with new saves; no provider mutation from recovery observations. */
     suspend fun recoverOnStartup() = withContext(Dispatchers.IO) {
-        saveMutex.withLock { recoverInterruptedSaves() }
+        saveMutex.withLock {
+            try {
+                recoverInterruptedSaves()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                report("STARTUP_RECOVERY_FAILED", UUID.randomUUID().toString(), failure)
+                throw failure
+            }
+        }
     }
 
     fun recoverInterruptedSaves() {
-        for (pending in lineageStore.pending()) {
-            val row = pendingItem(pending)
-            when {
-                row == null -> {
-                    // The row was deleted already, or is a legacy unbound
-                    // intent. Never guess based on a common final filename.
-                    lineageStore.finishIntent(pending.token, discardLineage = true)
-                }
-                row.second -> {
-                    check(resolver.delete(row.first, null, null) == 1) {
-                        "Could not reclaim interrupted AI edit"
-                    }
-                    lineageStore.finishIntent(pending.token, discardLineage = true)
-                }
-                else -> {
-                    // Published between save and journal cleanup: keep lineage.
-                    lineageStore.finishIntent(pending.token, discardLineage = false)
-                }
+        val rows = lineageStore.pending()
+        for (pending in rows) recoverOne(pending, rows)
+    }
+
+    private fun recoverOne(pending: AiEditLineageStore.PendingSave,
+                           all: List<AiEditLineageStore.PendingSave>): AiEditLineage? {
+        val sensitive = listOfNotNull(pending.originalUri, pending.insertedUri, pending.relativePath, pending.displayName)
+        fun unresolved(reason: String): AiEditLineage? {
+            report(reason, pending.token, null, sensitive)
+            return null
+        }
+        return try {
+            if (!pending.bound) return unresolved("LEGACY_UNBOUND")
+            val recorded = pending.insertedUri?.let(Uri::parse) ?: return unresolved("NO_DURABLE_URI")
+            val id = ContentUris.parseId(recorded)
+            if (id < 0 || recorded != ContentUris.withAppendedId(collection(pending.volume), id))
+                return unresolved("WRONG_COLLECTION_OR_ID")
+            if (all.count { it.insertedUri == pending.insertedUri } != 1)
+                return unresolved("AMBIGUOUS_JOURNAL_BINDING")
+            val projection = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.IS_PENDING,
+                MediaStore.Images.Media.OWNER_PACKAGE_NAME, MediaStore.Images.Media.RELATIVE_PATH)
+            val queryUri = MediaStore.setIncludePending(recorded)
+            val cursor = (if (recoveryQuery == null)
+                resolver.query(queryUri, projection, null, null, null)
+            else recoveryQuery.invoke(queryUri, projection))
+                ?: return unresolved("PROVIDER_NULL_CURSOR")
+            cursor.use {
+                if (!it.moveToFirst()) return unresolved("PROVIDER_ZERO_ROWS")
+                val rowId = if (it.isNull(0)) null else it.getLong(0)
+                val state = if (it.isNull(1)) null else it.getInt(1)
+                val owner = it.getString(2)
+                val path = it.getString(3)
+                if (it.moveToNext()) return unresolved("PROVIDER_MULTIPLE_ROWS")
+                if (rowId != id) return unresolved("PROVIDER_ID_MISMATCH")
+                if (owner != context.packageName) return unresolved("PROVIDER_OWNER_MISMATCH")
+                if (path != pending.relativePath) return unresolved("PROVIDER_PATH_MISMATCH")
+                if (state != 0 && state != 1) return unresolved("PROVIDER_PENDING_STATE_UNKNOWN")
+                if (state == 1) return unresolved("PROVIDER_STILL_PENDING")
             }
+            val lineage = lineageStore.get(recorded.toString()) ?: return unresolved("MISSING_LINEAGE")
+            if (!pending.matches(lineage)) return unresolved("LINEAGE_BINDING_MISMATCH")
+            lineageStore.finishIntent(pending.token)
+            lineage
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            report("RECOVERY_QUERY_OR_JOURNAL_FAILED", pending.token, failure, sensitive)
+            null
         }
     }
 
-    private fun pendingItem(pending: AiEditLineageStore.PendingSave): Pair<Uri, Boolean>? {
-        if (pending.insertedUri != null) {
-            // A recorded URI is authoritative even after final-name rename.
-            // Reject any other collection, owner or folder before deletion.
-            val recorded = Uri.parse(pending.insertedUri)
-            val id = runCatching { ContentUris.parseId(recorded) }.getOrNull()
-                ?: return null
-            if (recorded != ContentUris.withAppendedId(collection(pending.volume), id))
-                return null
-            val projection = arrayOf(MediaStore.Images.Media.IS_PENDING,
-                MediaStore.Images.Media.OWNER_PACKAGE_NAME,
-                MediaStore.Images.Media.RELATIVE_PATH)
-            val cursor = resolver.query(MediaStore.setIncludePending(recorded),
-                projection, null, null, null)
-                ?: error("Cannot inspect recorded interrupted AI edit")
-            return cursor.use {
-                if (!it.moveToFirst()) return@use null
-                if (it.getString(1) != context.packageName ||
-                    it.getString(2) != pending.relativePath) return@use null
-                recorded to (it.getInt(0) != 0)
-            }
-        }
+    private fun privateValues(candidate: AiEditCandidate, source: SourceFacts? = null, inserted: Uri? = null) =
+        listOfNotNull(candidate.originalUri.toString(), candidate.candidateUri.toString(),
+            candidate.candidateUri.path, inserted?.toString(), source?.relativePath, source?.name,
+            candidate.prompt, candidate.settingsJson)
 
-        // Crash after intent and before URI journal: only a persisted UUID
-        // encoded in the *temporary* name is an acceptable recovery target.
-        // Old journals containing a final _AI_n name are never deleted by
-        // name because any app-owned row could occupy that filename.
-        if (!AiEditNaming.isTokenNamedPendingRow(pending.token, pending.displayName))
-            return null
-        val projection = arrayOf(MediaStore.Images.Media._ID,
-            MediaStore.Images.Media.IS_PENDING,
-            MediaStore.Images.Media.OWNER_PACKAGE_NAME)
-        val scoped = MediaStore.setIncludePending(collection(pending.volume))
-        val cursor = resolver.query(scoped, projection,
-            MediaStore.Images.Media.RELATIVE_PATH + " = ? AND " +
-                MediaStore.Images.Media.DISPLAY_NAME + " = ?",
-            arrayOf(pending.relativePath, pending.displayName), null)
-            ?: error("Cannot inspect token-named interrupted AI edit")
-        return cursor.use {
-            var found: Pair<Uri, Boolean>? = null
-            while (it.moveToNext()) {
-                if (it.getString(2) != context.packageName) continue
-                // Never pick an arbitrary row if the provider returned
-                // multiple matches for the same supposedly unique token.
-                check(found == null) { "Ambiguous token-named interrupted AI edit" }
-                val uri = ContentUris.withAppendedId(
-                    collection(pending.volume), it.getLong(0))
-                found = uri to (it.getInt(1) != 0)
-            }
-            found
-        }
+    /** Keep the precise local diagnostic, removing only the actual private values. */
+    private fun report(reason: String, correlation: String?, failure: Throwable?, sensitive: List<String> = emptyList()) {
+        var detail = failure?.let { java.io.StringWriter().also { writer ->
+            it.printStackTrace(java.io.PrintWriter(writer))
+        }.toString() } ?: ""
+        for (value in sensitive.filter { it.isNotEmpty() }.sortedByDescending { it.length })
+            detail = detail.replace(value, "[private]")
+        val message = "$reason correlation=${correlation ?: "none"}\n$detail"
+        Log.w("AiEditSaver", message)
+        diagnosticObserver(message)
     }
 
     /**
@@ -442,8 +523,7 @@ internal class AiEditSaver(
                 AiEditUndoOutcome.FAILED
             }
             AiEditUndoPolicy.Verdict.ALREADY_GONE -> {
-                runCatching { lineageStore.remove(saved.toString()) }
-                    .onFailure { Log.w("AiEditSaver", "Undo lineage cleanup failed", it) }
+                finishUndo(result)
                 AiEditUndoOutcome.REMOVED
             }
             AiEditUndoPolicy.Verdict.DELETE -> {
@@ -455,11 +535,22 @@ internal class AiEditSaver(
                     AiEditUndoOutcome.FAILED
                 }
                 else {
-                    runCatching { lineageStore.remove(saved.toString()) }
-                    .onFailure { Log.w("AiEditSaver", "Undo lineage cleanup failed", it) }
+                    finishUndo(result)
                     AiEditUndoOutcome.REMOVED
                 }
             }
+        }
+    }
+
+    private fun finishUndo(result: AiEditSaveResult) {
+        try {
+            if (!lineageStore.finishUndo(result))
+                report("UNDO_LOCAL_BINDING_UNRESOLVED", result.lineage.operationToken, null)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            report("UNDO_LOCAL_CLEANUP_FAILED", result.lineage.operationToken, failure,
+                listOf(result.uri.toString(), result.originalUri.toString(), result.lineage.prompt))
         }
     }
 
@@ -483,5 +574,14 @@ internal class AiEditSaver(
 
     companion object {
         private val saveMutex = Mutex()
+
+        internal fun reportAdapterFailure(reason: String, failure: Throwable, sensitive: List<String>) {
+            var detail = java.io.StringWriter().also {
+                failure.printStackTrace(java.io.PrintWriter(it))
+            }.toString()
+            for (value in sensitive.filter { it.isNotEmpty() }.sortedByDescending { it.length })
+                detail = detail.replace(value, "[private]")
+            Log.w("AiEditSaver", "$reason\n$detail")
+        }
     }
 }
