@@ -16,6 +16,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CompletableDeferred
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.exists
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -65,16 +67,16 @@ class SpeedTestSettingsEvidenceTest {
         listOf(false, true).forEach { isDark ->
             val theme = if (isDark) "dark" else "light"
             compose.runOnIdle { dark = isDark; release = CompletableDeferred() }
-            waitFor("atlas-settings-speed-test")
+            shown("atlas-settings-speed-test")
             compose.onNodeWithTag("atlas-settings-speed-test").performScrollTo()
             compose.waitForIdle()
             saveUiEvidence("speed-test-idle-$theme.png")
             compose.onNodeWithTag("atlas-settings-speed-test").performClick()
-            waitFor("atlas-settings-speed-test-cancel")
+            shown("atlas-settings-speed-test-cancel")
             compose.waitForIdle()
             saveUiEvidence("speed-test-running-$theme.png")
             compose.runOnIdle { release.complete(Unit) }
-            waitFor("atlas-settings-speed-test-copy")
+            shown("atlas-settings-speed-test-copy")
             compose.onNodeWithTag("atlas-settings-speed-test-copy").performScrollTo()
             compose.waitForIdle()
             saveUiEvidence("speed-test-done-$theme.png")
@@ -83,9 +85,6 @@ class SpeedTestSettingsEvidenceTest {
         }
     }
 
-    private fun waitFor(tag: String) {
-        compose.waitUntil(30_000L) {
-            compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
+    private fun shown(tag: String) =
+        compose.awaitThat("$tag shown") { compose.exists(hasTestTag(tag), useUnmergedTree = true) }
 }
