@@ -2882,24 +2882,27 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     suspend fun runAlbumTransfer(plan: AlbumTransferPlan): AlbumTransferResult =
         withContext(Dispatchers.IO) {
             var done = 0
+            var locationUnavailable = 0
             var failed = plan.otherVolume.size
             for (step in plan.steps) {
                 currentCoroutineContext().ensureActive()
                 val ok = try {
-                    if (plan.mode == AlbumTransferMode.COPY)
-                        MediaStoreAlbumTransfer.copy(context.contentResolver, step, plan.target)
-                    else MediaStoreAlbumTransfer.move(context.contentResolver, step, plan.target)
+                    if (plan.mode == AlbumTransferMode.COPY) {
+                        val copied = MediaStoreAlbumTransfer.copy(context, step, plan.target)
+                        if (copied.published && copied.locationUnavailable) locationUnavailable++
+                        copied.published
+                    } else MediaStoreAlbumTransfer.move(context.contentResolver, step, plan.target)
                 } catch (cancel: kotlinx.coroutines.CancellationException) {
                     throw cancel
                 } catch (failure: Exception) {
-                    // Class name only: messages can carry private folder paths.
-                    Log.w(TRANSFER_LOG, "step failed: ${failure.javaClass.simpleName}")
+                    // Keep the exception and stack in the local device diagnostic log.
+                    Log.w(TRANSFER_LOG, "step failed ${plan.mode.name}", failure)
                     false
                 }
                 if (!ok) Log.i(TRANSFER_LOG, "step not done ${plan.mode.name}")
                 if (ok) done++ else failed++
             }
-            AlbumTransferResult(done, failed, plan.alreadyThere.size)
+            AlbumTransferResult(done, failed, plan.alreadyThere.size, locationUnavailable)
         }
     fun finishAlbumTransfer(plan: AlbumTransferPlan, result: AlbumTransferResult) {
         Log.i(TRANSFER_LOG, "done ${plan.mode.name} ok=${result.done} failed=${result.failed} " +
@@ -3547,7 +3550,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 sourceUri = Uri.parse(selectedForAiEdit),
                 sessionId = aiEditSession!!,
                 onRefresh = { vm.refresh() },
-                onSaved = { newUri -> pendingAiSavedUri = newUri.toString() },
+                // Only View focuses the new copy; Done returns without moving focus (AIE-21 E).
+                onView = { newUri -> pendingAiSavedUri = newUri.toString() },
                 onExit = {
                     aiEditSourceUri = null
                     aiEditSession = null
