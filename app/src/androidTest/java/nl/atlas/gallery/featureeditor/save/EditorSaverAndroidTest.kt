@@ -408,6 +408,25 @@ class EditorSaverAndroidTest {
         assertTrue(saver().recover().isEmpty())
     }
 
+    @Test fun bothSaveModesRejectAnExternalReplacementAfterOpen() = runBlocking {
+        for (mode in SaveMode.entries) {
+            val src = card(64, 48)
+            val uri = insert("stale-open-" + UUID.randomUUID() + ".jpg", "image/jpeg", jpegBytes(src))
+            val editor = saver()
+            val opened = editor.openSource(uri)
+            val recipe = rotate(64, 48)
+            val image = render(decode(opened.renderBytes()), recipe)
+            val replacement = jpegBytes(card(32, 24))
+            resolver.openOutputStream(uri, "wt")!!.use { it.write(replacement) }
+            val result = editor.save(opened, image, recipe, mode,
+                copyRequestId = if (mode == SaveMode.COPY) UUID.randomUUID().toString() else null)
+            assertTrue("expected source-version conflict for $mode, got $result", result is EditorSaveResult.SourceChanged)
+            assertArrayEquals(replacement, bytes(uri))
+            assertNull(store.entry(uri.toString()))
+            assertTrue(store.entries().isEmpty())
+        }
+    }
+
     @Test fun revertConfirmationCannotAuthorizeANewerExternalEdit() = runBlocking {
         val src = card(64, 48)
         val before = jpegBytes(src)
