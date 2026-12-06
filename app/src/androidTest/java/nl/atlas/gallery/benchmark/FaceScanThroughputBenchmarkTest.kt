@@ -17,18 +17,36 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
+import android.view.Choreographer
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.GalleryViewModel
+import nl.atlas.gallery.MainActivity
 import nl.atlas.gallery.PeopleDiscoveryHost
 import nl.atlas.gallery.PeoplePowerState
 import nl.atlas.gallery.PeopleScanScheduling
+import nl.atlas.gallery.S24DisplayRule
+import nl.atlas.gallery.SyntheticHeaderFixtures
 import nl.atlas.gallery.featureface.AndroidBitmapFaceFrame
 import nl.atlas.gallery.featureface.AndroidMediaFaceFrameReader
 import nl.atlas.gallery.featureface.FaceBatchStop
@@ -53,7 +71,11 @@ import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runner.Description
 import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
 
 /**
  * #552: face scan throughput of the real pipeline on API35, per stage.
@@ -95,6 +117,17 @@ class FaceScanThroughputBenchmarkTest {
         private const val RUN_BY_DEFAULT = false
         /** Seeded fixture: photos carry 1, 2, 3 drawn faces in turn. */
         private const val EXPECTED_FACES = 48
+
+        // PERF-4B (#1390) foreground workload: PERF-A2A's Pictures grid fixture.
+        private const val GRID_TAG = "atlas-timeline-grid"
+        private const val FG_FOLDER = "ATLAS-PERF-4B-1390"
+        private const val FG_TILES = 1_000
+        /** Throws before anything is measured, so the scrolled range is memory-cached. */
+        private const val FG_WARM_THROWS = 12
+        /** Length of each fling-only bracket (no scan) before and after the groups. */
+        private const val FG_ONLY_MS = 8_000L
+        /** Two throws down, two up: the grid stays inside the fixture range. */
+        private val FG_DIRECTIONS = listOf(true, true, false, false)
     }
 
     private val target = InstrumentationRegistry.getInstrumentation().targetContext
@@ -451,6 +484,8 @@ class FaceScanThroughputBenchmarkTest {
             val stops = LinkedHashMap<String, Int>()
             var ended = "guard"
             val start = SystemClock.elapsedRealtimeNanos()
+            // PERF-4B (#1390): the same window on System.nanoTime, the Choreographer clock.
+            val startNano = System.nanoTime()
             var guard = 0
             while (guard++ < 200) {
                 val batch = runBlocking { runPeopleScanBatch(target, thermalAllowed = { true }) { false } }
@@ -459,6 +494,7 @@ class FaceScanThroughputBenchmarkTest {
                 if (batch.stop == FaceBatchStop.NO_PENDING) { ended = "NO_PENDING"; break }
             }
             val wallMs = (SystemClock.elapsedRealtimeNanos() - start) / 1e6
+            val endNano = System.nanoTime()
             val progress = checkNotNull(store.progress(epoch))
             val faces = rows.map { row ->
                 val key = row.toDurableFaceKey().canonicalMediaKey
@@ -494,6 +530,7 @@ class FaceScanThroughputBenchmarkTest {
                 .put("observations", progress.observations).put("embeddings", stored - missing)
                 .put("batch_stops", JSONObject(stops as Map<*, *>)).put("ended", ended)
                 .put("power_before", thermalBefore).put("power_after", powerState())
+                .put("scan_start_ns", startNano).put("scan_end_ns", endNano)
                 .put("valid", problems.isEmpty())
             return Run(json, faces, problems)
         } finally {
@@ -537,6 +574,383 @@ class FaceScanThroughputBenchmarkTest {
             PeopleScanWorkRuntime.clear()
             store.close()
             dir.deleteRecursively()
+        }
+    }
+    // ---------------------------------------------------------------------
+    // PERF-4B (#1390): the PERF-4A groups under a foreground gallery workload.
+    // ---------------------------------------------------------------------
+
+    /** PERF-4B run order: warmups, an idle parity reference, then three 1 -> 2 -> 1 groups. */
+    private val foregroundSetups = linkedMapOf(
+        "warmup_1t" to Setup(1),
+        "warmup_2t" to Setup(2),
+        "idle_ref_1t" to Setup(1),
+        "g1_1t_a" to Setup(1), "g1_2t" to Setup(2), "g1_1t_b" to Setup(1),
+        "g2_1t_a" to Setup(1), "g2_2t" to Setup(2), "g2_1t_b" to Setup(1),
+        "g3_1t_a" to Setup(1), "g3_2t" to Setup(2), "g3_1t_b" to Setup(1)
+    )
+
+    /**
+     * PERF-4B (#1390): face scan throughput and gallery frame cadence while
+     * both run at once. Opt-in (`-e atlasFaceScanBench true`) and API 35
+     * emulator only, because it writes synthetic MediaStore rows.
+     *
+     * The real MainActivity shows PERF-A2A's 1000 synthetic 96x72 PNGs in the
+     * Pictures grid. After [FG_WARM_THROWS] unmeasured throws (so the scrolled
+     * range is memory-cached), every scan run of the PERF-4A 1 -> 2 -> 1 groups
+     * runs on its own thread while the instrumentation thread keeps throwing
+     * the grid (PERF-A2A's real-uptime touchscreen fling and re-arming
+     * Choreographer probe), from one throw before the scan starts to one throw
+     * after it ends. Only frame intervals that end inside the scan window
+     * count for that run, so each run's frames are the frames the scanner
+     * competed with. `fg_only_a`/`fg_only_b` are the same flings with no scan.
+     *
+     * Asserted (as in PERF-4A): every run processes all 24 photos with the
+     * expected faces, and every run persists raw-bit the same observations and
+     * embeddings as `idle_ref_1t` (1 thread, activity open, no input), so
+     * foreground load cannot change a result unseen; a run without a
+     * foreground frame inside its scan window, or whose flings never moved
+     * the grid, is invalid rather than counted as foreground. Timings and
+     * frame numbers are reported, never asserted. Logcat `ATLAS_SCALE`: one
+     * `face_fg_run` line per run, the summary as `face_fg_summary <i>` chunks.
+     */
+    @Test fun measureFaceScanUnderForegroundFling() {
+        assumeTrue("opt-in: -e $ARG true", enabled)
+        assumeTrue("PERF-4B writes synthetic media on API 35 emulators only", api35Emulator())
+        var rows: List<FaceVisibleMedia> = emptyList()
+        // Bench JPEGs exist before the activity starts, so their publication is not inside a run.
+        val benchPhotos = TestRule { base, _ ->
+            object : Statement() {
+                override fun evaluate() {
+                    rows = insertSyntheticPhotos()
+                    try {
+                        base.evaluate()
+                    } finally {
+                        for (row in rows) target.contentResolver.delete(Uri.parse(row.uri), null, null)
+                    }
+                }
+            }
+        }
+        val fixtures = SyntheticHeaderFixtures(sizes = List(FG_TILES) { 96 to 72 }, folderOf = { FG_FOLDER })
+        val compose = createAndroidComposeRule<MainActivity>()
+        val body = object : Statement() {
+            override fun evaluate() = foregroundBody(compose, rows)
+        }
+        RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(benchPhotos).around(compose)
+            .apply(body, Description.createTestDescription(javaClass, "measureFaceScanUnderForegroundFling"))
+            .evaluate()
+    }
+
+    private fun api35Emulator(): Boolean = Build.VERSION.SDK_INT == 35 &&
+        (Build.HARDWARE.contains("ranchu", true) || Build.HARDWARE.contains("goldfish", true)) &&
+        (Build.FINGERPRINT.contains("generic", true) || Build.PRODUCT.contains("sdk", true))
+
+    private fun foregroundBody(compose: AndroidComposeTestRule<*, MainActivity>, rows: List<FaceVisibleMedia>) {
+        val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+        compose.waitUntil(120_000L) {
+            val pub = vm.publishedInventory.value
+            !vm.busy.value && pub.observedGrant?.images == true && pub.items.count {
+                it.name.startsWith("IMG_HEADER_FIXTURE_") && it.relativePath == "Pictures/$FG_FOLDER/"
+            } >= FG_TILES
+        }
+        compose.waitUntil(60_000L) {
+            (compose.onNodeWithTag(GRID_TAG).fetchSemanticsNode().config
+                .getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.maxValue?.invoke() ?: 0f) > 50f
+        }
+        compose.waitForIdle()
+        val flinger = GridFlinger(compose)
+        val display = target.resources.displayMetrics
+        val report = JSONObject().put("bench", "face_scan_fg_1390").put("unit", "perf_4b_1390")
+            .put("photos", rows.size).put("source_px", "${WIDTH}x$HEIGHT")
+            .put("cpus", Runtime.getRuntime().availableProcessors())
+            .put("intra_op_threads", FaceOnnxThreads.intraOp)
+            .put("api", Build.VERSION.SDK_INT).put("abi", Build.SUPPORTED_ABIS.firstOrNull())
+            .put("cpu_model", cpuModel()).put("device", "${Build.MANUFACTURER}/${Build.MODEL}")
+            .put("screen", "${display.widthPixels}x${display.heightPixels}@${display.densityDpi}")
+            .put("refresh_hz", flinger.hz.toDouble())
+            .put("frame_budget_ms", flinger.budgetNs / 1e6)
+            .put("over_budget_rule", "interval > 1.5 x refresh period (at least one vsync skipped), as PERF-A2A")
+            .put("foreground", "MainActivity Pictures grid, $FG_TILES synthetic 96x72 PNGs, " +
+                "$FG_WARM_THROWS warm throws, then continuous real-uptime flings (2 down, 2 up) across each scan")
+            .put("scanner_thread", "one instrumentation-process thread at default priority, as the worker's coroutine")
+            .put("power_start", powerState())
+        val problems = ArrayList<String>()
+        repeat(FG_WARM_THROWS) { flinger.fling() }
+        report.put("fg_only_a", foregroundOnly(flinger))
+        val results = LinkedHashMap<String, Run>()
+        for ((name, setup) in foregroundSetups) {
+            val run = if (name == "idle_ref_1t") {
+                inProcess(rows, setup, name).also { it.json.put("foreground", "none: activity open, no input") }
+            } else {
+                withForeground(flinger, rows, setup, name)
+            }
+            results[name] = run
+            Log.i("ATLAS_SCALE", "face_fg_run " + run.json)
+        }
+        report.put("fg_only_b", foregroundOnly(flinger))
+        val reference = results.getValue("idle_ref_1t")
+        val equality = JSONObject()
+        for ((name, run) in results) {
+            val diff = firstDifference(reference.faces, run.faces)
+            equality.put(name, diff ?: "equal")
+            if (diff != null) run.problems += "differs from idle_ref_1t: $diff"
+            run.json.put("valid", run.problems.isEmpty())
+            problems += run.problems.map { "$name: $it" }
+        }
+        val runs = JSONObject()
+        for ((name, run) in results) runs.put(name, run.json)
+        report.put("in_process", runs)
+            .put("equality_vs_idle_ref_1t", equality)
+            .put("equality_all", equality.keys().asSequence().all { equality.get(it) == "equal" })
+            .put("thread_gate", threadGate(results))
+            .put("frame_pairs", framePairs(results))
+            .put("power_end", powerState())
+            .put("problems", JSONArray(problems))
+        val text = report.toString()
+        text.chunked(3000).forEachIndexed { i, part -> Log.i("ATLAS_SCALE", "face_fg_summary $i $part") }
+        Log.i("ATLAS_FACE", "scan_rate_fg ${report.optJSONObject("thread_gate")}")
+        println(text)
+        assertTrue("PERF-4B validity/equality: $problems", problems.isEmpty())
+    }
+
+    /** One scan run on its own thread, with flings from before its start until after its end. */
+    private fun withForeground(flinger: GridFlinger, rows: List<FaceVisibleMedia>, setup: Setup, name: String): Run {
+        val throws = ArrayList<FgThrow>()
+        throws += flinger.fling()
+        val result = AtomicReference<Run?>(null)
+        val failure = AtomicReference<Throwable?>(null)
+        val scanner = Thread({
+            try { result.set(inProcess(rows, setup, name)) } catch (t: Throwable) { failure.set(t) }
+        }, "perf-4b-scan-$name")
+        scanner.start()
+        while (scanner.isAlive) throws += flinger.fling()
+        throws += flinger.fling()
+        scanner.join()
+        failure.get()?.let { throw AssertionError("scan run $name threw", it) }
+        val run = checkNotNull(result.get()) { "scan run $name returned nothing" }
+        val from = run.json.getLong("scan_start_ns")
+        val to = run.json.getLong("scan_end_ns")
+        val intervals = ArrayList<Long>()
+        var covered = 0L
+        var inside = 0
+        var scrolled = 0
+        for (t in throws) {
+            val overlap = minOf(t.endNs, to) - maxOf(t.startNs, from)
+            if (overlap > 0) {
+                covered += overlap
+                inside++
+                if (Math.abs(t.scrollDelta) > 1f) scrolled++
+            }
+            t.stamps.filter { it > 0 }.zipWithNext().forEach { (a, b) ->
+                if (b > a && b in from..to) intervals += b - a
+            }
+        }
+        val spans = throws.first().startNs <= from && throws.last().endNs >= to
+        if (!spans) run.problems += "foreground did not span the scan window"
+        if (intervals.isEmpty()) run.problems += "no foreground frame interval inside the scan window"
+        if (inside > 0 && scrolled == 0) run.problems += "no fling inside the scan window moved the grid"
+        run.json.put("foreground", JSONObject()
+            .put("throws", throws.size).put("throws_in_scan", inside).put("throws_in_scan_scrolled", scrolled)
+            .put("capture_coverage_percent", finite(100.0 * covered / (to - from).coerceAtLeast(1)))
+            .put("spans_scan", spans)
+            .put("frames", frameStats(intervals, flinger.budgetNs)))
+            .put("valid", run.problems.isEmpty())
+        return run
+    }
+
+    /** Fling-only bracket: the same throws for [FG_ONLY_MS] with no scan running. */
+    private fun foregroundOnly(flinger: GridFlinger): JSONObject {
+        val throws = ArrayList<FgThrow>()
+        val until = System.nanoTime() + FG_ONLY_MS * 1_000_000L
+        while (System.nanoTime() < until) throws += flinger.fling()
+        val intervals = ArrayList<Long>()
+        for (t in throws) t.stamps.filter { it > 0 }.zipWithNext().forEach { (a, b) -> if (b > a) intervals += b - a }
+        return JSONObject().put("throws", throws.size)
+            .put("throws_scrolled", throws.count { Math.abs(it.scrollDelta) > 1f })
+            .put("frames", frameStats(intervals, flinger.budgetNs))
+    }
+
+    /**
+     * Per group: the 2-thread run's frame numbers minus the mean of its two
+     * bracketing 1-thread runs (positive = worse with 2 threads). Reported only.
+     */
+    private fun framePairs(results: Map<String, Run>): JSONObject {
+        val groups = JSONArray()
+        val overDeltas = ArrayList<Double>()
+        val p95Deltas = ArrayList<Double>()
+        for (g in 1..3) {
+            val names = listOf("g${g}_1t_a", "g${g}_2t", "g${g}_1t_b")
+            val frames = names.map { results.getValue(it).json.optJSONObject("foreground")?.optJSONObject("frames") }
+            val valid = names.all { results.getValue(it).problems.isEmpty() } && frames.all { it != null }
+            fun pick(key: String) = frames.map { it?.optDouble(key, Double.NaN) ?: Double.NaN }
+            val over = pick("over_budget_pct"); val p95 = pick("interval_p95_ms")
+            val dOver = over[1] - (over[0] + over[2]) / 2.0
+            val dP95 = p95[1] - (p95[0] + p95[2]) / 2.0
+            if (valid && dOver.isFinite() && dP95.isFinite()) { overDeltas += dOver; p95Deltas += dP95 }
+            groups.put(JSONObject().put("group", g).put("valid", valid)
+                .put("over_budget_pct_1t_a", finite(over[0])).put("over_budget_pct_2t", finite(over[1]))
+                .put("over_budget_pct_1t_b", finite(over[2])).put("over_budget_pct_delta", finite(dOver))
+                .put("p95_ms_1t_a", finite(p95[0])).put("p95_ms_2t", finite(p95[1]))
+                .put("p95_ms_1t_b", finite(p95[2])).put("p95_ms_delta", finite(dP95)))
+        }
+        return JSONObject().put("groups", groups).put("valid_groups", overDeltas.size)
+            .put("median_over_budget_pct_delta", finite(median(overDeltas)))
+            .put("median_p95_ms_delta", finite(median(p95Deltas)))
+            .put("verdict", "reported_only")
+    }
+
+    private fun median(xs: List<Double>): Double = xs.sorted().let {
+        if (it.isEmpty()) Double.NaN else if (it.size % 2 == 1) it[it.size / 2]
+        else (it[it.size / 2 - 1] + it[it.size / 2]) / 2.0
+    }
+
+    /** PERF-A2A's interval statistics, plus p90/p99/max. */
+    private fun frameStats(intervals: List<Long>, budgetNs: Double): JSONObject {
+        val skip1 = budgetNs * 1.5
+        val skip2 = budgetNs * 2.5
+        val sorted = intervals.sorted()
+        fun p(q: Int): Any = if (sorted.isEmpty()) "no_samples"
+            else Math.round(sorted[((sorted.size - 1) * q + 50) / 100] / 1e4) / 100.0
+        val over = intervals.count { it > skip1 }
+        return JSONObject()
+            .put("interval_samples", intervals.size)
+            .put("interval_p50_ms", p(50)).put("interval_p90_ms", p(90))
+            .put("interval_p95_ms", p(95)).put("interval_p99_ms", p(99))
+            .put("interval_max_ms", if (sorted.isEmpty()) "no_samples" else Math.round(sorted.last() / 1e4) / 100.0)
+            .put("over_budget_threshold_ms", Math.round(skip1 / 1e4) / 100.0)
+            .put("over_budget_intervals", over)
+            .put("over_budget_pct", if (intervals.isEmpty()) "no_samples"
+                else Math.round(10_000.0 * over / intervals.size) / 100.0)
+            .put("one_vsync_skipped", intervals.count { it > skip1 && it <= skip2 })
+            .put("two_or_more_skipped", intervals.count { it > skip2 })
+    }
+
+    private class FgThrow(val startNs: Long, val endNs: Long, val stamps: List<Long>, val scrollDelta: Float)
+
+    /** PERF-A2A's grid throw: real-uptime touchscreen events, Choreographer stamps during the throw. */
+    private inner class GridFlinger(private val compose: AndroidComposeTestRule<*, MainActivity>) {
+        val hz: Float = compose.activity.display?.refreshRate ?: 0f
+        val budgetNs: Double
+        private val x: Float
+        private val top: Float
+        private val bottom: Float
+        private var count = 0
+
+        init {
+            check(hz > 0f) { "Display refresh rate unknown" }
+            budgetNs = 1_000_000_000.0 / hz
+            val bounds = compose.onNodeWithTag(GRID_TAG).fetchSemanticsNode().boundsInWindow
+            val origin = IntArray(2)
+            compose.activity.window.decorView.getLocationOnScreen(origin)
+            x = origin[0] + bounds.center.x
+            top = origin[1] + bounds.top + bounds.height * .30f
+            bottom = origin[1] + bounds.top + bounds.height * .76f
+        }
+
+        private fun scroll(): Float = compose.onNodeWithTag(GRID_TAG).fetchSemanticsNode().config
+            .getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: Float.NaN
+
+        fun fling(): FgThrow {
+            val down = FG_DIRECTIONS[count++ % FG_DIRECTIONS.size]
+            val before = scroll()
+            val sampler = ChoreographerFrames()
+            val start = System.nanoTime()
+            val stamps = try {
+                sampler.start()
+                injectFling(x, if (down) bottom else top, if (down) top else bottom)
+                sampler.awaitPostGestureFrames(12, 950L)
+                sampler.stop()
+            } finally {
+                sampler.close()
+            }
+            val end = System.nanoTime()
+            // Compose synchronisation only between captures, as in PERF-A2A.
+            compose.waitForIdle()
+            return FgThrow(start, end, stamps, scroll() - before)
+        }
+    }
+
+    /** PERF-A2A's scheduled real-uptime fling (14 events, 16 ms apart). */
+    private fun injectFling(x: Float, startY: Float, endY: Float) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val downAt = SystemClock.uptimeMillis()
+        val scheduled = Executors.newSingleThreadScheduledExecutor()
+        val finished = CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>(null)
+        try {
+            for (step in 0..13) {
+                scheduled.schedule(Runnable {
+                    try {
+                        if (failure.get() == null) {
+                            val action = when (step) {
+                                0 -> MotionEvent.ACTION_DOWN
+                                13 -> MotionEvent.ACTION_UP
+                                else -> MotionEvent.ACTION_MOVE
+                            }
+                            val y = when (step) {
+                                0 -> startY
+                                13 -> endY
+                                else -> startY + (endY - startY) * step / 12f
+                            }
+                            val event = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, x, y, 0)
+                            try {
+                                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                                check(automation.injectInputEvent(event, true)) {
+                                    "Real touchscreen injection failed at step $step"
+                                }
+                            } finally { event.recycle() }
+                        }
+                    } catch (t: Throwable) {
+                        failure.compareAndSet(null, t)
+                    } finally {
+                        if (step == 13) finished.countDown()
+                    }
+                }, step * 16L, TimeUnit.MILLISECONDS)
+            }
+            check(finished.await(10, TimeUnit.SECONDS)) { "Scheduled real-time gesture never finished" }
+            failure.get()?.let { throw it }
+        } finally {
+            scheduled.shutdownNow()
+        }
+    }
+
+    /** PERF-A2A's re-arming Choreographer.FrameCallback; records every frameTimeNanos. */
+    private class ChoreographerFrames : AutoCloseable {
+        private val instrumentation = InstrumentationRegistry.getInstrumentation()
+        private val stamps = Collections.synchronizedList(ArrayList<Long>())
+        @Volatile private var running = false
+        @Volatile private var postReleaseLatch: CountDownLatch? = null
+        private val stopped = CountDownLatch(1)
+        private val callback = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                stamps.add(frameTimeNanos)
+                postReleaseLatch?.countDown()
+                if (running) Choreographer.getInstance().postFrameCallback(this) else stopped.countDown()
+            }
+        }
+        fun start() {
+            check(!running)
+            running = true
+            instrumentation.runOnMainSync { Choreographer.getInstance().postFrameCallback(callback) }
+        }
+        fun awaitPostGestureFrames(count: Int, timeoutMs: Long): Boolean {
+            val latch = CountDownLatch(count)
+            postReleaseLatch = latch
+            val completed = latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+            postReleaseLatch = null
+            return completed
+        }
+        fun stop(): List<Long> {
+            check(running)
+            running = false
+            check(stopped.await(5, TimeUnit.SECONDS)) { "Choreographer callback did not stop" }
+            return synchronized(stamps) { stamps.toList() }
+        }
+        override fun close() {
+            if (running) {
+                running = false
+                instrumentation.runOnMainSync { Choreographer.getInstance().removeFrameCallback(callback) }
+            }
         }
     }
 }

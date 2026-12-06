@@ -629,6 +629,7 @@ fun AtlasFeatureGrid(
                 }
                 val mediaAt = remember(items) { { index: Int -> items.getOrNull(index) } }
                 PinchCrossLayer(ghost.cells, mediaAt, { null }, candidates, null, false,
+                    motion = { crossPosition.floatValue },
                     modifier = Modifier.zIndex(if (onTop) 1f else 0f).fillMaxSize().graphicsLayer { PinchCrossTiming.measure("pose") {
                         val v = crossPosition.floatValue
                         val pose = poseAt(crossNow, level, v)
