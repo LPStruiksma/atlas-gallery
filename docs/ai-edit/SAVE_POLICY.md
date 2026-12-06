@@ -163,3 +163,5 @@ MediaStore + a private SQLite DB cannot form a single cross-provider atomic
 transaction; the durable journal ensures recovery of interrupted pending rows.
 
 The future EDIT-5 adapter to the [shared native save path](../editor/SAVE.md) must keep this AI-specific metadata/privacy policy, use one durable request ID per explicit Copy intent (including restart/retry), and handle unresolved journal conflicts without silent overwrite. Native editor recipe bases are independent from Revert bytes; this does not change the existing AI-specific implementation in this unit.
+
+The shared EDIT-3 save path also applies its location preference to standard GPS properties in carried XMP, in addition to EXIF GPS tags. Its recovery conflicts may have no identifiable URI or observed digest if a journal is corrupt; see [editor save recovery](../editor/SAVE.md#recovery-diagnostics-and-location-opt-out). This does not change the separate AI Edit path until EDIT-5 adopts the shared saver.

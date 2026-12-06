@@ -94,7 +94,10 @@ internal class OpenedEditorSource internal constructor(
     fun renderBytes(): ByteArray = baseBytes.copyOf()
 }
 
-internal data class RecoveryConflict(val uri: Uri, val observedSha: String?, val reason: String)
+internal data class RecoveryConflict(
+    val uri: Uri?, val observedSha: String?, val reason: String,
+    val journalDirectory: String? = null,
+)
 
 internal sealed class RecoveryResolution {
     object Resolved : RecoveryResolution()
@@ -516,7 +519,7 @@ internal class EditorSaver(
         }
 
         // XMP: carry the source's descriptive packet without its old layout; add a clip descriptor.
-        val sourceXmp = sourceXmp(sourceBytes, facts.mime)?.let(JpegMetadata::sanitizeForCarry)
+        val sourceXmp = sourceXmp(sourceBytes, facts.mime)?.let { JpegMetadata.sanitizeForCarry(it, keepLocation) }
         val carryBody = sourceXmp?.let(JpegMetadata::descriptions)
         val motion = if (sourceIsJpeg) JpegMetadata.motion(sourceBytes) else JpegMetadata.Motion.None
         var clip = when {
@@ -640,7 +643,10 @@ internal class EditorSaver(
 
     private fun recoverBlocking(): List<RecoveryConflict> {
         val conflicts = ArrayList<RecoveryConflict>()
-        for (e in store.entries()) {
+        val entries = store.entries { directory, uri, failure ->
+            conflicts += RecoveryConflict(uri?.let(Uri::parse), null, failure.stackTraceToString(), directory.name)
+        }
+        for (e in entries) {
             if (e.state == EditorSaveStore.State.COMMITTED || e.state == EditorSaveStore.State.COPY_ABANDONED) continue
             val uri = Uri.parse(e.uri)
             var observed: String? = null
@@ -707,7 +713,7 @@ internal class EditorSaver(
                 }
             } catch (failure: Exception) {
                 // Inaccessible, corrupt and ambiguous states retain every recoverable artifact.
-                conflicts += RecoveryConflict(uri, observed, failure.toString())
+                conflicts += RecoveryConflict(uri, observed, failure.stackTraceToString(), store.dir(e.uri).name)
             }
         }
         return conflicts

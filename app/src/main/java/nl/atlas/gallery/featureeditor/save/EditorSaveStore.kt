@@ -84,15 +84,32 @@ internal class EditorSaveStore(private val root: File, private val beforeCommitM
         )
     }
 
-    // A corrupt record stays on disk; it is never interpreted as an absent record on direct access.
-    fun entries(): List<Entry> = root.listFiles().orEmpty().mapNotNull { d ->
-        runCatching {
-            if (!d.name.matches(Regex("[0-9a-f]{64}"))) return@runCatching null
+    // Scan failures are not absence. Recovery can collect them and continue with valid neighbors;
+    // indexless copy lookup fails closed because a damaged journal may own the requested ID.
+    fun entries(onFailure: (File, String?, Exception) -> Unit = { _, _, failure -> throw failure }): List<Entry> {
+        if (!root.exists()) return emptyList()
+        val directories = root.listFiles()
+        if (directories == null) {
+            onFailure(root, null, java.io.IOException("Cannot list editor journals: " + root))
+            return emptyList()
+        }
+        return directories.mapNotNull { d ->
+            if (!d.name.matches(Regex("[0-9a-f]{64}"))) return@mapNotNull null
             val meta = File(d, "meta.properties")
-            if (!meta.isFile) return@runCatching null
-            val uri = Properties().apply { meta.inputStream().use { load(it) } }.getProperty("uri")
-            uri?.let(::entry)
-        }.getOrNull()
+            // No published metadata yet: preparation never reached its atomic commit point.
+            if (!meta.exists()) return@mapNotNull null
+            var uri: String? = null
+            try {
+                val recorded = Properties().apply { meta.inputStream().use { load(it) } }.getProperty("uri")
+                check(!recorded.isNullOrBlank()) { "Missing journal URI" }
+                check(dir(recorded) == d) { "Invalid journal URI for directory" }
+                uri = recorded
+                checkNotNull(entry(recorded)) { "Journal metadata disappeared during scan" }
+            } catch (failure: Exception) {
+                onFailure(d, uri, failure)
+                null
+            }
+        }
     }
 
     fun recipe(uri: String): EditRecipe? {

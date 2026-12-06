@@ -161,22 +161,27 @@ internal object JpegMetadata {
         else -> false
     }
 
-    private fun stripLayout(element: Element) {
+    // Match expanded names, not producer-chosen prefixes. Preserve non-location EXIF/XMP.
+    private fun location(node: Node): Boolean =
+        node.namespaceURI == "http://ns.adobe.com/exif/1.0/" && node.localName.startsWith("GPS")
+
+    private fun stripLayout(element: Element, keepLocation: Boolean) {
         val attrs = element.attributes
         for (i in attrs.length - 1 downTo 0) {
             val attr = attrs.item(i)
-            if (layout(attr)) element.removeAttributeNode(attr as org.w3c.dom.Attr)
+            if (layout(attr) || !keepLocation && location(attr)) element.removeAttributeNode(attr as org.w3c.dom.Attr)
         }
         for (child in elements(element)) {
-            if (layout(child)) element.removeChild(child) else stripLayout(child)
+            if (layout(child) || !keepLocation && location(child)) element.removeChild(child)
+            else stripLayout(child, keepLocation)
         }
     }
 
     /** Null for malformed/unsafe XML; no malformed packet is reported as carried. */
-    fun sanitizeForCarry(packet: String): String? = runCatching {
+    fun sanitizeForCarry(packet: String, keepLocation: Boolean = true): String? = runCatching {
         val doc = parse(packet) ?: return null
         val root = rdf(doc) ?: return null
-        stripLayout(root)
+        stripLayout(root, keepLocation)
         xml(doc).takeIf(::validPacket)
     }.getOrNull()
 
