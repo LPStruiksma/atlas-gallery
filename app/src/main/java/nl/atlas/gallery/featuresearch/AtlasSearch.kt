@@ -23,6 +23,7 @@ import android.view.ViewTreeObserver
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
@@ -45,6 +49,20 @@ import androidx.core.view.WindowInsetsCompat
  * one row so none of them sits under the keyboard.
  */
 internal const val ATLAS_SEARCH_SINGLE_ROW_BELOW_DP = 280
+
+/** Material3's own top/bottom window margin for a DropdownMenu (MenuVerticalMargin). */
+private val ATLAS_SEARCH_MENU_WINDOW_MARGIN = 48.dp
+
+/**
+ * #1318: vertical DropdownMenu offset (px) that puts the frame-L popup's top
+ * one pixel below Material3's window margin, [menuMarginPx], from an anchor
+ * ending at [anchorBottomInWindowPx]. A host that resized for the keyboard
+ * already gets that position (no room below the anchor); an unresized host
+ * would otherwise drop the popup below the anchor, over the counted Move
+ * action that sits just above the keyboard. Null until the anchor is measured.
+ */
+internal fun atlasSearchSingleRowMenuOffsetPx(anchorBottomInWindowPx: Int, menuMarginPx: Int): Int? =
+    if (anchorBottomInWindowPx <= 0) null else menuMarginPx + 1 - anchorBottomInWindowPx
 
 /**
  * True when the panel must use its single-row layout (frame L).
@@ -189,6 +207,15 @@ fun AtlasSearch(
     // could otherwise consume all width and leave Close with no tappable bounds.
     val singleRow = !persistentInline && showQueryField && showScopeChips &&
         atlasSearchSingleRow(windowHeightDp, keyboardObscuredDp)
+    var anchorBottomInWindowPx by remember { mutableIntStateOf(-1) }
+    val menuOffset = if (singleRow) {
+        atlasSearchSingleRowMenuOffsetPx(
+            anchorBottomInWindowPx,
+            with(density) { ATLAS_SEARCH_MENU_WINDOW_MARGIN.roundToPx() }
+        )?.let { DpOffset(0.dp, with(density) { it.toDp() }) } ?: DpOffset(0.dp, 0.dp)
+    } else {
+        DpOffset(0.dp, 0.dp)
+    }
     val queryField: @Composable (Modifier) -> Unit = { fieldModifier ->
         OutlinedTextField(
             value = query,
@@ -276,7 +303,9 @@ fun AtlasSearch(
             suggestionsTool?.invoke()
         }
     }
-    Column(modifier.testTag("atlas-search-shared")) {
+    Column(modifier.testTag("atlas-search-shared").onGloballyPositioned {
+        anchorBottomInWindowPx = kotlin.math.round(it.boundsInWindow().bottom).toInt()
+    }) {
         if (persistentInline) {
             contents()
         } else if (initialExpanded) {
@@ -291,7 +320,8 @@ fun AtlasSearch(
             ) { Icon(Icons.Filled.Search, "Search this screen") }
             DropdownMenu(
                 expanded = expanded,
-                onDismissRequest = close
+                onDismissRequest = close,
+                offset = menuOffset
             ) { contents() }
         }
     }

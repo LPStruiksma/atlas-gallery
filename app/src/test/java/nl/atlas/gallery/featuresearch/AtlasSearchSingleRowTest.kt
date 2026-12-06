@@ -77,4 +77,11 @@ class KeyboardObscuredGeometryTest {
         assertEquals(0, keyboardObscuredPx(regionBottomOnScreen = 562, imeTopOnScreen = 562))
         assertEquals(507, keyboardObscuredPx(regionBottomOnScreen = 1069, imeTopOnScreen = 562))
     }
+
+    @Test fun singleRowMenuSitsJustBelowTheMaterialWindowMargin() {
+        // Measured S24+ landscape: anchor (header search icon) ends at y=233
+        // in window coordinates; Material3 margin 48dp = 135 px at 450 dpi.
+        assertEquals(135 + 1 - 233, atlasSearchSingleRowMenuOffsetPx(233, 135))
+        assertNull(atlasSearchSingleRowMenuOffsetPx(-1, 135))
+    }
 }

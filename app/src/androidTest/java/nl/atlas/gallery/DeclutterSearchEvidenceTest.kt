@@ -278,6 +278,13 @@ class DeclutterSearchLandscapeEvidenceTest {
                     assertTrue("$tag has an empty touch target", node.size.width > 0 && node.size.height > 0)
                 }
                 rule.assertTagsAboveIme(controls)
+                // #1318: the counted Move label must also be visible, not
+                // under the search popup (frame L keeps them apart).
+                val popup = rule.screenBoundsOf("atlas-search-expanded")
+                val moveOnScreen = rule.screenBoundsOf("atlas-declutter-trash")
+                Log.i("ATLAS_EVIDENCE", "declutter-1318 popup=$popup move=$moveOnScreen softInputMode=$softInputMode")
+                assertTrue("Move $moveOnScreen is under the search popup $popup",
+                    moveOnScreen.top >= popup.bottom || !Rect.intersects(popup, moveOnScreen))
                 saveUiEvidence("declutter-341-L-landscape-keyboard$captureSuffix-$theme.png")
 
                 // Whole library is reachable with the keyboard still up.
@@ -455,6 +462,16 @@ internal fun fileDeck(folder: String, body: (List<MediaRecord>) -> Unit) {
     } finally {
         dir.deleteRecursively()
     }
+}
+
+/** Screen bounds of the node tagged [tag], through its own window's origin (popup or host). */
+internal fun ComposeTestRule.screenBoundsOf(tag: String): Rect {
+    val node = onNodeWithTag(tag).fetchSemanticsNode("no node tagged $tag")
+    val view = (node.root as ViewRootForTest).view
+    val origin = onMainThread { IntArray(2).also { view.getLocationOnScreen(it) } }
+    val left = origin[0] + node.positionInWindow.x.toInt()
+    val top = origin[1] + node.positionInWindow.y.toInt()
+    return Rect(left, top, left + node.size.width, top + node.size.height)
 }
 
 /**
