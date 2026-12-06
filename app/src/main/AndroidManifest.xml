@@ -74,6 +74,16 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/atlas_diagnostics_file_paths" />
         </provider>
+        <!-- #1124 SHARE-1A-P: isolated expiring read-only share derivatives. Not exported,
+             no blanket grants: only exact temporary read grants of content://<id>.share/v1/<22-char token>.
+             See docs/product/SHARE_DERIVATIVE_PROVIDER.md. -->
+        <provider
+            android:name=".featureshare.ShareDerivativeProvider"
+            android:authorities="${applicationId}.share"
+            android:exported="false"
+            android:grantUriPermissions="false">
+            <grant-uri-permission android:pathPattern="/v1/......................" />
+        </provider>
         <!-- #619: WorkManager declares this service without a type; Android 14+ needs one for
              foreground work. dataSync is the model download's type. -->
         <service
