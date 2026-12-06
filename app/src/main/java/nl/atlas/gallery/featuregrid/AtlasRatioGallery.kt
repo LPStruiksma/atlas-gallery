@@ -200,75 +200,89 @@ fun AtlasRatioGallery(
                 learnedGeneration = size
             }
         }
+        val traceStartupPlan = allowFirstViewportPrefix && dayMode && LocalPerfA1PhotoDraw.current != null
         LaunchedEffect(catalogEpoch, planInputs, learnedGeneration) {
-            // Heavy 150k catalogue planning must never block gesture/UI composition.
-            val capturedAspect = currentAspect
-            val capturedDate = if (dayOptions?.dayHeaderPx?.let { it > 0 } == true) dateOfCurrent else null
-            val learnedNow = if (learnedGeneration == 0) emptyMap() else learned.toMap()
-            val parentContext = coroutineContext
-            // A restored deep scroll must wait for its real row, never clamp to a prefix.
-            // Only a fresh top-of-list day surface takes the startup path.
-            if (allowFirstViewportPrefix && dayOptions != null && plan == null &&
-                state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) {
-                val prefix = withContext(Dispatchers.Default) {
-                    val zone = java.time.ZoneId.systemDefault()
-                    val projection = object : AbstractList<DayMedia>() {
-                        override val size: Int get() = items.size
-                        override fun get(index: Int): DayMedia {
-                            val media = items[index]
-                            return DayMedia(media.uri,
-                                capturedAspect(media) ?: learnedNow[media.uri],
-                                capturedDate?.let { epochDayOrNull(it(media), zone) })
+            fun tracePlan(phase: String, planned: Int = 0) {
+                if (traceStartupPlan) android.util.Log.i("ATLAS_PICTURES_PHASE",
+                    "pid=${android.os.Process.myPid()} phase=$phase epoch=$catalogueEpoch " +
+                        "inventory=${items.size} planned=$planned")
+            }
+            tracePlan("start")
+            try {
+                // Heavy 150k catalogue planning must never block gesture/UI composition.
+                val capturedAspect = currentAspect
+                val capturedDate = if (dayOptions?.dayHeaderPx?.let { it > 0 } == true) dateOfCurrent else null
+                val learnedNow = if (learnedGeneration == 0) emptyMap() else learned.toMap()
+                val parentContext = coroutineContext
+                // A restored deep scroll must wait for its real row, never clamp to a prefix.
+                // Only a fresh top-of-list day surface takes the startup path.
+                if (allowFirstViewportPrefix && dayOptions != null && plan == null &&
+                    state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) {
+                    val prefix = withContext(Dispatchers.Default) {
+                        val zone = java.time.ZoneId.systemDefault()
+                        val projection = object : AbstractList<DayMedia>() {
+                            override val size: Int get() = items.size
+                            override fun get(index: Int): DayMedia {
+                                val media = items[index]
+                                return DayMedia(media.uri,
+                                    capturedAspect(media) ?: learnedNow[media.uri],
+                                    capturedDate?.let { epochDayOrNull(it(media), zone) })
+                            }
                         }
+                        planDayRowsFirstViewport(projection, dayOptions) { parentContext.ensureActive() }
                     }
-                    planDayRowsFirstViewport(projection, dayOptions) { parentContext.ensureActive() }
+                    plan = prefix
+                    currentLayoutReady(prefix)
+                    tracePlan("prefix_ready", prefix.mediaCount)
+                    if (prefix.mediaCount == items.size) return@LaunchedEffect
                 }
-                plan = prefix
-                currentLayoutReady(prefix)
-                if (prefix.mediaCount == items.size) return@LaunchedEffect
-            }
-            val computed = withContext(Dispatchers.Default) {
-                if (dayOptions != null) {
-                    val zone = java.time.ZoneId.systemDefault()
-                    val projection = ArrayList<DayMedia>(items.size)
-                    items.forEachIndexed { index, media ->
-                        if ((index and 511) == 0) parentContext.ensureActive()
-                        projection.add(DayMedia(media.uri,
-                            capturedAspect(media) ?: learnedNow[media.uri],
-                            capturedDate?.let { epochDayOrNull(it(media), zone) }))
+                val computed = withContext(Dispatchers.Default) {
+                    if (dayOptions != null) {
+                        val zone = java.time.ZoneId.systemDefault()
+                        val projection = ArrayList<DayMedia>(items.size)
+                        items.forEachIndexed { index, media ->
+                            if ((index and 511) == 0) parentContext.ensureActive()
+                            projection.add(DayMedia(media.uri,
+                                capturedAspect(media) ?: learnedNow[media.uri],
+                                capturedDate?.let { epochDayOrNull(it(media), zone) }))
+                        }
+                        planDayRows(projection, dayOptions) { parentContext.ensureActive() }
+                    } else {
+                        val projection = ArrayList<RatioMedia>(items.size)
+                        items.forEachIndexed { index, media ->
+                            if ((index and 511) == 0) parentContext.ensureActive()
+                            projection.add(RatioMedia(media.uri,
+                                capturedAspect(media) ?: learnedNow[media.uri]))
+                        }
+                        planRatioRows(projection, options) { parentContext.ensureActive() }
                     }
-                    planDayRows(projection, dayOptions) { parentContext.ensureActive() }
-                } else {
-                    val projection = ArrayList<RatioMedia>(items.size)
-                    items.forEachIndexed { index, media ->
-                        if ((index and 511) == 0) parentContext.ensureActive()
-                        projection.add(RatioMedia(media.uri,
-                            capturedAspect(media) ?: learnedNow[media.uri]))
-                    }
-                    planRatioRows(projection, options) { parentContext.ensureActive() }
                 }
-            }
-            val previous = plan
-            val pinched = stopAnchor[0]
-            stopAnchor[0] = null
-            // A re-plan may move rows; keep the photo at the top of the screen
-            // where it was instead of jumping (first plan: host restores focus).
-            val anchor = if (previous == null) null else {
-                val firstRow = previous.rows.getOrNull(state.firstVisibleItemIndex)
-                firstRow?.let { it.firstMediaIndex to state.firstVisibleItemScrollOffset }
-            }
-            plan = computed
-            currentLayoutReady(computed)
-            if (pinched != null && pinched.mediaIndex < computed.mediaCount &&
-                items.getOrNull(pinched.mediaIndex)?.uri == pinched.mediaKey) {
-                // BRAND-L8: the pinched photo keeps its height under the fingers.
-                val target = computed.scrollTarget(pinched.mediaIndex, pinched.fractionY,
-                    pinched.focusY)
-                // Deferred: the new rows are not mounted yet, so an immediate scroll would
-                // clamp against the old row count and lose the pinched photo.
-                state.requestScrollToItem(target.firstRowIndex, target.firstRowScrollOffsetPx)
-            } else if (anchor != null && anchor.first < computed.mediaCount) {
-                state.requestScrollToItem(computed.rowIndexOf(anchor.first), anchor.second)
+                val previous = plan
+                val pinched = stopAnchor[0]
+                stopAnchor[0] = null
+                // A re-plan may move rows; keep the photo at the top of the screen
+                // where it was instead of jumping (first plan: host restores focus).
+                val anchor = if (previous == null) null else {
+                    val firstRow = previous.rows.getOrNull(state.firstVisibleItemIndex)
+                    firstRow?.let { it.firstMediaIndex to state.firstVisibleItemScrollOffset }
+                }
+                plan = computed
+                currentLayoutReady(computed)
+                tracePlan("full_ready", computed.mediaCount)
+                if (pinched != null && pinched.mediaIndex < computed.mediaCount &&
+                    items.getOrNull(pinched.mediaIndex)?.uri == pinched.mediaKey) {
+                    // BRAND-L8: the pinched photo keeps its height under the fingers.
+                    val target = computed.scrollTarget(pinched.mediaIndex, pinched.fractionY,
+                        pinched.focusY)
+                    // Deferred: the new rows are not mounted yet, so an immediate scroll would
+                    // clamp against the old row count and lose the pinched photo.
+                    state.requestScrollToItem(target.firstRowIndex, target.firstRowScrollOffsetPx)
+                } else if (anchor != null && anchor.first < computed.mediaCount) {
+                    state.requestScrollToItem(computed.rowIndexOf(anchor.first), anchor.second)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                tracePlan("cancelled")
+                throw cancelled
             }
         }
         val ready = plan

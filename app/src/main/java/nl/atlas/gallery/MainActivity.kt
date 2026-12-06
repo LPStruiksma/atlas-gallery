@@ -2447,6 +2447,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         similarStep == FindSimilarStep.Results -> similarResults?.records.orEmpty()
         else -> scopedVisible
     }
+    // Instrumented cold-start ordering only; never use readiness as a draw witness.
+    if (perfA1Probe != null && tab == 0 && albumRoute == null && originalProportions) {
+        LaunchedEffect(publishedGallery.epoch, publishedGallery.fromCache,
+            media.size, sortPending, photosShown != null, scopedPending, visible.size) {
+            Log.i("ATLAS_PICTURES_PHASE",
+                "pid=${android.os.Process.myPid()} phase=projection epoch=${publishedGallery.epoch} " +
+                    "cached=${publishedGallery.fromCache} inventory=${media.size} " +
+                    "sort_pending=$sortPending ordered_ready=${photosShown != null} " +
+                    "scoped_pending=$scopedPending visible=${visible.size}")
+        }
+    }
     // A6 measures publication-to-next-Compose-frame, not MediaStore scan time.
     LaunchedEffect(publishedGallery.epoch, publishedGallery.fromCache) {
         if (grants.hasAny && publishedGallery.epoch >= 0L &&
