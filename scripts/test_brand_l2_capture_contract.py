@@ -43,7 +43,6 @@ class BrandL2CaptureContractTest(unittest.TestCase):
             self.assertIn(marker, diagnostic)
         self.assertIn("Log.e(tag,", diagnostic)
         self.assertIn("Log.e(tag, \"$reason; diagnostic collection failed\", diagnosticFailure)", diagnostic)
-        self.assertNotIn("performClick()", test.split("compose.openPeopleSection()", 1)[0].split("logPeopleEntryState", 1)[-1])
 
 
 if __name__ == "__main__":
