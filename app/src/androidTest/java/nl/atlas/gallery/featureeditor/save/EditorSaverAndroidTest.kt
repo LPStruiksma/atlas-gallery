@@ -513,6 +513,80 @@ class EditorSaverAndroidTest {
         assertArrayEquals(clip, bytes(uri).takeLast(clip.size).toByteArray())
     }
 
+    @Test fun deathAfterCopyDeleteWithoutWitnessKeepsRequestUnresolved() = runBlocking {
+        val src = card(64, 48)
+        val uri = insert("discard-crash-" + UUID.randomUUID() + ".jpg", "image/jpeg", jpegBytes(src))
+        val recipe = rotate(64, 48)
+        val request = UUID.randomUUID().toString()
+        var pending: Uri? = null
+        val dying = EditorSaver(context, store, beforeMediaWrite = {
+            pending = it
+            created += it
+            error("synthetic incomplete copy")
+        }, afterCopyDelete = { error("synthetic death after delete before witness") })
+        val opened = dying.openSource(uri)
+        assertTrue(runCatching {
+            dying.save(opened, render(src, recipe), recipe, SaveMode.COPY, copyRequestId = request)
+        }.isFailure)
+        val row = checkNotNull(pending)
+        assertEquals(EditorSaveStore.State.COPY_DISCARDING, store.entry(row.toString())!!.state)
+        val restarted = EditorSaver(context, EditorSaveStore(storeRoot))
+        assertTrue(restarted.recover().any { it.uri == row })
+        assertTrue(restarted.resumeCopy(uri, recipe, request) is EditorSaveResult.CopyUnresolved)
+        assertTrue(restarted.save(opened, render(src, recipe), recipe, SaveMode.COPY,
+            copyRequestId = request) is EditorSaveResult.CopyUnresolved)
+        val abandoned = restarted.abandonUnresolvedCopy(uri, request)
+        assertTrue(abandoned.abandoned)
+        assertEquals(EditorSaveStore.State.COPY_ABANDONED, store.copyAttempt(request)!!.state)
+        assertTrue(restarted.resumeCopy(uri, recipe, request) is EditorSaveResult.CopyUnresolved)
+        assertEquals(1, store.entries().size)
+    }
+
+    private fun incompletePendingCopy(source: Uri, request: String, recipe: EditRecipe): Uri {
+        val token = "atlas-edit-pending-" + UUID.randomUUID() + ".jpg"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, token)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, folder)
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val row = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
+        created += row
+        val base = bytes(source)
+        store.prepareCopy(row.toString(), source.toString(), request, saver().mediaIdentity(row),
+            "synthetic-copy.jpg", base, "image/jpeg", jpegBytes(card(48, 64)), recipe,
+            pendingName = token, resultFormat = AiEditImageFormat.JPEG.name,
+            resultClip = ClipOutcome.NONE.name, resultHdr = HdrOutcome.NONE.name)
+        return row
+    }
+
+    @Test fun expiredCopyAndReadDenialAreNotDeletionWitnesses() = runBlocking {
+        val src = card(64, 48)
+        val uri = insert("copy-denial-" + UUID.randomUUID() + ".jpg", "image/jpeg", jpegBytes(src))
+        val recipe = rotate(64, 48)
+        val expiredId = UUID.randomUUID().toString()
+        val expired = incompletePendingCopy(uri, expiredId, recipe)
+        assertEquals(1, resolver.delete(expired, null, null)) // provider expiry model
+        assertTrue(saver().recover().any { it.uri == expired })
+        assertTrue(saver().resumeCopy(uri, recipe, expiredId) is EditorSaveResult.CopyUnresolved)
+        assertFalse(store.copyGone(expiredId))
+
+        val deniedId = UUID.randomUUID().toString()
+        val denied = incompletePendingCopy(uri, deniedId, recipe)
+        val deniedSaver = EditorSaver(context, store, beforeRead = {
+            if (it == denied) throw SecurityException("synthetic pending read denied")
+        })
+        assertTrue(deniedSaver.recover().any { it.uri == denied && it.reason.contains("synthetic pending read denied") })
+        assertEquals(EditorSaveStore.State.COPY_PENDING, store.copyAttempt(deniedId)!!.state)
+        assertEquals("1", column(denied, MediaStore.Images.Media.IS_PENDING))
+        // A subsequent positive, exact owned pending observation allows deletion and a durable tombstone.
+        val retried = saver().resumeCopy(uri, recipe, deniedId)
+        assertTrue(retried is EditorSaveResult.CopyGone)
+        assertTrue(store.copyGone(deniedId))
+        assertNull(store.entry(denied.toString()))
+        assertTrue(saver().resumeCopy(uri, recipe, deniedId) is EditorSaveResult.CopyGone)
+    }
+
     @Test fun publishedCopyRetryUsesSameRowAndRecipeAfterLostResponse() = runBlocking {
         val src = card(64, 48)
         val uri = insert("copy-retry-" + UUID.randomUUID() + ".jpg", "image/jpeg", jpegBytes(src))
