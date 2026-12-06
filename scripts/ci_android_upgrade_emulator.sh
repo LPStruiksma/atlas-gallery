@@ -1209,6 +1209,11 @@ if [[ "$SHARD_INDEX" == "0" ]]; then
   fi
   echo "PASS: #620 a real photo-grant revoke hides prior People, visual and gallery data"
 
+  # PRIV-3 (#1238): saved-task process death for the private-work sweep (AI Edit and Swap person).
+  # shellcheck source=scripts/ci/private_work_lifecycle.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/ci/private_work_lifecycle.sh"
+  private_work_lifecycle || { echo "::error::PRIV-3 saved-task process death failed"; exit 1; }
+
   # #43: real process death mid-scan. The seed opts in through the app's own
   # host while unplugged (chain enqueued, nothing scanned). Charging lets
   # WorkManager start the app process for the worker; it is killed with

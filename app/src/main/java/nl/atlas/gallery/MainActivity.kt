@@ -667,7 +667,7 @@ class MainActivity : ComponentActivity() {
                     // Root background + readable content colour for EVERY route,
                     // including full-screen ones drawn outside the Scaffold
                     // (viewer, cover chooser, Declutter, loading text).
-                    Surface(Modifier.fillMaxSize(), color = DeepBg,
+                    Surface(Modifier.fillMaxSize().testTagsAsResourceIdWhenDebuggable(this@MainActivity), color = DeepBg,
                         contentColor = MaterialTheme.colorScheme.onBackground) {
                         if (entry is ExternalEntry.Pick) {
                             // GET_CONTENT / PICK: the grid in pick mode, nothing else
