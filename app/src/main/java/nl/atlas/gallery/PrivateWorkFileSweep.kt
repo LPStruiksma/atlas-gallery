@@ -55,7 +55,7 @@ internal object PrivateWorkFileSweep {
         val retained = ArrayList<String>()
         val failures = ArrayList<String>()
         val cache = cacheDir.canonicalFile
-        children(cache, AVATARS)?.forEach { file ->
+        children(cache, AVATARS, failures)?.forEach { file ->
             val label = "$AVATARS/${file.name}"
             try { if (deleteTree(file)) deleted += label else failures += "$label: not fully deleted" }
             catch (e: Exception) { failures += "$label: $e" }
@@ -72,7 +72,7 @@ internal object PrivateWorkFileSweep {
             try { if (deleteTree(path)) deleted += label else failures += "$label: not fully deleted" }
             catch (e: Exception) { failures += "$label: $e" }
         }
-        children(cache, AI_EDIT)?.forEach { dir ->
+        children(cache, AI_EDIT, failures)?.forEach { dir ->
             val name = dir.name
             when {
                 !dir.isDirectory -> retained += "$AI_EDIT/$name (not a folder)"
@@ -81,7 +81,7 @@ internal object PrivateWorkFileSweep {
                 else -> drop(dir, "$AI_EDIT/$name")
             }
         }
-        children(cache, KEPT)?.forEach { dir ->
+        children(cache, KEPT, failures)?.forEach { dir ->
             val name = dir.name
             val label = "$KEPT/$name"
             var unreadable = false
@@ -98,7 +98,7 @@ internal object PrivateWorkFileSweep {
         }
         if (keep.sweepAvatars) {
             val prefix = keep.peopleEpoch?.let { avatarPrefix(it) + "-" }
-            children(cache, AVATARS)?.forEach { file ->
+            children(cache, AVATARS, failures)?.forEach { file ->
                 val label = "$AVATARS/${file.name}"
                 if (prefix != null && file.name.startsWith(prefix)) retained += "$label (current epoch)" else drop(file, label)
             }
@@ -109,10 +109,15 @@ internal object PrivateWorkFileSweep {
     private fun isLink(f: File) = Files.isSymbolicLink(f.toPath())
 
     /** Direct children of a named root, only when the root is a real folder directly under the cache. */
-    private fun children(cache: File, root: String): List<File>? {
+    private fun children(cache: File, root: String, failures: MutableList<String>): List<File>? {
         val dir = File(cache, root)
         if (isLink(dir) || !dir.isDirectory || dir.canonicalFile != File(cache, root)) return null
-        return dir.listFiles()?.filter { !isLink(it) }
+        val list = dir.listFiles()
+        if (list == null) {
+            failures += "$root: listFiles() returned null for ${dir.path}"
+            return null
+        }
+        return list.filter { !isLink(it) }
     }
 
     /** True (retain) when anything inside is recent, or a subtree could not be enumerated (recorded in [failures]). */

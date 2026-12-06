@@ -14,6 +14,11 @@ pw_pkg=nl.atlas.gallery
 pw_old_ts="202001010000"
 
 pw_ra() { adb shell run-as "$pw_pkg" "$@" | tr -d '\r'; }
+pw_ra_sh() {
+  local script="$1"
+  local escaped="${script//\'/\'\\\'\'}"
+  adb shell "run-as $pw_pkg sh -c '$escaped'"
+}
 pw_pid() { adb shell pidof "$pw_pkg" 2>/dev/null | tr -d '\r' || true; }
 pw_dump() {
   adb shell rm -f /data/local/tmp/pw-ui.xml >/dev/null 2>&1 || true
@@ -127,14 +132,14 @@ pw_route() {
     echo "PRIV-3 swap: flow=$session owner_marker=$owner"
     [[ -n "$owner" && "$owner" != "$session" ]] || { pw_fail "swap: owner marker missing or equals flow id (flow='$session' owner='$owner')"; return 1; }
   fi
-  pw_ra sh -c "echo restorable-priv3-draft > $draftdir/draft-priv3.bin"
+  pw_ra_sh "echo restorable-priv3-draft > '$draftdir/draft-priv3.bin'" || { pw_fail "$kind: failed to seed draft file"; return 1; }
   if [[ "$kind" == ai ]]; then
-    pw_ra sh -c "mkdir -p $root/control-priv3 && echo control > $root/control-priv3/control.bin"
+    pw_ra_sh "mkdir -p '$root/control-priv3' && echo control > '$root/control-priv3/control.bin'" || { pw_fail "$kind: failed to seed control-priv3"; return 1; }
   else
-    pw_ra sh -c "mkdir -p $root/abandoned-priv3 && echo gone-session > $root/abandoned-priv3/owner-session && echo x > $root/abandoned-priv3/version-0.png"
-    pw_ra sh -c "mkdir -p $root/legacy-priv3 && echo x > $root/legacy-priv3/version-0.png"
+    pw_ra_sh "mkdir -p '$root/abandoned-priv3' && echo gone-session > '$root/abandoned-priv3/owner-session' && echo x > '$root/abandoned-priv3/version-0.png'" || { pw_fail "$kind: failed to seed abandoned-priv3"; return 1; }
+    pw_ra_sh "mkdir -p '$root/legacy-priv3' && echo x > '$root/legacy-priv3/version-0.png'" || { pw_fail "$kind: failed to seed legacy-priv3"; return 1; }
   fi
-  pw_ra sh -c "find $root -depth -exec touch -t $pw_old_ts {} +" || { pw_fail "$kind: failed to age $root with touch -t $pw_old_ts"; return 1; }
+  pw_ra_sh "find '$root' -depth -exec touch -t $pw_old_ts {} +" || { pw_fail "$kind: failed to age $root with touch -t $pw_old_ts"; return 1; }
   local pid_before task_before pid_after task_after
   pid_before="$(pw_pid)"; task_before="$(pw_task)"
   [[ -n "$pid_before" && -n "$task_before" ]] || { pw_fail "$kind: no pid/task before the kill (pid='$pid_before' task='$task_before')"; return 1; }

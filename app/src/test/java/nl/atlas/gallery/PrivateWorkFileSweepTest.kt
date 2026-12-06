@@ -203,4 +203,34 @@ class PrivateWorkFileSweepTest {
         assertTrue("current epoch avatar with spaces in faceUid retained", current.isFile)
         assertEquals(emptyList<String>(), report.failures)
     }
+
+    @Test fun unreadableSweepRootIsReportedInFailuresAndContentsRetained() {
+        val ai = dir("atlas-ai-edit", "stale-inside", old, "candidate.png")
+        val aiRoot = File(cache, PrivateWorkFileSweep.AI_EDIT)
+        val avatarsRoot = File(cache, PrivateWorkFileSweep.AVATARS).apply { mkdirs() }
+        val avatar = File(avatarsRoot, PrivateWorkFileSweep.avatarName("e0", "face1")).apply { writeText("jpg") }
+        assertTrue(aiRoot.setReadable(false, false))
+        assertTrue(avatarsRoot.setReadable(false, false))
+        try {
+            assumeTrue("filesystem honours chmod -r on roots", aiRoot.listFiles() == null && avatarsRoot.listFiles() == null)
+            val runReport = run(keep(epoch = null))
+            assertTrue(
+                "run() must report unreadable AI Edit root: ${runReport.failures}",
+                runReport.failures.any { it.contains(aiRoot.canonicalPath) && it.contains("listFiles() returned null") }
+            )
+            assertTrue(
+                "run() must report unreadable avatars root: ${runReport.failures}",
+                runReport.failures.any { it.contains(avatarsRoot.canonicalPath) && it.contains("listFiles() returned null") }
+            )
+            val purgeReport = PrivateWorkFileSweep.purgeAvatars(cache)
+            assertTrue(
+                "purgeAvatars() must report unreadable avatars root: ${purgeReport.failures}",
+                purgeReport.failures.any { it.contains(avatarsRoot.canonicalPath) && it.contains("listFiles() returned null") }
+            )
+        } finally {
+            aiRoot.setReadable(true, false)
+            avatarsRoot.setReadable(true, false)
+            assertTrue("contents inside unreadable roots stayed intact", ai.isDirectory && avatar.isFile)
+        }
+    }
 }
