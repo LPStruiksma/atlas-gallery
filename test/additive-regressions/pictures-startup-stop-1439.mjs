@@ -395,3 +395,17 @@ test('incremental timeline anchor uses measured vertical content padding without
   assert.match(gallery, /layout\.beforeContentPadding \+ layout\.afterContentPadding/);
   assert.match(gallery, /verticalContentPaddingPx = focus\.verticalContentPaddingPx/);
 });
+
+test('cold day diagnostics distinguish committed projection, planner readiness and cancellation from decoded draw', () => {
+  const host = main();
+  const rows = ratio();
+  assert.match(host, /if \(perfA1Probe != null && tab == 0 && albumRoute == null && originalProportions\)/);
+  assert.match(host, /ATLAS_PICTURES_PHASE[\s\S]*phase=projection[\s\S]*cached=\$\{publishedGallery.fromCache\}[\s\S]*sort_pending=\$sortPending[\s\S]*visible=\$\{visible.size\}/);
+  assert.match(rows, /val traceStartupPlan = allowFirstViewportPrefix && dayMode && LocalPerfA1PhotoDraw.current != null/);
+  assert.match(rows, /tracePlan\("start"\)[\s\S]*planDayRowsFirstViewport/);
+  assert.match(rows, /currentLayoutReady\(prefix\)\s+tracePlan\("prefix_ready", prefix.mediaCount\)/);
+  assert.match(rows, /currentLayoutReady\(computed\)\s+tracePlan\("full_ready", computed.mediaCount\)/);
+  assert.match(rows, /catch \(cancelled: kotlinx.coroutines.CancellationException\)\s*\{\s*tracePlan\("cancelled"\)\s*throw cancelled/);
+  assert.match(rows, /parentPhotoDraw\(epoch\)/);
+  assert.match(host, /perfA1Probe.noteDraw\(publishedGallery.fromCache\)/);
+});
