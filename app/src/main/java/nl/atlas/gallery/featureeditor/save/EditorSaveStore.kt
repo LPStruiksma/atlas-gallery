@@ -16,7 +16,7 @@ import java.util.Properties
  */
 internal class EditorSaveStore(private val root: File, private val beforeCommitMeta: () -> Unit = {}) {
     enum class Kind { IN_PLACE, COPY }
-    enum class State { COMMITTED, WRITING, REVERTING, COPY_PENDING }
+    enum class State { COMMITTED, WRITING, REVERTING, COPY_PENDING, COPY_DISCARDING, COPY_GONE, COPY_ABANDONED }
 
     data class Entry(
         val kind: Kind,
@@ -187,7 +187,7 @@ internal class EditorSaveStore(private val root: File, private val beforeCommitM
         pendingName: String = "", resultFormat: String = "", resultClip: String = "",
         resultHdr: String = "", resultXmpCarried: Boolean = false,
     ) {
-        check(entry(uri) == null && copyAttempt(requestId) == null)
+        check(entry(uri) == null && !copyGone(requestId) && copyAttempt(requestId) == null)
         val base = putBlob(uri, "base", recipeBase)
         val recipeSha = putBlob(uri, "recipe", RecipeJson.encode(recipe).toByteArray(Charsets.UTF_8))
         atomicWrite(pendingFile(uri), pending)
@@ -201,7 +201,7 @@ internal class EditorSaveStore(private val root: File, private val beforeCommitM
     fun commitCopy(uri: String) {
         val e = checkNotNull(entry(uri))
         if (e.state == State.COMMITTED) return
-        check(e.state == State.COPY_PENDING)
+        check(e.state == State.COPY_PENDING || e.state == State.COPY_DISCARDING)
         commit(e)
     }
 
@@ -211,7 +211,9 @@ internal class EditorSaveStore(private val root: File, private val beforeCommitM
     fun copyAttempt(requestId: String): Entry? {
         val index = requestFile(requestId)
         if (index.exists()) {
-            val e = checkNotNull(entry(index.readText())) { "Copy receipt missing; refusing duplicate" }
+            val target = index.readText()
+            if (target.startsWith(GONE_PREFIX)) return null
+            val e = checkNotNull(entry(target)) { "Copy receipt missing; refusing duplicate" }
             check(e.requestId == requestId) { "Invalid copy receipt" }
             return e
         }
@@ -228,15 +230,47 @@ internal class EditorSaveStore(private val root: File, private val beforeCommitM
         else atomicWrite(index, e.uri.toByteArray(Charsets.UTF_8))
     }
 
-    fun discardUnpublishedCopy(e: Entry) {
-        check(e.state == State.COPY_PENDING)
-        // The caller has verified and deleted the exact unpublished row.
+    /** The caller has verified the exact owned pending row, before any provider deletion. */
+    fun beginCopyDiscard(e: Entry): Entry {
+        val current = checkNotNull(entry(e.uri))
+        check(current == e && current.kind == Kind.COPY)
+        check(current.state == State.COPY_PENDING || current.state == State.COPY_DISCARDING)
+        ensureCopyIndex(current)
+        if (current.state == State.COPY_DISCARDING) return current
+        return current.copy(state = State.COPY_DISCARDING).also(::writeMeta)
+    }
+
+    /** Called only after delete returned one; no empty query can stand in for that witness. */
+    fun recordCopyDeleted(e: Entry) {
+        val current = checkNotNull(entry(e.uri))
+        check(current == e && current.state == State.COPY_DISCARDING)
+        writeMeta(current.copy(state = State.COPY_GONE))
+    }
+
+    fun copyGone(requestId: String): Boolean {
+        val index = requestFile(requestId)
+        return index.exists() && index.readText().startsWith(GONE_PREFIX)
+    }
+
+    /** Keep a terminal request tombstone before removing the per-URI entry/payload. */
+    fun finishCopyGone(e: Entry) {
+        val current = checkNotNull(entry(e.uri))
+        check(current == e && current.state == State.COPY_GONE)
         val index = requestFile(e.requestId)
-        if (index.exists()) {
-            check(index.readText() == e.uri)
-            check(index.delete()) { "Cannot release copy request" }
-        }
+        val tombstone = GONE_PREFIX + e.uri
+        if (index.exists()) check(index.readText() in setOf(e.uri, tombstone))
+        atomicWrite(index, tombstone.toByteArray(Charsets.UTF_8))
         clear(e.uri)
+    }
+
+    /** Explicitly stop an unresolved intent, without assuming its row is absent or deleting it. */
+    fun abandonCopy(e: Entry) {
+        val current = checkNotNull(entry(e.uri))
+        check(current == e && current.kind == Kind.COPY)
+        check(current.state == State.COPY_PENDING || current.state == State.COPY_DISCARDING ||
+            current.state == State.COPY_ABANDONED)
+        ensureCopyIndex(current)
+        writeMeta(current.copy(state = State.COPY_ABANDONED))
     }
 
     fun clear(uri: String) {
@@ -272,6 +306,7 @@ internal class EditorSaveStore(private val root: File, private val beforeCommitM
     }
 
     companion object {
+        private const val GONE_PREFIX = "gone:"
         fun sha256(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     }
