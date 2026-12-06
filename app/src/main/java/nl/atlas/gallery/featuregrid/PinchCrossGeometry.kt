@@ -237,6 +237,10 @@ internal fun crossSettleMillis(from: Float, to: Float, fullMs: Int, minMs: Int):
 internal val CrossNeighboursPlanned = SemanticsPropertyKey<Boolean>("AtlasCrossNeighboursPlanned")
 internal var SemanticsPropertyReceiver.crossNeighboursPlanned by CrossNeighboursPlanned
 
+/** Test hook (#1442): the photos a pinch to either neighbouring level would show are warmed for the idle position. */
+internal val CrossNeighboursWarmed = SemanticsPropertyKey<Boolean>("AtlasCrossNeighboursWarmed")
+internal var SemanticsPropertyReceiver.crossNeighboursWarmed by CrossNeighboursWarmed
+
 /**
  * FLOW-1 for the plain grid (`AtlasFeatureGrid`: People album, Search, the
  * ungrouped fallback): `GridCells.Fixed(columns)` of square tiles, no headers,
