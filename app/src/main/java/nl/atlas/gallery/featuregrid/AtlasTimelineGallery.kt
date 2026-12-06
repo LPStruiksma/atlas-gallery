@@ -932,6 +932,7 @@ fun AtlasTimelineGallery(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f)
                         .fillMaxSize().testTag("atlas-timeline-grid")
+                        .l6TracePointer("timeline-grid")
                         // #494: Initial-pass parent detector; tiles can't swallow it.
                         .galleryPinchLadder(ready, density, newTracker = { slop ->
                             GalleryPinchTracker(GalleryZoomStop.forDensity(density), slop,
@@ -988,11 +989,13 @@ fun AtlasTimelineGallery(
                                 val sink = selectionChangeCurrent ?: return@start false
                                 val slot = ready.geometry.timeline.slots.getOrNull(slotIndex)
                                     as? TimelineSlot.Media ?: return@start false
+                                L6GestureTrace.note { "selection start slot=$slotIndex index=${slot.mediaIndex} before=${selectionCurrent.orEmpty().map { uri -> items.indexOfFirst { it.uri == uri } }} columns=${ready.density.columns}" }
                                 val range = DragSelectRange.start(slot.mediaIndex,
                                     selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
                                     ?: return@start false
                                 dragHolder[0] = range
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                L6GestureTrace.note { "selection start output=${range.selection.map { uri -> items.indexOfFirst { it.uri == uri } }}" }
                                 sink(range.selection)
                                 true
                             },
@@ -1001,10 +1004,15 @@ fun AtlasTimelineGallery(
                                 val slot = ready.geometry.timeline.slots.getOrNull(slotIndex)
                                     as? TimelineSlot.Media
                                 if (range != null && slot != null) {
-                                    selectionChangeCurrent?.invoke(range.extendTo(slot.mediaIndex))
+                                    val next = range.extendTo(slot.mediaIndex)
+                                    L6GestureTrace.note { "selection extend slot=$slotIndex endpoint=${slot.mediaIndex} before=${selectionCurrent.orEmpty().map { uri -> items.indexOfFirst { it.uri == uri } }} output=${next.map { uri -> items.indexOfFirst { it.uri == uri } }}" }
+                                    selectionChangeCurrent?.invoke(next)
                                 }
                             },
-                            onEnd = { dragHolder[0] = null }
+                            onEnd = {
+                                L6GestureTrace.note { "selection end current=${selectionCurrent.orEmpty().map { uri -> items.indexOfFirst { it.uri == uri } }}" }
+                                dragHolder[0] = null
+                            }
                         )
                         // Non-gesture route into original proportions for TalkBack
                         // (Lukas removed the visible button, #494).
@@ -1195,7 +1203,11 @@ fun AtlasTimelineGallery(
                 pendingScrubState = pendingScrubState,
                 alwaysShown = fastScrollAlwaysShown,
                 topInset = with(localDensity) { shellHeaderPx.toDp() },
-                onThumbTap = if (atlasEnabled) ({ atlas.open() }) else null
+                onThumbTap = if (atlasEnabled) ({
+                    L6GestureTrace.note { "atlas tap callback enabled=$atlasEnabled showing=$atlasShowing grid=${gridState.firstVisibleItemIndex}:${gridState.firstVisibleItemScrollOffset}" }
+                    atlas.open()
+                    L6GestureTrace.note { "atlas open returned showing=$atlasShowing" }
+                }) else null
             )
         }
         if (atlasEnabled) {

@@ -100,7 +100,7 @@ abstract class PicturesAtlasMonthJourney(dark: Boolean, fontScale: Float) {
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
         .around(DisplayPrefsRule(dark, fontScale = fontScale)).around(restoreAtlasPrefs)
-        .around(fixtures).around(compose)
+        .around(fixtures).around(l6TraceRule()).around(compose)
 
     private fun exists(tag: String) = compose.exists(hasTestTag(tag))
     private fun await(tag: String) = compose.awaitThat("$tag to appear", 20_000) { exists(tag) }
@@ -285,9 +285,21 @@ abstract class PicturesAtlasMonthJourney(dark: Boolean, fontScale: Float) {
                 compose.exists(hitActive, useUnmergedTree = true))
             val beforeSphere = gridAnchor()
             assertFalse("scroll must not open the atlas", exists("pictures-atlas-months"))
+            fun traceSphere(moment: String) {
+                val tags = listOf("atlas-fast-scroll-sphere", "atlas-fast-scroll-thumb-hit", "atlas-fast-scroll-hit-active", "atlas-timeline-grid")
+                val geometry = tags.map { tag -> tag to compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot } }
+                nl.atlas.gallery.featuregrid.L6GestureTrace.note { "$mode $moment clock=${compose.mainClock.currentTime} density=${compose.density.density} fontScale=${compose.density.fontScale} bounds=$geometry anchor=$beforeSphere" }
+            }
+            traceSphere("before checked tap")
+            try {
             compose.tap(hasTestTag("atlas-fast-scroll-sphere"), useUnmergedTree = true) {
                 exists("pictures-atlas-month-12")
             }
+            } catch (failure: Throwable) {
+                try { traceSphere("tap failure") } catch (observation: Throwable) { failure.addSuppressed(observation) }
+                throw failure
+            }
+            traceSphere("tap effect observed")
             compose.waitForIdle()
             assertSameAnchor(beforeSphere, "sphere tap opens without scrubbing")
             compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
