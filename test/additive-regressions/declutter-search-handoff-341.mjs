@@ -26,7 +26,11 @@ const reviewLayout = declutter.slice(
   declutter.indexOf('if (reviewing) {', declutter.indexOf('AtlasGalleryHeader(')),
   declutter.indexOf('} else if (current == null')
 );
-assert.ok(reviewLayout.includes('Column(Modifier.weight(1f).fillMaxWidth().padding(bottom = 24.dp))'));
+assert.match(reviewLayout,
+  /Box\\(Modifier\\.weight\\(1f\\)\\.fillMaxWidth\\(\\)[\\s\\S]*?\\.onGloballyPositioned[\\s\\S]*?\\.padding\\(bottom = 24\\.dp \\+ viewportObscuredDp\\)\\)/,
+  'review viewport reserves the measured physical keyboard overlap and 24dp clearance (#1318)');
+assert.match(reviewLayout, /keyboardObscuredPx\\(\\s*host\\.topOnScreen \\+ viewportBottomInHostPx, host\\.imeTopOnScreen\\)/,
+  'counted Delete clearance uses measured screen overlap rather than double-counted inset');
 assert.match(reviewLayout, /LazyColumn\(\s*Modifier\.weight\(1f\)\.fillMaxWidth\(\)/);
 assert.match(reviewLayout, /item\s*\{\s*Text\("\$pendingCount set aside"/);
 assert.match(reviewLayout, /itemsIndexed\(visiblePending,\s*key = \{ _, media -> media\.uri \}/);
@@ -44,8 +48,13 @@ assert.match(declutter, /testTag\("atlas-declutter-verifying"\)/);
 assert.match(declutter, /testTag\("atlas-declutter-trash"\)/);
 const search = readFileSync('app/src/main/java/nl/atlas/gallery/featuresearch/AtlasSearch.kt', 'utf8');
 assert.match(search, /ATLAS_SEARCH_SINGLE_ROW_BELOW_DP = 280/, 'frame L threshold');
-assert.match(search, /WindowInsets\.ime\.getBottom/, 'single-row switch reads the host IME inset');
-assert.match(search, /hostHeightPx = bottom - top[\s\S]*addOnLayoutChangeListener/, 'single-row switch reads the host view height, so windows resized for the IME count');
+// #1318: the host's available height is its height minus the part the
+// keyboard physically covers on screen, so a resized host (nothing covered)
+// and an unresized host (overlap covered) agree, and nothing counts twice.
+assert.match(search, /getInsets\(WindowInsetsCompat\.Type\.ime\(\)\)/, 'single-row switch reads the host window raw IME inset');
+assert.match(search, /addOnGlobalLayoutListener[\s\S]*addOnLayoutChangeListener/, 'host geometry is re-read on every host layout pass, also without a resize');
+assert.match(search, /atlasSearchSingleRow\(windowHeightDp, keyboardObscuredDp\)/, 'single-row switch subtracts only the covered height');
+assert.doesNotMatch(search, /WindowInsets\.ime\.getBottom/, 'Compose IME inset would double-count a resized host');
 assert.match(search, /queryField\(Modifier\.width\(240\.dp\)\)\s*scopeChips\(\)\s*closeButton\(\)/,
   'frame L order: field, This screen, Whole library, Close');
 console.log('FIND-5 scoped Declutter search handoff contract passed');
