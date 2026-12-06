@@ -414,6 +414,11 @@ run_perf_a1_cached_frame() (
       if [[ -n "$line" && "$refreshed" == "1" ]]; then break; fi
       sleep 0.5
     done
+    # Retain timed phase ordering for every attempt, including ones that fail
+    # or are retried. Raw timestamped records are separate from the metric.
+    local phase_record="ui-evidence/pictures-startup-phase-${#pids[@]}-pid${pid}.txt" phase_status=0
+    timeout 30 adb logcat -d -v threadtime -s ATLAS_PICTURES_PHASE:I ATLAS_PICTURES_PLAN:I ATLAS_PERF_A1:I ATLAS_SCAN:I > "$phase_record" 2>&1 || phase_status=$?
+    echo "logcat exit=$phase_status" >> "$phase_record"
     [[ "$refreshed" == "1" ]] || {
       echo "::error::PERF-A1A fresh background publication did not follow cold render"; exit 1;
     }

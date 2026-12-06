@@ -22,6 +22,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.longClick
 import nl.atlas.gallery.featuregrid.dayHeadingLabel
 import nl.atlas.gallery.featuregrid.epochDayOrNull
@@ -78,13 +79,24 @@ class PerfA1CachedFirstFrameBenchmarkTest {
     /**
      * MediaStore may still advance its generation immediately after fixture
      * writes. Preserve the strict coherent-snapshot check and retry only that
-     * typed race, bounded to five scans outside any timed cold sample.
+     * typed race outside any timed cold sample. Seed/verify retain the five
+     * scans; post-delete cleanup allows a bounded settling window.
      * This follows the existing PeopleScanProcessKillTest settled-load pattern.
      */
-    private fun settledLoad(): List<MediaRecord> {
-        repeat(4) {
+    private fun settledLoad(settleTimeoutMs: Long = 0L): List<MediaRecord> {
+        val deadline = android.os.SystemClock.elapsedRealtime() + settleTimeoutMs
+        var attempt = 0
+        while (true) {
+            attempt++
             try { return GalleryRepository(target).load() }
             catch (e: GalleryProviderSnapshotChanged) {
+                android.util.Log.w("ATLAS_PERF_A1_FIXTURE", "provider snapshot race attempt=$attempt", e)
+                // Keep the five-scan default for seed/verify. After bulk
+                // deletion, the provider can still settle beyond those scans.
+                if (settleTimeoutMs == 0L && attempt >= 5 ||
+                    settleTimeoutMs > 0L && android.os.SystemClock.elapsedRealtime() >= deadline) {
+                    throw e
+                }
                 // Wait for a provider change when possible; rescan after a
                 // bounded timeout if publication raced observer registration.
                 val changed = java.util.concurrent.CountDownLatch(1)
@@ -102,10 +114,9 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                 }
             }
         }
-        return GalleryRepository(target).load()
     }
 
-    private fun rows(): List<MediaRecord> = settledLoad()
+    private fun rows(settleTimeoutMs: Long = 0L): List<MediaRecord> = settledLoad(settleTimeoutMs)
         .filter { it.relativePath == "Pictures/$folder/" && it.name.startsWith(prefix) }
 
     /** Real provider rows and files; six invented PNG shapes reused as bytes, never as row IDs. */
@@ -278,7 +289,7 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                 android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "cleanup rows=${index + 1}/${fixtures.size}")
             }
         }
-        assertEquals(0, rows().size)
+        assertEquals(0, rows(settleTimeoutMs = 120_000L).size)
         // The host also pm-clears this isolated emulator after the test.
         assertTrue(marker.delete())
         if (inventoryFile.isFile) assertTrue(inventoryFile.delete())
@@ -404,10 +415,23 @@ class PicturesScaleIndexJourneyTest {
         fun tile(id: Long) = hasTestTag("atlas-ratio-media-$id-photo")
         val heading = hasTestTag("atlas-day-heading") and hasText(title)
         val scrub = hasTestTag("atlas-timeline-date-scrub")
-        fun waitForTail() {
-            compose.waitUntil(120_000L) {
-                tailIds.all { compose.onAllNodes(tile(it)).fetchSemanticsNodes().isNotEmpty() } &&
-                    compose.onAllNodes(heading).fetchSemanticsNodes().isNotEmpty()
+        fun waitForTail(stage: String) {
+            android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "scale_index stage=$stage expected_ids=$tailIds expected_heading=$title")
+            try {
+                compose.waitUntil(120_000L) {
+                    tailIds.all { compose.onAllNodes(tile(it)).fetchSemanticsNodes().isNotEmpty() } &&
+                        compose.onAllNodes(heading).fetchSemanticsNodes().isNotEmpty()
+                }
+            } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+                android.util.Log.e("ATLAS_PERF_A1_FIXTURE", "scale_index stage=$stage", failure)
+                try {
+                    compose.onRoot(useUnmergedTree = true).printToString().lineSequence().forEach {
+                        android.util.Log.i("ATLAS_PERF_A1_FIXTURE", it)
+                    }
+                } catch (diagnostic: Exception) {
+                    android.util.Log.e("ATLAS_PERF_A1_FIXTURE", "scale_index tree capture failed", diagnostic)
+                }
+                throw failure
             }
         }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -417,10 +441,10 @@ class PicturesScaleIndexJourneyTest {
             // This accessibility action uses the actual day fast-scroll index.
             compose.onNodeWithTag("atlas-timeline-date-scrub")
                 .performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
-            waitForTail()
+            waitForTail("after_scrub")
             scenario.recreate()
             // Do not scroll again: the saved deep position must restore itself.
-            waitForTail()
+            waitForTail("after_recreate")
             compose.onNode(tile(tailIds.first())).performTouchInput { longClick() }
             compose.waitUntil(120_000L) {
                 compose.onAllNodes(hasTestTag("atlas-selection-count") and hasText("1 selected"))
