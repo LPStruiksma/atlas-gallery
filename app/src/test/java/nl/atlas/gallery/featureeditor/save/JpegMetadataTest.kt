@@ -34,6 +34,20 @@ class JpegMetadataTest {
         return JpegMetadata.insertXmp(jpeg(), JpegMetadata.packet(body))!! + clip
     }
 
+    @Test fun locationOptOutRemovesGpsAttributesAndElementsWithoutDroppingTitle() {
+        val source = JpegMetadata.packet(descriptive +
+            """<rdf:Description rdf:about="" xmlns:e="http://ns.adobe.com/exif/1.0/" e:GPSLatitude="52,0N"><e:GPSLongitude>4,0E</e:GPSLongitude><e:GPSAltitude>12</e:GPSAltitude><e:ExposureTime>1/100</e:ExposureTime></rdf:Description>""")
+        val kept = JpegMetadata.sanitizeForCarry(source, keepLocation = true)!!
+        assertTrue(kept.contains("GPSLatitude"))
+        assertTrue(kept.contains("GPSLongitude"))
+        val stripped = JpegMetadata.sanitizeForCarry(source, keepLocation = false)!!
+        assertFalse(stripped.contains("GPSLatitude"))
+        assertFalse(stripped.contains("GPSLongitude"))
+        assertFalse(stripped.contains("GPSAltitude"))
+        assertTrue(stripped.contains("ExposureTime"))
+        assertTrue(stripped.contains("Synthetic title"))
+    }
+
     @Test fun insertsReadsAndReplacesXmpWithoutTouchingScanData() {
         val plain = jpeg()
         assertNull(JpegMetadata.readXmp(plain))

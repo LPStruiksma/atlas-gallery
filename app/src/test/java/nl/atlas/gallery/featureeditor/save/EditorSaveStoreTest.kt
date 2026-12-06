@@ -23,6 +23,42 @@ class EditorSaveStoreTest {
 
     private fun store() = EditorSaveStore(tmp.root)
 
+    @Test fun corruptJournalIsReportedAndValidNeighborStillScanned() {
+        val s = store()
+        val other = "content://media/external/images/media/43"
+        s.prepareInPlace(uri, original, edit1, recipe1)
+        s.prepareInPlace(other, original, edit2, recipe2)
+        val meta = java.io.File(s.dir(uri), "meta.properties")
+        meta.writeText("uri=$uri\nkind=IN_PLACE\nstate=INVALID_STATE\n")
+        val failures = mutableListOf<Exception>()
+        val entries = s.entries { directory, recordedUri, failure ->
+            assertEquals(s.dir(uri), directory)
+            assertEquals(uri, recordedUri)
+            failures.add(failure)
+        }
+        assertEquals(listOf(other), entries.map { it.uri })
+        assertEquals(1, failures.size)
+        assertTrue(failures.single().stackTraceToString().contains("INVALID_STATE"))
+        assertTrue(meta.exists())
+        assertArrayEquals(original, s.originalFile(uri).readBytes())
+        // An indexless copy retry cannot safely infer absence through corrupt metadata.
+        assertTrue(runCatching { s.copyAttempt("unindexed") }.isFailure)
+    }
+
+    @Test fun missingJournalUriIsReportedWithoutInventingAnIdentity() {
+        val s = store()
+        s.prepareInPlace(uri, original, edit1, recipe1)
+        java.io.File(s.dir(uri), "meta.properties").writeText("kind=IN_PLACE\nstate=WRITING\n")
+        var reported = false
+        assertTrue(s.entries { directory, recordedUri, failure ->
+            assertEquals(s.dir(uri), directory)
+            assertNull(recordedUri)
+            assertTrue(failure.message!!.contains("URI"))
+            reported = true
+        }.isEmpty())
+        assertTrue(reported)
+    }
+
     @Test fun firstSaveKeepsOriginalAndCommitsRecipe() {
         val s = store()
         val writing = s.prepareInPlace(uri, original, edit1, recipe1)
