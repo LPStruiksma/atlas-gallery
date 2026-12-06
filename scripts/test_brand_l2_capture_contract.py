@@ -43,6 +43,8 @@ class BrandL2CaptureContractTest(unittest.TestCase):
             self.assertIn(marker, diagnostic)
         self.assertIn("Log.e(tag,", diagnostic)
         self.assertIn("Log.e(tag, \"$reason; diagnostic collection failed\", diagnosticFailure)", diagnostic)
+        self.assertIn("onActivity { activity ->", diagnostic)
+        self.assertIn("fetchSemanticsNodes(atLeastOneRootRequired = false)", diagnostic)
 
 
 if __name__ == "__main__":
