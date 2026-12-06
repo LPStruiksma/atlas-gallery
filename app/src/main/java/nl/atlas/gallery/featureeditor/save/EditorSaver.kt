@@ -47,12 +47,18 @@ internal sealed class EditorSaveResult {
     data class CopyRequired(val sourceMime: String, val copyFormat: AiEditImageFormat) : EditorSaveResult()
 }
 
+/** Bound to the exact observed external version and the journal the user is reverting. */
+internal data class RevertConfirmation(
+    val uri: String, val identity: String, val observedSha: String,
+    val savedSha: String, val originalSha: String,
+)
+
 internal sealed class RevertResult {
     object Reverted : RevertResult()
     /** No Atlas Save is recorded for this photo (never edited, or a copy). */
     object NothingToRevert : RevertResult()
-    /** The photo changed outside Atlas since the last Save; call again with `force = true`. */
-    object ChangedOutside : RevertResult()
+    /** Explicit confirmation may replace only the observed version; null means identity changed. */
+    data class ChangedOutside(val confirmation: RevertConfirmation?) : RevertResult()
     data class NeedsWriteConsent(val request: IntentSender) : RevertResult()
 }
 
@@ -123,10 +129,10 @@ internal class EditorSaver(
     }
 
     suspend fun revert(
-        uri: Uri, force: Boolean = false,
+        uri: Uri, confirmation: RevertConfirmation? = null,
         onRefresh: () -> Unit = {}, onReverted: (Uri) -> Unit = {},
     ): RevertResult {
-        val result = withContext(Dispatchers.IO) { mutex.withLock { revertBlocking(uri, force) } }
+        val result = withContext(Dispatchers.IO) { mutex.withLock { revertBlocking(uri, confirmation) } }
         if (result == RevertResult.Reverted) withContext(Dispatchers.Main.immediate) {
             clearViewerMetadataCache()
             onRefresh()
@@ -472,17 +478,22 @@ internal class EditorSaver(
 
     // ------------------------------------------------------------------ revert / reopen
 
-    private fun revertBlocking(uri: Uri, force: Boolean): RevertResult {
+    private fun revertBlocking(uri: Uri, confirmation: RevertConfirmation?): RevertResult {
         recoverBlocking()
         val key = uri.toString()
         val e = store.entry(key)
         if (e == null || e.kind != EditorSaveStore.Kind.IN_PLACE) return RevertResult.NothingToRevert
         check(e.state == EditorSaveStore.State.COMMITTED) { "Unresolved editor transaction" }
-        if (mediaIdentity(uri) != e.identity) return RevertResult.ChangedOutside
+        if (mediaIdentity(uri) != e.identity) return RevertResult.ChangedOutside(null)
         writeConsent(uri)?.let { return RevertResult.NeedsWriteConsent(it) }
         val current = readWritable(uri)
+        if (mediaIdentity(uri) != e.identity) return RevertResult.ChangedOutside(null)
         val currentSha = EditorSaveStore.sha256(current)
-        if (!force && currentSha != e.savedSha) return RevertResult.ChangedOutside
+        val observed = RevertConfirmation(key, e.identity, currentSha, e.savedSha, e.originalSha)
+        // Even a return to the last saved bytes cannot validate a stale explicit confirmation.
+        if (confirmation != null && confirmation != observed ||
+            confirmation == null && currentSha != e.savedSha)
+            return RevertResult.ChangedOutside(observed)
         val bytes = store.originalBytes(e)
         store.markReverting(key, currentSha)
         check(mediaIdentity(uri) == e.identity && readWritable(uri).contentEquals(current)) {
