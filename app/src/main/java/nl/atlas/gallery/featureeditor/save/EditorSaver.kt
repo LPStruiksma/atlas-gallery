@@ -48,6 +48,12 @@ internal sealed class EditorSaveResult {
 
     /** The opened version no longer matches the source; reopen and render again. */
     data class SourceChanged(val reason: String) : EditorSaveResult()
+
+    /** Confirmed deleted; this request ID will never insert another copy. */
+    data class CopyGone(val requestId: String) : EditorSaveResult()
+
+    /** Retry reconciliation or explicitly abandon; a missing row is not a deletion witness. */
+    data class CopyUnresolved(val requestId: String, val reason: String, val abandoned: Boolean = false) : EditorSaveResult()
 }
 
 /** Bound to the exact observed external version and the journal the user is reverting. */
@@ -113,6 +119,7 @@ internal class EditorSaver(
     private val beforeMediaWrite: (Uri) -> Unit = {},
     private val afterCopyPublish: (Uri) -> Unit = {},
     private val beforeRead: (Uri) -> Unit = {},
+    private val afterCopyDelete: (Uri) -> Unit = {},
 ) {
     private val resolver: ContentResolver = context.contentResolver
 
@@ -190,12 +197,28 @@ internal class EditorSaver(
     }
 
     /** Resume a durable Copy intent without rerendering (even if the source is inaccessible). */
-    suspend fun resumeCopy(source: Uri, recipe: EditRecipe, requestId: String): EditorSaveResult.Saved? =
+    suspend fun resumeCopy(source: Uri, recipe: EditRecipe, requestId: String): EditorSaveResult? =
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 require(requestId.isNotBlank())
-                recoverBlocking()
-                copyReceipt(source, recipe, requestId)
+                val conflicts = recoverBlocking()
+                copyReceipt(source, recipe, requestId, conflicts)
+            }
+        }
+
+    /**
+     * Explicit user choice when no deletion witness can be obtained. Keep the journal and
+     * request reserved forever; do not claim absence or delete anything. A new copy requires
+     * a new, explicit user intent, not an automatic retry of this one.
+     */
+    suspend fun abandonUnresolvedCopy(source: Uri, requestId: String): EditorSaveResult.CopyUnresolved =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val e = checkNotNull(store.copyAttempt(requestId))
+                check(e.sourceUri == source.toString())
+                store.abandonCopy(e)
+                EditorSaveResult.CopyUnresolved(requestId,
+                    "Explicitly abandoned; the old copy row may still exist", abandoned = true)
             }
         }
 
@@ -251,11 +274,11 @@ internal class EditorSaver(
         mode: SaveMode, keepLocation: Boolean, copyRequestId: String?,
     ): EditorSaveResult {
         val source = opened.uri
-        recoverBlocking()
+        val conflicts = recoverBlocking()
         val requestId = if (mode == SaveMode.COPY) requireNotNull(copyRequestId) { "Copy requires a stable request ID" } else null
         if (requestId != null) {
             require(requestId.isNotBlank())
-            copyReceipt(source, recipe, requestId)?.let { return it }
+            copyReceipt(source, recipe, requestId, conflicts)?.let { return it }
         }
         openedConflict(opened)?.let { return it }
         val facts = sourceFacts(source)
@@ -376,8 +399,7 @@ internal class EditorSaver(
             runCatching {
                 if (ownedPending(inserted, e) &&
                     EditorSaveStore.sha256(readWritable(inserted)) != e.pendingSha) {
-                    check(resolver.delete(inserted, null, null) == 1)
-                    store.discardUnpublishedCopy(e)
+                    discardCopy(inserted, checkNotNull(store.entry(e.uri)))
                 }
             }.exceptionOrNull()?.let(failure::addSuppressed)
             throw failure
@@ -386,10 +408,20 @@ internal class EditorSaver(
             format, encoded.clip, encoded.hdr, encoded.xmpCarried)
     }
 
-    private fun copyReceipt(source: Uri, recipe: EditRecipe, requestId: String): EditorSaveResult.Saved? {
+    private fun copyReceipt(
+        source: Uri, recipe: EditRecipe, requestId: String, conflicts: List<RecoveryConflict>,
+    ): EditorSaveResult? {
+        if (store.copyGone(requestId)) return EditorSaveResult.CopyGone(requestId)
         val prior = store.copyAttempt(requestId) ?: return null
         check(prior.sourceUri == source.toString() && prior.kind == EditorSaveStore.Kind.COPY)
-        check(prior.state == EditorSaveStore.State.COMMITTED) { "Copy publication is unresolved" }
+        if (prior.state == EditorSaveStore.State.COPY_GONE) return EditorSaveResult.CopyGone(requestId)
+        if (prior.state != EditorSaveStore.State.COMMITTED) {
+            val abandoned = prior.state == EditorSaveStore.State.COPY_ABANDONED
+            val reason = conflicts.firstOrNull { it.uri.toString() == prior.uri }?.reason
+                ?: if (abandoned) "Explicitly abandoned; the old copy row may still exist"
+                else "Copy request is in ${prior.state}; no deletion witness"
+            return EditorSaveResult.CopyUnresolved(requestId, reason, abandoned)
+        }
         val uri = Uri.parse(prior.uri)
         check(mediaIdentity(uri) == prior.identity && EditorSaveStore.sha256(read(uri)) == prior.savedSha &&
             store.recipe(prior.uri) == recipe && store.baseFile(prior.uri) != null) {
@@ -399,6 +431,17 @@ internal class EditorSaver(
         return EditorSaveResult.Saved(uri, displayName(uri) ?: prior.copyName, SaveMode.COPY,
             AiEditImageFormat.valueOf(prior.resultFormat), ClipOutcome.valueOf(prior.resultClip),
             HdrOutcome.valueOf(prior.resultHdr), prior.resultXmpCarried)
+    }
+
+    private fun discardCopy(uri: Uri, entry: EditorSaveStore.Entry) {
+        check(ownedPending(uri, entry)) { "Pending copy identity changed before discard" }
+        val discarding = store.beginCopyDiscard(entry)
+        check(ownedPending(uri, discarding)) { "Pending copy identity changed after discard journal" }
+        val deleted = resolver.delete(uri, null, null)
+        check(deleted == 1) { "MediaStore copy delete returned $deleted; absence unknown" }
+        afterCopyDelete(uri)
+        store.recordCopyDeleted(discarding)
+        store.finishCopyGone(checkNotNull(store.entry(discarding.uri)))
     }
 
     private data class CopyRow(val pending: Boolean, val name: String, val owner: String?)
@@ -598,16 +641,21 @@ internal class EditorSaver(
     private fun recoverBlocking(): List<RecoveryConflict> {
         val conflicts = ArrayList<RecoveryConflict>()
         for (e in store.entries()) {
-            if (e.state == EditorSaveStore.State.COMMITTED) continue
+            if (e.state == EditorSaveStore.State.COMMITTED || e.state == EditorSaveStore.State.COPY_ABANDONED) continue
             val uri = Uri.parse(e.uri)
             var observed: String? = null
             try {
+                if (e.state == EditorSaveStore.State.COPY_GONE) {
+                    store.finishCopyGone(e)
+                    continue
+                }
                 check(mediaIdentity(uri) == e.identity) { "MediaStore identity changed" }
                 val current = readWritable(uri) // never compare a redacted or unavailable file
                 val sha = EditorSaveStore.sha256(current)
                 observed = sha
                 when (e.state) {
-                    EditorSaveStore.State.COMMITTED -> Unit
+                    EditorSaveStore.State.COMMITTED, EditorSaveStore.State.COPY_GONE,
+                    EditorSaveStore.State.COPY_ABANDONED -> Unit
                     EditorSaveStore.State.WRITING -> {
                         store.originalBytes(e)
                         store.verifyNext(e)
@@ -636,8 +684,7 @@ internal class EditorSaver(
                                 store.commitCopy(e.uri)
                             } else {
                                 // Only this journal's exact unpublished row, never a prefix sweep.
-                                check(resolver.delete(uri, null, null) == 1)
-                                store.discardUnpublishedCopy(e)
+                                discardCopy(uri, e)
                             }
                         } else {
                             check(sha == e.pendingSha) { "Published copy changed" }
@@ -645,10 +692,22 @@ internal class EditorSaver(
                             store.commitCopy(e.uri)
                         }
                     }
+                    EditorSaveStore.State.COPY_DISCARDING -> {
+                        val row = copyRow(uri)
+                        check(row.owner == context.packageName) { "Copy ownership changed during discard" }
+                        if (row.pending) {
+                            discardCopy(uri, e)
+                        } else {
+                            // A published item is never deleted; reconcile only exact payload.
+                            check(sha == e.pendingSha) { "Published copy changed during discard" }
+                            store.ensureCopyIndex(e)
+                            store.commitCopy(e.uri)
+                        }
+                    }
                 }
             } catch (failure: Exception) {
                 // Inaccessible, corrupt and ambiguous states retain every recoverable artifact.
-                conflicts += RecoveryConflict(uri, observed, failure.message ?: "Recovery unavailable")
+                conflicts += RecoveryConflict(uri, observed, failure.toString())
             }
         }
         return conflicts
