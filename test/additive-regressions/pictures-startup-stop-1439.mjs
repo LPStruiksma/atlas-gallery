@@ -409,3 +409,34 @@ test('cold day diagnostics distinguish committed projection, planner readiness a
   assert.match(rows, /parentPhotoDraw\(epoch\)/);
   assert.match(host, /perfA1Probe.noteDraw\(publishedGallery.fromCache\)/);
 });
+
+
+test('scale witness retains timestamped phase and draw logs before any retry or failure', () => {
+  const host = readFileSync(join(root, 'scripts/ci_android_upgrade_emulator.sh'), 'utf8');
+  const start = host.indexOf('pids+=("$pid")');
+  const capture = host.indexOf('ATLAS_PICTURES_PHASE:I', start);
+  const failure = host.indexOf('fresh background publication did not follow cold render', start);
+  assert.ok(start >= 0 && capture > start && capture < failure);
+  assert.match(host.slice(start, failure), /adb logcat -d -v threadtime -s ATLAS_PICTURES_PHASE:I ATLAS_PICTURES_PLAN:I ATLAS_PERF_A1:I ATLAS_SCAN:I/);
+  assert.match(host, /pictures-startup-phase-\$\{#pids\[@\]\}-pid\$\{pid\}\.txt/);
+  assert.match(host, /logcat exit=\$phase_status/);
+});
+
+test('scale cleanup waits on the typed provider race and retains its exact exception', () => {
+  const fixture = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery/PerfA1CachedFirstFrameBenchmarkTest.kt'), 'utf8');
+  assert.match(fixture, /settledLoad\(settleTimeoutMs: Long = 0L\)/);
+  assert.match(fixture, /catch \(e: GalleryProviderSnapshotChanged\)/);
+  assert.match(fixture, /Log\.w\("ATLAS_PERF_A1_FIXTURE", .*?, e\)/);
+  assert.match(fixture, /throw e/);
+  assert.match(fixture, /assertEquals\(0, rows\(settleTimeoutMs = 120_000L\)\.size\)/);
+  assert.match(fixture, /target\.contentResolver\.unregisterContentObserver\(observer\)/);
+});
+
+test('scale index distinguishes initial scrub from recreation and keeps the raw failed tree', () => {
+  const fixture = readFileSync(join(root, 'app/src/androidTest/java/nl/atlas/gallery/PerfA1CachedFirstFrameBenchmarkTest.kt'), 'utf8');
+  assert.match(fixture, /waitForTail\("after_scrub"\)/);
+  assert.match(fixture, /waitForTail\("after_recreate"\)/);
+  assert.match(fixture, /onRoot\(useUnmergedTree = true\)\.printToString\(\)/);
+  assert.match(fixture, /Log\.e\("ATLAS_PERF_A1_FIXTURE", .*?, failure\)/);
+  assert.match(fixture, /throw failure/);
+});
