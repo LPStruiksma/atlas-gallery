@@ -26,6 +26,8 @@ All portrait graphics have an explicit **1080 × 2340 px** viewBox; rotated land
 | [P16-HUGE-LIBRARY](L5-PLACES-WIREFRAMES-P16-HUGE-LIBRARY.svg) | huge, light |
 | [P17-NO-MATCH-SEARCH](L5-PLACES-WIREFRAMES-P17-NO-MATCH-SEARCH.svg) | nomatch, dark |
 | [P18-TALKBACK-BACK](L5-PLACES-WIREFRAMES-P18-TALKBACK-BACK.svg) | talkback, light |
+| [P19-GENUINE-ORIGINAL-ZERO](L5-PLACES-WIREFRAMES-P19-GENUINE-ORIGINAL-ZERO.svg) | Genuine authorized original (0,0), still not a verified locality |
+| [P20-REDACTED-ZERO](L5-PLACES-WIREFRAMES-P20-REDACTED-ZERO.svg) | Redacted/unavailable (0,0), no location inference or stale preview |
 
 ## Journey and Back
 
@@ -47,7 +49,7 @@ Proposed route: **Collections → Places category → eligible named member → 
 | Loading/error/no match | Held sphere, no made-up progress count, retry preserving state, honest empty match response (P10/P11/P17) |
 | Huge synthetic library | Scroll and stable-ID tie-break proposed, not benchmark evidence (P16) |
 
-Evidence boundary: [Quiet Frame](../../../QUIET_FRAME.md) and [One Atlas](../../../ONE_ATLAS.md) specify Lapis light/dark ground (#FFFFFF/#000000), mist (#F2F3F8/#14152A), brand fill (#2639C9/#3448E0), brand text (#2639C9/#8C9BFF), Funnel screen title 38/44sp, body 15/22sp, naturally shaped thumbnails with 8dp corners, centred 24dp radius lapis slab, white active pill and a held sphere. A sample SVG composition is not proof of contrast, font metrics or layout bounds at runtime. [PLACES-0](../../../product/PLACES_0_FEASIBILITY.md) independently documents Android-redacted zero and failed nearest-point containment; genuine localities, original-read permission and global/Android scale remain separate work. The original source documents are unmodified.
+Evidence boundary: [Quiet Frame](../../QUIET_FRAME.md) and [One Atlas](../../ONE_ATLAS.md) specify Lapis light/dark ground (#FFFFFF/#000000), mist (#F2F3F8/#14152A), brand fill (#2639C9/#3448E0), brand text (#2639C9/#8C9BFF), Funnel screen title 38/44sp, body 15/22sp, naturally shaped thumbnails with 8dp corners, centred 24dp radius lapis slab, white active pill and a held sphere. A sample SVG composition is not proof of contrast, font metrics or layout bounds at runtime. [PLACES-0](../../../product/PLACES_0_FEASIBILITY.md) independently documents Android-redacted zero and failed nearest-point containment; genuine localities, original-read permission and global/Android scale remain separate work. The original source documents are unmodified.
 
 **Proposed TalkBack focus sequence:** title → location source confidence/access cue → eligible count/date → search → sort → each complete label, kind, count and latest date → photo strip → Back → slab. In the 200% case visually wrapped labels have complete spoken text. P18 marks illustrative order and Back restoration. No color-only confidence, fake decorative face circles, or invented status banners.
 
