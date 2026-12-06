@@ -111,6 +111,9 @@ pw_route() {
     flow_tag='swap-person-flow'
   fi
   echo "::group::PRIV-3 $kind saved-task process death"
+  # Start each independent route journey on a clean Photos timeline (not a leftover editor
+  # from an earlier journey). Inside the journey below, process death uses run-as kill -9 only.
+  adb shell am force-stop "$pw_pkg" || true
   pw_ra rm -rf cache/atlas-ai-edit cache/atlas-identity-kept cache/atlas-identity-entry || true
   adb shell input keyevent KEYCODE_HOME
   adb shell monkey -p "$pw_pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1

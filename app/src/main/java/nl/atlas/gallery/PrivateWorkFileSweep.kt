@@ -56,9 +56,7 @@ internal object PrivateWorkFileSweep {
         val failures = ArrayList<String>()
         val cache = cacheDir.canonicalFile
         children(cache, AVATARS, failures)?.forEach { file ->
-            val label = "$AVATARS/${file.name}"
-            try { if (deleteTree(file)) deleted += label else failures += "$label: not fully deleted" }
-            catch (e: Exception) { failures += "$label: $e" }
+            drop(file, "$AVATARS/${file.name}", deleted, failures)
         }
         return Report(deleted, retained, failures)
     }
@@ -68,17 +66,13 @@ internal object PrivateWorkFileSweep {
         val retained = ArrayList<String>()
         val failures = ArrayList<String>()
         val cache = cacheDir.canonicalFile
-        fun drop(path: File, label: String) {
-            try { if (deleteTree(path)) deleted += label else failures += "$label: not fully deleted" }
-            catch (e: Exception) { failures += "$label: $e" }
-        }
         children(cache, AI_EDIT, failures)?.forEach { dir ->
             val name = dir.name
             when {
                 !dir.isDirectory -> retained += "$AI_EDIT/$name (not a folder)"
                 name in keep.aiEditSessions -> retained += "$AI_EDIT/$name (live or restored)"
                 recentOrUnknown(dir, now, failures) -> retained += "$AI_EDIT/$name (recent or not fully readable)"
-                else -> drop(dir, "$AI_EDIT/$name")
+                else -> drop(dir, "$AI_EDIT/$name", deleted, failures)
             }
         }
         children(cache, KEPT, failures)?.forEach { dir ->
@@ -93,17 +87,24 @@ internal object PrivateWorkFileSweep {
                 owner == null -> retained += "$label (legacy, no provable owner)"
                 owner in keep.swapCallerSessions -> retained += "$label (live or restored)"
                 recentOrUnknown(dir, now, failures) -> retained += "$label (recent or not fully readable)"
-                else -> drop(dir, label)
+                else -> drop(dir, label, deleted, failures)
             }
         }
         if (keep.sweepAvatars) {
             val prefix = keep.peopleEpoch?.let { avatarPrefix(it) + "-" }
             children(cache, AVATARS, failures)?.forEach { file ->
                 val label = "$AVATARS/${file.name}"
-                if (prefix != null && file.name.startsWith(prefix)) retained += "$label (current epoch)" else drop(file, label)
+                if (prefix != null && file.name.startsWith(prefix)) retained += "$label (current epoch)"
+                else drop(file, label, deleted, failures)
             }
         }
         return Report(deleted, retained, failures)
+    }
+
+    private fun drop(path: File, label: String, deleted: MutableList<String>, failures: MutableList<String>) {
+        val before = failures.size
+        deleteTree(path, label, failures)
+        if (failures.size == before) deleted += label
     }
 
     private fun isLink(f: File) = Files.isSymbolicLink(f.toPath())
@@ -137,10 +138,22 @@ internal object PrivateWorkFileSweep {
         return t
     }
 
-    private fun deleteTree(f: File): Boolean {
-        if (isLink(f)) return f.delete()
-        if (f.isDirectory) f.listFiles()?.forEach { deleteTree(it) }
-        return f.delete()
+    private fun deleteTree(f: File, label: String, failures: MutableList<String>) {
+        if (isLink(f)) {
+            try { Files.delete(f.toPath()) }
+            catch (e: Exception) { failures += "$label (${f.path}): $e" }
+            return
+        }
+        if (f.isDirectory) {
+            val entries = f.listFiles()
+            if (entries == null) {
+                failures += "$label (${f.path}): listFiles() returned null"
+                return
+            }
+            entries.forEach { deleteTree(it, label, failures) }
+        }
+        try { Files.delete(f.toPath()) }
+        catch (e: Exception) { failures += "$label (${f.path}): $e" }
     }
 
     private fun sha(text: String): String =

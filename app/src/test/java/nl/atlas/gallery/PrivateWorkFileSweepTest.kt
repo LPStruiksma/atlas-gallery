@@ -233,4 +233,27 @@ class PrivateWorkFileSweepTest {
             assertTrue("contents inside unreadable roots stayed intact", ai.isDirectory && avatar.isFile)
         }
     }
+
+    @Test fun recursiveDeletionPreservesDescendantPathAndUnderlyingError() {
+        val avatarsRoot = File(cache, PrivateWorkFileSweep.AVATARS).apply { mkdirs() }
+        val nestedDir = File(avatarsRoot, "nested-locked").apply { mkdirs() }
+        val child = File(nestedDir, "stuck.jpg").apply { writeText("x") }
+        // Make nestedDir non-writable so Files.delete(child) throws AccessDeniedException with exact path.
+        assertTrue(nestedDir.setWritable(false, false))
+        try {
+            assumeTrue("filesystem honours chmod -w for this user", !nestedDir.canWrite())
+            val report = PrivateWorkFileSweep.purgeAvatars(cache)
+            assertTrue(
+                "failures must preserve exact descendant path and underlying exception: ${report.failures}",
+                report.failures.any {
+                    it.contains(child.canonicalPath) &&
+                        !it.contains("not fully deleted") &&
+                        (it.contains("AccessDeniedException") || it.contains("IOException"))
+                }
+            )
+            assertFalse("failed entry must not be reported as deleted", report.deleted.any { it.contains("nested-locked") })
+        } finally {
+            nestedDir.setWritable(true, false)
+        }
+    }
 }
