@@ -1,6 +1,6 @@
 # PLACES-0: GPS visibility and offline place-name feasibility
 
-Status: **Part 1 verified on an emulator; Part 2 runnable but unmeasured** (GeoNames download was blocked in the cloud seat). Unit: [#579](https://github.com/LPStruiksma/atlas-gallery/issues/579). Vision C [#100](https://github.com/LPStruiksma/atlas-gallery/issues/100), Vision F [#103](https://github.com/LPStruiksma/atlas-gallery/issues/103).
+Status: **Part 1 accepted on API 35; Part 2 measured on public NL data (desktop), with two failed accuracy cases. Conditional GO for further offline feasibility; NO-GO for production city-level grouping as measured.** Unit: [#579](https://github.com/LPStruiksma/atlas-gallery/issues/579). Vision C [#100](https://github.com/LPStruiksma/atlas-gallery/issues/100), Vision F [#103](https://github.com/LPStruiksma/atlas-gallery/issues/103).
 
 ## Scope and evidence rules
 
@@ -10,7 +10,7 @@ Benchmark a **public, attributable** GeoNames-derived offline dataset, using doc
 
 ## 1. Android location-read result
 
-**Historical result: VERIFIED (one emulator, API 35).** The strengthened test now records the complete synthetic shell command output and requires a permission-specific original-open refusal, not an arbitrary I/O exception. Fresh exact-head emulator acceptance is required for the revised test; the historical run is not that acceptance. `ViewerGpsRedactionTest` passed in the hosted emulator-ui shard 1 of [run 44897640430](https://github.com/LPStruiksma/atlas-gallery/actions/runs/44897640430) at head `3ac61a4f` (testcase time 3.99 s; the same run's only failure, `OriginalProportionsAlbumJourneyTest`, is unrelated and also fails on other branches). Earlier red runs on this PR were compile and test-harness fixes, and one of them printed the observation below.
+**Accepted result: VERIFIED (synthetic foreign-owned JPEG, one emulator/API level).** [#1421](https://github.com/LPStruiksma/atlas-gallery/pull/1421) merged on 2026-12-03 at merge commit `b10d89eeee78bd407366f41c1d271377efa70560`. Its corrected head `4270b31ef014e20add273978c0993293e809f933` has [green static CI](https://github.com/LPStruiksma/atlas-gallery/actions/runs/47061843979) and [green Android build, both connected API 35 shards and emulator-ui aggregate](https://github.com/LPStruiksma/atlas-gallery/actions/runs/47061962468), accepted by the [independent review receipt](https://github.com/LPStruiksma/atlas-gallery/pull/1421#issuecomment-7372928922). The revised test retains shell output and requires a permission-specific original-open refusal, not arbitrary I/O failure. The receipt did not separately inspect class XML/logcat, so the numerical observation below remains the historical result, not a newly measured coordinate. Historical test pass: [run 44897640430](https://github.com/LPStruiksma/atlas-gallery/actions/runs/44897640430), head `3ac61a4f`, ViewerGpsRedactionTest 3.99 s; that run had an unrelated OriginalProportionsAlbumJourneyTest failure. 
 
 | Evidence | Recorded value |
 | --- | --- |
@@ -21,13 +21,26 @@ Benchmark a **public, attributable** GeoNames-derived offline dataset, using doc
 | Android 10+ redaction conclusion | The platform redacts the coordinate for a foreign-owned file. Other EXIF still reads, so it is selective, not a failed read. `setRequireOriginal` without `ACCESS_MEDIA_LOCATION` is refused |
 | Required future permission path | `ACCESS_MEDIA_LOCATION` (manifest plus runtime grant) is required to see real coordinates of other apps' photos, such as the camera's. This unit does not change the manifest. That is a separate protected-path unit for Lukas |
 
-**Finding for a follow-up fix:** the redacted read comes back as `0.0 / 0.0`, not null, and `readViewerExif` treats `getLatLong` returning true as a real position. Today's Details sheet can therefore show a fake "0.0, 0.0" for photos ATLAS does not own. The follow-up must treat an exact (0.0, 0.0) as "no GPS" and never feed it to Places.
+**Finding for a follow-up fix:** the redacted read comes back as `0.0 / 0.0`, not null, and `readViewerExif` treats `getLatLong` returning true as a real position. Today's Details sheet can therefore show a fake "0.0, 0.0" for photos ATLAS does not own. The follow-up must distinguish redacted or unavailable location from an actual original coordinate using read/permission provenance. An exact (0.0, 0.0) alone does not establish redaction: an authorized original or otherwise trusted source can legitimately contain that coordinate. Never feed an observed redacted value to Places; preserve legitimate original coordinates. Test the distinction rather than suppressing all zero pairs.
 
 **Not covered:** one emulator and API level only, a shell-owned fixture (camera-owned files should behave the same, but that is not shown), and no physical-phone run. Videos and HEIC were not tested.
 
 ## 2. Fully offline reverse-geocoding benchmark
 
-**Result: NOT MEASURED.** The cloud seat could not download GeoNames (the download tunnel returns HTTP 403), so no dataset size, latency, memory or coverage numbers exist. Nothing below is a measurement. The tooling is in place and tested offline on a synthetic miniature: `tools/places_geonames/`.
+**Result: MEASURED on public NL data, not accepted for city-level grouping.** Earlier cloud access failed (HTTP 403 and later sandbox DNS failures; [record](https://github.com/LPStruiksma/atlas-gallery/issues/579#issuecomment-7373944583)). One disposable hosted attempt, [#1432](https://github.com/LPStruiksma/atlas-gallery/pull/1432), succeeded at downloading both official archives on 2026-12-03 and ran the existing offline Python benchmark. It was closed unmerged after the accuracy failure, with no retry. [Full raw manifest, report, nine cases, process outcomes and assertion trace](PLACES_0_PUBLIC_NL_EVIDENCE.md) and [source static log](https://github.com/LPStruiksma/atlas-gallery/actions/runs/47079261692/job/144158547028) (head `e55e781e37ef1fb423acd3d52a116053fc98ff6e`). Tooling remains in `tools/places_geonames/`; no probe, archives or application networking shipped.
+
+| Metric | Public NL result |
+| --- | --- |
+| Input archives | Places 728,187 bytes; alternate names 445,861 bytes; both HTTP 200, exact URLs, Last-Modified and SHA-256 in raw record |
+| Dataset | 7,799 class-P rows, 117,555 compressed bytes / 320,841 uncompressed bytes |
+| Alternate-name coverage | EN 1,096 rows (14.1%); NL 1,379 rows (17.7%); not a measure of primary-name availability |
+| Host | Linux x64 hosted runner, Python 3.14.4, Node 22.23.5 probe harness; desktop-class, not Android |
+| Load | 0.06 s; Python heap peak during load 3,053,792 bytes; process max RSS 32,472 KB (reported field, not isolated index memory) |
+| Lookup | 20,000 samples; p50 0.6547 ms, p95 1.1985 ms, p99 1.5653 ms |
+| Accuracy | 7/9 cases: towns 3/4, coast 2/2, border 2/2, distinct EN/NL label 0/1 |
+| Process outcomes | Both downloads and prepare exit 0; public bench exit 1; synthetic regression exit 0 (9 tests); disposable test ERR_ASSERTION as intended for failed experiment |
+
+Maastricht resolved to Binnenstad (0.08 km), and the Den Haag label case to Centrum (0.03 km), with both alternate-language fields empty on those hits. The small-town Oost-Vlieland case passed, but also has empty EN/NL alternate fields; absence is not a translation success. Utrecht, Groningen, Den Helder and the three expected no-hit offshore/foreign inland cases passed. The two failures are evidence against treating nearest class-P hits as city labels: investigate place hierarchy/feature codes or parent mapping while retaining small towns. This is a nine-case diagnostic, not representative accuracy or administrative containment. The 15 km cutoff does not establish jurisdiction, especially near borders or coasts. Source data: GeoNames, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), attribution to GeoNames required for shipped derivatives. The separate three-row synthetic manifest in the raw log must not be used as the real dataset size.
 
 Run on any machine with internet access (public data only, CC BY 4.0, attribution to GeoNames required for any shipped use):
 
@@ -45,19 +58,20 @@ At scan time, derive an optional place result by stable media key from the avail
 
 ## 4. Decision and follow-up units
 
-**Decision: conditional.** On Android 10+, GPS of photos ATLAS does not own is not available without `ACCESS_MEDIA_LOCATION`, so Places for the camera roll is a **no-go until that permission is approved**. Offline place names are **undecided** until the benchmark above has run. Photos ATLAS itself saved (for example its own edits) carry their coordinates today. Any `AndroidManifest.xml` or permission-flow change requires a **separate protected-path PR merged by Lukas**. Maps, map tiles, location network calls and reading real user photographs are outside this unit.
+**Decision: conditional GO for further offline feasibility; NO-GO for production city-level grouping as measured.** NL desktop size and speed are encouraging, but the two failed cases and incomplete alternate-name coverage remain unresolved. Non-NL/global size and scaling, state/country membership, near-border and coastal ambiguity, representative accuracy, and Android latency/memory are unmeasured. GPS for foreign-owned camera-roll media requires the original-read permission path shown above; no permission has been added. ATLAS-owned originals may be readable when they actually contain GPS, but this experiment does not establish that for every saved photo. Any `AndroidManifest.xml` or permission-flow change remains a separate protected-path PR for Lukas. Maps, map tiles, location network calls and reading real user photographs are outside this unit.
 
 Follow-up units, in order:
-1. Treat exact (0.0, 0.0) GPS as absent in `readViewerExif` and Details, with a failing test first. Small, independent of the permission question.
-2. Run the GeoNames `prepare` and `bench` commands somewhere with access and paste the manifest and report here.
-3. Owner decision: ask for `ACCESS_MEDIA_LOCATION` (manifest plus runtime prompt, protected path) and what to say when it is declined.
-4. If 2 and 3 are favourable, build the per-media-key place index from section 3, with a Kotlin latency and memory check.
+1. Separate provenance fix: distinguish redacted/unavailable reads from genuine original (0.0, 0.0), with failing tests first. No implementation here.
+2. Proposed new correction experiment (Strategy to package): compare locality hierarchy, feature-code filtering and/or parent mapping without dropping small towns; retain both failed cases as regressions, test independent EN/NL fields, measure a representative adjacent-country input and scale. Explicitly distinguish nearest locality from actual administrative containment. Do not rerun the unchanged disposable probe.
+3. Separate permission decision: `ACCESS_MEDIA_LOCATION` (manifest plus runtime prompt, protected path), original reads, and declined-permission behavior; no new owner request in this evidence turn.
+4. If corrected accuracy and permission decisions are favourable, design and build the per-media-key place index from section 3, with Kotlin/Android latency and memory checks and explicit unknown/ambiguous results.
 
 ## Reproduction checklist
 
 - [x] Reader test uses foreign-package (shell uid) insertion and synthetic EXIF GPS.
 - [x] Emulator result recorded (API 35, hosted run link above).
-- [x] GeoNames provenance and reproducible Python scripts in `tools/places_geonames/` (historical offline unit tests passed; the expanded regression suite requires fresh CI).
-- [ ] Dataset size, latency, memory, EN/NL labels and synthetic edge cases measured: **not done**, download blocked.
+- [x] GeoNames provenance and reproducible Python scripts in `tools/places_geonames/` (expanded regression suite passed on #1421 and the disposable probe).
+- [x] Actual public NL archive hashes, size, desktop latency, memory and nine synthetic-query outcomes recorded (two accuracy failures).
+- [ ] Corrected locality/label acceptance, adjacent-country/global scale, administrative containment and phone performance: outstanding.
 - [x] `docs/product/ATLAS_VISION.md` Places row updated with only verified findings.
 - [x] Follow-up list, conditional go/no-go and unknowns written.

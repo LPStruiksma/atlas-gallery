@@ -137,6 +137,8 @@ internal class AiEditActions(
     val onGenerate: () -> Unit = {},
     val onCancel: () -> Unit = {},
     val onAccept: () -> Unit = {},
+    val onConfirmNewCopy: () -> Unit = {},
+    val onCancelNewCopy: () -> Unit = {},
     val onChangePrompt: () -> Unit = {},
     val onStartOver: () -> Unit = {},
     val onSelectCandidate: (String) -> Unit = {},
@@ -228,6 +230,8 @@ internal fun AiEditScreen(
             onGenerate = vm::requestGenerate,
             onCancel = vm::cancel,
             onAccept = { vm.accept(app, sourceUri, store, onRefresh, onSaved) },
+            onConfirmNewCopy = { vm.accept(app, sourceUri, store, onRefresh, onSaved, confirmed = true) },
+            onCancelNewCopy = vm::cancelSaveChallenge,
             onChangePrompt = vm::changePrompt,
             onEditThisResult = vm::editThisResult,
             onStartOver = vm::startOver,
@@ -478,14 +482,25 @@ internal fun AiEditScreenContent(
                             Text("“${state.selectedCandidate?.prompt ?: state.prompt}”", style = Secondary,
                                 color = AiEditColors.OnBrandSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.testTag("atlas-ai-edit-result"))
+                            if (state.saveChallenge != null) Text(
+                                "Previous save may have completed. Check your gallery before saving another copy.",
+                                style = Secondary, color = AiEditColors.OnBrand,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                    .testTag("atlas-ai-edit-save-uncertain"))
                             // Wraps instead of clipping at large font scales or narrow widths.
                             FlowRow(Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                SecondaryPill("Edit this result", "atlas-ai-edit-change", onClick = actions.onEditThisResult)
-                                SecondaryPill("Start over", "atlas-ai-edit-start-over", onClick = actions.onStartOver)
-                                PrimaryPill("Save copy", "atlas-ai-edit-accept",
-                                    enabled = state.selectedCandidate != null, onClick = actions.onAccept)
+                                if (state.saveChallenge != null) {
+                                    SecondaryPill("Cancel", "atlas-ai-edit-save-uncertain-cancel", onClick = actions.onCancelNewCopy)
+                                    PrimaryPill("Save another copy", "atlas-ai-edit-save-another",
+                                        enabled = state.selectedCandidate != null, onClick = actions.onConfirmNewCopy)
+                                } else {
+                                    SecondaryPill("Edit this result", "atlas-ai-edit-change", onClick = actions.onEditThisResult)
+                                    SecondaryPill("Start over", "atlas-ai-edit-start-over", onClick = actions.onStartOver)
+                                    PrimaryPill("Save copy", "atlas-ai-edit-accept",
+                                        enabled = state.selectedCandidate != null, onClick = actions.onAccept)
+                                }
                             }
                         }
                     }
