@@ -9,14 +9,12 @@ import android.os.SystemClock
 import android.util.Size
 import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featureface.onnx.OnnxFaceDetector
 import nl.atlas.gallery.featureidentity.profile.PeopleFacesRead
 import nl.atlas.gallery.featureidentity.profile.PeopleReferenceSource
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.searchWithFacets
-import kotlin.coroutines.coroutineContext
 import kotlin.math.max
 
 /**
@@ -35,22 +33,23 @@ internal class SpeedTestRunner(
     private val rounds: Int = DEFAULT_ROUNDS
 ) {
     /** Progress: step number (1-based), step count, step label. */
-    suspend fun run(onProgress: (Int, Int, String) -> Unit): String = withContext(Dispatchers.IO) {
+    suspend fun run(
+        onProgress: (Int, Int, String) -> Unit,
+        /** Cancel is cooperative: the run stops between rounds and still returns the partial report. */
+        stopRequested: () -> Boolean = { false }
+    ): String = withContext(Dispatchers.IO) {
+        this@SpeedTestRunner.stopRequested = stopRequested
         val started = SystemClock.elapsedRealtimeNanos()
         val photos = media.filter { !it.isVideo }
         val sample = spread(photos, 30)
         val steps = SpeedTestSteps.labels.entries.toList()
         val results = ArrayList<SpeedTestReport.Result>()
-        var cancelled = false
-        try {
-            steps.forEachIndexed { i, (id, label) ->
-                coroutineContext.ensureActive()
-                withContext(Dispatchers.Main) { onProgress(i + 1, steps.size, label) }
-                results += step(id, label, photos, sample)
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            cancelled = true
+        for ((i, entry) in steps.withIndex()) {
+            if (stopRequested()) break
+            withContext(Dispatchers.Main) { onProgress(i + 1, steps.size, entry.value) }
+            results += step(entry.key, entry.value, photos, sample)
         }
+        val cancelled = stopRequested()
         val total = (SystemClock.elapsedRealtimeNanos() - started) / 1e6
         val passive = runCatching {
             val p = PerformanceSession.aggregate
@@ -58,6 +57,23 @@ internal class SpeedTestRunner(
         }.getOrDefault(emptyList())
         SpeedTestReport.format(contextLines(photos.size, media.size - photos.size), results,
             cancelled, total, passive)
+    }
+
+    private var stopRequested: () -> Boolean = { false }
+
+    /** Per-item failures of the current step: counted, and the first one kept whole (class, message, trace). */
+    private var missed = 0
+    private var firstMiss: Throwable? = null
+
+    private inline fun <T> attempt(block: () -> T?): T? = try {
+        block()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        if (e is VirtualMachineError && e !is OutOfMemoryError) throw e
+        missed++
+        if (firstMiss == null) firstMiss = e
+        null
     }
 
     private suspend fun step(
@@ -70,12 +86,12 @@ internal class SpeedTestRunner(
             }
             SpeedTestSteps.THUMBS -> if (sample.isEmpty()) null else ({
                 sample.count { r ->
-                    runCatching { context.contentResolver.loadThumbnail(Uri.parse(r.uri), Size(384, 384), null) }
-                        .getOrNull()?.also { it.recycle() } != null
+                    attempt { context.contentResolver.loadThumbnail(Uri.parse(r.uri), Size(384, 384), null) }
+                        ?.also { it.recycle() } != null
                 }
             })
             SpeedTestSteps.FULL_PHOTO -> if (sample.isEmpty()) null else ({
-                sample.take(3).count { r -> decode(r, 0)?.also { it.recycle() } != null }
+                sample.take(3).count { r -> attempt { decode(r, 0) }?.also { it.recycle() } != null }
             })
             SpeedTestSteps.PEOPLE_STATUS -> ({ people.status(galleryGrant); null })
             SpeedTestSteps.PEOPLE_REBUILD -> peopleEpoch()?.let { (reads, epoch) ->
@@ -97,45 +113,57 @@ internal class SpeedTestRunner(
                     }
                 })
             }
-            SpeedTestSteps.FACE_FIND -> if (sample.isEmpty()) null else faceFinder(sample.take(3))
+            SpeedTestSteps.FACE_FIND -> if (sample.isEmpty()) null else ({
+                val d = detector ?: OnnxFaceDetector.fromAssets(context.assets).also { detector = it }
+                var faces = 0
+                for (r in sample.take(3)) {
+                    val bitmap = attempt { decode(r, 1280) } ?: continue
+                    try { faces += d.detectFaces(bitmap).size } finally { bitmap.recycle() }
+                }
+                faces
+            })
             else -> null
         }
         if (op == null) return SpeedTestReport.Result(id, label, emptyList(), skipped = skipReason(id, photos))
+        missed = 0
+        firstMiss = null
+        try {
+            return measure(id, label, op)
+        } finally {
+            // The face model holds a native ONNX session: release it after its step, however the step ends.
+            detector?.close()
+            detector = null
+        }
+    }
+
+    private var detector: OnnxFaceDetector? = null
+
+    private fun measure(id: String, label: String, op: () -> Int?): SpeedTestReport.Result {
         val times = ArrayList<Double>()
         var items: Int? = null
         var failed: String? = null
         val n = if (id == SpeedTestSteps.LIBRARY || id == SpeedTestSteps.PEOPLE_REBUILD) max(1, rounds - 2) else rounds
         for (round in 0 until n) {
-            coroutineContext.ensureActive()
+            if (stopRequested()) break
             val t0 = SystemClock.elapsedRealtimeNanos()
             try {
                 items = op()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                // Raw reason: exception class and message (no paths are put in these messages by this code).
-                failed = e.javaClass.simpleName + (e.message?.let { ": $it" } ?: "")
+                if (e is VirtualMachineError && e !is OutOfMemoryError) throw e
+                // Whole record: class, message and trace.
+                failed = e.stackTraceToString()
                 break
             }
             times += (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
         }
-        return SpeedTestReport.Result(id, label, times, items, failed = failed)
+        return SpeedTestReport.Result(id, label, times, items, failed = failed,
+            missed = missed, firstMiss = firstMiss?.stackTraceToString())
     }
 
-    private fun faceFinder(photos: List<MediaRecord>): () -> Int? {
-        var detector: OnnxFaceDetector? = null
-        return {
-            val d = detector ?: OnnxFaceDetector.fromAssets(context.assets).also { detector = it }
-            var faces = 0
-            for (r in photos) {
-                val bitmap = decode(r, 1280) ?: continue
-                try { faces += d.detectFaces(bitmap).size } finally { bitmap.recycle() }
-            }
-            faces
-        }
-    }
-
-    private fun decode(r: MediaRecord, longEdge: Int): Bitmap? = try {
+    /** Throws on an unreadable photo, so [attempt] keeps the reason. */
+    private fun decode(r: MediaRecord, longEdge: Int): Bitmap =
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, Uri.parse(r.uri))) { d, info, _ ->
             d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             val w = info.size.width
@@ -145,7 +173,6 @@ internal class SpeedTestRunner(
                 d.setTargetSize(max(1, (w * s).toInt()), max(1, (h * s).toInt()))
             }
         }
-    } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
 
     private fun peopleEpoch() = galleryGrant?.let { grant ->
         val reads = people.identityPeopleReads(grant) ?: return@let null

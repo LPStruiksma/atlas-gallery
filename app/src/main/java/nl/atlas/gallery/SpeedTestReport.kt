@@ -18,7 +18,11 @@ internal object SpeedTestReport {
         val roundsMs: List<Double>,
         val items: Int? = null,
         val skipped: String? = null,
-        val failed: String? = null
+        /** Whole record (class, message, trace) of the error that stopped the step. */
+        val failed: String? = null,
+        /** Photos the step could not read, over all its rounds; [firstMiss] is the first one's whole record. */
+        val missed: Int = 0,
+        val firstMiss: String? = null
     )
 
     data class Stats(val min: Double, val median: Double, val max: Double)
@@ -48,7 +52,18 @@ internal object SpeedTestReport {
             append(" · ").append(r.roundsMs.size).append(if (r.roundsMs.size == 1) " round" else " rounds")
             r.items?.let { append(" · ").append(it).append(" items") }
         }
-        return head + body + (r.failed?.let { " · stopped: $it" } ?: "")
+        return head + body +
+            (if (r.missed > 0) " · ${r.missed} not read (see Problems)" else "") +
+            (r.failed?.let { " · stopped: " + it.lineSequence().first() + " (see Problems)" } ?: "")
+    }
+
+    /** Whole records of every failure, after the table, so the lines stay short. */
+    fun problems(results: List<Result>): String? {
+        val parts = results.flatMap { r ->
+            listOfNotNull(r.failed?.let { "${r.id} stopped:\n${it.trimEnd()}" },
+                r.firstMiss?.let { "${r.id} first of ${r.missed} not read:\n${it.trimEnd()}" })
+        }
+        return if (parts.isEmpty()) null else "Problems\n" + parts.joinToString("\n\n")
     }
 
     /**
@@ -69,6 +84,7 @@ internal object SpeedTestReport {
         append("Total: ").append(ms(totalMs)).append(if (cancelled) " (cancelled)" else "").append('\n')
         append('\n')
         results.forEach { append(line(it)).append('\n') }
+        problems(results)?.let { append('\n').append(it).append('\n') }
         if (passive.isNotEmpty()) {
             append("\nRecorded while using the app\n")
             passive.forEach { append(it.label).append(": ").append(it.value).append('\n') }

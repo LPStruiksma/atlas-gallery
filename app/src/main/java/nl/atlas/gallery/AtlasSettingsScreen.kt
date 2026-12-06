@@ -98,7 +98,7 @@ internal fun AtlasSettingsScreen(
     onExportUsage: () -> UsageExportFile.Result = { UsageExportFile.Result.NOTHING_RECORDED },
     onClearUsage: () -> Unit = {},
     /** BENCH-PHONE-0: runs the speed test (progress: step, steps, label) and returns the report; null hides the row. */
-    onRunSpeedTest: (suspend ((Int, Int, String) -> Unit) -> String)? = null,
+    onRunSpeedTest: (suspend (progress: (Int, Int, String) -> Unit, stop: () -> Boolean) -> String)? = null,
     onCopySpeedTest: (String) -> Unit = {},
     /** #675: release notes bundled by the signed release job; null in debug builds. */
     changelog: AtlasChangelog? = LocalContext.current.let { c -> remember(c) { AtlasChangelog.load(c) } }
@@ -138,15 +138,20 @@ internal fun AtlasSettingsScreen(
     var speedReport by remember { mutableStateOf<String?>(null) }
     var speedFailed by remember { mutableStateOf<String?>(null) }
     val settingsView = LocalView.current
-    fun startSpeedTest(runTest: suspend ((Int, Int, String) -> Unit) -> String) {
+    val speedStop = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    fun startSpeedTest(runTest: suspend ((Int, Int, String) -> Unit, () -> Boolean) -> String) {
         if (speedJob?.isActive == true) return
+        speedStop.set(false)
         speedReport = null
         speedFailed = null
         speedProgress = "Starting…"
         speedJob = speedScope.launch {
             settingsView.keepScreenOn = true
             try {
-                speedReport = runTest { step, steps, label -> speedProgress = "Step $step of $steps · $label" }
+                // Cancel is cooperative, so the steps already measured still come back as a report.
+                speedReport = runTest({ step, steps, label ->
+                    if (!speedStop.get()) speedProgress = "Step $step of $steps · $label"
+                }, { speedStop.get() })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
@@ -219,7 +224,7 @@ internal fun AtlasSettingsScreen(
                     androidx.compose.material3.LinearProgressIndicator(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                             .testTag("atlas-settings-speed-test-progress"))
-                    TextButton(onClick = { speedJob?.cancel() },
+                    TextButton(onClick = { speedStop.set(true); speedProgress = "Stopping after this round…" },
                         modifier = Modifier.testTag("atlas-settings-speed-test-cancel")) { Text("Cancel") }
                 }
                 speedFailed?.let {

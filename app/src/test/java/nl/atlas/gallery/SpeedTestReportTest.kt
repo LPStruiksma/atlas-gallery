@@ -31,8 +31,20 @@ class SpeedTestReportTest {
             SpeedTestReport.line(SpeedTestReport.Result("person_open", "Open the biggest person",
                 emptyList(), skipped = "People not ready")))
         val stopped = SpeedTestReport.line(SpeedTestReport.Result("face_find", "Find faces in 3 photos",
-            listOf(120.0), items = 2, failed = "FaceModelIntegrityFailure: pin mismatch"))
-        assertTrue(stopped, stopped.endsWith("1 round · 2 items · stopped: FaceModelIntegrityFailure: pin mismatch"))
+            listOf(120.0), items = 2, failed = "FaceModelIntegrityFailure: pin mismatch\n\tat Model.load(Model.kt:1)"))
+        assertTrue(stopped, stopped.endsWith(
+            "1 round · 2 items · stopped: FaceModelIntegrityFailure: pin mismatch (see Problems)"))
+    }
+
+    @Test fun unreadPhotosAreCountedAndTheirWholeRecordIsKept() {
+        val r = SpeedTestReport.Result("full_photo", "Open 3 photos at full size", listOf(50.0, 60.0, 55.0),
+            items = 2, missed = 3, firstMiss = "java.io.IOException: decoder failed\n\tat Decoder.decode(D.kt:9)")
+        assertTrue(SpeedTestReport.line(r).endsWith("3 rounds · 2 items · 3 not read (see Problems)"))
+        assertEquals("Problems\nfull_photo first of 3 not read:\njava.io.IOException: decoder failed\n" +
+            "\tat Decoder.decode(D.kt:9)", SpeedTestReport.problems(listOf(r)))
+        val text = SpeedTestReport.format(emptyList(), listOf(r), cancelled = false, totalMs = 1.0)
+        assertTrue(text.contains("\tat Decoder.decode(D.kt:9)"))
+        assertNull(SpeedTestReport.problems(listOf(r.copy(missed = 0, firstMiss = null))))
     }
 
     @Test fun reportStartsWithHeaderAndAppendsPassiveRowsAndDiagnostics() {
