@@ -1,6 +1,6 @@
 # PLACES-0: GPS visibility and offline place-name feasibility
 
-Status: **Part 1 accepted on API 35; Part 2 measured on public NL data (desktop), with two failed accuracy cases. Conditional GO for further offline feasibility; NO-GO for production city-level grouping as measured.** Unit: [#579](https://github.com/LPStruiksma/atlas-gallery/issues/579). Vision C [#100](https://github.com/LPStruiksma/atlas-gallery/issues/100), Vision F [#103](https://github.com/LPStruiksma/atlas-gallery/issues/103).
+Status: **Part 1 accepted on API 35; Part 2 measured on public NL and NL + BE data (desktop). Conditional GO for further offline feasibility (polygon/municipality-backed design); NO-GO for shipping proximity-only GeoNames class-P city grouping.** Unit: [#579](https://github.com/LPStruiksma/atlas-gallery/issues/579). Vision C [#100](https://github.com/LPStruiksma/atlas-gallery/issues/100), Vision F [#103](https://github.com/LPStruiksma/atlas-gallery/issues/103).
 
 ## Scope and evidence rules
 
@@ -52,26 +52,53 @@ python3 tools/places_geonames/test_places_geonames.py
 
 `prepare` keeps populated places (feature class P) with no population cutoff, records source URLs, byte sizes and SHA-256 of the inputs, row count, EN and NL alternate-name coverage and the filtered on-disk bytes in a manifest. `bench` reports accuracy per case kind (NL towns, coast, border, EN/NL labels), lookup latency p50/p95/p99 and peak memory. The query set `places_queries.json` is synthetic points beside public landmarks; the border and offshore cases must return no Dutch place. The lookup searches every occupied longitude bucket within a conservative great-circle latitude band, then applies the exact haversine distance and lower-ID tie break within the 15 km cutoff. It does not stop at an approximate grid ring; synthetic tests compare against brute force at high latitudes, poles and the antimeridian. EN/NL label cases require independent matches in the corresponding alternate-name fields (the primary name cannot substitute). The lookup has no administrative-border knowledge, so a point just across the border can still snap to a Dutch town. Border-aware classification would need boundary polygons and is out of scope here. Desktop Python numbers say nothing about phone latency, so a Kotlin check on the emulator or a phone is a follow-up.
 
+## 2b. Locality correction and adjacent-country (NL + BE) experiment
+
+**Result: MEASURED on public NL and NL + BE data (2026-12-06 UTC). Conditional GO for further offline feasibility (polygon/municipality-backed design); NO-GO for shipping proximity-only GeoNames class-P city grouping.** [Full raw download provenance, commands, stdout/stderr, and all case records](PLACES_0_PUBLIC_NL_BE_EVIDENCE.md). Host: `Linux-6.18.65-x86_64-with-glibc2.39`, Python `3.12.16`.
+
+Three locality resolution strategies were compared on both the preserved 9-case NL set (`places_queries.json`) and a 15-case NL + BE set (`places_queries_nl_be.json` adding Belgian cities, Dutch/Belgian border towns, and the Baarle-Hertog exclave):
+1. `baseline`: nearest class-`P` hit within 15 km (ties: lower `geonameid`).
+2. `feature_filtered`: exclude sub-locality/historical/abandoned/destroyed feature codes (`PPLX`, `PPLH`, `PPLCH`, `PPLQ`, `PPLW`), keeping all `PPL`, `PPLA*`, `PPLC`, `PPLG`, `PPLL`, `PPLF`, `PPLS` (no population cutoff, so small towns are retained).
+3. `admin_parent_mapped`: if the nearest hit is in `SUB_LOCALITY_CODES` or is a `pop == 0` `PPL`, promote to the highest-population non-sub-locality within 15 km sharing the same deepest non-empty admin tuple `(country, admin1, admin2, admin3, admin4)` (matching NL `admin2` municipalities and BE `admin4` municipalities), falling back to `feature_filtered` if none.
+
+| Dataset / Strategy | Index bytes (gz / raw) | Rows (EN / NL alts) | Load (s) / Peak heap | 20k lookup p50 / p95 / p99 (ms) | Accuracy | Failed cases (raw) |
+| --- | --- | --- | --- | --- | --- | --- |
+| **NL** `baseline` | 165,003 / 682,377 | 7,799 (1,096 / 1,379) | 0.264 / 6.15 MB | 1.600 / 2.876 / 3.206 | **7/9** | `town-maastricht` → `Binnenstad` (`PPLX`, id `13591987`); `label-en-nl-den-haag` → `Centrum` (`PPLX`, id `11525101`) |
+| **NL** `feature_filtered` | 165,003 / 682,377 | 7,799 (1,096 / 1,379) | 0.264 / 6.15 MB | 1.650 / 2.944 / 3.340 | **9/9** | None (`Maastricht` `PPLA`, `The Hague` `PPLG` en/nl, `Oost-Vlieland` `PPL` retained) |
+| **NL** `admin_parent_mapped` | 165,003 / 682,377 | 7,799 (1,096 / 1,379) | 0.264 / 6.15 MB | 1.667 / 2.991 / 3.354 | **9/9** | None |
+| **NL+BE** `baseline` | 402,363 / 1,863,932 | 20,472 (1,424 / 1,746) | 0.827 / 16.98 MB | 2.158 / 8.433 / 9.378 | **11/15** | `town-maastricht` (`Binnenstad`), `label-en-nl-den-haag` (`Centrum`), `be-liege` (`La Boverie` `PPL` pop=0, `tie_count=2` with `Amercoeur`), `border-baarle-hertog-exclave` (`Tommel` NL) |
+| **NL+BE** `feature_filtered` | 402,363 / 1,863,932 | 20,472 (1,424 / 1,746) | 0.827 / 16.98 MB | 2.248 / 8.638 / 9.724 | **13/15** | `be-liege` → `La Boverie` (`PPL` pop=0, `tie_count=2`); `border-baarle-hertog-exclave` → `Tommel` (`NL`, 0.74 km) |
+| **NL+BE** `admin_parent_mapped` | 402,363 / 1,863,932 | 20,472 (1,424 / 1,746) | 0.827 / 16.98 MB | 2.227 / 8.611 / 9.624 | **13/15** | `border-kanne-be` (`Neerkanne` `PPL` pop=0 over-promoted to `Riemst`, id `2788088`, 4.16 km); `border-baarle-hertog-exclave` (`Tommel` → `Baarle-Nassau` `NL`, 1.00 km) |
+
+Key findings from the NL + BE experiment:
+1. **Why `feature_filtered` is necessary but insufficient:** Excluding `PPLX`/`PPLH`/`PPLCH`/`PPLQ`/`PPLW` fixes the NL `PPLX` regressions (`Maastricht`, `Den Haag`) without dropping small towns (`Oost-Vlieland`, `Kanne`), **but** GeoNames BE tags urban neighborhoods of Liège (`La Boverie`, `Amercoeur`) as `PPL` (`pop=0`), so feature-code filtering alone still returns `La Boverie` instead of `Liège`.
+2. **Why `admin_parent_mapped` trades one error for another:** Promoting `pop == 0` `PPL` entries within the same deepest admin key fixes `La Boverie → Liège` (`en="Liège"`, `nl="Luik"`), **but** in rural Belgian municipalities (`BE/VLG/VLI/73/73066`) it over-promotes a valid village (`Neerkanne`, 0.51 km) to the municipality's largest town (`Riemst`, 4.16 km). Promoting only `SUB_LOCALITY_CODES` via admin parent avoids the rural over-promotion, at the cost of still missing `PPL`-tagged urban neighborhoods like `La Boverie`.
+3. **Proximity ≠ administrative containment:** Both `feature_filtered` and `admin_parent_mapped` fail `border-baarle-hertog-exclave` (`51.4385, 4.9295`, inside Belgium), snapping to `Tommel`/`Baarle-Nassau` in `NL` (0.74–1.00 km). Every result sets `containment_proven: false`: true country/state/municipality containment near borders and exclaves requires boundary polygons (e.g., GeoBoundaries, Natural Earth, or Kadaster), not a 15 km nearest-point lookup. <!-- guard: allow-public -->
+4. **Alternate-name coverage and fallback:** Independent EN/NL alternate names cover 14.1% / 17.7% of NL rows and 7.0% / 8.5% of NL+BE rows. Small towns (`Oost-Vlieland`, `Kanne`) have empty `en`/`nl` fields; UI must fall back to the primary `name` (marking translation coverage absent) and show unknown/ambiguous when near-ties or uncontained border hits occur.
+5. **Scale:** Adding BE (2.62× rows: 7,799 → 20,472) increased compressed index size 2.44× (165 KB → 402 KB), load time 3.13× (0.264 s → 0.827 s), Python heap peak 2.76× (6.15 MB → 16.98 MB), and p95 lookup latency ~3× (2.9 ms → 8.6 ms) due to dense `0.1°` latitude-band scanning. Global scale (~5M+ rows) and Android/Kotlin latency/memory remain unmeasured.
+
 ## 3. Index integration sketch
 
 At scan time, derive an optional place result by stable media key from the available location metadata, cache its dataset version and confidence, and update incrementally on new/changed files and dataset revisions. A place name is a derived, possibly ambiguous annotation; preserve the source coordinate's visibility/permission state and avoid inventing a locality when GPS is absent or redacted. One underlying record should serve Search place facets, viewer details, and later event/trip candidate grouping; do not fork the gallery's existing media index. Specify schema, invalidation, migrations, memory budget, and permission-denied behavior after feasibility measurements.
 
 ## 4. Decision and follow-up units
 
-**Decision: conditional GO for further offline feasibility; NO-GO for production city-level grouping as measured.** NL desktop size and speed are encouraging, but the two failed cases and incomplete alternate-name coverage remain unresolved. Non-NL/global size and scaling, state/country membership, near-border and coastal ambiguity, representative accuracy, and Android latency/memory are unmeasured. GPS for foreign-owned camera-roll media requires the original-read permission path shown above; no permission has been added. ATLAS-owned originals may be readable when they actually contain GPS, but this experiment does not establish that for every saved photo. Any `AndroidManifest.xml` or permission-flow change remains a separate protected-path PR for Lukas. Maps, map tiles, location network calls and reading real user photographs are outside this unit.
+**Decision: Conditional GO for further offline feasibility (polygon/municipality-backed design); NO-GO for shipping proximity-only GeoNames class-P city grouping in production.** Feature-code filtering resolves NL `PPLX` regressions (`Maastricht`, `Den Haag`), and admin-parent mapping resolves `PPL`-tagged urban neighborhoods (`Liège`), **but** proximity-only lookup fails international exclaves/borders (`Baarle-Hertog`), `pop == 0` promotion over-promotes rural villages (`Neerkanne → Riemst`), alternate-name coverage is incomplete (7–18%), and global scale plus Android/Kotlin performance remain unmeasured. GPS for foreign-owned camera-roll media requires the original-read permission path (`ACCESS_MEDIA_LOCATION`, tracked in [#1460](https://github.com/LPStruiksma/atlas-gallery/issues/1460)); no permission has been added here. Maps, map tiles, location network calls and reading real user photographs are outside this unit.
+
+Required attribution for any shipped GeoNames derivative: `GeoNames (CC BY 4.0) — https://www.geonames.org/export/`.
 
 Follow-up units, in order:
-1. Separate provenance fix: distinguish redacted/unavailable reads from genuine original (0.0, 0.0), with failing tests first. No implementation here.
-2. Proposed new correction experiment (Strategy to package): compare locality hierarchy, feature-code filtering and/or parent mapping without dropping small towns; retain both failed cases as regressions, test independent EN/NL fields, measure a representative adjacent-country input and scale. Explicitly distinguish nearest locality from actual administrative containment. Do not rerun the unchanged disposable probe.
-3. Separate permission decision: `ACCESS_MEDIA_LOCATION` (manifest plus runtime prompt, protected path), original reads, and declined-permission behavior; no new owner request in this evidence turn.
-4. If corrected accuracy and permission decisions are favourable, design and build the per-media-key place index from section 3, with Kotlin/Android latency and memory checks and explicit unknown/ambiguous results.
+1. Separate provenance fix: distinguish redacted/unavailable reads from genuine original `(0.0, 0.0)`, with failing tests first. No implementation here.
+2. Separate permission decision ([#1460](https://github.com/LPStruiksma/atlas-gallery/issues/1460)): `ACCESS_MEDIA_LOCATION` (manifest plus runtime prompt, protected path), original reads, and declined-permission behavior.
+3. Offline boundary-containment & spatial-index spike: evaluate lightweight country/admin1/admin2 polygon containment (e.g., GeoBoundaries / Natural Earth) paired with an Android-sized spatial index (R-tree / S2 / GeoHash) and explicit unknown/ambiguous border states, plus Kotlin/Android benchmark on emulator/device.
+4. If containment and Android performance are favourable, design and build the per-media-key place index from section 3.
 
 ## Reproduction checklist
 
 - [x] Reader test uses foreign-package (shell uid) insertion and synthetic EXIF GPS.
 - [x] Emulator result recorded (API 35, hosted run link above).
-- [x] GeoNames provenance and reproducible Python scripts in `tools/places_geonames/` (expanded regression suite passed on #1421 and the disposable probe).
-- [x] Actual public NL archive hashes, size, desktop latency, memory and nine synthetic-query outcomes recorded (two accuracy failures).
-- [ ] Corrected locality/label acceptance, adjacent-country/global scale, administrative containment and phone performance: outstanding.
+- [x] GeoNames provenance and reproducible Python scripts in `tools/places_geonames/` (expanded regression suite and multi-strategy comparison).
+- [x] Actual public NL and NL+BE archive hashes, size, desktop latency, memory, and 9-case NL + 15-case NL+BE outcomes recorded with raw failures preserved.
+- [ ] Boundary-polygon administrative containment, global scale, and Kotlin/Android performance: outstanding.
 - [x] `docs/product/ATLAS_VISION.md` Places row updated with only verified findings.
 - [x] Follow-up list, conditional go/no-go and unknowns written.
