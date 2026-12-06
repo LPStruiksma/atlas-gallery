@@ -31,7 +31,8 @@ import java.io.File
 
 /** VIDEO-E1: synthetic local media only; no personal photos or MediaStore mutation. */
 @RunWith(AndroidJUnit4::class)
-open class ViewerVideoErrorTest(private val fontScale: Float = 1f) {
+open class ViewerVideoErrorTest() {
+    protected open val fontScale: Float = 1f
     private val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val rules: RuleChain = RuleChain.outerRule(KeyboardRule()).around(S24DisplayRule())
         .around(DisplayPrefsRule(dark = true, fontScale = fontScale)).around(compose)
@@ -228,4 +229,6 @@ open class ViewerVideoErrorTest(private val fontScale: Float = 1f) {
 
 /** Run the same real viewer journey with system font scaling, not a mock label. */
 @RunWith(AndroidJUnit4::class)
-class ViewerVideoErrorLargeTextTest : ViewerVideoErrorTest(2f)
+class ViewerVideoErrorLargeTextTest : ViewerVideoErrorTest() {
+    override val fontScale: Float = 2f
+}
