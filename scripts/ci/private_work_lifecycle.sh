@@ -12,7 +12,7 @@ pw_old="2020-01-01 00:00:00"
 
 pw_ra() { adb shell run-as "$pw_pkg" "$@" | tr -d '\r'; }
 pw_pid() { adb shell pidof "$pw_pkg" 2>/dev/null | tr -d '\r' || true; }
-pw_dump() { adb shell uiautomator dump /sdcard/pw-ui.xml >/dev/null 2>&1; adb exec-out cat /sdcard/pw-ui.xml 2>/dev/null; }
+pw_dump() { adb shell uiautomator dump /data/local/tmp/pw-ui.xml >/dev/null 2>&1; adb exec-out cat /data/local/tmp/pw-ui.xml 2>/dev/null; }
 
 # Prints "x y" for the centre of the first node whose resource-id matches the regex $1.
 pw_find() {
