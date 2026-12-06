@@ -45,6 +45,9 @@ internal sealed class EditorSaveResult {
 
     /** Save over this source would change its format (HEIF and similar): offer Save as copy. */
     data class CopyRequired(val sourceMime: String, val copyFormat: AiEditImageFormat) : EditorSaveResult()
+
+    /** The opened version no longer matches the source; reopen and render again. */
+    data class SourceChanged(val reason: String) : EditorSaveResult()
 }
 
 /** Bound to the exact observed external version and the journal the user is reverting. */
@@ -70,6 +73,20 @@ internal data class ReopenedEdit(
     /** Legacy source URI fallback; new records always keep the actual base bytes. */
     val baseUri: Uri?,
 )
+
+/** The bytes decoded by the renderer and the version that must still exist at Save. */
+internal class OpenedEditorSource internal constructor(
+    val uri: Uri,
+    internal val identity: String,
+    internal val readableSha: String,
+    internal val originalSha: String?,
+    internal val rowVersion: String,
+    internal val record: EditorSaveStore.Entry?,
+    val recipe: EditRecipe?,
+    private val baseBytes: ByteArray,
+) {
+    fun renderBytes(): ByteArray = baseBytes.copyOf()
+}
 
 internal data class RecoveryConflict(val uri: Uri, val observedSha: String?, val reason: String)
 
@@ -106,8 +123,39 @@ internal class EditorSaver(
 
     // ------------------------------------------------------------------ public API
 
+    /**
+     * Open once, decode renderBytes(), and retain this snapshot through rendering and consent.
+     * A read-only fingerprint is retained even when the unredacted bytes are accessible.
+     */
+    suspend fun openSource(uri: Uri): OpenedEditorSource = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            recoverBlocking()
+            val identity = mediaIdentity(uri)
+            val version = sourceRowVersion(uri)
+            val readable = readPlain(uri)
+            val original = readOriginalOrNull(uri)
+            val readableSha = EditorSaveStore.sha256(readable)
+            check(mediaIdentity(uri) == identity && sourceRowVersion(uri) == version &&
+                EditorSaveStore.sha256(readPlain(uri)) == readableSha) {
+                "Media changed while opening editor source"
+            }
+            val current = original ?: readable
+            val record = store.entry(uri.toString())
+            check(record == null || record.state == EditorSaveStore.State.COMMITTED) {
+                "Unresolved editor transaction; recover before opening"
+            }
+            check(record == null || record.identity == identity &&
+                record.savedSha == EditorSaveStore.sha256(current)) {
+                "Media changed outside Atlas; cannot bind a stale recipe"
+            }
+            val base = if (record == null) current else checkNotNull(store.baseFile(uri.toString())).readBytes()
+            OpenedEditorSource(uri, identity, readableSha, original?.let(EditorSaveStore::sha256),
+                version, record, store.recipe(uri.toString()), base)
+        }
+    }
+
     suspend fun save(
-        source: Uri,
+        opened: OpenedEditorSource,
         image: EditedImageSource,
         recipe: EditRecipe,
         mode: SaveMode,
@@ -118,7 +166,7 @@ internal class EditorSaver(
         onSaved: (EditorSaveResult.Saved) -> Unit = {},
     ): EditorSaveResult {
         val result = withContext(Dispatchers.IO) {
-            mutex.withLock { saveBlocking(source, image, recipe, mode, keepLocation, copyRequestId) }
+            mutex.withLock { saveBlocking(opened, image, recipe, mode, keepLocation, copyRequestId) }
         }
         if (result is EditorSaveResult.Saved) withContext(Dispatchers.Main.immediate) {
             clearViewerMetadataCache()
@@ -199,23 +247,30 @@ internal class EditorSaver(
     // ------------------------------------------------------------------ save
 
     private fun saveBlocking(
-        source: Uri, image: EditedImageSource, recipe: EditRecipe,
+        opened: OpenedEditorSource, image: EditedImageSource, recipe: EditRecipe,
         mode: SaveMode, keepLocation: Boolean, copyRequestId: String?,
     ): EditorSaveResult {
+        val source = opened.uri
         recoverBlocking()
         val requestId = if (mode == SaveMode.COPY) requireNotNull(copyRequestId) { "Copy requires a stable request ID" } else null
         if (requestId != null) {
             require(requestId.isNotBlank())
             copyReceipt(source, recipe, requestId)?.let { return it }
         }
+        openedConflict(opened)?.let { return it }
         val facts = sourceFacts(source)
+        if (facts.identity != opened.identity) return EditorSaveResult.SourceChanged("MediaStore identity changed")
         val output = OutputFormat.forSource(facts.mime, Build.VERSION.SDK_INT)
         if (mode == SaveMode.IN_PLACE) {
             if (!output.inPlace) return EditorSaveResult.CopyRequired(facts.mime, output.format)
             writeConsent(source)?.let { return EditorSaveResult.NeedsWriteConsent(it) }
         }
+        // A consent round trip never replaces the open snapshot with a new one.
+        openedConflict(opened)?.let { return it }
         val current = if (mode == SaveMode.IN_PLACE) readWritable(source) else read(source)
-        check(mediaIdentity(source) == facts.identity) { "MediaStore item changed" }
+        if (opened.originalSha != null && EditorSaveStore.sha256(current) != opened.originalSha)
+            return EditorSaveResult.SourceChanged("Unredacted source digest changed")
+        openedConflict(opened)?.let { return it }
         val record = store.entry(source.toString())
         check(record == null || record.state == EditorSaveStore.State.COMMITTED) {
             "Unresolved editor transaction; recover before saving"
@@ -227,10 +282,32 @@ internal class EditorSaver(
         val recipeBase = if (unchanged) checkNotNull(store.baseFile(source.toString())).readBytes() else current
         val baseMime = if (unchanged) checkNotNull(record).baseMime else facts.mime
         val encoded = encode(recipeBase, facts.copy(mime = baseMime), image, recipe, output.format, keepLocation)
+        openedConflict(opened)?.let { return it }
         return when (mode) {
             SaveMode.IN_PLACE -> saveInPlace(source, facts, current, recipeBase, baseMime, encoded, recipe, output.format)
             SaveMode.COPY -> saveCopy(source, facts, recipeBase, baseMime, encoded, recipe, output.format,
                 checkNotNull(requestId))
+        }
+    }
+
+    private fun openedConflict(opened: OpenedEditorSource): EditorSaveResult.SourceChanged? {
+        return try {
+            val uri = opened.uri
+            val reason = when {
+                mediaIdentity(uri) != opened.identity -> "MediaStore identity changed"
+                store.entry(uri.toString()) != opened.record -> "Editor journal changed since open"
+                EditorSaveStore.sha256(readPlain(uri)) != opened.readableSha -> "Readable source digest changed"
+                opened.originalSha == null && sourceRowVersion(uri) != opened.rowVersion ->
+                    "MediaStore version changed while unredacted bytes were unavailable"
+                opened.originalSha != null &&
+                    readOriginalOrNull(uri)?.let(EditorSaveStore::sha256) != opened.originalSha ->
+                    "Original source digest changed or is no longer readable"
+                mediaIdentity(uri) != opened.identity -> "MediaStore identity changed during verification"
+                else -> null
+            }
+            reason?.let { EditorSaveResult.SourceChanged(it) }
+        } catch (failure: Exception) {
+            EditorSaveResult.SourceChanged(failure.toString())
         }
     }
 
@@ -645,6 +722,33 @@ internal class EditorSaver(
      * For copying/reopening only, without write access it falls back to `setRequireOriginal`, then to a plain (possibly
      * redacted) read; only Save as copy of another app's photo can land there.
      */
+    // The ordinary read mode stays constant on both sides of Android's write-consent prompt.
+    private fun readPlain(uri: Uri): ByteArray {
+        beforeRead(uri)
+        return resolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Cannot read $uri")
+    }
+
+    // Require-original may be denied to a read-only caller without ACCESS_MEDIA_LOCATION.
+    private fun readOriginalOrNull(uri: Uri): ByteArray? {
+        return try {
+            resolver.openInputStream(MediaStore.setRequireOriginal(uri))?.use { it.readBytes() }
+                ?: error("Cannot read original $uri")
+        } catch (_: SecurityException) {
+            null
+        } catch (_: UnsupportedOperationException) {
+            null
+        }
+    }
+
+    private fun sourceRowVersion(uri: Uri): String {
+        val columns = mutableListOf(MediaStore.Images.Media.DATE_MODIFIED, MediaStore.Images.Media.SIZE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) columns += MediaStore.Images.Media.GENERATION_MODIFIED
+        return resolver.query(MediaStore.setIncludePending(uri), columns.toTypedArray(), null, null, null)?.use { c ->
+            check(c.moveToFirst()) { "MediaStore version unavailable" }
+            columns.indices.joinToString(":") { c.getString(it).orEmpty() }
+        } ?: error("MediaStore version unavailable")
+    }
+
     private fun readWritable(uri: Uri): ByteArray {
         beforeRead(uri)
         return resolver.openFileDescriptor(uri, "rw")?.use { pfd ->
