@@ -4448,12 +4448,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             perfA1Probe?.photosActive(albumRoute == null)
                             onDispose { perfA1Probe?.photosActive(false) }
                         }
-                        LaunchedEffect(publishedGallery.epoch, CatalogSourceKey(visible)) {
-                            if (visible.isNotEmpty()) {
-                                withFrameNanos { }
-                                PerformanceSession.firstGridFrame()
-                            }
-                        }
                         // Observe the *drawn* Photos subtree, not its Compose
                         // publication. FrameMetrics must later match this vsync.
                         val perfA1PhotosContent: @Composable () -> Unit = {
