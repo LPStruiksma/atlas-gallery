@@ -456,8 +456,8 @@ class PicturesScaleIndexJourneyTest {
             "scale_index expected_ids_file=" + expectedFile.absolutePath +
                 " expected_count=" + tailIds.size + " expected_heading=" + title)
 
-        // LazyColumn composes only the viewport. The heading can be above the
-        // last visible row at scroll max, so do not require it or every tile.
+        // LazyColumn composes only the viewport. Neighboring days may share
+        // the viewport; require all six oldest-day tiles, not exclusivity.
         fun visibleTailIds(): Set<Long> =
             compose.onAllNodes(SemanticsMatcher("visible fixture media") { node ->
                 node.config.getOrNull(SemanticsProperties.TestTag)
@@ -509,7 +509,7 @@ class PicturesScaleIndexJourneyTest {
                     .fetchSemanticsNodes().isNotEmpty()
             }
             // The full index, not a first-viewport prefix, owns the day action.
-            // Reveal the heading only after the actual oldest day is witnessed.
+            // The six-tile oldest day fits within the composed tail viewport.
             compose.onNode(heading).assertExists()
             compose.onNode(heading).performClick()
             compose.waitUntil(120_000L) {
