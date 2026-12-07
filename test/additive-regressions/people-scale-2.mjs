@@ -18,8 +18,8 @@ const body = (name) => {
 // and persisted generation. A fresh process must rebuild from SQLite.
 assert.match(store, /private data class PublicationSeed\([\s\S]*val revision: Long,[\s\S]*val published: Int/);
 assert.match(body('cachedPublicationSeed'), /it\.epoch == epoch && it\.model == version && it\.revision == revision/);
-assert.match(body('cachedPublicationSeed'), /it\\.published == gen\\.published && it\\.sqliteChanges == sqliteChanges/);
-assert.match(body('publish'), /cachedPublicationSeed\(epoch, version, gen, revision\)/);
+assert.match(body('cachedPublicationSeed'), /it\.published == gen\.published && it\.sqliteChanges == sqliteChanges/);
+assert.match(body('publish'), /cachedPublicationSeed\(epoch, version, gen, revision, totalChanges\(db\)\)/);
 assert.match(body('publish'), /cached\?\.state[\s\S]*buildClusterState\(db, version, onlyMaterialized = true\)/);
 assert.match(body('publish'), /cached\?\.membership \?: membershipRows\(db, canonical = seed\)/);
 
@@ -32,6 +32,7 @@ assert.match(body('publish'), /"Cluster publication lost members"/);
 assert.match(body('publish'), /"Cluster publication fence was not cleared"/);
 assert.match(body('publishCommitted'), /val published = write \{ db -> publish\(db, epoch, force, scanFinished\) \}/);
 assert.match(body('publishCommitted'), /catch \(e: Throwable\) \{\s*publicationSeed = null\s*throw e/);
+assert.match(body('publishCommitted'), /sqliteChanges = totalChanges\(writableDatabase\)/);
 
 // Writes outside the publication must never retain a possibly stale seed.
 for (const name of ['commitSnapshot', 'invalidatePermissionScope', 'completeEmbeddings']) {
