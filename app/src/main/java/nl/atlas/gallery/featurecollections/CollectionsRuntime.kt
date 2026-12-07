@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import nl.atlas.gallery.MediaRecord
@@ -103,17 +105,27 @@ class CollectionsRuntime(
     private var ledger: CollectionLedger? = null
     @Volatile private var latest: CollectionsCatalogue? = null
     @Volatile private var background: Job? = null
+    @Volatile private var following: Job? = null
+    @Volatile private var closed = false
+    /** One refresh at a time: a resolution from an older catalogue is never applied after a newer one. */
+    private val refreshing = Mutex()
 
     /** Follows [catalogues]; null items (nothing showable) are skipped. A newer item cancels older work. */
     fun follow(catalogues: Flow<CollectionsCatalogue?>): Job = scope.launch(dispatcher) {
         catalogues.collectLatest { catalogue -> if (catalogue != null) refresh(catalogue) }
-    }
+    }.also { following = it }
 
     /** Resolves against [catalogue] and publishes its snapshot. Also the entry point after an album change. */
     suspend fun refresh(catalogue: CollectionsCatalogue) = withContext(dispatcher) {
         latest = catalogue
-        background?.cancel()
-        val ledger = ledgerOrNull() ?: return@withContext
+        refreshing.withLock { refreshLocked(catalogue) }
+    }
+
+    private suspend fun refreshLocked(catalogue: CollectionsCatalogue) {
+        // A newer catalogue arrived while this one waited for the lock.
+        if (latest !== catalogue || closed) return
+        background?.cancelAndJoinQuietly()
+        val ledger = ledgerOrNull() ?: return
         val context = coroutineContext
         val started = environment.elapsedMillis()
         val stored = ledger.refs()
@@ -148,7 +160,10 @@ class CollectionsRuntime(
         background = scope.launch(dispatcher) { backgroundPass(ledger, catalogue, rowChecks, byRef) }
     }
 
+    private suspend fun Job.cancelAndJoinQuietly() { cancel(); join() }
+
     private fun ledgerOrNull(): CollectionLedger? = synchronized(lock) {
+        if (closed) return null
         ledger ?: if (environment.ledgerExists()) environment.openLedger().also { ledger = it } else null
     }
 
@@ -257,10 +272,20 @@ class CollectionsRuntime(
     /** Waits for the current background pass (tests and diagnostics export). */
     suspend fun awaitBackground() { background?.join() }
 
+    /**
+     * Stops all work. The ledger is closed only once the running refresh and
+     * background pass have finished, so no query meets a closed database.
+     */
     fun close() {
-        background?.cancel()
-        synchronized(lock) { ledger?.close(); ledger = null }
+        closed = true
+        val jobs = listOfNotNull(following, background).filter { !it.isCompleted }
+        jobs.forEach { it.cancel() }
+        if (jobs.isEmpty()) { closeLedger(); return }
+        val remaining = java.util.concurrent.atomic.AtomicInteger(jobs.size)
+        jobs.forEach { job -> job.invokeOnCompletion { if (remaining.decrementAndGet() == 0) closeLedger() } }
     }
+
+    private fun closeLedger() = synchronized(lock) { ledger?.close(); ledger = null }
 
     companion object {
         const val FINGERPRINT_BATCH = 16

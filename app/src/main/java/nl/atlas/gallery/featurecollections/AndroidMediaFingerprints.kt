@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.MediaStore
 import android.util.Log
 import nl.atlas.gallery.MediaRecord
 import java.io.FileInputStream
@@ -22,11 +23,21 @@ object AndroidMediaFingerprints {
         if (context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) ==
             PackageManager.PERMISSION_GRANTED) MediaByteView.ORIGINAL else MediaByteView.REDACTED
 
+    /**
+     * Without [MediaStore.setRequireOriginal] Android hands out redacted bytes
+     * for files another app owns even when the permission is held, so the
+     * label would not match the bytes. The ORIGINAL view asks for the original.
+     */
+    private fun readUri(record: MediaRecord, view: MediaByteView): Uri {
+        val uri = Uri.parse(record.uri)
+        return if (view == MediaByteView.ORIGINAL) MediaStore.setRequireOriginal(uri) else uri
+    }
+
     /** Null with the raw reason logged when the file cannot be read right now. Call off the main thread. */
     fun of(context: Context, record: MediaRecord, view: MediaByteView, checkActive: () -> Unit = {}): MediaFingerprint? {
         if (view != currentView(context) || record.sizeBytes <= 0L) return null
         return try {
-            context.contentResolver.openFileDescriptor(Uri.parse(record.uri), "r")?.use { descriptor ->
+            context.contentResolver.openFileDescriptor(readUri(record, view), "r")?.use { descriptor ->
                 FileInputStream(descriptor.fileDescriptor).use { stream ->
                     val channel = stream.channel
                     // The provider's size can lag the file; a short sample then yields no fingerprint.

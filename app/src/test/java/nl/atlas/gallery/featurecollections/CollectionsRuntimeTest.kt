@@ -190,6 +190,16 @@ class CollectionsRuntimeTest {
     }
 
     @Test
+    fun afterCloseNothingIsOpenedAgain() {
+        val ledger = environment.ledger
+        ledger.createList("Trip", 1).also { ledger.add(it.id, listOf(photo(1)), 2) }
+        runtime.close()
+        refresh(catalogue(listOf(photo(1))))
+        assertEquals(0, environment.opened)
+        assertNull(runtime.snapshot.value)
+    }
+
+    @Test
     fun onlyAScanBoundCatalogueIsUsed() {
         val full = GalleryMediaGrant(images = true, videos = true, selected = false)
         val selected = GalleryMediaGrant(images = false, videos = false, selected = true)
