@@ -77,7 +77,7 @@ function squareGrid(t, T, y, seed, { selected = [] } = {}) {
 }
 
 function chooserTop(t, T, title = 'Change profile picture') {
-  let s = topRow(t, { leadName: 'Close (back arrow)', actions: [] });
+  let s = topRow(t, { leadName: 'Close (back arrow)', actions: [] }) + focus(1, 150, BY + 18);
   const tp = para(48, BY + 168, title, VW - 96, T.title, t.text);
   s += tp.svg;
   return { svg: s, y: BY + 168 + tp.h + 24 };
@@ -193,7 +193,7 @@ export function v04r(theme, t) {
     const p = page(T1, { count: null });
     const ly = p.id.bottom + 120;
     const R = 22 * DP, track = `<path d="M${VW / 2 - R * 0.891} ${ly + R * 0.6 - R * 0.6 * 0.454} A ${R} ${R * 0.6} 0 0 1 ${VW / 2 + R * 0.891} ${ly + R * 0.6 - R * 0.6 * 0.454}" fill="none" stroke="${t.muted}" stroke-opacity="0.7" stroke-width="8" stroke-linecap="round"/>`;
-    const s = p.svg + track + loadingArc(VW / 2, ly, t, 0.5) + navBar(t.ink);
+    const s = p.svg + track + loadingArc(VW / 2, ly, t, 0.5) + focus(5, VW / 2 + 130, ly - 20) + navBar(t.ink);
     add('08-page-loading', s, ['Back to People', 'Search in this person', 'More options', 'Avery, heading; double-tap to Edit name', 'Loading photos (announced once)'], [
       { h: 'State', items: ['items == null (Screen L179-L186): header and portrait show, the count is not known yet so it is not shown.', 'The 28 dp spinner becomes the v3 held sphere on its arc. No number, no invented progress, no banner.', 'Distinct from 09: loading has no count line at all.'] },
     ]);
@@ -223,7 +223,7 @@ export function v04r(theme, t) {
     s += text(72, c.y + bh / 2 + T2.nav.size * 0.35, 'Use automatic', { size: T2.nav.size, weight: 600, fill: t.text }) + target(24, c.y, VW - 48, bh, 'Use automatic') + focus(3, VW - 60, c.y + 20);
     s += chooserGrid(t, c.y + bh + 24, 6, { selected: 0, focusFrom: 4, tiles: 4 });
     add('11-chooser-200', s + focus(2, VW - 60, BY + 200) + navBar(t.ink), ['Close', 'Change profile picture', 'Use automatic', 'Selected profile picture, face 1', 'Choose profile picture, face 2', 'Choose profile picture, face 3', 'Choose profile picture, face 4'], [
-      { h: 'State', items: ['200% font. The chooser has no person name (title is "Change profile picture", Chooser L68), so the long name only affects 10.', 'Title wraps to two lines; "Use automatic" takes the full width. Face tiles keep their dp size; the grid scrolls.'] },
+      { h: 'State', items: ['200% font. The chooser has no person name (title is "Change profile picture", Chooser L68), so the long name only affects 10.', 'Title wraps to three lines; "Use automatic" takes the full width. Face tiles keep their dp size; the grid scrolls.'] },
     ]);
   }
   // 12 remove selection
@@ -269,7 +269,7 @@ export function v04r(theme, t) {
     s += filledButton(VW - 96 - 420, cy + ch - 192, 420, 'Yes', t, T1.nav) + target(VW - 96 - 420, cy + ch - 192, 420, 144, 'Yes');
     s += focus(7, 500, cy + ch - 182) + focus(8, VW - 110, cy + ch - 182);
     const g = squareGrid(t, T1, cy + ch + 30, 4);
-    add('14-no-name-same-person', s + g + navBar(t.ink), ['Back', 'Add name, heading; double-tap to name', 'Search', 'More', '3 photos', 'Same person? 4 more faces', 'No', 'Yes'], [
+    add('14-no-name-same-person', s + g + navBar(t.ink), ['Back', 'Search', 'More', 'Add name, heading; double-tap to name', '3 photos', 'Same person? 4 more faces', 'No', 'Yes'], [
       { h: 'State', items: ['Supersedes v04 c, now with the portrait. Unnamed person: the title reads "Add name" and opens naming (Screen L143, L327-L329). The open "Same person?" question sits under the header (#580, Screen L176).', 'Change profile picture is offered only with a person key and current faces (Route L442-L443).', 'Zero photos is now drawn in 09; loading in 08.'] },
     ]);
   }
