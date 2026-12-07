@@ -132,7 +132,10 @@ class ViewerExtendedDetailsEvidenceTest {
             rule.onNodeWithText("Details").assertIsDisplayed()
             val headerTop = rule.onNodeWithText("Details")
                 .getUnclippedBoundsInRoot().top.value
-            assertTrue("Details header at ${'
+            assertTrue(
+                "Details header must clear the top system inset plus 20 dp",
+                headerTop >= topSystemInsetDp + 20f - 1f
+            )
             rule.onNodeWithText("Camera-photo.jpg").assertExists()
             rule.onNodeWithText("DCIM/Camera").assertExists()
             rule.onNodeWithText("12.0 MP").assertExists()
