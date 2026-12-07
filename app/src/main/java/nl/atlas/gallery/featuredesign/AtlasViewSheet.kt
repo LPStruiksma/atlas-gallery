@@ -13,9 +13,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -38,12 +41,16 @@ data class AtlasViewSection(val title: String?, val choices: List<AtlasViewChoic
 @Composable
 fun AtlasViewSheet(sections: List<AtlasViewSection>, onDismiss: () -> Unit) {
     val height = LocalConfiguration.current.screenHeightDp.dp
+    // The sheet window provides its own density and direction; keep the caller's (font scale, RTL).
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
     ModalBottomSheet(onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         sheetMaxWidth = 600.dp,
         shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface) {
+      CompositionLocalProvider(LocalDensity provides density, LocalLayoutDirection provides direction) {
         Column(Modifier.fillMaxWidth().heightIn(max = height * 0.78f)
             .padding(horizontal = AtlasSpace.Gutter)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -64,6 +71,7 @@ fun AtlasViewSheet(sections: List<AtlasViewSection>, onDismiss: () -> Unit) {
                 }
             }
         }
+      }
     }
 }
 

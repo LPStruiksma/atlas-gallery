@@ -21,12 +21,14 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.awaitThat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -116,6 +118,7 @@ class One2PartsEvidenceTest {
         // The retained gallery navigation also exposes Search; scope to the header under test.
         fun headerAction(label: String) = compose.onNode(
             hasContentDescription(label) and hasAnyAncestor(hasTestTag("fixture-page-header")))
+        var confirmTextHeight = 0.dp
         for (isDark in listOf(false, true)) {
             val theme = if (isDark) "dark" else "light"
             compose.runOnIdle {
@@ -172,8 +175,16 @@ class One2PartsEvidenceTest {
             scrollTo("dates").assertIsDisplayed()
             compose.onNodeWithTag("one2-view-close").assertIsDisplayed()
             shot("end-$theme")
-            compose.runOnIdle { scale = 2f; rtl = true; sort = "File name" }
-            scrollTo("sort-File name").assertIsSelected()
+            compose.runOnIdle { sort = "File name" }
+            val ltrRow = scrollTo("sort-File name").getBoundsInRoot()
+            val ltrClose = compose.onNodeWithTag("one2-view-close").getBoundsInRoot()
+            assertTrue("LTR close sits at the end", ltrClose.left > ltrRow.left + (ltrRow.right - ltrRow.left) / 2)
+            compose.runOnIdle { scale = 2f; rtl = true }
+            val fontRow = scrollTo("sort-File name").assertIsSelected().getBoundsInRoot()
+            val rtlClose = compose.onNodeWithTag("one2-view-close").getBoundsInRoot()
+            // The sheet window must keep the caller's font scale and direction, not its own.
+            assertTrue("200% row taller than 100% row: ${fontRow.height} vs ${ltrRow.height}", fontRow.height > ltrRow.height)
+            assertTrue("RTL close sits at the start", rtlClose.right < fontRow.left + (fontRow.right - fontRow.left) / 2)
             shot("font-top-$theme")
             scrollTo("dates").assert(hasText("Timeline layout")).assertIsOn()
             shot("font-end-$theme")
@@ -205,6 +216,9 @@ class One2PartsEvidenceTest {
             shot("${prefix}expired-$theme")
             compose.runOnIdle { screen = "confirm" }
             compose.awaitThat("confirm open") { compose.onAllNodesWithText("Discard changes").fetchSemanticsNodes().isNotEmpty() }
+            val confirmText = compose.onNodeWithText("Your unsaved changes will be lost.").performScrollTo().assertIsDisplayed().getBoundsInRoot()
+            if (font == 1f) confirmTextHeight = confirmText.height
+            else assertTrue("200% dialog text taller than 100%: ${confirmText.height} vs $confirmTextHeight", confirmText.height > confirmTextHeight)
             compose.onNodeWithText("Discard changes").performScrollTo().assertIsDisplayed()
             shot("${prefix}confirm-$theme")
                 compose.onNodeWithText("Cancel").performScrollTo().performClick()
@@ -273,7 +287,9 @@ class One2PartsLandscapeEvidenceTest {
         for (isDark in listOf(false,true)) {
             compose.runOnIdle { dark = isDark }
             val theme = if (isDark) "dark" else "light"
-            compose.onNodeWithTag("sort-Date created").performScrollTo().assertIsDisplayed()
+            val row = compose.onNodeWithTag("sort-Date created").performScrollTo().assertIsDisplayed().getBoundsInRoot()
+            // 100% rows are 48 dp; a 200% row with 24 sp body text is taller.
+            assertTrue("landscape sheet row at 200%: ${row.height}", row.height > 56.dp)
             saveUiEvidence("one2-land-top-$theme.png")
             compose.onNodeWithTag("dates").performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("one2-view-close").assertIsDisplayed()
