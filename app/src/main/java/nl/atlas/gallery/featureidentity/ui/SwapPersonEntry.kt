@@ -47,6 +47,8 @@ import nl.atlas.gallery.featureidentity.engine.FaceBox
 import nl.atlas.gallery.featureidentity.engine.IdentityEditEngine
 import nl.atlas.gallery.featureidentity.engine.IdentityReferenceSet
 import nl.atlas.gallery.featureidentity.engine.TargetFace
+import nl.atlas.gallery.featureidentity.install.IdentityModelInstaller
+import nl.atlas.gallery.featureidentity.install.InstallProgress
 import nl.atlas.gallery.featureidentity.local.HyperSwapNetwork
 import nl.atlas.gallery.featureidentity.local.IdentityModelManifest
 import nl.atlas.gallery.featureidentity.local.IdentityModelStore
@@ -63,6 +65,8 @@ import nl.atlas.gallery.featureidentity.profile.PeopleReferenceSource
 import nl.atlas.gallery.featureidentity.profile.ReferenceFaceBox
 import nl.atlas.gallery.featureidentity.profile.ReferenceOrigin
 import nl.atlas.gallery.featureidentity.save.IdentityEditSave
+import nl.atlas.gallery.featureaiedit.save.AiEditSaveUncertainException
+import nl.atlas.gallery.featureaiedit.save.AiEditSaver
 import nl.atlas.gallery.featureidentity.target.TargetFaceCandidate
 import nl.atlas.gallery.featureidentity.target.TargetFaceDetection
 import nl.atlas.gallery.featureidentity.target.TargetFaceSelection
@@ -300,7 +304,8 @@ internal class AtlasSwapPersonHost(
     private val models = IdentityModelStore(app.noBackupFilesDir,
         // Downloads run from the IDS-19 installer (#619); this host never fetches.
         ModelFetcher { _, _ -> throw IOException("Model download is not available here") })
-    val engine: IdentityEditEngine by lazy { LocalFaceSwapEngine(app, HyperSwapNetwork.engineConfig(models)) }
+    val engine: IdentityEditEngine by lazy { LocalFaceSwapEngine(app, HyperSwapNetwork.engineConfig(models,
+        segmenterFactory = { nl.atlas.gallery.featureidentity.local.MultiClassFaceSegmenter.fromAssets(app.assets) })) }
     private val recents = app.getSharedPreferences("atlas_swap_person_recents", Context.MODE_PRIVATE)
     private var detected: List<TargetFaceCandidate>? = null
     private val picks = HashMap<String, Pick>()
@@ -438,10 +443,14 @@ internal class AtlasSwapPersonHost(
         else SwapSetupStatus.Needed(ceil(IdentityModelManifest.downloadBytes / 1_000_000.0).toInt())
 
     /**
-     * The downloader is IDS-19 (#619). Until it lands this host never fakes a successful install:
-     * it reports the download as not done, so the sheet stays honest.
+     * #1203: the user's Download / Try again starts the IDS-19 installer (#619) and follows its
+     * WorkManager run to the end. True only when every model file is verified on disk.
      */
-    override fun download(onProgress: (Float) -> Unit): Boolean = setupStatus() == SwapSetupStatus.Ready
+    override fun download(onProgress: (Float) -> Unit): Boolean {
+        if (setupStatus() == SwapSetupStatus.Ready) return true
+        IdentityModelInstaller.get(app).startAndAwait { state -> InstallProgress.fraction(state)?.let(onProgress) }
+        return setupStatus() == SwapSetupStatus.Ready
+    }
 
     // ---- S8 choose photos ----
 
@@ -581,7 +590,7 @@ internal class AtlasSwapPersonHost(
     }
 
     fun saver(vm: SwapPersonViewModel, originalUri: Uri): SwapPersonSaver =
-        SwapPersonSaver { candidate, profileId, variantId, parent, done ->
+        SwapPersonSaver { candidate, profileId, variantId, parent, acknowledgement, done ->
             vm.viewModelScope.launch(Dispatchers.IO) {
                 val outcome = try {
                     val ids = forSave(profileId, variantId) ?: error("Profile is gone")
@@ -596,12 +605,18 @@ internal class AtlasSwapPersonHost(
                             variantId = ids.second,
                             refinementParent = parent
                         ),
+                        acknowledgement = acknowledgement,
                         onRefresh = { android.os.Handler(android.os.Looper.getMainLooper()).post { ports.onRefresh() } }
                     )
                     SwapSaveOutcome.Saved(result.uri.toString())
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
+                } catch (uncertain: AiEditSaveUncertainException) {
+                    SwapSaveOutcome.Uncertain(uncertain.challenge)
+                } catch (failure: Exception) {
+                    AiEditSaver.reportAdapterFailure("IDENTITY_SAVE_ADAPTER_FAILED", failure,
+                        listOfNotNull(originalUri.toString(), candidate.file?.path, profileId, variantId,
+                            app.cacheDir.path, app.filesDir.path))
                     SwapSaveOutcome.Failed
                 }
                 done(outcome)

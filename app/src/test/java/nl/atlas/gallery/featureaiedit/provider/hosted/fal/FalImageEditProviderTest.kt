@@ -29,6 +29,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 import java.util.Base64
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -77,10 +78,11 @@ private class FalHarness(val queue: FakeFalQueue = FakeFalQueue()) : AutoCloseab
         key: String? = FAKE_KEY,
         model: FalModel = FalModel.forEndpoint(queue.app),
         timing: FalTiming = FalTiming(pollWaitMs = 50, statusIntervalMs = 10, connectTimeoutMs = 1_000,
-            readTimeoutMs = 2_000, callTimeoutMs = 5_000, jobTimeoutMs = 10_000)
+            readTimeoutMs = 2_000, callTimeoutMs = 5_000, jobTimeoutMs = 10_000),
+        executor: Executor? = null
     ) = FalImageEditProvider(
         model = model, apiKey = { key }, images = loader, outputDirectory = output,
-        exchange = TransportFalExchange(server.transport()), timing = timing
+        exchange = TransportFalExchange(server.transport()), timing = timing, executor = executor
     )
 
     fun calls(method: String) = server.requests.filter { it.method == method }
@@ -107,8 +109,79 @@ private fun request(
 
 class FalImageEditProviderContractTest : ImageEditProviderContract() {
     private val harnesses = mutableListOf<FalHarness>()
+    private var streamingHarness: FalHarness? = null
+    private var streamingBudget = 0
+    private var streamingStartAfter = 0
+    private var streamingPending = 0
+    private var streamingStarted = false
 
     @After fun closeAll() = harnesses.forEach { it.close() }
+
+    // Match the existing fal-specific streaming test's 200 x 50 ms bounded wait.
+    // Starting the real worker only after an observed Pending makes that observation
+    // independent of whether the caller or worker is scheduled first.
+    override fun streamCancellableFixture(onEvent: (JobSnapshot) -> Unit): EditOutcome =
+        streamWithDeferredWorker(maxPolls = 200, startAfterPending = 1, onEvent = onEvent)
+
+    private fun streamWithDeferredWorker(
+        maxPolls: Int,
+        startAfterPending: Int,
+        onEvent: (JobSnapshot) -> Unit
+    ): EditOutcome {
+        val h = FalHarness(cancellableQueue()).also { harnesses.add(it) }
+        streamingHarness = h
+        streamingBudget = maxPolls
+        streamingStartAfter = startAfterPending
+        streamingPending = 0
+        streamingStarted = false
+        var task: Runnable? = null
+        val job = h.provider(executor = Executor { task = it }).submit(request())
+        return job.stream(maxPolls = maxPolls) { event ->
+            onEvent(event)
+            if (event is JobSnapshot.Pending && ++streamingPending == startAfterPending) {
+                val worker = checkNotNull(task)
+                task = null
+                streamingStarted = true
+                Thread(worker, "fal-contract-deferred-worker").apply { isDaemon = true; start() }
+            }
+        }
+    }
+
+    override fun streamingFixtureTrace(): String {
+        val h = checkNotNull(streamingHarness)
+        val requests = synchronized(h.server.requests) {
+            h.server.requests.map { "${it.method} ${it.host}${it.path}" }
+        }
+        return "maxPolls=$streamingBudget startAfterPending=$streamingStartAfter " +
+            "pending=$streamingPending workerStarted=$streamingStarted requests=$requests"
+    }
+
+    @Test fun streamingBudgetSurvivesControlledWorkerSchedulingDelay() {
+        // Withhold the worker until seven Pending observations. Six polls must time out
+        // before any provider I/O; no sleep or host scheduling assumption decides this case.
+        val shortEvents = mutableListOf<JobSnapshot>()
+        val short = streamWithDeferredWorker(maxPolls = 6, startAfterPending = 7) { shortEvents.add(it) }
+        val shortTrace = "outcome=$short events=$shortEvents ${streamingFixtureTrace()}"
+        assertEquals(shortTrace, EditOutcome.Failed(FailureKind.TIMEOUT, retryable = true), short)
+        assertEquals(shortTrace, List(6) { JobSnapshot.Pending() } + JobSnapshot.Completed(short), shortEvents)
+        assertFalse(shortTrace, streamingStarted)
+        assertTrue(shortTrace, checkNotNull(streamingHarness).server.requests.isEmpty())
+
+        // Same actual fal queue and delayed worker, but a success budget that can reach it.
+        val events = mutableListOf<JobSnapshot>()
+        val result = streamWithDeferredWorker(maxPolls = 200, startAfterPending = 7) { events.add(it) }
+        val trace = "outcome=$result events=$events ${streamingFixtureTrace()}"
+        assertTrue(trace, result is EditOutcome.Success)
+        assertTrue(trace, events.take(7).size == 7 && events.take(7).all { it is JobSnapshot.Pending })
+        assertEquals(trace, 1, events.count { it is JobSnapshot.Completed })
+        assertEquals(trace, JobSnapshot.Completed(result), events.last())
+        val h = checkNotNull(streamingHarness)
+        assertTrue(trace, h.calls("GET").count { it.path.endsWith("/status") } >= 3)
+        assertTrue(trace, h.calls("PUT").isEmpty())
+    }
+
+    private fun cancellableQueue() =
+        FakeFalQueue(statuses = listOf("IN_QUEUE", "IN_PROGRESS", "COMPLETED"), statusDelayMs = 60)
 
     override fun providerFor(fixture: Fixture): ImageEditProvider {
         val queue = when (fixture) {
@@ -118,7 +191,7 @@ class FalImageEditProviderContractTest : ImageEditProviderContract() {
             })
             Fixture.FAILURE -> FakeFalQueue(submit = { FakeResponse(200, dropConnection = true) })
             Fixture.SLOW_ASYNC -> FakeFalQueue(statuses = listOf("IN_QUEUE"))
-            Fixture.CANCELLABLE_ASYNC -> FakeFalQueue(statuses = listOf("IN_QUEUE", "IN_PROGRESS", "COMPLETED"), statusDelayMs = 60)
+            Fixture.CANCELLABLE_ASYNC -> cancellableQueue()
         }
         return FalHarness(queue).also { harnesses.add(it) }.provider()
     }
@@ -378,6 +451,137 @@ class FalImageEditProviderTest {
             assertTrue(h.server.requests.isEmpty())
             assertTrue(FalModel.CATALOG.any { it.openWeights })
             assertEquals(FalModel.QWEN_EDIT, FalModel.DEFAULT)
+        }
+    }
+}
+
+/** #431 rev 4 row 6 and addendum A3/A4: send boundary, durable request id, resume without POST. */
+class FalRecoveryTest {
+    private class RecordingJournal(private val allow: Boolean = true) : nl.atlas.gallery.featureaiedit.provider.SubmitJournal {
+        val events = mutableListOf<String>()
+        var handle: nl.atlas.gallery.featureaiedit.provider.RemoteHandle? = null
+        override fun beforeSend(): Boolean { events += "beforeSend"; return allow }
+        override fun remoteAccepted(handle: nl.atlas.gallery.featureaiedit.provider.RemoteHandle) {
+            events += "accepted"; this.handle = handle
+        }
+    }
+
+    @Test fun journalSeesSendBoundaryThenValidatedIdBoundToProviderAndEndpoint() {
+        FalHarness(FakeFalQueue(statuses = listOf("COMPLETED"))).use { h ->
+            val journal = RecordingJournal()
+            val provider = h.provider()
+            assertEquals(nl.atlas.gallery.featureaiedit.provider.RemoteRecovery.QUERY_BY_PERSISTED_ID,
+                provider.capabilities().remoteRecovery)
+            val outcome = provider.submit(request(), journal).await(maxPolls = 200)
+            assertTrue(outcome.toString(), outcome is EditOutcome.Success)
+            assertEquals(listOf("beforeSend", "accepted"), journal.events)
+            val handle = journal.handle!!
+            assertEquals(provider.id, handle.providerId)
+            assertEquals("fal-ai/qwen-image-edit-2511", handle.endpoint)
+            assertEquals("req-1", handle.remoteId)
+            assertNull("the adapter never fingerprints or stores the key", handle.keyFingerprint)
+            assertFalse(handle.toString().contains("req-1"))
+        }
+    }
+
+    @Test fun refusedSendStopsBeforeAnyRequest() {
+        FalHarness().use { h ->
+            val outcome = h.provider().submit(request(), RecordingJournal(allow = false)).await(maxPolls = 200)
+            assertEquals(EditOutcome.Cancelled, outcome)
+            assertTrue(h.server.requests.isEmpty())
+        }
+    }
+
+    @Test fun lostSubmitReplyIsUncertainAndNeverReplayed() {
+        FalHarness(FakeFalQueue(submit = { FakeResponse(200, dropConnection = true) })).use { h ->
+            val journal = RecordingJournal()
+            val failed = h.provider().submit(request(), journal).await(maxPolls = 200) as EditOutcome.Failed
+            assertEquals(nl.atlas.gallery.featureaiedit.provider.Delivery.UNCERTAIN, failed.delivery)
+            assertEquals(listOf("beforeSend"), journal.events)
+            assertEquals(1, h.calls("POST").size)
+        }
+    }
+
+    @Test fun answeredSubmitRefusalsAreDefiniteAndRateLimitIsNotCredit() {
+        for ((status, kind) in listOf(402 to FailureKind.BILLING, 429 to FailureKind.QUOTA, 401 to FailureKind.AUTH)) {
+            FalHarness(FakeFalQueue(submit = { FakeResponse.json("""{"detail":"synthetic"}""", status) })).use { h ->
+                val failed = h.provider().submit(request(), RecordingJournal()).await(maxPolls = 200) as EditOutcome.Failed
+                assertEquals(kind, failed.kind)
+                assertEquals(nl.atlas.gallery.featureaiedit.provider.Delivery.ANSWERED, failed.delivery)
+            }
+        }
+    }
+
+    @Test fun completedWithNoImagesIsUncertainAndKeepsTheChargeWarning() {
+        FalHarness(FakeFalQueue(statuses = listOf("COMPLETED"),
+            result = { FakeResponse.json("""{"images":[],"has_nsfw_concepts":[],"seed":1}""") })).use { h ->
+            val journal = RecordingJournal()
+            val failed = h.provider().submit(request(), journal).await(maxPolls = 200) as EditOutcome.Failed
+            assertEquals("NO_IMAGE", failed.message)
+            assertEquals(nl.atlas.gallery.featureaiedit.provider.Delivery.UNCERTAIN, failed.delivery)
+            assertEquals(listOf("beforeSend", "accepted"), journal.events)
+            assertEquals(1, h.calls("POST").size)
+            // With the saved id this is the recoverable outcome-unknown card, never a free "couldn't make it".
+            val issue = nl.atlas.gallery.featureaiedit.engine.AiEditIssue.classify(failed, remoteSaved = true)
+            assertEquals(nl.atlas.gallery.featureaiedit.engine.AiEditIssue.UNKNOWN_RECOVERABLE, issue)
+            assertTrue(issue!!.mayHaveCharged)
+            assertEquals(nl.atlas.gallery.featureaiedit.engine.AiEditIssue.UNKNOWN_NONRECOVERABLE,
+                nl.atlas.gallery.featureaiedit.engine.AiEditIssue.classify(failed, remoteSaved = false))
+        }
+    }
+
+    @Test fun failureAfterAcceptanceIsUncertainEvenForAnsweredStatus() {
+        FalHarness(FakeFalQueue(statuses = listOf("COMPLETED"), result = { FakeResponse.json("{}", 402) })).use { h ->
+            val failed = h.provider().submit(request(), RecordingJournal()).await(maxPolls = 200) as EditOutcome.Failed
+            assertEquals(nl.atlas.gallery.featureaiedit.provider.Delivery.UNCERTAIN, failed.delivery)
+        }
+    }
+
+    @Test fun resumeQueriesTheSavedIdWithoutAnyPost() {
+        FalHarness(FakeFalQueue(statuses = listOf("IN_PROGRESS", "COMPLETED"))).use { h ->
+            val provider = h.provider()
+            val handle = nl.atlas.gallery.featureaiedit.provider.RemoteHandle(provider.id, "fal-ai/qwen-image-edit-2511", "req-1")
+            val outcome = provider.resume(handle)!!.await(maxPolls = 200)
+            assertTrue(outcome.toString(), outcome is EditOutcome.Success)
+            assertTrue(h.calls("POST").isEmpty())
+            assertTrue(h.calls("GET").any { it.path == "/fal-ai/qwen-image-edit-2511/requests/req-1/status" })
+        }
+    }
+
+    @Test fun resumeRefusesForeignOrMalformedHandles() {
+        FalHarness().use { h ->
+            val provider = h.provider()
+            val ok = nl.atlas.gallery.featureaiedit.provider.RemoteHandle(provider.id, "fal-ai/qwen-image-edit-2511", "req-1")
+            assertNull(provider.resume(ok.copy(providerId = "gemini:gemini-3.1-flash-image")))
+            assertNull(provider.resume(ok.copy(endpoint = "fal-ai/flux-pro/kontext")))
+            assertNull(provider.resume(ok.copy(remoteId = "../other")))
+            assertNull(provider.resume(ok.copy(candidates = 0)))
+            assertTrue(h.server.requests.isEmpty())
+        }
+    }
+
+    @Test fun resumeLookupRefusedOrKeyRemovedIsCannotCheckNeverWrongKey() {
+        for (status in listOf(401, 403, 404)) {
+            FalHarness(FakeFalQueue(statuses = listOf("COMPLETED"))).use { h ->
+                val server = FakeProviderServer { FakeResponse.json("{}", status) }
+                server.use {
+                    val provider = FalImageEditProvider(model = FalModel.QWEN_EDIT, apiKey = { FAKE_KEY }, images = h.loader,
+                        outputDirectory = h.output, exchange = TransportFalExchange(server.transport()),
+                        timing = FalTiming(pollWaitMs = 50, statusIntervalMs = 10, connectTimeoutMs = 1_000,
+                            readTimeoutMs = 2_000, callTimeoutMs = 5_000, jobTimeoutMs = 10_000))
+                    val handle = nl.atlas.gallery.featureaiedit.provider.RemoteHandle(provider.id, "fal-ai/qwen-image-edit-2511", "req-1")
+                    val failed = provider.resume(handle)!!.await(maxPolls = 200) as EditOutcome.Failed
+                    assertEquals("status $status", FailureKind.CANNOT_CHECK, failed.kind)
+                    assertTrue(server.requests.none { it.method == "POST" })
+                }
+            }
+        }
+        FalHarness().use { h ->
+            val provider = h.provider(key = null)
+            val handle = nl.atlas.gallery.featureaiedit.provider.RemoteHandle(provider.id, "fal-ai/qwen-image-edit-2511", "req-1")
+            val failed = provider.resume(handle)!!.await(maxPolls = 200) as EditOutcome.Failed
+            assertEquals(FailureKind.CANNOT_CHECK, failed.kind)
+            assertTrue(h.server.requests.isEmpty())
         }
     }
 }

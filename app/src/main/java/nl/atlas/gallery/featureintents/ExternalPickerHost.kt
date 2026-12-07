@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -63,6 +64,8 @@ import nl.atlas.gallery.GalleryViewModel
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.collectAsIdentityState
+import nl.atlas.gallery.featurealbums.AlbumBucketKey
+import nl.atlas.gallery.featurealbums.HiddenAlbums
 import nl.atlas.gallery.featurealbums.AlbumMediaFilter
 import nl.atlas.gallery.featurealbums.AlbumRoute
 import nl.atlas.gallery.featurealbums.AlbumSort
@@ -93,6 +96,9 @@ internal object ExternalPickerTags {
     const val ERROR = "atlas-picker-error"
 }
 
+/** The picker's three ways in: everything, by album, by person (#1477). */
+internal enum class PickerTab { PICTURES, ALBUMS, PEOPLE }
+
 /**
  * The choice survives rotation (a ViewModel, never a saved Bundle), and is
  * dropped with the Activity: a cancelled or finished pick leaves nothing behind.
@@ -100,7 +106,10 @@ internal object ExternalPickerTags {
 internal class ExternalPickViewModel : ViewModel() {
     var chosen by mutableStateOf(emptyList<String>())
     var albumRoute by mutableStateOf<AlbumRoute?>(null)
-    var albumsTab by mutableStateOf(false)
+    var tab by mutableStateOf(PickerTab.PICTURES)
+    /** #1477: the open person (People tab), by key; never saved outside this ViewModel. */
+    var personKey by mutableStateOf<String?>(null)
+    var peopleQuery by mutableStateOf("")
     /** "Some items can't be used": kept across rotation like the choice it explains. */
     var error by mutableStateOf<String?>(null)
 }
@@ -138,10 +147,25 @@ internal fun ExternalPickerHost(
     }
     // Same start as the library: show the cached catalogue at once and bind a
     // fresh scan to the current grant; a narrowed or lost grant drops the list.
+    val hiddenStore = remember(context) { HiddenAlbums.preferences(context) }
+    var hidden by remember(hiddenStore) { mutableStateOf(HiddenAlbums.read(hiddenStore)) }
+    fun refreshHidden() {
+        val current = HiddenAlbums.read(hiddenStore)
+        hidden = current
+        // Revoke the stored route as well as the offer; unhiding must not reopen it.
+        pick.albumRoute = pickerVisibleAlbumRoute(pick.albumRoute, current)
+    }
+    DisposableEffect(hiddenStore) {
+        val listener = HiddenAlbums.listener { refreshHidden() }
+        hiddenStore.registerOnSharedPreferenceChangeListener(listener)
+        refreshHidden()
+        onDispose { hiddenStore.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     val lifecycle = LocalLifecycleOwner.current
-    DisposableEffect(lifecycle, vm) {
+    DisposableEffect(lifecycle, vm, hiddenStore) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                refreshHidden()
                 val current = readGalleryMediaGrant(context)
                 grants = current
                 when {
@@ -157,16 +181,24 @@ internal fun ExternalPickerHost(
     }
 
     val filter = request.filter
-    // Only the requested kind, newest first; 150k rows are filtered off the main thread.
-    val offered by produceState<List<MediaRecord>?>(null, inventory.items, filter) {
+    val source = inventory.items
+    val people = rememberPickerPeople(grants, inventory)
+    // A person who is hidden, renamed away or removed while open closes (#1477).
+    val visiblePerson = pickerVisiblePerson(pick.personKey, people.people)
+    val hiddenSnapshot = hidden
+    // Also guard the rendered route during initial composition or preference refresh.
+    val visibleRoute = pickerVisibleAlbumRoute(pick.albumRoute, hiddenSnapshot)
+    // Revoke the old offer immediately, even while a replacement is computing.
+    val result by produceState<PickerOffer?>(null, PickerSourceKey(source), filter, hiddenSnapshot) {
         value = withContext(Dispatchers.Default) {
             val job = coroutineContext
-            inventory.items.filterIndexed { index, record ->
-                if ((index and 1023) == 0) job.ensureActive()
-                filter.offers(record.isVideo)
-            }.sortedWith(compareByDescending<MediaRecord> { it.takenAtMillis }.thenByDescending { it.id })
+            PickerOffer(source, filter, hiddenSnapshot,
+                pickerOfferedMedia(source, filter, hiddenSnapshot) { job.ensureActive() })
         }
     }
+    val offered = result?.takeIf {
+        it.source === source && it.filter == filter && it.hidden == hiddenSnapshot
+    }?.items
     // A chosen item that disappears (deleted, grant narrowed) leaves the choice.
     LaunchedEffect(offered) {
         val now = offered ?: return@LaunchedEffect
@@ -182,12 +214,31 @@ internal fun ExternalPickerHost(
     }
     fun done() {
         val chosen = pick.chosen
-        if (resolving || !PickResultPlanner.doneEnabled(request, chosen.size)) return
+        if (offered == null || resolving || !PickResultPlanner.doneEnabled(request, chosen.size)) return
         resolving = true
         scope.launch {
             val resolver = context.applicationContext.contentResolver
-            val usable = withContext(Dispatchers.IO) { chosen.filter { usableForCaller(resolver, it, filter) } }
+            val currentHidden = HiddenAlbums.read(hiddenStore)
+            val currentSource = vm.publishedInventory.value.items
+            val allowed = withContext(Dispatchers.Default) {
+                val job = coroutineContext
+                val selected = chosen.toHashSet()
+                val records = currentSource.filterIndexed { index, record ->
+                    if ((index and 1023) == 0) job.ensureActive()
+                    record.uri in selected && filter.offers(record.isVideo)
+                }
+                HiddenAlbums.filterPhotos(records, currentHidden).mapTo(HashSet()) { it.uri }
+            }
+            val usable = withContext(Dispatchers.IO) {
+                chosen.filter { it in allowed && usableForCaller(resolver, it, filter) }
+            }
             resolving = false
+            // Do not return an offer checked against a superseded privacy state.
+            if (HiddenAlbums.read(hiddenStore) != currentHidden ||
+                vm.publishedInventory.value.items !== currentSource || pick.chosen != chosen) {
+                pick.error = PickCopy.SOME_UNAVAILABLE
+                return@launch
+            }
             if (usable.size != chosen.size) {
                 // Keep the picker open with what still works; never return a partial set.
                 pick.chosen = usable
@@ -200,7 +251,8 @@ internal fun ExternalPickerHost(
 
     BackHandler {
         when {
-            pick.albumRoute != null -> pick.albumRoute = null
+            visibleRoute != null -> pick.albumRoute = null
+            visiblePerson != null -> pick.personKey = null
             else -> onFinish(null)
         }
     }
@@ -208,29 +260,38 @@ internal fun ExternalPickerHost(
     ExternalPickerFrame(
         request = request,
         hasAccess = grants.hasAny,
-        albumsTab = pick.albumsTab,
+        tab = pick.tab,
         error = pick.error,
-        chosenCount = pick.chosen.size,
+        chosenCount = if (offered == null) 0 else pick.chosen.size,
         resolving = resolving,
         onAllowAccess = { permission.launch(necessaryPermissions()) },
-        onAlbumsTab = {
-            pick.albumsTab = it
+        onTab = {
+            pick.tab = it
             pick.albumRoute = null
+            pick.personKey = null
         },
         onCancel = { onFinish(null) },
         onDone = ::done
     ) {
-        val items = offered
-        when {
-            items == null || (items.isEmpty() && (busy || inventory.fromCache)) ->
-                AtlasGalleryLoading(bottomInset = 0.dp)
-            items.isEmpty() -> PickerEmpty(filter)
-            pick.albumsTab && pick.albumRoute == null -> PickerAlbums(items) { pick.albumRoute = it }
-            else -> {
-                val route = pick.albumRoute
-                PickerGrid(
+        key(hiddenSnapshot) {
+            val items = offered
+            when {
+                items == null || (items.isEmpty() && (busy || inventory.fromCache)) ->
+                    AtlasGalleryLoading(bottomInset = 0.dp)
+                items.isEmpty() -> PickerEmpty(filter)
+                pick.tab == PickerTab.PEOPLE && visiblePerson == null -> PickerPeopleList(
+                    people = people.people,
+                    available = people.available,
+                    query = pick.peopleQuery,
+                    onQueryChange = { pick.peopleQuery = it },
+                    onOpen = { pick.personKey = it.key },
+                    avatar = people.avatar
+                )
+                pick.tab == PickerTab.PEOPLE && visiblePerson != null -> PickerPersonGrid(
                     items = items,
-                    route = route,
+                    person = visiblePerson,
+                    mediaUris = people.mediaUris,
+                    peopleRevision = people.revision,
                     epoch = inventory.epoch,
                     chosen = pick.chosen,
                     allowMultiple = request.allowMultiple,
@@ -239,12 +300,59 @@ internal fun ExternalPickerHost(
                         pick.error = null
                         pick.chosen = PickSelection.replaced(pick.chosen, newSet, shown, request.allowMultiple)
                     },
-                    onAlbumBack = { pick.albumRoute = null }
+                    onBack = { pick.personKey = null }
                 )
+                pick.tab == PickerTab.ALBUMS && visibleRoute == null -> PickerAlbums(items) {
+                    // A callback from an old card must not restore a just-hidden route.
+                    pick.albumRoute = pickerVisibleAlbumRoute(it, HiddenAlbums.read(hiddenStore))
+                }
+                else -> {
+                    PickerGrid(
+                        items = items,
+                        route = visibleRoute.takeIf { pick.tab == PickerTab.ALBUMS },
+                        epoch = inventory.epoch,
+                        chosen = pick.chosen,
+                        allowMultiple = request.allowMultiple,
+                        onToggle = ::toggle,
+                        onReplace = { newSet, shown ->
+                            pick.error = null
+                            pick.chosen = PickSelection.replaced(pick.chosen, newSet, shown, request.allowMultiple)
+                        },
+                        onAlbumBack = { pick.albumRoute = null }
+                    )
+                }
             }
         }
     }
 }
+
+private class PickerSourceKey(private val source: List<MediaRecord>) {
+    override fun equals(other: Any?): Boolean = other is PickerSourceKey && other.source === source
+    override fun hashCode(): Int = System.identityHashCode(source)
+}
+
+private class PickerOffer(
+    val source: List<MediaRecord>,
+    val filter: PickMediaFilter,
+    val hidden: Set<AlbumBucketKey>,
+    val items: List<MediaRecord>
+)
+
+/** A hidden bucket must not expose even an empty album's header. */
+internal fun pickerVisibleAlbumRoute(route: AlbumRoute?, hidden: Set<AlbumBucketKey>): AlbumRoute? =
+    route?.takeIf { AlbumBucketKey(it.volumeName, it.relativePath) !in hidden }
+
+/** One offer feeds Pictures and Albums. Call from a background dispatcher. */
+internal fun pickerOfferedMedia(
+    source: List<MediaRecord>,
+    filter: PickMediaFilter,
+    hidden: Set<AlbumBucketKey>,
+    checkpoint: () -> Unit = {}
+): List<MediaRecord> = HiddenAlbums.filterPhotos(source, hidden, checkpoint)
+    .filterIndexed { index, record ->
+        if ((index and 1023) == 0) checkpoint()
+        filter.offers(record.isVideo)
+    }.sortedWith(compareByDescending<MediaRecord> { it.takenAtMillis }.thenByDescending { it.id })
 
 /**
  * The picker's chrome around [body]: title and Cancel, the access prompt or the
@@ -255,12 +363,12 @@ internal fun ExternalPickerHost(
 internal fun ExternalPickerFrame(
     request: ExternalEntry.Pick,
     hasAccess: Boolean,
-    albumsTab: Boolean,
+    tab: PickerTab,
     error: String?,
     chosenCount: Int,
     resolving: Boolean,
     onAllowAccess: () -> Unit,
-    onAlbumsTab: (Boolean) -> Unit,
+    onTab: (PickerTab) -> Unit,
     onCancel: () -> Unit,
     onDone: () -> Unit,
     body: @Composable BoxScope.() -> Unit
@@ -277,7 +385,7 @@ internal fun ExternalPickerFrame(
                 modifier = Modifier.weight(1f).testTag(ExternalPickerTags.PERMISSION)
             )
         } else {
-            PickerTabs(albums = albumsTab, onAlbums = onAlbumsTab)
+            PickerTabs(tab = tab, onTab = onTab)
             Box(Modifier.weight(1f).fillMaxWidth(), content = body)
         }
         error?.let { message ->
@@ -339,13 +447,18 @@ private fun PickerTopBar(request: ExternalEntry.Pick, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun PickerTabs(albums: Boolean, onAlbums: (Boolean) -> Unit) {
+private fun PickerTabs(tab: PickerTab, onTab: (PickerTab) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = !albums, onClick = { onAlbums(false) }, label = { Text("Pictures") },
+        FilterChip(selected = tab == PickerTab.PICTURES, onClick = { onTab(PickerTab.PICTURES) },
+            label = { Text("Pictures") },
             modifier = Modifier.heightIn(min = 48.dp).testTag(ExternalPickerTags.TAB_PICTURES))
-        FilterChip(selected = albums, onClick = { onAlbums(true) }, label = { Text("Albums") },
+        FilterChip(selected = tab == PickerTab.ALBUMS, onClick = { onTab(PickerTab.ALBUMS) },
+            label = { Text("Albums") },
             modifier = Modifier.heightIn(min = 48.dp).testTag(ExternalPickerTags.TAB_ALBUMS))
+        FilterChip(selected = tab == PickerTab.PEOPLE, onClick = { onTab(PickerTab.PEOPLE) },
+            label = { Text("People") },
+            modifier = Modifier.heightIn(min = 48.dp).testTag(ExternalPickerPeopleTags.TAB))
     }
 }
 
@@ -418,6 +531,65 @@ private fun PickerGrid(
                 onSelectionChange = if (allowMultiple) ({ set -> onReplace(set, listUris) }) else null,
                 mediaSort = nl.atlas.gallery.MediaSort.default
             )
+        }
+    }
+}
+
+/** #1477: one person's photos among what the picker offers; same grid and choosing as Pictures. */
+@Composable
+private fun PickerPersonGrid(
+    items: List<MediaRecord>,
+    person: PickerPerson,
+    mediaUris: (String) -> Set<String>?,
+    peopleRevision: Long,
+    epoch: Long,
+    chosen: List<String>,
+    allowMultiple: Boolean,
+    onToggle: (MediaRecord) -> Unit,
+    onReplace: (Set<String>, List<String>) -> Unit,
+    onBack: () -> Unit
+) {
+    // Keyed by the person, the offer and the People publication: a new grant, catalogue
+    // or newly matched face re-reads the person's media. The old list stays while it reads.
+    val read by produceState<PickerPersonRead?>(null, items, person.key, peopleRevision) {
+        value = withContext(Dispatchers.IO) { readPickerPersonMedia(items, person.key, mediaUris) }
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag(ExternalPickerPeopleTags.PERSON_BACK)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to people")
+            }
+            Text(person.name, Modifier.testTag(ExternalPickerPeopleTags.PERSON_TITLE),
+                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val current = read
+        val list = current?.items
+        when {
+            list == null -> AtlasGalleryLoading(bottomInset = 0.dp)
+            list.isEmpty() -> AtlasEmptyState(
+                title = if (current?.failure != null) "Couldn't read ${person.name}'s photos"
+                    else "Nothing of ${person.name} to choose here",
+                explanation = current?.failure.orEmpty(),
+                bottomInset = 0.dp,
+                modifier = Modifier.testTag(ExternalPickerPeopleTags.PERSON_EMPTY)
+            )
+            else -> {
+                val gridState = rememberAtlasGridState()
+                val listUris = remember(list) { list.map { it.uri } }
+                AtlasTimelineGallery(
+                    items = list,
+                    sort = TimelineSort.NEWEST,
+                    gridState = gridState,
+                    onOpen = onToggle,
+                    viewKey = "picker-person",
+                    catalogueEpoch = epoch,
+                    selectedMediaUris = chosen.toSet(),
+                    onMediaToggle = onToggle,
+                    onSelectionChange = if (allowMultiple) ({ set -> onReplace(set, listUris) }) else null,
+                    mediaSort = nl.atlas.gallery.MediaSort.default
+                )
+            }
         }
     }
 }

@@ -42,9 +42,19 @@ test('AI Edit safe drawing and IME keep primary actions reachable', () => {
   const screen = readFileSync(root + 'featureaiedit/ui/AiEditScreen.kt', 'utf8');
   const evidence = readFileSync('app/src/androidTest/java/nl/atlas/gallery/AiEditUiEvidenceTest.kt', 'utf8');
   assert.match(screen, /windowInsetsPadding\(WindowInsets\.safeDrawing\)/);
-  assert.match(screen, /imePadding\(\)/);
-  assert.match(screen, /verticalScroll\(rememberScrollState\(\)\)/);
+  // safeDrawing already includes IME insets; the mounted editor opts into resize.
+  // Do not require a second, redundant IME modifier.
+  assert.match(screen, /SOFT_INPUT_MASK_ADJUST/);
+  assert.match(screen, /SOFT_INPUT_ADJUST_RESIZE/);
+  assert.match(screen, /onDispose \{ window\.setSoftInputMode\(previous\) \}/);
+  assert.doesNotMatch(screen, /\.imePadding\(\)/);
+  // AIE-20 (#431) replaced the scrolling column with a fixed photo-first layout: the photo
+  // takes the flexible space and the slab never scrolls away. Reachability is proven on the
+  // emulator at font scale 1.3, with the keyboard open and in landscape instead.
+  assert.match(screen, /\.weight\(1f\)\.heightIn\(min = 160\.dp\)/);
   assert.match(evidence, /boundsInWindow/);
   assert.match(evidence, /WindowInsetsCompat\.Type\.systemBars\(\)/);
-  assert.match(evidence, /performScrollTo\(\)/);
+  assert.match(evidence, /fontScale = 1\.3f/);
+  assert.match(evidence, /KeyboardAfter\.Shown/);
+  assert.match(evidence, /rotateViewerEvidenceLandscape\(\)/);
 });

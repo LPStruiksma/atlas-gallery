@@ -10,6 +10,13 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import nl.atlas.gallery.featurealbums.AlbumBucketKey
+import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.exists
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,6 +32,70 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AsyncCatalogSortTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test fun curationTokensSurviveSortAndShuffleButNotHideChanges() {
+        val assets = (0 until 40).map { i ->
+            MediaRecord(i.toLong(), "content://atlas.synthetic/curation/$i", "Synthetic $i",
+                if (i % 2 == 0) "DCIM/Hidden/" else "DCIM/Visible/",
+                sizeBytes = i.toLong(), takenAtMillis = i.toLong(), isVideo = false)
+        }
+        val hideKey = AlbumBucketKey(assets.first().volumeName, assets.first().relativePath)
+        var hidden by mutableStateOf(setOf(hideKey))
+        var sort by mutableStateOf(MediaSort.default)
+        var seed by mutableLongStateOf(7L)
+        val grant = GalleryMediaGrant(true, true, false)
+        val observed = mutableListOf<Pair<StoryPlanTokens?, PhotoDnaTokens?>>()
+        rule.setContent {
+            val projection = rememberAsyncHiddenAlbumProjection(assets, hidden)
+            val records = projection?.currentOrNull(assets, hidden)
+            val revision = rememberStoryCatalogRevision(records.orEmpty())
+            val story = storyPlanTokensOrNull(grant, 1, records != null, revision, 1)
+            val dna = photoDnaTokensOrNull(grant, 1, records != null, records.orEmpty(), revision)
+            val sorted = currentSortedCatalogOrNull(
+                rememberAsyncSortedCatalog(assets, sort, seed), assets, sort, seed)
+            SideEffect { observed.add(story to dna) }
+            Text(if (sorted == null || records == null) "pending" else
+                "${sort.key}:$seed:${records.size}", Modifier.testTag("curation-sort-test"))
+        }
+        fun awaitState(key: MediaSortKey, seed: Long, size: Int) =
+            rule.awaitThat("sorted and curation ready: $key/$seed/$size") {
+                rule.exists(hasTestTag("curation-sort-test") and hasText("$key:$seed:$size"))
+            }
+        awaitState(MediaSortKey.DATE_CREATED, 7L, 20)
+        val original = rule.runOnIdle {
+            observed.last().also {
+                assertTrue(it.first != null && it.second != null)
+                observed.clear()
+            }
+        }
+        rule.runOnIdle { sort = MediaSort(MediaSortKey.SIZE, SortDirection.ASCENDING) }
+        awaitState(MediaSortKey.SIZE, 7L, 20)
+        rule.runOnIdle { sort = MediaSort(MediaSortKey.RANDOM, SortDirection.ASCENDING) }
+        awaitState(MediaSortKey.RANDOM, 7L, 20)
+        rule.runOnIdle { seed = 19L }
+        awaitState(MediaSortKey.RANDOM, 19L, 20)
+        rule.runOnIdle {
+            assertTrue(observed.isNotEmpty())
+            assertTrue("No pending or replacement curation on Pictures-only sort", observed.all { it == original })
+            hidden = emptySet()
+        }
+        awaitState(MediaSortKey.RANDOM, 19L, 40)
+        val unhidden = rule.runOnIdle {
+            observed.last().also {
+                assertNotEquals(original.first, it.first)
+                assertNotEquals(original.second, it.second)
+                hidden = setOf(hideKey)
+            }
+        }
+        awaitState(MediaSortKey.RANDOM, 19L, 20)
+        rule.runOnIdle {
+            val rehidden = observed.last()
+            assertNotEquals(unhidden.first, rehidden.first)
+            assertNotEquals(unhidden.second, rehidden.second)
+            assertNotEquals(original.first, rehidden.first)
+            assertNotEquals(original.second, rehidden.second)
+        }
+    }
 
     @Test fun backgroundSortingRespondsToSeedAndOrderChanges() {
         val assets = (0 until 15_000).map { index ->

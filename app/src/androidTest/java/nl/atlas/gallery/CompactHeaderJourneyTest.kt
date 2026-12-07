@@ -103,10 +103,10 @@ class CompactHeaderJourneyTest {
         waitFor(hasTestTag("atlas-header-title") and hasText("Settings"))
         assertSlimHeader()
         compose.onNodeWithTag("atlas-header-back").performClick()
-        waitFor(hasTestTag("atlas-header-title") and hasText("Photos"))
+        waitFor(hasTestTag("atlas-header-title") and hasText("Pictures"))
 
         // Albums: slim header, an opened album shows its name with Back to All albums.
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         waitFor(hasTestTag("atlas-header-more"))
         assertSlimHeader()
         waitFor(hasTestTag("atlas-album-card") and hasText("ATLAS-Header-Fixture", substring = true))
@@ -168,7 +168,16 @@ internal const val UI_EVIDENCE_PREFIX = "IMG_20010101_000000_"
 
 internal fun uiEvidenceDisplayName(filename: String): String = UI_EVIDENCE_PREFIX + filename
 
-internal fun saveUiEvidence(filename: String) {
+/**
+ * [beforeLook], when given, runs before every look at the screen. A Compose
+ * test passes a wait for the state it means to capture: Compose only
+ * recomposes when the test clock advances, which this loop's real-time
+ * polling never does on its own. #693 (inferred from run 44677974548): the
+ * Month/Year grid passed its level check, then showed only the page ground
+ * for the whole 10 s retry while the app kept drawing frames; a replan that
+ * could not reach the screen without a Compose sync fits that.
+ */
+internal fun saveUiEvidence(filename: String, beforeLook: (() -> Unit)? = null) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val target = instrumentation.targetContext
     // Never publish obscured evidence. A slow CI emulator sometimes shows a
@@ -179,7 +188,14 @@ internal fun saveUiEvidence(filename: String) {
     // content, and fail rather than publish one that never does.
     val deadline = android.os.SystemClock.uptimeMillis() + 10_000L
     var bitmap: Bitmap
+    var looks = 0
     while (true) {
+        if (beforeLook != null) {
+            if (looks > 0) android.util.Log.i("ATLAS_EVIDENCE",
+                "$filename look ${looks + 1}: waiting for the captured state again")
+            beforeLook()
+        }
+        looks++
         // UiAutomation's Wait click may be asynchronous on a loaded emulator.
         // Never capture a frame through an ANR window, but allow the bounded
         // window to disappear before deciding the evidence is obstructed.
@@ -218,7 +234,8 @@ internal fun saveUiEvidence(filename: String) {
 }
 
 /** Invalidates every resumed activity's window so the next screenshot sees a fresh frame. */
-private fun redrawResumedWindows() {
+/** #570: ask resumed windows to draw again after the emulator GPU dropped a buffer. */
+internal fun redrawResumedWindows() {
     InstrumentationRegistry.getInstrumentation().runOnMainSync {
         androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
             .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
@@ -266,6 +283,14 @@ internal class SyntheticHeaderFixtures(
     private val sizes: List<Pair<Int, Int>> = List(6) { 120 to 90 },
     /** Folder per 1-based image step; more folders give more album cards (#506). */
     private val folderOf: (Int) -> String = { "ATLAS-Header-Fixture" },
+    /**
+     * File name per 1-based step and its taken time. The emulator's media
+     * scanner can drop DATE_TAKEN on a PNG without EXIF; a camera-style name
+     * carries the same date as ATLAS's filename hint (BRAND-L4 #657).
+     */
+    private val nameOf: (Int, Long) -> String = { step, _ -> "IMG_HEADER_FIXTURE_$step.png" },
+    /** Taken time per 1-based step, from the insert time; one day apart by default. */
+    private val takenOf: (step: Int, now: Long) -> Long = { step, now -> now - step * 86_400_000L },
     private val beforeLaunch: (android.content.Context) -> Unit = {}
 ) : TestRule {
     private val inserted = mutableListOf<Uri>()
@@ -294,9 +319,9 @@ internal class SyntheticHeaderFixtures(
         val now = System.currentTimeMillis()
         sizes.forEachIndexed { i, (width, height) ->
             val step = i + 1
-            val taken = now - step * 86_400_000L
+            val taken = takenOf(step, now)
             val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, "IMG_HEADER_FIXTURE_$step.png")
+                put(MediaStore.Images.Media.DISPLAY_NAME, nameOf(step, taken))
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                 put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/${folderOf(step)}/")
                 put(MediaStore.Images.Media.DATE_TAKEN, taken)
