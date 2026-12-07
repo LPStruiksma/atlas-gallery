@@ -111,8 +111,8 @@ class MotionTourEvidenceTest {
         resetToPictures()
         val frames = mutableListOf<Bitmap>()
         try {
-            // Action is issued against the real host, then the clock is paused.
-            // Transitional frames must be checked in exact-head Android CI.
+            // Actions execute in the real host; the sampled clock then steps
+            // forward. CI must inspect whether the motion already settled.
             action()
             compose.mainClock.autoAdvance = false
             val times = listOf(0L, 40L, 80L, 120L, 160L, 240L)
