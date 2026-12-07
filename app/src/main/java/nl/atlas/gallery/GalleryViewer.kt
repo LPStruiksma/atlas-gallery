@@ -955,7 +955,7 @@ private fun GalleryViewerSnapshot(
         ) {
             // BRAND-V01 (#785): top chrome is plain white glyphs on the black
             // ground; the lapis slab is reserved for the bottom actions.
-            IconButton(onClick = ::returnToGallery, modifier = Modifier.testTag("atlas-back")) {
+            IconButton(onClick = ::returnToGallery, modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-back")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBackIos, access.backDescription,
                     tint = Color.White, modifier = Modifier.padding(start = 6.dp))
             }
@@ -975,7 +975,7 @@ private fun GalleryViewerSnapshot(
                 verticalAlignment = Alignment.CenterVertically) {
                 if (showFindPerson) IconButton(
                     onClick = { latestFaceSearch?.onFindPerson?.invoke(current) },
-                    modifier = Modifier.testTag("atlas-viewer-find-person")
+                    modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-find-person")
                 ) {
                     Icon(Icons.Outlined.Face, "Find this person", tint = Color.White)
                 }
@@ -989,7 +989,7 @@ private fun GalleryViewerSnapshot(
                                 ?: videoStartPositions[current.uri] ?: 0L
                         latestFindSimilar?.onFindSimilar?.invoke(current, frameMs?.coerceAtLeast(0L))
                     },
-                    modifier = Modifier.testTag("atlas-viewer-find-similar")
+                    modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-find-similar")
                 ) {
                     Icon(Icons.Outlined.ImageSearch, "Find similar", tint = Color.White)
                 }
@@ -997,7 +997,7 @@ private fun GalleryViewerSnapshot(
                 if (onAiEdit != null && !current.isVideo &&
                     PhotoEditorHandoff.eligible(current)) Box {
                     IconButton(onClick = { aiEditMenuOpen = true },
-                        modifier = Modifier.testTag("atlas-viewer-more")) {
+                        modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-more")) {
                         Icon(Icons.Filled.MoreVert, "More photo actions", tint = Color.White)
                     }
                     // BRAND-V01 (#785): the theme's mist secondary surface with
@@ -1028,7 +1028,7 @@ private fun GalleryViewerSnapshot(
                 }
                 if (access.details) IconButton(
                     onClick = ::openDetails,
-                    modifier = Modifier.testTag("atlas-viewer-details-open")
+                    modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-details-open")
                 ) {
                     Icon(Icons.Outlined.Info, "Photo or video details", tint = Color.White)
                 }
@@ -1144,7 +1144,7 @@ private fun GalleryViewerSnapshot(
                                     Toast.LENGTH_SHORT).show()
                             }
                         },
-                        modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).testTag("atlas-viewer-favourite")
+                        modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-viewer-favourite")
                             .semantics { selected = favourite }
                     ) {
                         Icon(if (favourite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
@@ -1159,7 +1159,7 @@ private fun GalleryViewerSnapshot(
                         val launched = onEdit!!(current)
                         editorReturn = editorReturn.launched(current.uri, launched)
                     },
-                    modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).testTag("atlas-edit-photo")
+                    modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-edit-photo")
                 ) {
                     Icon(Icons.Outlined.Edit, "Edit in Samsung Gallery", tint = Color.White)
                 }
@@ -1174,7 +1174,7 @@ private fun GalleryViewerSnapshot(
                                 Toast.LENGTH_SHORT).show()
                         }
                     },
-                    modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).testTag("atlas-share-media")
+                    modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-share-media")
                 ) {
                     Icon(Icons.Outlined.Share, "Share selected photo or video",
                         tint = Color.White)
@@ -1195,7 +1195,7 @@ private fun GalleryViewerSnapshot(
                                 Toast.LENGTH_SHORT).show()
                         }
                     },
-                    modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).testTag("atlas-viewer-trash")
+                    modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-viewer-trash")
                 ) {
                     Icon(Icons.Outlined.Delete, "Move to Trash", tint = Color.White)
                 }
@@ -1238,6 +1238,9 @@ private val STRIP_TILE_HEIGHT = 48.dp
 private val STRIP_TILE_RADIUS = 8.dp
 // BRAND-V01 (#785): 48 dp targets sit 4 dp apart; the More menu is the 22 dp
 // secondary surface with 56 dp rows.
+// Material 3 draws icon buttons at 40 dp and only pads the touch area; the
+// viewer pins the button itself to the full 48 dp target the brief measures.
+private val VIEWER_TARGET = 48.dp
 private val VIEWER_TARGET_GAP = 4.dp
 private val VIEWER_MENU_RADIUS = 22.dp
 private val VIEWER_MENU_ROW = 56.dp
@@ -2975,7 +2978,7 @@ internal fun VideoPage(
                                 player.play()
                             }
                         },
-                        modifier = Modifier.testTag("atlas-video-play-pause")
+                        modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-video-play-pause")
                     ) {
                         Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             if (playing) "Pause video" else "Play video", tint = Color.White)
