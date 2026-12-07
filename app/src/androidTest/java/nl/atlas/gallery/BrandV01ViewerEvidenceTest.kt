@@ -19,10 +19,13 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.DisplayPrefsRule
+import nl.atlas.gallery.testkit.assertFullyVisible
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
@@ -79,7 +82,7 @@ class BrandV01ViewerReducedMotionEvidenceTest {
         // Run 47902671598 shard 0: the strip was still centring the opened item when
         // the finger went down. Let the layout settle before the tap.
         compose.awaitScreenStill("v01-785-reduced-motion-open")
-        compose.tap(hasTestTag("atlas-thumbnail-1")) { v.counter() == "2 of ${fixtures.count}" }
+        v.stripTap("atlas-thumbnail-1") { v.counter() == "2 of ${fixtures.count}" }
         // The very next frame already shows the new current item (no 200 ms Lift).
         compose.waitForIdle()
         v.assertOneCurrentMarker()
@@ -136,14 +139,14 @@ abstract class BrandV01ViewerJourney(private val dark: Boolean, private val font
 
         // e: a tap on the neighbouring strip item moves the ring and sphere with it.
         compose.awaitScreenStill("v01-785-before-strip-tap-$suffix")
-        compose.tap(hasTestTag("atlas-thumbnail-1")) { v.counter() == "2 of ${fixtures.count}" }
+        v.stripTap("atlas-thumbnail-1") { v.counter() == "2 of ${fixtures.count}" }
         v.assertOneCurrentMarker()
         shot("strip-tap")
 
         // d: the last item is a video. Seek row on a scrim, no More (AI Edit is photo-only).
         val last = fixtures.count - 1
         compose.awaitScreenStill("v01-785-before-video-tap-$suffix")
-        compose.tap(hasTestTag("atlas-thumbnail-$last")) { v.counter() == "${last + 1} of ${fixtures.count}" }
+        v.stripTap("atlas-thumbnail-$last") { v.counter() == "${last + 1} of ${fixtures.count}" }
         compose.waitForNode(hasTestTag("atlas-video-controls"), 30_000L)
         compose.awaitThat("More to be absent on a video") { !compose.exists(hasTestTag("atlas-viewer-more")) }
         v.assertOneCurrentMarker()
@@ -171,6 +174,19 @@ private class V01Viewer(
 
     fun counter(): String? = compose.onAllNodesWithTag("atlas-photo-counter").fetchSemanticsNodes()
         .firstOrNull()?.config?.getOrNull(SemanticsProperties.Text)?.joinToString()
+
+    /**
+     * A real pointer DOWN/UP on a strip item. The kit's tap() refuses a node that moves
+     * while the pointer is down, and a strip item does by design: on UP it becomes
+     * current and the strip recentres on it (LapisSlabJourneyTest does the same). So
+     * check it is whole on screen first, then require the outcome.
+     */
+    fun stripTap(tag: String, outcome: () -> Boolean) {
+        compose.waitForNode(hasTestTag(tag))
+        compose.onNodeWithTag(tag).assertFullyVisible()
+        compose.onNodeWithTag(tag).performTouchInput { click(center) }
+        compose.awaitThat("$tag to become the current item", 10_000L, outcome)
+    }
 
     fun assertOneCurrentMarker() {
         compose.waitForNode(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true)
