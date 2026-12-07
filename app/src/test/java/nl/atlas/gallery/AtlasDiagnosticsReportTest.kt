@@ -34,6 +34,29 @@ class AtlasDiagnosticsReportTest {
         assertEquals(1, text.lines().count { it.startsWith("Log: ATLAS_") })
     }
 
+    @Test fun historicalCrashTimeAndVersionAreNotReportedAsCurrent() {
+        val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            version = "0.15.0",
+            lastCrash = "ATLAS last crash\nTime: 2026-11-22T10:10:07.560Z\n" +
+                "Version: 0.9.2\nException: java.lang.OutOfMemoryError\n"
+        ))
+        assertTrue(text.contains("Version: 0.15.0"))
+        assertTrue(text.contains("Crash time: 2026-11-22T10:10:07.560Z"))
+        assertTrue(text.contains("Crash version: 0.9.2"))
+        assertTrue(text.contains("Crash exception: java.lang.OutOfMemoryError"))
+    }
+
+    @Test fun invalidCrashMetadataIsNotExported() {
+        val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            lastCrash = "Time: 2026-11-22T10:10:07.560Z /private/path\n" +
+                "Version: 0.9.2 content://private\nException: OtherThrowable"
+        ))
+        assertTrue(text.contains("Crash time: unavailable"))
+        assertTrue(text.contains("Crash version: unavailable"))
+        assertFalse(text.contains("/private/path"))
+        assertFalse(text.contains("content://private"))
+    }
+
     @Test fun countersAreBoundedAndLogIsStrictlyAllowListed() {
         val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
             images = 12, videos = 3, volumes = 2, folders = 6,
