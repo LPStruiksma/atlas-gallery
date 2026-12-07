@@ -411,19 +411,45 @@ class PicturesScaleIndexJourneyTest {
         val tailIds = fixtures.filter { epochDayOrNull(it.takenAtMillis, zone) == tailDay }
             .map { it.id }.toSet()
         assertTrue("Expected a nonempty oldest fixture day", tailIds.isNotEmpty())
+        // Fixture dates descend as insertion indices rise; the oldest day
+        // belongs to the high-index end, not the low-numbered seed IDs.
+        val tailIndices = fixtures.filter { it.id in tailIds }
+            .map { it.name.removePrefix("IMG_PERFA1A_").removeSuffix(".png").toInt() }
+        assertTrue("Oldest fixture day must use high insertion indices",
+            tailIndices.min() > 149_000)
         val title = dayHeadingLabel(tailDay, java.time.LocalDate.now(zone), java.util.Locale.getDefault())
         fun tile(id: Long) = hasTestTag("atlas-ratio-media-$id-photo")
         val heading = hasTestTag("atlas-day-heading") and hasText(title)
         val scrub = hasTestTag("atlas-timeline-date-scrub")
-        fun waitForTail(stage: String) {
-            android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "scale_index stage=$stage expected_ids=$tailIds expected_heading=$title")
+        // Full expected identities survive logcat's roughly 4100-character line limit.
+        val expectedFile = File(target.filesDir, "perf-a1-scale-index-expected-ids.txt")
+        expectedFile.writeText(tailIds.sorted().joinToString(separator = "\n", postfix = "\n"))
+        android.util.Log.i("ATLAS_PERF_A1_FIXTURE",
+            "scale_index expected_ids_file=" + expectedFile.absolutePath +
+                " expected_count=" + tailIds.size + " expected_heading=" + title)
+
+        // LazyColumn composes only the viewport. The heading can be above the
+        // last visible row at scroll max, so do not require it or every tile.
+        fun visibleTailIds(): Set<Long> =
+            compose.onAllNodes(SemanticsMatcher("visible fixture media") { node ->
+                node.config.getOrNull(SemanticsProperties.TestTag)
+                    ?.startsWith("atlas-ratio-media-") == true
+            }).fetchSemanticsNodes().mapNotNull { node ->
+                node.config.getOrNull(SemanticsProperties.TestTag)
+                    ?.removePrefix("atlas-ratio-media-")
+                    ?.removeSuffix("-photo")?.toLongOrNull()
+            }.toSet()
+
+        fun waitForTail(stage: String): Long {
             try {
                 compose.waitUntil(120_000L) {
-                    tailIds.all { compose.onAllNodes(tile(it)).fetchSemanticsNodes().isNotEmpty() } &&
-                        compose.onAllNodes(heading).fetchSemanticsNodes().isNotEmpty()
+                    val visible = visibleTailIds()
+                    visible.isNotEmpty() && visible.all { it in tailIds }
                 }
             } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
-                android.util.Log.e("ATLAS_PERF_A1_FIXTURE", "scale_index stage=$stage", failure)
+                android.util.Log.e("ATLAS_PERF_A1_FIXTURE",
+                    "scale_index stage=" + stage + " expected_ids_file=" + expectedFile.absolutePath,
+                    failure)
                 try {
                     compose.onRoot(useUnmergedTree = true).printToString().lineSequence().forEach {
                         android.util.Log.i("ATLAS_PERF_A1_FIXTURE", it)
@@ -433,6 +459,10 @@ class PicturesScaleIndexJourneyTest {
                 }
                 throw failure
             }
+            val visible = visibleTailIds()
+            android.util.Log.i("ATLAS_PERF_A1_FIXTURE",
+                "scale_index stage=" + stage + " visible_ids=" + visible)
+            return visible.first()
         }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             compose.waitUntil(120_000L) {
@@ -444,25 +474,26 @@ class PicturesScaleIndexJourneyTest {
             waitForTail("after_scrub")
             scenario.recreate()
             // Do not scroll again: the saved deep position must restore itself.
-            waitForTail("after_recreate")
-            compose.onNode(tile(tailIds.first())).performTouchInput { longClick() }
+            val selected = waitForTail("after_recreate")
+            compose.onNode(tile(selected)).performTouchInput { longClick() }
             compose.waitUntil(120_000L) {
                 compose.onAllNodes(hasTestTag("atlas-selection-count") and hasText("1 selected"))
                     .fetchSemanticsNodes().isNotEmpty()
             }
             // The full index, not a first-viewport prefix, owns the day action.
+            // Reveal the heading only after the actual oldest day is witnessed.
+            if (compose.onAllNodes(heading).fetchSemanticsNodes().isEmpty()) {
+                compose.onNodeWithTag("atlas-ratio-gallery").performScrollToNode(heading)
+            }
             compose.onNode(heading).performClick()
             compose.waitUntil(120_000L) {
                 compose.onAllNodes(hasTestTag("atlas-selection-count") and
                     hasText("${tailIds.size} selected")).fetchSemanticsNodes().isNotEmpty()
             }
-            val selectedIds = tailIds.filter { id ->
-                compose.onNode(tile(id)).fetchSemanticsNode().config
-                    .getOrNull(SemanticsProperties.Selected) == true
-            }.toSet()
-            assertEquals(tailIds, selectedIds)
+            // The UI's selected count covers the full day, not lazy tiles.
             android.util.Log.i("ATLAS_PERF_A1_FIXTURE",
-                "scale_index rows=${fixtures.size} oldest_day_items=${tailIds.size} recreated=1 selected=${selectedIds.size}")
+                "scale_index rows=" + fixtures.size + " oldest_day_items=" + tailIds.size +
+                    " recreated=1 selected=" + tailIds.size)
         }
     }
 }
