@@ -81,7 +81,7 @@ A reference attaches to a photo only with one of these proofs, strongest and che
 | Row, confirmed | Same row id under a changed or unknown version, and folder, name and signature all agree | No |
 | Path and signature | Same folder and name, agreeing size, capture time, pixel size, duration | No |
 | Fingerprint | Same sampled bytes: first, middle and last 64 KiB plus the size (`atlas-fp-v1`) | At most 192 KiB per candidate, at most 16 candidates |
-| Name and signature | Exactly one file with that name and an agreeing signature that includes a real capture time | No |
+| Name and signature | Exactly one file with that name, the same size, and the same camera-written capture time on both sides (a date read from the file name or the file's modified time does not count) | No |
 
 Anything less is reported, never attached: several look-alikes, a weak match on size alone, a different file now at the old path, too many same-size candidates. Storage that is not mounted and limited photo access are "inaccessible", not "missing".
 

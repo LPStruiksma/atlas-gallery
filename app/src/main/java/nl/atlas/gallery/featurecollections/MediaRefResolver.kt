@@ -190,6 +190,8 @@ object MediaRefResolver {
         // 2. Same bytes, wherever the file went.
         val stored = ref.fingerprint
         var fingerprintUsable = false
+        // Candidates whose bytes were read and are different: never offered again below.
+        var disproven: MutableSet<MediaRecord>? = null
         if (stored != null && sameKind.isNotEmpty()) {
             if (sameKind.size > FINGERPRINT_BUDGET_PER_REF)
                 return MediaRefResolution(ref, MediaRefState.AMBIGUOUS,
@@ -200,7 +202,10 @@ object MediaRefResolver {
                 val now = fingerprintOf(candidate, stored.view) ?: continue
                 when (stored.sameContentAs(now)) {
                     true -> { fingerprintUsable = true; proven.add(candidate) }
-                    false -> fingerprintUsable = true
+                    false -> {
+                        fingerprintUsable = true
+                        (disproven ?: HashSet<MediaRecord>().also { disproven = it }).add(candidate)
+                    }
                     null -> Unit
                 }
             }
@@ -210,10 +215,16 @@ object MediaRefResolver {
             }
         }
 
-        // 3. No usable fingerprint: one file only, same name, discriminating signature.
-        val agreeing = sameKind.filter { ref.signature.agreesWith(MediaSignature.of(it)) }
-        val named = agreeing.filter { it.name == ref.path.displayName }
-        if (!fingerprintUsable && ref.signature.isDiscriminating) {
+        // 3. No usable fingerprint: one file only, same name, and a camera-written
+        // capture time that both sides carry and share. A candidate that merely
+        // lacks a capture date is a lookalike, never proof.
+        val agreeing = sameKind.filter {
+            disproven?.contains(it) != true && ref.signature.agreesWith(MediaSignature.of(it))
+        }
+        if (!fingerprintUsable) {
+            val named = agreeing.filter {
+                it.name == ref.path.displayName && ref.signature.provesSameCapture(MediaSignature.of(it))
+            }
             if (named.size == 1)
                 return MediaRefResolution(ref, MediaRefState.RELINKED, named[0], MediaRefEvidence.NAME_AND_SIGNATURE)
             if (named.size > 1)
@@ -228,7 +239,8 @@ object MediaRefResolver {
             return MediaRefResolution(ref, MediaRefState.AMBIGUOUS,
                 reason = MediaRefReason.REPLACED_AT_PATH, candidates = listOf(it))
         }
-        if (!fingerprintUsable && agreeing.isNotEmpty())
+        // Lookalikes that could not be read stay a choice even when another was ruled out by its bytes.
+        if (agreeing.isNotEmpty())
             return MediaRefResolution(ref, MediaRefState.AMBIGUOUS,
                 reason = MediaRefReason.WEAK_MATCH_ONLY, candidates = agreeing.sortedWith(STABLE).take(8))
         if (rowDisagreed)

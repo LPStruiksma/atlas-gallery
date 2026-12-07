@@ -243,19 +243,28 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
      * loses its now stale fingerprint. An unresolved one keeps every stored
      * hint and only changes state, so a later catalogue can still find it.
      *
-     * When a relinked photo already has its own reference (it was added again
-     * while the first was unresolved), the two are merged: memberships move to
-     * the surviving row and nothing is counted twice.
+     * When two references in this batch are proven to be the same file (a
+     * photo added again while its first reference was unresolved), they are
+     * merged: memberships move to the surviving row and nothing is counted
+     * twice. A stored holder of the row that this batch has not proven is
+     * never merged into: it is set aside as unresolved with all its hints and
+     * albums, and its own resolution places it.
      */
     fun applyResolutions(stored: List<StoredMediaRef>, resolutions: List<MediaRefResolution>): Int = transaction { db ->
         require(stored.size == resolutions.size) { "One resolution per stored reference" }
         var changed = 0
+        // Row -> reference that this batch has proven to be at that row. Only
+        // such a reference may absorb another: a stored LIVE owner that this
+        // batch has not confirmed may itself have moved (after a provider
+        // reset rows are handed out again), so its claim on the row is stale.
+        val confirmed = HashMap<Pair<String, Long>, Long>()
+        val demoted = HashSet<Long>()
         for (index in stored.indices) {
             val before = stored[index]
             val resolution = resolutions[index]
             val record = resolution.record
             if (record == null) {
-                if (before.state != resolution.state || before.reason != resolution.reason) {
+                if (before.state != resolution.state || before.reason != resolution.reason || before.id in demoted) {
                     db.update("refs", ContentValues().apply {
                         put("state", resolution.state.name); put("reason", resolution.reason?.name)
                     }, "id=?", arrayOf(before.id.toString()))
@@ -263,22 +272,36 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
                 }
                 continue
             }
-            val owner = refIdForRow(db, record.volumeName, record.id)
-            if (owner != null && owner != before.id) {
+            val rowKey = record.volumeName to record.id
+            val proven = confirmed[rowKey]
+            if (proven != null && proven != before.id) {
+                // Two references proven to be the same file: keep one, with both sets of albums.
                 db.execSQL("INSERT OR IGNORE INTO members(collection_id, ref_id, added_at) " +
-                    "SELECT collection_id, ?, added_at FROM members WHERE ref_id=?", arrayOf<Any>(owner, before.id))
+                    "SELECT collection_id, ?, added_at FROM members WHERE ref_id=?", arrayOf<Any>(proven, before.id))
                 db.delete("refs", "id=?", arrayOf(before.id.toString()))
                 changed++
                 continue
             }
+            val owner = refIdForRow(db, record.volumeName, record.id)
+            if (owner != null && owner != before.id) {
+                // Unconfirmed holder of this row: step it aside, keeping every
+                // hint and album. Its own resolution (later in this batch or in
+                // the next one) puts it where it belongs, or merges it here.
+                db.update("refs", ContentValues().apply {
+                    put("state", MediaRefState.MISSING.name); put("reason", MediaRefReason.ROW_NOW_DIFFERENT.name)
+                }, "id=?", arrayOf(owner.toString()))
+                demoted.add(owner)
+                changed++
+            }
             val now = MediaRef.of(record, before.ref.uid, before.ref.fingerprint)
             val staleFingerprint = MediaRefDrift.CONTENT_CHANGED in resolution.drift ||
                 before.ref.fingerprint?.sizeBytes?.let { it != record.sizeBytes } == true
-            if (now != before.ref || before.state != MediaRefState.LIVE || staleFingerprint) {
+            if (now != before.ref || before.state != MediaRefState.LIVE || staleFingerprint || before.id in demoted) {
                 db.update("refs", refValues(if (staleFingerprint) now.copy(fingerprint = null) else now,
                     MediaRefState.LIVE, null), "id=?", arrayOf(before.id.toString()))
                 changed++
             }
+            confirmed[rowKey] = before.id
         }
         changed
     }

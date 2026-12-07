@@ -169,6 +169,47 @@ class MediaRefResolverTest {
     }
 
     @Test
+    fun aCandidateWithoutACaptureDateNeverRelinksOnNameAndSize() {
+        // Review finding on #1571: the stored side has a camera date, the only candidate lost its own.
+        val original = photo(1)
+        val ref = MediaRef.of(original, "ref-00001")
+        val resaved = photo(80, name = "IMG_1.jpg", folder = "Download/", size = original.sizeBytes,
+            taken = original.takenAtMillis + 86_400_000L, source = MediaDateSource.MODIFIED, version = VERSION_B)
+        val result = one(ref, listOf(resaved))
+        assertEquals(MediaRefState.AMBIGUOUS, result.state)
+        assertEquals(MediaRefReason.WEAK_MATCH_ONLY, result.reason)
+        assertNull(result.record)
+        assertEquals(listOf(80L), result.candidates.map { it.id })
+    }
+
+    @Test
+    fun aDateReadFromTheFileNameIsNotCaptureEvidence() {
+        val original = photo(1, name = "IMG-20240101-WA0001.jpg", source = MediaDateSource.FILENAME_TIMESTAMP)
+        val ref = MediaRef.of(original, "ref-00001")
+        assertFalse(ref.signature.isDiscriminating)
+        val moved = photo(80, name = original.name, folder = "Pictures/A/", size = original.sizeBytes,
+            taken = original.takenAtMillis, source = MediaDateSource.FILENAME_TIMESTAMP)
+        val result = one(ref, listOf(moved))
+        assertEquals(MediaRefState.AMBIGUOUS, result.state)
+        assertEquals(MediaRefReason.WEAK_MATCH_ONLY, result.reason)
+    }
+
+    @Test
+    fun anUnreadableLookalikeStaysAChoiceWhenAnotherWasRuledOutByItsBytes() {
+        val original = photo(1)
+        val ref = MediaRef.of(original, "ref-00001", fingerprint(11, original.sizeBytes))
+        val other = photo(70, name = "IMG_1.jpg", folder = "Pictures/A/", size = original.sizeBytes,
+            taken = original.takenAtMillis)
+        val unreadable = photo(71, name = "IMG_1.jpg", folder = "Pictures/B/", size = original.sizeBytes,
+            taken = original.takenAtMillis)
+        val result = one(ref, listOf(other, unreadable), bytes = mapOf(70L to 99L))
+        assertEquals(MediaRefState.AMBIGUOUS, result.state)
+        assertEquals(MediaRefReason.WEAK_MATCH_ONLY, result.reason)
+        assertEquals(listOf(71L), result.candidates.map { it.id })
+        assertNull(result.record)
+    }
+
+    @Test
     fun aNewFileAtTheOldPathWithOtherContentAsksInsteadOfAttaching() {
         val ref = MediaRef.of(photo(1), "ref-00001")
         val replaced = photo(300, name = "IMG_1.jpg", size = 42L)

@@ -71,8 +71,9 @@ data class MediaSignature(
         fun of(record: MediaRecord): MediaSignature = MediaSignature(
             sizeBytes = record.sizeBytes,
             takenAtMillis = record.takenAtMillis,
-            takenIsCaptureEvidence = record.dateSource == MediaDateSource.TAKEN ||
-                record.dateSource == MediaDateSource.FILENAME_TIMESTAMP,
+            // Only a date the camera wrote. A date read from the file name
+            // repeats the name and proves nothing the name did not.
+            takenIsCaptureEvidence = record.dateSource == MediaDateSource.TAKEN,
             widthPixels = record.widthPixels,
             heightPixels = record.heightPixels,
             durationMillis = record.durationMillis
@@ -100,6 +101,15 @@ data class MediaSignature(
     /** True when this signature can tell two different files apart by more than size. */
     val isDiscriminating: Boolean
         get() = sizeBytes > 0L && takenIsCaptureEvidence
+
+    /**
+     * Stronger than [agreesWith]: both sides carry a camera-written capture
+     * time and the two are equal. An unknown or weak date on either side is
+     * not agreement here.
+     */
+    fun provesSameCapture(other: MediaSignature): Boolean =
+        isDiscriminating && other.isDiscriminating &&
+            takenAtMillis == other.takenAtMillis && agreesWith(other)
 }
 
 /**

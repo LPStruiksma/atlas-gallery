@@ -163,6 +163,52 @@ class CollectionLedgerTest {
     }
 
     @Test
+    fun aProviderResetThatHandsOneRowToAnotherAlbumsPhotoKeepsEachAlbumOnItsOwnPhoto() {
+        // Review finding on #1571: P1 was row 5 and P2 row 9; after the reset P1 is row 9 and P2 row 12.
+        val p1 = photo(5, name = "A.jpg")
+        val p2 = photo(9, name = "B.jpg")
+        val a = ledger.createList("A", 1)
+        val b = ledger.createList("B", 1)
+        ledger.add(a.id, listOf(p1), 5)
+        ledger.add(b.id, listOf(p2), 6)
+        val reset = listOf(
+            photo(9, name = "A.jpg", size = p1.sizeBytes, taken = p1.takenAtMillis, version = VERSION_B),
+            photo(12, name = "B.jpg", size = p2.sizeBytes, taken = p2.takenAtMillis, version = VERSION_B)
+        )
+        for (order in listOf(ledger.refs(), ledger.refs().reversed())) {
+            ledger.applyResolutions(order, MediaRefResolver.resolve(order.map { it.ref }, reset, FULL))
+            assertEquals(LedgerCounts(collections = 2, refs = 2, memberships = 2, unresolvedRefs = 0), ledger.counts())
+            assertEquals(listOf("A.jpg"), view(a.id, reset).records.map { it.name })
+            assertEquals(listOf("B.jpg"), view(b.id, reset).records.map { it.name })
+        }
+    }
+
+    @Test
+    fun anUncheckedHolderOfARowIsSetAsideNotMergedAndComesBackOnItsOwnProof() {
+        // Only album A's reference is resolved in the first batch; B's stale claim on row 9 must not absorb it.
+        val p1 = photo(5, name = "A.jpg")
+        val p2 = photo(9, name = "B.jpg")
+        val a = ledger.createList("A", 1)
+        val b = ledger.createList("B", 1)
+        val refA = ledger.add(a.id, listOf(p1), 5).refIds.single()
+        ledger.add(b.id, listOf(p2), 6)
+        val reset = listOf(
+            photo(9, name = "A.jpg", size = p1.sizeBytes, taken = p1.takenAtMillis, version = VERSION_B),
+            photo(12, name = "B.jpg", size = p2.sizeBytes, taken = p2.takenAtMillis, version = VERSION_B)
+        )
+        val onlyA = ledger.refs().filter { it.id == refA }
+        ledger.applyResolutions(onlyA, MediaRefResolver.resolve(onlyA.map { it.ref }, reset, FULL))
+        assertEquals(LedgerCounts(collections = 2, refs = 2, memberships = 2, unresolvedRefs = 1), ledger.counts())
+        assertEquals(listOf("A.jpg"), view(a.id, reset).records.map { it.name })
+
+        val all = ledger.refs()
+        ledger.applyResolutions(all, MediaRefResolver.resolve(all.map { it.ref }, reset, FULL))
+        assertEquals(0, ledger.counts().unresolvedRefs)
+        assertEquals(listOf("A.jpg"), view(a.id, reset).records.map { it.name })
+        assertEquals(listOf("B.jpg"), view(b.id, reset).records.map { it.name })
+    }
+
+    @Test
     fun exportThenRestoreOnAnotherPhoneFindsPhotosByProofAndReportsTheRest() {
         val old = listOf(photo(1), photo(2), photo(3), photo(4))
         val trip = ledger.createList("Trip", 1)
