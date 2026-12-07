@@ -379,18 +379,8 @@ class OrgMediaStoreIdentityProbeTest {
     }
 
     private fun writeBytesViaShell(targetPath: String, bytes: ByteArray) {
-        val fds = instrumentation.uiAutomation.executeShellCommandRw("sh -c 'cat > \"$targetPath\"'")
-        val writeResult = runCatching {
-            ParcelFileDescriptor.AutoCloseOutputStream(fds[1]).use { it.write(bytes) }
-        }
-        val readOut = runCatching {
-            ParcelFileDescriptor.AutoCloseInputStream(fds[0]).bufferedReader().use { it.readText() }
-        }
-        writeResult.exceptionOrNull()?.let { err ->
-            readOut.exceptionOrNull()?.let { err.addSuppressed(it) }
-            throw err
-        }
-        val out = readOut.getOrThrow()
+        val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        val out = shell("printf '%s' '$b64' | base64 -d > '$targetPath'")
         if (out.isNotBlank()) {
             Log.i("ORG_P1_PROBE", "writeBytesViaShell($targetPath): $out")
         }
@@ -643,7 +633,22 @@ class OrgMediaStoreIdentityProbeTest {
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private fun shell(command: String): String {
-        val pfd = instrumentation.uiAutomation.executeShellCommand(command)
-        return ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { it.readText() }.trim()
+        val fds = instrumentation.uiAutomation.executeShellCommandRw("sh")
+        val writeResult = runCatching {
+            ParcelFileDescriptor.AutoCloseOutputStream(fds[1]).bufferedWriter().use { w ->
+                w.write(command)
+                w.newLine()
+                w.write("exit")
+                w.newLine()
+            }
+        }
+        val readOut = runCatching {
+            ParcelFileDescriptor.AutoCloseInputStream(fds[0]).bufferedReader().use { it.readText() }
+        }
+        writeResult.exceptionOrNull()?.let { err ->
+            readOut.exceptionOrNull()?.let { err.addSuppressed(it) }
+            throw err
+        }
+        return readOut.getOrThrow().trim()
     }
 }
