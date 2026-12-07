@@ -44,7 +44,7 @@ class MotionTourEvidenceTest {
     @get:Rule val chain: RuleChain =
         RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)
 
-    @Test fun elevenContactSheets() = withAnimatorScale("1") {
+    @Test fun tenContactSheets() = withAnimatorScale("1") {
         waitFor(hasTestTag("atlas-nav-photos"))
         // Navigation operates on the real Activity, not a component mock.
         // Every sample resets its entry state before the next named journey.
