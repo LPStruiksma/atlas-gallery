@@ -159,9 +159,10 @@ fun UnknownFacesReviewScreen(
         }
     }
 
-    // #448: with the keyboard open on a short viewport (landscape), the full
-    // sticky faces header would cover the name form. It then shrinks to one
-    // row of faces first. Both reads sit inside derivedStateOf, so only a
+    // #448: with the keyboard open on a short viewport or when suggestion
+    // actions lengthen the name form, the full sticky faces header would cover
+    // its title. Shrink to one row of faces before obscuring the form.
+    // Both inset and height reads sit inside derivedStateOf, so only a
     // flip of the boolean recomposes, never each keyboard animation frame
     // (the #411 lesson: per-frame recomposition lost a Create tap).
     val reviewImeInsets = WindowInsets.ime
@@ -170,10 +171,23 @@ fun UnknownFacesReviewScreen(
     // #448: the sticky header's height. The name form asks to be shown below
     // it, not merely inside the list, or in landscape the header covers the field.
     val stickyHeaderPx = remember { mutableIntStateOf(0) }
-    val compactHeader by remember(reviewDensity) {
+    // An eligible suggestion adds controls beneath Create. In the regular
+    // portrait header the form is taller than the unobscured list, which
+    // scrolls "Who is this?" behind the sticky faces even after adjustResize.
+    // Keep all six face thumbnails while giving that longer form room.
+    val hasEligibleSuggestion = visiblePeople?.let { review ->
+        review.clusters.unknownClusters.any { group ->
+            eligibleScoredGroupSuggestions(
+                group, albums, review.clusters.policy.suggestThreshold,
+                review.clusters.reviews.rejectedPeople
+            ).isNotEmpty()
+        }
+    } == true
+    val compactHeader by remember(reviewDensity, hasEligibleSuggestion) {
         derivedStateOf {
             reviewImeInsets.getBottom(reviewDensity) > 0 && listHeightPx > 0 &&
-                listHeightPx < with(reviewDensity) { COMPACT_HEADER_BELOW.roundToPx() }
+                (listHeightPx < with(reviewDensity) { COMPACT_HEADER_BELOW.roundToPx() } ||
+                    hasEligibleSuggestion)
         }
     }
     key(ReviewReferenceKey(current), selectionScope,
