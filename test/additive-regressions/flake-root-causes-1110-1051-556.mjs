@@ -46,8 +46,11 @@ test('the launcher record keeps every command\'s full output, stderr and exit st
 });
 
 // The predicate is run for real, on lines copied from hosted run logs (job 137345187407).
-const predicate = shell.slice(shell.indexOf('perf_a1_read_fatal_events() {'),
-  shell.indexOf('# PERF-A1A #546: run only on shard 0'));
+const predicateStart = shell.indexOf('perf_a1_read_fatal_events() {');
+const predicateEnd = shell.indexOf('run_perf_a1_cached_frame() (', predicateStart);
+assert.ok(predicateStart >= 0, 'fatal-event predicate exists');
+assert.ok(predicateEnd > predicateStart, 'cached-frame function follows predicate');
+const predicate = shell.slice(predicateStart, predicateEnd);
 const diag = (pid, choreo, metric, extra = {}) => {
   const f = { eligible_draws: 1, cached_draws: 1, choreo_cb: choreo, metric_cb: metric, ledger: 1,
     max_ledger: 1, evicted: 0, exact: 0, metric_dropped: 0, delta_seen: 1,
