@@ -212,18 +212,16 @@ class GalleryMediaStoreObserverJourneyTest {
                 vm.publishedInventory.value.items.none { it.id == deletedId && !it.isVideo }
             }
 
-            // Emulate an observer gap: disable our application's callback
-            // during one add/delete, then use ON_RESUME's cheap generation
-            // comparison rather than relying on a ContentObserver notification.
+            // The new item and deletion must converge even when the owner
+            // performs the resume check while no scan is active. The provider
+            // may also have delivered a callback; either path is valid.
             val noObserverUri = insertFictionalImage(resolver, 301).first
             disposable += noObserverUri
             val noObserverId = ContentUris.parseId(noObserverUri)
-            compose.awaitThat("new image appears before missed-callback test",
+            compose.awaitThat("new image appears before resumed check",
                 timeoutMs = 12_000L) {
                 vm.publishedInventory.value.items.any { it.id == noObserverId && !it.isVideo }
             }
-            // The provider increments generation even without a delivered
-            // observer. This tests that a resumed app reconciles its inventory.
             assertEquals(1, resolver.delete(noObserverUri, null, null))
             disposable.remove(noObserverUri)
             instrumentation.runOnMainSync { vm.refreshIfChanged() }
