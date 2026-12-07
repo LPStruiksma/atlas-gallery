@@ -3,6 +3,7 @@ package nl.atlas.gallery.featureaiedit.settings
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -83,6 +84,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featuredesign.LocalAtlasDark
@@ -122,6 +124,9 @@ internal object AiEditCopy {
         if (newDefault == null) "$service removed." else "$service removed. $newDefault is now the default."
 
     const val UNAVAILABLE = "Not available in this version"
+
+    /** #1472: the new key is stored but its check result could not be; status stays unverified. */
+    const val KEY_CHANGED_STATUS_NOT_SAVED = "Key changed, but its check result couldn't be saved. Not checked yet."
 }
 
 /**
@@ -173,6 +178,7 @@ private const val ADD = "add"
 private const val CUSTOM = "custom"
 private const val NEW = "new:"
 private const val SERVICE = "service:"
+private const val CHANGE = "change:"
 
 /**
  * Settings → AI Edit (#430 brief rev 2): services as rows, "Add service" with presets, and a
@@ -196,11 +202,16 @@ fun AiEditSettingsScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showExplanation by remember { mutableStateOf(false) }
+    // #1472: true while a Change key commit writes. Back waits for it (milliseconds), so no
+    // other page can edit or remove the service in the middle of the replacement.
+    var committing by remember { mutableStateOf(false) }
 
     fun back() {
+        if (committing) return
         page = when {
             page == SERVICES -> { onClose(); SERVICES }
             page.startsWith(NEW) || page == CUSTOM -> ADD
+            page.startsWith(CHANGE) -> SERVICE + page.removePrefix(CHANGE)
             else -> SERVICES
         }
     }
@@ -244,6 +255,7 @@ fun AiEditSettingsScreen(
                         message = lastMessage?.takeIf { it.first == id }?.second,
                         store = store, vault = vault, onBack = ::back, onChanged = changed,
                         onMessage = { lastMessage = id to it },
+                        onChangeKey = { page = CHANGE + id },
                         onRemove = { next -> onRemoved(profile.name, next) },
                         eligible = { registry.supports(it.kind) })
                     profile != null || stranger != null -> UnavailablePage(
@@ -252,6 +264,21 @@ fun AiEditSettingsScreen(
                         eligible = { registry.supports(it.kind) })
                     else -> LaunchedEffect(id) { page = SERVICES }
                 }
+            }
+            page.startsWith(CHANGE) -> {
+                val id = page.removePrefix(CHANGE)
+                val profile = profiles.firstOrNull { it.id == id }
+                if (profile != null && registry.supports(profile.kind) &&
+                    profile.authType != ProviderAuthType.NONE) {
+                    ChangeKeyPage(profile, registry.preset(profile.kind), store, vault,
+                        onBack = ::back, isOpen = { page == CHANGE + id },
+                        onCommitting = { committing = it }) { message ->
+                        // The check result for the new key replaces any earlier message.
+                        lastMessage = id to message
+                        changed()
+                        if (page == CHANGE + id) page = SERVICE + id
+                    }
+                } else LaunchedEffect(id) { page = SERVICE + id }
             }
             else -> ServicesPage(
                 services = orderedServices(profiles.filter { registry.supports(it.kind) }, defaultId),
@@ -664,7 +691,118 @@ private fun NewServicePage(
     }
 }
 
-/** An existing service: "Key saved ••••" (never the key), Check key, Make default, Remove. */
+/**
+ * Change key (#1472, brief rev 1): the Add form's secure field for one saved service. It starts
+ * blank (the old key is never read back or shown). Save checks the candidate with the preset's
+ * own rule first; a refused, rejected or cancelled candidate writes nothing, so the old key and
+ * its status stay. Once the check passes, [ProviderSettingsStore.replaceKey] commits the key and
+ * the new status (never the old key's result). Back during the check cancels it before any
+ * write; during the commit itself Back waits until it ends (see `committing`).
+ */
+@Composable
+private fun ChangeKeyPage(
+    profile: ProviderProfile,
+    preset: ProviderPreset,
+    store: ProviderSettingsStore,
+    vault: ProviderCredentialVault,
+    onBack: () -> Unit,
+    isOpen: () -> Boolean,
+    onCommitting: (Boolean) -> Unit,
+    onChanged: (String) -> Unit
+) {
+    val checker = LocalKeyCheck.current
+    val scope = rememberCoroutineScope()
+    // Not rememberSaveable: a key must never reach saved-instance state.
+    val keyState = remember { TextFieldState() }
+    var error by remember { mutableStateOf<String?>(null) }
+    var checking by remember { mutableStateOf(false) }
+
+    fun save() {
+        if (checking) return
+        error = null
+        val key = ProviderKeyChecker.normalizeKey(keyState.text.toString())
+        if (key == null) {
+            error = "This key was not accepted"
+            return
+        }
+        checking = true
+        scope.launch {
+            // The latest stored copy, so a model chosen meanwhile is kept.
+            val current = store.profiles().firstOrNull { it.id == profile.id } ?: profile
+            val outcome = withContext(Dispatchers.IO) {
+                try { checker.check(current, key, preset.keyCheck) }
+                catch (failure: Exception) {
+                    Log.w(TAG, "Change key: check failed for ${current.kind} service " +
+                        current.id, failure)
+                    KeyCheckOutcome.NOT_RESPONDING
+                }
+            }
+            if (outcome == KeyCheckOutcome.REJECTED) {
+                checking = false
+                error = AiEditCopy.outcome(outcome, current.name)
+                return@launch
+            }
+            // Back during the check: the page may not have left composition yet, so check on the
+            // main thread (where Back also runs) and write nothing if it was left.
+            if (!isOpen()) {
+                checking = false
+                return@launch
+            }
+            // From here the change commits to the end; Back waits for it (no half-written state).
+            onCommitting(true)
+            withContext(NonCancellable) {
+                var keyCommitted = false
+                val failure = try { withContext(Dispatchers.IO) {
+                    try {
+                        store.replaceKey(current.id, outcome.toStatus()) {
+                            vault.put(current.id, key)
+                            keyCommitted = true
+                        }
+                        null
+                    } catch (failure: Exception) {
+                        Log.w(TAG, "Change key: save failed for ${current.kind} service " +
+                            "${current.id} keyCommitted=$keyCommitted", failure)
+                        failure
+                    }
+                } } finally { onCommitting(false) }
+                checking = false
+                when {
+                    failure == null -> {
+                        keyState.clearText()
+                        onChanged(AiEditCopy.outcome(outcome, current.name))
+                    }
+                    // The new key is stored; its result could not be: say so, never "works".
+                    keyCommitted -> {
+                        keyState.clearText()
+                        onChanged(AiEditCopy.KEY_CHANGED_STATUS_NOT_SAVED)
+                    }
+                    else -> error = "Couldn't save. Your old key is still saved. Try again."
+                }
+                Unit
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().testTag("aie-change-key-form")) {
+        TopBar("Change key", onBack)
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+            Spacer(Modifier.height(8.dp))
+            Text(profile.name, Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                .testTag("aie-change-key-service"),
+                style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(12.dp))
+            KeyField(keyState, profile.name, error, enabled = !checking)
+            Spacer(Modifier.height(8.dp))
+            if (profile.kind != ProviderKind.ATLAS_PROTOCOL) GetKeyLine(preset, profile.name)
+        }
+        SaveButton("Save", checking, ::save)
+    }
+}
+
+private const val TAG = "AtlasAiEditSettings"
+
+/** An existing service: "Key saved ••••" (never the key), Change key, Check key, Make default, Remove. */
 @Composable
 private fun ServicePage(
     profile: ProviderProfile,
@@ -676,6 +814,7 @@ private fun ServicePage(
     onBack: () -> Unit,
     onChanged: () -> Unit,
     onMessage: (String) -> Unit,
+    onChangeKey: () -> Unit,
     onRemove: (String?) -> Unit,
     eligible: (ProviderProfile) -> Boolean
 ) {
@@ -699,6 +838,9 @@ private fun ServicePage(
                     else "Key saved ••••", "aie-key-saved",
                     subtitle = message ?: AiEditCopy.status(profile), chevron = false,
                     onClick = null)
+                // #1472: replace the key in place. Not while "Check key" runs on the old key.
+                if (profile.authType != ProviderAuthType.NONE) SettingRow("Change key", "aie-change-key",
+                    enabled = !checking, onClick = if (checking) null else onChangeKey)
             }
             Spacer(Modifier.height(8.dp))
             if (profile.kind != ProviderKind.ATLAS_PROTOCOL) GetKeyLine(preset, profile.name)

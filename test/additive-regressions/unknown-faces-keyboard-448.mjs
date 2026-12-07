@@ -135,3 +135,18 @@ test('real-Activity keyboard journeys enter People through the current Collectio
   assert.match(journey, /private fun openPeople\(\) \{\s*compose\.openPeopleSection\(\)\s*awaitTag\("atlas-people-home"\)/);
   assert.doesNotMatch(journey, /"atlas-nav-people"/);
 });
+
+// #1536: a physically offset ViewRoot is not equivalent to consuming the IME;
+// the People review must explicitly disable Android's implicit adjustPan.
+test('People review uses scoped resize for oversized suggestion bringIntoView', () => {
+  const route = read(src + 'PeopleDiscoveryHost.kt');
+  const body = route.slice(route.indexOf('internal fun PeopleReviewRoute('),
+    route.indexOf('internal fun sampleVisualVideo('));
+  assert.match(body, /SOFT_INPUT_ADJUST_RESIZE/);
+  assert.match(body, /SOFT_INPUT_MASK_ADJUST\.inv\(\)/);
+  assert.match(body, /DisposableEffect\(reviewWindow\)/);
+  assert.match(body, /onDispose \{ reviewWindow\.setSoftInputMode\(previous\) \}/);
+  const journey = read('app/src/androidTest/java/nl/atlas/gallery/UnknownFacesKeyboardInsetsTest.kt');
+  assert.match(journey, /softInputMode/);
+  assert.match(journey, /abs\(list\.bottom - keyboardTop\) <= 2f/);
+});
