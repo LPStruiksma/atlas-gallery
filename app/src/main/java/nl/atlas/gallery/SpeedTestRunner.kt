@@ -81,6 +81,7 @@ internal class SpeedTestRunner(
     ): SpeedTestReport.Result {
         val op: (() -> Int?)? = when (id) {
             SpeedTestSteps.LIBRARY -> ({ GalleryRepository(context).load().size })
+            SpeedTestSteps.INCREMENTAL_RELOAD -> ({ GalleryRepository(context).load(previous = media).size })
             SpeedTestSteps.SEARCH -> yearOf(photos)?.let { year ->
                 { searchWithFacets(media, emptyList(), LocalSearchFacets(text = year.toString())).size }
             }
@@ -142,7 +143,7 @@ internal class SpeedTestRunner(
         val times = ArrayList<Double>()
         var items: Int? = null
         var failed: String? = null
-        val n = if (id == SpeedTestSteps.LIBRARY || id == SpeedTestSteps.PEOPLE_REBUILD) max(1, rounds - 2) else rounds
+        val n = if (id == SpeedTestSteps.LIBRARY || id == SpeedTestSteps.INCREMENTAL_RELOAD || id == SpeedTestSteps.PEOPLE_REBUILD) max(1, rounds - 2) else rounds
         for (round in 0 until n) {
             if (stopRequested()) break
             val t0 = SystemClock.elapsedRealtimeNanos()
@@ -183,7 +184,7 @@ internal class SpeedTestRunner(
         ?.people?.maxByOrNull { it.value.mediaCount }?.key
 
     private fun skipReason(id: String, photos: List<MediaRecord>): String = when {
-        photos.isEmpty() && id !in setOf(SpeedTestSteps.LIBRARY, SpeedTestSteps.PEOPLE_STATUS) -> "no photos available"
+        photos.isEmpty() && id !in setOf(SpeedTestSteps.LIBRARY, SpeedTestSteps.INCREMENTAL_RELOAD, SpeedTestSteps.PEOPLE_STATUS) -> "no photos available"
         galleryGrant == null -> "photo access not ready"
         id == SpeedTestSteps.SEARCH -> "no dated photos"
         id == SpeedTestSteps.PERSON_OPEN || id == SpeedTestSteps.SWAP_REFS ->
