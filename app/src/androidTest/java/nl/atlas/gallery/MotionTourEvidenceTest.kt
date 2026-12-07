@@ -111,8 +111,8 @@ class MotionTourEvidenceTest {
         resetToPictures()
         val frames = mutableListOf<Bitmap>()
         try {
-            // The six samples are intentionally taken with the Compose clock
-            // frozen between steps. No waitForIdle that would skip to the end.
+            // Action is issued against the real host, then the clock is paused.
+            // Transitional frames must be checked in exact-head Android CI.
             action()
             compose.mainClock.autoAdvance = false
             val times = listOf(0L, 40L, 80L, 120L, 160L, 240L)
