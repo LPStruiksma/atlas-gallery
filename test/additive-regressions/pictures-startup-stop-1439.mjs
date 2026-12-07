@@ -60,7 +60,7 @@ test('PERF-A1A counts drawn photo layers, not a nonempty catalogue or arranging 
   assert.match(code, /LocalPerfA1PhotoDraw provides photoDraw/);
   assert.doesNotMatch(code, /Box\(Modifier\.fillMaxSize\(\)\.drawWithContent/);
   assert.match(code, /epoch == publishedGallery\.epoch/);
-  assert.match(code, /perfA1Probe\.noteDraw\(publishedGallery\.fromCache\)/);
+  assert.match(code, /perfA1Probe\.noteDraw\(cached,\s*if \(cached && !publishedGallery\.fromCache\)[\s\S]*?publishedGallery\.epoch else null\)/);
   assert.match(code, /val photoDraw = LocalPerfA1PhotoDraw\.current/);
   assert.match(code, /if \(shown != null\) \{[\s\S]*?photoDrawModifier\(photoDraw, publicationEpoch\)/);
   assert.match(code, /sharpLoaded\?\.value = state is AsyncImagePainter\.State\.Success/);
@@ -407,7 +407,7 @@ test('cold day diagnostics distinguish committed projection, planner readiness a
   assert.match(rows, /currentLayoutReady\(computed\)\s+tracePlan\("full_ready", computed.mediaCount\)/);
   assert.match(rows, /catch \(cancelled: kotlinx.coroutines.CancellationException\)\s*\{\s*tracePlan\("cancelled"\)\s*throw cancelled/);
   assert.match(rows, /parentPhotoDraw\(epoch\)/);
-  assert.match(host, /perfA1Probe.noteDraw\(publishedGallery.fromCache\)/);
+  assert.match(host, /perfA1Probe\.noteDraw\(cached,[\s\S]*?publishedGallery\.epoch else null\)/);
 });
 
 
