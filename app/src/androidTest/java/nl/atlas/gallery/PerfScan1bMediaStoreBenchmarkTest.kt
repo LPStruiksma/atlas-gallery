@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -30,8 +31,8 @@ class PerfScan1bMediaStoreBenchmarkTest {
     private val prefix = "ATLAS_PERFSCAN1B_"
 
     private fun phase(name: String) {
-        assertEquals("Host-only benchmark phase", name,
-            args.getString("atlasPerfScan1bPhase"))
+        assumeTrue("Host-only benchmark phase",
+            args.getString("atlasPerfScan1bPhase") == name)
         assertTrue("API35 required", Build.VERSION.SDK_INT == 35)
         assertTrue("Emulator required", android.os.Build.HARDWARE.contains("ranchu", true) ||
             android.os.Build.HARDWARE.contains("goldfish", true))
