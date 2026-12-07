@@ -349,7 +349,7 @@ Revalidate the Android photo grant, provider/catalogue publication, X active epo
 
 ### Native review wording / pager semantics on the same U handoff
 
-X's `reviewCounts(epoch)?.awaitingReview` is **not** total raw detections. Updated the already-existing `UnknownFacesReviewScreen.kt` to label it `N face observations awaiting review` and avoid implied confirmed identities. For a current *empty* queue with 0 actionable observations, show `No unknown-face observations are awaiting review.` An *empty terminal page* with nonzero pending elsewhere instead shows `No more unknown faces on this page.`—it must not lie about the broader authorized index.
+X's `reviewCounts(epoch)?.awaitingReview` is **not** total raw detections. Updated the already-existing `UnknownFacesReviewScreen.kt` to label it `N faces to review` and avoid implied confirmed identities. For a current *empty* queue with 0 actionable observations, show `No unknown-face observations are awaiting review.` An *empty terminal page* with nonzero pending elsewhere instead shows `No more unknown faces on this page.`—it must not lie about the broader authorized index.
 
 **Exact Compose source blob:** `UnknownFacesReviewScreen.kt` `3c23a3d946cf69cc28f6c1774a72ff28e8271231`; **instrumentation fixture blob:** `app/src/androidTest/java/nl/atlas/gallery/featurepeopleui/UnknownFacesReviewScreenStateTest.kt` `3736419958e0e658e0a927354fc06966f8b9b137` (original two same-UID cross-grant/page preview isolation tests plus a new zero-vs-exhausted-page text test). The Android tests are **NOT EXECUTED**; the source was reviewed directly after the GitHub commit. This optional UI copy must travel with the projection after I's first compiled candidate, not delay the native P0.
 
