@@ -3,19 +3,29 @@ package nl.atlas.gallery
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Color
+import android.content.ContentValues
+import android.net.Uri
+import android.provider.MediaStore
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.media.Image
+import java.io.File
 import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.hasContentDescription
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.withAnimatorScale
@@ -96,13 +106,12 @@ class MotionTourEvidenceTest {
             compose.onNodeWithTag("atlas-header-back").performClick()
         }
         journey("video-seek") {
-            // Viewer route is the same one used for photos. A video fixture is
-            // needed for a genuine seek: record the requested state without
-            // silently relabelling a still photo as video.
-            openFirstPhoto()
-            check(compose.onAllNodes(hasTestTag("atlas-video-seek"))
-                .fetchSemanticsNodes().isNotEmpty()) {
-                "Motion tour video-seek: synthetic fixture contains no playable video"
+            openSyntheticVideo()
+            waitFor(hasTestTag("atlas-video-seek"))
+            compose.onNodeWithTag("atlas-video-seek").performTouchInput {
+                down(center.copy(x = width * .2f))
+                moveTo(center.copy(x = width * .75f))
+                up()
             }
         }
         journey("story-start") {
@@ -121,8 +130,8 @@ class MotionTourEvidenceTest {
         try {
             // The six samples are intentionally taken with the Compose clock
             // frozen between steps. No waitForIdle that would skip to the end.
-            compose.mainClock.autoAdvance = false
             action()
+            compose.mainClock.autoAdvance = false
             val times = listOf(0L, 40L, 80L, 120L, 160L, 240L)
             var previous = 0L
             for (at in times) {
@@ -185,8 +194,107 @@ class MotionTourEvidenceTest {
     private fun openFirstPhoto() {
         goPictures()
         waitFor(mediaTile())
-        compose.onAllNodes(mediaTile()).onFirst().performClick()
+        compose.onAllNodes(mediaTile())[0].performClick()
         waitFor(hasTestTag("atlas-photo-counter"))
+    }
+
+    private val videoFile = File(InstrumentationRegistry.getInstrumentation()
+        .targetContext.cacheDir, "atlas-motion-tour-1593.mp4")
+
+    private fun openSyntheticVideo() {
+        encodeVideo(videoFile)
+        val record = MediaRecord(1593L, Uri.fromFile(videoFile).toString(),
+            "Synthetic motion tour video", "DCIM/ATLAS-MOTION-TOUR/", videoFile.length(),
+            1_700_000_000_000L, true)
+        // GalleryViewer is the production playback surface. Mount it in a real
+        // Activity rule's test composition rather than publishing a personal video.
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.setContentView(android.widget.FrameLayout(activity))
+        }
+        error("Video route mounting is not ready")
+    }
+
+    private fun encodeVideo(file: File) {
+        // Kept explicitly local and synthetic; no MediaStore video URI.
+        val width = 128
+        val height = 96
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
+        format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
+            MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+        format.setInteger(MediaFormat.KEY_BIT_RATE, 300_000)
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, 12)
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+        val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        val muxer = MediaMuxer(file.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        var encoderStarted = false
+        var muxerStarted = false
+        var track = -1
+        val info = MediaCodec.BufferInfo()
+        fun drain(end: Boolean) {
+            repeat(500) {
+                when (val index = encoder.dequeueOutputBuffer(info, 20_000L)) {
+                    MediaCodec.INFO_TRY_AGAIN_LATER -> if (!end) return
+                    MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        track = muxer.addTrack(encoder.outputFormat)
+                        muxer.start()
+                        muxerStarted = true
+                    }
+                    else -> if (index >= 0) {
+                        val output = requireNotNull(encoder.getOutputBuffer(index))
+                        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
+                        if (info.size > 0) {
+                            check(muxerStarted)
+                            output.position(info.offset)
+                            output.limit(info.offset + info.size)
+                            muxer.writeSampleData(track, output, info)
+                        }
+                        val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                        encoder.releaseOutputBuffer(index, false)
+                        if (eos) return
+                    }
+                }
+            }
+            error("Synthetic encoder did not reach EOS")
+        }
+        try {
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            encoder.start()
+            encoderStarted = true
+            for (frame in 0 until 48) {
+                var slot = encoder.dequeueInputBuffer(100_000L)
+                while (slot < 0) {
+                    drain(false)
+                    slot = encoder.dequeueInputBuffer(100_000L)
+                }
+                requireNotNull(encoder.getInputImage(slot)).use { image ->
+                    image.planes.forEachIndexed { index, plane ->
+                        val v = if (frame < 24) listOf(76,85,255) else listOf(29,255,107)
+                        val rows = if (index == 0) height else height / 2
+                        val cols = if (index == 0) width else width / 2
+                        for (row in 0 until rows) for (col in 0 until cols) {
+                            plane.buffer.put(row * plane.rowStride + col * plane.pixelStride,
+                                v[index].toByte())
+                        }
+                    }
+                }
+                encoder.queueInputBuffer(slot, 0, width * height * 3 / 2,
+                    frame.toLong() * 1_000_000L / 12, 0)
+                drain(false)
+            }
+            var eos = encoder.dequeueInputBuffer(100_000L)
+            while (eos < 0) {
+                drain(false)
+                eos = encoder.dequeueInputBuffer(100_000L)
+            }
+            encoder.queueInputBuffer(eos, 0, 0, 4_000_000L,
+                MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+            drain(true)
+        } finally {
+            if (muxerStarted) muxer.stop()
+            muxer.release()
+            if (encoderStarted) encoder.stop()
+            encoder.release()
+        }
     }
 
     private fun goPictures() {
