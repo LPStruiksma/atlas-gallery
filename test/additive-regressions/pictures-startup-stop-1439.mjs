@@ -411,6 +411,15 @@ test('cold day diagnostics distinguish committed projection, planner readiness a
 });
 
 
+test('cached sort stages trace enqueue, worker start and completion without changing ordering', () => {
+  const code = main();
+  const producer = code.slice(code.indexOf('internal fun rememberAsyncSortedCatalog(',
+    code.indexOf('/** The common sort pipeline')));
+  assert.match(producer, /phase=sort_enqueue[\\s\\S]*phase=sort_start[\\s\\S]*phase=sort_end/);
+  assert.match(producer, /withContext\\(Dispatchers\\.Default\\)[\\s\\S]*sortMedia\\(media, sort, seed/);
+  assert.match(producer, /phase=sort_failed[\\s\\S]*throw failure/);
+});
+
 test('scale witness retains timestamped phase and draw logs before any retry or failure', () => {
   const host = readFileSync(join(root, 'scripts/ci_android_upgrade_emulator.sh'), 'utf8');
   const start = host.indexOf('pids+=("$pid")');
