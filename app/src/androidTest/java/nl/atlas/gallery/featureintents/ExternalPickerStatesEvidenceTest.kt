@@ -68,8 +68,8 @@ class ExternalPickerStatesEvidenceTest(private val dark: Boolean, private val fo
             AtlasGalleryTheme(dark = dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     ExternalPickerFrame(
-                        request = videos, hasAccess = hasAccess, albumsTab = false, error = null,
-                        chosenCount = 0, resolving = false, onAllowAccess = {}, onAlbumsTab = {},
+                        request = videos, hasAccess = hasAccess, tab = PickerTab.PICTURES, error = null,
+                        chosenCount = 0, resolving = false, onAllowAccess = {}, onTab = {},
                         onCancel = {}, onDone = {}
                     ) { PickerEmpty(videos.filter) }
                 }

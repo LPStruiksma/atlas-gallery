@@ -149,7 +149,7 @@ class PeopleSearchAppEvidenceTest {
         waitFor(compose, hasTestTag("atlas-settings-screen"))
         compose.onNodeWithTag("atlas-people-numbers-open").assertExists()
         compose.onNodeWithTag("atlas-people-import-v4").assertDoesNotExist()
-        compose.onNodeWithTag("atlas-settings-advanced").performClick()
+        compose.onNodeWithTag("atlas-settings-advanced").performScrollTo().performClick()
         listOf("atlas-people-import-v4", "atlas-people-link-v4",
             "atlas-settings-diagnostics").forEach {
             compose.onNodeWithTag(it).assertExists()
