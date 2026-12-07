@@ -9,7 +9,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -17,8 +16,7 @@ import org.junit.runner.RunWith
  * #1557: explicit host-only, synthetic MediaStore benchmark.
  * The caller must be an isolated API35 emulator with a disposable media volume.
  * Inserting empty placeholder metadata is NOT a valid media fixture: publish
- * one legitimate tiny PNG first, then insert only visible and readable image
- * files. Instrumentation has no broad storage grant beyond the app's normal
+ * real synthetic PNG bytes. Instrumentation has no broad storage grant beyond the app's normal
  * image/video read permissions.
  *
  * The benchmark logs aggregate-only timings; no user content or paths.
@@ -32,7 +30,8 @@ class PerfScan1bMediaStoreBenchmarkTest {
     private val prefix = "ATLAS_PERFSCAN1B_"
 
     private fun phase(name: String) {
-        assumeTrue("Host-only benchmark", args.getString("atlasPerfScan1bPhase") == name)
+        assertEquals("Host-only benchmark phase", name,
+            args.getString("atlasPerfScan1bPhase"))
         assertTrue("API35 required", Build.VERSION.SDK_INT == 35)
         assertTrue("Emulator required", android.os.Build.HARDWARE.contains("ranchu", true) ||
             android.os.Build.HARDWARE.contains("goldfish", true))
