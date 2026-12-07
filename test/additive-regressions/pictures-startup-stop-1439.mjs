@@ -254,6 +254,9 @@ test('150k candidate separately exercises the complete day index, deep recreatio
   assert.match(fixture, /days\.size > 16_000/);
   assert.match(host, /adb exec-out run-as "\$pkg" cat files\/perf-a1-scale-index-expected-ids\.txt/);
   assert.match(host, /expected_ids_pull_exit=/);
+  assert.match(fixture, /tailIds\.all \{ it in visible \}/);
+  assert.doesNotMatch(fixture, /visible\.all \{ it in tailIds \}/);
+
 
   assert.ok(host.indexOf('a1_phase scale-index exerciseFullIndexAfterColdSamples') > host.indexOf('aggregate mode=cold n='));
 });
@@ -422,6 +425,15 @@ test('cold day diagnostics distinguish committed projection, planner readiness a
   assert.match(host, /perfA1Probe.noteDraw\(publishedGallery.fromCache\)/);
 });
 
+
+test('cached sort stages trace enqueue, worker start and completion without changing ordering', () => {
+  const code = main();
+  const producer = code.slice(code.indexOf('internal fun rememberAsyncSortedCatalog(',
+    code.indexOf('/** The common sort pipeline')));
+  assert.match(producer, /phase=sort_enqueue[\s\S]*phase=sort_start[\s\S]*phase=sort_end/);
+  assert.match(producer, /withContext\(Dispatchers\.Default\)[\s\S]*sortMedia\(media, sort, seed/);
+  assert.match(producer, /phase=sort_failed[\s\S]*throw failure/);
+});
 
 test('scale witness retains timestamped phase and draw logs before any retry or failure', () => {
   const host = readFileSync(join(root, 'scripts/ci_android_upgrade_emulator.sh'), 'utf8');
