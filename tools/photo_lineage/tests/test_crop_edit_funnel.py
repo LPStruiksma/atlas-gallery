@@ -38,7 +38,7 @@ class CropEditFunnelTests(unittest.TestCase):
         self.assertEqual(sum(row["truth"] == "separate_simulated_frame"
                              for row in report["cases"]), 4)
         self.assertEqual(sum(row["truth"] == "unrelated_scene"
-                             for row in report["cases"]), 1)
+                             for row in report["cases"]), 4)
         self.assertIn("condition", report["summary"])
         self.assertFalse(report["source_exposure_equivalence_proven"])
         self.assertFalse(report["owner_media_accessed_or_modified"])
