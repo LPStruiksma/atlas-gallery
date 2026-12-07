@@ -683,6 +683,8 @@ class MainActivity : ComponentActivity() {
             File(noBackupFilesDir, "atlas-perf-a1-enabled").isFile) {
             perfA1Probe = PerfA1FrameProbe(window)
         }
+        if (perfA1Probe != null) Log.i("ATLAS_PICTURES_PHASE",
+            "pid=${android.os.Process.myPid()} phase=process_start elapsed_realtime_ms=${android.os.Process.getStartElapsedRealtime()}")
         applyAtlasSystemBars(window, resources.configuration.isNightMode())
         android.os.Trace.beginSection("atlas_activity_content")
         try {
@@ -2452,7 +2454,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         LaunchedEffect(publishedGallery.epoch, publishedGallery.fromCache,
             media.size, sortPending, photosShown != null, scopedPending, visible.size) {
             Log.i("ATLAS_PICTURES_PHASE",
-                "pid=${android.os.Process.myPid()} phase=projection epoch=${publishedGallery.epoch} " +
+                "pid=${android.os.Process.myPid()} phase=projection epoch=${publishedGallery.epoch} catalogue_epoch=${publishedGallery.catalogueEpoch} " +
                     "cached=${publishedGallery.fromCache} inventory=${media.size} " +
                     "sort_pending=$sortPending ordered_ready=${photosShown != null} " +
                     "scoped_pending=$scopedPending visible=${visible.size}")
@@ -4525,7 +4527,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     aspectRatioOf = { it.displayAspectRatioOrNull() },
                                     onOpen = { openViewer(visible, it.uri) },
                                     state = ratioListState,
-                                    catalogueEpoch = publishedGallery.epoch,
+                                    catalogueEpoch = publishedGallery.catalogueEpoch,
                                     // BRAND-L8: from the timeline, the 1 / ~3 / ~4 real-shape day stops.
                                     dayStop = if (ratioReturnToTimeline) ratioDayStop else null,
                                     allowFirstViewportPrefix = albumRoute == null,

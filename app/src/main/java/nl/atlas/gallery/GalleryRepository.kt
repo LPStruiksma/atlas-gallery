@@ -728,6 +728,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
      */
     private fun loadCachedInventory() {
         cachedInventoryLoad = viewModelScope.launch {
+            val cacheReadStarted = android.os.SystemClock.elapsedRealtimeNanos()
+            android.util.Log.i("ATLAS_PICTURES_PHASE",
+                "pid=${android.os.Process.myPid()} phase=cache_read_start uptime_ns=$cacheReadStarted")
             val cached = try {
                 withContext(Dispatchers.IO) {
                     val readContext = currentCoroutineContext()
@@ -735,7 +738,13 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) { null } ?: return@launch
+            } catch (failure: Exception) {
+                android.util.Log.e("ATLAS_PICTURES_PHASE", "phase=cache_read_failed", failure)
+                null
+            }
+            android.util.Log.i("ATLAS_PICTURES_PHASE",
+                "pid=${android.os.Process.myPid()} phase=cache_read_end uptime_ns=${android.os.SystemClock.elapsedRealtimeNanos()} elapsed_ms=${(android.os.SystemClock.elapsedRealtimeNanos() - cacheReadStarted) / 1_000_000L} found=${cached != null}")
+            if (cached == null) return@launch
             val current = _publishedInventory.value
             val liveGrant = readGalleryMediaGrant(getApplication<Application>())
             if (mayShowCachedGalleryInventory(current, liveGrant, mediaAccessRevoked,
@@ -948,7 +957,12 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                             versionAtStart, changeVersionAtPublication,
                             changesFollowAsDelta = followsUp)) {
                         _publishedInventory.value = GalleryPublishedInventory(
-                            ticket, inventory, observedGrantAtStart
+                            ticket, inventory, observedGrantAtStart,
+                            catalogueEpoch = if (inventory === previousPublication.items &&
+                                observedGrantAtStart == previousPublication.observedGrant &&
+                                observedGrantAtStart.hasAny &&
+                                _publishedInventory.value === previousPublication)
+                                previousPublication.catalogueEpoch else ticket
                         )
                         publishedCheckpoint = scan.checkpoint
                         // #676: a change during the scan (observed, or seen as

@@ -16,11 +16,21 @@ internal data class GalleryPublishedInventory(
     /** True for the on-disk snapshot shown at cold start before the first scan. */
     val fromCache: Boolean = false,
     /** True only for a grant-matched incremental observer publication. */
-    val incremental: Boolean = false
+    val incremental: Boolean = false,
+    /** Stable layout generation; [epoch] remains the authoritative publication ticket. */
+    val catalogueEpoch: Long = epoch
 ) {
     init {
         require(epoch >= 0L) { "Invalid gallery inventory epoch" }
+        require(catalogueEpoch in 0L..epoch) { "Invalid catalogue epoch" }
     }
+
+    /** An unchanged, grant-identical scan confirms records without resetting layout. */
+    fun refreshedWith(ticket: Long, refreshedItems: List<MediaRecord>,
+                      grant: GalleryMediaGrant): GalleryPublishedInventory =
+        GalleryPublishedInventory(ticket, refreshedItems, grant,
+            catalogueEpoch = if (refreshedItems === items && observedGrant == grant &&
+                grant.hasAny) catalogueEpoch else ticket)
 
     /**
      * The grant a real scan was bound to; null for the cold-start cache so

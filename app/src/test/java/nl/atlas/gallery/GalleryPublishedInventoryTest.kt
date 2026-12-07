@@ -226,6 +226,25 @@ class GalleryPublishedInventoryTest {
         assertFalse(previous.satisfies(11L))
     }
 
+    @Test fun identicalRefreshRetainsLayoutEpochButAdvancesTicket() {
+        val grant = GalleryMediaGrant(true, true, false)
+        val rows = listOf(record(8), record(9))
+        val cached = GalleryPublishedInventory(0L, rows, grant, fromCache = true)
+        val refreshed = cached.refreshedWith(1L, rows, grant)
+        assertEquals(0L, refreshed.catalogueEpoch)
+        assertEquals(1L, refreshed.epoch)
+        assertTrue(refreshed.satisfies(1L))
+        assertFalse(refreshed.fromCache)
+        val changed = refreshed.refreshedWith(2L, listOf(rows[1], rows[0]), grant)
+        assertEquals(2L, changed.catalogueEpoch)
+        val reduced = refreshed.refreshedWith(3L, rows,
+            GalleryMediaGrant(false, false, true))
+        assertEquals(3L, reduced.catalogueEpoch)
+        val revoked = refreshed.refreshedWith(4L, emptyList(),
+            GalleryMediaGrant(false, false, false))
+        assertEquals(4L, revoked.catalogueEpoch)
+    }
+
     @Test fun changedRecordOrderOrGrantNeverReusesCachedCatalogue() {
         val full = GalleryMediaGrant(true, true, false)
         val selected = GalleryMediaGrant(false, false, true)
