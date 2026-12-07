@@ -16,6 +16,7 @@ import android.provider.MediaStore
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -82,7 +83,7 @@ class BrandV01ViewerReducedMotionEvidenceTest {
         // Run 47902671598 shard 0: the strip was still centring the opened item when
         // the finger went down. Let the layout settle before the tap.
         compose.awaitScreenStill("v01-785-reduced-motion-open")
-        v.stripTap("atlas-thumbnail-1") { v.counter() == "2 of ${fixtures.count}" }
+        v.tapNeighbour()
         // The very next frame already shows the new current item (no 200 ms Lift).
         compose.waitForIdle()
         v.assertOneCurrentMarker()
@@ -138,21 +139,23 @@ abstract class BrandV01ViewerJourney(private val dark: Boolean, private val font
         compose.waitForNode(hasTestTag("atlas-viewer-top-chrome"))
 
         // e: a tap on the neighbouring strip item moves the ring and sphere with it.
+        // (Item order comes from MediaStore dates, so the neighbour is found from the counter.)
         compose.awaitScreenStill("v01-785-before-strip-tap-$suffix")
-        v.stripTap("atlas-thumbnail-1") { v.counter() == "2 of ${fixtures.count}" }
+        v.tapNeighbour()
         v.assertOneCurrentMarker()
         shot("strip-tap")
 
-        // d: the last item is a video. Seek row on a scrim, no More (AI Edit is photo-only).
-        val last = fixtures.count - 1
+        // d: a video. Seek row on a scrim, no More (AI Edit is photo-only). Run 47930326572:
+        // the media scanner re-dates the generated clip, so find it by its label, not by place.
         compose.awaitScreenStill("v01-785-before-video-tap-$suffix")
-        v.stripTap("atlas-thumbnail-$last") { v.counter() == "${last + 1} of ${fixtures.count}" }
+        val video = v.videoStripTag()
+        v.stripTap(video) { v.counter()?.startsWith("${video.removePrefix("atlas-thumbnail-").toInt() + 1} of ") == true }
         compose.waitForNode(hasTestTag("atlas-video-controls"), 30_000L)
         compose.awaitThat("More to be absent on a video") { !compose.exists(hasTestTag("atlas-viewer-more")) }
         v.assertOneCurrentMarker()
         v.assertTargets("atlas-back", "atlas-viewer-details-open", "atlas-video-play-pause",
             "atlas-viewer-favourite", "atlas-share-media", "atlas-viewer-trash")
-        shot("video-last")
+        shot("video")
     }
 }
 
@@ -186,6 +189,31 @@ private class V01Viewer(
         compose.onNodeWithTag(tag).assertFullyVisible()
         compose.onNodeWithTag(tag).performTouchInput { click(center) }
         compose.awaitThat("$tag to become the current item", 10_000L, outcome)
+    }
+
+    /** The strip item whose label says it is a video (labels read "Video N of M: name"). */
+    fun videoStripTag(): String {
+        compose.awaitThat("a video item in the filmstrip") { videoTagOrNull() != null }
+        return requireNotNull(videoTagOrNull())
+    }
+
+    private fun videoTagOrNull(): String? = compose.onAllNodes(SemanticsMatcher("filmstrip item") {
+        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("atlas-thumbnail-") == true
+    }).fetchSemanticsNodes().firstOrNull { node ->
+        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+            .any { it.startsWith("Video ") }
+    }?.config?.getOrNull(SemanticsProperties.TestTag)
+
+    /** 0-based index of the current item, read from the "N of M" counter. */
+    fun currentIndex(): Int = requireNotNull(counter()?.substringBefore(" of ")?.toIntOrNull()) {
+        "no N of M counter: ${counter()}"
+    } - 1
+
+    /** Taps the next strip item (the previous one at the end) and waits until it is current. */
+    fun tapNeighbour() {
+        val from = currentIndex()
+        val to = if (from + 1 < fixtures.count) from + 1 else from - 1
+        stripTap("atlas-thumbnail-$to") { counter() == "${to + 1} of ${fixtures.count}" }
     }
 
     fun assertOneCurrentMarker() {
