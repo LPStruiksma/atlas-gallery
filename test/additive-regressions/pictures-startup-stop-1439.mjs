@@ -415,9 +415,9 @@ test('cached sort stages trace enqueue, worker start and completion without chan
   const code = main();
   const producer = code.slice(code.indexOf('internal fun rememberAsyncSortedCatalog(',
     code.indexOf('/** The common sort pipeline')));
-  assert.match(producer, /phase=sort_enqueue[\\s\\S]*phase=sort_start[\\s\\S]*phase=sort_end/);
-  assert.match(producer, /withContext\\(Dispatchers\\.Default\\)[\\s\\S]*sortMedia\\(media, sort, seed/);
-  assert.match(producer, /phase=sort_failed[\\s\\S]*throw failure/);
+  assert.match(producer, /phase=sort_enqueue[\s\S]*phase=sort_start[\s\S]*phase=sort_end/);
+  assert.match(producer, /withContext\(Dispatchers\.Default\)[\s\S]*sortMedia\(media, sort, seed/);
+  assert.match(producer, /phase=sort_failed[\s\S]*throw failure/);
 });
 
 test('scale witness retains timestamped phase and draw logs before any retry or failure', () => {
