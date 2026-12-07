@@ -27,12 +27,12 @@ CLASS=nl.atlas.gallery.PerfScan1bMediaStoreBenchmarkTest
 [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == "35" ]] ||
   { echo "API 35 required"; exit 1; }
 
-status=0
 finish() {
   local original="$?"
   trap - EXIT
   adb logcat -d -v threadtime -s ATLAS_SCAN:I ATLAS_SCAN1B:I >"$EVIDENCE/scan-logcat.txt" 2>&1 || true
   adb logcat -d -b crash -v threadtime >"$EVIDENCE/crash-logcat.txt" 2>&1 || true
+  adb shell dumpsys media.metrics >"$EVIDENCE/media-metrics.txt" 2>&1 || true
   printf 'benchmark_exit=%s\n' "$original" | tee -a "$EVIDENCE/identity.txt"
   # The hosted emulator dies with the CI job. Never delete an arbitrary volume.
   exit "$original"
