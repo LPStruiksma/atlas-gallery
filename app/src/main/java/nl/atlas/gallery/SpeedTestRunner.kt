@@ -166,7 +166,7 @@ internal class SpeedTestRunner(
             times += (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
         }
         val skipped = if (id == SpeedTestSteps.PHOTO_PEOPLE &&
-            failed?.lineSequence()?.firstOrNull()?.contains("PeopleScopeUnavailable") == true)
+            failed?.lineSequence()?.firstOrNull()?.contains(PeopleScopeUnavailable::class.java.simpleName) == true)
             skipReason(id, media.filter { !it.isVideo }) else null
         return SpeedTestReport.Result(id, label, if (skipped == null) times else emptyList(),
             if (skipped == null) items else null, skipped = skipped, failed = failed,
