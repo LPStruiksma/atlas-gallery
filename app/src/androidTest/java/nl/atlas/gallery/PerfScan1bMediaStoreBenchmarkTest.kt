@@ -117,6 +117,6 @@ class PerfScan1bMediaStoreBenchmarkTest {
         phase("cleanup")
         // The script destroys the entire disposable emulator on completion.
         // Never bulk-delete MediaStore, even under a synthetic prefix.
-        assertTrue("Hosted emulator cleanup is teardown, not device deletion", true)
+        assertEquals("Fixture rows must remain for disposable emulator teardown", count, fixtureCount())
     }
 }
