@@ -27,11 +27,11 @@ const reviewLayout = declutter.slice(
   declutter.indexOf('} else if (current == null')
 );
 assert.match(reviewLayout,
-  /Box\\(Modifier\\.weight\\(1f\\)\\.fillMaxWidth\\(\\)[\\s\\S]*?\\.onGloballyPositioned[\\s\\S]*?\\.padding\\(bottom = 24\\.dp \\+ viewportObscuredDp\\)\\)/,
+  /Box\(Modifier\.weight\(1f\)\.fillMaxWidth\(\)[\s\S]*?\.onGloballyPositioned[\s\S]*?\.padding\(bottom = 24\.dp \+ viewportObscuredDp\)\)/,
   'review viewport reserves the measured physical keyboard overlap and 24dp clearance (#1318)');
-assert.match(reviewLayout, /keyboardObscuredPx\\(\\s*host\\.topOnScreen \\+ viewportBottomInHostPx, host\\.imeTopOnScreen\\)/,
+assert.match(reviewLayout, /keyboardObscuredPx\(\s*host\.topOnScreen \+ viewportBottomInHostPx, host\.imeTopOnScreen\)/,
   'counted Delete clearance uses measured screen overlap rather than double-counted inset');
-assert.match(reviewLayout, /LazyColumn\(\s*Modifier\.weight\(1f\)\.fillMaxWidth\(\)/);
+assert.match(reviewLayout, /LazyColumn\(\s*Modifier\.fillMaxSize\(\)/);
 assert.match(reviewLayout, /item\s*\{\s*Text\("\$pendingCount set aside"/);
 assert.match(reviewLayout, /itemsIndexed\(visiblePending,\s*key = \{ _, media -> media\.uri \}/);
 assert.match(reviewLayout, /Modifier\.fillMaxWidth\(\)\.heightIn\(min = 56\.dp\)[\s\S]*?testTag\("atlas-declutter-trash"\)/);
