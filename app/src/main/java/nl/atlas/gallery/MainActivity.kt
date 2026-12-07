@@ -4336,7 +4336,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     captureAtlasDiagnostics(context, media, grants,
                                         discovery.status, discoveryHost, searchGrant)
                                 }.getOrNull()
-                                SpeedTestRunner(context, media, searchGrant, discoveryHost)
+                                val attempts = diagnostics?.lineSequence()
+                                    ?.firstOrNull { it.startsWith("Background people attempts: ") }
+                                    ?.substringAfter(": ")?.toIntOrNull()
+                                SpeedTestRunner(context, media, searchGrant, discoveryHost,
+                                    peopleWorkAttempts = attempts)
                                     .run(progress, stop) + (diagnostics?.let { "\n" + it } ?: "")
                             },
                             onCopySpeedTest = { report ->
