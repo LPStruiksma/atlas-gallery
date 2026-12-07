@@ -8,15 +8,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.getTop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
@@ -133,70 +130,9 @@ class ViewerExtendedDetailsEvidenceTest {
             val headerTop = rule.onNodeWithText("Details")
                 .getUnclippedBoundsInRoot().top.value
             assertTrue(
-                "Details header must clear the top system inset plus 20 dp",
+                "Details heading must be below top system inset + 20 dp",
                 headerTop >= topSystemInsetDp + 20f - 1f
             )
-            rule.onNodeWithText("Camera-photo.jpg").assertExists()
-            rule.onNodeWithText("DCIM/Camera").assertExists()
-            rule.onNodeWithText("12.0 MP").assertExists()
-            rule.onNodeWithText("Name").performScrollTo()
-            rule.onNodeWithText("Camera-photo.jpg").assertIsDisplayed()
-            rule.onNodeWithText("12.0 MP").assertIsDisplayed()
-            saveUiEvidence("details-683-photo-top-$suffix.png")
-            // Scroll to the last required camera fact, not merely the header.
-            // Existence in semantics does not prove a row is in the screenshot.
-            rule.onNodeWithText("1/125 s").performScrollTo()
-            rule.onNodeWithText("Camera details").assertIsDisplayed()
-            rule.onNodeWithText("Samsung SM-S928B").assertIsDisplayed()
-            rule.onNodeWithText("f/1.7").assertIsDisplayed()
-            rule.onNodeWithText("1/125 s").assertIsDisplayed()
-            saveUiEvidence("details-683-photo-camera-$suffix.png")
-
-            rule.runOnIdle { selected = video }
-            rule.waitUntil(8_000) {
-                rule.onAllNodesWithText("29.97 fps").fetchSemanticsNodes().isNotEmpty()
-            }
-            rule.onNodeWithText("Holiday-video.mp4").assertExists()
-            rule.onNodeWithText("29.97 fps").performScrollTo()
-            rule.onNodeWithText("Video details").assertIsDisplayed()
-            rule.onNodeWithText("H.264").assertIsDisplayed()
-            rule.onNodeWithText("29.97 fps").assertIsDisplayed()
-            saveUiEvidence("details-683-video-$suffix.png")
-        }
-    }
-}
-}headerTop dp must clear top system inset " +
-                "${'
-            rule.onNodeWithText("Camera-photo.jpg").assertExists()
-            rule.onNodeWithText("DCIM/Camera").assertExists()
-            rule.onNodeWithText("12.0 MP").assertExists()
-            rule.onNodeWithText("Name").performScrollTo()
-            rule.onNodeWithText("Camera-photo.jpg").assertIsDisplayed()
-            rule.onNodeWithText("12.0 MP").assertIsDisplayed()
-            saveUiEvidence("details-683-photo-top-$suffix.png")
-            // Scroll to the last required camera fact, not merely the header.
-            // Existence in semantics does not prove a row is in the screenshot.
-            rule.onNodeWithText("1/125 s").performScrollTo()
-            rule.onNodeWithText("Camera details").assertIsDisplayed()
-            rule.onNodeWithText("Samsung SM-S928B").assertIsDisplayed()
-            rule.onNodeWithText("f/1.7").assertIsDisplayed()
-            rule.onNodeWithText("1/125 s").assertIsDisplayed()
-            saveUiEvidence("details-683-photo-camera-$suffix.png")
-
-            rule.runOnIdle { selected = video }
-            rule.waitUntil(8_000) {
-                rule.onAllNodesWithText("29.97 fps").fetchSemanticsNodes().isNotEmpty()
-            }
-            rule.onNodeWithText("Holiday-video.mp4").assertExists()
-            rule.onNodeWithText("29.97 fps").performScrollTo()
-            rule.onNodeWithText("Video details").assertIsDisplayed()
-            rule.onNodeWithText("H.264").assertIsDisplayed()
-            rule.onNodeWithText("29.97 fps").assertIsDisplayed()
-            saveUiEvidence("details-683-video-$suffix.png")
-        }
-    }
-}
-}topSystemInsetDp dp plus 20 dp", headerTop >= topSystemInsetDp + 20f - 1f)
             rule.onNodeWithText("Camera-photo.jpg").assertExists()
             rule.onNodeWithText("DCIM/Camera").assertExists()
             rule.onNodeWithText("12.0 MP").assertExists()
