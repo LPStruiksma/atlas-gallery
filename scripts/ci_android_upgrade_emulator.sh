@@ -332,6 +332,18 @@ run_perf_a1_cached_frame() (
     if [[ "$fixture_count" == "150000" ]]; then
       timeout 30 adb logcat -d -v threadtime -s ATLAS_PERF_A1_FIXTURE:I > "${phase_record%.txt}-fixture-logcat.txt" 2>&1 || echo "logcat exit=$?" >> "${phase_record%.txt}-fixture-logcat.txt"
       cat "${phase_record%.txt}-fixture-logcat.txt"
+      if [[ "$phase" == "scale-index" ]]; then
+        local expected_record="${phase_record%.txt}-expected-ids.txt" pull_status=0
+        # The app-private full-ID record must survive even failed instrumentation;
+        # cleanup/pm clear runs after this phase and destroys the device copy.
+        adb exec-out run-as "$pkg" cat files/perf-a1-scale-index-expected-ids.txt > "$expected_record" 2> "${expected_record%.txt}-pull-stderr.txt" || pull_status=$?
+        printf 'expected_ids_pull_exit=%s record=%s\n' "$pull_status" "$expected_record" |
+          tee "${expected_record%.txt}-pull-status.txt"
+        if [[ "$pull_status" != "0" ]]; then
+          cat "${expected_record%.txt}-pull-stderr.txt"
+          instrument_status=1
+        fi
+      fi
     fi
     echo "ATLAS_PERF_A1 phase=$phase fixture_rows=$fixture_count event=end exit=$instrument_status record=$phase_record"
     if [[ "$instrument_status" != "0" ]] || ! grep -Fq 'OK (1 test)' "$capture"; then
