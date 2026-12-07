@@ -473,6 +473,26 @@ class GalleryRepository(private val context: Context) {
         if (index < 0 || isNull(index)) fallback else getString(index)
 }
 
+/**
+ * Keep a completed, same-scope catalogue's identity across a no-op provider
+ * refresh. The scanner already reuses unchanged record objects; comparing
+ * references is O(n) off the Compose path and rejects even one changed row.
+ * Epoch/provenance still advance independently. A different grant NEVER reuses
+ * the old source, including selected-photo grant transitions.
+ */
+internal fun retainUnchangedGalleryCatalogue(
+    previous: GalleryPublishedInventory,
+    scanned: List<MediaRecord>,
+    grant: GalleryMediaGrant
+): List<MediaRecord> {
+    if (!grant.hasAny || previous.observedGrant != grant ||
+        previous.items.size != scanned.size) return scanned
+    for (index in scanned.indices) {
+        if (previous.items[index] !== scanned[index]) return scanned
+    }
+    return previous.items
+}
+
 private const val V4_NOT_LINKED = "No V4 live export linked"
 private const val V4_LINKED = "V4 live export linked"
 
@@ -898,7 +918,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                         scanContext.ensureActive()
                     }
                 }
-                val inventory = scan.items
+                val inventory = retainUnchangedGalleryCatalogue(
+                    _publishedInventory.value, scan.items, observedGrantAtStart)
                 // We are back on the owning main dispatcher. There is no
                 // suspension between the latest-request check and the atomic
                 // epoch+catalog publication. A request queued while IO ran
