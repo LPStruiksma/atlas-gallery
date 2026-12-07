@@ -128,8 +128,11 @@ abstract class BrandV01ViewerJourney(private val dark: Boolean, private val font
         compose.waitForNode(hasTestTag("atlas-viewer-swap-person"), 20_000L)
         v.assertMenuRows("atlas-viewer-ai-edit", "atlas-viewer-swap-person")
         shot("more")
-        v.back()
+        // A real Back key goes to the focused popup and closes only the menu (run
+        // 47913847084: the activity's back dispatcher skipped the popup and left the viewer).
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         compose.awaitThat("the More menu to close") { !compose.exists(hasTestTag("atlas-viewer-ai-edit")) }
+        compose.waitForNode(hasTestTag("atlas-viewer-top-chrome"))
 
         // e: a tap on the neighbouring strip item moves the ring and sphere with it.
         compose.awaitScreenStill("v01-785-before-strip-tap-$suffix")
@@ -168,11 +171,6 @@ private class V01Viewer(
 
     fun counter(): String? = compose.onAllNodesWithTag("atlas-photo-counter").fetchSemanticsNodes()
         .firstOrNull()?.config?.getOrNull(SemanticsProperties.Text)?.joinToString()
-
-    fun back() {
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
-    }
 
     fun assertOneCurrentMarker() {
         compose.waitForNode(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true)
