@@ -872,7 +872,8 @@ if [[ "$connected_status" != "0" ]]; then
       # AndroidJUnitRunner must report precisely the selected successful
       # tests and no failure. An empty or partial invocation is not a pass.
       if [[ "$retry_exit" == "0" ]] &&
-        grep -Eq "^OK \\(${#retry_methods[@]} tests?\\)\\r?$" "$retry_capture" &&\n        ! grep -Eq "^FAILURES!!!|^INSTRUMENTATION_FAILED:|^Error in " "$retry_capture"; then
+        grep -Eq "^OK \\(${#retry_methods[@]} tests?\\)\\r?$" "$retry_capture" &&
+        ! grep -Eq "^FAILURES!!!|^INSTRUMENTATION_FAILED:|^Error in " "$retry_capture"; then
         connected_status=0
       fi
     else
