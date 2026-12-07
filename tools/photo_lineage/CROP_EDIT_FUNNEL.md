@@ -22,8 +22,37 @@ python -m tools.photo_lineage.crop_edit_funnel --scenes 2 --families 2 --distrac
 python -m tools.photo_lineage.crop_edit_funnel --scenes 2 --families 2 --distractors 4 --size 288 --algorithm orb --public
 ```
 
-The focused real SQLite/OpenCV test prints `DNA_L1_ACTUAL_SQLITE_OPENCV_MATRIX=` followed by JSON with exact runtime and per-condition/source/scene results, so hosted exact-head CI can retain observed evidence. This draft update was authored by a ChatGPT Dev seat that **cannot run tests or Node commands**. Accordingly **no actual test/matrix results or CI success are claimed in this commit**. Inspect the exact-head CI job logs and the full expanded-matrix command output before accepting the unit; record actual values and limitations here in a subsequent Dev update. Syntax or simulated expectations are not a substitute for execution.
+The focused real SQLite/OpenCV test prints `DNA_L1_ACTUAL_SQLITE_OPENCV_MATRIX=` followed by JSON with exact runtime and per-condition/source/scene results. A ChatGPT Dev seat authored the files but did **not** run local tests, Node or the standalone CLI commands. Instead, the hosted Photo DNA safety workflow executed `python -m unittest discover -s tools/photo_lineage/tests -v` (which runs the full 2-family/2-scene/4-distractor matrix via the focused test) and `python -m tools.photo_lineage.ci_gate`. The two standalone experiment CLI commands above are reproducible follow-ups, **not separately executed** in this Dev turn.
+
+### Observed synthetic matrix on implementation head `1755495813e72deaf2d811bcc0757a24bc337f36`
+
+Evidence: [ATLAS Photo DNA synthetic safety workflow run 47720215185](https://github.com/LPStruiksma/atlas-gallery/actions/runs/47720215185), job `synthetic-lineage`, stdout line `DNA_L1_ACTUAL_SQLITE_OPENCV_MATRIX=`. The exact checked-out git revision was verified in the printed JSON. **389 tests passed**, and the existing synthetic precision/recall `ci_gate` step passed. This is correlated synthetic evidence, not release validation.
+
+- Protocol: ORB, 2 procedural families × 2 scenes, 4 distinct-seed shared-logo distractors, 288×288 source frames, top_k=20, posting budget 50,000, document budget 1,000. Temporary SQLite index 102,400 bytes.
+- Constructed derivations: 64/64 completed; rank@1=42/64, rank@5=42/64, rank@20=42/64. **22/64 retrieval misses**. Among the 42 retrieved true originals, geometric verification was **34 candidate, 5 review, 3 unknown/abstain**. No budget/invalid/incomplete aborts occurred in this normal matrix; separately focused tests force these paths and retain original diagnostics.
+- Same-scene separately *simulated* time steps: 4/4 completed; **4/4 had a strong candidate review offer**, total four candidate offers (and one additional unknown candidate comparison). These are not real independent camera shutters.
+- Shared-logo unrelated-scene queries: 4/4 completed, **zero candidate/review offers** in this selected cohort; no population false-positive claim.
+- Stage totals measured in that CI runner: indexing 78.097 ms, SQLite shortlist 379.809 ms, geometry 856.377 ms, total execution 1,703.925 ms. Environment: Python 3.12.16, OpenCV 4.14.0, NumPy 2.5.5, Pillow 12.3.0, Linux 7.0.0-1020-azure x86_64. Not Android/device latency.
+- The optional public cohort was **not requested** in this measured run. No pinned-public result or unavailable-asset claim is inferred from this run; the dedicated missing-asset regression is a simulated failure-path test.
+
+Per-condition derived retrieval, each with denominator 4 completed queries (all observed retrieved hits were rank 1, so rank@1=@5=@20 here):
+
+| Condition | Rank@1/5/20 | Retrieval misses | Geometry unknown on retrieved original |
+| --- | ---: | ---: | ---: |
+| 20% NW crop | 0/4 | 4 | 0 |
+| 20% NW compound | 0/4 | 4 | 0 |
+| 20% SE crop | 0/4 | 4 | 0 |
+| 20% SE compound | 0/4 | 4 | 0 |
+| 42% NW crop | 4/4 | 0 | 1 |
+| 42% NW compound | 2/4 | 2 | 1 |
+| 42% SE crop | 3/4 | 1 | 1 |
+| 42% SE compound | 1/4 | 3 | 0 |
+| 75% NW crop / compound | 4/4 each | 0 each | 0 each |
+| 75% SE crop / compound | 4/4 each | 0 each | 0 each |
+| Resize / rotate / tone / JPEG controls | 4/4 each | 0 each | 0 each |
+
+The CI log retains the complete per-source, per-scene, per-condition JSON, including negative-class counts, exact environment and stage timing. Subsequent documentation-only commits do not constitute new experiment observations; require green CI on the final PR head before independent Review.
 
 ## Interpretation and follow-up
 
-Strong review offers on separately simulated frames are an explicit risk, not proof of shared exposure. Retrieval and geometric verification may both fail on small cropped/tonally modified images; no target recall or false-positive gate is invented. This study has no physical independent-shutter negatives, representative 150k-photo corpus, real S24+ latency/thermal/memory profile, field provenance or production calibration. The recommended disposition before observed evidence is **no release or automatic lineage inference**. Goal #102 owns the separate licensed-shutter and device feasibility follow-up; this PR can be reverted without affecting product data.
+Strong review offers on separately simulated frames are an explicit risk, not proof of shared exposure. Retrieval and geometric verification may both fail on small cropped/tonally modified images; no target recall or false-positive gate is invented. This study has no physical independent-shutter negatives, representative 150k-photo corpus, real S24+ latency/thermal/memory profile, field provenance or production calibration. The observed 22/64 synthetic retrieval misses and 4/4 separate-frame strong review offers support **no-go for automatic lineage inference or a release claim**; keep this study review-only and follow up on physical shutter negatives and a device evaluation. Goal #102 owns the separate licensed-shutter and device feasibility follow-up; this PR can be reverted without affecting product data.
