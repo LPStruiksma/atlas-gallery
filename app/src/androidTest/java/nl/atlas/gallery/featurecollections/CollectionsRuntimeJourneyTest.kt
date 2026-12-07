@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.media.ExifInterface
 import android.media.MediaScannerConnection
 import android.os.ParcelFileDescriptor
-import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -139,7 +138,6 @@ class CollectionsRuntimeJourneyTest {
         val done = CountDownLatch(paths.size)
         MediaScannerConnection.scanFile(context, paths, null) { _, _ -> done.countDown() }
         assertTrue("media scanner did not finish", done.await(30, TimeUnit.SECONDS))
-        SystemClock.sleep(200)
     }
 
     private fun shell(command: String, input: ByteArray? = null): String {
