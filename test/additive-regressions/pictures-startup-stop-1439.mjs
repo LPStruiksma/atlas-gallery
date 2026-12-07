@@ -241,13 +241,20 @@ test('150k candidate separately exercises the complete day index, deep recreatio
   assert.match(fixture, /atlasPerfA1Phase.*"scale-index"/);
   assert.match(fixture, /SemanticsActions\.SetProgress\) \{ it\(1f\) \}/);
   assert.match(fixture, /scenario\.recreate\(\)/);
-  assert.match(fixture, /visible\.isNotEmpty\(\) && visible\.all \{ it in tailIds \}/);
+  assert.match(fixture, /tailIds\.all \{ it in visible \}/);
   assert.match(fixture, /val selected = waitForTail\("after_recreate"\)/);
   assert.match(fixture, /compose\.onNode\(tile\(selected\)\)\.performTouchInput/);
-  assert.match(fixture, /performScrollToNode\(heading\)/);
+  assert.match(fixture, /compose\.onNode\(heading\)\.assertExists\(\)/);
   assert.match(fixture, /hasText\("\$\{tailIds\.size\} selected"\)/);
   assert.doesNotMatch(fixture, /tailIds\.all \{ compose\.onAllNodes\(tile\(it\)\)/);
   assert.match(fixture, /expectedFile\.writeText\(tailIds\.sorted\(\)/);
+  assert.match(fixture, /return visible\.first \{ it in tailIds \}/);
+  assert.match(fixture, /setLastModified\(taken\)/);
+  assert.match(fixture, /captureMillis\?\.let \{ put\(MediaStore\.Images\.Media\.DATE_TAKEN, it\) \}/);
+  assert.match(fixture, /days\.size > 16_000/);
+  assert.match(host, /adb exec-out run-as "\$pkg" cat files\/perf-a1-scale-index-expected-ids\.txt/);
+  assert.match(host, /expected_ids_pull_exit=/);
+
   assert.ok(host.indexOf('a1_phase scale-index exerciseFullIndexAfterColdSamples') > host.indexOf('aggregate mode=cold n='));
 });
 
