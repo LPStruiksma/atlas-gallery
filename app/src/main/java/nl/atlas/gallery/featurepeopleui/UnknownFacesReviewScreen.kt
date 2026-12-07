@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -413,6 +414,10 @@ private fun UnknownGroupHeader(
     compact: Boolean = false
 ) {
     var showAll by remember(group) { mutableStateOf(false) }
+    // Six full-size face crops and the See all action fit in landscape, but
+    // not in a narrow portrait viewport when suggestion actions need the
+    // compact header. Shrink these noninteractive previews before clipping any.
+    val compactFaceSize = if (LocalConfiguration.current.screenWidthDp < 420) 32.dp else 44.dp
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp,
         modifier = Modifier.testTag(
             if (compact) "atlas-unknown-group-header-compact" else "atlas-unknown-group-header")) {
@@ -422,7 +427,7 @@ private fun UnknownGroupHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 group.members.take(6).forEachIndexed { index, face ->
-                    Box(Modifier.size(44.dp).testTag("atlas-group-face-${index + 1}")) {
+                    Box(Modifier.size(compactFaceSize).testTag("atlas-group-face-${index + 1}")) {
                         preview(face)
                     }
                 }
