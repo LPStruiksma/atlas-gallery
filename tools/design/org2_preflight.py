@@ -98,6 +98,7 @@ def _scr(theme="light", scale=1.0, viewer=False) -> Screen:
     s.sheet_rows = []  # rows of the Add to album sheet, in order
     s.sheet_albums = []
     s.texts = []  # every UI string this sheet adds, for the vocabulary check
+    s.cut_cards = []  # card texts that would be cut at large text (must stay empty)
     return s
 
 
@@ -117,17 +118,41 @@ def _album_card(s: Screen, x, y, w, name, line2, seed) -> int:
     s.photo((x, y, x + w, y + w), seed, radius_dp=20)
     ty = y + w + px(6)
     f = s.font("nav")
-    s.d.text((x, ty), L._fit(s, name, f, w), font=f, fill=s.t["ink"])
-    ty += s.line_h("nav")
-    ty = s.wrap(x, ty, line2, w, "secondary", fill=s.t["ink2"], max_lines=2)
+    large = s.font_scale >= 1.5
+    if large:
+        # Large text: two columns, name may take two lines, count three; nothing is cut.
+        ty = s.wrap(x, ty, name, w, "nav", fill=s.t["ink"], max_lines=2)
+        ty = s.wrap(x, ty, line2, w, "secondary", fill=s.t["ink2"], max_lines=3)
+        s.cut_cards.extend(t for t, role, lines in ((name, "nav", 2), (line2, "secondary", 3))
+                           if not _fits(s, t, role, w, lines))
+    else:
+        s.d.text((x, ty), L._fit(s, name, f, w), font=f, fill=s.t["ink"])
+        ty += s.line_h("nav")
+        ty = s.wrap(x, ty, line2, w, "secondary", fill=s.t["ink2"], max_lines=2)
     s.target([x, y, x + w, ty], f"{name}, {line2}", actual=False)
     s.album_cards.append((name, False))
     return ty
 
 
+def _fits(s: Screen, text: str, role: str, w: int, max_lines: int) -> bool:
+    """True when greedy word wrap at ``w`` needs no more than ``max_lines`` lines."""
+    f = s.font(role)
+    lines, line = 1, ""
+    for word in text.split():
+        t = (line + " " + word).strip()
+        if s.d.textlength(t, font=f) <= w or not line:
+            if s.d.textlength(word, font=f) > w:
+                return False
+            line = t
+        else:
+            lines += 1
+            line = word
+    return lines <= max_lines
+
+
 def _cards(s: Screen, y: int, cards, y_end: int, new_first=False) -> tuple[int, int]:
     """Album cards in the approved style (3 columns, 12 dp gaps). Returns (bottom, cards not drawn)."""
-    cols, gutter, gap = 3, px(18), px(12)
+    cols, gutter, gap = (2 if s.font_scale >= 1.5 else 3), px(18), px(12)
     w = (DEVICE_W - 2 * gutter - gap * (cols - 1)) // cols
     items = ([("New album", "", None)] if new_first else []) + list(cards)
     i = 0
@@ -551,7 +576,8 @@ NAV_ROWS = [
 STATE_ROWS = [
     ["No albums yet", "A1, B1", "Albums section starts with a New album card; the sheet still offers New album."],
     ["One album / many / long names", "A2, A3", "Names cut at the card width (one line), counts in words."],
-    ["Dark, 200 %", "H2, A4, B7", "Titles wrap, nothing under the slab, sheet rows grow."],
+    ["Dark, 200 %", "H2, A4, B7", "Albums home drops to two columns; names take up to two lines and counts up to "
+     "three, never cut. Sheet rows grow. Nothing under the slab."],
     ["Add sheet: 0, 3, 50 albums", "B1, B2, B3", "Find an album appears above the list when there are more than 8."],
     ["Keyboard on New album", "B4", "Field and Create stay above the keyboard."],
     ["Name clash / blank", "B5, B6", "Create is dimmed; a clash says which album exists. Blank says nothing."],
@@ -613,7 +639,7 @@ def build(fonts: Fonts) -> Board:
         Panel("A1", "No albums yet", "New album card starts the Albums section.", _albums_home(albums=[])),
         Panel("A2", "One album", "Section with one card, Folders below.", _albums_home(albums=ALBUMS[:1])),
         Panel("A3", "Many, long names", "Names cut to one line; more by scrolling.", many_albums()),
-        Panel("A4", "Dark · 200 %", "Titles and counts wrap; nothing under the slab.", _albums_home("dark", 2.0)),
+        Panel("A4", "Dark · 200 %", "Two columns; names and counts wrap, never cut.", _albums_home("dark", 2.0)),
         Panel("A5", "Albums More", "New album is an action in More (ONE-3: actions only).", albums_more()),
     ]
     sheet = [
@@ -706,6 +732,8 @@ def validate(board: Board, image: Image.Image) -> list[str]:
         for text in screen.texts + screen.messages:
             if "·" in text:
                 problems.append(f"{code}: middle dot in UI text: {text}")
+        if screen.font_scale >= 1.5 and screen.cut_cards:
+            problems.append(f"{code}: card text cut at large font: {screen.cut_cards}")
         if screen.claims_success:
             problems.append(f"{code}: success claimed")
         if len([i for i in screen.header_icons if i not in ("Back", "More options")]) > 2:
@@ -716,9 +744,11 @@ def validate(board: Board, image: Image.Image) -> list[str]:
             tail = [r for r in screen.sheet_rows if r in ("Move to folder", "Copy to folder")]
             if tail and screen.sheet_rows[-2:] != ["Move to folder", "Copy to folder"]:
                 problems.append(f"{code}: file actions must close the sheet, in order")
-    for code in ("H1", "A1", "A2", "A4"):
+    for code in ("H1", "A1", "A2"):
         if codes[code].sections[:2] != ["Albums", "Folders"]:
             problems.append(f"{code}: sections must be Albums then Folders, got {codes[code].sections}")
+    if codes["A4"].sections[:1] != ["Albums"]:
+        problems.append("A4: the Albums section must come first")
     if codes["D2"].messages != ["Added 3 to Honeymoon"] or codes["D3"].messages != ["Already in Honeymoon"]:
         problems.append("add messages wrong")
     if codes["C3"].messages != ["Removed 3 from Honeymoon"] or codes["C7"].messages != ["Deleted Honeymoon"]:
