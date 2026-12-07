@@ -850,12 +850,35 @@ internal fun rememberAsyncSortedCatalog(
     val result by produceState<MediaSortSnapshot?>(
         initialValue = null, key1 = CatalogSourceKey(media), key2 = sort, key3 = seed
     ) {
+        // PERF-A1A: timestamps are diagnostic only. They neither delay sorting
+        // nor change its source-identity or cancellation contract.
+        val traceSort = android.util.Log.isLoggable("ATLAS_PICTURES_PHASE", android.util.Log.INFO)
+        val enqueuedNs = android.os.SystemClock.elapsedRealtimeNanos()
+        if (traceSort) android.util.Log.i("ATLAS_PICTURES_PHASE",
+            "pid=${android.os.Process.myPid()} phase=sort_enqueue inventory=${media.size} " +
+                "elapsed_realtime_ns=$enqueuedNs")
         value = null
         value = withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
-            MediaSortSnapshot(media, sort, seed,
-                sortMedia(media, sort, seed,
-                    cancellationCheckpoint = { worker.ensureActive() }))
+            val startedNs = android.os.SystemClock.elapsedRealtimeNanos()
+            if (traceSort) android.util.Log.i("ATLAS_PICTURES_PHASE",
+                "pid=${android.os.Process.myPid()} phase=sort_start inventory=${media.size} " +
+                    "elapsed_realtime_ns=$startedNs queue_ns=${startedNs - enqueuedNs}")
+            try {
+                val ordered = sortMedia(media, sort, seed,
+                    cancellationCheckpoint = { worker.ensureActive() })
+                val endedNs = android.os.SystemClock.elapsedRealtimeNanos()
+                if (traceSort) android.util.Log.i("ATLAS_PICTURES_PHASE",
+                    "pid=${android.os.Process.myPid()} phase=sort_end inventory=${media.size} " +
+                        "elapsed_realtime_ns=$endedNs duration_ns=${endedNs - startedNs}")
+                MediaSortSnapshot(media, sort, seed, ordered)
+            } catch (failure: Throwable) {
+                if (traceSort) android.util.Log.i("ATLAS_PICTURES_PHASE",
+                    "pid=${android.os.Process.myPid()} phase=sort_failed inventory=${media.size} " +
+                        "elapsed_realtime_ns=${android.os.SystemClock.elapsedRealtimeNanos()} " +
+                        "error=${failure::class.java.name} message=${failure.message}", failure)
+                throw failure
+            }
         }
     }
     return result
