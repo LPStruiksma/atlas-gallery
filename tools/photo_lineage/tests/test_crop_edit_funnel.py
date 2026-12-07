@@ -19,8 +19,12 @@ class CropEditFunnelTests(unittest.TestCase):
         image = textured(111, size=288)
         nw = funnel.edit(image, funnel.CONDITIONS[8])
         se = funnel.edit(image, funnel.CONDITIONS[10])
-        self.assertEqual(nw.shape, (57, 57))
-        self.assertEqual(se.shape, (57, 57))
+        self.assertEqual(nw.shape, (129, 129))
+        self.assertEqual(se.shape, (129, 129))
+        self.assertAlmostEqual(nw.size / image.size, 0.20, delta=0.005)
+        for fraction, corner_index in ((0.75, 0), (0.42, 4), (0.20, 8)):
+            cropped = funnel.edit(image, funnel.CONDITIONS[corner_index])
+            self.assertAlmostEqual(cropped.size / image.size, fraction, delta=0.005)
         self.assertFalse(np.array_equal(nw, se))
         self.assertIn("crop_20_northwest_compound",
                       [condition[0] for condition in funnel.CONDITIONS])
