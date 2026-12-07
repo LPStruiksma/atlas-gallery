@@ -5,11 +5,19 @@ import android.media.ExifInterface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.getTop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -88,6 +96,7 @@ class ViewerExtendedDetailsEvidenceTest {
         }
         val dimensionsReader = ViewerDimensionsReader { _, _ -> ViewerDimensions(4000, 3000) }
 
+        var topSystemInsetDp = 0f
         var dark by mutableStateOf(true)
         var selected by mutableStateOf(photo)
         rule.setContent {
@@ -95,12 +104,17 @@ class ViewerExtendedDetailsEvidenceTest {
                 LocalViewerDimensionsReader provides dimensionsReader,
                 LocalViewerMetadataReader provides metadataReader
             ) {
+                val density = LocalDensity.current
+                topSystemInsetDp = with(density) {
+                    maxOf(WindowInsets.statusBars.getTop(density),
+                        WindowInsets.displayCutout.getTop(density)).toDp().value
+                }
                 AtlasGalleryTheme(dark = dark) {
                     Box(Modifier.fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)) {
                         // The viewer's one details surface, fully open, so
                         // every row can be captured (always on the viewer's black).
-                        ViewerDetailsSurface(selected, Modifier.fillMaxSize())
+                        ViewerDetailsSurface(selected, Modifier.fillMaxSize(), fullScreen = true)
                     }
                 }
             }
@@ -115,6 +129,71 @@ class ViewerExtendedDetailsEvidenceTest {
                 rule.onAllNodesWithText("Samsung SM-S928B").fetchSemanticsNodes().isNotEmpty()
             }
             rule.onNodeWithTag("atlas-details-capture-date").assertIsDisplayed()
+            rule.onNodeWithText("Details").assertIsDisplayed()
+            val headerTop = rule.onNodeWithText("Details")
+                .getUnclippedBoundsInRoot().top.value
+            assertTrue("Details header at ${'
+            rule.onNodeWithText("Camera-photo.jpg").assertExists()
+            rule.onNodeWithText("DCIM/Camera").assertExists()
+            rule.onNodeWithText("12.0 MP").assertExists()
+            rule.onNodeWithText("Name").performScrollTo()
+            rule.onNodeWithText("Camera-photo.jpg").assertIsDisplayed()
+            rule.onNodeWithText("12.0 MP").assertIsDisplayed()
+            saveUiEvidence("details-683-photo-top-$suffix.png")
+            // Scroll to the last required camera fact, not merely the header.
+            // Existence in semantics does not prove a row is in the screenshot.
+            rule.onNodeWithText("1/125 s").performScrollTo()
+            rule.onNodeWithText("Camera details").assertIsDisplayed()
+            rule.onNodeWithText("Samsung SM-S928B").assertIsDisplayed()
+            rule.onNodeWithText("f/1.7").assertIsDisplayed()
+            rule.onNodeWithText("1/125 s").assertIsDisplayed()
+            saveUiEvidence("details-683-photo-camera-$suffix.png")
+
+            rule.runOnIdle { selected = video }
+            rule.waitUntil(8_000) {
+                rule.onAllNodesWithText("29.97 fps").fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithText("Holiday-video.mp4").assertExists()
+            rule.onNodeWithText("29.97 fps").performScrollTo()
+            rule.onNodeWithText("Video details").assertIsDisplayed()
+            rule.onNodeWithText("H.264").assertIsDisplayed()
+            rule.onNodeWithText("29.97 fps").assertIsDisplayed()
+            saveUiEvidence("details-683-video-$suffix.png")
+        }
+    }
+}
+}headerTop dp must clear top system inset " +
+                "${'
+            rule.onNodeWithText("Camera-photo.jpg").assertExists()
+            rule.onNodeWithText("DCIM/Camera").assertExists()
+            rule.onNodeWithText("12.0 MP").assertExists()
+            rule.onNodeWithText("Name").performScrollTo()
+            rule.onNodeWithText("Camera-photo.jpg").assertIsDisplayed()
+            rule.onNodeWithText("12.0 MP").assertIsDisplayed()
+            saveUiEvidence("details-683-photo-top-$suffix.png")
+            // Scroll to the last required camera fact, not merely the header.
+            // Existence in semantics does not prove a row is in the screenshot.
+            rule.onNodeWithText("1/125 s").performScrollTo()
+            rule.onNodeWithText("Camera details").assertIsDisplayed()
+            rule.onNodeWithText("Samsung SM-S928B").assertIsDisplayed()
+            rule.onNodeWithText("f/1.7").assertIsDisplayed()
+            rule.onNodeWithText("1/125 s").assertIsDisplayed()
+            saveUiEvidence("details-683-photo-camera-$suffix.png")
+
+            rule.runOnIdle { selected = video }
+            rule.waitUntil(8_000) {
+                rule.onAllNodesWithText("29.97 fps").fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithText("Holiday-video.mp4").assertExists()
+            rule.onNodeWithText("29.97 fps").performScrollTo()
+            rule.onNodeWithText("Video details").assertIsDisplayed()
+            rule.onNodeWithText("H.264").assertIsDisplayed()
+            rule.onNodeWithText("29.97 fps").assertIsDisplayed()
+            saveUiEvidence("details-683-video-$suffix.png")
+        }
+    }
+}
+}topSystemInsetDp dp plus 20 dp", headerTop >= topSystemInsetDp + 20f - 1f)
             rule.onNodeWithText("Camera-photo.jpg").assertExists()
             rule.onNodeWithText("DCIM/Camera").assertExists()
             rule.onNodeWithText("12.0 MP").assertExists()
