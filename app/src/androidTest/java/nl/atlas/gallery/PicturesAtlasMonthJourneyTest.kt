@@ -288,7 +288,18 @@ abstract class PicturesAtlasMonthJourney(dark: Boolean, fontScale: Float) {
             // Keep the sphere hit handler alive until the checked physical tap
             // has delivered UP. Only then resume frames: the open callback changes
             // state, but the month panel cannot be composed on the held clock.
-            compose.tap(hasTestTag("atlas-fast-scroll-sphere"), useUnmergedTree = true)
+            // Hold a real DOWN beyond the 1,500 ms hide timeout while frames
+            // progress. The sphere must not disappear or cancel the pending tap.
+            val sphere = compose.onNodeWithTag("atlas-fast-scroll-sphere", useUnmergedTree = true)
+            sphere.performTouchInput { down(center) }
+            try {
+                compose.mainClock.advanceTimeBy(1_750L)
+                compose.waitForIdle()
+                assertTrue("sphere hit handler must survive a pointer held beyond the hide timeout",
+                    compose.exists(hitActive, useUnmergedTree = true))
+            } finally {
+                sphere.performTouchInput { up() }
+            }
             compose.mainClock.autoAdvance = true
             compose.awaitThat("physical sphere tap opens the rendered month atlas", 10_000) {
                 exists("pictures-atlas-month-12")
