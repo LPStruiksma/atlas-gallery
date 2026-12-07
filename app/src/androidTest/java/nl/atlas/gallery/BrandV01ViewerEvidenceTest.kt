@@ -116,7 +116,7 @@ abstract class BrandV01ViewerJourney(private val dark: Boolean, private val font
             !compose.exists(hasTestTag("atlas-filmstrip"))
         }
         shot("hidden")
-        Thread.sleep(400) // not a double tap (zoom)
+        // shot() waited for a still screen (>= 500 ms), so the next tap is not a double tap.
         compose.tap(hasTestTag("atlas-viewer")) { compose.exists(hasTestTag("atlas-viewer-top-chrome")) }
         compose.waitForNode(hasTestTag("atlas-filmstrip"))
 
