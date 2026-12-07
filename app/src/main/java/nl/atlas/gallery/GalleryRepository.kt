@@ -422,8 +422,7 @@ class GalleryRepository(private val context: Context) {
             context.contentResolver.query(uri, projection.toTypedArray(), selection, selectionArgs,
                 "${MediaStore.MediaColumns.DATE_ADDED} DESC", cancellationSignal))
         val queryElapsed = android.os.SystemClock.elapsedRealtimeNanos() - queryStarted
-        var cursorElapsed = 0L
-        var buildElapsed = 0L
+        val cursorReadStarted = android.os.SystemClock.elapsedRealtimeNanos()
         cursor.use { cursor ->
             val idxId = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val idxName = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
@@ -485,7 +484,8 @@ class GalleryRepository(private val context: Context) {
                 )))
             }
         }
-        onTiming?.invoke(queryElapsed, cursorElapsed, buildElapsed)
+        onTiming?.invoke(queryElapsed,
+            android.os.SystemClock.elapsedRealtimeNanos() - cursorReadStarted, 0L)
     }
 
     private fun Cursor.longOr(index: Int): Long =
