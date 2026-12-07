@@ -17,3 +17,7 @@ unknown-ime-448-g-open-suggestion-light
 unknown-ime-448-g-open-suggestion-dark
 unknown-ime-448-h-open-duplicate-light
 unknown-ime-448-h-open-duplicate-dark
+
+# #1577 diagnostic ground truth: g settled state captured before any assertion.
+unknown-ime-1577-g-ground-truth-light
+unknown-ime-1577-g-ground-truth-dark

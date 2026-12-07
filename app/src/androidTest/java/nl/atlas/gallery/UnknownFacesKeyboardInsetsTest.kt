@@ -14,6 +14,10 @@ import android.provider.MediaStore
 import android.util.Log
 import android.view.KeyEvent
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
@@ -245,10 +249,18 @@ class UnknownFacesKeyboardInsetsTest {
             val theme = if (dark) "dark" else "light"
             if (dark) reconfigure { device.night(true) }
             openReview()
+            // #1577 diagnostic: per-frame geometry from just before focus until
+            // steady, sampled on the UI thread without a Compose idle barrier.
+            val timeline = FrameTimeline("$theme g-open-suggestion")
+            timeline.start()
             focusNameField("$theme g-open-suggestion")
             compose.awaitKeyboardShown()
             steady()
+            timeline.stop()
             observeDisplacement("$theme g-open-suggestion", "after-keyboard-and-product-settle")
+            // #1577: ground-truth frame of the settled state, taken before any
+            // assertion can fail, so the title/header overlap is on record.
+            saveUiEvidence("unknown-ime-1577-g-ground-truth-$theme.png")
             compose.onNodeWithTag("atlas-group-name").assertIsFocused()
             assertKeyboardContract("$theme g-open-suggestion", portrait = true)
             assertClearOfHeaderAndKeyboard(hasText("Looks like someone you know?"))
@@ -638,6 +650,103 @@ class UnknownFacesKeyboardInsetsTest {
                         "visibleRoot=${node.boundsInRoot} size=${node.size}")
                 }
             }.onFailure { Log.w(LOG_TAG, "1057 $label $phase $name unavailable: ${it.javaClass.simpleName}") }
+        }
+    }
+
+    /**
+     * #1577 diagnostic only: logs, on every Choreographer frame where anything
+     * changed, the unclipped window bounds of the title, field, Create, the
+     * suggestion row and the sticky header, the list viewport and its scroll
+     * axis range, the raw IME inset and the decor position. It reads the
+     * unmerged semantics tree directly (no idle barrier, no clock advance).
+     * The requested rectangle is the product's own formula, reconstructed from
+     * these bounds: top = field.top - header.height, bottom = form.bottom + 16dp.
+     */
+    private inner class FrameTimeline(private val label: String) :
+        android.view.Choreographer.FrameCallback {
+        @Volatile private var running = false
+        private var last = ""
+        private var frames = 0
+        private val started = SystemClock.uptimeMillis()
+
+        fun start() = compose.runOnUiThread {
+            running = true
+            android.view.Choreographer.getInstance().postFrameCallback(this)
+        }
+
+        fun stop() = compose.runOnUiThread {
+            running = false
+            Log.i(LOG_TAG, "1577 $label timeline stop frames=$frames " +
+                "elapsed=${SystemClock.uptimeMillis() - started}ms")
+        }
+
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!running) return
+            frames++
+            runCatching { sample() }.onFailure {
+                Log.w(LOG_TAG, "1577 $label frame $frames unavailable: $it")
+            }
+            android.view.Choreographer.getInstance().postFrameCallback(this)
+        }
+
+        private fun collect(view: android.view.View, into: MutableList<ViewRootForTest>) {
+            if (view is ViewRootForTest) into += view
+            if (view is android.view.ViewGroup) {
+                for (i in 0 until view.childCount) collect(view.getChildAt(i), into)
+            }
+        }
+
+        private fun walk(node: SemanticsNode, visit: (SemanticsNode) -> Unit) {
+            visit(node)
+            node.children.forEach { walk(it, visit) }
+        }
+
+        private fun sample() {
+            val decor = compose.activity.window.decorView
+            val roots = mutableListOf<ViewRootForTest>().also { collect(decor, it) }
+            val found = linkedMapOf<String, Rect>()
+            var scroll = "none"
+            val density = compose.activity.resources.displayMetrics.density
+            roots.forEach { root ->
+                walk(root.semanticsOwner.unmergedRootSemanticsNode) { node ->
+                    val tag = node.config.getOrNull(SemanticsProperties.TestTag)
+                    val text = node.config.getOrNull(SemanticsProperties.Text)
+                        ?.joinToString("") { it.text }
+                    val bounds = Rect(node.positionInWindow, node.size.toSize())
+                    val key = when {
+                        tag == "atlas-unknown-face-review-screen" -> "list"
+                        tag == "atlas-group-name" -> "field"
+                        tag == "atlas-group-create-person" -> "create"
+                        tag == "atlas-unknown-group-header" -> "header"
+                        tag == "atlas-unknown-group-header-compact" -> "compactHeader"
+                        text == "Who is this?" -> "title"
+                        text == "Looks like someone you know?" -> "suggestionTitle"
+                        text == "Not $SUGGESTED_NAME" -> "reject"
+                        else -> null
+                    }
+                    if (key != null && key !in found) found[key] = bounds
+                    if (key == "list") {
+                        node.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.let {
+                            scroll = "value=${it.value()} max=${it.maxValue()}"
+                        }
+                    }
+                }
+            }
+            val insets = decor.rootWindowInsets
+            val ime = insets?.getInsets(android.view.WindowInsets.Type.ime())?.bottom
+            val screen = IntArray(2).also { decor.getLocationOnScreen(it) }
+            val header = found["compactHeader"] ?: found["header"]
+            val field = found["field"]
+            val formBottom = listOfNotNull(found["reject"], found["create"]).maxOfOrNull { it.bottom }
+            val requested = if (header != null && field != null && formBottom != null)
+                "top=${field.top - header.height} bottom=${formBottom + 16 * density}" else "n/a"
+            val state = "ime=$ime decorScreen=${screen.contentToString()} scroll=$scroll " +
+                found.entries.joinToString(" ") { (k, r) -> "$k=[${r.top},${r.bottom}]" } +
+                " impliedRequest=$requested"
+            if (state != last) {
+                last = state
+                Log.i(LOG_TAG, "1577 $label frame=$frames t=${SystemClock.uptimeMillis() - started}ms $state")
+            }
         }
     }
 
