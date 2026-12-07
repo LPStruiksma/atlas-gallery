@@ -246,13 +246,19 @@ def run(manifest_path: Path, *, require_physical: bool = True,
                 planned = [(c[0], "derived", edit(pixels, c), source["id"])
                            for c in CONDITIONS]
                 planned.extend(("other_shutter_" + other["id"],
-                                "independent_same_scene" if other["scene_id"] == source["scene_id"]
-                                else "unrelated_scene", normalized[other["id"]][0], other["id"])
-                               for other in sources if other["id"] != source["id"]
-                               and (other["scene_id"] == source["scene_id"]
-                                    or other["scene_id"] != source["scene_id"] and
-                                    other["id"] == next((s["id"] for s in sources
-                                        if s["scene_id"] != source["scene_id"]), None)))
+                                "independent_same_scene", normalized[other["id"]][0],
+                                other["id"])
+                               for other in sources if other["scene_id"] == source["scene_id"]
+                               and other["id"] != source["id"])
+                # Exactly one unrelated scene control for the whole evaluation:
+                # avoid inflating denominators with repeated scene comparisons.
+                if source["id"] == sources[0]["id"]:
+                    unrelated = next((other for other in sources
+                                      if other["scene_id"] != source["scene_id"]), None)
+                    if unrelated is not None:
+                        planned.append(("unrelated_scene_" + unrelated["id"],
+                                        "unrelated_scene", normalized[unrelated["id"]][0],
+                                        unrelated["id"]))
                 # One held-out unrelated scene negative per scene; only same-scene pairs
                 # are relevant to the shutter-confusion denominator.
                 for i, (condition, truth, query_pixels, queried_exposure) in enumerate(planned):
