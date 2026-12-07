@@ -1723,6 +1723,7 @@ class FaceIndexStore(
         val membership: Map<String, String>
     )
     private var publicationSeed: PublicationSeed? = null
+    private var pendingPublicationSeed: PublicationSeed? = null
 
     /** A stale seed is not admissible after a review, face removal or re-open. */
     private fun cachedPublicationSeed(epoch: String, version: String,
@@ -1921,7 +1922,7 @@ class FaceIndexStore(
      */
     fun materializeClusters(epoch: String): Boolean {
         validEpoch(epoch)
-        return write { db -> publish(db, epoch, force = true, scanFinished = true) }
+        return publishCommitted(epoch, force = true, scanFinished = true)
             .also { logFinishedPublication() }
     }
 
@@ -1950,8 +1951,23 @@ class FaceIndexStore(
      */
     fun publishClustersIfDue(epoch: String, scanFinished: Boolean): Boolean {
         validEpoch(epoch)
-        return write { db -> publish(db, epoch, force = false, scanFinished = scanFinished) }
+        return publishCommitted(epoch, force = false, scanFinished = scanFinished)
             .also { logFinishedPublication() }
+    }
+
+    private fun publishCommitted(epoch: String, force: Boolean,
+                                 scanFinished: Boolean): Boolean {
+        pendingPublicationSeed = null
+        return try {
+            val published = write { db -> publish(db, epoch, force, scanFinished) }
+            if (published) publicationSeed = pendingPublicationSeed
+            published
+        } catch (e: Throwable) {
+            publicationSeed = null
+            throw e
+        } finally {
+            pendingPublicationSeed = null
+        }
     }
 
     private fun publish(db: SQLiteDatabase, epoch: String, force: Boolean,
@@ -2058,7 +2074,9 @@ class FaceIndexStore(
             refreshPeopleHome(db, version)
             reconcilePersonCovers(db, version, pruneMissing = scanFinished && !more)
             markMatchedCurrent(db)
-            publicationSeed = if (more) PublicationSeed(epoch, version, revision + 1,
+            // The state is installed after the SQLite transaction succeeds;
+            // otherwise the old or speculative seed must not survive.
+            pendingPublicationSeed = if (more) PublicationSeed(epoch, version, revision + 1,
                 expected.size, state, expected) else null
             if (!more) finishedPublication = state
             true
