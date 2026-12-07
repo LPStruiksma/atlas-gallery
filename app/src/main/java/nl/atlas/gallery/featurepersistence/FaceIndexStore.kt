@@ -1722,7 +1722,7 @@ class FaceIndexStore(
      */
     private data class PublicationSeed(
         val epoch: String, val model: String, val revision: Long,
-        val published: Int, val state: FaceClusterState,
+        val published: Int, val sqliteChanges: Long, val state: FaceClusterState,
         val membership: Map<String, String>
     )
     private var publicationSeed: PublicationSeed? = null
@@ -1737,11 +1737,12 @@ class FaceIndexStore(
 
     /** A stale seed is not admissible after a review, face removal or re-open. */
     private fun cachedPublicationSeed(epoch: String, version: String,
-                                      gen: Generation, revision: Long): PublicationSeed? =
+                                      gen: Generation, revision: Long,
+                                      sqliteChanges: Long): PublicationSeed? =
         publicationSeed?.takeIf {
             it.epoch == epoch && it.model == version && it.revision == revision &&
-                it.published == gen.published && gen.dirty &&
-                it.state.policy.fingerprint == ClusterPolicy.DEFAULT.fingerprint
+                it.published == gen.published && it.sqliteChanges == sqliteChanges &&
+                gen.dirty && it.state.policy.fingerprint == ClusterPolicy.DEFAULT.fingerprint
         }
 
     private fun reviewRows(db: SQLiteDatabase): PeopleReviewRecords.Rows {
@@ -1972,7 +1973,8 @@ class FaceIndexStore(
         return try {
             val published = write { db -> publish(db, epoch, force, scanFinished) }
             if (published) {
-                publicationSeed = pendingPublicationSeed
+                publicationSeed = pendingPublicationSeed?.copy(
+                    sqliteChanges = totalChanges(writableDatabase))
                 pendingFinishedPublication?.let { finishedPublication = it }
                 (pendingFinishedPublication ?: pendingPublicationSeed?.state)
                     ?.let(sharedFaces::remember)
@@ -1998,7 +2000,7 @@ class FaceIndexStore(
                     gen.published, scanFinished)) return@metered false
             regroupIfPolicyChanged(db)
             val revision = reviewRevision(db)
-            val cached = cachedPublicationSeed(epoch, version, gen, revision)
+            val cached = cachedPublicationSeed(epoch, version, gen, revision, totalChanges(db))
             if (cached == null) publicationSeed = null
             val seed = cached?.state
                 ?: buildClusterState(db, version, onlyMaterialized = true)
@@ -2094,7 +2096,7 @@ class FaceIndexStore(
             // The state is installed after the SQLite transaction succeeds;
             // otherwise the old or speculative seed must not survive.
             pendingPublicationSeed = if (more) PublicationSeed(epoch, version, revision + 1,
-                expected.size, state, expected) else null
+                expected.size, 0L, state, expected) else null
             if (!more) pendingFinishedPublication = state
             true
         }
