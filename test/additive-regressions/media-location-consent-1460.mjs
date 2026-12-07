@@ -22,7 +22,7 @@ console.log('PASS: #1460 contextual Copy location consent wiring');
 const snackbar = readFileSync('app/src/main/java/nl/atlas/gallery/featureorganization/SelectionResultSnackbar.kt', 'utf8');
 assert.match(main, /retryMediaLocation = plan\.mode == AlbumTransferMode\.COPY && result\.locationUnavailable > 0/);
 assert.match(main, /onRetryLocation = \{ retryLocationChoice = true \}/);
-assert.match(main, /if \(retryLocationRequestInFlight\) \{/);
+assert.match(main, /if \(retryLocationRequestInFlight && !copyRequestInFlight\) \{/);
 assert.match(main, /Settings\.ACTION_APPLICATION_DETAILS_SETTINGS/);
 assert.match(main, /if \(retryLocationChoice\) \{/);
 assert.match(snackbar, /containsControls = message\.retryMediaLocation/);
