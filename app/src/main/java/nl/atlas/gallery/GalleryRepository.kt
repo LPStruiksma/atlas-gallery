@@ -759,8 +759,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         // never infer freshness from the in-process observer's dirty bit alone.
         val publication = _publishedInventory.value
         val checkpoint = publishedCheckpoint
+        if (_busy.value) return
         if (inventoryDirty || checkpoint == null || publication.fromCache) {
-            if (!_busy.value) refresh()
+            refresh()
             return
         }
         viewModelScope.launch {
@@ -777,16 +778,14 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 if (!_busy.value && !clearing && !mediaAccessRevoked) refresh()
                 return@launch
             }
-            if (clearing || mediaAccessRevoked || _publishedInventory.value !== atStart) return@launch
+            if (clearing || mediaAccessRevoked || _publishedInventory.value !== atStart ||
+                publishedCheckpoint != checkpoint) return@launch
             if (result != checkpoint) {
                 inventoryDirty = true
                 if (!_busy.value) {
-                    // Unknown callback URIs may conceal deletions. The existing
-                    // full scan discovers these; exact known item hints still
-                    // use loadIncremental and avoid the full-library read.
-                    if (pendingChangedItems.isEmpty() && !pendingUnknownChange)
-                        pendingUnknownChange = true
-                    launchIncremental(0)
+                    // A missed callback might represent a deletion: generation
+                    // queries cannot return removed rows, so use the full scan.
+                    refresh()
                 }
             }
         }
