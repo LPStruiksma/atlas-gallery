@@ -10,13 +10,13 @@
 <text x="102" y="420" fill="#FFFFFF" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="39">⌕  No such sample       ✕</text>
 <circle cx="116" cy="638" r="26" fill="#3448E0"/>
 <text x="170" y="650" fill="#F2F3F8" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="45">No matching places.</text>
-<text x="170" y="728" fill="#9AA0B8" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="45">Clear restores prior query and scroll.</text>
+<text x="170" y="728" fill="#9AA0B8" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="45">Clear restores the Places list and scroll.</text>
 <rect x="170" y="856" width="690" height="94" rx="47" fill="#3448E0"/>
 <text x="202" y="916" fill="#FFFFFF" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="39">Clear query</text>
 <rect x="118" y="2110" width="844" height="150" rx="75" fill="#3448E0"/>
-<rect x="150" y="2127" width="265" height="116" rx="58" fill="#FFFFFF"/>
-<text x="180" y="2206" fill="#3448E0" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="45">Pictures</text>
-<text x="460" y="2206" fill="#FFFFFF" font-family="Funnel Sans, Arial, sans-serif" font-weight="700" font-size="43">Collections</text>
+<rect x="423" y="2127" width="351" height="116" rx="58" fill="#FFFFFF"/>
+<text x="180" y="2206" fill="#FFFFFF" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="45">Pictures</text>
+<text x="460" y="2206" fill="#3448E0" font-family="Funnel Sans, Arial, sans-serif" font-weight="700" font-size="43">Collections</text>
 <circle cx="880" cy="2185" r="56" fill="#FFFFFF"/>
 <text x="859" y="2205" fill="#3448E0" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="54">⌕</text>
 <rect x="365" y="2316" width="350" height="10" rx="5" fill="#9AA0B8"/>
