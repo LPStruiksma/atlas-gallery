@@ -4782,6 +4782,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     epoch >= 0L && visible.isNotEmpty() &&
                                     publishedGallery.showable(grants) &&
                                     publishedGallery.items === media &&
+                                    visible === publishedGallery.items &&
                                     readGalleryMediaGrant(context) == grants
                                 if (stableCachedPlan || (perfA1Probe.isWarm &&
                                         epoch == publishedGallery.epoch &&
