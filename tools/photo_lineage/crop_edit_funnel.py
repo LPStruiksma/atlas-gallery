@@ -213,13 +213,14 @@ def run(*, scenes: int = 2, families: int = 2, distractors: int = 4,
                 for name, (filename, pin, license_note) in sorted(PINNED_PHOTOS.items()):
                     original = _read_pinned_photo(public_root / filename, pin)
                     height, width = original.shape
-                    if max(height, width) > size:
-                        factor = size / max(height, width)
-                        original = cv2.resize(original, (max(48, round(width * factor)),
-                                                         max(48, round(height * factor))),
+                    # Match the predeclared square crop sweep's 256px minimum
+                    # without stretching aspect ratios or altering pinned files.
+                    side = min(height, width)
+                    top, left = (height - side) // 2, (width - side) // 2
+                    original = original[top:top + side, left:left + side].copy()
+                    if side != size:
+                        original = cv2.resize(original, (size, size),
                                               interpolation=cv2.INTER_AREA)
-                    if min(original.shape) < 256:
-                        raise ValueError(f"Pinned public sample {name} has too-small dimensions")
                     loaded.append({"cohort": "pinned_public", "source": name,
                                    "scene": f"public_{name}", "original": original,
                                    "separate": None, "unrelated": None})
