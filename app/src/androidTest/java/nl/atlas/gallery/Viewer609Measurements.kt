@@ -85,7 +85,7 @@ internal class Viewer609Recorder(
         "atlas-share-media", "atlas-viewer-trash",
         "atlas-video-controls", "atlas-video-play-pause",
         "atlas-video-seek", "atlas-video-seek-preview",
-        "atlas-video-seek-frame", "atlas-photo-surface", "atlas-video-surface"
+        "atlas-video-frame-strip", "atlas-video-save-frame", "atlas-video-play-pill", "atlas-photo-surface", "atlas-video-surface"
     )
 
     private fun rect(left: Float, top: Float, right: Float, bottom: Float) =
