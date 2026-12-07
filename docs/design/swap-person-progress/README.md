@@ -17,6 +17,10 @@ These nine **1080 × 2340 SVG frames** are *synthetic static wireframes*, not An
 | [F busy](F-dark-references.svg) and [F unavailable](F-dark-unavailable.svg) | Dark tokens, identical behavior and explicit recovery. |
 | [G busy](G-font-200-references.svg) and [G unavailable](G-font-200-unavailable.svg) | Enlarged copy and Alexandria-Catherine long-name wrap; sheet expands; overflow must be scrollable and actions accessible. |
 
+## Pre-build layout correction (independent Review round 2)
+
+[Design-preflight finding](https://github.com/LPStruiksma/atlas-gallery/issues/1531#issuecomment-7468000056): the People heading and selected face tiles overlapped the Choose photos action in C and F unavailable. Corrected coordinates in **both** frames: Try again y=1720–1818, Choose photos y=1840–1938, People heading baseline y=2040, face crop circles center y=2150 (visual extent y=2069–2231), and labels baseline y=2268. Selected Alex marker center y=2081. The bottom gesture bar remains y=2303–2315. Recovery actions and face visuals now have a clear vertical separation in the SVG source; inspect the rendered files for glyph extents, hit targets and 200% behavior before granting PASS. This is static layout evidence, not an emulator measurement.
+
 ## Annotations / hit targets
 
 The full viewport is 1080 × 2340; top black status and bottom gesture bar are kept. Viewer remains visible behind an approximate 60%-height modal sheet, or a taller sheet for 200% font. Each circular crop represents a 64dp photo **visual**; the independently tappable person tile must provide a ≥48dp hit target. The selected tile shows the lapis held-sphere with a white halo; a small lapis sphere climbs the inline arc beside the stage copy. The top-right × and both recovery actions need ≥48dp hit targets. For long names and 200% font, content **scrolls** rather than clipping, and insets must not cover the × or active buttons. This static mockup intentionally illustrates screen composition and target placements; touch bounds, IME/search keyboard geometry, motion and TalkBack semantics remain implementation obligations.
