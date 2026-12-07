@@ -272,6 +272,8 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
      */
     fun invalidate() {
         revoked.set(true)
+        // Cannot clear here without waiting on the IO monitor; settle/delete
+        // invalidate the persisted reference before any regranted write.
     }
 
     internal fun isInvalidatedForTest(): Boolean = revoked.get()
