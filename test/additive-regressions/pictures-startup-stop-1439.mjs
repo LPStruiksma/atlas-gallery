@@ -449,3 +449,16 @@ test('scale index distinguishes initial scrub from recreation and keeps the raw 
   assert.match(fixture, /Log\.e\("ATLAS_PERF_A1_FIXTURE", .*?, failure\)/);
   assert.match(fixture, /throw failure/);
 });
+
+test('cold PERF-A1A accepts a validated sorted projection of the cached catalogue without requiring list object identity', () => {
+  const host = main();
+  const witness = host.slice(host.indexOf('val stableCachedPlan = epoch == publishedGallery.catalogueEpoch'),
+    host.indexOf('CompositionLocalProvider(LocalPerfA1PhotoDraw provides photoDraw)'));
+  assert.match(witness, /matchingSort === photosShown/);
+  assert.match(witness, /albumRoute == null && !scopedActive && hiddenAlbums\.isEmpty\(\)/);
+  assert.match(witness, /publishedGallery\.items === media/);
+  assert.match(witness, /readGalleryMediaGrant\(context\) == grants/);
+  assert.doesNotMatch(witness, /visible === publishedGallery\.items/);
+  assert.match(witness, /publishedGallery\.fromCache \|\|\s*publishedGallery\.catalogueEpoch != publishedGallery\.epoch/);
+  assert.match(witness, /perfA1Probe\.noteDraw\(cached/);
+});
