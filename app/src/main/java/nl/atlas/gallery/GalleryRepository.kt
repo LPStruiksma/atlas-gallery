@@ -100,6 +100,10 @@ class GalleryRepository(private val context: Context) {
         allowTrailingChanges: Boolean,
         checkActive: () -> Unit
     ): GalleryMediaScan {
+        val startedNanos = android.os.SystemClock.elapsedRealtimeNanos()
+        var queryNanos = 0L
+        var cursorNanos = 0L
+        var buildNanos = 0L
         val result = ArrayList<MediaRecord>(maxOf(4096, previous.size))
         val reuse = GalleryScanRecordReuse(previous)
         // Snapshot versions once per mounted *specific* volume, never once per row.
@@ -115,12 +119,18 @@ class GalleryRepository(private val context: Context) {
         checkActive()
         appendMediaTypeOrRollbackOnDenial(result) {
             readMedia(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, false, result,
-                cancellationSignal, checkActive, versionsAtStart, scanZone, reuse)
+                cancellationSignal, checkActive, versionsAtStart, scanZone, reuse,
+                onTiming = { query, cursor, build ->
+                    queryNanos += query; cursorNanos += cursor; buildNanos += build
+                })
         }
         checkActive()
         appendMediaTypeOrRollbackOnDenial(result) {
             readMedia(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, result,
-                cancellationSignal, checkActive, versionsAtStart, scanZone, reuse)
+                cancellationSignal, checkActive, versionsAtStart, scanZone, reuse,
+                onTiming = { query, cursor, build ->
+                    queryNanos += query; cursorNanos += cursor; buildNanos += build
+                })
         }
         checkActive()
         // Refuse an internally mixed catalogue: ordinary edits change
@@ -138,6 +148,12 @@ class GalleryRepository(private val context: Context) {
         // Counts only: how much of the previous inventory this scan shared.
         android.util.Log.i("ATLAS_SCAN", "event=scan_rows rows=${result.size} " +
             "reused=${reuse.reused} trailing=$trailing ${heapUseLogFields()}")
+        android.util.Log.i("ATLAS_SCAN", "event=scan_profile rows=${result.size} " +
+            "query_ms=${queryNanos / 1_000_000} cursor_ms=${cursorNanos / 1_000_000} " +
+            "build_ms=${buildNanos / 1_000_000} " +
+            "other_ms=${((android.os.SystemClock.elapsedRealtimeNanos() - startedNanos) -
+                queryNanos - cursorNanos - buildNanos).coerceAtLeast(0) / 1_000_000} " +
+            "total_ms=${(android.os.SystemClock.elapsedRealtimeNanos() - startedNanos) / 1_000_000}")
         return if (trailing) GalleryMediaScan(result,
             GalleryMediaCheckpoint(versionsAtStart, generationsAtStart), trailingChanges = true)
         else GalleryMediaScan(result, GalleryMediaCheckpoint(versionsAtEnd, generationsAtEnd))
@@ -372,7 +388,8 @@ class GalleryRepository(private val context: Context) {
         reuse: GalleryScanRecordReuse,
         selection: String? = null,
         selectionArgs: Array<String>? = null,
-        maxRows: Int = Int.MAX_VALUE
+        maxRows: Int = Int.MAX_VALUE,
+        onTiming: ((Long, Long, Long) -> Unit)? = null
     ) {
         val projection = mutableListOf(
             MediaStore.MediaColumns._ID,
@@ -400,9 +417,13 @@ class GalleryRepository(private val context: Context) {
             if (video) MediaStore.Video.Media.getContentUri(volume)
             else MediaStore.Images.Media.getContentUri(volume)
         }
+        val queryStarted = android.os.SystemClock.elapsedRealtimeNanos()
         val cursor = requireMediaCatalogueCursor(
             context.contentResolver.query(uri, projection.toTypedArray(), selection, selectionArgs,
                 "${MediaStore.MediaColumns.DATE_ADDED} DESC", cancellationSignal))
+        val queryElapsed = android.os.SystemClock.elapsedRealtimeNanos() - queryStarted
+        var cursorElapsed = 0L
+        var buildElapsed = 0L
         cursor.use { cursor ->
             val idxId = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val idxName = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
@@ -421,7 +442,12 @@ class GalleryRepository(private val context: Context) {
                 cursor.getColumnIndex(MediaStore.MediaColumns.IS_FAVORITE) else -1
             val idxDuration = if (video) cursor.getColumnIndex(MediaStore.Video.Media.DURATION) else -1
             var rowIndex = 0
-            while (cursor.moveToNext()) {
+            while (true) {
+                val advanceStarted = android.os.SystemClock.elapsedRealtimeNanos()
+                val hasNext = cursor.moveToNext()
+                cursorElapsed += android.os.SystemClock.elapsedRealtimeNanos() - advanceStarted
+                if (!hasNext) break
+                val buildStarted = android.os.SystemClock.elapsedRealtimeNanos()
                 if (rowIndex >= maxRows) throw GalleryDeltaUnavailable()
                 checkGalleryScanCancellation(rowIndex++, checkActive)
                 // NULL getLong() becomes zero; zero/negative IDs are not
@@ -462,8 +488,10 @@ class GalleryRepository(private val context: Context) {
                     favoriteKnown = idxFavorite >= 0 && !cursor.isNull(idxFavorite),
                     dateSource = dates.source
                 )))
+                buildElapsed += android.os.SystemClock.elapsedRealtimeNanos() - buildStarted
             }
         }
+        onTiming?.invoke(queryElapsed, cursorElapsed, buildElapsed)
     }
 
     private fun Cursor.longOr(index: Int): Long =
