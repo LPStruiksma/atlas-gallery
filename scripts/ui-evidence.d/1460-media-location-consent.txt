@@ -1,0 +1,4 @@
+# #1460: contextual optional photo-location consent captured in Copy journeys.
+media-location-1460-consent
+media-location-1460-dark-consent
+media-location-1460-light-consent
