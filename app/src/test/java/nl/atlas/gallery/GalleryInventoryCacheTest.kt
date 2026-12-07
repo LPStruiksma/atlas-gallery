@@ -214,6 +214,59 @@ class GalleryInventoryCacheTest {
         }
     }
 
+    @Test fun identicalSuccessfullyPersistedSnapshotSkipsRewriteButChangesPersist() {
+        val dir = Files.createTempDirectory("atlas-cache-dedup-").toFile()
+        try {
+            val destination = java.io.File(dir, "inventory.bin")
+            val cache = GalleryInventoryCacheFile(destination)
+            val items = listOf(record(1), record(2))
+            val checkpoint = GalleryMediaCheckpoint(
+                mapOf("external_primary" to "version-1"), mapOf("external_primary" to 3L))
+            val newerCheckpoint = GalleryMediaCheckpoint(
+                mapOf("external_primary" to "version-1"), mapOf("external_primary" to 4L))
+            cache.write(full, items, checkpoint)
+            val bytes = destination.readBytes()
+            assertEquals(1L, cache.successfulWritesForTest())
+            cache.write(full, items.toList(), checkpoint)
+            assertEquals(1L, cache.successfulWritesForTest())
+            assertTrue(bytes.contentEquals(destination.readBytes()))
+            cache.write(full, items, newerCheckpoint)
+            assertEquals(2L, cache.successfulWritesForTest())
+            assertEquals(newerCheckpoint, cache.read()!!.checkpoint)
+            cache.write(full, items + record(3), newerCheckpoint)
+            assertEquals(3L, cache.successfulWritesForTest())
+            assertEquals(3, cache.read()!!.items.size)
+            cache.write(GalleryMediaGrant(true, false, false), items, newerCheckpoint)
+            assertEquals(4L, cache.successfulWritesForTest())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun failedOrClearedPersistenceNeverSuppressesRetry() {
+        val dir = Files.createTempDirectory("atlas-cache-retry-").toFile()
+        try {
+            val destination = java.io.File(dir, "inventory.bin")
+            val cache = GalleryInventoryCacheFile(destination)
+            val items = listOf(record(1))
+            cache.write(full, items) { throw IllegalStateException("synthetic write failure") }
+            assertEquals(0L, cache.successfulWritesForTest())
+            cache.write(full, items)
+            assertEquals(1L, cache.successfulWritesForTest())
+            cache.write(full, items) { throw AssertionError("equal snapshot must skip encoding") }
+            assertEquals(1L, cache.successfulWritesForTest())
+            cache.invalidate()
+            cache.restore(full)
+            cache.write(full, items)
+            assertEquals(2L, cache.successfulWritesForTest())
+            cache.restore(selected)
+            cache.write(full, items)
+            assertEquals(3L, cache.successfulWritesForTest())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun everyFieldSurvivesRoundTrip() {
         val items = (1L..40L).map { record(it, video = it % 7 == 0L) } +
             record(41).copy(uri = "content://odd/uri/without-id")
