@@ -100,17 +100,29 @@ abstract class ParityAdditionalThemeJourney(private val dark: Boolean) {
             // Keep the original assertion/timeout and the full inner exception.
             // Report the observed destination and geometry before the outer S24
             // rule wraps the exception with post-teardown diagnostics.
-            val gridNodes = compose.onAllNodesWithTag("atlas-timeline-grid")
-                .fetchSemanticsNodes()
-            val states = gridNodes.map { node ->
-                "state=" + node.config.getOrNull(SemanticsProperties.StateDescription) +
-                    " boundsInRoot=" + node.boundsInRoot
+            val diagnosticFailures = mutableListOf<Throwable>()
+            val observed = runCatching {
+                val gridNodes = compose.onAllNodesWithTag("atlas-timeline-grid")
+                    .fetchSemanticsNodes()
+                val states = gridNodes.map { node ->
+                    "state=" + node.config.getOrNull(SemanticsProperties.StateDescription) +
+                        " boundsInRoot=" + node.boundsInRoot
+                }
+                "observedGridNodes=${gridNodes.size} observed=$states"
+            }.getOrElse { readFailure ->
+                if (readFailure !== failure) diagnosticFailures.add(readFailure)
+                "observed=unavailable:$readFailure"
             }
+            val originalGrid = runCatching { grid.fetchSemanticsNode().boundsInRoot }
+                .fold({ it.toString() }, { readFailure ->
+                    if (readFailure !== failure) diagnosticFailures.add(readFailure)
+                    "unavailable:$readFailure"
+                })
             val diagnostic = "photosCompactPinchPaired expected=7 columns" +
-                " observedGridNodes=${gridNodes.size} observed=" + states +
-                " originalGrid=" + runCatching { grid.fetchSemanticsNode().boundsInRoot }
-                    .fold({ it.toString() }, { "unavailable:" + it })
-            throw AssertionError(diagnostic, failure)
+                " $observed originalGrid=$originalGrid"
+            throw AssertionError(diagnostic, failure).apply {
+                diagnosticFailures.forEach(::addSuppressed)
+            }
         }
         grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "7 columns"))
         saveUiEvidence("parity-24-pinch-compact-$mode.png")
