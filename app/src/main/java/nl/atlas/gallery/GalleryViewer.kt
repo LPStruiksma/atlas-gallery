@@ -708,9 +708,10 @@ private fun GalleryViewerSnapshot(
         }
     }
 
-    // #509 layout: the photo is full-bleed on black and the chrome floats
-    // over it (back pill top-left, action pill top-right, thin filmstrip and
-    // an action pill at the bottom). No title, counter text, labels or rails.
+    // #509 layout, BRAND-V01 (#785) look: the photo is full-bleed on black and
+    // the chrome floats over it (plain white glyphs top-left and top-right,
+    // the filmstrip, and the one lapis action slab at the bottom). No title,
+    // counter text, labels or rails.
     Box(Modifier.fillMaxSize().background(Color.Black)
         .onSizeChanged { viewerHeightPx.intValue = it.height }
         .testTag("atlas-viewer")) {
@@ -952,11 +953,11 @@ private fun GalleryViewerSnapshot(
                 .testTag("atlas-viewer-top-chrome"),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ViewerPill {
-                IconButton(onClick = ::returnToGallery, modifier = Modifier.testTag("atlas-back")) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBackIos, access.backDescription,
-                        tint = Color.White, modifier = Modifier.padding(start = 6.dp))
-                }
+            // BRAND-V01 (#785): top chrome is plain white glyphs on the black
+            // ground; the lapis slab is reserved for the bottom actions.
+            IconButton(onClick = ::returnToGallery, modifier = Modifier.testTag("atlas-back")) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBackIos, access.backDescription,
+                    tint = Color.White, modifier = Modifier.padding(start = 6.dp))
             }
             Spacer(Modifier.weight(1f))
             val showFindPerson = faceSearch != null && !current.isVideo && run {
@@ -970,7 +971,8 @@ private fun GalleryViewerSnapshot(
                 }
                 hasFaces
             }
-            ViewerPill {
+            Row(horizontalArrangement = Arrangement.spacedBy(VIEWER_TARGET_GAP),
+                verticalAlignment = Alignment.CenterVertically) {
                 if (showFindPerson) IconButton(
                     onClick = { latestFaceSearch?.onFindPerson?.invoke(current) },
                     modifier = Modifier.testTag("atlas-viewer-find-person")
@@ -998,11 +1000,17 @@ private fun GalleryViewerSnapshot(
                         modifier = Modifier.testTag("atlas-viewer-more")) {
                         Icon(Icons.Filled.MoreVert, "More photo actions", tint = Color.White)
                     }
+                    // BRAND-V01 (#785): the theme's mist secondary surface with
+                    // 22 dp corners and 56 dp rows; at 200% text rows grow.
                     DropdownMenu(expanded = aiEditMenuOpen,
-                        onDismissRequest = { aiEditMenuOpen = false }) {
+                        onDismissRequest = { aiEditMenuOpen = false },
+                        shape = RoundedCornerShape(VIEWER_MENU_RADIUS),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.testTag("atlas-viewer-more-menu")) {
                         DropdownMenuItem(
                             text = { Text("AI Edit") },
-                            modifier = Modifier.testTag("atlas-viewer-ai-edit"),
+                            modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
+                                .testTag("atlas-viewer-ai-edit"),
                             onClick = { aiEditMenuOpen = false; onAiEdit(current) })
                         // IDS-11 (#478): directly under AI Edit, only for a supported
                         // still image (hidden, never greyed out, until that is known).
@@ -1013,7 +1021,8 @@ private fun GalleryViewerSnapshot(
                         }
                         if (swapPort != null && swapOk) DropdownMenuItem(
                             text = { Text("Swap person") },
-                            modifier = Modifier.testTag("atlas-viewer-swap-person"),
+                            modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
+                                .testTag("atlas-viewer-swap-person"),
                             onClick = { aiEditMenuOpen = false; swapPort.open(current) })
                     }
                 }
@@ -1113,9 +1122,10 @@ private fun GalleryViewerSnapshot(
             val showFavourite = access == ViewerAccess.LIBRARY &&
                 viewerCanChangeInMediaStore(current.uri, Build.VERSION.SDK_INT)
             val showTrash = showFavourite && onTrashed != null
-            // Samsung order: favourite · edit · share · delete.
+            // Samsung order: favourite · edit · share · delete. BRAND-V01 (#785):
+            // 48 dp targets 4 dp apart on the one #3448E0 slab (24 dp radius).
             if (showFavourite || showEdit || showShare || showTrash)
-                ViewerPill(Modifier.padding(bottom = 10.dp)) {
+                ViewerPill(Modifier.padding(bottom = 10.dp).testTag("atlas-viewer-action-slab")) {
                 if (showFavourite) {
                     val favourite = favouriteOverrides[current.uri] ?: current.isFavorite
                     IconButton(
@@ -1134,12 +1144,14 @@ private fun GalleryViewerSnapshot(
                                     Toast.LENGTH_SHORT).show()
                             }
                         },
-                        modifier = Modifier.padding(horizontal = 10.dp).testTag("atlas-viewer-favourite")
+                        modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).testTag("atlas-viewer-favourite")
                             .semantics { selected = favourite }
                     ) {
                         Icon(if (favourite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                             if (favourite) "Remove from favourites" else "Add to favourites",
-                            tint = if (favourite) AtlasTokens.Colors.Viewer.Favourite else Color.White)
+                            // On the lapis slab the filled shape carries the state;
+                            // #8C9BFF on #3448E0 would fall below 3:1.
+                            tint = AtlasTokens.Colors.Viewer.FilmstripRing)
                     }
                 }
                 if (showEdit) IconButton(
@@ -1147,7 +1159,7 @@ private fun GalleryViewerSnapshot(
                         val launched = onEdit!!(current)
                         editorReturn = editorReturn.launched(current.uri, launched)
                     },
-                    modifier = Modifier.padding(horizontal = 10.dp).testTag("atlas-edit-photo")
+                    modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).testTag("atlas-edit-photo")
                 ) {
                     Icon(Icons.Outlined.Edit, "Edit in Samsung Gallery", tint = Color.White)
                 }
@@ -1162,7 +1174,7 @@ private fun GalleryViewerSnapshot(
                                 Toast.LENGTH_SHORT).show()
                         }
                     },
-                    modifier = Modifier.padding(horizontal = 10.dp).testTag("atlas-share-media")
+                    modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).testTag("atlas-share-media")
                 ) {
                     Icon(Icons.Outlined.Share, "Share selected photo or video",
                         tint = Color.White)
@@ -1183,7 +1195,7 @@ private fun GalleryViewerSnapshot(
                                 Toast.LENGTH_SHORT).show()
                         }
                     },
-                    modifier = Modifier.padding(horizontal = 10.dp).testTag("atlas-viewer-trash")
+                    modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).testTag("atlas-viewer-trash")
                 ) {
                     Icon(Icons.Outlined.Delete, "Move to Trash", tint = Color.White)
                 }
@@ -1222,7 +1234,13 @@ private fun GalleryViewerSnapshot(
 private val STRIP_ITEM_WIDTH = 48.dp
 private val STRIP_TILE_WIDTH = 40.dp
 private val STRIP_TILE_HEIGHT = 48.dp
-private val STRIP_TILE_RADIUS = 4.dp
+// BRAND-V01 (#785): Quiet Frame v3 photo strips use 8 dp corners.
+private val STRIP_TILE_RADIUS = 8.dp
+// BRAND-V01 (#785): 48 dp targets sit 4 dp apart; the More menu is the 22 dp
+// secondary surface with 56 dp rows.
+private val VIEWER_TARGET_GAP = 4.dp
+private val VIEWER_MENU_RADIUS = 22.dp
+private val VIEWER_MENU_ROW = 56.dp
 private val STRIP_SPHERE_TOP = 2.dp
 private val STRIP_HEIGHT = 64.dp
 private const val STRIP_THUMB_PIXELS = 144
@@ -2938,8 +2956,15 @@ internal fun VideoPage(
                     }
                     Spacer(Modifier.height(8.dp))
                 }
-                ViewerPill(Modifier.fillMaxWidth().height(54.dp)
-                    .testTag("atlas-video-controls")) {
+                // BRAND-V01 (#785): the seek row is not an action slab. It sits
+                // on a transparent black scrim so the white time and track stay
+                // readable over bright video, with 22 dp secondary corners.
+                Row(Modifier.fillMaxWidth().heightIn(min = 54.dp)
+                    .clip(RoundedCornerShape(VIEWER_MENU_RADIUS))
+                    .background(AtlasTokens.Colors.Viewer.Scrim)
+                    .padding(horizontal = 4.dp)
+                    .testTag("atlas-video-controls"),
+                    verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = {
                             val player = boundPlayer ?: return@IconButton
