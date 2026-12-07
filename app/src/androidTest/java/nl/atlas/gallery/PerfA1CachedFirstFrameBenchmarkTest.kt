@@ -22,7 +22,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.longClick
 import nl.atlas.gallery.featuregrid.dayHeadingLabel
@@ -141,24 +141,41 @@ class PerfA1CachedFirstFrameBenchmarkTest {
         }
         android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "insert begin rows=$fixtureCount")
         for (index in 1..fixtureCount) {
+            val captureMillis = if (fixtureCount > 6) {
+                1_700_000_000_000L - ((index - 1) / 9) * 86_400_000L
+            } else null
             val uri = requireNotNull(target.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, "$prefix$index.png")
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                     put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$folder/")
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
-                    if (fixtureCount > 6) {
-                        // Nine photos per day across decades, rather than one giant day.
-                        put(MediaStore.Images.Media.DATE_TAKEN,
-                            1_700_000_000_000L - ((index - 1) / 9) * 86_400_000L)
-                    }
+                    // Nine photos per day across decades; publication must retain this date.
+                    captureMillis?.let { put(MediaStore.Images.Media.DATE_TAKEN, it) }
                 }))
             try {
                 requireNotNull(target.contentResolver.openOutputStream(uri)).use {
                     it.write(pngs[(index - 1) % pngs.size])
                 }
+                // API 35 rescans pending PNGs on publish and may erase DATE_TAKEN.
+                // Match the production album transfer: set the provider-owned file
+                // mtime before publish, then reapply capture date in that update.
+                captureMillis?.let { taken ->
+                    val path = target.contentResolver.query(
+                        uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }
+                    val destination = requireNotNull(path) {
+                        "Fixture provider path missing for index=$index uri=$uri"
+                    }
+                    check(File(destination).setLastModified(taken)) {
+                        "Fixture mtime failed for index=$index path=$destination taken=$taken"
+                    }
+                }
                 assertEquals(1, target.contentResolver.update(uri, ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    captureMillis?.let { put(MediaStore.Images.Media.DATE_TAKEN, it) }
                 }, null, null))
             } catch (error: Throwable) {
                 // A failed image write must not strand an IS_PENDING row that
@@ -177,6 +194,16 @@ class PerfA1CachedFirstFrameBenchmarkTest {
         val fixtures = rows()
         assertEquals("All synthetic Pictures images must remain granted", fixtureCount, fixtures.size)
         assertEquals(fixtureCount, fixtures.map { it.id }.distinct().size)
+        if (fixtureCount == 150_000) {
+            val zone = java.time.ZoneId.systemDefault()
+            val days = fixtures.mapNotNull { epochDayOrNull(it.takenAtMillis, zone) }.toSet()
+            assertTrue("150k fixture dates collapsed during MediaStore publish: distinct_days=${days.size}",
+                days.size > 16_000)
+            val newest = fixtures.first { it.name == "${prefix}1.png" }
+            val oldest = fixtures.first { it.name == "${prefix}150000.png" }
+            assertTrue("Fixture capture order reversed or collapsed: first=${newest.takenAtMillis} last=${oldest.takenAtMillis}",
+                newest.takenAtMillis > oldest.takenAtMillis)
+        }
         val byId = fixtures.associateBy { it.id }
         // Decode the six shapes at both ends of the scale fixture; every row
         // is independently materialized, and every cached identity is checked below.
@@ -445,7 +472,7 @@ class PicturesScaleIndexJourneyTest {
             try {
                 compose.waitUntil(120_000L) {
                     val visible = visibleTailIds()
-                    visible.isNotEmpty() && visible.all { it in tailIds }
+                    tailIds.all { it in visible }
                 }
             } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
                 android.util.Log.e("ATLAS_PERF_A1_FIXTURE",
@@ -463,7 +490,7 @@ class PicturesScaleIndexJourneyTest {
             val visible = visibleTailIds()
             android.util.Log.i("ATLAS_PERF_A1_FIXTURE",
                 "scale_index stage=" + stage + " visible_ids=" + visible)
-            return visible.first()
+            return visible.first { it in tailIds }
         }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             compose.waitUntil(120_000L) {
@@ -483,9 +510,7 @@ class PicturesScaleIndexJourneyTest {
             }
             // The full index, not a first-viewport prefix, owns the day action.
             // Reveal the heading only after the actual oldest day is witnessed.
-            if (compose.onAllNodes(heading).fetchSemanticsNodes().isEmpty()) {
-                compose.onNodeWithTag("atlas-ratio-gallery").performScrollToNode(heading)
-            }
+            compose.onNode(heading).assertExists()
             compose.onNode(heading).performClick()
             compose.waitUntil(120_000L) {
                 compose.onAllNodes(hasTestTag("atlas-selection-count") and
