@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
@@ -26,16 +27,16 @@ class CropEditFunnelTests(unittest.TestCase):
         self.assertEqual(len(funnel.CONDITIONS), 16)
 
     def test_real_disposable_sqlite_and_opencv_expanded_matrix(self):
-        report = funnel.run(scenes=1, families=1, distractors=1, size=288,
+        report = funnel.run(scenes=2, families=2, distractors=4, size=288,
                             algorithm="orb")
         self.assertEqual(report["status"], "complete")
         self.assertTrue(report["temporary_files_removed"])
         self.assertTrue(report["temporary_generated_sources_unchanged"])
         self.assertTrue(report["index_bytes"] > 0)
-        self.assertEqual(len(report["cases"]), 18)
-        self.assertEqual(sum(row["truth"] == "derived" for row in report["cases"]), 16)
+        self.assertEqual(len(report["cases"]), 72)
+        self.assertEqual(sum(row["truth"] == "derived" for row in report["cases"]), 64)
         self.assertEqual(sum(row["truth"] == "separate_simulated_frame"
-                             for row in report["cases"]), 1)
+                             for row in report["cases"]), 4)
         self.assertEqual(sum(row["truth"] == "unrelated_scene"
                              for row in report["cases"]), 1)
         self.assertIn("condition", report["summary"])
@@ -57,14 +58,20 @@ class CropEditFunnelTests(unittest.TestCase):
         self.assertEqual(row.get("verifier_abstention", 0), 0)
 
     def test_unknown_verifier_is_reported_without_claiming_retrieval(self):
-        with patch.object(funnel, "compare_arrays",
+        def forced_source_hit(_query, db, **_kwargs):
+            return [SimpleNamespace(
+                path=str(Path(db).parent / "sources" /
+                         "synthetic_family_0_scene_0.png"))]
+
+        with patch.object(funnel, "shortlist", side_effect=forced_source_hit), \
+             patch.object(funnel, "compare_arrays",
                           return_value=SimpleNamespace(
                               verdict="unknown", reason="Synthetic forced abstention")):
             report = funnel.run(scenes=1, families=1, distractors=0, size=256)
         row = report["summary"]["truth_class"]["derived"]
         self.assertEqual(row["completed"], 16)
-        self.assertEqual(row.get("verifier_abstention", 0),
-                         row.get("verifier_unknown", 0))
+        self.assertEqual(row["verifier_abstention"], 16)
+        self.assertEqual(row["verifier_unknown"], 16)
         self.assertTrue(report["temporary_generated_sources_unchanged"])
 
     def test_posting_budget_is_incomplete_not_a_negative(self):
@@ -86,6 +93,18 @@ class CropEditFunnelTests(unittest.TestCase):
         self.assertTrue(all("Malformed shortlist" in r["message"]
                             for r in report["failure_records"]))
         self.assertTrue(all(r["traceback"] for r in report["failure_records"]))
+
+    def test_incomplete_index_keeps_original_diagnostic(self):
+        with patch.object(funnel, "index_folder",
+                          side_effect=ValueError(
+                              "Synthetic SQLite import aborted: source file changed")):
+            report = funnel.run(scenes=1, families=1, distractors=0, size=256)
+        self.assertEqual(report["status"], "incomplete")
+        self.assertEqual(report["cases"], [])
+        self.assertEqual(report["index_bytes"], 0)
+        self.assertIn("Synthetic SQLite import aborted: source file changed",
+                      report["index_diagnostic"]["errors"][0]["message"])
+        self.assertTrue(report["index_diagnostic"]["errors"][0]["traceback"])
 
     def test_missing_public_samples_are_explicit_not_substituted(self):
         with patch.object(funnel, "_bundled_root",

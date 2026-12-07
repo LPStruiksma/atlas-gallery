@@ -246,12 +246,17 @@ def run(*, scenes: int = 2, families: int = 2, distractors: int = 4,
                 sources_dir / f"distractor_{i:02d}.png")
         count = len(images) + distractors
         indexed_start = perf_counter()
-        built = index_folder(sources_dir, root / "experiment.sqlite", limit=count)
+        try:
+            built = index_folder(sources_dir, root / "experiment.sqlite", limit=count)
+        except Exception as exc:
+            built = {"errors": [_failure(exc, phase="index", source="all",
+                                         condition="all")],
+                     "total_cached": 0, "new_or_updated": 0}
         report["stage_latency_ms"]["index"] = round(
             (perf_counter() - indexed_start) * 1000, 3)
         report["index_diagnostic"] = built
         db = root / "experiment.sqlite"
-        report["index_bytes"] = db.stat().st_size
+        report["index_bytes"] = db.stat().st_size if db.is_file() else 0
         if built["errors"] or built["total_cached"] != count or built["new_or_updated"] != count:
             report["status"] = "incomplete"
             report["failure_records"].append({
