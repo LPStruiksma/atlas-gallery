@@ -19,14 +19,14 @@ fun focalRatioAnchor(
     val visibleCells = ArrayList<GridVisibleCell>()
     for (visible in visibleRows) {
         val row = layout.rows.getOrNull(visible.rowIndex) ?: continue
-        var x = layout.options.horizontalInsetPx
+        var x = layout.options.horizontalInsetPx + row.leadingPx
         for (inRow in 0 until row.mediaCount) {
             val index = row.firstMediaIndex + inRow
             val width = row.cellWidthsPx[inRow]
             val key = mediaKeyAtIndex(index)
             if (!key.isNullOrBlank()) {
                 visibleCells.add(GridVisibleCell(
-                    key, index, x, visible.topPx, width, row.heightPx
+                    key, index, x, visible.topPx + row.headerPx, width, row.heightPx
                 ))
             }
             x += width + layout.options.gapPx
