@@ -341,6 +341,12 @@ class GalleryRepository(private val context: Context) {
         return changed
     }
 
+    /** O(mounted volumes) provider IPCs; no full MediaStore cursor. */
+    internal fun currentCheckpoint(): GalleryMediaCheckpoint {
+        val versions = mediaProviderVersions()
+        return GalleryMediaCheckpoint(versions, mediaProviderGenerations(versions.keys))
+    }
+
     private fun mediaProviderVersions(): Map<String, String?> =
         // Failure to enumerate volumes must fail the whole scan. Returning an
         // empty map on provider IPC failure used to silently publish an empty
@@ -747,9 +753,43 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     }
 
     fun refreshIfChanged() {
-        // #676: a running delta-following scan picks the change up itself.
-        if (_busy.value && runningScanFollowsUp) return
-        if (!mediaAccessRevoked && inventoryDirty) refresh()
+        if (clearing || mediaAccessRevoked) return
+        // Resume can miss a provider notification (including changes while the
+        // process was dead). Reading generations per mounted volume is cheap;
+        // never infer freshness from the in-process observer's dirty bit alone.
+        val publication = _publishedInventory.value
+        val checkpoint = publishedCheckpoint
+        if (inventoryDirty || checkpoint == null || publication.fromCache) {
+            if (!_busy.value) refresh()
+            return
+        }
+        viewModelScope.launch {
+            val atStart = publication
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    repo.currentCheckpoint()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                android.util.Log.w("ATLAS_SCAN", "event=resume_freshness_failed", e)
+                inventoryDirty = true
+                if (!_busy.value && !clearing && !mediaAccessRevoked) refresh()
+                return@launch
+            }
+            if (clearing || mediaAccessRevoked || _publishedInventory.value !== atStart) return@launch
+            if (result != checkpoint) {
+                inventoryDirty = true
+                if (!_busy.value) {
+                    // Unknown callback URIs may conceal deletions. The existing
+                    // full scan discovers these; exact known item hints still
+                    // use loadIncremental and avoid the full-library read.
+                    if (pendingChangedItems.isEmpty() && !pendingUnknownChange)
+                        pendingUnknownChange = true
+                    launchIncremental(0)
+                }
+            }
+        }
     }
 
     override fun onCleared() {
