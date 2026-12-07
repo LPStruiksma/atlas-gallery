@@ -116,9 +116,9 @@ class PeopleLibraryScaleAndroidTest {
         val served = AtomicInteger()
         val maxWaitMs = AtomicLong()
         val lastServed = AtomicBoolean(false)
-        private val stop = AtomicBoolean(false)
+        private val stop = java.util.concurrent.CountDownLatch(1)
         private val thread = Thread {
-            while (!stop.get()) {
+            while (stop.count > 0L) {
                 val t = SystemClock.elapsedRealtime()
                 val home = runCatching { store().peopleHome(epoch) }.getOrNull()
                 val waited = SystemClock.elapsedRealtime() - t
@@ -128,10 +128,11 @@ class PeopleLibraryScaleAndroidTest {
                 if (home != null) served.incrementAndGet()
                 if (waited > 1_000) log("phase" to "read", "wait_ms" to waited,
                     "served" to (home != null))
-                try { Thread.sleep(2_000) } catch (_: InterruptedException) { break }
+                // Pacing, not a wait for a condition: the next read in 2 s or at stop.
+                try { stop.await(2, TimeUnit.SECONDS) } catch (_: InterruptedException) { break }
             }
         }.apply { isDaemon = true; start() }
-        fun stop() { stop.set(true); thread.interrupt(); thread.join(30_000) }
+        fun stop() { stop.countDown(); thread.join(30_000) }
     }
 
     private fun stage(store: FaceIndexStore, epoch: String, count: Int, readable: Boolean) {
@@ -229,7 +230,6 @@ class PeopleLibraryScaleAndroidTest {
             try {
                 assertTrue(store.regroupPending(first))
                 val before = parts(store, first, "regroup", killAfterParts)
-                Thread.sleep(2_500) // one reader tick after the last committed part
                 assertNotNull("People is served between parts", store.peopleHome(first))
                 log("phase" to "kill", "after_parts" to before,
                     "continues" to store.clusterPublicationContinues(first))
