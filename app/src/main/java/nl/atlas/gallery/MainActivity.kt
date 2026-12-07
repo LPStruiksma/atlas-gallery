@@ -4338,6 +4338,24 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         Toast.LENGTH_LONG).show()
                                 }
                             },
+                            onRunSpeedTest = { progress, stop ->
+                                val diagnostics = runCatching {
+                                    captureAtlasDiagnostics(context, media, grants,
+                                        discovery.status, discoveryHost, searchGrant)
+                                }.getOrNull()
+                                val attempts = diagnostics?.lineSequence()
+                                    ?.firstOrNull { it.startsWith("Background people attempts: ") }
+                                    ?.substringAfter(": ")?.toIntOrNull()
+                                SpeedTestRunner(context, media, searchGrant, discoveryHost,
+                                    peopleWorkAttempts = attempts)
+                                    .run(progress, stop) + (diagnostics?.let { "\n" + it } ?: "")
+                            },
+                            onCopySpeedTest = { report ->
+                                val clipboard = context.getSystemService(
+                                    android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("ATLAS speed test", report))
+                                Toast.makeText(context, "Speed test copied", Toast.LENGTH_SHORT).show()
+                            },
                             onReadLastCrash = { LastCrashRecorder.read(context) },
                             onCopyLastCrash = { report ->
                                 val clipboard = context.getSystemService(
