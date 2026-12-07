@@ -13,7 +13,6 @@ import json
 import platform
 from pathlib import Path
 import re
-import shutil
 import stat
 import subprocess
 from tempfile import TemporaryDirectory
@@ -37,7 +36,6 @@ VALID_LICENSES = {
 }
 SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
 SHA256 = re.compile(r"^[a-f0-9]{64}$")
-TRUTHS = ("derived", "independent_same_scene", "unrelated_scene")
 
 
 def _failure(exc: Exception, phase: str, source: str = "cohort",
@@ -121,7 +119,7 @@ def validate(manifest: dict, stage: Path, *, require_physical: bool = True) -> l
         if not isinstance(filename, str) or not filename or "\\" in filename:
             raise ValueError(f"Invalid staged relative path for {ident}")
         relative = Path(filename)
-        if relative.is_absolute() or ".." in relative.parts or relative.parts[0] == ".":
+        if relative.is_absolute() or ".." in relative.parts or not relative.parts:
             raise ValueError(f"Staged file escapes source root: {filename}")
         p = stage / relative
         if p.is_symlink() or not p.is_file() or not stat.S_ISREG(p.stat().st_mode):
@@ -134,6 +132,8 @@ def validate(manifest: dict, stage: Path, *, require_physical: bool = True) -> l
         if actual != row["sha256"]:
             raise ValueError(f"Staged source checksum mismatch for {ident}: expected {row['sha256']}, got {actual}")
         validated.append(dict(row, _resolved=resolved))
+    if {splits[r["scene_id"]] for r in validated} != {"development", "evaluation"}:
+        raise ValueError("Both predeclared scene partitions must contain staged exposures")
     counts = Counter(r["scene_id"] for r in validated)
     if max(counts.values()) < 2:
         raise ValueError("No explicitly verified same-scene independent-exposure pair")
@@ -213,7 +213,7 @@ def run(manifest_path: Path, *, require_physical: bool = True,
         return report
     original = {s["id"]: sha256(s["_resolved"].read_bytes()).hexdigest() for s in sources}
     with TemporaryDirectory(prefix="atlas-physical-shutter-research-") as work:
-        root = Path(work)
+        root = Path(work).resolve()
         staged, queries = root / "index_sources", root / "queries"
         staged.mkdir()
         queries.mkdir()
@@ -241,31 +241,27 @@ def run(manifest_path: Path, *, require_physical: bool = True,
             if built["errors"] or built["total_cached"] != len(sources) or built["new_or_updated"] != len(sources):
                 raise ValueError(f"Incomplete disposable SQLite index: {built!r}")
             rank_ms, verify_ms = 0.0, 0.0
+            by_path = {str(normalized[s["id"]][1]): s for s in sources}
+            # Query every independent shutter once per indexed source. An
+            # unrelated control is a single query against other-scene records.
+            unrelated = next((s for s in sources
+                              if s["scene_id"] != sources[0]["scene_id"]), None)
             for source in sources:
                 pixels, target = normalized[source["id"]]
-                planned = [(c[0], "derived", edit(pixels, c), source["id"])
+                planned = [(c[0], "derived", edit(pixels, c), source)
                            for c in CONDITIONS]
-                planned.extend(("other_shutter_" + other["id"],
-                                "independent_same_scene", normalized[other["id"]][0],
-                                other["id"])
-                               for other in sources if other["scene_id"] == source["scene_id"]
-                               and other["id"] != source["id"])
-                # Exactly one unrelated scene control for the whole evaluation:
-                # avoid inflating denominators with repeated scene comparisons.
-                if source["id"] == sources[0]["id"]:
-                    unrelated = next((other for other in sources
-                                      if other["scene_id"] != source["scene_id"]), None)
-                    if unrelated is not None:
-                        planned.append(("unrelated_scene_" + unrelated["id"],
-                                        "unrelated_scene", normalized[unrelated["id"]][0],
-                                        unrelated["id"]))
-                # One held-out unrelated scene negative per scene; only same-scene pairs
-                # are relevant to the shutter-confusion denominator.
-                for i, (condition, truth, query_pixels, queried_exposure) in enumerate(planned):
+                planned.append(("other_shutter_" + source["id"],
+                                "independent_same_scene", pixels, source))
+                if source["id"] == sources[0]["id"] and unrelated is not None:
+                    planned.append(("unrelated_scene_" + unrelated["id"],
+                                    "unrelated_scene", normalized[unrelated["id"]][0],
+                                    unrelated))
+                for i, (condition, truth, query_pixels, queried) in enumerate(planned):
                     case = {"cohort": manifest["cohort"], "source": source["id"],
                             "scene": source["scene_id"], "exposure": source["exposure_id"],
                             "split": manifest["split"][source["scene_id"]],
-                            "query_exposure": queried_exposure,
+                            "query_source": queried["id"],
+                            "query_exposure": queried["exposure_id"],
                             "condition": condition, "truth": truth, "status": "incomplete"}
                     report["cases"].append(case)
                     query = queries / f"{source['id']}_{i}.png"
@@ -295,11 +291,22 @@ def run(manifest_path: Path, *, require_physical: bool = True,
                                         verifier_reason=reason)
                         else:
                             tally, offers = Counter(), []
+                            candidates = []
                             for hit in hits:
-                                matching = next((item for item in sources
-                                                if str(normalized[item["id"]][1]) == hit.path), None)
+                                matching = by_path.get(hit.path)
                                 if matching is None:
                                     raise ValueError(f"Unexpected indexed document {hit.path}")
+                                # The query is indexed, but cannot be its own
+                                # independent-shutter or unrelated-scene negative.
+                                if matching["id"] == queried["id"] or matching["exposure_id"] == queried["exposure_id"]:
+                                    continue
+                                same_scene = matching["scene_id"] == queried["scene_id"]
+                                if truth == "independent_same_scene" and not same_scene:
+                                    continue
+                                if truth == "unrelated_scene" and same_scene:
+                                    continue
+                                candidates.append(matching)
+                            for matching in candidates:
                                 evidence = compare_arrays(normalized[matching["id"]][0],
                                                           query_pixels, algorithm=algorithm)
                                 if evidence.verdict not in VERDICTS:
@@ -308,14 +315,15 @@ def run(manifest_path: Path, *, require_physical: bool = True,
                                 if evidence.verdict != "unknown":
                                     offers.append({"indexed_source": matching["id"],
                                                    "indexed_exposure": matching["exposure_id"],
-                                                   "query_exposure": queried_exposure,
-                                                   "same_scene": matching["scene_id"] == source["scene_id"],
+                                                   "query_source": queried["id"],
+                                                   "query_exposure": queried["exposure_id"],
+                                                   "same_scene": matching["scene_id"] == queried["scene_id"],
                                                    "same_exposure_proven": False,
                                                    "verdict": evidence.verdict,
                                                    "geometry_reason": evidence.reason})
                             case.update(verdicts={k: tally[k] for k in VERDICTS},
                                         review_offers=len(offers), offers=offers,
-                                        retrieved_candidates=len(hits))
+                                        retrieved_candidates=len(candidates))
                         verify_ms += (perf_counter() - t) * 1000
                         case["status"] = "complete"
                     except PostingBudgetExceeded as exc:
