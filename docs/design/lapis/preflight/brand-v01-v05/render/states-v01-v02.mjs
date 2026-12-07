@@ -15,6 +15,17 @@ const LONG = 'Zomerfeest_bij_de_waterkant_met_iedereen_samen_final_v3_export_202
 const TOP_Y = STATUS + 24; // top chrome hit row (48 dp)
 const STRIP_Y = 1842; // 64 dp filmstrip row
 const SLAB = { x: 216, y: 2064, w: 648, h: 168 }; // 56 dp slab holding four 48 dp targets
+// #1530 (V01R): hit bounds are drawn at their exact geometry (x, y, width,
+// height = the target), never inset, and neighbouring targets keep a 12 px
+// (4 dp) gutter so no two dashed bounds share an edge. MIN is the v3 48 dp
+// minimum at the assumed 3 px/dp. check-v01-geometry.mjs verifies the output.
+const MIN = 48 * DP; // 144 px
+const GAP = 4 * DP; // 12 px
+const PITCH = MIN + GAP; // 156 px between neighbouring target origins
+const STRIP_TILE = { w: 40 * DP, h: 48 * DP, r: 8 * DP }; // v3: 8 dp radius for strip tiles
+function target(x, y, w, h, name) {
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="${ANNOT}" stroke-width="4" stroke-dasharray="14 10" data-annot="hit" data-target="${name}"/>`;
+}
 const TOPS = [ // existing top chrome, GalleryViewer.kt ~L955-L1027
   { k: 'face', x: 492, label: 'Find this person (only when the photo has indexed faces)' },
   { k: 'imgsearch', x: 636, label: 'Find similar' },
@@ -34,12 +45,12 @@ function viewerPhoto(seed = 2, y = 400, h = 1440) {
 
 function topChrome({ video = false, focusFrom = null } = {}) {
   let s = rect(0, 0, VW, STATUS + 192, V.scrimTop) + statusBar(V.ink);
-  s += icon('back', 84, TOP_Y + 72, V.ink) + hit(12, TOP_Y, 144, 144);
+  s += icon('back', 12 + MIN / 2, TOP_Y + MIN / 2, V.ink) + target(12, TOP_Y, MIN, MIN, 'back');
   const items = TOPS.filter((t) => !(video && t.k === 'more'));
-  let x = 924;
+  let x = VW - 12 - MIN; // 924: right edge 1068, 12 px inside the viewport
   const placed = [];
-  for (const t of [...items].reverse()) { placed.unshift({ ...t, x }); x -= 144; }
-  for (const t of placed) s += icon(t.k, t.x + 72, TOP_Y + 72, V.ink) + hit(t.x, TOP_Y, 144, 144);
+  for (const t of [...items].reverse()) { placed.unshift({ ...t, x }); x -= PITCH; }
+  for (const t of placed) s += icon(t.k, t.x + MIN / 2, TOP_Y + MIN / 2, V.ink) + target(t.x, TOP_Y, MIN, MIN, t.k);
   if (focusFrom) {
     s += focus(1, 150, TOP_Y + 20);
     placed.forEach((t, i) => { s += focus(focusFrom + i, t.x + 130, TOP_Y + 20); });
@@ -49,20 +60,22 @@ function topChrome({ video = false, focusFrom = null } = {}) {
 
 function filmstrip({ current = 3, count = 7, offset = 0, last = false, focusN = null, placeholder = -1 } = {}) {
   let s = rect(0, 1780, VW, VH - 1780, V.scrimBottom);
-  const centre = VW / 2 - 72 + offset;
+  const centre = VW / 2 - MIN / 2 + offset;
+  const { w: TW, h: TH, r: TR } = STRIP_TILE;
   for (let i = 0; i < count; i++) {
     const idx = i - current;
     if (last && idx > 0) continue;
-    const bx = centre + idx * 144;
-    if (bx < -144 || bx > VW) continue;
-    const tx = bx + 12, ty = STRIP_Y + 48;
-    if (i === placeholder) s += rect(tx, ty, 120, 144, V.track, 12);
-    else s += photo(tx, ty, 120, 144, i + 1, 12);
+    const bx = centre + idx * PITCH;
+    if (bx < -PITCH || bx > VW) continue;
+    const tx = bx + (MIN - TW) / 2, ty = STRIP_Y + 48;
+    if (i === placeholder) s += rect(tx, ty, TW, TH, V.track, TR);
+    else s += photo(tx, ty, TW, TH, i + 1, TR);
     if (idx === 0) {
-      s += `<rect x="${tx}" y="${ty}" width="120" height="144" rx="12" fill="none" stroke="${V.ring}" stroke-width="6"/>`;
-      s += `<circle cx="${bx + 72}" cy="${STRIP_Y + 6 + 12}" r="12" fill="${V.sphere}"/>`;
+      s += `<rect x="${tx}" y="${ty}" width="${TW}" height="${TH}" rx="${TR}" fill="none" stroke="${V.ring}" stroke-width="6"/>`;
+      s += `<circle cx="${bx + MIN / 2}" cy="${STRIP_Y + 6 + 12}" r="12" fill="${V.sphere}"/>`;
     }
-    if (Math.abs(idx) <= 1) s += hit(bx, STRIP_Y, 144, 192);
+    // Annotate the current tile and its neighbours; every tile has the same bounds.
+    if (Math.abs(idx) <= 1 && bx >= 0 && bx + MIN <= VW) s += target(bx, STRIP_Y, MIN, 192, `strip${idx < 0 ? idx : idx > 0 ? '+' + idx : ''}`);
   }
   if (focusN) s += focus(focusN, centre + 140, STRIP_Y + 30);
   return s;
@@ -70,9 +83,10 @@ function filmstrip({ current = 3, count = 7, offset = 0, last = false, focusN = 
 
 function slab({ focusFrom = null, video = false } = {}) {
   let s = rect(SLAB.x, SLAB.y, SLAB.w, SLAB.h, V.slab, 24 * DP);
+  const inset = (SLAB.w - (ACTIONS.length * MIN + (ACTIONS.length - 1) * GAP)) / 2; // 18 px
   ACTIONS.forEach((a, i) => {
-    const hx = SLAB.x + 36 + i * 144;
-    s += icon(a.k, hx + 72, SLAB.y + 84, V.ink) + hit(hx, SLAB.y + 12, 144, 144);
+    const hx = SLAB.x + inset + i * PITCH;
+    s += icon(a.k, hx + MIN / 2, SLAB.y + 84, V.ink) + target(hx, SLAB.y + 12, MIN, MIN, a.k);
     if (focusFrom) s += focus(focusFrom + i, hx + 128, SLAB.y + 10);
   });
   return s + navBar(V.ink);
@@ -85,11 +99,10 @@ const VIEWER_NOTES = [
 const TOKENS_V01 = {
   h: 'Token mapping (v3 vs current code)',
   items: [
-    'Strip item: 48 dp target, 40 x 48 dp tile; bounds touch, never overlap.',
-    'Current: #8C9BFF 8 dp sphere above, 2 dp white ring.',
-    'Tile corner 4 dp in code; v3 8 dp applies to Collections strips. Strategy to confirm.',
+    'Targets >= 48 dp (144 px), 4 dp apart.',
+    'Current: #8C9BFF 8 dp sphere above, 2 dp white ring. Slab #3448E0, 24 dp radius.',
+    'Strip tile 40 x 48 dp, 8 dp corner (v3; code 4 dp).',
     'Ordered selection is a grid feature: brand-fill 22 dp sphere, 2 dp white halo, pick number (supersedes the earlier brand-text badge).',
-    'Slab #3448E0, 24 dp radius.',
   ],
 };
 
@@ -127,9 +140,9 @@ export function v01(theme, t) {
   {
     const top = topChrome();
     const mx = 444, my = TOP_Y + 150, mw = 600;
-    let menu = rect(mx, my, mw, 2 * 168 + 48, t.mist, 22 * DP);
-    menu += text(mx + 60, my + 24 + 84 + 16, 'AI Edit', { size: T1.body.size, fill: t.ink }) + hit(mx, my + 24, mw, 168);
-    menu += text(mx + 60, my + 24 + 168 + 84 + 16, 'Swap person', { size: T1.body.size, fill: t.ink }) + hit(mx, my + 24 + 168, mw, 168);
+    let menu = rect(mx, my, mw, 2 * 168 + GAP + 48, t.mist, 22 * DP);
+    menu += text(mx + 60, my + 24 + 84 + 16, 'AI Edit', { size: T1.body.size, fill: t.ink }) + target(mx, my + 24, mw, 168, 'menu-ai-edit');
+    menu += text(mx + 60, my + 24 + 168 + GAP + 84 + 16, 'Swap person', { size: T1.body.size, fill: t.ink }) + target(mx, my + 24 + 168 + GAP, mw, 168, 'menu-swap-person');
     menu += focus(1, mx + mw - 30, my + 60) + focus(2, mx + mw - 30, my + 228);
     add('c-more-menu', rect(0, 0, VW, VH, V.ground) + viewerPhoto() + top.svg + menu + filmstrip() + slab(), [
       'AI Edit', 'Swap person (only when the swap port is available for this photo)',
@@ -143,10 +156,10 @@ export function v01(theme, t) {
   {
     const top = topChrome({ video: true, focusFrom: 3 });
     let v = viewerPhoto(4, 520, 1200);
-    v += `<circle cx="540" cy="1120" r="108" fill="rgba(0,0,0,0.55)"/>` + icon('pause', 540, 1120, V.ink, 1.6) + hit(468, 1048, 144, 144) + focus(2, 640, 1040);
+    v += `<circle cx="540" cy="1120" r="108" fill="rgba(0,0,0,0.55)"/>` + icon('pause', 540, 1120, V.ink, 1.6) + target(468, 1048, MIN, MIN, 'play-pause') + focus(2, 640, 1040);
     const seekY = 1745;
     v += text(48, seekY + 14, '0:12', { size: T1.secondary.size, fill: V.ink }) + text(VW - 48, seekY + 14, '0:48', { size: T1.secondary.size, fill: V.ink, anchor: 'end' });
-    v += rect(170, seekY - 3, 740, 6, V.muted, 3) + rect(170, seekY - 3, 185, 6, V.ink, 3) + `<circle cx="355" cy="${seekY}" r="18" fill="${V.ink}"/>` + hit(150, seekY - 72, 780, 144) + focus(6, 940, seekY - 50);
+    v += rect(170, seekY - 3, 740, 6, V.muted, 3) + rect(170, seekY - 3, 185, 6, V.ink, 3) + `<circle cx="355" cy="${seekY}" r="18" fill="${V.ink}"/>` + target(150, seekY - 72, 780, MIN, 'seek') + focus(6, 940, seekY - 50);
     add('d-video-last-item', rect(0, 0, VW, VH, V.ground) + v + top.svg + filmstrip({ current: 6, count: 7, last: true, focusN: 7 }) + slab({ focusFrom: 8 }), [
       'Back to gallery', 'Pause video (Play video when paused)', 'Find this person (if faces indexed)', 'Find similar (uses the playing frame)', 'Photo or video details',
       'Seek video', 'Video 12.305 of 12.305: name, "Currently displayed"', ...ACTIONS.map((x) => x.label),
@@ -184,13 +197,13 @@ export function v01(theme, t) {
     const top = topChrome();
     const mx = 120, my = TOP_Y + 150, mw = 924;
     const r1 = para(mx + 54, my + 54, 'AI Edit', mw - 108, T2.body, t.ink);
-    const r2 = para(mx + 54, my + 54 + 240, 'Swap person', mw - 108, T2.body, t.ink);
-    let menu = rect(mx, my, mw, 520, t.mist, 22 * DP) + r1.svg + r2.svg + hit(mx, my + 20, mw, 240) + hit(mx, my + 260, mw, 240);
+    const r2 = para(mx + 54, my + 54 + 240 + GAP, 'Swap person', mw - 108, T2.body, t.ink);
+    let menu = rect(mx, my, mw, 520 + GAP, t.mist, 22 * DP) + r1.svg + r2.svg + target(mx, my + 20, mw, 240, 'menu-ai-edit') + target(mx, my + 260 + GAP, mw, 240, 'menu-swap-person');
     menu += focus(1, mx + mw - 40, my + 70) + focus(2, mx + mw - 40, my + 310);
     add('h-text-200', rect(0, 0, VW, VH, V.ground) + viewerPhoto() + top.svg + menu + filmstrip() + slab(), [
       'AI Edit', 'Swap person',
     ], [
-      { h: 'State', items: ['System font size 200% with the More menu open. Rows grow to 80 dp; labels may wrap; the menu becomes wider and scrolls if it would pass the slab.', 'Icon-only chrome does not grow; its 48 dp targets stay.'] },
+      { h: 'State', items: ['System font size 200% with the More menu open. Rows grow to 80 dp; labels may wrap; the menu becomes wider and scrolls if it would pass the slab.', 'Icon-only chrome does not grow; its 48 dp targets stay, so Back and More remain reachable at the same bounds. Menu rows are 80 dp (240 px), 4 dp apart, inside the viewport.'] },
       { h: 'Long filename', items: [`The filename is not drawn in the viewer. TalkBack reads it in full: "Photo viewer: ${LONG}". Details (V02 panel e) wraps it on screen.`] },
       { h: 'Assumption', items: ['Nonlinear scaling: body 2.0x (90 px). Not a measured Android render.'] },
     ]);

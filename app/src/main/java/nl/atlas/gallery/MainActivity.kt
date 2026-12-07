@@ -4363,6 +4363,24 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         Toast.LENGTH_LONG).show()
                                 }
                             },
+                            onRunSpeedTest = { progress, stop ->
+                                val diagnostics = runCatching {
+                                    captureAtlasDiagnostics(context, media, grants,
+                                        discovery.status, discoveryHost, searchGrant)
+                                }.getOrNull()
+                                val attempts = diagnostics?.lineSequence()
+                                    ?.firstOrNull { it.startsWith("Background people attempts: ") }
+                                    ?.substringAfter(": ")?.toIntOrNull()
+                                SpeedTestRunner(context, media, searchGrant, discoveryHost,
+                                    peopleWorkAttempts = attempts)
+                                    .run(progress, stop) + (diagnostics?.let { "\n" + it } ?: "")
+                            },
+                            onCopySpeedTest = { report ->
+                                val clipboard = context.getSystemService(
+                                    android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("ATLAS speed test", report))
+                                Toast.makeText(context, "Speed test copied", Toast.LENGTH_SHORT).show()
+                            },
                             onReadLastCrash = { LastCrashRecorder.read(context) },
                             onCopyLastCrash = { report ->
                                 val clipboard = context.getSystemService(
@@ -4782,14 +4800,36 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     row.locationLabel?.let { "${row.title} · $it" } ?: row.title, "Album", countLabel(row.mediaCount, "item", "items"),
                                     dateLabel(row.latestAtMillis), row.recentPhotos,
                                     onOpen = {
-                                        if (actionCurrent() &&
-                                            AlbumBucketKey(row.volumeName, row.relativePath) !in
-                                                latestHiddenAlbums.value) {
+                                        val liveGrant = readGalleryMediaGrant(context)
+                                        val livePublication = vm.publishedInventory.value
+                                        val liveHidden = latestHiddenAlbums.value
+                                        val grantReady = searchGrant != null
+                                        val grantUnchanged = liveGrant == renderedGrant
+                                        val publicationUnchanged = livePublication === renderedPublication
+                                        val publicationShowable = renderedPublication.showable(renderedGrant)
+                                        val hiddenUnchanged = liveHidden == renderedHidden
+                                        val albumVisible = AlbumBucketKey(
+                                            row.volumeName, row.relativePath) !in liveHidden
+                                        if (grantReady && grantUnchanged && publicationUnchanged &&
+                                            publicationShowable && hiddenUnchanged && albumVisible) {
                                             album = row.relativePath
                                             albumVolume = row.volumeName
                                             albumSelectedFilter = renderedAlbumFilter
                                             albumReturnToAlbums = true
                                             tab = 0
+                                        } else {
+                                            // A valid physical pointer can still be refused by a
+                                            // refreshed publication or permission snapshot. Keep
+                                            // every decision predicate, not a generic no-op.
+                                            Log.w("AtlasCollections",
+                                                "album open refused: grantReady=$grantReady " +
+                                                "grantUnchanged=$grantUnchanged " +
+                                                "publicationUnchanged=$publicationUnchanged " +
+                                                "publicationShowable=$publicationShowable " +
+                                                "hiddenUnchanged=$hiddenUnchanged " +
+                                                "albumVisible=$albumVisible " +
+                                                "renderedEpoch=${renderedPublication.epoch} " +
+                                                "liveEpoch=${livePublication.epoch}")
                                         }
                                     })
                             }

@@ -9,13 +9,17 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.SemanticsMatcher
@@ -126,19 +130,59 @@ class AiEditServiceJourneyTest {
     private fun shown(matcher: SemanticsMatcher) = compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
 
     /** Answers every confirmation (first use, unknown price) the way the user would. */
-    private fun confirmGates() {
+    private fun confirmGates(expectedTerminalTag: String? = null) {
         fun present(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
         repeat(3) {
             // The next gate opens only after the off-main price check, which waitForIdle does not
             // track: wait for a gate, or for the request to have started, before deciding.
             compose.waitUntil(15_000L) {
-                present("atlas-ai-edit-gate-confirm") || present("atlas-ai-edit-cancel") ||
-                    present("atlas-ai-edit-accept") || present("atlas-ai-edit-slab").not()
+                gateObservationSatisfied(::present, expectedTerminalTag)
             }
             if (!present("atlas-ai-edit-gate-confirm")) return
             compose.onNodeWithTag("atlas-ai-edit-gate-confirm").performClick()
             compose.waitForIdle()
         }
+    }
+
+    @Test fun confirmGatesAcceptsExpectedFastDeclineAndRejectsUnexpectedTerminal() {
+        val expectedDecline = "atlas-ai-edit-issue-DECLINED_MAY_HAVE_CHARGED"
+        fun tags(vararg active: String): (String) -> Boolean = { it in active }
+
+        // Already-arrived expected decline succeeds only when explicitly expected.
+        assertTrue(gateObservationSatisfied(tags("atlas-ai-edit-slab", expectedDecline), expectedDecline))
+        assertFalse(gateObservationSatisfied(tags("atlas-ai-edit-slab", expectedDecline), null))
+
+        // Unexpected terminal states do not masquerade as success.
+        for (unexpected in listOf(
+            "atlas-ai-edit-issue-UNKNOWN_NONRECOVERABLE",
+            "atlas-ai-edit-issue-DECLINED",
+            "atlas-ai-edit-failed",
+        )) {
+            assertFalse(
+                "unexpected terminal $unexpected must not satisfy expectedDecline",
+                gateObservationSatisfied(tags("atlas-ai-edit-slab", unexpected), expectedDecline),
+            )
+            assertFalse(
+                "unexpected terminal $unexpected must not satisfy default observation",
+                gateObservationSatisfied(tags("atlas-ai-edit-slab", unexpected), null),
+            )
+        }
+
+        // Normal gate/cancel/accept/slab-absent states remain satisfied.
+        assertTrue(gateObservationSatisfied(tags("atlas-ai-edit-slab", "atlas-ai-edit-gate-confirm")))
+        assertTrue(gateObservationSatisfied(tags("atlas-ai-edit-slab", "atlas-ai-edit-cancel")))
+        assertTrue(gateObservationSatisfied(tags("atlas-ai-edit-slab", "atlas-ai-edit-accept")))
+        assertTrue(gateObservationSatisfied(tags()))
+
+        // Compose-level deterministic verification: already-arrived decline returns without timeout.
+        compose.setContent {
+            Column {
+                Box(Modifier.testTag(expectedDecline))
+                Box(Modifier.testTag("atlas-ai-edit-slab"))
+            }
+        }
+        confirmGates(expectedTerminalTag = expectedDecline)
+        compose.onNodeWithTag(expectedDecline).assertExists()
     }
 
     @Test fun generateSaveCancelAndRestoreAgainstAFakeService() = generateSaveJourney(false)
@@ -359,11 +403,13 @@ class AiEditServiceJourneyTest {
             sessions += session
             compose.awaitThat("decline composer", 30_000L) { shown(hasTestTag("atlas-ai-edit-prompt")) }
             compose.typeText(hasTestTag("atlas-ai-edit-prompt"), "Make it night")
+            val postsBeforeDecline = fake.posts()
             compose.onNodeWithTag("atlas-ai-edit-generate").performClick()
-            confirmGates()
+            confirmGates(expectedTerminalTag = "atlas-ai-edit-issue-DECLINED_MAY_HAVE_CHARGED")
             compose.awaitThat("declined, may have charged", 30_000L) {
                 shown(hasTestTag("atlas-ai-edit-issue-DECLINED_MAY_HAVE_CHARGED"))
             }
+            assertEquals("decline journey sent exactly one request", postsBeforeDecline + 1, fake.posts())
             fake.flagNsfw = false
             val postsAfterDecline = fake.posts()
             compose.onNodeWithTag("atlas-ai-edit-action-CHANGE_PROMPT").performClick()
@@ -419,3 +465,14 @@ class AiEditServiceJourneyTest {
         }
     }
 }
+
+internal fun gateObservationSatisfied(
+    present: (String) -> Boolean,
+    expectedTerminalTag: String? = null,
+): Boolean =
+    present("atlas-ai-edit-gate-confirm") ||
+        present("atlas-ai-edit-cancel") ||
+        present("atlas-ai-edit-accept") ||
+        (expectedTerminalTag != null && present(expectedTerminalTag)) ||
+        !present("atlas-ai-edit-slab")
+
