@@ -36,8 +36,8 @@ class PerfScan1bMediaStoreBenchmarkTest {
         assertTrue("API35 required", Build.VERSION.SDK_INT == 35)
         assertTrue("Emulator required", android.os.Build.HARDWARE.contains("ranchu", true) ||
             android.os.Build.HARDWARE.contains("goldfish", true))
-        assertTrue("Emulator system property required",
-            android.os.SystemProperties.get("ro.kernel.qemu") == "1")
+        assertTrue("Emulator fingerprint required",
+            Build.FINGERPRINT.contains("generic", true) || Build.FINGERPRINT.contains("emulator", true))
         assertTrue("Gallery read grant required", readGalleryMediaGrant(context).images)
     }
 
