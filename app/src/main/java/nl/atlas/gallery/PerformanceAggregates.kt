@@ -252,7 +252,8 @@ internal object PerformanceSession {
         }.getOrNull() ?: return
         val installed = PerformancePrefsStore(context, version)
         store = installed
-        aggregate = PerformanceAggregates(store = installed, saveExecutor = persistence)
+        aggregate = PerformanceAggregates(store = installed, saveExecutor = persistence,
+            onDurabilityFailure = { failure -> android.util.Log.e("AtlasPerf", "Durable pause commit failed", failure) })
     }
 
     /**
@@ -267,6 +268,21 @@ internal object PerformanceSession {
                 android.util.Log.e("AtlasPerf", "Optional version prune failed", failure)
             }
         )
+    }
+
+    /** On pause, enqueue a disk commit before Android can finish the lifecycle callback. */
+    fun flushOnPause() {
+        val current = aggregate
+        val completed = java.util.concurrent.CountDownLatch(1)
+        persistence.execute {
+            try { current.flush() }
+            finally { completed.countDown() }
+        }
+        try { completed.await() }
+        catch (failure: InterruptedException) {
+            Thread.currentThread().interrupt()
+            android.util.Log.e("AtlasPerf", "Durable pause wait interrupted", failure)
+        }
     }
 
     fun flush() {
