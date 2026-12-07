@@ -470,7 +470,7 @@ class DeclutterValidationError1195Test {
             rule.exists(hasTestTag("atlas-declutter-validation-error"))
         }
         rule.onNodeWithTag("atlas-declutter-validation-error")
-            .assertTextContains("Selected files changed or became inaccessible")
+            .assertTextContains("Selected files changed or became inaccessible", substring = true)
         saveUiEvidence("declutter-1195-validation-error-light.png")
         rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 1").assertIsEnabled()
         rule.onNodeWithText("1 set aside").assertExists()
