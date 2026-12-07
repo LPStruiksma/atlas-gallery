@@ -27,11 +27,11 @@ const reviewLayout = declutter.slice(
   declutter.indexOf('} else if (current == null')
 );
 assert.match(reviewLayout,
-  /Box\(Modifier\.weight\(1f\)\.fillMaxWidth\(\)[\s\S]*?\.onGloballyPositioned[\s\S]*?\.padding\(bottom = 24\.dp \+ viewportObscuredDp\)\)/,
+  /Column\(Modifier\.weight\(1f\)\.fillMaxWidth\(\)[\s\S]*?\.onGloballyPositioned[\s\S]*?\.padding\(bottom = 24\.dp \+ viewportObscuredDp\)\)/,
   'review viewport reserves the measured physical keyboard overlap and 24dp clearance (#1318)');
 assert.match(reviewLayout, /keyboardObscuredPx\(\s*host\.topOnScreen \+ viewportBottomInHostPx, host\.imeTopOnScreen\)/,
   'counted Delete clearance uses measured screen overlap rather than double-counted inset');
-assert.match(reviewLayout, /LazyColumn\(\s*Modifier\.fillMaxSize\(\)/);
+assert.match(reviewLayout, /LazyColumn\(\s*Modifier\.weight\(1f\)\.fillMaxWidth\(\)/);
 assert.match(reviewLayout, /item\s*\{\s*Text\("\$pendingCount set aside"/);
 assert.match(reviewLayout, /itemsIndexed\(visiblePending,\s*key = \{ _, media -> media\.uri \}/);
 assert.match(reviewLayout, /Modifier\.fillMaxWidth\(\)\.heightIn\(min = 56\.dp\)[\s\S]*?testTag\("atlas-declutter-trash"\)/);
@@ -45,6 +45,10 @@ assert.match(declutter, /onTrashRequest\(batch\)/,
 assert.match(declutter, /pending\.take\(maxTrashBatch\)/,
   '200-item round comes from the full staged selection, not filtered matches');
 assert.match(declutter, /testTag\("atlas-declutter-verifying"\)/);
+assert.match(declutter, /validationError != null[\s\S]*?testTag\("atlas-declutter-validation-error"\)/,
+  'stale-row refusal remains visible beyond the transient Toast');
+assert.match(host, /declutterTrashError = reason[\s\S]*?Log\.w\("ATLAS_DECLUTTER", reason\)/,
+  'stale metadata rejection records the exact reason for diagnostics');
 assert.match(declutter, /testTag\("atlas-declutter-trash"\)/);
 const search = readFileSync('app/src/main/java/nl/atlas/gallery/featuresearch/AtlasSearch.kt', 'utf8');
 assert.match(search, /ATLAS_SEARCH_SINGLE_ROW_BELOW_DP = 280/, 'frame L threshold');

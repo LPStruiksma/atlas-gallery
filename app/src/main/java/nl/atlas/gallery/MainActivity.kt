@@ -1985,6 +1985,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
     }
     var trashPreflightPending by remember { mutableStateOf(false) }
+    var declutterTrashError by remember { mutableStateOf<String?>(null) }
     // The owner deck and exact submitted rows survive until the OS result.
     // A forced exit never transfers that result to a new review.
     var pendingDeclutterTrash by remember {
@@ -1997,6 +1998,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         declutterItems = null
         declutterSource = null
         trashPreflightPending = false
+        declutterTrashError = null
         completedDeclutterBatch = null
     }
     // Distinct source objects must restart the background deck build even
@@ -3476,6 +3478,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             DeclutterScreen(
                 folder = folderForReview,
                 deck = itemsForReview,
+                validationError = declutterTrashError,
                 verifying = trashPreflightPending || pendingDeclutterTrash != null || completedDeclutterBatch != null,
                 completedBatch = completedDeclutterBatch,
                 onBatchConsumed = { finished ->
@@ -3498,6 +3501,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     tab = 3
                 },
                 onTrashRequest = { selected ->
+                    declutterTrashError = null
                     // A left swipe NEVER deletes. Counted Delete requests only Android's approval.
                     if (Build.VERSION.SDK_INT < 30) {
                         Toast.makeText(context,
@@ -3531,10 +3535,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     return@launch
                                 }
                                 if (!unchanged) {
-                                    Toast.makeText(context,
-                                        "Selected files changed or became inaccessible. " +
-                                        "Restart the folder review; nothing was trashed.",
-                                        Toast.LENGTH_LONG).show()
+                                    val reason = "Selected files changed or became inaccessible. " +
+                                        "Restart the folder review; nothing was trashed."
+                                    declutterTrashError = reason
+                                    Log.w("ATLAS_DECLUTTER", reason)
+                                    Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
                                     return@launch
                                 }
                                 val request = MediaStore.createTrashRequest(

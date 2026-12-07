@@ -138,7 +138,8 @@ class DeclutterLeaveAndBatchJourneyTest {
                 .assertIsDisplayed().assertIsEnabled().getUnclippedBoundsInRoot()
             for (action in listOf(stay, discard)) {
                 assertTrue("Discard dialog action clipped: $action / $dialog",
-                    (action.bottom - action.top) >= 48.dp && action.left >= dialog.left &&
+                    // Float rounding can report 47.99999dp for a physical 48dp target.
+                    (action.bottom - action.top) + 0.01.dp >= 48.dp && action.left >= dialog.left &&
                         action.right <= dialog.right && action.top >= dialog.top &&
                         action.bottom <= dialog.bottom)
             }
@@ -462,16 +463,15 @@ class DeclutterValidationError1195Test {
         assertEquals(1, resolver.update(fixtures.uris.values.single(), ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "ATLAS_1195_changed.png")
         }, null, null))
-        val automation = interactiveUiAutomation()
-        val event = automation.executeAndWaitForEvent({
-            rule.onNodeWithTag("atlas-declutter-trash").performClick()
-        }, { e ->
-            e.eventType == android.view.accessibility.AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED &&
-                e.text.any { it.contains("Selected files changed or became inaccessible") }
-        }, 15_000L)
-        try {
-            saveUiEvidence("declutter-1195-validation-error-light.png")
-        } finally { event.recycle() }
+        rule.onNodeWithTag("atlas-declutter-trash").performClick()
+        // Toast accessibility events vary by Android release; assert the durable
+        // in-app error instead, while retaining the refusal and no-trash checks.
+        rule.awaitThat("stale MediaStore row refused", timeoutMs = 15_000L) {
+            rule.exists(hasTestTag("atlas-declutter-validation-error"))
+        }
+        rule.onNodeWithTag("atlas-declutter-validation-error")
+            .assertTextContains("Selected files changed or became inaccessible")
+        saveUiEvidence("declutter-1195-validation-error-light.png")
         rule.onNodeWithTag("atlas-declutter-trash").assertTextContains("Delete 1").assertIsEnabled()
         rule.onNodeWithText("1 set aside").assertExists()
         fixtures.assertTrashed(emptySet())

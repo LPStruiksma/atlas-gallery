@@ -649,6 +649,10 @@ fun AtlasGalleryHeader(
                 title,
                 modifier = Modifier.semantics { heading() }.testTag("atlas-header-title"),
                 style = if (wrapTitle) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge,
+                color = if (wrapTitle) {
+                    if (LocalAtlasDark.current) AtlasTokens.Colors.Dark.BrandText
+                    else AtlasTokens.Colors.Light.BrandText
+                } else Color.Unspecified,
                 maxLines = if (wrapTitle) 3 else 1,
                 overflow = TextOverflow.Ellipsis
             )

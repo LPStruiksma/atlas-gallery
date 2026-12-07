@@ -55,6 +55,7 @@ internal fun DeclutterScreen(
     onSearchWholeLibrary: () -> Unit = {},
     onTrashRequest: (List<MediaRecord>) -> Unit,
     verifying: Boolean = false,
+    validationError: String? = null,
     scopeKey: String? = null,
     keepStore: DeclutterKeepStore? = null,
     completedBatch: List<MediaRecord>? = null,
@@ -62,7 +63,7 @@ internal fun DeclutterScreen(
 ) {
     if (scopeKey == null || keepStore == null) {
         DeclutterReviewScreen(folder, deck, onExit, onSearchWholeLibrary,
-            onTrashRequest, verifying, 0, deck.size, null, null, null,
+            onTrashRequest, verifying, validationError, 0, deck.size, null, null, null,
             completedBatch, onBatchConsumed)
         return
     }
@@ -157,6 +158,7 @@ internal fun DeclutterScreen(
     }
     DeclutterReviewScreen(
         folder, reviewDeck, onExit, onSearchWholeLibrary, onTrashRequest, verifying,
+        validationError,
         reviewedBefore = if (chosen) progress.reviewed else 0,
         sourceTotal = progress.total,
         onKeep = { keepStore.add(scopeKey, declutterKeepIdentity(it)) },
@@ -234,6 +236,7 @@ private fun DeclutterReviewScreen(
     onSearchWholeLibrary: () -> Unit,
     onTrashRequest: (List<MediaRecord>) -> Unit,
     verifying: Boolean,
+    validationError: String?,
     reviewedBefore: Int,
     sourceTotal: Int,
     onKeep: ((MediaRecord) -> Unit)?,
@@ -450,6 +453,10 @@ private fun DeclutterReviewScreen(
                 )
             }
         )
+        if (validationError != null) {
+            Text(validationError, color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("atlas-declutter-validation-error"))
+        }
         if (verifying) {
             LinearProgressIndicator(Modifier.fillMaxWidth()
                 .testTag("atlas-declutter-verifying"))
@@ -485,14 +492,14 @@ private fun DeclutterReviewScreen(
                 // Round up so the action never ends a fraction of a pixel under the keyboard.
                 kotlin.math.ceil(obscuredPx / LocalDensity.current.density).dp
             }
-            Box(Modifier.weight(1f).fillMaxWidth()
+            Column(Modifier.weight(1f).fillMaxWidth()
                 .onGloballyPositioned { coordinates ->
                     viewportBottomInHostPx = kotlin.math.ceil(
                         coordinates.positionInRoot().y + coordinates.size.height).toInt()
                 }
                 .padding(bottom = 24.dp + viewportObscuredDp)) {
                 LazyColumn(
-                    Modifier.fillMaxSize().testTag("atlas-declutter-review-body"),
+                    Modifier.weight(1f).fillMaxWidth().testTag("atlas-declutter-review-body"),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(bottom = 8.dp)
                 ) {
