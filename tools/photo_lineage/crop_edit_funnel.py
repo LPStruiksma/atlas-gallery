@@ -10,6 +10,7 @@ import argparse
 from collections import Counter, defaultdict
 from hashlib import sha256
 import json
+import math
 import platform
 from pathlib import Path
 import subprocess
@@ -68,7 +69,8 @@ def edit(gray: np.ndarray, condition: tuple) -> np.ndarray:
     h, w = gray.shape
     out = gray.copy()
     if corner != "none":
-        crop_h, crop_w = max(48, int(h * fraction)), max(48, int(w * fraction))
+        scale = math.sqrt(fraction)
+        crop_h, crop_w = max(48, round(h * scale)), max(48, round(w * scale))
         y = 0 if corner == "northwest" else h - crop_h
         x = 0 if corner == "northwest" else w - crop_w
         out = out[y:y + crop_h, x:x + crop_w].copy()
@@ -125,6 +127,7 @@ def _summarize(cases: list[dict]) -> dict:
                 continue
             counter["completed"] += 1
             if case["truth"] == "derived":
+                counter["derived_completed"] += 1
                 rank = case["target_rank"]
                 counter["rank_1"] += rank is not None and rank <= 1
                 counter["rank_5"] += rank is not None and rank <= 5
@@ -135,6 +138,7 @@ def _summarize(cases: list[dict]) -> dict:
                     counter[f"verifier_{verdict}"] += 1
                     counter["verifier_abstention"] += verdict == "unknown"
             else:
+                counter["negative_completed"] += 1
                 counter["negative_review_offers"] += case["review_offers"]
                 counter["negative_queries_with_offer"] += case["review_offers"] > 0
                 for verdict in VERDICTS:
@@ -186,7 +190,7 @@ def run(*, scenes: int = 2, families: int = 2, distractors: int = 4,
     }
     start = perf_counter()
     with TemporaryDirectory(prefix="atlas-crop-edit-research-") as directory:
-        root = Path(directory)
+        root = Path(directory).resolve()
         sources_dir, queries_dir = root / "sources", root / "queries"
         sources_dir.mkdir()
         queries_dir.mkdir()
