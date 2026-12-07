@@ -3,12 +3,6 @@ package nl.atlas.gallery
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.net.Uri
-import android.media.MediaCodec
-import android.media.MediaCodecInfo
-import android.media.MediaFormat
-import android.media.MediaMuxer
-import java.io.File
 import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -31,9 +25,9 @@ import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 
 /**
- * FLOW-EV (#1593). Eleven read-only motion samples of the *running* Atlas
+ * FLOW-EV (#1593). Ten read-only motion samples of the *running* Atlas
  * Activity, using deleted-after-test synthetic MediaStore pictures. Each
- * contact sheet has six 1080x2340 screenshots at 0/40/80/120/160/240 ms.
+ * contact sheet has six full-resolution 1080x2340 screenshots at 0/40/80/120/160/240 ms.
  * We deliberately assert only successful capture, never a preferred pose,
  * easing curve or animation. A cut produces six near-identical panels.
  *
