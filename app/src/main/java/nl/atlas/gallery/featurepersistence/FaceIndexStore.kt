@@ -1724,6 +1724,7 @@ class FaceIndexStore(
     )
     private var publicationSeed: PublicationSeed? = null
     private var pendingPublicationSeed: PublicationSeed? = null
+    private var pendingFinishedPublication: FaceClusterState? = null
 
     /** A stale seed is not admissible after a review, face removal or re-open. */
     private fun cachedPublicationSeed(epoch: String, version: String,
@@ -1958,15 +1959,22 @@ class FaceIndexStore(
     private fun publishCommitted(epoch: String, force: Boolean,
                                  scanFinished: Boolean): Boolean {
         pendingPublicationSeed = null
+        pendingFinishedPublication = null
         return try {
             val published = write { db -> publish(db, epoch, force, scanFinished) }
-            if (published) publicationSeed = pendingPublicationSeed
+            if (published) {
+                publicationSeed = pendingPublicationSeed
+                pendingFinishedPublication?.let { finishedPublication = it }
+                sharedFaces.remember(pendingFinishedPublication ?: pendingPublicationSeed?.state
+                    ?: return published)
+            }
             published
         } catch (e: Throwable) {
             publicationSeed = null
             throw e
         } finally {
             pendingPublicationSeed = null
+            pendingFinishedPublication = null
         }
     }
 
@@ -2078,7 +2086,7 @@ class FaceIndexStore(
             // otherwise the old or speculative seed must not survive.
             pendingPublicationSeed = if (more) PublicationSeed(epoch, version, revision + 1,
                 expected.size, state, expected) else null
-            if (!more) finishedPublication = state
+            if (!more) pendingFinishedPublication = state
             true
         }
 
