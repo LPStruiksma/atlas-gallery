@@ -181,6 +181,9 @@ class PerformanceAggregates(
     /** Call on the persistence worker at scroll end or pause. */
     fun flush() = persist(null, durable = true)
 
+    /** Scroll-end saves stay on their existing background worker path. */
+    fun flushAtScrollEnd() = persist(null)
+
     companion object {
         private val FRAME_KEYS = setOf("grid_frame_ms", "grid_frame_over_budget", "action_a2_ms", "action_a10_ms")
         /** Non-frame metrics retain periodic saves; frame metrics flush at scroll end/pause. */
@@ -291,7 +294,8 @@ internal object PerformanceSession {
     }
 
     fun scrollEnded() {
-        flush()
+        val current = aggregate
+        persistence.execute { current.flushAtScrollEnd() }
         persistence.execute { UsageRecorder.log()?.flush() }
     }
     private val viewer = ViewerTimingProbe()
