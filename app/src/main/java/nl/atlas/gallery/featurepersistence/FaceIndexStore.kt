@@ -1973,6 +1973,8 @@ class FaceIndexStore(
         return try {
             val published = write { db -> publish(db, epoch, force, scanFinished) }
             if (published) {
+                // Commit has completed. No other writer can interleave with
+                // this helper's synchronous handoff under the same store lock.
                 publicationSeed = pendingPublicationSeed?.copy(
                     sqliteChanges = totalChanges(writableDatabase))
                 pendingFinishedPublication?.let { finishedPublication = it }
