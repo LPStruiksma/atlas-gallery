@@ -88,7 +88,7 @@ private val ACCESS = setOf("NONE", "FULL", "SELECTED", "PARTIAL")
 private val OUTCOMES = setOf("SUCCESS", "FAILED", "SNAPSHOT_CHANGED", "OUT_OF_MEMORY",
     "CANCELLED", "SUPERSEDED", "PROVIDER_ERROR", "PERMISSION_DENIED")
 private val STATES = setOf("ENQUEUED", "RUNNING", "SUCCEEDED", "FAILED", "BLOCKED", "CANCELLED")
-private val CRASH_TIME = Regex("(?m)^Time: (\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z)$")
+private val CRASH_TIME = Regex("(?m)^Time: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z)$")
 private val CRASH_VERSION = Regex("(?m)^Version: ([A-Za-z0-9_.-]{1,64})$")
 private val CRASH_EXCEPTION = Regex(
     "(?m)^Exception: (java\\.lang\\.(?:OutOfMemoryError|IllegalStateException|" +
