@@ -90,10 +90,27 @@ abstract class ParityAdditionalThemeJourney(private val dark: Boolean) {
                 durationMillis = 400L
             )
         }
-        compose.waitUntil(30_000L) {
-            compose.onAllNodesWithTag("atlas-timeline-grid").fetchSemanticsNodes().any {
-                it.config.getOrNull(SemanticsProperties.StateDescription) == "7 columns"
+        try {
+            compose.waitUntil(30_000L) {
+                compose.onAllNodesWithTag("atlas-timeline-grid").fetchSemanticsNodes().any {
+                    it.config.getOrNull(SemanticsProperties.StateDescription) == "7 columns"
+                }
             }
+        } catch (failure: Throwable) {
+            // Keep the original assertion/timeout and the full inner exception.
+            // Report the observed destination and geometry before the outer S24
+            // rule wraps the exception with post-teardown diagnostics.
+            val gridNodes = compose.onAllNodesWithTag("atlas-timeline-grid")
+                .fetchSemanticsNodes()
+            val states = gridNodes.map { node ->
+                "state=" + node.config.getOrNull(SemanticsProperties.StateDescription) +
+                    " boundsInRoot=" + node.boundsInRoot
+            }
+            val diagnostic = "photosCompactPinchPaired expected=7 columns" +
+                " observedGridNodes=${gridNodes.size} observed=" + states +
+                " originalGrid=" + runCatching { grid.fetchSemanticsNode().boundsInRoot }
+                    .fold({ it.toString() }, { "unavailable:" + it })
+            throw AssertionError(diagnostic, failure)
         }
         grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "7 columns"))
         saveUiEvidence("parity-24-pinch-compact-$mode.png")
