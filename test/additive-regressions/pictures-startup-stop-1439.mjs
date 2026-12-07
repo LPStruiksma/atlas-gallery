@@ -422,7 +422,7 @@ test('cold day diagnostics distinguish committed projection, planner readiness a
   assert.match(rows, /currentLayoutReady\(computed\)\s+tracePlan\("full_ready", computed.mediaCount\)/);
   assert.match(rows, /catch \(cancelled: kotlinx.coroutines.CancellationException\)\s*\{\s*tracePlan\("cancelled"\)\s*throw cancelled/);
   assert.match(rows, /parentPhotoDraw\(epoch\)/);
-  assert.match(host, /perfA1Probe.noteDraw\(publishedGallery.fromCache\)/);
+  assert.match(host, /perfA1Probe\.noteDraw\(cached,[\s\S]*?publishedGallery\.epoch else null\)/);
 });
 
 
