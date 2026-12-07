@@ -291,6 +291,24 @@ else
 echo "Shard $SHARD_INDEX: upgrade phases run on shard 0"
 fi  # SHARD_INDEX == 0
 
+# Preserve whatever screenshots exist if any subsequent emulator phase fails.
+evidence_pulled=0
+pull_evidence_on_exit() {
+  local status=$?
+  local pull_exit=0
+  trap - EXIT
+  if [[ "$evidence_pulled" != "1" ]]; then
+    echo "::group::UI evidence pull on exit (status $status)"
+    bash scripts/ci_ui_evidence.sh pull-on-exit || pull_exit=$?
+    if [[ "$pull_exit" != "0" ]]; then
+      echo "::warning::ci_ui_evidence.sh pull-on-exit exited with status ${pull_exit}; the job's own exit status ($status) is unchanged"
+    fi
+    echo "::endgroup::"
+  fi
+  exit "$status"
+}
+trap pull_evidence_on_exit EXIT
+
 # Expensive negative-signer scenario is opt-in. Routine Android PRs keep the
 # proven same-signature People preservation + fast viewer regressions. The
 # signer-mismatch recovery workflow invokes this with opt-in enabled.
@@ -1415,6 +1433,7 @@ if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
   done
 fi
 
+evidence_pulled=1
 # UI evidence (#588, #586): discovery and checks live in scripts/ci_ui_evidence.sh;
 # the expected names are declared per feature in scripts/ui-evidence.d/.
 # A shard pulls only its own screenshots; the aggregate emulator-ui job
