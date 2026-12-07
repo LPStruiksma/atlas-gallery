@@ -442,12 +442,7 @@ class GalleryRepository(private val context: Context) {
                 cursor.getColumnIndex(MediaStore.MediaColumns.IS_FAVORITE) else -1
             val idxDuration = if (video) cursor.getColumnIndex(MediaStore.Video.Media.DURATION) else -1
             var rowIndex = 0
-            while (true) {
-                val advanceStarted = android.os.SystemClock.elapsedRealtimeNanos()
-                val hasNext = cursor.moveToNext()
-                cursorElapsed += android.os.SystemClock.elapsedRealtimeNanos() - advanceStarted
-                if (!hasNext) break
-                val buildStarted = android.os.SystemClock.elapsedRealtimeNanos()
+            while (cursor.moveToNext()) {
                 if (rowIndex >= maxRows) throw GalleryDeltaUnavailable()
                 checkGalleryScanCancellation(rowIndex++, checkActive)
                 // NULL getLong() becomes zero; zero/negative IDs are not
@@ -488,7 +483,6 @@ class GalleryRepository(private val context: Context) {
                     favoriteKnown = idxFavorite >= 0 && !cursor.isNull(idxFavorite),
                     dateSource = dates.source
                 )))
-                buildElapsed += android.os.SystemClock.elapsedRealtimeNanos() - buildStarted
             }
         }
         onTiming?.invoke(queryElapsed, cursorElapsed, buildElapsed)
