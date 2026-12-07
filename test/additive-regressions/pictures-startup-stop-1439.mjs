@@ -442,7 +442,7 @@ test('scale index distinguishes initial scrub from recreation and keeps the raw 
   assert.match(fixture, /waitForTail\("after_scrub"\)/);
   assert.match(fixture, /waitForTail\("after_recreate"\)/);
   assert.match(fixture, /onRoot\(useUnmergedTree = true\)\.printToString\(\)/);
-  assert.match(fixture, /scale_index stage=\" \+ stage \+ \" expected_ids_file=\" \+ expectedFile\.absolutePath/);
+  assert.match(fixture, /scale_index stage=" \+ stage \+ " expected_ids_file=" \+ expectedFile\.absolutePath/);
   assert.match(fixture, /Log\.e\(\"ATLAS_PERF_A1_FIXTURE\",[\s\S]*?expectedFile\.absolutePath,[\s\S]*?failure\)/);
   assert.match(fixture, /throw failure/);
 });
