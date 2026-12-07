@@ -241,8 +241,13 @@ test('150k candidate separately exercises the complete day index, deep recreatio
   assert.match(fixture, /atlasPerfA1Phase.*"scale-index"/);
   assert.match(fixture, /SemanticsActions\.SetProgress\) \{ it\(1f\) \}/);
   assert.match(fixture, /scenario\.recreate\(\)/);
-  assert.match(fixture, /tailIds\.all/);
-  assert.match(fixture, /assertEquals\(tailIds, selectedIds\)/);
+  assert.match(fixture, /visible\.isNotEmpty\(\) && visible\.all \{ it in tailIds \}/);
+  assert.match(fixture, /val selected = waitForTail\("after_recreate"\)/);
+  assert.match(fixture, /compose\.onNode\(tile\(selected\)\)\.performTouchInput/);
+  assert.match(fixture, /performScrollToNode\(heading\)/);
+  assert.match(fixture, /hasText\("\$\{tailIds\.size\} selected"\)/);
+  assert.doesNotMatch(fixture, /tailIds\.all \{ compose\.onAllNodes\(tile\(it\)\)/);
+  assert.match(fixture, /expectedFile\.writeText\(tailIds\.sorted\(\)/);
   assert.ok(host.indexOf('a1_phase scale-index exerciseFullIndexAfterColdSamples') > host.indexOf('aggregate mode=cold n='));
 });
 
@@ -437,6 +442,7 @@ test('scale index distinguishes initial scrub from recreation and keeps the raw 
   assert.match(fixture, /waitForTail\("after_scrub"\)/);
   assert.match(fixture, /waitForTail\("after_recreate"\)/);
   assert.match(fixture, /onRoot\(useUnmergedTree = true\)\.printToString\(\)/);
-  assert.match(fixture, /Log\.e\("ATLAS_PERF_A1_FIXTURE", .*?, failure\)/);
+  assert.match(fixture, /scale_index stage=\" \+ stage \+ \" expected_ids_file=\" \+ expectedFile\.absolutePath/);
+  assert.match(fixture, /Log\.e\(\"ATLAS_PERF_A1_FIXTURE\",[\s\S]*?expectedFile\.absolutePath,[\s\S]*?failure\)/);
   assert.match(fixture, /throw failure/);
 });
