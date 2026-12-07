@@ -138,11 +138,11 @@ test('real-Activity keyboard journeys enter People through the current Collectio
 
 test('eligible suggestion compacts the sticky header before obscuring the title', () => {
   const screen = read(src + 'featurepeopleui/UnknownFacesReviewScreen.kt');
-  assert.match(screen, /val hasEligibleSuggestion = visiblePeople\\?\\.let/);
-  assert.match(screen, /eligibleScoredGroupSuggestions\\(/);
-  assert.match(screen, /remember\\(reviewDensity, hasEligibleSuggestion\\)/);
-  assert.match(screen, /listHeightPx < with\\(reviewDensity\\) \\{ COMPACT_HEADER_BELOW\\.roundToPx\\(\\) \\} \\|\\|[\\s\\S]*?hasEligibleSuggestion/);
-  assert.match(screen, /group\\.members\\.take\\(6\\)\\.forEachIndexed/);
+  assert.match(screen, /val hasEligibleSuggestion = visiblePeople\?\.let/);
+  assert.match(screen, /eligibleScoredGroupSuggestions\(/);
+  assert.match(screen, /remember\(reviewDensity, hasEligibleSuggestion\)/);
+  assert.match(screen, /listHeightPx < with\(reviewDensity\) \{ COMPACT_HEADER_BELOW\.roundToPx\(\) \} \|\|[\s\S]*?hasEligibleSuggestion/);
+  assert.match(screen, /group\.members\.take\(6\)\.forEachIndexed/);
 });
 
 // #1536: a physically offset ViewRoot is not equivalent to consuming the IME;
