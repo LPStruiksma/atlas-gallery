@@ -190,9 +190,10 @@ class PeopleLibraryScaleAndroidTest {
             face = end
             person++
         }
-        // Grouped under other rules: the next publication regroups everything.
-        db.execSQL("UPDATE cluster_policy SET fingerprint='older-rules' WHERE singleton=1")
-        db.execSQL("UPDATE cluster_generation SET dirty=1,pending=1 WHERE singleton=1")
+        // Every face waits for placement in parts, as after a regroup's first
+        // part dropped the old membership (or a whole-library scan finished).
+        db.execSQL("UPDATE cluster_generation SET dirty=1,pending=? WHERE singleton=1",
+            arrayOf<Any>(FaceIndexStore.PUBLICATION_CONTINUES))
         log("phase" to "seed", "faces" to faces, "identities" to person, "named" to named,
             "confirmed" to confirmed)
     }
@@ -229,6 +230,7 @@ class PeopleLibraryScaleAndroidTest {
             val reader = Reader(first) { store }
             try {
                 assertTrue(store.regroupPending(first))
+                assertTrue(store.clusterPublicationContinues(first))
                 val before = parts(store, first, "regroup", killAfterParts)
                 assertNotNull("People is served between parts", store.peopleHome(first))
                 log("phase" to "kill", "after_parts" to before,
