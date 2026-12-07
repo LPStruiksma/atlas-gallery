@@ -124,6 +124,7 @@ internal suspend fun captureAtlasDiagnostics(
         peopleOptIn = peopleDiagnostics?.optedIn,
         lastPublicationMs = peopleDiagnostics?.lastPublicationMs,
         publicationDurationMs = peopleDiagnostics?.publicationDurationMs,
+        peopleStep = faceHost.lastPeopleStep(),
         visualOptIn = visual?.enabled,
         visualDone = visual?.done,
         visualTotal = visual?.total,
