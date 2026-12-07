@@ -40,7 +40,8 @@ finish() {
 trap finish EXIT
 
 # Detached, isolated APKs: no app launch or owner media is involved.
-gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace \
+gradle --init-script "$PWD/scripts/ci/central-mirror.init.gradle" \
+  :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace \
   >"$EVIDENCE/gradle-build.txt" 2>&1 || {
     cat "$EVIDENCE/gradle-build.txt"
     exit 1
