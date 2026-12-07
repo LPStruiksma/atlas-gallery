@@ -125,6 +125,10 @@ import nl.atlas.gallery.featurealbums.AlbumSummary
 import nl.atlas.gallery.featurealbums.customAlbumOrder
 import nl.atlas.gallery.featurealbums.albumDisplayName
 import nl.atlas.gallery.featurealbums.currentAlbumProjectionOrNull
+import nl.atlas.gallery.featurealbums.rememberCollectionsScrollStates
+import nl.atlas.gallery.featurealbums.currentCollectionsGrant
+import nl.atlas.gallery.featurealbums.collectionsActionCurrent
+import nl.atlas.gallery.featurealbums.collectionsActionCheck
 import nl.atlas.gallery.featurealbums.AtlasAlbumsScreen
 import nl.atlas.gallery.featurealbums.AlbumPickerScreen
 import nl.atlas.gallery.featurealbums.HiddenAlbums
@@ -1459,7 +1463,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // Host-owned scroll state survives category and member detail navigation.
     var collectionsLandingOpen by rememberSaveable { mutableStateOf(false) }
-    val collectionsListState = rememberLazyListState()
+    val collectionsScrollStates = rememberCollectionsScrollStates()
     // Only monotonic start ticks are retained, never query text or identities.
     var peopleTabStartNs by remember { mutableLongStateOf(0L) }
     var searchTabStartNs by remember { mutableLongStateOf(0L) }
@@ -1741,9 +1745,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     SideEffect {
         if (collectionsLandingOpen && !collectionsVisited) collectionsVisited = true
     }
-    val collectionProjectionActive = (collectionsLandingOpen || collectionsVisited) && searchGrant != null
+    // Pictures may retain an old display snapshot during a grant refresh (#505).
+    // Collections names and strips must wait for the fresh grant-bound publication.
+    val collectionsGrant = currentCollectionsGrant(publishedGallery, grants, awaitingScopedRefresh)
+    val collectionProjectionActive = (collectionsLandingOpen || collectionsVisited) && collectionsGrant != null
     val collectionCards = rememberAsyncReviewedPeopleCards(
-        media, people, searchGrant.orEmpty(),
+        media, people, collectionsGrant.orEmpty(),
         active = collectionProjectionActive,
         collectionHiddenAlbums = hiddenAlbums)
     val roster = discovery.status?.people
@@ -1753,11 +1760,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var nativeFailed by remember { mutableStateOf(false) }
     LaunchedEffect(CatalogSourceKey(media), roster?.let(::CatalogSourceKey),
-        searchGrant, hiddenAlbums, albumRetryEpoch, collectionProjectionActive) {
+        collectionsGrant, hiddenAlbums, albumRetryEpoch, collectionProjectionActive) {
         nativeProjection = null
         nativeFailed = false
         if (!collectionProjectionActive) return@LaunchedEffect
-        val grant = searchGrant ?: return@LaunchedEffect
+        val grant = collectionsGrant ?: return@LaunchedEffect
         val currentRoster = roster ?: return@LaunchedEffect
         val worker = currentCoroutineContext()
         try {
@@ -4744,14 +4751,19 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val renderedAlbumFilter = albumMediaFilter
                         val reviewedRows = currentReviewedPeopleCollectionRowsOrNull(
                             collectionCards?.projection, media, renderedPeople,
-                            searchGrant, renderedHidden)
+                            collectionsGrant, renderedHidden)
                         val nativeRows = discoveryHost.currentNativeCollectionsRows(
-                            nativeProjection, media, roster, searchGrant, renderedHidden)
-                        fun actionCurrent(): Boolean =
-                            searchGrant != null && readGalleryMediaGrant(context) == renderedGrant &&
-                                vm.publishedInventory.value === renderedPublication &&
-                                renderedPublication.showable(renderedGrant) &&
-                                latestHiddenAlbums.value == renderedHidden
+                            nativeProjection, media, roster, collectionsGrant, renderedHidden)
+                        val refuse: (String) -> Unit = { reason ->
+                            Log.w("AtlasCollections", "Collections member open refused: $reason")
+                        }
+                        fun actionCurrent(): Boolean {
+                            val actual = readGalleryMediaGrant(context)
+                            val currentPublication = vm.publishedInventory.value
+                            return collectionsActionCurrent(collectionsGrant, renderedGrant, actual,
+                                renderedPublication, currentPublication, awaitingScopedRefresh,
+                                latestHiddenAlbums.value == renderedHidden, refuse)
+                        }
                         fun dateLabel(millis: Long?): String? =
                             millis?.takeIf { it > 0L }?.let {
                                 java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
@@ -4762,42 +4774,21 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 (if (count == 1) singular else plural)
                         // Select recent members by real dates, independent of category sort.
                         // Bound the combined People preview across both membership sources.
-                        val albumMembers = if (searchGrant == null) emptyList() else
+                        val albumMembers = if (collectionsGrant == null) emptyList() else
                             recentCollectionMembers(albums, 2) { it.latestAtMillis }.map { row ->
                                 CollectionLandingMember(
                                     row.locationLabel?.let { "${row.title} · $it" } ?: row.title, "Album", countLabel(row.mediaCount, "item", "items"),
                                     dateLabel(row.latestAtMillis), row.recentPhotos,
                                     onOpen = {
-                                        val liveGrant = readGalleryMediaGrant(context)
-                                        val livePublication = vm.publishedInventory.value
-                                        val liveHidden = latestHiddenAlbums.value
-                                        val grantReady = searchGrant != null
-                                        val grantUnchanged = liveGrant == renderedGrant
-                                        val publicationUnchanged = livePublication === renderedPublication
-                                        val publicationShowable = renderedPublication.showable(renderedGrant)
-                                        val hiddenUnchanged = liveHidden == renderedHidden
-                                        val albumVisible = AlbumBucketKey(
-                                            row.volumeName, row.relativePath) !in liveHidden
-                                        if (grantReady && grantUnchanged && publicationUnchanged &&
-                                            publicationShowable && hiddenUnchanged && albumVisible) {
+                                        if (actionCurrent() &&
+                                            collectionsActionCheck("albumVisible",
+                                                AlbumBucketKey(row.volumeName, row.relativePath) !in
+                                                    latestHiddenAlbums.value, refuse)) {
                                             album = row.relativePath
                                             albumVolume = row.volumeName
                                             albumSelectedFilter = renderedAlbumFilter
                                             albumReturnToAlbums = true
                                             tab = 0
-                                        } else {
-                                            // A valid physical pointer can still be refused by a
-                                            // refreshed publication or permission snapshot. Keep
-                                            // every decision predicate, not a generic no-op.
-                                            Log.w("AtlasCollections",
-                                                "album open refused: grantReady=$grantReady " +
-                                                "grantUnchanged=$grantUnchanged " +
-                                                "publicationUnchanged=$publicationUnchanged " +
-                                                "publicationShowable=$publicationShowable " +
-                                                "hiddenUnchanged=$hiddenUnchanged " +
-                                                "albumVisible=$albumVisible " +
-                                                "renderedEpoch=${renderedPublication.epoch} " +
-                                                "liveEpoch=${livePublication.epoch}")
                                         }
                                     })
                             }
@@ -4806,12 +4797,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 row.name, "Person", countLabel(row.accessiblePhotos, "photo", "photos"),
                                 dateLabel(row.latestAtMillis), row.photos,
                                 onOpen = {
-                                    if (actionCurrent() && vm.people.value === renderedPeople &&
-                                        currentReviewedPeopleCollectionRowsOrNull(
-                                            collectionCards?.projection, media, renderedPeople,
-                                            searchGrant, latestHiddenAlbums.value)?.any {
-                                                it.personId == row.personId
-                                            } == true) {
+                                    if (actionCurrent() &&
+                                        collectionsActionCheck("peopleIdentical",
+                                            vm.people.value === renderedPeople, refuse) &&
+                                        collectionsActionCheck("reviewedMemberPresent",
+                                            currentReviewedPeopleCollectionRowsOrNull(
+                                                collectionCards?.projection, media, renderedPeople,
+                                                collectionsGrant, latestHiddenAlbums.value)?.any {
+                                                    it.personId == row.personId
+                                                } == true, refuse)) {
                                         personBwFolderOnly = false
                                         personEntryStartNs = android.os.SystemClock.elapsedRealtimeNanos()
                                         personFilter = row.personId
@@ -4824,35 +4818,47 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 dateLabel(row.latestAtMillis), row.photos,
                                 onOpen = {
                                     if (actionCurrent() &&
-                                        discoveryHost.currentNativeCollectionsRows(
-                                            nativeProjection, media, roster, searchGrant,
-                                            latestHiddenAlbums.value)?.any { it.person == row.person } == true) {
+                                        collectionsActionCheck("nativeMemberPresent",
+                                            discoveryHost.currentNativeCollectionsRows(
+                                                nativeProjection, media, roster, collectionsGrant,
+                                                latestHiddenAlbums.value)?.any { it.person == row.person } == true,
+                                            refuse)) {
                                         nativePersonAlbum = NativePersonAlbumRequest(row.person, row.name)
                                         tab = 2
                                     }
                                 })
                         }
+                        val collectionAccess = when {
+                            !grants.hasAny -> CollectionAccess.OFF
+                            grants.selected && !grants.images -> CollectionAccess.PARTIAL
+                            else -> CollectionAccess.FULL
+                        }
+                        val collectionLoad = when {
+                            collectionsGrant == null && failedInventoryEpoch >= awaitingScopedRefresh &&
+                                failedInventoryEpoch >= renderedPublication.epoch -> CollectionLoad.FAILED
+                            collectionsGrant == null -> CollectionLoad.LOADING
+                            albumFailed.value || (nativeFailed && nativeRows == null) ->
+                                CollectionLoad.FAILED
+                            albumsLoading || (renderedPeople.isNotEmpty() && reviewedRows == null) ||
+                                (roster != null && nativeRows == null) -> CollectionLoad.LOADING
+                            else -> CollectionLoad.READY
+                        }
                         CollectionsLanding(
                             members = recentCollectionMembers(importedMembers + nativeMembers, 4) { it.first }
                                 .map { it.second } + albumMembers,
-                            access = when {
-                                searchGrant == null -> CollectionAccess.OFF
-                                grants.selected && !grants.images -> CollectionAccess.PARTIAL
-                                else -> CollectionAccess.FULL
-                            },
-                            load = when {
-                                albumFailed.value || (nativeFailed && nativeRows == null) ->
-                                    CollectionLoad.FAILED
-                                albumsLoading || (renderedPeople.isNotEmpty() && reviewedRows == null) ||
-                                    (roster != null && nativeRows == null) -> CollectionLoad.LOADING
-                                else -> CollectionLoad.READY
-                            },
-                            listState = collectionsListState,
+                            access = collectionAccess,
+                            load = collectionLoad,
+                            listState = collectionsScrollStates.forContent(
+                                collectionAccess != CollectionAccess.OFF &&
+                                    collectionLoad == CollectionLoad.READY),
                             onCategory = onSelectCollectionsSection,
                             onSettings = { settingsOpen = true },
                             onPhotoDna = { photoDnaOpen = true },
                             onHideAlbums = { hideAlbumsOpen = true },
-                            onRetry = { albumRetryEpoch++ },
+                            onRetry = {
+                                if (collectionsGrant == null) requestScopedRefresh(grants)
+                                else albumRetryEpoch++
+                            },
                             onRequestAccess = { permissionLauncher.launch(necessaryPermissions()) }
                         ) { record, modifier ->
                             Box(modifier.clearAndSetSemantics {}) {
