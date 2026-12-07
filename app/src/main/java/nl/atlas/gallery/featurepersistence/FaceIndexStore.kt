@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import java.util.UUID
@@ -1838,7 +1839,14 @@ class FaceIndexStore(
     ): T {
         validEpoch(epoch)
         val db = readableDatabase
-        db.beginTransactionNonExclusive()
+        // #1546: a read-only transaction (API 35+) takes its own WAL reader
+        // connection, so a People read sees the last commit at once instead
+        // of queueing for the primary connection behind a publication part
+        // that holds the writer for minutes on a 263k-face library (the
+        // owner's 0.9.2 OOM was raised while waiting here). Same snapshot
+        // guarantee: the epoch check and the rows still share one transaction.
+        if (Build.VERSION.SDK_INT >= 35) db.beginTransactionReadOnly()
+        else db.beginTransactionNonExclusive()
         try {
             val version = db.rawQuery("""SELECT embedder_version FROM control
                 WHERE singleton=1 AND active_epoch=?""", arrayOf(epoch)).use { c ->
@@ -2030,14 +2038,20 @@ class FaceIndexStore(
      * the last publication or commit left them, minus faces that were since
      * removed, and every removal moves the review revision on
      * ([retirePublishedRevision]), so an older snapshot cannot commit. Not
-     * servable before the first publication, while `people_matched` waits
-     * for its refill (those rows may name the wrong person), or between the
-     * parts of a split publication (#508; a regroup rebuilds membership in
-     * parts, so a part alone is not a whole publication).
+     * servable before the first publication or while `people_matched` waits
+     * for its refill (those rows may name the wrong person).
+     *
+     * #1546: between the parts of a split publication (#508) the last
+     * committed part is served. Each part is one transaction that writes its
+     * membership, `people_matched` and the People home together and moves the
+     * review revision on, so it is as consistent as a whole publication; it
+     * only lacks the faces that later parts place. On a 263k-face library a
+     * regroup takes 14+ parts, often across process deaths, and hiding People
+     * until the last one left People and Swap person empty for hours.
      */
     private fun servable(db: SQLiteDatabase): Boolean {
         val gen = generation(db)
-        return !gen.dirty || (gen.pending < PUBLICATION_CONTINUES && matchedCurrent(db))
+        return !gen.dirty || matchedCurrent(db)
     }
 
     /**
