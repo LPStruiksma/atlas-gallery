@@ -93,7 +93,7 @@ class ViewerExtendedDetailsEvidenceTest {
         }
         val dimensionsReader = ViewerDimensionsReader { _, _ -> ViewerDimensions(4000, 3000) }
 
-        var topSystemInsetDp = 0f
+        var topSystemInsetPx = 0
         var dark by mutableStateOf(true)
         var selected by mutableStateOf(photo)
         rule.setContent {
@@ -102,10 +102,8 @@ class ViewerExtendedDetailsEvidenceTest {
                 LocalViewerMetadataReader provides metadataReader
             ) {
                 val density = LocalDensity.current
-                topSystemInsetDp = with(density) {
-                    maxOf(WindowInsets.statusBars.getTop(density),
-                        WindowInsets.displayCutout.getTop(density)).toDp().value
-                }
+                topSystemInsetPx = maxOf(WindowInsets.statusBars.getTop(density),
+                    WindowInsets.displayCutout.getTop(density))
                 AtlasGalleryTheme(dark = dark) {
                     Box(Modifier.fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)) {
@@ -127,11 +125,11 @@ class ViewerExtendedDetailsEvidenceTest {
             }
             rule.onNodeWithTag("atlas-details-capture-date").assertIsDisplayed()
             rule.onNodeWithText("Details").assertIsDisplayed()
-            val headerTop = rule.onNodeWithText("Details")
-                .getUnclippedBoundsInRoot().top.value
+            val headerTopPx = rule.onNodeWithText("Details")
+                .fetchSemanticsNode().boundsInWindow.top
             assertTrue(
                 "Details heading must be below top system inset + 20 dp",
-                headerTop >= topSystemInsetDp + 20f - 1f
+                headerTopPx >= topSystemInsetPx + 20f * rule.density.density - 1f
             )
             rule.onNodeWithText("Camera-photo.jpg").assertExists()
             rule.onNodeWithText("DCIM/Camera").assertExists()
