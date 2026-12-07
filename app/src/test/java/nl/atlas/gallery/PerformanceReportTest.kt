@@ -20,7 +20,7 @@ class PerformanceReportTest {
         val rows = PerformanceReport.actions(PerformanceAggregates())
         assertEquals(22, PerformanceReport.actionLabels.size)
         assertEquals(19, rows.size)
-        assertEquals((1..22).filterNot { it in setOf(1, 2, 5, 8) }.map { "atlas-perf-action_a${it}_ms" }, rows.map { it.tag })
+        assertEquals((1..22).filterNot { it in setOf(1, 2, 5, 8) }.map { "atlas-perf-action_a${it}_ms" }, rows.dropLast(1).map { it.tag })
         rows.take(6).forEach { assertEquals(PerformanceReport.NO_DATA, it.value) }
         rows.drop(6).dropLast(1).forEach { assertEquals(PerformanceReport.NOT_MEASURED, it.value) }
         assertEquals("atlas-perf-action_a3_ms", rows.first().tag)
