@@ -125,6 +125,7 @@ internal suspend fun captureAtlasDiagnostics(
         lastPublicationMs = peopleDiagnostics?.lastPublicationMs,
         publicationDurationMs = peopleDiagnostics?.publicationDurationMs,
         peopleStep = faceHost.lastPeopleStep(),
+        swapTimings = PerformanceAggregates.SWAP_KEYS.associateWith { PerformanceSession.aggregate.snapshot(it) },
         visualOptIn = visual?.enabled,
         visualDone = visual?.done,
         visualTotal = visual?.total,

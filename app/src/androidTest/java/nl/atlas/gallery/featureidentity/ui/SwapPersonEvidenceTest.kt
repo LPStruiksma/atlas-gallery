@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -166,6 +167,7 @@ class SwapPersonEvidenceTest {
         val selection: TargetFaceSelection = TargetFaceSelection.Auto(faceA),
         val setup: SwapSetupStatus = SwapSetupStatus.Ready,
         val tooFew: Set<String> = emptySet(),
+        val notReady: Set<String> = emptySet(),
         val downloadGate: CountDownLatch? = null,
         val downloadOk: Boolean = true
     ) : SwapPersonHost {
@@ -177,6 +179,7 @@ class SwapPersonEvidenceTest {
         override fun people() = people
         override fun references(profileId: String, lookId: String?) =
             if (people.firstOrNull { it.profileId == profileId }?.name in tooFew) SwapReferences.TooFew(2)
+            else if (people.firstOrNull { it.profileId == profileId }?.name in notReady) SwapReferences.PeopleNotReady
             else SwapReferences.Ready(IdentityReferenceSet(profileId, lookId,
                 List(4) { EditImage("synthetic://ids8/$profileId/$lookId/$it", 64, 64, ImageFormat.PNG) }))
         override fun findFaces() = selection
@@ -297,6 +300,33 @@ class SwapPersonEvidenceTest {
         }
         compose.onNodeWithTag("swap-too-few").assertExists()
         shot("s1-too-few")
+
+        // SWAP-L1 (#1531): progress right after a tap, a second tap, and People not ready.
+        show(Harness()) {
+            machine.start(); drain(); machine.pickPerson(state.listedPeople.first { it.name == "Ada" })
+        }
+        compose.onNodeWithTag("swap-person-busy-text").assertTextEquals("Getting Ada's photos…")
+        compose.onNodeWithTag("atlas-selection-sphere", useUnmergedTree = true).assertExists()
+        shot("s1-busy-references")
+        act { current!!.drain(steps = 2) }
+        assertEquals(SwapBusyStep.TARGET, current!!.state.busy?.step)
+        compose.onNodeWithTag("swap-person-busy-text").assertTextEquals("Finding the face…")
+        shot("s1-busy-target")
+        act { current!!.machine.pickPerson(current!!.state.listedPeople.first { it.name == "Bo" }) }
+        compose.onNodeWithTag("swap-person-busy-text").assertTextEquals("Getting Bo's photos…")
+        assertEquals(1, compose.onAllNodesWithTag("atlas-selection-sphere", useUnmergedTree = true)
+            .fetchSemanticsNodes().size)
+        shot("s1-switch-person")
+        act { current!!.drain() }
+        assertEquals(names[1], current!!.state.person?.name)
+        show(Harness(Host(notReady = setOf("Ada")))) {
+            machine.start(); drain(); machine.pickPerson(state.listedPeople.first { it.name == "Ada" }); drain()
+        }
+        compose.onNodeWithTag("swap-people-not-ready").assertExists()
+        compose.onNodeWithTag("swap-people-not-ready-retry").assertExists()
+        compose.onNodeWithTag("swap-people-not-ready-choose").assertExists()
+        assertTrue(!compose.exists(hasTestTag("swap-too-few")))
+        shot("s1-people-not-ready")
 
         // S6 one-time setup.
         show(Harness(Host(setup = SwapSetupStatus.Needed(120)))) {

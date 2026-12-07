@@ -360,9 +360,14 @@ internal class AtlasSwapPersonHost(
         val profile = resolve(profileId, create = true) ?: return SwapReferences.TooFew(0)
         var variant = profile.variants.firstOrNull { it.id == lookId } ?: profile.variants.first()
         val person = profile.peoplePersonKey
+        // SWAP-L1 (#1531): People could not be read for this person (still sorting faces,
+        // scope moved). A shortage then is People's, not the person's, and is said so.
+        var peopleUnavailable = false
         if (person != null && variant.usableReferences.size < SwapPersonPeopleRules.MAX_REFERENCES) {
             val reads = ports.discovery.identityPeopleReads(ports.galleryGrant())
+            // One person's rows only (FaceIndexStore.personFaces), never the whole-library state.
             val faces = reads?.let { PeopleReferenceSource(it).faces(person) }
+            peopleUnavailable = faces !is PeopleFacesRead.Faces
             if (faces is PeopleFacesRead.Faces) {
                 val want = SwapPersonPeopleRules.MAX_REFERENCES - variant.usableReferences.size
                 for (face in SwapPersonPeopleRules.suggest(faces.faces, variant.references, want)) {
@@ -373,8 +378,9 @@ internal class AtlasSwapPersonHost(
         }
         val images = variant.usableReferences.mapNotNull { crop(profile, it) }
             .take(SwapPersonPeopleRules.MAX_REFERENCES)
-        return if (images.size < SwapPersonPeopleRules.MIN_REFERENCES) SwapReferences.TooFew(images.size)
-        else SwapReferences.Ready(IdentityReferenceSet(profile.id, variant.id, images))
+        return if (images.size < SwapPersonPeopleRules.MIN_REFERENCES) {
+            if (peopleUnavailable) SwapReferences.PeopleNotReady else SwapReferences.TooFew(images.size)
+        } else SwapReferences.Ready(IdentityReferenceSet(profile.id, variant.id, images))
     }
 
     /** The reference's face crop (derived data of its reference), made once from the authorized photo. */

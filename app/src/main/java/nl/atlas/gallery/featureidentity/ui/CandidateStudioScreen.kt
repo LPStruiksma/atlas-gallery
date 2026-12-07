@@ -354,6 +354,11 @@ private fun StudioCanvasMessages(state: SwapPersonUiState, machine: SwapPersonMa
             "Add a few more photos of ${(state.notice as SwapNotice.TooFewPhotos).name}", modifier,
             primary = "Add photos" to machine::openPhotosUsed, secondary = "Not now" to machine::dismissNotice,
             tag = "swap-too-few")
+        // SWAP-L1 (#1531): People could not be read; not a shortage of photos.
+        state.notice is SwapNotice.PeopleNotReady -> CanvasMessage(
+            "People is still sorting faces. Try again in a moment, or choose photos yourself.", modifier,
+            primary = "Choose photos" to { machine.choosePhotos() }, secondary = "Not now" to machine::dismissNotice,
+            tag = "swap-people-not-ready")
         state.save is SwapSave.Saved -> CanvasMessage("Saved as a copy", modifier,
             primary = "View" to { onView((state.save as SwapSave.Saved).handle) }, tag = "swap-saved")
         state.save is SwapSave.Uncertain -> CanvasMessage(
