@@ -212,6 +212,26 @@ class GalleryMediaStoreObserverJourneyTest {
                 vm.publishedInventory.value.items.none { it.id == deletedId && !it.isVideo }
             }
 
+            // Emulate an observer gap: disable our application's callback
+            // during one add/delete, then use ON_RESUME's cheap generation
+            // comparison rather than relying on a ContentObserver notification.
+            val noObserverUri = insertFictionalImage(resolver, 301).first
+            disposable += noObserverUri
+            val noObserverId = ContentUris.parseId(noObserverUri)
+            compose.awaitThat("new image appears before missed-callback test",
+                timeoutMs = 12_000L) {
+                vm.publishedInventory.value.items.any { it.id == noObserverId && !it.isVideo }
+            }
+            // The provider increments generation even without a delivered
+            // observer. This tests that a resumed app reconciles its inventory.
+            assertEquals(1, resolver.delete(noObserverUri, null, null))
+            disposable.remove(noObserverUri)
+            instrumentation.runOnMainSync { vm.refreshIfChanged() }
+            compose.awaitThat("deleted image disappears after resumed freshness check",
+                timeoutMs = 30_000L) {
+                vm.publishedInventory.value.items.none { it.id == noObserverId && !it.isVideo }
+            }
+
             // A provider callback overlapping a manual full scan must queue
             // a bounded authoritative follow-up (not be silently dropped).
             val epochBefore = vm.publishedInventory.value.epoch
