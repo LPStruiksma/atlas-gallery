@@ -14,18 +14,22 @@ plugins {
     id("io.github.takahirom.roborazzi") version "1.79.0" apply false
 }
 
-// #1300: expose the tokenizer's named JVM evidence in the existing CI job.
+// #1300, #1309: expose named tokenizer and synthetic co-occurrence JVM evidence in existing CI.
 // Do not change test selection, global test logging, or test outcomes.
 project(":app") {
     tasks.withType<Test>().configureEach {
-        val targetClass = "nl.atlas.gallery.featurevisual.nls.tokenizer.GemmaSentencePieceTest"
+        val targetClasses = setOf(
+            "nl.atlas.gallery.featurevisual.nls.tokenizer.GemmaSentencePieceTest",
+            "nl.atlas.gallery.featurepeople.social.CoOccurrenceGraphTest"
+        )
         val testLogger = logger
         val testTaskPath = path
 
         addTestOutputListener(object : TestOutputListener {
             override fun onOutput(testDescriptor: TestDescriptor, outputEvent: TestOutputEvent) {
-                if (testDescriptor.className == targetClass) {
-                    // Forward each complete event, including multiline skip diagnostics.
+                val targetClass = testDescriptor.className ?: return
+                if (targetClass in targetClasses) {
+                    // Forward each complete event, including multiline skip diagnostics and benchmark samples.
                     testLogger.lifecycle(
                         "[$testTaskPath] $targetClass.${testDescriptor.name} ${outputEvent.destination}:\n" +
                             outputEvent.message
@@ -40,7 +44,8 @@ project(":app") {
             override fun beforeTest(testDescriptor: TestDescriptor) = Unit
 
             override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) {
-                if (testDescriptor.className != targetClass) return
+                val targetClass = testDescriptor.className ?: return
+                if (targetClass !in targetClasses) return
 
                 val status = when (result.resultType) {
                     TestResult.ResultType.SUCCESS -> "PASSED"
@@ -55,5 +60,45 @@ project(":app") {
                 }
             }
         })
+
+        // #1506: expose complete raw JUnit XML reports for named synthetic Shared Albums JVM classes
+        // in existing :app:testDebugUnitTest CI logs, distinguishing execution vs UP-TO-DATE/FROM-CACHE.
+        // Do not fail unrelated builds when the classes are absent on main before the consumer lands.
+        if (testTaskPath == ":app:testDebugUnitTest") {
+            val xmlTargetClasses = listOf(
+                "nl.atlas.gallery.featuresharedalbums.adapter.RealProviderAdapterTest",
+                "nl.atlas.gallery.featuresharedalbums.adapter.SelectedContentTest"
+            )
+            val junitXmlDir = reports.junitXml.outputLocation
+            project.gradle.taskGraph.afterTask(org.gradle.api.Action<org.gradle.api.Task> {
+                if (this.path != testTaskPath) return@Action
+                val taskState = this.state
+                val executionMode = when {
+                    taskState.failure != null -> "FAILED"
+                    taskState.skipped -> taskState.skipMessage ?: "SKIPPED"
+                    taskState.didWork -> "EXECUTED"
+                    else -> "NO-WORK"
+                }
+                testLogger.lifecycle(
+                    "[$testTaskPath] JUNIT_XML_TASK_STATE executionMode=$executionMode didWork=${taskState.didWork} skipped=${taskState.skipped} skipMessage=${taskState.skipMessage} failure=${taskState.failure?.javaClass?.name}"
+                )
+                val reportDir = junitXmlDir.get().asFile
+                for (targetClass in xmlTargetClasses) {
+                    val xmlFile = reportDir.resolve("TEST-$targetClass.xml")
+                    if (!xmlFile.isFile) {
+                        testLogger.lifecycle(
+                            "[$testTaskPath] JUNIT_XML_ABSENT class=$targetClass path=${xmlFile.path} executionMode=$executionMode"
+                        )
+                        continue
+                    }
+                    val rawXml = xmlFile.readText(Charsets.UTF_8).trimEnd()
+                    testLogger.lifecycle(
+                        "[$testTaskPath] BEGIN_JUNIT_XML class=$targetClass path=${xmlFile.path} executionMode=$executionMode\n" +
+                            "$rawXml\n" +
+                            "[$testTaskPath] END_JUNIT_XML class=$targetClass"
+                    )
+                }
+            })
+        }
     }
 }

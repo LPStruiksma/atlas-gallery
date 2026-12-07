@@ -36,7 +36,7 @@ class AtlasDiagnosticsSettingsAndroidTest {
                 )
             }
         }
-        compose.onNodeWithTag("atlas-settings-advanced").performClick()
+        compose.onNodeWithTag("atlas-settings-advanced").performScrollTo().performClick()
         compose.onNodeWithTag("atlas-settings-export-diagnostics").performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("atlas-settings-export-diagnostics-text").assertExists()
