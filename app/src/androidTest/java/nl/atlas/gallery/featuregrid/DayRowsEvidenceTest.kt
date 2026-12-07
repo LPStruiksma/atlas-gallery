@@ -11,12 +11,25 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
+import android.view.Choreographer
 import android.view.FrameMetrics
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.Window
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.test.core.app.ActivityScenario
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -35,7 +48,6 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -51,10 +63,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import coil3.SingletonImageLoader
+import nl.atlas.gallery.featuremedia.MicroThumbnails
 
 /**
  * BRAND-L8 (#661) rendered proof on the S24+ frame with invented, locally
@@ -68,7 +87,14 @@ import java.util.Collections
 class DayRowsEvidenceTest {
     private val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(compose)
+    // The screenshot/gesture tests keep their virtual Compose clock. The
+    // benchmark must launch its own Activity with the normal Android frame clock.
+    private val clockRule = TestRule { base, description ->
+        if (description.methodName == "flingFrameTimesOn150kLibrary") base
+        else compose.apply(base, description)
+    }
+
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(clockRule)
 
     // The sheet's day sample (tools/design/lapis_screens.py DAY_RATIOS): a 4.2
     // panorama, 0.45 and 0.56 portraits, squares and landscapes.
@@ -295,66 +321,262 @@ class DayRowsEvidenceTest {
         captureWhenTilesDrawn("brand-l8-pinch-2-large.png")
     }
 
-    private class FrameRecorder(private val window: Window) {
-        private val thread = HandlerThread("frame-metrics-661").apply { start() }
-        private val samples = Collections.synchronizedList(ArrayList<Double>())
-        private val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
-            samples += metrics.getMetric(FrameMetrics.TOTAL_DURATION) / 1_000_000.0
+    private data class FrameSample(val durationNs: Long, val deadlineNs: Long, val vsyncNs: Long,
+        val firstDraw: Boolean, val dropped: Int)
+
+    private class FrameRecorder(private val window: Window, private val refreshBudgetNs: Long) {
+        private val thread = HandlerThread("frame-metrics-1440").apply { start() }
+        private val handler = Handler(thread.looper)
+        private val samples = Collections.synchronizedList(ArrayList<FrameSample>())
+        private val listener = Window.OnFrameMetricsAvailableListener { _, metrics, dropped ->
+            val deadline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                metrics.getMetric(FrameMetrics.DEADLINE) else -1L
+            samples += FrameSample(metrics.getMetric(FrameMetrics.TOTAL_DURATION),
+                if (deadline > 0) deadline else refreshBudgetNs,
+                metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP),
+                metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L, dropped)
         }
 
-        fun start() { samples.clear(); window.addOnFrameMetricsAvailableListener(listener, Handler(thread.looper)) }
+        private var attached = false
 
-        fun stop(): DoubleArray {
-            // Frames already delivered are kept; a late last callback is dropped.
+        fun start() {
+            samples.clear()
+            window.addOnFrameMetricsAvailableListener(listener, handler)
+            attached = true
+        }
+
+        fun stop(): List<FrameSample> {
             window.removeOnFrameMetricsAvailableListener(listener)
-            return synchronized(samples) { samples.toDoubleArray() }
+            attached = false
+            // Drain the callback queue, not a fixed sleep. Timestamp filtering
+            // below also excludes frames begun outside the gesture interval.
+            val drained = CountDownLatch(1)
+            check(handler.post { drained.countDown() })
+            check(drained.await(10, TimeUnit.SECONDS)) { "FrameMetrics handler did not drain" }
+            return synchronized(samples) { samples.toList() }
         }
 
-        fun quit() = thread.quitSafely()
+        fun quit() {
+            if (attached) window.removeOnFrameMetricsAvailableListener(listener)
+            thread.quitSafely()
+        }
+    }
+
+    private companion object {
+        const val MIN_FRAMES = 300
+        const val MAX_THROWS = 80
     }
 
     /**
-     * #119 target: fling jank < 1 % on a 150k library. Measured with the
-     * platform's FrameMetrics, one JSON line on logcat `ATLAS_SCALE`. The
-     * emulator is not the S24+, so this reports and does not gate.
+     * #1440: real uptime, real touchscreen flings, real window render durations.
+     * Each arm starts at the top on the same synthetic catalogue with memory
+     * caches cleared. Disk cache is not controlled; this is emulator comparison,
+     * not the S24+ gate. Jank percentages never fail the emulator test.
      */
     @Test fun flingFrameTimesOn150kLibrary() {
         val items = fixtures(150_000, distinct = 64)
-        show(items)
-        val recorder = FrameRecorder(compose.activity.window)
-        val report = JSONObject().put("unit", "661-day-rows-fling").put("schema", 1)
+        val report = JSONObject().put("unit", "661-day-rows-fling").put("schema", 2)
             .put("inputs", "150000 synthetic records, 64 distinct images, 1080x2340")
             .put("emulator", BenchmarkReport.isEmulator())
+            .put("source", "FrameMetrics TOTAL_DURATION / DEADLINE (refresh-period fallback)")
+            .put("cache_policy", "memory cleared per arm; disk cache uncontrolled")
         try {
-            for (each in listOf(GalleryZoomStop.ORIGINAL, GalleryZoomStop.LARGE, GalleryZoomStop.MEDIUM)) {
-                stop = each
-                compose.waitUntil(120_000L) {
-                    compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
-                        dayStopDescription(each))).fetchSemanticsNodes().isNotEmpty() &&
-                        compose.onAllNodes(tile).fetchSemanticsNodes().isNotEmpty()
-                }
-                compose.waitForIdle()
-                val gallery = compose.onNodeWithTag("atlas-ratio-gallery")
-                recorder.start()
-                repeat(4) {
-                    gallery.performTouchInput { swipeUp() }
-                    compose.waitForIdle()
-                }
-                val ms = recorder.stop()
-                report.put(each.name.lowercase(), JSONObject()
-                    .put("frames", ms.size)
-                    .put("median_ms", BenchmarkReport.round1(BenchmarkReport.percentile(ms, 50.0)))
-                    .put("p90_ms", BenchmarkReport.round1(BenchmarkReport.percentile(ms, 90.0)))
-                    .put("p99_ms", BenchmarkReport.round1(BenchmarkReport.percentile(ms, 99.0)))
-                    .put("jank_pct", if (ms.isEmpty()) -1.0 else
-                        BenchmarkReport.round1(100.0 * ms.count { it > 16.7 } / ms.size)))
-                assertTrue("$each frames were recorded", ms.isNotEmpty())
+            for (each in listOf(null, GalleryZoomStop.ORIGINAL, GalleryZoomStop.LARGE, GalleryZoomStop.MEDIUM)) {
+                val name = each?.name?.lowercase() ?: "squares_4"
+                val result = measureArm(items, each, name)
+                report.put(name, result)
+                assertTrue("$name insufficient usable physical frames: $result",
+                    result.getInt("frames") >= MIN_FRAMES)
             }
+            val baseline = report.getJSONObject("squares_4").getDouble("jank_pct")
+            val deltas = JSONObject()
+            for (name in listOf("original", "large", "medium")) {
+                deltas.put(name, report.getJSONObject(name).getDouble("jank_pct") - baseline)
+            }
+            report.put("delta_vs_squares_pp", deltas)
         } finally {
-            recorder.quit()
+            // Keep completed arms even when a later arm fails to measure.
+            println("${BenchmarkReport.TAG} 661-day-rows json $report")
+            Log.i(BenchmarkReport.TAG, "661-day-rows json $report")
         }
-        println("${BenchmarkReport.TAG} 661-day-rows json $report")
-        Log.i(BenchmarkReport.TAG, "661-day-rows json $report")
+    }
+
+    private fun measureArm(items: List<MediaRecord>, dayStop: GalleryZoomStop?, name: String): JSONObject {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        SingletonImageLoader.get(instrumentation.targetContext).memoryCache?.clear()
+        MicroThumbnails.memory.clear()
+        val scenario = ActivityScenario.launch(ComponentActivity::class.java)
+        lateinit var activity: ComponentActivity
+        lateinit var list: LazyListState
+        lateinit var grid: LazyGridState
+        var bounds = Rect.Zero
+        var ready = false
+        val samples = ArrayList<FrameSample>()
+        var throws = 0
+        var invalid = 0
+        var dropped = 0
+        try {
+            scenario.onActivity { host ->
+                activity = host
+                host.setContent {
+                    AtlasEvidenceHarness(dark = false) {
+                        val modifier = Modifier.fillMaxSize().onGloballyPositioned {
+                            bounds = it.boundsInWindow()
+                        }
+                        if (dayStop == null) {
+                            grid = rememberLazyGridState()
+                            AtlasTimelineGallery(items = items, sort = TimelineSort.NEWEST,
+                                gridState = grid, onOpen = {}, modifier = modifier,
+                                viewKey = "661-fling-squares", catalogueEpoch = 661L,
+                                entryDensity = GridDensity.MEDIUM,
+                                onDisplayedSlots = { ready = it != null })
+                        } else {
+                            list = rememberLazyListState()
+                            AtlasRatioGallery(items = items,
+                                aspectRatioOf = { it.displayAspectRatioOrNull() },
+                                onOpen = {}, modifier = modifier, state = list,
+                                catalogueEpoch = 661L, dayStop = dayStop,
+                                dateMillisOf = { it.takenAtMillis },
+                                onLayoutReady = { ready = true })
+                        }
+                    }
+                }
+            }
+            fun visible() = if (dayStop == null) grid.layoutInfo.visibleItemsInfo.size
+                else list.layoutInfo.visibleItemsInfo.size
+            fun position() = if (dayStop == null) grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset
+                else list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+            fun scrolling() = if (dayStop == null) grid.isScrollInProgress else list.isScrollInProgress
+            awaitRealFrames("$name catalogue and viewport ready", 120_000L) {
+                ready && bounds.width > 0 && bounds.height > 0 && visible() > 0 &&
+                    activity.window.decorView.hasWindowFocus() && !scrolling()
+            }
+            var hz = 0f
+            var viewport = Rect.Zero
+            val origin = IntArray(2)
+            @Suppress("DEPRECATION")
+            scenario.onActivity {
+                hz = it.windowManager.defaultDisplay.refreshRate
+                viewport = bounds
+                it.window.decorView.getLocationOnScreen(origin)
+            }
+            check(hz > 0f) { "$name invalid refresh rate: $hz" }
+            val budgetNs = (1_000_000_000.0 / hz).toLong()
+            val recorder = FrameRecorder(activity.window, budgetNs)
+            try {
+                while (samples.size < MIN_FRAMES && throws < MAX_THROWS) {
+                    var before = 0 to 0
+                    var after = 0 to 0
+                    scenario.onActivity { before = position() }
+                    recorder.start()
+                    val started = System.nanoTime()
+                    injectFling(origin[0] + viewport.center.x,
+                        origin[1] + viewport.top + viewport.height * .76f,
+                        origin[1] + viewport.top + viewport.height * .30f)
+                    awaitRealFrames("$name throw ${throws + 1} moved and settled", 30_000L) {
+                        position() != before && !scrolling()
+                    }
+                    val ended = System.nanoTime()
+                    val captured = recorder.stop()
+                    scenario.onActivity { after = position() }
+                    dropped += captured.sumOf { it.dropped }
+                    val during = captured.filter { it.vsyncNs in started..ended && !it.firstDraw }
+                    val usable = during.filter { it.durationNs >= 0L && it.deadlineNs > 0L }
+                    invalid += during.size - usable.size
+                    samples.addAll(usable)
+                    throws++
+                    val round = JSONObject().put("arm", name).put("throw", throws)
+                        .put("from", before.toString()).put("to", after.toString())
+                        .put("frames", usable.size).put("callbacks", captured.size)
+                        .put("dropped_callbacks", captured.sumOf { it.dropped })
+                    Log.i(BenchmarkReport.TAG, "661-day-rows throw $round")
+                    println("${BenchmarkReport.TAG} 661-day-rows throw $round")
+                }
+            } finally {
+                recorder.quit()
+            }
+            val ms = samples.map { it.durationNs / 1_000_000.0 }.toDoubleArray()
+            val janky = samples.count { it.durationNs > it.deadlineNs }
+            return JSONObject().put("frames", ms.size).put("refresh_hz", hz.toDouble())
+                .put("refresh_period_ms", budgetNs / 1_000_000.0)
+                .put("p50_ms", BenchmarkReport.round1(BenchmarkReport.percentile(ms, 50.0)))
+                .put("p90_ms", BenchmarkReport.round1(BenchmarkReport.percentile(ms, 90.0)))
+                .put("p99_ms", BenchmarkReport.round1(BenchmarkReport.percentile(ms, 99.0)))
+                .put("janky_frames", janky)
+                .put("jank_pct", if (ms.isEmpty()) -1.0 else 100.0 * janky / ms.size)
+                .put("dropped_callbacks", dropped).put("invalid_frames", invalid)
+                .put("throws", throws)
+        } finally {
+            scenario.close()
+        }
+    }
+
+    // Poll the actual UI frame clock; require the condition on two successive
+    // real frames so the input release has been processed before ending capture.
+    private fun awaitRealFrames(label: String, timeoutMs: Long, condition: () -> Boolean) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val done = CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>(null)
+        val callback = object : Choreographer.FrameCallback {
+            var consecutive = 0
+            override fun doFrame(frameTimeNanos: Long) {
+                try {
+                    consecutive = if (condition()) consecutive + 1 else 0
+                    if (consecutive >= 2) done.countDown()
+                    else Choreographer.getInstance().postFrameCallback(this)
+                } catch (t: Throwable) {
+                    failure.set(t)
+                    done.countDown()
+                }
+            }
+        }
+        instrumentation.runOnMainSync { Choreographer.getInstance().postFrameCallback(callback) }
+        try {
+            check(done.await(timeoutMs, TimeUnit.MILLISECONDS)) { "Timed out: $label" }
+            failure.get()?.let { throw it }
+        } finally {
+            instrumentation.runOnMainSync { Choreographer.getInstance().removeFrameCallback(callback) }
+        }
+    }
+
+    // Match the existing PERF-A2A real touchscreen throw: 13 steps, 16 ms apart.
+    private fun injectFling(x: Float, startY: Float, endY: Float) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val executor = Executors.newSingleThreadScheduledExecutor()
+        val done = CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>(null)
+        val downAt = SystemClock.uptimeMillis()
+        try {
+            for (step in 0..13) {
+                executor.schedule(Runnable {
+                    try {
+                        if (failure.get() == null) {
+                            val action = when (step) {
+                                0 -> MotionEvent.ACTION_DOWN
+                                13 -> MotionEvent.ACTION_UP
+                                else -> MotionEvent.ACTION_MOVE
+                            }
+                            val y = startY + (endY - startY) * minOf(step, 12) / 12f
+                            val event = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, x, y, 0)
+                            try {
+                                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                                check(automation.injectInputEvent(event, true)) {
+                                    "Touch injection refused: step=$step action=$action x=$x y=$y"
+                                }
+                            } finally { event.recycle() }
+                        }
+                    } catch (t: Throwable) {
+                        failure.compareAndSet(null, t)
+                    } finally {
+                        if (step == 13) done.countDown()
+                    }
+                }, step * 16L, TimeUnit.MILLISECONDS)
+            }
+            check(done.await(10, TimeUnit.SECONDS)) { "Real touchscreen fling did not complete" }
+            failure.get()?.let { throw it }
+        } finally {
+            executor.shutdownNow()
+        }
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.performScrollToNodeTagged(tag: String) {

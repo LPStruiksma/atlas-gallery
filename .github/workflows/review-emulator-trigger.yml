@@ -1,10 +1,9 @@
 name: ATLAS review emulator trigger
-# Review reads the code first; the full emulator run starts on request (goal #986, U5 #990).
-# build-apk.yml runs the API35 emulator shards only on workflow_dispatch with run_ui_tests, so a
-# push, a ready_for_review or the label next:review never starts the ~48-minute suite. Adding
-# the label `emulator:run` to a non-draft PR dispatches build-apk.yml once on the PR branch,
-# for the head the label was added on, and then removes the label. A new head needs the label
-# again. Review adds it when its code verdict is "CLEAN pending CI"; Dev may add it on request.
+# Manual re-run of the emulator suite (goal #986, U5 #990). Since Lukas 2026-11-29 build-apk.yml
+# starts the API35 emulator shards automatically on non-draft PRs whose changes can affect the app
+# (scripts/ci_emulator_scope.py). Adding the label `emulator:run` to a non-draft PR dispatches
+# build-apk.yml once more on the PR branch, for the head the label was added on, and then removes
+# the label: use it to rerun after a flake or to force a run on a head the scope script skipped.
 # Every other label event skips this one cheap job; no build or emulator check is ever created,
 # skipped or cancelled by a label change.
 # Same-repository branches only (fork PRs get a read-only token and are not used here).
@@ -22,6 +21,8 @@ on:
       - 'scripts/ci_ui_evidence.sh'
       - 'scripts/ci_enable_kvm.sh'
       - 'scripts/ci_install_emulator_image.sh'
+      - 'scripts/ci_emulator_scope.py'
+      - 'scripts/test_ci_emulator_scope.py'
       - '.github/workflows/review-emulator-trigger.yml'
 permissions:
   contents: read
