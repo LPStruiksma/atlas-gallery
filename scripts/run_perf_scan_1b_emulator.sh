@@ -55,19 +55,18 @@ adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell pm grant "$PKG" android.permission.READ_MEDIA_IMAGES
 adb shell pm grant "$PKG" android.permission.READ_MEDIA_VIDEO
 
-run_phase() {
-  local name="$1" method="$2"
-  local capture="$EVIDENCE/phase-$name.txt"
-  local result=0
-  adb shell am instrument -w -r -e atlasPerfScan1bPhase "$name" \
-    -e class "$CLASS#$method" "$RUNNER" >"$capture" 2>&1 || result=$?
-  cat "$capture"
-  if [[ "$result" != "0" ]] || ! grep -Fq 'OK (1 test)' "$capture"; then
-    echo "ERROR: phase=$name instrument_exit=$result, full output in $capture"
-    return 1
-  fi
-}
-run_phase seed seed
-run_phase measure measure
-run_phase cleanup cleanup
-echo 'PASS: 270000 real MediaStore rows measured in three full/reused pairs'
+# PROBE ONLY (#1546, never merged): this branch reuses the standalone
+# benchmark dispatch to run the phone-scale People witness on the PR head.
+adb logcat -c || true
+capture="$EVIDENCE/people-scale.txt"
+result=0
+adb shell am instrument -w -r -e atlasPeopleScale true \
+  -e class nl.atlas.gallery.PeopleLibraryScaleAndroidTest "$RUNNER" >"$capture" 2>&1 || result=$?
+cat "$capture"
+adb logcat -d -v threadtime -s ATLAS_SCALE:I ATLAS_FACE:I >"$EVIDENCE/people-scale-logcat.txt" 2>&1 || true
+grep -h "ATLAS_SCALE" "$EVIDENCE/people-scale-logcat.txt" || true
+if [[ "$result" != "0" ]] || ! grep -Fq 'OK (1 test)' "$capture"; then
+  echo "ERROR: people-scale instrument_exit=$result, full output in $capture"
+  exit 1
+fi
+echo 'PASS: people-scale witness'
