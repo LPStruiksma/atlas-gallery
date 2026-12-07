@@ -1,0 +1,21 @@
+// #1021: lifecycle durability needs a worker commit barrier and two OS processes.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
+const test = read('app/src/androidTest/java/nl/atlas/gallery/PerformanceProcessRelaunchTest.kt');
+const script = read('scripts/ci_android_upgrade_emulator.sh');
+const app = read('app/src/main/java/nl/atlas/gallery/AtlasApplication.kt');
+const aggregates = read('app/src/main/java/nl/atlas/gallery/PerformanceAggregates.kt');
+const store = read('app/src/main/java/nl/atlas/gallery/PerformancePrefsStore.kt');
+assert.match(test, /PerformanceSession\.recordGridFrame/);
+assert.match(test, /moveToState\(Lifecycle\.State\.STARTED\)/);
+assert.match(test, /Process\.getStartElapsedRealtime\(\) > previousStart/);
+assert.match(test, /PerformanceSession\.aggregate\.snapshot\(metric\)/);
+assert.match(test, /PerformancePrefsStore\(context, version \+ 1\)/);
+assert.match(app, /onActivityPaused[^\n]*PerformanceSession\.flushOnPause\(\)/);
+assert.match(aggregates, /completed\.await\(\)/);
+assert.match(aggregates, /target\.saveDurably\(batch\)/);
+assert.match(store, /override fun saveDurably\(values: Map<String, List<Double>>\): Boolean/);
+assert.match(store, /return edit\.commit\(\)/);
+assert.match(script, /run_perf_persistence_phase seed seedBeforeForceStop\s+adb shell am force-stop nl\.atlas\.gallery\s+run_perf_persistence_phase verify verifyAfterForceStop/);
+console.log('PASS #1021 worker pause barrier and separate process persistence contract');
