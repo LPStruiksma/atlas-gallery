@@ -112,8 +112,9 @@ internal fun TimelineFastScroller(
 ) {
     var dragging by remember { mutableStateOf(false) }
     var flinging by remember { mutableStateOf(false) }
+    var pointerHeld by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(false) }
-    val held = dragging || flinging
+    val held = dragging || flinging || pointerHeld
     LaunchedEffect(gridScrolling, held) {
         if (gridScrolling || held) shown = true
         else if (shown) { delay(HIDE_DELAY_MS); shown = false }
@@ -181,6 +182,7 @@ internal fun TimelineFastScroller(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 onDown()
+                pointerHeld = true
                 down.consume()
                 // The Pictures sphere alone has a tap action. Preserve direct
                 // track placement and fling catch; a sphere drag begins at slop.
@@ -216,6 +218,7 @@ internal fun TimelineFastScroller(
                     currentEvent.changes.firstOrNull { it.id == down.id }
                         ?.let { tracker.addPosition(it.uptimeMillis, it.position) }
                 } finally {
+                    pointerHeld = false
                     onUp()
                     dragging = false
                     val velocityPx = if (completed) tracker.calculateVelocity().y else 0f
