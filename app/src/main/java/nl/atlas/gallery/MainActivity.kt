@@ -564,7 +564,7 @@ internal class PerfA1FrameProbe(private val window: android.view.Window) {
     }
 
     val isWarm: Boolean get() = mode == "warm"
-    fun noteDraw(cached: Boolean) {
+    fun noteDraw(cached: Boolean, confirmedByTicket: Long? = null) {
         if (reported || stopped || closed || (mode == "cold" && !cached)) return
         eligibleDraws++
         if (cached) cachedDraws++
@@ -573,7 +573,7 @@ internal class PerfA1FrameProbe(private val window: android.view.Window) {
             if (cached && !cachedDrawLogged) {
                 cachedDrawLogged = true
                 Log.i("ATLAS_PERF_A1",
-                    "event=cached_draw pid=${android.os.Process.myPid()}")
+                    "event=cached_draw pid=${android.os.Process.myPid()} confirmed_by_ticket=${confirmedByTicket ?: "none"}")
             }
             scheduleDiagnostics()
             // Only evict when needed. Diagnostics record whether a delayed
@@ -4527,7 +4527,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     aspectRatioOf = { it.displayAspectRatioOrNull() },
                                     onOpen = { openViewer(visible, it.uri) },
                                     state = ratioListState,
-                                    catalogueEpoch = publishedGallery.catalogueEpoch,
+                                    catalogueEpoch = if (albumRoute == null) publishedGallery.catalogueEpoch else publishedGallery.epoch,
                                     // BRAND-L8: from the timeline, the 1 / ~3 / ~4 real-shape day stops.
                                     dayStop = if (ratioReturnToTimeline) ratioDayStop else null,
                                     allowFirstViewportPrefix = albumRoute == null,
@@ -4778,11 +4778,20 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     Log.i("ATLAS_PICTURES_STARTUP",
                                         "pid=${android.os.Process.myPid()} surface=$surface stop=${stop.name}")
                                 }
-                                if (epoch == publishedGallery.epoch &&
+                                val stableCachedPlan = epoch == publishedGallery.catalogueEpoch &&
                                     epoch >= 0L && visible.isNotEmpty() &&
                                     publishedGallery.showable(grants) &&
-                                    (publishedGallery.fromCache || perfA1Probe.isWarm)) {
-                                    perfA1Probe.noteDraw(publishedGallery.fromCache)
+                                    publishedGallery.items === media &&
+                                    readGalleryMediaGrant(context) == grants
+                                if (stableCachedPlan || (perfA1Probe.isWarm &&
+                                        epoch == publishedGallery.epoch &&
+                                        publishedGallery.showable(grants))) {
+                                    val cached = stableCachedPlan &&
+                                        (publishedGallery.fromCache ||
+                                            publishedGallery.catalogueEpoch != publishedGallery.epoch)
+                                    perfA1Probe.noteDraw(cached,
+                                        if (cached && !publishedGallery.fromCache)
+                                            publishedGallery.epoch else null)
                                 }
                             }
                             CompositionLocalProvider(LocalPerfA1PhotoDraw provides photoDraw) {
