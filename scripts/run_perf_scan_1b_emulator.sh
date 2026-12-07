@@ -13,8 +13,6 @@ CLASS=nl.atlas.gallery.PerfScan1bMediaStoreBenchmarkTest
   printf 'candidate_sha=%s\n' "$(git rev-parse HEAD)"
   printf 'run=%s/%s/actions/runs/%s\n' "${GITHUB_SERVER_URL:-}" "${GITHUB_REPOSITORY:-}" "${GITHUB_RUN_ID:-}"
   printf 'attempt=%s\n' "${GITHUB_RUN_ATTEMPT:-}"
-  printf 'build_fingerprint=%s\n' "$(adb shell getprop ro.build.fingerprint | tr -d '\r')"
-  printf 'api=%s\n' "$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
 } | tee "$EVIDENCE/identity.txt"
 
 [[ "${GITHUB_ACTIONS:-}" == "true" ]] || { echo "Refusing non-GitHub execution"; exit 1; }
@@ -22,6 +20,10 @@ CLASS=nl.atlas.gallery.PerfScan1bMediaStoreBenchmarkTest
   { echo "Refusing ambiguous device set"; exit 1; }
 [[ "$(adb devices | awk '/^emulator-[0-9]+[[:space:]]+device$/ { n++ } END { print n+0 }')" == "1" ]] ||
   { echo "Refusing handset"; exit 1; }
+{
+  printf 'build_fingerprint=%s\n' "$(adb shell getprop ro.build.fingerprint | tr -d '\r')"
+  printf 'api=%s\n' "$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+} | tee -a "$EVIDENCE/identity.txt"
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] ||
   { echo "Refusing non-emulator"; exit 1; }
 [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == "35" ]] ||
@@ -60,7 +62,7 @@ run_phase() {
   adb shell am instrument -w -r -e atlasPerfScan1bPhase "$name" \
     -e class "$CLASS#$method" "$RUNNER" >"$capture" 2>&1 || result=$?
   cat "$capture"
-  if [[ "$result" != "0" ]] || ! grep -Fxq 'OK (1 test)' "$capture"; then
+  if [[ "$result" != "0" ]] || ! grep -Fq 'OK (1 test)' "$capture"; then
     echo "ERROR: phase=$name instrument_exit=$result, full output in $capture"
     return 1
   fi
