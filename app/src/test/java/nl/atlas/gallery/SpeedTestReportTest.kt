@@ -26,6 +26,25 @@ class SpeedTestReportTest {
             " · 3 rounds · 263556 items", SpeedTestReport.line(r))
     }
 
+    @Test fun unavailablePeopleIsSkippedWithRealScopeAndWorkerState() {
+        val reason = SpeedTestReport.peopleSkipReason("People scope unavailable",
+            "QUEUED", optedIn = true, scopePresent = false, backgroundAttempts = 3)
+        val line = SpeedTestReport.line(SpeedTestReport.Result(SpeedTestSteps.PHOTO_PEOPLE,
+            "Who is in 20 photos", emptyList(), skipped = reason))
+        assertTrue(line, line.contains("photo_people · Who is in 20 photos: skipped"))
+        assertTrue(line, line.contains("phase=QUEUED; opted_in=true; scope_present=false; background_attempts=3"))
+        assertTrue(line, !line.contains("0 items"))
+        assertEquals("People scope unavailable; phase=FAILED; opted_in=false; scope_present=false; background_attempts=unavailable",
+            SpeedTestReport.peopleSkipReason("People scope unavailable", "FAILED", false, false, null))
+    }
+
+    @Test fun publishedVsScannedIncludesMismatchAndUnavailableScan() {
+        assertEquals("270026 published / 263331 scanned (difference -6695)",
+            SpeedTestReport.inventoryComparison(270026, 263331))
+        assertEquals("270026 published / unavailable scanned",
+            SpeedTestReport.inventoryComparison(270026, null))
+    }
+
     @Test fun skippedAndStoppedStepsKeepTheirReason() {
         assertEquals("person_open · Open the biggest person: skipped (People not ready)",
             SpeedTestReport.line(SpeedTestReport.Result("person_open", "Open the biggest person",
@@ -50,14 +69,14 @@ class SpeedTestReportTest {
     @Test fun reportStartsWithHeaderAndAppendsPassiveRowsAndDiagnostics() {
         val text = SpeedTestReport.format(
             listOf("App" to "0.14.0", "Rounds" to "5"),
-            listOf(SpeedTestReport.Result("library_read", "Read photo library (full MediaStore scan)", listOf(1500.0))),
+            listOf(SpeedTestReport.Result("library_read", "Read photo library (cold full scan)", listOf(1500.0))),
             cancelled = true, totalMs = 2500.0,
             passive = listOf(PerformanceReport.Row("t", "Open People", "p50 300 ms", true)),
             diagnostics = "ATLAS diagnostics v1 (aggregate-only)\nImages: 10\n")
         val lines = text.lines()
         assertEquals(SpeedTestReport.HEADER, lines[0])
         assertTrue(text.contains("Total: 2500 ms (cancelled)"))
-        assertTrue(text.contains("library_read · Read photo library (full MediaStore scan): median 1500 ms · 1 round"))
+        assertTrue(text.contains("library_read · Read photo library (cold full scan): median 1500 ms · 1 round"))
         assertTrue(text.contains("Recorded while using the app\nOpen People: p50 300 ms"))
         assertTrue(text.contains("ATLAS diagnostics v1 (aggregate-only)\nImages: 10"))
     }
