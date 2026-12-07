@@ -211,4 +211,54 @@ class CollectionsRuntimeTest {
         assertEquals(3L, fullCatalogue.epoch)
         assertFalse(collectionsCatalogueOf(GalleryPublishedInventory(4, items, selected)) { setOf(PRIMARY) }!!.scope.fullAccess)
     }
+
+    @Test
+    fun anAlbumChangeCreatesTheLedgerAndIsShownAtOnceWithoutReadingAnyFile() {
+        environment.exists = false
+        val records = listOf(photo(1), photo(2), photo(3))
+        val current = catalogue(records)
+        refresh(current)
+        assertNull(runtime.snapshot.value)
+
+        val made = runBlocking {
+            runtime.edit { ledger ->
+                val album = ledger.createList("Honeymoon", 10)
+                ledger.add(album.id, records.take(2), 11)
+                album
+            }
+        }!!
+        runBlocking { runtime.awaitBackground() }
+        val snapshot = runtime.snapshot.value!!.takeIfFor(current.source)!!
+        assertEquals(listOf(1L, 2L), snapshot.views.getValue(made.id).records.map { it.id })
+        val entry = albumEntries(snapshot).single()
+        assertEquals(setOf(MediaKey(PRIMARY, 1), MediaKey(PRIMARY, 2)), entry.memberKeys)
+
+        // Remove one, then Undo puts it back with its original time.
+        val refIds = entry.refIdsOf(setOf(records[0].uri))
+        val before = runBlocking {
+            runtime.edit { ledger ->
+                ledger.membershipsOf(made.id, refIds).also { ledger.remove(made.id, refIds, 12) }
+            }
+        }!!
+        assertEquals(listOf(2L), runtime.snapshot.value!!.views.getValue(made.id).records.map { it.id })
+        runBlocking { runtime.edit { it.readd(made.id, before, 13) } }
+        assertEquals(listOf(1L, 2L), runtime.snapshot.value!!.views.getValue(made.id).records.map { it.id })
+        assertEquals(11L, environment.ledger.members(made.id).first().addedAtMillis)
+    }
+
+    @Test
+    fun addReportsOnlyNewMembersSoUndoNeverRemovesAnOlderOne() {
+        val ledger = environment.ledger
+        val album = ledger.createList("Trip", 1)
+        ledger.add(album.id, listOf(photo(1)), 2)
+        val second = ledger.add(album.id, listOf(photo(1), photo(2)), 3)
+        assertEquals(1, second.added)
+        assertEquals(1, second.alreadyThere)
+        assertEquals(1, second.newMembers.size)
+        // Adding counts as using the album: it moves up in the Add sheet even when nothing was new.
+        ledger.add(album.id, listOf(photo(1)), 5)
+        assertEquals(5L, ledger.collection(album.id)!!.updatedAtMillis)
+        ledger.remove(album.id, second.newMembers, 6)
+        assertEquals(listOf(1L), ledger.members(album.id).map { it.stored.ref.row.mediaId })
+    }
 }
