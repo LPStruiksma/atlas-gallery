@@ -898,7 +898,10 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                     }
                 }
                 cachedCheckpoint = null
-                val scan = withContext(Dispatchers.IO) {
+                // Snapshot the authorized catalogue before the IO work, then
+                // compare scanned record identities off the UI thread.
+                val previousPublication = _publishedInventory.value
+                val scanAndInventory = withContext(Dispatchers.IO) {
                     val scanContext = currentCoroutineContext()
                     picturesScanTestBoundary(ticket)
                     val resumed = resumeFrom?.let { checkpoint ->
@@ -913,13 +916,18 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                             null
                         }
                     }
-                    resumed ?: repo.loadWithCheckpoint(providerCancellation, shownAtStart,
+                    val scan = resumed ?: repo.loadWithCheckpoint(
+                        providerCancellation, shownAtStart,
                         allowTrailingChanges = followsUp) {
                         scanContext.ensureActive()
                     }
+                    val inventory = retainUnchangedGalleryCatalogue(
+                        previousPublication, scan.items, observedGrantAtStart)
+                    scan to inventory
                 }
-                val inventory = retainUnchangedGalleryCatalogue(
-                    _publishedInventory.value, scan.items, observedGrantAtStart)
+                val (scan, candidateInventory) = scanAndInventory
+                val inventory = if (_publishedInventory.value === previousPublication)
+                    candidateInventory else scan.items
                 // We are back on the owning main dispatcher. There is no
                 // suspension between the latest-request check and the atomic
                 // epoch+catalog publication. A request queued while IO ran
