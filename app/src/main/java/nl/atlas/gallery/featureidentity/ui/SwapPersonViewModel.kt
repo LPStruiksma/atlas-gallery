@@ -92,6 +92,7 @@ interface SwapPersonHost {
 
 sealed interface SwapSaveOutcome {
     data class Saved(val handle: String) : SwapSaveOutcome
+    data class Uncertain(val challenge: nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge) : SwapSaveOutcome
     data object Failed : SwapSaveOutcome
 }
 
@@ -102,6 +103,7 @@ fun interface SwapPersonSaver {
         profileId: String,
         variantId: String?,
         refinementParent: String?,
+        acknowledgement: nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge?,
         done: (SwapSaveOutcome) -> Unit
     )
 }
@@ -157,6 +159,8 @@ sealed interface SwapSave {
     data object Idle : SwapSave
     data object Saving : SwapSave
     data class Saved(val handle: String) : SwapSave
+    data class Uncertain(val versionKey: Int,
+        val challenge: nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge) : SwapSave
     data object Failed : SwapSave
 }
 
@@ -614,7 +618,8 @@ class SwapPersonMachine(
     fun select(key: Int?) {
         if (key != null && state.versions.none { it.key == key && it.status == VersionStatus.READY }) return
         jumpTo = null
-        update { it.copy(selected = key, overlay = SwapOverlay.None) }
+        update { it.copy(selected = key, overlay = SwapOverlay.None,
+            save = if (it.save is SwapSave.Uncertain && it.save.versionKey != key) SwapSave.Idle else it.save) }
     }
 
     fun openCompareAll() = update { it.copy(overlay = SwapOverlay.CompareAll) }
@@ -657,17 +662,38 @@ class SwapPersonMachine(
 
     // ---- S5 save ----
 
+    private var saveInFlight = false
+
     fun save() {
+        if (state.save is SwapSave.Uncertain) return
+        startSave(null)
+    }
+
+    fun confirmNewCopy() {
+        val uncertain = state.save as? SwapSave.Uncertain ?: return
+        if (state.selected != uncertain.versionKey) return
+        startSave(uncertain.challenge)
+    }
+
+    fun cancelNewCopy() {
+        if (state.save is SwapSave.Uncertain) update { it.copy(save = SwapSave.Idle) }
+    }
+
+    private fun startSave(acknowledgement: nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge?) {
         val v = state.selectedVersion ?: return
         val candidate = v.candidate ?: return
-        if (state.save == SwapSave.Saving) return
+        if (saveInFlight || state.save == SwapSave.Saving) return
+        saveInFlight = true
         update { it.copy(save = SwapSave.Saving) }
         val parent = v.request.refinedFrom?.let { p -> state.versions.firstOrNull { it.key == p }?.candidate?.id }
-        saver.save(candidate, v.request.profileId, v.request.lookId, parent) { outcome ->
+        saver.save(candidate, v.request.profileId, v.request.lookId, parent, acknowledgement) { outcome ->
             onMain {
+                saveInFlight = false
                 update {
                     it.copy(save = when (outcome) {
                         is SwapSaveOutcome.Saved -> SwapSave.Saved(outcome.handle)
+                        is SwapSaveOutcome.Uncertain ->
+                            if (it.selected == v.key) SwapSave.Uncertain(v.key, outcome.challenge) else SwapSave.Idle
                         SwapSaveOutcome.Failed -> SwapSave.Failed
                     })
                 }

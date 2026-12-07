@@ -1966,7 +1966,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var pendingViewerReturn by remember {
         mutableStateOf<PendingViewerReturn?>(null, referentialEqualityPolicy())
     }
-    var notification by remember { mutableStateOf<String?>(null) }
+    val selectionResults = rememberSaveable(saver = SelectionResultMessages.Saver) { SelectionResultMessages() }
     // Transient SAF consent only; neither URI nor intent is persisted.
     var peopleCsvReview by remember { mutableStateOf(PeopleCsvReviewState()) }
     // #62: no SAF URI, person names or review payload survives process death.
@@ -2056,6 +2056,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 Toast.LENGTH_SHORT).show()
         }
     }
+    // Keep diagnostics separate from the user-facing result. A SAF document URI
+    // can contain a private filename; omit that exact reference from the trace.
+    fun logNamesFailure(operation: String, document: Uri, failure: Throwable) {
+        if (failure is kotlinx.coroutines.CancellationException) throw failure
+        val trace = failure.stackTraceToString()
+            .replace(document.toString(), "[selected document]")
+            .replace(Uri.decode(document.toString()), "[selected document]")
+        Log.w("ATLAS_PEOPLE_NAMES", "$operation failed\n$trace")
+    }
     // #62: Android owns destination and source selection. The old path-bearing
     // V4 export format is NOT used here; only the native names codec may leave.
     val exportNamesLauncher = rememberLauncherForActivityResult(
@@ -2068,10 +2077,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         uri, discoveryHost, searchGrant, destinationRiskAcknowledged = true)
                 }
             }
-            notification = outcome.fold(
+            selectionResults.show(outcome.fold(
                 onSuccess = { "Exported ${it.names} People names and ${it.reviewDecisions} reviews" },
-                onFailure = { "Names export failed (${it.javaClass.simpleName})" }
-            )
+                onFailure = {
+                    logNamesFailure("Export", uri, it)
+                    "Couldn’t export People names"
+                }
+            ))
         }
     }
     val importNamesLauncher = rememberLauncherForActivityResult(
@@ -2082,7 +2094,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 withContext(Dispatchers.IO) { peopleNamesIO.previewNamesImport(uri) }
             }
             preview.onSuccess { pendingNamesImport = uri to it }
-                .onFailure { notification = "Invalid names backup (${it.javaClass.simpleName})" }
+                .onFailure {
+                    logNamesFailure("Preview", uri, it)
+                    selectionResults.show(
+                        if (it is IllegalArgumentException) "That file is not a People names backup"
+                        else "Couldn’t open the People names backup"
+                    )
+                }
         }
     }
     if (confirmNamesExport) {
@@ -2125,10 +2143,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 )
                             }
                         }
-                        notification = outcome.fold(
+                        selectionResults.show(outcome.fold(
                             onSuccess = { "Names import: ${it.applied} applied, ${it.skipped} skipped" },
-                            onFailure = { "Names import failed (${it.javaClass.simpleName})" }
-                        )
+                            onFailure = {
+                                logNamesFailure("Import", selected.first, it)
+                                "Couldn’t import People names"
+                            }
+                        ))
                     }
                 }) { Text("Import") }
             },
@@ -2160,9 +2181,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 if (approved == pending) {
                     val selectedUri = Uri.parse(approved.documentUri)
                     if (approved.mode == PeopleCsvMode.LINK_LIVE)
-                        vm.linkV4LiveCsv(selectedUri) { notification = it }
+                        vm.linkV4LiveCsv(selectedUri) { selectionResults.show(it) }
                     else
-                        vm.importV4Csv(selectedUri) { notification = it }
+                        vm.importV4Csv(selectedUri) { selectionResults.show(it) }
                 }
             }
         )
@@ -2829,7 +2850,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // #365: selection batch results appear as one snackbar above the visible
     // pill (Scaffold snackbarHost). A new result replaces the old; no Undo.
-    val selectionResults = rememberSaveable(saver = SelectionResultMessages.Saver) { SelectionResultMessages() }
     // Batch Trash is always Android's own consent dialog (createTrashRequest);
     // ATLAS never deletes directly. Only RESULT_OK means anything changed.
     val batchTrashLauncher = rememberLauncherForActivityResult(
@@ -2862,24 +2882,27 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     suspend fun runAlbumTransfer(plan: AlbumTransferPlan): AlbumTransferResult =
         withContext(Dispatchers.IO) {
             var done = 0
+            var locationUnavailable = 0
             var failed = plan.otherVolume.size
             for (step in plan.steps) {
                 currentCoroutineContext().ensureActive()
                 val ok = try {
-                    if (plan.mode == AlbumTransferMode.COPY)
-                        MediaStoreAlbumTransfer.copy(context.contentResolver, step, plan.target)
-                    else MediaStoreAlbumTransfer.move(context.contentResolver, step, plan.target)
+                    if (plan.mode == AlbumTransferMode.COPY) {
+                        val copied = MediaStoreAlbumTransfer.copy(context, step, plan.target)
+                        if (copied.published && copied.locationUnavailable) locationUnavailable++
+                        copied.published
+                    } else MediaStoreAlbumTransfer.move(context.contentResolver, step, plan.target)
                 } catch (cancel: kotlinx.coroutines.CancellationException) {
                     throw cancel
                 } catch (failure: Exception) {
-                    // Class name only: messages can carry private folder paths.
-                    Log.w(TRANSFER_LOG, "step failed: ${failure.javaClass.simpleName}")
+                    // Keep the exception and stack in the local device diagnostic log.
+                    Log.w(TRANSFER_LOG, "step failed ${plan.mode.name}", failure)
                     false
                 }
                 if (!ok) Log.i(TRANSFER_LOG, "step not done ${plan.mode.name}")
                 if (ok) done++ else failed++
             }
-            AlbumTransferResult(done, failed, plan.alreadyThere.size)
+            AlbumTransferResult(done, failed, plan.alreadyThere.size, locationUnavailable)
         }
     fun finishAlbumTransfer(plan: AlbumTransferPlan, result: AlbumTransferResult) {
         Log.i(TRANSFER_LOG, "done ${plan.mode.name} ok=${result.done} failed=${result.failed} " +
@@ -3527,7 +3550,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 sourceUri = Uri.parse(selectedForAiEdit),
                 sessionId = aiEditSession!!,
                 onRefresh = { vm.refresh() },
-                onSaved = { newUri -> pendingAiSavedUri = newUri.toString() },
+                // Only View focuses the new copy; Done returns without moving focus (AIE-21 E).
+                onView = { newUri -> pendingAiSavedUri = newUri.toString() },
                 onExit = {
                     aiEditSourceUri = null
                     aiEditSession = null
@@ -4182,10 +4206,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     )
                 } else galleryHeader()
             }
-            if (notification != null) {
-                Text(notification!!, Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                    color = Mint, style = MaterialTheme.typography.bodySmall)
-            }
             if (!access && !settingsOpen && !statusOpen &&
                 !(tab == 1 && collectionsLandingOpen && personFilter == null &&
                     !storiesOpen && !photoDnaOpen && !hideAlbumsOpen)) {
@@ -4310,6 +4330,24 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     Toast.makeText(context, "Could not share diagnostics",
                                         Toast.LENGTH_LONG).show()
                                 }
+                            },
+                            onRunSpeedTest = { progress, stop ->
+                                val diagnostics = runCatching {
+                                    captureAtlasDiagnostics(context, media, grants,
+                                        discovery.status, discoveryHost, searchGrant)
+                                }.getOrNull()
+                                val attempts = diagnostics?.lineSequence()
+                                    ?.firstOrNull { it.startsWith("Background people attempts: ") }
+                                    ?.substringAfter(": ")?.toIntOrNull()
+                                SpeedTestRunner(context, media, searchGrant, discoveryHost,
+                                    peopleWorkAttempts = attempts)
+                                    .run(progress, stop) + (diagnostics?.let { "\n" + it } ?: "")
+                            },
+                            onCopySpeedTest = { report ->
+                                val clipboard = context.getSystemService(
+                                    android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("ATLAS speed test", report))
+                                Toast.makeText(context, "Speed test copied", Toast.LENGTH_SHORT).show()
                             },
                             onReadLastCrash = { LastCrashRecorder.read(context) },
                             onCopyLastCrash = { report ->
@@ -4730,14 +4768,36 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     row.locationLabel?.let { "${row.title} · $it" } ?: row.title, "Album", countLabel(row.mediaCount, "item", "items"),
                                     dateLabel(row.latestAtMillis), row.recentPhotos,
                                     onOpen = {
-                                        if (actionCurrent() &&
-                                            AlbumBucketKey(row.volumeName, row.relativePath) !in
-                                                latestHiddenAlbums.value) {
+                                        val liveGrant = readGalleryMediaGrant(context)
+                                        val livePublication = vm.publishedInventory.value
+                                        val liveHidden = latestHiddenAlbums.value
+                                        val grantReady = searchGrant != null
+                                        val grantUnchanged = liveGrant == renderedGrant
+                                        val publicationUnchanged = livePublication === renderedPublication
+                                        val publicationShowable = renderedPublication.showable(renderedGrant)
+                                        val hiddenUnchanged = liveHidden == renderedHidden
+                                        val albumVisible = AlbumBucketKey(
+                                            row.volumeName, row.relativePath) !in liveHidden
+                                        if (grantReady && grantUnchanged && publicationUnchanged &&
+                                            publicationShowable && hiddenUnchanged && albumVisible) {
                                             album = row.relativePath
                                             albumVolume = row.volumeName
                                             albumSelectedFilter = renderedAlbumFilter
                                             albumReturnToAlbums = true
                                             tab = 0
+                                        } else {
+                                            // A valid physical pointer can still be refused by a
+                                            // refreshed publication or permission snapshot. Keep
+                                            // every decision predicate, not a generic no-op.
+                                            Log.w("AtlasCollections",
+                                                "album open refused: grantReady=$grantReady " +
+                                                "grantUnchanged=$grantUnchanged " +
+                                                "publicationUnchanged=$publicationUnchanged " +
+                                                "publicationShowable=$publicationShowable " +
+                                                "hiddenUnchanged=$hiddenUnchanged " +
+                                                "albumVisible=$albumVisible " +
+                                                "renderedEpoch=${renderedPublication.epoch} " +
+                                                "liveEpoch=${livePublication.epoch}")
                                         }
                                     })
                             }
