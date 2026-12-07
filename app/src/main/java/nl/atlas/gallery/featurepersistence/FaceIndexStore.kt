@@ -1974,8 +1974,8 @@ class FaceIndexStore(
             if (published) {
                 publicationSeed = pendingPublicationSeed
                 pendingFinishedPublication?.let { finishedPublication = it }
-                sharedFaces.remember(pendingFinishedPublication ?: pendingPublicationSeed?.state
-                    ?: return published)
+                (pendingFinishedPublication ?: pendingPublicationSeed?.state)
+                    ?.let(sharedFaces::remember)
             }
             published
         } catch (e: Throwable) {
