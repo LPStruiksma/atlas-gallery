@@ -155,7 +155,7 @@ class PerformanceAggregates(
             if (durable) {
                 val saved = try { target.saveDurably(batch) }
                 catch (failure: Exception) {
-                    // The worker retains the raw cause; optional telemetry must not crash pause.
+                    // Retain original exception and stack in the worker log.
                     onDurabilityFailure?.invoke(failure)
                     false
                 }
