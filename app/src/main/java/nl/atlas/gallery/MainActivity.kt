@@ -564,7 +564,7 @@ internal class PerfA1FrameProbe(private val window: android.view.Window) {
     }
 
     val isWarm: Boolean get() = mode == "warm"
-    fun noteDraw(cached: Boolean) {
+    fun noteDraw(cached: Boolean, confirmedByTicket: Long? = null) {
         if (reported || stopped || closed || (mode == "cold" && !cached)) return
         eligibleDraws++
         if (cached) cachedDraws++
@@ -573,7 +573,7 @@ internal class PerfA1FrameProbe(private val window: android.view.Window) {
             if (cached && !cachedDrawLogged) {
                 cachedDrawLogged = true
                 Log.i("ATLAS_PERF_A1",
-                    "event=cached_draw pid=${android.os.Process.myPid()}")
+                    "event=cached_draw pid=${android.os.Process.myPid()} confirmed_by_ticket=${confirmedByTicket ?: "none"}")
             }
             scheduleDiagnostics()
             // Only evict when needed. Diagnostics record whether a delayed
@@ -683,6 +683,8 @@ class MainActivity : ComponentActivity() {
             File(noBackupFilesDir, "atlas-perf-a1-enabled").isFile) {
             perfA1Probe = PerfA1FrameProbe(window)
         }
+        if (perfA1Probe != null) Log.i("ATLAS_PICTURES_PHASE",
+            "pid=${android.os.Process.myPid()} phase=process_start elapsed_realtime_ms=${android.os.Process.getStartElapsedRealtime()}")
         applyAtlasSystemBars(window, resources.configuration.isNightMode())
         android.os.Trace.beginSection("atlas_activity_content")
         try {
@@ -848,12 +850,35 @@ internal fun rememberAsyncSortedCatalog(
     val result by produceState<MediaSortSnapshot?>(
         initialValue = null, key1 = CatalogSourceKey(media), key2 = sort, key3 = seed
     ) {
+        // PERF-A1A: timestamps are diagnostic only. They neither delay sorting
+        // nor change its source-identity or cancellation contract.
+        val traceSort = android.util.Log.isLoggable("ATLAS_PICTURES_PHASE", android.util.Log.INFO)
+        val enqueuedNs = android.os.SystemClock.elapsedRealtimeNanos()
+        if (traceSort) android.util.Log.i("ATLAS_PICTURES_PHASE",
+            "pid=${android.os.Process.myPid()} phase=sort_enqueue inventory=${media.size} " +
+                "elapsed_realtime_ns=$enqueuedNs")
         value = null
         value = withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
-            MediaSortSnapshot(media, sort, seed,
-                sortMedia(media, sort, seed,
-                    cancellationCheckpoint = { worker.ensureActive() }))
+            val startedNs = android.os.SystemClock.elapsedRealtimeNanos()
+            if (traceSort) android.util.Log.i("ATLAS_PICTURES_PHASE",
+                "pid=${android.os.Process.myPid()} phase=sort_start inventory=${media.size} " +
+                    "elapsed_realtime_ns=$startedNs queue_ns=${startedNs - enqueuedNs}")
+            try {
+                val ordered = sortMedia(media, sort, seed,
+                    cancellationCheckpoint = { worker.ensureActive() })
+                val endedNs = android.os.SystemClock.elapsedRealtimeNanos()
+                if (traceSort) android.util.Log.i("ATLAS_PICTURES_PHASE",
+                    "pid=${android.os.Process.myPid()} phase=sort_end inventory=${media.size} " +
+                        "elapsed_realtime_ns=$endedNs duration_ns=${endedNs - startedNs}")
+                MediaSortSnapshot(media, sort, seed, ordered)
+            } catch (failure: Throwable) {
+                if (traceSort) android.util.Log.i("ATLAS_PICTURES_PHASE",
+                    "pid=${android.os.Process.myPid()} phase=sort_failed inventory=${media.size} " +
+                        "elapsed_realtime_ns=${android.os.SystemClock.elapsedRealtimeNanos()} " +
+                        "error=${failure::class.java.name} message=${failure.message}", failure)
+                throw failure
+            }
         }
     }
     return result
@@ -2452,7 +2477,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         LaunchedEffect(publishedGallery.epoch, publishedGallery.fromCache,
             media.size, sortPending, photosShown != null, scopedPending, visible.size) {
             Log.i("ATLAS_PICTURES_PHASE",
-                "pid=${android.os.Process.myPid()} phase=projection epoch=${publishedGallery.epoch} " +
+                "pid=${android.os.Process.myPid()} phase=projection epoch=${publishedGallery.epoch} catalogue_epoch=${publishedGallery.catalogueEpoch} " +
                     "cached=${publishedGallery.fromCache} inventory=${media.size} " +
                     "sort_pending=$sortPending ordered_ready=${photosShown != null} " +
                     "scoped_pending=$scopedPending visible=${visible.size}")
@@ -4525,7 +4550,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     aspectRatioOf = { it.displayAspectRatioOrNull() },
                                     onOpen = { openViewer(visible, it.uri) },
                                     state = ratioListState,
-                                    catalogueEpoch = publishedGallery.epoch,
+                                    catalogueEpoch = if (albumRoute == null) publishedGallery.catalogueEpoch else publishedGallery.epoch,
                                     // BRAND-L8: from the timeline, the 1 / ~3 / ~4 real-shape day stops.
                                     dayStop = if (ratioReturnToTimeline) ratioDayStop else null,
                                     allowFirstViewportPrefix = albumRoute == null,
@@ -4776,11 +4801,21 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     Log.i("ATLAS_PICTURES_STARTUP",
                                         "pid=${android.os.Process.myPid()} surface=$surface stop=${stop.name}")
                                 }
-                                if (epoch == publishedGallery.epoch &&
+                                val stableCachedPlan = epoch == publishedGallery.catalogueEpoch &&
                                     epoch >= 0L && visible.isNotEmpty() &&
                                     publishedGallery.showable(grants) &&
-                                    (publishedGallery.fromCache || perfA1Probe.isWarm)) {
-                                    perfA1Probe.noteDraw(publishedGallery.fromCache)
+                                    publishedGallery.items === media &&
+                                    visible === publishedGallery.items &&
+                                    readGalleryMediaGrant(context) == grants
+                                if (stableCachedPlan || (perfA1Probe.isWarm &&
+                                        epoch == publishedGallery.epoch &&
+                                        publishedGallery.showable(grants))) {
+                                    val cached = stableCachedPlan &&
+                                        (publishedGallery.fromCache ||
+                                            publishedGallery.catalogueEpoch != publishedGallery.epoch)
+                                    perfA1Probe.noteDraw(cached,
+                                        if (cached && !publishedGallery.fromCache)
+                                            publishedGallery.epoch else null)
                                 }
                             }
                             CompositionLocalProvider(LocalPerfA1PhotoDraw provides photoDraw) {

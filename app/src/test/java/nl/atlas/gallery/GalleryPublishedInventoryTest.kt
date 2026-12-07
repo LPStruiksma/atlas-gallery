@@ -212,4 +212,68 @@ class GalleryPublishedInventoryTest {
         assertEquals(12L, after.authorizedItems(full, 99L).single().id)
     }
 
+    @Test fun unchangedScanRetainsSourceIdentityButNotPublicationEpoch() {
+        val grant = GalleryMediaGrant(true, true, false)
+        val rows = listOf(record(71), record(72))
+        val previous = GalleryPublishedInventory(10L, rows, grant, fromCache = true)
+        val freshRows = listOf(rows[0], rows[1])
+        val retained = retainUnchangedGalleryCatalogue(previous, freshRows, grant)
+        assertTrue(retained === rows)
+        val published = GalleryPublishedInventory(11L, retained, grant)
+        assertTrue(published.items === previous.items)
+        assertTrue(published.satisfies(11L))
+        assertFalse(published.fromCache)
+        assertFalse(previous.satisfies(11L))
+    }
+
+    @Test fun identicalRefreshRetainsLayoutEpochButAdvancesTicket() {
+        val grant = GalleryMediaGrant(true, true, false)
+        val rows = listOf(record(8), record(9))
+        val cached = GalleryPublishedInventory(0L, rows, grant, fromCache = true)
+        val refreshed = cached.refreshedWith(1L, rows, grant)
+        assertEquals(0L, refreshed.catalogueEpoch)
+        assertEquals(1L, refreshed.epoch)
+        assertTrue(refreshed.satisfies(1L))
+        assertFalse(refreshed.fromCache)
+        val changed = refreshed.refreshedWith(2L, listOf(rows[1], rows[0]), grant)
+        assertEquals(2L, changed.catalogueEpoch)
+        val reduced = refreshed.refreshedWith(3L, rows,
+            GalleryMediaGrant(false, false, true))
+        assertEquals(3L, reduced.catalogueEpoch)
+        val revoked = refreshed.refreshedWith(4L, emptyList(),
+            GalleryMediaGrant(false, false, false))
+        assertEquals(4L, revoked.catalogueEpoch)
+    }
+
+    @Test fun changedRecordOrderOrGrantNeverReusesCachedCatalogue() {
+        val full = GalleryMediaGrant(true, true, false)
+        val selected = GalleryMediaGrant(false, false, true)
+        val original = listOf(record(81), record(82))
+        val previous = GalleryPublishedInventory(30L, original, full, fromCache = true)
+        val metadataChanged = listOf(original[0], record(82))
+        val reversed = listOf(original[1], original[0])
+        val sameRowsDifferentGrant = original.toList()
+        assertTrue(retainUnchangedGalleryCatalogue(previous, metadataChanged, full) === metadataChanged)
+        assertTrue(retainUnchangedGalleryCatalogue(previous, reversed, full) === reversed)
+        assertTrue(retainUnchangedGalleryCatalogue(previous, sameRowsDifferentGrant, selected) ===
+            sameRowsDifferentGrant)
+        assertTrue(retainUnchangedGalleryCatalogue(previous, sameRowsDifferentGrant,
+            GalleryMediaGrant(false, false, false)) === sameRowsDifferentGrant)
+    }
+
+    @Test fun unchangedLargeScanUsesRecordIdentityRatherThanStructuralEquality() {
+        val grant = GalleryMediaGrant(true, true, false)
+        val record = record(97)
+        val before = object : AbstractList<MediaRecord>() {
+            override val size: Int = 150_000
+            override fun get(index: Int): MediaRecord = record
+        }
+        val fresh = object : AbstractList<MediaRecord>() {
+            override val size: Int = 150_000
+            override fun get(index: Int): MediaRecord = record
+        }
+        val previous = GalleryPublishedInventory(50L, before, grant)
+        assertTrue(retainUnchangedGalleryCatalogue(previous, fresh, grant) === before)
+    }
+
 }
