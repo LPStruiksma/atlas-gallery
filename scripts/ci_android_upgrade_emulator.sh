@@ -539,9 +539,59 @@ s24_display_968() {
   fi
   return 0
 }
+# #1354: observe the exact JUnit order on shard 1 (or an unsharded run).
+# Stream the dedicated tag before the suite, not a late ring-buffer excerpt.
+# No diagnostic read changes a test verdict or resets the display.
+display_boundary_pid=""
+display_boundary_file="ui-evidence/diag-1354-display-shard${SHARD_INDEX}.txt"
+display_boundary_1354_start() {
+  if [[ "$SHARD_INDEX" == "1" || "$SHARD_COUNT" == "1" ]]; then
+    mkdir -p ui-evidence
+    shard_args+=(-Pandroid.testInstrumentationRunnerArguments.listener=nl.atlas.gallery.ShardDisplayBoundaryListener)
+    adb logcat -v threadtime -s ATLAS_DISPLAY_BOUNDARY:V '*:S' > "$display_boundary_file" 2>&1 &
+    display_boundary_pid=$!
+  fi
+}
+display_boundary_1354_stop() {
+  if [[ -n "$display_boundary_pid" ]]; then
+    local stop_status=0 stream_status=0
+    if kill -0 "$display_boundary_pid" 2>/dev/null; then
+      kill "$display_boundary_pid" 2>> "$display_boundary_file" || stop_status=$?
+    fi
+    wait "$display_boundary_pid" || stream_status=$?
+    printf '\n===== host stop exit=%s; adb logcat exit=%s (143 is host-requested SIGTERM) =====\n' \
+      "$stop_status" "$stream_status" >> "$display_boundary_file"
+    echo "#1354 boundary stream: $display_boundary_file (adb logcat exit=$stream_status)"
+    display_boundary_pid=""
+  fi
+}
+# #1354: bracket the unchanged host override, retaining each raw read and status.
+display_startup_1354() {
+  if [[ "$SHARD_INDEX" != "1" && "$SHARD_COUNT" != "1" ]]; then return 0; fi
+  local phase="$1" file="ui-evidence/diag-1354-startup-shard${SHARD_INDEX}.txt"
+  local command status
+  local -a args
+  mkdir -p ui-evidence || { echo "::warning::#1354 cannot create startup evidence directory"; return 0; }
+  {
+    printf '\n===== phase=%s host_start=%s =====\n' "$phase" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+    for command in 'cat /proc/uptime' 'wm size' 'wm density' 'cmd overlay list' 'dumpsys display' 'dumpsys window displays' 'settings get system user_rotation' 'settings get system accelerometer_rotation' 'cat /proc/uptime'; do
+      read -r -a args <<< "$command"
+      status=0
+      printf '===== adb shell %s host_start=%s =====\n' "$command" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+      timeout 60 adb shell "${args[@]}" 2>&1 || status=$?
+      printf '\nexit=%s\nhost_end=%s\n' "$status" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+    done
+    printf '===== phase=%s host_end=%s =====\n' "$phase" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+  } >>"$file" || echo "::warning::#1354 startup evidence write failed: $file"
+  return 0
+}
+display_boundary_1354_start
+display_startup_1354 before-set
 s24_display_968 set
+display_startup_1354 after-set
 gradle :app:connectedDebugAndroidTest "${shard_args[@]}" --no-daemon --stacktrace || connected_status=$?
 launcher_anr_report_1110 "after the suite"
+display_boundary_1354_stop
 s24_display_968 reset
 echo "::group::ATLAS_PERF10 synthetic MediaStore observer acceptance"
 # Synthetic-only metrics/flag categories from GalleryMediaStoreObserverJourneyTest.
@@ -570,10 +620,6 @@ echo "::group::ATLAS_SCALE synthetic SQLite measurements"
 # Bounded (run 43076916972): if the device died with the tests, plain `adb logcat` blocks on
 # "- waiting for device -" until the job cap and turns a red shard into a cancel.
 timeout 30 adb logcat -d -s ATLAS_SCALE:I || echo "ATLAS_SCALE logcat unavailable (device gone or timed out)"
-echo "::endgroup::"
-echo "::group::ATLAS_EVIDENCE blank-frame retry diagnostics (#1371)"
-# UiEvidenceHarness blank-frame retry timings and idle-wait diagnostics; printed even when the suite failed.
-timeout 30 adb logcat -d -v time -s ATLAS_EVIDENCE:I || echo "ATLAS_EVIDENCE logcat unavailable (device gone or timed out)"
 echo "::endgroup::"
 # #417 PERF-7a: debug StrictMode baseline on shard 1 (or an unsharded run).
 # Report-only: a violation never fails the shard, and a missing report is a
@@ -1433,6 +1479,10 @@ if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
   done
 fi
 
+echo "::group::ATLAS_EVIDENCE blank-frame retry diagnostics (#1371)"
+# UiEvidenceHarness blank-frame retry timings and idle-wait diagnostics; printed even when the suite failed.
+timeout 30 adb logcat -d -v time -s ATLAS_EVIDENCE:I || echo "ATLAS_EVIDENCE logcat unavailable (device gone or timed out)"
+echo "::endgroup::"
 evidence_pulled=1
 # UI evidence (#588, #586): discovery and checks live in scripts/ci_ui_evidence.sh;
 # the expected names are declared per feature in scripts/ui-evidence.d/.
