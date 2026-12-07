@@ -10,6 +10,13 @@ assert.match(main, /onDismissRequest = \{ answerCopyLocation\(false\) \}/);
 assert.match(main, /val plan = pendingCopy\s+pendingCopy = null/);
 assert.match(main, /if \(plan == null\) \{\s+batchOperating = false\s+selectionResults\.show\("Selection changed · select again"\)/);
 assert.match(main, /copyRequestInFlight by rememberSaveable/);
+// Both request paths share one ActivityResult launcher. They must be exclusive:
+// a result may never be attributed to the other request or consumed twice.
+assert.match(main, /if \(retryLocationRequestInFlight \|\| copyRequestInFlight\) return/);
+assert.match(main, /if \(copyRequestInFlight \|\| retryLocationRequestInFlight\) return/);
+assert.match(main, /if \(copyRequestInFlight && !retryLocationRequestInFlight\) \{/);
+assert.match(main, /if \(retryLocationRequestInFlight && !copyRequestInFlight\) \{/);
+
 console.log('PASS: #1460 contextual Copy location consent wiring');
 
 const snackbar = readFileSync('app/src/main/java/nl/atlas/gallery/featureorganization/SelectionResultSnackbar.kt', 'utf8');
