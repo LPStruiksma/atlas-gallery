@@ -1102,6 +1102,7 @@ class FaceIndexStore(
      * The caller still must cancel its worker and recheck actual Android grants.
      */
     fun invalidatePermissionScope() {
+        invalidatePublicationSeed()
         write { db ->
             db.delete("stage", null, null)
             db.execSQL("""UPDATE control SET active_epoch=NULL,
@@ -1253,6 +1254,7 @@ class FaceIndexStore(
     fun commitSnapshot(epoch: String, detectorVersion: String,
                        embedderVersion: String = SFaceModel.EMBEDDER_VERSION) {
         validEpoch(epoch); validVersion(detectorVersion); validVersion(embedderVersion)
+        invalidatePublicationSeed()
         write { db ->
             require(stagedEpoch(db) == epoch) { "Staged permission snapshot is stale" }
             val priorModel = db.rawQuery(
@@ -1490,6 +1492,7 @@ class FaceIndexStore(
         frameMs: List<Long?> = emptyList(),
         qualityScores: List<FaceQuality?> = emptyList()
     ): Boolean {
+        invalidatePublicationSeed()
         require(boxes.size <= 32 && boxes.size == vectors.size) { "Embedding/box count mismatch" }
         requireFrames(boxes.size, frameMs)
         requireQuality(boxes.size, qualityScores)
@@ -1725,6 +1728,12 @@ class FaceIndexStore(
     private var publicationSeed: PublicationSeed? = null
     private var pendingPublicationSeed: PublicationSeed? = null
     private var pendingFinishedPublication: FaceClusterState? = null
+
+    /** Membership edits not made by this publication invalidate its seed. */
+    private fun invalidatePublicationSeed() {
+        publicationSeed = null
+        pendingPublicationSeed = null
+    }
 
     /** A stale seed is not admissible after a review, face removal or re-open. */
     private fun cachedPublicationSeed(epoch: String, version: String,
@@ -2606,6 +2615,7 @@ class FaceIndexStore(
                         arrayOf<Any>(undone.faces, undone.tap.key))
                 }
             }
+            invalidatePublicationSeed()
             PeopleReviewRecords.generation(revision + 1)
         }
     }
