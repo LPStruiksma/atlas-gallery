@@ -492,7 +492,7 @@ private fun DeclutterReviewScreen(
                 }
                 .padding(bottom = 24.dp + viewportObscuredDp)) {
                 LazyColumn(
-                    Modifier.weight(1f).fillMaxWidth().testTag("atlas-declutter-review-body"),
+                    Modifier.fillMaxSize().testTag("atlas-declutter-review-body"),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(bottom = 8.dp)
                 ) {
