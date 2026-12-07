@@ -2975,7 +2975,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val mediaLocationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (retryLocationRequestInFlight) {
+        if (retryLocationRequestInFlight && !copyRequestInFlight) {
             retryLocationRequestInFlight = false
             albumOrderStore.edit().putBoolean("mediaLocationRequestDenied", !granted).apply()
             Log.i(TRANSFER_LOG, "original location retry result=$granted")
@@ -2985,7 +2985,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 selectionResults.show(if (granted) "Photo location access enabled for future copies"
                     else "Location access not granted · future copies may omit location")
             }
-        } else if (copyRequestInFlight) {
+        } else if (copyRequestInFlight && !retryLocationRequestInFlight) {
             copyRequestInFlight = false
             albumOrderStore.edit().putBoolean("mediaLocationRequestDenied", !granted).apply()
             Log.i(TRANSFER_LOG, "original location request result=$granted")
@@ -2994,6 +2994,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     fun answerCopyLocation(allow: Boolean) {
         if (!copyAwaitingChoice) return
+        if (retryLocationRequestInFlight || copyRequestInFlight) return
         copyAwaitingChoice = false
         recordMediaLocationChoice()
         if (allow && pendingCopy != null) {
@@ -3038,6 +3039,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 if (settings) " You can check photo permissions in Android Settings." else "") },
             confirmButton = {
                 TextButton(onClick = {
+                    if (copyRequestInFlight || retryLocationRequestInFlight) return@TextButton
                     retryLocationChoice = false
                     recordMediaLocationChoice()
                     if (locationGrantedNow()) {
@@ -3325,7 +3327,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // while the picker was up can leave no selection (or one rebased to
         // zero items); say so with the existing snackbar and do nothing else.
         val selection = batchSelection
-        when (gateBatchTransfer(selection, batchOperating || copyRequestInFlight || copyAwaitingChoice, galleryAccessCurrent(),
+        when (gateBatchTransfer(selection, batchOperating || copyRequestInFlight || retryLocationRequestInFlight || copyAwaitingChoice, galleryAccessCurrent(),
             Build.VERSION.SDK_INT >= 30)) {
             BatchTransferGate.IGNORE -> return
             BatchTransferGate.SELECTION_CHANGED -> {
