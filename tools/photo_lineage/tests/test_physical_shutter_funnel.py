@@ -17,12 +17,12 @@ from tools.photo_lineage.bounded_posting_query import PostingBudgetExceeded
 
 
 class PhysicalShutterTests(unittest.TestCase):
-    def manifest(self, root, *, same_exposure=False):
+    def manifest(self, root, *, same_exposure=False, multi_scene=False):
         root = Path(root)
         source = root / "licensed"
         source.mkdir()
-        images = [textured(13, size=288), textured(19, size=288),
-                  textured(137, size=288)]
+        images = [textured(seed, size=288) for seed in
+                  ([13, 19, 23, 137, 149] if multi_scene else [13, 19, 137])]
         paths = []
         for idx, pixels in enumerate(images):
             p = source / f"capture_{idx}.png"
@@ -31,7 +31,7 @@ class PhysicalShutterTests(unittest.TestCase):
         records = []
         for i, p in enumerate(paths):
             records.append({
-                "id": f"exposure_{i}", "scene_id": "scene_A" if i < 2 else "scene_B",
+                "id": f"frame_{i}", "scene_id": "scene_A" if i < (3 if multi_scene else 2) else "scene_B",
                 "exposure_id": "exposure_0" if same_exposure and i == 1 else f"exposure_{i}",
                 "source_page": f"https://commons.wikimedia.org/wiki/File:verified_{i}.jpg",
                 "license": "CC BY 4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/",
@@ -82,9 +82,22 @@ class PhysicalShutterTests(unittest.TestCase):
             self.assertGreater(report["index_bytes"], 0)
             self.assertEqual(len([c for c in report["cases"] if c["truth"] == "derived"]), 48)
             self.assertEqual(len([c for c in report["cases"]
-                                  if c["truth"] == "independent_same_scene"]), 2)
+                                  if c["truth"] == "independent_same_scene"]), 3)
             self.assertEqual(len([c for c in report["cases"]
                                   if c["truth"] == "unrelated_scene"]), 1)
+            negative = [c for c in report["cases"] if c["truth"] != "derived"]
+            for case in negative:
+                self.assertEqual(case["query_exposure"],
+                                 next(r["exposure_id"] for r in manifest["records"]
+                                      if r["id"] == case["query_source"]))
+                for offer in case["offers"]:
+                    self.assertNotEqual(offer["indexed_source"], case["query_source"])
+                    self.assertNotEqual(offer["indexed_exposure"], case["query_exposure"])
+                    self.assertEqual(offer["same_scene"],
+                                     case["truth"] == "independent_same_scene")
+            unrelated = [c for c in negative if c["truth"] == "unrelated_scene"]
+            self.assertEqual(unrelated[0]["review_offers"], 0)
+            self.assertEqual(unrelated[0]["retrieved_candidates"], 0)
             self.assertFalse(report["physical_cohort_executed"])
             self.assertEqual([sha256(p.read_bytes()).hexdigest() for p in paths], before)
             print("DNA_L2_ACTUAL_SQLITE_OPENCV_MATRIX=" + json.dumps(
@@ -115,6 +128,38 @@ class PhysicalShutterTests(unittest.TestCase):
             self.assertTrue(all(c["status"] == "budget" for c in report["cases"]))
             self.assertIn("Synthetic physical test budget exceeded",
                           report["failure_records"][0]["message"])
+
+
+    def test_multi_frame_scenes_not_recounted_or_cross_classified(self):
+        with TemporaryDirectory() as d:
+            manifest, _ = self.manifest(d, multi_scene=True)
+            path = Path(d) / "manifest.json"
+            path.write_text(json.dumps(manifest))
+            report = funnel.run(path, require_physical=False)
+            self.assertEqual(report["status"], "complete")
+            negative = [c for c in report["cases"] if c["truth"] != "derived"]
+            independent = [c for c in negative if c["truth"] == "independent_same_scene"]
+            unrelated = [c for c in negative if c["truth"] == "unrelated_scene"]
+            self.assertEqual(len(independent), 5)
+            self.assertEqual(len(unrelated), 1)
+            self.assertEqual(len({c["query_source"] for c in independent}), 5)
+            for case in negative:
+                self.assertEqual(case["query_exposure"],
+                                 next(r["exposure_id"] for r in manifest["records"]
+                                      if r["id"] == case["query_source"]))
+                for offer in case["offers"]:
+                    self.assertNotEqual(offer["indexed_source"], case["query_source"])
+                    self.assertNotEqual(offer["indexed_exposure"], case["query_exposure"])
+                    self.assertEqual(offer["same_scene"],
+                                     case["truth"] == "independent_same_scene")
+            self.assertEqual(unrelated[0]["review_offers"], 0)
+            self.assertEqual(unrelated[0]["retrieved_candidates"], 0)
+
+    def test_synthetic_cohort_never_admitted_as_physical(self):
+        with TemporaryDirectory() as d:
+            manifest, _ = self.manifest(d)
+            with self.assertRaisesRegex(ValueError, "Synthetic test fixtures"):
+                funnel.validate(manifest, Path(d), require_physical=True)
 
     def test_unproven_same_exposure_rejected(self):
         with TemporaryDirectory() as d:
