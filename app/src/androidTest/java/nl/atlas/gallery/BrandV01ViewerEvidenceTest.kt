@@ -76,6 +76,9 @@ class BrandV01ViewerReducedMotionEvidenceTest {
     @Test fun filmstripTapCutsWithoutLift() = withAnimatorScale("0") {
         val v = V01Viewer(compose, fixtures)
         v.open(fixtures.photos[0])
+        // Run 47902671598 shard 0: the strip was still centring the opened item when
+        // the finger went down. Let the layout settle before the tap.
+        compose.awaitScreenStill("v01-785-reduced-motion-open")
         compose.tap(hasTestTag("atlas-thumbnail-1")) { v.counter() == "2 of ${fixtures.count}" }
         // The very next frame already shows the new current item (no 200 ms Lift).
         compose.waitForIdle()
@@ -129,12 +132,14 @@ abstract class BrandV01ViewerJourney(private val dark: Boolean, private val font
         compose.awaitThat("the More menu to close") { !compose.exists(hasTestTag("atlas-viewer-ai-edit")) }
 
         // e: a tap on the neighbouring strip item moves the ring and sphere with it.
+        compose.awaitScreenStill("v01-785-before-strip-tap-$suffix")
         compose.tap(hasTestTag("atlas-thumbnail-1")) { v.counter() == "2 of ${fixtures.count}" }
         v.assertOneCurrentMarker()
         shot("strip-tap")
 
         // d: the last item is a video. Seek row on a scrim, no More (AI Edit is photo-only).
         val last = fixtures.count - 1
+        compose.awaitScreenStill("v01-785-before-video-tap-$suffix")
         compose.tap(hasTestTag("atlas-thumbnail-$last")) { v.counter() == "${last + 1} of ${fixtures.count}" }
         compose.waitForNode(hasTestTag("atlas-video-controls"), 30_000L)
         compose.awaitThat("More to be absent on a video") { !compose.exists(hasTestTag("atlas-viewer-more")) }
