@@ -4801,11 +4801,19 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     Log.i("ATLAS_PICTURES_STARTUP",
                                         "pid=${android.os.Process.myPid()} surface=$surface stop=${stop.name}")
                                 }
+                                // Sorting creates a new List even when every row is from
+                                // the same cached, grant-correct publication. Verify
+                                // the source-bound sorted snapshot, not reference
+                                // equality between the rendered list and inventory.
+                                // Hidden/scoped projections require independent source
+                                // proof and must not qualify this cold-start witness.
                                 val stableCachedPlan = epoch == publishedGallery.catalogueEpoch &&
                                     epoch >= 0L && visible.isNotEmpty() &&
                                     publishedGallery.showable(grants) &&
                                     publishedGallery.items === media &&
-                                    visible === publishedGallery.items &&
+                                    matchingSort != null && matchingSort === photosShown &&
+                                    visible === matchingSort &&
+                                    albumRoute == null && !scopedActive && hiddenAlbums.isEmpty() &&
                                     readGalleryMediaGrant(context) == grants
                                 if (stableCachedPlan || (perfA1Probe.isWarm &&
                                         epoch == publishedGallery.epoch &&
