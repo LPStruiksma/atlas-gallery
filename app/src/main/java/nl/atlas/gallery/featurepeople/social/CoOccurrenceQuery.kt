@@ -50,7 +50,7 @@ data class CoOccurrencePair(
 /** Provenance is for the selected people in this exact moment, not a relationship inference. */
 data class CoOccurrenceEvidence(
     val key: CoOccurrenceMomentKey,
-    val revision: Long,
+    val revision: String,
     val effectiveMs: Long?,
     val provenance: Map<String, CoOccurrenceProvenance>
 )
