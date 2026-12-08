@@ -2562,9 +2562,19 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // Resolve only against the current permission-scoped album publication.
     // A missing or no-longer-accessible folder falls back to Collections.
-    LaunchedEffect(requestedShortcut, shortcutGeneration, albumCards, grants, hiddenAlbums) {
+    LaunchedEffect(requestedShortcut, shortcutGeneration, albumCards, grants,
+        hiddenAlbums, busy, awaitingScopedRefresh, publishedGallery.epoch) {
         val key = requestedShortcut ?: return@LaunchedEffect
-        if (albumCards == null) return@LaunchedEffect
+        // Never consume the deep link against a stale/cached publication, an
+        // in-flight access refresh, or an unfinished async album projection.
+        // In particular an empty interim catalogue is not a deleted album.
+        if (busy || albumCards == null || publishedGallery.fromCache ||
+            !grants.hasAny || !publishedGallery.showable(grants) ||
+            awaitingScopedRefresh > 0L ||
+            readGalleryMediaGrant(context) != grants ||
+            vm.publishedInventory.value.epoch != publishedGallery.epoch ||
+            !vm.publishedInventory.value.matchesGrantedScope(grants))
+            return@LaunchedEffect
         val found = albums.firstOrNull {
             it.volumeName == key.volumeName && it.relativePath == key.relativePath
         }
