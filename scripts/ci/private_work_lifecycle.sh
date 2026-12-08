@@ -192,7 +192,11 @@ pw_route() {
   pw_ra kill -9 "$pid_before" || true
   for _ in $(seq 1 20); do [[ -z "$(pw_pid)" ]] && break; sleep 0.5; done
   [[ -z "$(pw_pid)" ]] || { pw_fail "$kind: app process $pid_before survived SIGKILL"; return 1; }
-  adb shell monkey -p "$pw_pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+  # Resume the saved Android task, rather than asking monkey to start a new launcher
+  # task (which loses MainActivity saved state and makes the sweep delete live work).
+  # The task is still recorded after a background SIGKILL; moving it to front
+  # recreates its top Activity with the retained saved-instance-state Bundle.
+  adb shell am task move-to-front "$task_before" || { pw_fail "$kind: could not resume saved task $task_before"; return 1; }
   pw_wait_tag "$flow_tag" 90 >/dev/null || { pw_fail "$kind: saved route not restored after process death"; return 1; }
   pid_after="$(pw_pid)"; task_after="$(pw_task)"
   echo "PRIV-3 $kind: after resume pid=$pid_after task=$task_after"
