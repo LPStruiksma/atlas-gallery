@@ -80,6 +80,8 @@ interface SwapPersonHost {
     /** Downloads the one-time setup; resumes after a dropped connection. True when done. */
     fun download(onProgress: (Float) -> Unit): Boolean
     fun photosToPick(): List<SwapPickPhoto>
+    /** Resolve faces for one tapped tile, rather than scanning the library. */
+    fun preparePick(photo: SwapPickPhoto): SwapPickPhoto? = photo
     /** Index of the face matching [chosen] when its margin is clear, else null (ask). */
     fun matchFace(photo: SwapPickPhoto, chosen: List<Pair<SwapPickPhoto, FaceBox>>): Int?
     fun createProfile(faces: List<Pair<SwapPickPhoto, FaceBox>>, name: String?): SwapPersonChoice
@@ -179,7 +181,8 @@ data class SwapPickState(
     val chosen: List<Pair<SwapPickPhoto, FaceBox>> = emptyList(),
     val asking: SwapPickPhoto? = null,
     val naming: Boolean = false,
-    val name: String = ""
+    val name: String = "",
+    val message: String? = null
 ) {
     val canContinue: Boolean get() = chosen.size in MIN_PICK..MAX_PICK
 
@@ -749,16 +752,26 @@ class SwapPersonMachine(
         if (pick.chosen.any { it.first.id == photo.id }) {
             return update { it.copy(pick = pick.copy(chosen = pick.chosen.filterNot { c -> c.first.id == photo.id })) }
         }
-        if (pick.chosen.size >= SwapPickState.MAX_PICK || photo.faces.isEmpty()) return
-        if (photo.faces.size == 1) return update { it.copy(pick = pick.copy(chosen = pick.chosen + (photo to photo.faces[0]))) }
-        // The first photo has nothing to match against, so a multi-face photo always asks.
+        if (pick.chosen.size >= SwapPickState.MAX_PICK) {
+            return update { it.copy(pick = pick.copy(message = "Choose up to 12 photos.")) }
+        }
         background {
-            val match = if (pick.chosen.isEmpty()) null else runCatching { host.matchFace(photo, pick.chosen) }.getOrNull()
+            val resolved = runCatching { host.preparePick(photo) }.getOrNull()
             onMain {
-                val p = state.pick ?: return@onMain
-                if (match != null && match in photo.faces.indices)
-                    update { it.copy(pick = p.copy(chosen = p.chosen + (photo to photo.faces[match]))) }
-                else update { it.copy(sheet = SwapSheet.WHICH_FACE, pick = p.copy(asking = photo)) }
+                val current = state.pick ?: return@onMain
+                if (state.sheet != SwapSheet.CHOOSE_PHOTOS || current.chosen.any { it.first.id == photo.id }) return@onMain
+                if (resolved == null || resolved.faces.isEmpty()) {
+                    update { it.copy(pick = current.copy(message = "No clear face in this photo. Try another one.")) }
+                } else if (resolved.faces.size == 1) {
+                    if (current.chosen.size < SwapPickState.MAX_PICK)
+                        update { it.copy(pick = current.copy(chosen = current.chosen + (resolved to resolved.faces[0]), message = null)) }
+                } else {
+                    val match = if (current.chosen.isEmpty()) null
+                        else runCatching { host.matchFace(resolved, current.chosen) }.getOrNull()
+                    if (match != null && match in resolved.faces.indices)
+                        update { it.copy(pick = current.copy(chosen = current.chosen + (resolved to resolved.faces[match]), message = null)) }
+                    else update { it.copy(sheet = SwapSheet.WHICH_FACE, pick = current.copy(asking = resolved, message = null)) }
+                }
             }
         }
     }
