@@ -177,11 +177,17 @@ internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, ma
                     date.month.name + " " + date.year + " " + personText
                 tokens.all { searchable.contains(it, ignoreCase = true) }
             }
-            val byUri = selected.mapNotNull { photo -> photo.media?.let { it.uri to photo } }.toMap()
+            // The shared timeline sorts full MediaStore catalogues itself. Avoid an
+            // additional 150k-item sort/copy here; only non-MediaStore test fallback is ordered
+            // locally because it cannot be passed to AtlasTimelineGallery.
             val records = selected.mapNotNull { it.media }
-            val sorted = sortMedia(records, MediaSort(sortKey, sortDirection), seed = 0L)
-                .mapNotNull { byUri[it.uri] }
-            sorted + selected.filter { it.media == null }
+            if (records.size == selected.size) selected
+            else {
+                val byUri = selected.mapNotNull { photo -> photo.media?.let { it.uri to photo } }.toMap()
+                val sorted = sortMedia(records, MediaSort(sortKey, sortDirection), seed = 0L)
+                    .mapNotNull { byUri[it.uri] }
+                sorted + selected.filter { it.media == null }
+            }
         }
     }
     val timelineGridState = rememberAtlasGridState()
@@ -191,9 +197,12 @@ internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, ma
     val visibleRecords = remember(visiblePhotos) { visiblePhotos.mapNotNull { it.media } }
     val canUseTimeline = visibleRecords.isNotEmpty() && visibleRecords.size == visiblePhotos.size
     val selectedUris = remember(pick.chosen) { pick.chosen.mapTo(LinkedHashSet()) { it.first.id } }
-    val personPhotos = remember(visiblePhotos, pick.personPhotoUris) {
+    val personPhotos = remember(visiblePhotos, pick.personPhotoUris, sortKey, sortDirection) {
         val peopleUris = pick.personPhotoUris.orEmpty()
-        if (peopleUris.isEmpty()) emptyList() else visiblePhotos.filter { it.id in peopleUris }
+        val photos = if (peopleUris.isEmpty()) emptyList() else visiblePhotos.filter { it.id in peopleUris }
+        val byUri = photos.mapNotNull { photo -> photo.media?.let { it.uri to photo } }.toMap()
+        sortMedia(photos.mapNotNull { it.media }, MediaSort(sortKey, sortDirection), seed = 0L)
+            .mapNotNull { byUri[it.uri] } + photos.filter { it.media == null }
     }
     val timelineSort = when (sortKey) {
         MediaSortKey.DATE_CREATED -> if (sortDirection == SortDirection.DESCENDING) TimelineSort.NEWEST else TimelineSort.OLDEST
