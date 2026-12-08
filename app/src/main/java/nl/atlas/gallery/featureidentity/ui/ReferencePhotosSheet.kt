@@ -306,7 +306,7 @@ internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, ma
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(personPhotos, key = { it.id }) { photo ->
                             val chosen = pick.chosen.any { it.first.id == photo.id }
-                            SwapPickPhotoTile(photo, chosen, machine, Modifier.width(84.dp))
+                            SwapPickPhotoTile(photo, pick.chosen, machine, Modifier.width(84.dp))
                         }
                     }
                 }
@@ -334,7 +334,7 @@ internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, ma
                         verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         items(visiblePhotos, key = { it.id }) { photo ->
                             val chosen = pick.chosen.any { it.first.id == photo.id }
-                            SwapPickPhotoTile(photo, chosen, machine, Modifier.fillMaxWidth())
+                            SwapPickPhotoTile(photo, pick.chosen, machine, Modifier.fillMaxWidth())
                         }
                     }
                 }
@@ -359,7 +359,14 @@ internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, ma
 }
 
 @Composable
-private fun SwapPickPhotoTile(photo: SwapPickPhoto, chosen: Boolean, machine: SwapPersonMachine, modifier: Modifier) {
+private fun SwapPickPhotoTile(
+    photo: SwapPickPhoto,
+    selected: List<Pair<SwapPickPhoto, FaceBox>>,
+    machine: SwapPersonMachine,
+    modifier: Modifier
+) {
+    val number = selected.indexOfFirst { it.first.id == photo.id } + 1
+    val chosen = number > 0
     Box(modifier.aspectRatio(1f).clickable { machine.togglePick(photo) }
         .testTag("swap-choose-photo").semantics { this.selected = chosen }) {
         if (photo.media != null) {
@@ -370,17 +377,11 @@ private fun SwapPickPhotoTile(photo: SwapPickPhoto, chosen: Boolean, machine: Sw
         Box(Modifier.align(Alignment.TopStart).padding(6.dp).size(24.dp).clip(CircleShape)
             .background(if (chosen) MaterialTheme.colorScheme.primary else SwapColors.Scrim)
             .border(1.5.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
-            if (chosen) {
-                val number = (pickPositionPlaceholder(photo.id, machine) ?: 0) + 1
-                Icon(Icons.Filled.Check, contentDescription = "Selected photo", tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(16.dp))
-            }
+            if (chosen) Text(number.toString(), color = MaterialTheme.colorScheme.onPrimary,
+                fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
-
-private fun pickPositionPlaceholder(photoId: String, machine: SwapPersonMachine): Int? =
-    machine.state.pick?.chosen?.indexOfFirst { it.first.id == photoId }?.takeIf { it >= 0 }
 
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.NamingStep(pick: SwapPickState, machine: SwapPersonMachine) {
