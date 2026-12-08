@@ -37,8 +37,8 @@ class AtlasDiagnosticsReportTest {
     @Test fun historicalCrashTimeAndVersionAreNotReportedAsCurrent() {
         val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
             version = "0.15.0",
-            lastCrash = "ATLAS last crash\nTime: 2026-11-22T10:10:07.560Z\n" +
-                "Version: 0.9.2\nException: java.lang.OutOfMemoryError\n"
+            lastCrash = "ATLAS last crash\\nTime: 2026-11-22T10:10:07.560Z\\n" +
+                "Version: 0.9.2\\nException: java.lang.OutOfMemoryError\\n"
         ))
         assertTrue(text.contains("Version: 0.15.0"))
         assertTrue(text.contains("Crash time: 2026-11-22T10:10:07.560Z"))
@@ -48,8 +48,8 @@ class AtlasDiagnosticsReportTest {
 
     @Test fun invalidCrashMetadataIsNotExported() {
         val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
-            lastCrash = "Time: 2026-11-22T10:10:07.560Z /private/path\n" +
-                "Version: 0.9.2 content://private\nException: OtherThrowable"
+            lastCrash = "Time: 2026-11-22T10:10:07.560Z /private/path\\n" +
+                "Version: 0.9.2 content://private\\nException: OtherThrowable"
         ))
         assertTrue(text.contains("Crash time: unavailable"))
         assertTrue(text.contains("Crash version: unavailable"))
@@ -113,5 +113,45 @@ class AtlasDiagnosticsReportTest {
         assertTrue(text.contains("Scan history: unavailable"))
         assertTrue(text.contains("People clusters: unavailable"))
         assertTrue(text.contains("Background visual: unavailable"))
+    }
+
+    /** #1546: which long People step a kill cut off, with the raw failure. */
+    @Test fun peopleLastStepIsReportedWithItsRawFailure() {
+        val started = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            peopleStep = PeopleStepRecord("restage", PeopleStepRecord.STARTED, 1_799_900_000_000)))
+        assertTrue(started.contains("People last step: restage"))
+        assertTrue(started.contains("People last step state: STARTED"))
+        assertTrue(started.contains("People last step epoch ms: 1799900000000"))
+        assertTrue(started.contains("People last step duration ms: unavailable"))
+        assertTrue(started.contains("People last step failure: none"))
+
+        val failed = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            peopleStep = PeopleStepRecord("publication_part", PeopleStepRecord.FAILED,
+                1_799_900_000_000, 61_234, "android.database.sqlite.SQLiteFullException: " +
+                    "database or disk is full (code 13 SQLITE_FULL)")))
+        assertTrue(failed.contains("People last step: publication_part"))
+        assertTrue(failed.contains("People last step duration ms: 61234"))
+        assertTrue(failed.contains("People last step failure: " +
+            "android.database.sqlite.SQLiteFullException: database or disk is full " +
+            "(code 13 SQLITE_FULL)"))
+    }
+
+    @Test fun peopleStepFailureNeverLeaksPathsOrInventedCodes() {
+        val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            peopleStep = PeopleStepRecord("Jane Doe", "content://x", -5, null,
+                "java.lang.IllegalStateException: open /sdcard/DCIM/Jane.jpg content://media/42")))
+        for (secret in listOf("Jane", "/sdcard", "content://", "DCIM")) {
+            assertFalse("Leaked $secret", text.contains(secret, ignoreCase = true))
+        }
+        assertTrue(text.contains("People last step: unknown"))
+        assertTrue(text.contains("People last step state: unknown"))
+        assertTrue(text.contains("People last step failure: java.lang.IllegalStateException: " +
+            "message withheld (contains a path or URI)"))
+        assertEquals("java.lang.Error: message withheld (not one printable line, 20 chars)",
+            stepFailure("java.lang.Error: a\nb"))
+        assertEquals("none", stepFailure(null))
+        assertEquals("java.lang.IllegalStateException: Face catalogue permission or " +
+            "provider revision changed", stepFailure(PeopleStepRecord.failureOf(
+                IllegalStateException("Face catalogue permission or provider revision changed"))))
     }
 }

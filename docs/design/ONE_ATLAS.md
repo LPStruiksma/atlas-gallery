@@ -81,7 +81,7 @@ See the vocabulary table in section 3. Worst cases: five names for the face scan
 | Declutter, Stage Trash, staged | **Keep or delete, one by one**; **set aside** |
 | Library insights, Library status | **Storage** |
 | Trash, Delete, Android Trash | **Delete** is the button; **Trash** is the place |
-| Copy to album, Move to album | **Add to album**, then Copy or Move |
+| Copy to album, Move to album | **Add to album** (a list: never copies or moves a file); **Move to folder**, **Copy to folder** for the file itself (ORG-2 #1568) |
 | Profile picture, cover, portrait | **Cover photo** |
 | AI Edit, provider | **Edit with AI**, **service** |
 | Favorite, canceled | British spelling |

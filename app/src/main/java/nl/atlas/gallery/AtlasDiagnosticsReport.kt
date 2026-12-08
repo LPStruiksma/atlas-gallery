@@ -60,6 +60,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val peopleOptIn: Boolean? = null,
     val lastPublicationMs: Long? = null,
     val publicationDurationMs: Long? = null,
+    /** #1546: the last long People step, kept across process death. */
+    val peopleStep: PeopleStepRecord? = null,
     val visualOptIn: Boolean? = null,
     val visualDone: Int? = null,
     val visualTotal: Int? = null,
@@ -112,6 +114,25 @@ private fun safeLog(raw: String): String? {
     return raw.takeIf { it.length <= 240 }
 }
 
+private val STEP_FAILURE = Regex("[A-Za-z0-9_.$]{1,120}(?:: [ -~]{0,400})?")
+
+/**
+ * #1546: the raw exception class and message of a failed People step. Our own
+ * failures carry fixed messages and SQLite's carry codes, never row values.
+ * #45 still holds for this export: a message with a path or URI, or one that
+ * is not a single printable line, is withheld, and the line says exactly that
+ * (the full message stays in the ATLAS_FACE logcat line on the phone).
+ */
+internal fun stepFailure(raw: String?): String {
+    if (raw == null) return "none"
+    val type = raw.substringBefore(": ")
+    if (!STEP_FAILURE.matches(raw)) return if (Regex("[A-Za-z0-9_.$]{1,120}").matches(type))
+        "$type: message withheld (not one printable line, ${raw.length} chars)"
+        else "withheld (not an exception line, ${raw.length} chars)"
+    if ('/' in raw || '\\' in raw) return "$type: message withheld (contains a path or URI)"
+    return raw
+}
+
 private fun code(value: String?, allowed: Set<String>): String =
     value?.takeIf { it in allowed } ?: "unknown"
 private fun count(value: Number?): String =
@@ -150,6 +171,12 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("People opted in", yesNo(s.peopleOptIn))
     line("Last People publication epoch ms", count(s.lastPublicationMs))
     line("Last People publication duration ms", count(s.publicationDurationMs))
+    // #1546: a STARTED step with no later DONE/FAILED was cut off by process death.
+    line("People last step", code(s.peopleStep?.step, PeopleStepRecord.STEPS))
+    line("People last step state", code(s.peopleStep?.state, PeopleStepRecord.STATES))
+    line("People last step epoch ms", count(s.peopleStep?.atMs))
+    line("People last step duration ms", count(s.peopleStep?.durationMs))
+    line("People last step failure", stepFailure(s.peopleStep?.failure))
     line("Visual opted in", yesNo(s.visualOptIn))
     line("Visual done", count(s.visualDone))
     line("Visual total", count(s.visualTotal))

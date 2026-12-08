@@ -84,6 +84,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.layout.layout
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -595,8 +598,25 @@ data class AtlasHeaderMenuItem(
     val testTag: String,
     val checked: Boolean? = null,
     val enabled: Boolean = true,
+    /** One short line under the label, e.g. what an action leaves untouched (ORG-2 Delete album). */
+    val subtitle: String? = null,
     val onClick: () -> Unit
 )
+
+/**
+ * #1599: lets a search action inside an [AtlasGalleryHeader] take over the
+ * whole header while it is open (a full-width search bar, like every modern
+ * app), instead of a small popup that a tap on the page would dismiss.
+ * The search composable stays in the header's actions (so it keeps its
+ * state) and hands the header the bar to draw in [bar].
+ */
+@Stable
+class AtlasHeaderSearchSlot {
+    var bar: (@Composable () -> Unit)? by mutableStateOf(null)
+}
+
+/** The [AtlasHeaderSearchSlot] of the enclosing header, or null outside one. */
+val LocalAtlasHeaderSearchSlot = staticCompositionLocalOf<AtlasHeaderSearchSlot?> { null }
 
 /**
  * Compact, image-first top bar shared by every top-level gallery surface
@@ -623,8 +643,15 @@ fun AtlasGalleryHeader(
             "Settings", "atlas-library-status",
             onClick = onOpenLibraryStatus))
     }
+    val searchSlot = remember { AtlasHeaderSearchSlot() }
+    val searchBar = searchSlot.bar
+    Column(modifier.fillMaxWidth()) {
+    CompositionLocalProvider(LocalAtlasHeaderSearchSlot provides searchSlot) {
+    // #1599: while search is open the title row stays composed (its actions
+    // own the search state) but is neither placed nor announced.
     Row(
-        modifier.fillMaxWidth().heightIn(min = AtlasHeaderHeight)
+        (if (searchBar == null) Modifier else Modifier.atlasHeaderRowHidden())
+            .fillMaxWidth().heightIn(min = AtlasHeaderHeight)
             .padding(start = if (onBack != null) 4.dp else AtlasSpace.Gutter, end = 4.dp)
             .testTag("atlas-header"),
         verticalAlignment = Alignment.CenterVertically
@@ -671,7 +698,18 @@ fun AtlasGalleryHeader(
         actions()
         if (overflow.isNotEmpty()) AtlasHeaderOverflow(overflow)
     }
+    }
+    searchBar?.invoke()
+    }
 }
+
+/** Measured (so its children stay composed) but takes no space, draws nothing and is not announced. */
+private fun Modifier.atlasHeaderRowHidden(): Modifier = this
+    .clearAndSetSemantics { }
+    .layout { measurable, constraints ->
+        measurable.measure(constraints)
+        layout(0, 0) { }
+    }
 
 @Composable
 private fun AtlasHeaderOverflow(items: List<AtlasHeaderMenuItem>) {
@@ -686,7 +724,14 @@ private fun AtlasHeaderOverflow(items: List<AtlasHeaderMenuItem>) {
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             items.forEach { item ->
                 DropdownMenuItem(
-                    text = { Text(item.label) },
+                    text = {
+                        val sub = item.subtitle
+                        if (sub == null) Text(item.label) else Column {
+                            Text(item.label)
+                            Text(sub, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
                     enabled = item.enabled,
                     onClick = { expanded = false; item.onClick() },
                     trailingIcon = item.checked?.let { checked ->
