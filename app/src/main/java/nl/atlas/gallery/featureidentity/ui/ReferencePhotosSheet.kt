@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +40,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,7 +65,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
+import nl.atlas.gallery.MediaSort
+import nl.atlas.gallery.MediaSortKey
+import nl.atlas.gallery.SortDirection
+import nl.atlas.gallery.sortMedia
+import java.time.Instant
+import java.time.ZoneId
 import kotlin.math.max
 
 /**
@@ -130,6 +145,33 @@ internal fun PhotosUsedSheet(state: SwapPersonUiState, machine: SwapPersonMachin
 internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, machine: SwapPersonMachine) {
     val who = pick.forProfile?.let { state.person?.displayName } ?: "this person"
     if (state.sheet == SwapSheet.WHICH_FACE && pick.asking != null) return WhichFaceSheet(pick.asking, who, machine)
+    var query by remember(pick.photos) { mutableStateOf("") }
+    var sortKey by remember(pick.photos) { mutableStateOf(MediaSortKey.DATE_CREATED) }
+    var sortDirection by remember(pick.photos) { mutableStateOf(SortDirection.DESCENDING) }
+    var album by remember(pick.photos) { mutableStateOf<Pair<String, String>?>(null) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var albumMenu by remember { mutableStateOf(false) }
+    val albums = remember(pick.photos) {
+        pick.photos.mapNotNull { photo -> photo.media?.let { it.volumeName to it.relativePath } }
+            .distinct().sortedBy { it.second.lowercase() }
+    }
+    val visiblePhotos by produceState(pick.photos, pick.photos, query, sortKey, sortDirection, album) {
+        value = withContext(Dispatchers.Default) {
+            val tokens = query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+            val selected = pick.photos.filter { photo ->
+                val media = photo.media ?: return@filter tokens.isEmpty() && album == null
+                if (album != null && (media.volumeName to media.relativePath) != album) return@filter false
+                val date = Instant.ofEpochMilli(media.takenAtMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+                val searchable = "${media.name} ${media.relativePath} $date ${date.month.name} ${date.year}"
+                tokens.all { searchable.contains(it, ignoreCase = true) }
+            }
+            val byUri = selected.mapNotNull { photo -> photo.media?.let { it.uri to photo } }.toMap()
+            val records = selected.mapNotNull { it.media }
+            val sorted = sortMedia(records, MediaSort(sortKey, sortDirection), seed = 0L)
+                .mapNotNull { byUri[it.uri] }
+            sorted + selected.filter { it.media == null }
+        }
+    }
     SwapBottomSheet(expanded = true, onExpandedChange = {}, onDismiss = machine::closeSheet, tag = "swap-choose-sheet") {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(machine::closeSheet, Modifier.size(48.dp).testTag("swap-choose-close")) {
@@ -145,6 +187,57 @@ internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, ma
             Text("Choose 3 to 12 photos of one person. ${pick.chosen.size} chosen.", fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).testTag("swap-choose-count"))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("swap-choose-search"),
+                singleLine = true,
+                label = { Text("Search photos, folders or dates") }
+            )
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box {
+                    TextButton(onClick = { sortMenu = true }, modifier = Modifier.heightIn(min = 48.dp)
+                        .testTag("swap-choose-sort")) {
+                        Text("Sort: " + when (sortKey) {
+                            MediaSortKey.DATE_CREATED -> if (sortDirection == SortDirection.DESCENDING) "Newest" else "Oldest"
+                            MediaSortKey.SIZE -> if (sortDirection == SortDirection.DESCENDING) "Largest" else "Smallest"
+                            MediaSortKey.FILE_NAME -> if (sortDirection == SortDirection.ASCENDING) "Name A–Z" else "Name Z–A"
+                            else -> "Date"
+                        })
+                    }
+                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                        listOf(
+                            Triple(MediaSortKey.DATE_CREATED, SortDirection.DESCENDING, "Newest first"),
+                            Triple(MediaSortKey.DATE_CREATED, SortDirection.ASCENDING, "Oldest first"),
+                            Triple(MediaSortKey.SIZE, SortDirection.DESCENDING, "Largest first"),
+                            Triple(MediaSortKey.SIZE, SortDirection.ASCENDING, "Smallest first"),
+                            Triple(MediaSortKey.FILE_NAME, SortDirection.ASCENDING, "Name A–Z"),
+                            Triple(MediaSortKey.FILE_NAME, SortDirection.DESCENDING, "Name Z–A")
+                        ).forEach { option ->
+                            DropdownMenuItem(text = { Text(option.third) }, onClick = {
+                                sortKey = option.first
+                                sortDirection = option.second
+                                sortMenu = false
+                            })
+                        }
+                    }
+                }
+                Box {
+                    TextButton(onClick = { albumMenu = true }, modifier = Modifier.heightIn(min = 48.dp)
+                        .testTag("swap-choose-albums")) {
+                        Text(album?.let { selected -> selected.second.trimEnd('/').substringAfterLast('/').ifBlank { "Root" } } ?: "Albums")
+                    }
+                    DropdownMenu(expanded = albumMenu, onDismissRequest = { albumMenu = false }) {
+                        DropdownMenuItem(text = { Text("All albums") }, onClick = { album = null; albumMenu = false })
+                        albums.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.second.trimEnd('/').ifBlank { option.second }) },
+                                onClick = { album = option; albumMenu = false }
+                            )
+                        }
+                    }
+                }
+            }
             if (pick.loading) Text("Loading your photos", modifier = Modifier.padding(horizontal = 24.dp))
             if (!pick.loading && pick.photos.isEmpty()) Text("No photos to choose from.", modifier = Modifier.padding(horizontal = 24.dp))
             pick.message?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -152,7 +245,7 @@ internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, ma
             LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxWidth().weight(1f).testTag("swap-choose-grid"),
                 contentPadding = PaddingValues(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                items(pick.photos, key = { it.id }) { photo ->
+                items(visiblePhotos, key = { it.id }) { photo ->
                     val chosen = pick.chosen.any { it.first.id == photo.id }
                     Box(Modifier.fillMaxWidth().aspectRatio(1f).clickable { machine.togglePick(photo) }
                         .testTag("swap-choose-photo").semantics { this.selected = chosen }) {
