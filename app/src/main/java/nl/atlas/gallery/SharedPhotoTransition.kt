@@ -104,7 +104,7 @@ internal val LocalMeasuredViewerReturn = compositionLocalOf<MeasuredViewerReturn
 internal val LocalSharedPhotoViewerAlpha = compositionLocalOf { 1f }
 
 internal fun sharedPhotoViewerImageAlpha(frame: SharedPhotoCropFrame?): Float =
-    if (frame == null) 1f else 0f
+    1f // DIAGNOSTIC V2: viewer image never hidden
 
 @Composable
 internal fun Modifier.measureViewerReturn(media: MediaRecord, epoch: Long): Modifier {
