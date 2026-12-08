@@ -55,6 +55,7 @@ class SwapPersonViewModelTest {
         val forgotten = ArrayList<String>()
         var matchResult: Int? = null
         var pickFailure: RuntimeException? = null
+        var personPhotos: Set<String>? = null
         val pickPhotos = listOf(
             SwapPickPhoto("p1", source, listOf(faceA.box)),
             SwapPickPhoto("p2", source, listOf(faceA.box, faceB.box)),
@@ -74,6 +75,7 @@ class SwapPersonViewModelTest {
             pickFailure?.let { throw it }
             return pickPhotos
         }
+        override fun personPhotoUris(profileId: String): Set<String>? = personPhotos
         override fun matchFace(photo: SwapPickPhoto, chosen: List<Pair<SwapPickPhoto, FaceBox>>) = matchResult
         override fun createProfile(faces: List<Pair<SwapPickPhoto, FaceBox>>, name: String?) =
             person("new", name ?: "", faces.size).also { people = people + it }
@@ -381,6 +383,17 @@ class SwapPersonViewModelTest {
         assertEquals(listOf(null, null, challenge), saver.acknowledgements)
         m.confirmNewCopy()
         assertEquals(3, saver.saved.size)
+    }
+
+    @Test fun PeoplePhotoUrisAreLoadedAlongsideTheWholeLibrary() {
+        host.personPhotos = setOf("p1", "p3")
+        val m = machine(); m.start()
+
+        m.choosePhotos("people:synthetic")
+
+        assertEquals(setOf("p1", "p3"), m.state.pick!!.personPhotoUris)
+        assertEquals(4, m.state.pick!!.photos.size)
+        assertFalse(m.state.pick!!.loading)
     }
 
     @Test fun failedPhotoCatalogueReadRetainsTheOriginalFailure() {
