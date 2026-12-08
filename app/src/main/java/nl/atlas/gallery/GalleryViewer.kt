@@ -70,6 +70,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuremedia.AnimatedViewerImage
+import nl.atlas.gallery.featuremedia.AnimatedImageBadge
+import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1118,6 +1121,11 @@ private fun GalleryViewerSnapshot(
                             )
                             if (media.isVideo) Icon(Icons.Filled.PlayArrow, null,
                                 Modifier.align(Alignment.Center).size(14.dp), tint = Color.White)
+                            val animated by produceState(false, media.uri) {
+                                value = isAnimatedMedia(context, media)
+                            }
+                            if (animated) AnimatedImageBadge(
+                                Modifier.align(Alignment.BottomEnd), dark = true, availableWidthDp = 40)
                             }
                         }
                     }
@@ -1960,6 +1968,14 @@ private fun PhotoPage(
                         Text("Can’t open photo", style = MaterialTheme.typography.bodyMedium,
                             color = AtlasTokens.Colors.Dark.OnSurfaceVariant)
                     }
+                }
+                // The still-image path remains mounted as a poster/fallback.
+                // Only a settled, foreground page may own a platform animation.
+                val animationCandidate by produceState(false, media.uri) {
+                    value = isAnimatedMedia(context, media)
+                }
+                if (animationCandidate && focused && fullResolution) {
+                    AnimatedViewerImage(media, Modifier.fillMaxSize())
                 }
                 // Inside the zoom layer, so the box follows pinch and pan.
                 if (faceBoxes.isNotEmpty()) FaceHighlightOverlay(faceBoxes,
