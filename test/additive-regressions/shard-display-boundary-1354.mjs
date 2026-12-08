@@ -29,7 +29,7 @@ test('display listener records both boundaries without changing device state or 
 
 test('startup diagnostics bracket the unchanged host override and preserve all read results', () => {
   const shell = read('scripts/ci_android_upgrade_emulator.sh');
-  assert.ok(shell.includes('display_startup_1354 before-set\ns24_display_968 set\ndisplay_startup_1354 after-set\ngradle :app:connectedDebugAndroidTest'));
+  assert.match(shell, /display_startup_1354 before-set\ns24_display_968 set\ndisplay_startup_1354 after-set\n[\s\S]*?viewer_diag_1632_start\ngradle :app:connectedDebugAndroidTest/);
   assert.match(shell, /adb shell wm size 1080x2340 && adb shell wm density 450/);
   const start = shell.indexOf('display_startup_1354() {');
   const end = shell.indexOf('\n}\n', start);
