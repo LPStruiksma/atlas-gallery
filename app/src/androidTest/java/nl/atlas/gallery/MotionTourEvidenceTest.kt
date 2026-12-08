@@ -25,7 +25,7 @@ import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 
 /**
- * FLOW-EV (#1593). Ten read-only motion samples of the *running* Atlas
+ * FLOW-EV (#1593). Read-only motion samples of the *running* Atlas
  * Activity, using deleted-after-test synthetic MediaStore pictures. Each
  * contact sheet has six full-resolution 1080x2340 screenshots at 0/40/80/120/160/240 ms.
  * We deliberately assert only successful capture, never a preferred pose,
@@ -44,7 +44,7 @@ class MotionTourEvidenceTest {
     @get:Rule val chain: RuleChain =
         RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)
 
-    @Test fun tenContactSheets() = withAnimatorScale("1") {
+    @Test fun contactSheets() = withAnimatorScale("1") {
         waitFor(hasTestTag("atlas-nav-photos"))
         // Navigation operates on the real Activity, not a component mock.
         // Every sample resets its entry state before the next named journey.
@@ -111,10 +111,10 @@ class MotionTourEvidenceTest {
         resetToPictures()
         val frames = mutableListOf<Bitmap>()
         try {
-            // Actions execute in the real host; the sampled clock then steps
-            // forward. CI must inspect whether the motion already settled.
-            action()
+            // Freeze before dispatching the transition. Otherwise Compose can
+            // finish it during the action, leaving six settled screenshots.
             compose.mainClock.autoAdvance = false
+            action()
             val times = listOf(0L, 40L, 80L, 120L, 160L, 240L)
             var previous = 0L
             for (at in times) {
