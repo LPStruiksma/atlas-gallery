@@ -99,6 +99,10 @@ Anything less is reported, never attached: several look-alikes, a weak match on 
 
 Limits stated plainly. The fingerprint samples the file, so it tells photos apart but is not proof against a crafted file, and it never authorizes Trash: Photo DNA's full SHA-256 keeps that job. Android blanks location tags in the bytes of photos Atlas does not own until the media-location permission is held, so each fingerprint records which view it saw and views are never compared. A cloud app that removes a local file and later restores a recompressed one yields a different file; Atlas reports it for a choice.
 
+### List import (`ReferenceListMatcher`)
+
+Name-only list import (`name`, `name<TAB>size`, or `name,size`) matches entries against the catalogue without reading file bytes. Distinct catalogue rows with the same case-insensitive name, byte size, and media kind—including identical-byte copies in different folders—are never coalesced by row order. When more than one distinct row matches without byte proof, `ReferenceListMatcher` reports `ListedMatch.Several` with all matching candidates in deterministic `(volumeName, id)` order so a person can choose or a later byte-proof step can resolve them. Malformed or unknown list entries keep their original diagnostics (`ListedMatch.NotFound`).
+
 ## 5. What shares what
 
 | Kind of group | Source of truth | Shares the reference | Shares the ledger |
