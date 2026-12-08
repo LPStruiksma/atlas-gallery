@@ -54,6 +54,7 @@ class SwapPersonViewModelTest {
         val used = ArrayList<String>()
         val forgotten = ArrayList<String>()
         var matchResult: Int? = null
+        var pickFailure: RuntimeException? = null
         val pickPhotos = listOf(
             SwapPickPhoto("p1", source, listOf(faceA.box)),
             SwapPickPhoto("p2", source, listOf(faceA.box, faceB.box)),
@@ -69,7 +70,10 @@ class SwapPersonViewModelTest {
         override fun usableFaces() = listOf(faceA, faceB)
         override fun setupStatus() = setup
         override fun download(onProgress: (Float) -> Unit): Boolean { onProgress(.5f); onProgress(1f); return downloadOk }
-        override fun photosToPick() = pickPhotos
+        override fun photosToPick(): List<SwapPickPhoto> {
+            pickFailure?.let { throw it }
+            return pickPhotos
+        }
         override fun matchFace(photo: SwapPickPhoto, chosen: List<Pair<SwapPickPhoto, FaceBox>>) = matchResult
         override fun createProfile(faces: List<Pair<SwapPickPhoto, FaceBox>>, name: String?) =
             person("new", name ?: "", faces.size).also { people = people + it }
@@ -377,6 +381,19 @@ class SwapPersonViewModelTest {
         assertEquals(listOf(null, null, challenge), saver.acknowledgements)
         m.confirmNewCopy()
         assertEquals(3, saver.saved.size)
+    }
+
+    @Test fun failedPhotoCatalogueReadRetainsTheOriginalFailure() {
+        host.pickFailure = IllegalStateException("Synthetic picker read failed")
+        val m = machine(); m.start()
+
+        m.choosePhotos()
+
+        val pick = m.state.pick!!
+        assertFalse(pick.loading)
+        assertTrue(pick.photos.isEmpty())
+        assertTrue(pick.message!!.contains("IllegalStateException"))
+        assertTrue(pick.message!!.contains("Synthetic picker read failed"))
     }
 
     @Test fun choosePhotosAsksWhichFaceThenNamesAndContinues() {
