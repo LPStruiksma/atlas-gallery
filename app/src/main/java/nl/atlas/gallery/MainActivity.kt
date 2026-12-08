@@ -3992,19 +3992,28 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             val reducedMotion = android.provider.Settings.Global.getFloat(
                                 context.contentResolver,
                                 android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+                            suspend fun androidx.compose.foundation.lazy.grid.LazyGridState.goToFirst() {
+                                if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) return
+                                if (reducedMotion) scrollToItem(0)
+                                else {
+                                    // Avoid animating through every row of a very large library.
+                                    if (firstVisibleItemIndex > 80) scrollToItem(60)
+                                    animateScrollToItem(0)
+                                }
+                            }
                             when {
                                 originalProportions -> {
+                                    if (ratioListState.firstVisibleItemIndex == 0 &&
+                                        ratioListState.firstVisibleItemScrollOffset == 0) return@launch
                                     if (reducedMotion) ratioListState.scrollToItem(0)
-                                    else ratioListState.animateScrollToItem(0)
+                                    else {
+                                        if (ratioListState.firstVisibleItemIndex > 80)
+                                            ratioListState.scrollToItem(60)
+                                        ratioListState.animateScrollToItem(0)
+                                    }
                                 }
-                                timelineEnabled -> {
-                                    if (reducedMotion) timelineGridState.scrollToItem(0)
-                                    else timelineGridState.animateScrollToItem(0)
-                                }
-                                else -> {
-                                    if (reducedMotion) photosGridState.scrollToItem(0)
-                                    else photosGridState.animateScrollToItem(0)
-                                }
+                                timelineEnabled -> timelineGridState.goToFirst()
+                                else -> photosGridState.goToFirst()
                             }
                         }
                     } else {
