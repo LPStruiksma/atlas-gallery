@@ -3011,16 +3011,24 @@ internal fun VideoPage(
                 // Fast visual seeks while the finger moves; exact on release.
                 player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             }
+            // A scrub to the very end stops just short of it, so the player
+            // does not end playback and jump its reported position.
+            fun target(positionMs: Long): Long {
+                val d = player.duration
+                return if (d > 0) positionMs.coerceIn(0L, d - 1) else positionMs.coerceAtLeast(0L)
+            }
             override fun scrubTo(positionMs: Long) {
                 if (!activeHost.isOwner(token)) return
-                player.seekTo(positionMs)
-                playbackPositionMs = positionMs
+                val t = target(positionMs)
+                player.seekTo(t)
+                playbackPositionMs = t
             }
             override fun endScrub(positionMs: Long) {
                 if (!activeHost.isOwner(token)) return
                 player.setSeekParameters(SeekParameters.EXACT)
-                player.seekTo(positionMs)
-                playbackPositionMs = positionMs
+                val t = target(positionMs)
+                player.seekTo(t)
+                playbackPositionMs = t
                 if (resumeAfterStripScrub) player.play()
                 resumeAfterStripScrub = false
             }

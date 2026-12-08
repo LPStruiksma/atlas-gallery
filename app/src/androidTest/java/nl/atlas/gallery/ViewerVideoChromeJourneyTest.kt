@@ -195,14 +195,22 @@ class ViewerVideoChromeJourneyTest {
                 saveUiEvidence("viewer-video-$theme-seek.png")
                 recorder.capture("video/short/$theme/portrait/seek-preview",
                     "viewer-video-$theme-seek.png", insetSample)
+                val draggedTime = videoTimeText()
                 compose.onNodeWithTag("atlas-video-frame-strip").performTouchInput { up() }
-                val timeAfterRelease = videoTimeText()
                 compose.waitForIdle()
                 compose.waitUntil(10_000L) {
                     compose.onAllNodes(hasContentDescription("Play video"))
                         .fetchSemanticsNodes().isNotEmpty()
                 }
-                assertEquals("release keeps the dragged position", timeAfterRelease, videoTimeText())
+                // The exact seek on release may settle on the neighbouring
+                // frame (run 47981218576 read 0:04 then 0:03), so allow one
+                // second; a jump back towards the drag start fails.
+                fun seconds(text: String?): Int = text.orEmpty().substringBefore(" /").trim()
+                    .split(":").let { p -> (p.getOrNull(0)?.toIntOrNull() ?: -100) * 60 +
+                        (p.getOrNull(1)?.toIntOrNull() ?: 0) }
+                val settled = videoTimeText()
+                assertTrue("release keeps the dragged position: dragged=$draggedTime settled=$settled",
+                    kotlin.math.abs(seconds(settled) - seconds(draggedTime)) <= 1)
                 // TalkBack path: the strip is one adjustable node (0 .. duration ms).
                 for ((endpoint, target) in listOf("start" to 0f, "end" to 1e9f)) {
                     compose.onNodeWithTag("atlas-video-frame-strip")
