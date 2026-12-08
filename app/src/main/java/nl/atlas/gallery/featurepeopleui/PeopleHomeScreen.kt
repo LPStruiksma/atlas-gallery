@@ -240,11 +240,9 @@ fun PeopleHomeScreen(
             }
         )
         if (sortSheetOpen) PeopleSortSheet(sortChoice, onSortChoice) { sortSheetOpen = false }
+        if (restoring && tiles.isEmpty()) PeopleRestorationProgress()
         PeopleScanProgress(discovery)
-        if (restoring && tiles.isEmpty()) {
-            PeopleRestorationProgress()
-            return@Column
-        }
+        if (restoring && tiles.isEmpty()) return@Column
         if (filteredTiles.isEmpty()) {
             if (tiles.isNotEmpty()) {
                 AtlasEmptyState(title = "No matching people",
