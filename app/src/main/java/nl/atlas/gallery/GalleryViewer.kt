@@ -152,6 +152,7 @@ fun GalleryViewer(
     timingProbe: ViewerTimingProbe? = null,
     onEdit: ((MediaRecord) -> Boolean)? = null,
     onAiEdit: ((MediaRecord) -> Unit)? = null,
+    onPrint: ((MediaRecord) -> Unit)? = null,
     // Optional immutable catalogue-scoped return anchor. Keep onBack LAST
     // so all existing GalleryViewer(items, uri) { ... } callers retain meaning.
     onExitSettledUri: ((String) -> Unit)? = null,
@@ -184,7 +185,7 @@ fun GalleryViewer(
     // until the next library refresh brings fresh isFavorite values.
     val favouriteOverrides = remember { mutableStateMapOf<String, Boolean>() }
     key(CatalogSourceKey(items), startUri) {
-        GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onExitSettledUri,
+        GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onPrint, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
             favouriteOverrides, photoPeople, swapPerson, access, motionProbe, onViewerTimingUpdated, onBack)
     }
@@ -197,6 +198,7 @@ private fun GalleryViewerSnapshot(
     timingProbe: ViewerTimingProbe?,
     onEdit: ((MediaRecord) -> Boolean)?,
     onAiEdit: ((MediaRecord) -> Unit)?,
+    onPrint: ((MediaRecord) -> Unit)?,
     onExitSettledUri: ((String) -> Unit)?,
     faceSearch: ViewerFaceSearch?,
     faceHighlights: Map<String, List<IndexedFaceBox>>,
@@ -1008,19 +1010,22 @@ private fun GalleryViewerSnapshot(
                 ) {
                     Icon(Icons.Outlined.ImageSearch, "Find similar", tint = Color.White)
                 }
-                // AI Edit is inside the viewer overflow, never another permanent pencil.
-                if (onAiEdit != null && !current.isVideo &&
-                    PhotoEditorHandoff.eligible(current)) Box {
+                // Printing is an explicit platform handoff from the existing viewer menu.
+                // The overflow must not disappear merely because AI Edit is unavailable.
+                val canAiEdit = onAiEdit != null && !current.isVideo &&
+                    PhotoEditorHandoff.eligible(current)
+                if (canAiEdit || (onPrint != null && access == ViewerAccess.LIBRARY &&
+                        !current.isVideo)) Box {
                     IconButton(onClick = { aiEditMenuOpen = true },
                         modifier = Modifier.testTag("atlas-viewer-more")) {
                         Icon(Icons.Filled.MoreVert, "More photo actions", tint = Color.White)
                     }
                     DropdownMenu(expanded = aiEditMenuOpen,
                         onDismissRequest = { aiEditMenuOpen = false }) {
-                        DropdownMenuItem(
+                        if (canAiEdit) DropdownMenuItem(
                             text = { Text("AI Edit") },
                             modifier = Modifier.testTag("atlas-viewer-ai-edit"),
-                            onClick = { aiEditMenuOpen = false; onAiEdit(current) })
+                            onClick = { aiEditMenuOpen = false; onAiEdit?.invoke(current) })
                         // IDS-11 (#478): directly under AI Edit, only for a supported
                         // still image (hidden, never greyed out, until that is known).
                         val swapPort = swapPerson
@@ -1028,10 +1033,15 @@ private fun GalleryViewerSnapshot(
                             value = false
                             value = swapPort?.eligible?.invoke(current) == true
                         }
-                        if (swapPort != null && swapOk) DropdownMenuItem(
+                        if (canAiEdit && swapPort != null && swapOk) DropdownMenuItem(
                             text = { Text("Swap person") },
                             modifier = Modifier.testTag("atlas-viewer-swap-person"),
                             onClick = { aiEditMenuOpen = false; swapPort.open(current) })
+                        if (onPrint != null && access == ViewerAccess.LIBRARY && !current.isVideo)
+                            DropdownMenuItem(
+                                text = { Text("Print") },
+                                modifier = Modifier.testTag("atlas-viewer-print"),
+                                onClick = { aiEditMenuOpen = false; onPrint(current) })
                     }
                 }
                 if (access.details) IconButton(
