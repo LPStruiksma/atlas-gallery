@@ -27,8 +27,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.withAnimatorScale
-import org.junit.After
-import org.junit.Before
+import org.junit.rules.ExternalResource
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -56,10 +55,15 @@ class MotionTourEvidenceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private var videoUri: Uri? = null
     private var videoFile: File? = null
+    private val syntheticVideoFixture = object : ExternalResource() {
+        override fun before() = createSyntheticVideoFixture()
+        override fun after() = removeSyntheticVideoFixture()
+    }
     @get:Rule val chain: RuleChain =
-        RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)
+        RuleChain.outerRule(S24DisplayRule()).around(fixtures)
+            .around(syntheticVideoFixture).around(compose)
 
-    @Before fun createSyntheticVideoFixture() {
+    private fun createSyntheticVideoFixture() {
         val file = File.createTempFile("atlas-flow-ev-1593-", ".mp4", context.cacheDir)
         videoFile = file
         try {
@@ -84,6 +88,11 @@ class MotionTourEvidenceTest {
                 "Synthetic motion-tour video publication updated $published rows for $uri"
             }
         } catch (failure: Throwable) {
+            try {
+                removeSyntheticVideoFixture()
+            } catch (cleanupFailure: Throwable) {
+                failure.addSuppressed(cleanupFailure)
+            }
             Log.e("ATLAS_MOTION_TOUR", "Synthetic video fixture creation failed", failure)
             throw AssertionError(
                 "Synthetic motion-tour video fixture creation failed: ${Log.getStackTraceString(failure)}",
@@ -92,7 +101,7 @@ class MotionTourEvidenceTest {
         }
     }
 
-    @After fun removeSyntheticVideoFixture() {
+    private fun removeSyntheticVideoFixture() {
         videoUri?.let { uri ->
             val deleted = context.contentResolver.delete(uri, null, null)
             check(deleted == 1 || deleted == 0) {
