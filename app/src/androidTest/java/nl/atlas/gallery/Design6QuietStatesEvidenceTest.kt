@@ -68,9 +68,10 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
 /**
- * DESIGN-6 #136: real production composables with synthetic, grant-free UI
- * state. These are not MainActivity permission or MediaStore integration tests.
- * Each screenshot uses the owner's 1080x2340 display rule. No personal data.
+ * DESIGN-6 #136: real production composables with synthetic UI state.
+ * The Photos partial-access case uses five test-owned MediaStore PNGs; this is
+ * not a MainActivity permission-flow test. Every screenshot uses the S24+
+ * 1080x2340 display rule. No personal data.
  */
 private data class Design6InsetEvidence(
     val layoutAtUptimeMs: Long,
