@@ -5,11 +5,11 @@ import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
 import android.net.Uri
 import android.os.Build
-import android.os.SystemClock
 import android.provider.Settings
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.matchParentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -137,6 +137,7 @@ internal fun AnimatedViewerImage(media: MediaRecord, modifier: Modifier = Modifi
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var drawable by remember(media.uri) { mutableStateOf<AnimatedImageDrawable?>(null) }
+    var failed by remember(media.uri) { mutableStateOf(false) }
     var requested by remember(media.uri) { mutableStateOf(false) }
     var foreground by remember { mutableStateOf(
         owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
@@ -154,6 +155,7 @@ internal fun AnimatedViewerImage(media: MediaRecord, modifier: Modifier = Modifi
                 decodeAnimated(context.applicationContext, media)
             }
             drawable = loaded
+            failed = loaded == null
         } else {
             drawable?.stop()
             drawable = null
