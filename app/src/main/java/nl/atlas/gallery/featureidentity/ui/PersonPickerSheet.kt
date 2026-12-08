@@ -46,8 +46,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Button
 import nl.atlas.gallery.featuredesign.AtlasLoadingArc
 import nl.atlas.gallery.featuredesign.AtlasSelectionSphere
 import androidx.compose.ui.text.TextStyle
@@ -158,11 +157,12 @@ private fun PeopleNotReadyCard(onTryAgain: () -> Unit, onChoose: () -> Unit) {
             Text("People is still sorting faces. Try again in a moment, or choose photos yourself.",
                 fontSize = 14.sp)
             Spacer(Modifier.height(12.dp))
-            FilledTonalButton(onTryAgain, Modifier.fillMaxWidth().height(48.dp).testTag("swap-people-not-ready-retry")) {
+            // Same button pair as the S6 setup sheet: filled primary, then a text button.
+            Button(onTryAgain, Modifier.fillMaxWidth().height(48.dp).testTag("swap-people-not-ready-retry")) {
                 Text("Try again")
             }
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onChoose, Modifier.fillMaxWidth().height(48.dp).testTag("swap-people-not-ready-choose")) {
+            TextButton(onChoose, Modifier.fillMaxWidth().height(48.dp).testTag("swap-people-not-ready-choose")) {
                 Text("Choose photos")
             }
         }
