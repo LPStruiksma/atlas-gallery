@@ -2683,7 +2683,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // grant and actual LazyGrid item count BEFORE moving the destination.
     LaunchedEffect(pendingViewerReturn, viewerUri, CatalogSourceKey(visible),
         tab, personFilter, originalProportions, timelineEnabled, sort,
-        grants, awaitingScopedRefresh, publishedGallery.epoch) {
+        grants, awaitingScopedRefresh, publishedGallery.epoch, viewerReturnScope,
+        sortPending, scopedPending, albumSelectionPending) {
         val request = pendingViewerReturn ?: return@LaunchedEffect
         if (viewerUri != null) return@LaunchedEffect
         if (sortPending || scopedPending || albumSelectionPending) return@LaunchedEffect
