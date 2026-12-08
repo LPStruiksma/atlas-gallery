@@ -154,6 +154,11 @@ internal class CoOccurrenceStoreAdapter(
             }
             return unavailable(code, "post-query-token", detail, rows.size, unresolvedMediaRows)
         }
+        if (!current.token.publicationServable) return unavailable(
+            "PUBLICATION_NOT_SERVABLE", "post-query-publication",
+            "The People publication became unservable while the co-occurrence query was in progress.",
+            rows.size, unresolvedMediaRows
+        )
         if (!scopeValid()) return unavailable(
             "SCOPE_PROVIDER_CHANGED", "post-query-scope",
             "The live People permission or media-provider snapshot changed before graph publication.",
