@@ -13,6 +13,8 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.provider.MediaStore
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -100,80 +102,112 @@ abstract class BrandV01ViewerJourney(private val dark: Boolean, private val font
         .around(DisplayPrefsRule(dark, fontScale)).around(fixtures).around(compose)
 
     private val suffix get() = "${if (dark) "dark" else "light"}-${(fontScale * 100).toInt()}"
+    private var traceStartMs = 0L
 
-    private fun shot(name: String) {
-        compose.awaitScreenStill("v01-785-$name-$suffix")
-        saveUiEvidence("v01-785-$name-$suffix.png")
+    private fun checkpoint(stage: String) {
+        val elapsedMs = SystemClock.elapsedRealtime() - traceStartMs
+        Log.i("ATLAS_V01_1632", "stage=$stage suffix=$suffix elapsedMs=$elapsedMs")
+    }
+
+    private inline fun <T> traced(stage: String, action: () -> T): T {
+        checkpoint("$stage:start")
+        try {
+            return action().also { checkpoint("$stage:end") }
+        } catch (failure: Throwable) {
+            Log.e("ATLAS_V01_1632", "stage=$stage:failed suffix=$suffix", failure)
+            throw failure
+        }
+    }
+
+    private fun shot(name: String) = traced("shot:$name") {
+        traced("shot:$name:screen-still") { compose.awaitScreenStill("v01-785-$name-$suffix") }
+        traced("shot:$name:save") { saveUiEvidence("v01-785-$name-$suffix.png") }
     }
 
     @Test fun viewerChromeAndFilmstrip() {
-        val v = V01Viewer(compose, fixtures)
-        v.open(fixtures.photos[0])
+        traceStartMs = SystemClock.elapsedRealtime()
+        checkpoint("test:entered-after-fixtures-and-compose-rule")
+        val v = V01Viewer(compose, fixtures) { checkpoint(it) }
+        traced("viewer:open") { v.open(fixtures.photos[0]) }
 
         // a: chrome revealed. Plain glyphs on top, one lapis slab at the bottom.
-        v.assertOneCurrentMarker()
-        v.assertTargets("atlas-back", "atlas-viewer-find-similar", "atlas-viewer-more",
+        traced("revealed:marker") { v.assertOneCurrentMarker() }
+        traced("revealed:targets") { v.assertTargets("atlas-back", "atlas-viewer-find-similar", "atlas-viewer-more",
             "atlas-viewer-details-open", "atlas-viewer-favourite", "atlas-edit-photo",
-            "atlas-share-media", "atlas-viewer-trash")
-        compose.waitForNode(hasTestTag("atlas-viewer-action-slab"))
+            "atlas-share-media", "atlas-viewer-trash") }
+        traced("revealed:action-slab") { compose.waitForNode(hasTestTag("atlas-viewer-action-slab")) }
         shot("revealed")
 
         // b: one tap on the photo hides chrome and filmstrip; another brings them back.
-        compose.tap(hasTestTag("atlas-viewer")) { !compose.exists(hasTestTag("atlas-viewer-top-chrome")) }
-        compose.awaitThat("the filmstrip to hide with the chrome") {
-            !compose.exists(hasTestTag("atlas-filmstrip"))
+        traced("hidden:tap") { compose.tap(hasTestTag("atlas-viewer")) { !compose.exists(hasTestTag("atlas-viewer-top-chrome")) } }
+        traced("hidden:filmstrip") {
+            compose.awaitThat("the filmstrip to hide with the chrome") {
+                !compose.exists(hasTestTag("atlas-filmstrip"))
+            }
         }
         shot("hidden")
         // shot() waited for a still screen (>= 500 ms), so the next tap is not a double tap.
-        compose.tap(hasTestTag("atlas-viewer")) { compose.exists(hasTestTag("atlas-viewer-top-chrome")) }
-        compose.waitForNode(hasTestTag("atlas-filmstrip"))
+        traced("restore:tap") { compose.tap(hasTestTag("atlas-viewer")) { compose.exists(hasTestTag("atlas-viewer-top-chrome")) } }
+        traced("restore:filmstrip") { compose.waitForNode(hasTestTag("atlas-filmstrip")) }
 
         // c: More holds the existing AI Edit and Swap person, on 56 dp rows.
-        compose.tap(hasTestTag("atlas-viewer-more")) { compose.exists(hasTestTag("atlas-viewer-ai-edit")) }
-        compose.waitForNode(hasTestTag("atlas-viewer-swap-person"), 20_000L)
-        v.assertMenuRows("atlas-viewer-ai-edit", "atlas-viewer-swap-person")
+        traced("more:tap") { compose.tap(hasTestTag("atlas-viewer-more")) { compose.exists(hasTestTag("atlas-viewer-ai-edit")) } }
+        traced("more:swap-row") { compose.waitForNode(hasTestTag("atlas-viewer-swap-person"), 20_000L) }
+        traced("more:rows") { v.assertMenuRows("atlas-viewer-ai-edit", "atlas-viewer-swap-person") }
         shot("more")
         // A real Back key goes to the focused popup and closes only the menu (run
         // 47913847084: the activity's back dispatcher skipped the popup and left the viewer).
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-        compose.awaitThat("the More menu to close") { !compose.exists(hasTestTag("atlas-viewer-ai-edit")) }
-        compose.waitForNode(hasTestTag("atlas-viewer-top-chrome"))
+        traced("more:back-key") { InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK) }
+        traced("more:closed") { compose.awaitThat("the More menu to close") { !compose.exists(hasTestTag("atlas-viewer-ai-edit")) } }
+        traced("more:top-chrome") { compose.waitForNode(hasTestTag("atlas-viewer-top-chrome")) }
 
         // e: a tap on the neighbouring strip item moves the ring and sphere with it.
         // (Item order comes from MediaStore dates, so the neighbour is found from the counter.)
-        compose.awaitScreenStill("v01-785-before-strip-tap-$suffix")
-        v.tapNeighbour()
-        v.assertOneCurrentMarker()
+        traced("neighbour:before-still") { compose.awaitScreenStill("v01-785-before-strip-tap-$suffix") }
+        traced("neighbour:tap") { v.tapNeighbour() }
+        traced("neighbour:marker") { v.assertOneCurrentMarker() }
         shot("strip-tap")
 
         // d: a video. Seek row on a scrim, no More (AI Edit is photo-only). Run 47930326572:
         // the media scanner re-dates the generated clip, so find it by its label, not by place.
-        compose.awaitScreenStill("v01-785-before-video-tap-$suffix")
-        val video = v.videoStripTag()
-        v.stripTap(video) { v.counter()?.startsWith("${video.removePrefix("atlas-thumbnail-").toInt() + 1} of ") == true }
-        compose.waitForNode(hasTestTag("atlas-video-controls"), 30_000L)
-        compose.awaitThat("More to be absent on a video") { !compose.exists(hasTestTag("atlas-viewer-more")) }
-        v.assertOneCurrentMarker()
-        v.assertTargets("atlas-back", "atlas-viewer-details-open", "atlas-video-play-pause",
-            "atlas-viewer-favourite", "atlas-share-media", "atlas-viewer-trash")
+        traced("video:before-still") { compose.awaitScreenStill("v01-785-before-video-tap-$suffix") }
+        val video = traced("video:find-strip") { v.videoStripTag() }
+        traced("video:tap") { v.stripTap(video) { v.counter()?.startsWith("${video.removePrefix("atlas-thumbnail-").toInt() + 1} of ") == true } }
+        traced("video:controls") { compose.waitForNode(hasTestTag("atlas-video-controls"), 30_000L) }
+        traced("video:no-more") { compose.awaitThat("More to be absent on a video") { !compose.exists(hasTestTag("atlas-viewer-more")) } }
+        traced("video:marker") { v.assertOneCurrentMarker() }
+        traced("video:targets") { v.assertTargets("atlas-back", "atlas-viewer-details-open", "atlas-video-play-pause",
+            "atlas-viewer-favourite", "atlas-share-media", "atlas-viewer-trash") }
         shot("video")
+        checkpoint("test:complete")
     }
 }
 
 /** Shared steps over the real app: open a photo, read the counter, check geometry. */
 private class V01Viewer(
     private val compose: androidx.compose.ui.test.junit4.AndroidComposeTestRule<*, MainActivity>,
-    private val fixtures: V01Fixtures
+    private val fixtures: V01Fixtures,
+    private val checkpoint: (String) -> Unit = {}
 ) {
     fun open(uri: Uri) {
+        checkpoint("open:nav:start")
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
+        checkpoint("open:nav:end")
         val tile = hasTestTag("atlas-timeline-media-${ContentUris.parseId(uri)}")
+        checkpoint("open:tile:start")
         compose.waitForNode(tile)
+        checkpoint("open:tile:end")
+        checkpoint("open:tap:start")
         compose.tap(tile) { compose.exists(hasTestTag("atlas-filmstrip-sphere"), useUnmergedTree = true) }
+        checkpoint("open:tap:end")
+        checkpoint("open:chrome:start")
         compose.waitForNode(hasTestTag("atlas-viewer-top-chrome"))
+        checkpoint("open:chrome:end")
+        checkpoint("open:counter:start")
         compose.awaitThat("the viewer to list all ${fixtures.count} items") {
             counter()?.endsWith(" of ${fixtures.count}") == true
         }
+        checkpoint("open:counter:end")
     }
 
     fun counter(): String? = compose.onAllNodesWithTag("atlas-photo-counter").fetchSemanticsNodes()
