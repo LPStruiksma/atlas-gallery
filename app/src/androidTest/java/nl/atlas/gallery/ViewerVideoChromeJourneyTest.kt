@@ -380,6 +380,11 @@ class ViewerVideoChromeJourneyTest {
             awaitFrameStrip()
             compose.onNodeWithTag("atlas-video-frame-strip").performSemanticsAction(
                 androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(2_000f) }
+            // The render shows the strip with its own frames, not placeholders.
+            compose.waitUntil(15_000L) {
+                compose.onAllNodesWithTag("atlas-video-frame-image-0", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
             compose.waitForIdle()
             saveUiEvidence("viewer-video-save-frame-ready.png")
             compose.onNodeWithTag("atlas-video-save-frame").performClick()

@@ -344,7 +344,8 @@ internal fun ViewerVideoFrameStrip(
                     // thumbnail, but only from memory: three more decodes of the
                     // same file would compete with the player for a decoder.
                     if (frame != null) Image(frame, contentDescription = null,
-                        modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        modifier = Modifier.fillMaxSize().testTag("atlas-video-frame-image-$i"),
+                        contentScale = ContentScale.Crop)
                     else StripCachedPreview(media, Modifier.fillMaxSize(), thumbnailPixels,
                         decodeIfMissing = false)
                 }
