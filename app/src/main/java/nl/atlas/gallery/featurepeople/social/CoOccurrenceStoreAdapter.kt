@@ -165,21 +165,60 @@ internal class CoOccurrenceStoreAdapter(
             rows.size, unresolvedMediaRows
         )
 
-        return try {
-            CoOccurrenceResult.Available(
-                CoOccurrenceGraph.build(CoOccurrenceSnapshot(token, rows))
-            )
+        val graph = try {
+            CoOccurrenceGraph.build(CoOccurrenceSnapshot(token, rows))
         } catch (error: IllegalArgumentException) {
             val trace = java.io.StringWriter().also {
                 error.printStackTrace(java.io.PrintWriter(it))
             }.toString()
-            unavailable(
+            return unavailable(
                 "PROJECTION_FAILURE", "graph-build",
                 "The authorized co-occurrence rows violated the graph contract: " +
                     "${error.javaClass.name}: ${error.message ?: "no message"}\n$trace",
                 rows.size, unresolvedMediaRows
             )
         }
+
+        // Graph construction sorts and indexes the bounded snapshot and may take
+        // meaningful time. Revalidate AGAIN after that work, immediately before
+        // returning; the earlier check only avoids spending CPU on an already-stale
+        // snapshot and is not the final authorization gate.
+        if (!scopeValid()) return unavailable(
+            "SCOPE_PROVIDER_CHANGED", "post-graph-scope",
+            "The live People permission or media-provider snapshot changed during graph construction.",
+            rows.size, unresolvedMediaRows
+        )
+        val afterGraph = store.coOccurrenceProjection(permissionEpoch, includeRows = false)
+        if (afterGraph is CoOccurrenceStoreProjection.Unavailable) {
+            return afterGraph.failure.asUnavailable()
+        }
+        afterGraph as CoOccurrenceStoreProjection.Available
+        val afterGraphToken = CoOccurrenceToken(
+            afterGraph.token.permissionEpoch, afterGraph.token.modelVersion,
+            afterGraph.token.reviewGeneration
+        )
+        if (afterGraphToken != token) {
+            val (code, detail) = when {
+                afterGraphToken.authorizationEpoch != token.authorizationEpoch ->
+                    "AUTHORIZATION_EPOCH" to "The active permission epoch changed during graph construction."
+                afterGraphToken.modelVersion != token.modelVersion ->
+                    "MODEL_VERSION" to "The active embedding model changed during graph construction."
+                else -> "REVIEW_GENERATION" to
+                    "The People review/publication generation changed during graph construction."
+            }
+            return unavailable(code, "post-graph-token", detail, rows.size, unresolvedMediaRows)
+        }
+        if (!afterGraph.token.publicationServable) return unavailable(
+            "PUBLICATION_NOT_SERVABLE", "post-graph-publication",
+            "The People publication became unservable during graph construction.",
+            rows.size, unresolvedMediaRows
+        )
+        if (!scopeValid()) return unavailable(
+            "SCOPE_PROVIDER_CHANGED", "post-graph-return",
+            "The live People permission or media-provider snapshot changed before the graph was returned.",
+            rows.size, unresolvedMediaRows
+        )
+        return CoOccurrenceResult.Available(graph)
     }
 
     private fun CoOccurrenceStoreFailure.asUnavailable() =
