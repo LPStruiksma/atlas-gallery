@@ -143,6 +143,10 @@ internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, ma
             Text("Choose 3 to 12 photos of one person. ${pick.chosen.size} chosen.", fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).testTag("swap-choose-count"))
+            if (pick.loading) Text("Loading your photos", modifier = Modifier.padding(horizontal = 24.dp))
+            if (!pick.loading && pick.photos.isEmpty()) Text("No photos to choose from.", modifier = Modifier.padding(horizontal = 24.dp))
+            pick.message?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp).testTag("swap-choose-message")) }
             LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxWidth().weight(1f).testTag("swap-choose-grid"),
                 contentPadding = PaddingValues(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -150,8 +154,12 @@ internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, ma
                     val chosen = pick.chosen.any { it.first.id == photo.id }
                     Box(Modifier.fillMaxWidth().aspectRatio(1f).clickable { machine.togglePick(photo) }
                         .testTag("swap-choose-photo").semantics { this.selected = chosen }) {
-                        FaceCropImage(photo.image, null, Modifier.fillMaxSize().then(if (chosen) Modifier.padding(8.dp)
-                            .clip(RoundedCornerShape(8.dp)) else Modifier))
+                        if (photo.image.path.startsWith("content:")) {
+                            androidx.compose.material3.Text("Photo", modifier = Modifier.align(Alignment.Center))
+                        } else {
+                            FaceCropImage(photo.image, null, Modifier.fillMaxSize().then(if (chosen) Modifier.padding(8.dp)
+                                .clip(RoundedCornerShape(8.dp)) else Modifier))
+                        }
                         Box(Modifier.align(Alignment.TopStart).padding(6.dp).size(24.dp).clip(CircleShape)
                             .background(if (chosen) MaterialTheme.colorScheme.primary else SwapColors.Scrim)
                             .border(1.5.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
