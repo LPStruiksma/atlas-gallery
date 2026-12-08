@@ -60,7 +60,7 @@ class MotionTourEvidenceTest {
         nameOf = { step, taken ->
             val day = java.time.Instant.ofEpochMilli(taken)
                 .atZone(ZoneId.systemDefault()).toLocalDate()
-            "IMG_${day.toString().replace("-", "")}_FLOW_EV_$step.png"
+            "IMG_${day.toString().replace("-", "")}_120000_FLOW_EV_$step.png"
         },
         // The real Stories planner requires at least three On-this-day items
         // from previous years. Twelve consecutive recent dates produce an
