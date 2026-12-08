@@ -21,7 +21,7 @@ class GallerySemanticNavigationTest {
             GalleryPage.SearchResults("query-snapshot"))
         for (page in pages) {
             val root = GalleryNavigation(listOf(photos))
-            val child = GalleryRoute(page, "child-${page::class.simpleName}")
+            val child = GalleryRoute(page, "child-$page")
             val pushed = reduceGalleryNavigation(root, GalleryNavigationIntent.Push(child))
             assertEquals("push of $page", GalleryDirection.FORWARD, pushed.direction)
             assertEquals(1, pushed.navigation.depth)
