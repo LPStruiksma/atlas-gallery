@@ -1,0 +1,212 @@
+<!doctype html>
+<!--
+  SWAP-P1E (#1298): PROPOSED "Choose photos" chooser state frames for #1202.
+  Wireframes drawn in HTML, NOT Compose renders. Synthetic imagery only (faces and scenes drawn
+  as SVG in this file). Quiet Frame v3 tokens (docs/design/QUIET_FRAME.md). One frame per
+  ?f=<id>; ?theme=dark; ?font=2 for 200 % font; ?ann=0 hides annotations.
+  Viewport 384 x 832 dp at deviceScaleFactor 2.8125 = S24+ 1080 x 2340 px.
+-->
+<html><head><meta charset="utf-8"><title>loading</title>
+<style>
+@font-face{font-family:"Funnel Sans";src:url("../../../../app/src/main/res/font/funnel_sans.ttf")}
+@font-face{font-family:"Funnel Display";src:url("../../../../app/src/main/res/font/funnel_display.ttf")}
+:root{--ground:#FFFFFF;--mist:#F2F3F8;--ink:#0E1030;--ink2:#5A5F7A;--fill:#2639C9;--btext:#2639C9;--on:#FFFFFF;--on2:#DCE1FF;--line:#DADCE8;--scrim:rgba(14,16,48,.45);--f:1}
+:root.dark{--ground:#000000;--mist:#14152A;--ink:#F2F3F8;--ink2:#9AA0B8;--fill:#3448E0;--btext:#8C9BFF;--line:#2A2C48;--scrim:rgba(0,0,0,.6)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:384px;height:832px;overflow:hidden;background:var(--ground);color:var(--ink);font-family:"Funnel Sans",sans-serif}
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--ground)}
+.status{height:36px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 20px;font-size:13px;font-weight:600}
+.nav{height:24px;flex:none;display:flex;align-items:center;justify-content:center}
+.nav i{width:108px;height:4px;border-radius:2px;background:var(--ink);opacity:.5}
+.top{flex:none;display:flex;align-items:center;min-height:64px;padding:0 4px 0 4px;gap:4px}
+.icon{width:48px;height:48px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:24px;font-size:22px;color:var(--ink)}
+.ttl{flex:1;min-width:0}
+.ttl b{display:block;font-family:"Funnel Display";font-weight:700;font-size:calc(22px*var(--f));line-height:1.2;letter-spacing:-.03em;color:var(--btext)}
+.ttl span{display:block;font-size:calc(14px*var(--f));line-height:1.4;color:var(--ink2)}
+.search{flex:none;margin:4px 16px 8px;min-height:48px;border-radius:24px;background:var(--mist);display:flex;align-items:center;gap:10px;padding:0 6px 0 16px;font-size:calc(16px*var(--f));color:var(--ink2)}
+.search .q{flex:1;color:var(--ink)}
+.search .ph{flex:1}
+.caret{display:inline-block;width:2px;height:1.1em;background:var(--fill);vertical-align:-3px;margin-left:1px}
+.tabs{flex:none;display:flex;gap:8px;margin:0 16px 8px;padding:0;background:var(--mist);border-radius:26px}
+.tab{flex:1;min-height:48px;border-radius:22px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:calc(14px*var(--f));color:var(--ink2)}
+.tab.on{background:var(--fill);color:var(--on)}
+.body{flex:1;min-height:0;overflow:hidden;position:relative}
+.sec{display:flex;align-items:baseline;justify-content:space-between;padding:12px 16px 8px;gap:8px}
+.sec b{font-size:calc(18px*var(--f));line-height:1.33;font-weight:600}
+.sec{flex-wrap:wrap}
+.sec span{font-size:calc(14px*var(--f));color:var(--ink2)}
+.date{position:relative;padding:10px 16px 8px;font-size:calc(16px*var(--f));font-weight:600;background:var(--ground)}
+.date.sticky{box-shadow:0 1px 0 var(--line)}
+.strip{display:flex;gap:2px;padding:0 16px;overflow:hidden}
+.strip .t{width:104px;height:104px;flex:none;border-radius:8px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:2px}
+.t{position:relative;aspect-ratio:1;overflow:hidden;background:var(--mist)}
+.t svg{width:100%;height:100%;display:block}
+.t.dim svg{opacity:.38}
+.t.sel svg{transform:scale(.86);border-radius:8px}
+.t.flag{outline:3px solid #C62828;outline-offset:-3px}
+.sph{position:absolute;left:6px;top:6px;width:26px;height:26px;border-radius:13px;border:2px solid #fff;background:rgba(14,16,48,.35)}
+.sel .sph{background:var(--fill);color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.sk{background:var(--mist);aspect-ratio:1}
+.scrub{position:absolute;right:5px;width:46px;height:46px;border-radius:23px;outline:1px solid transparent;background:var(--fill);color:var(--on);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;font-weight:700;line-height:1.1;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.years{position:absolute;right:58px;top:8px;bottom:8px;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;font-size:12px;font-weight:600;color:var(--ink2)}
+.years span{background:var(--ground);padding:1px 6px;border-radius:8px}
+.years .cur{color:var(--on);background:var(--fill)}
+.bar{flex:none;border-top:1px solid var(--line);background:var(--ground);padding:8px 16px 8px;display:flex;flex-direction:column;gap:6px}
+.tray{display:flex;gap:6px;overflow:hidden;min-height:48px}
+.tray .t{width:48px;height:48px;flex:none;border-radius:8px}
+.tray .x{position:absolute;right:0;top:0;width:18px;height:18px;border-radius:9px;background:rgba(14,16,48,.7);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center}
+.row{display:flex;align-items:center;gap:12px}
+.count{flex:1;font-size:calc(14px*var(--f));line-height:1.4;color:var(--ink2)}
+.count b{color:var(--ink);font-weight:600}
+.btn{min-height:48px;min-width:96px;padding:0 24px;border-radius:24px;background:var(--fill);color:var(--on);font-weight:600;font-size:calc(15px*var(--f));display:flex;align-items:center;justify-content:center;flex:none}
+.btn.off{background:var(--mist);color:var(--ink2)}
+.btn.text{background:none;color:var(--btext);min-width:64px;padding:0 12px}
+.btn.tonal{background:var(--mist);color:var(--btext)}
+.center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:0 32px;text-align:center}
+.center p{font-size:calc(15px*var(--f));line-height:1.47}
+.center p.s{font-size:calc(14px*var(--f));color:var(--ink2)}
+.toast{position:absolute;left:16px;right:16px;bottom:12px;min-height:48px;border-radius:22px;background:var(--ink);color:var(--ground);display:flex;align-items:center;gap:8px;padding:8px 8px 8px 16px;font-size:calc(14px*var(--f));line-height:1.4}
+.toast span{flex:1}
+.toast .btn.text{color:var(--on2)}
+:root.dark .toast .btn.text{color:var(--fill)}
+.menu{position:absolute;right:8px;top:92px;width:260px;border-radius:16px;background:var(--ground);box-shadow:0 6px 24px rgba(0,0,0,.28);padding:8px 0;z-index:5}
+:root.dark .menu{background:var(--mist)}
+.menu .h{padding:8px 16px;font-size:13px;font-weight:600;color:var(--ink2)}
+.menu .i{min-height:48px;display:flex;align-items:center;gap:12px;padding:0 16px;font-size:calc(15px*var(--f))}
+.menu .i .c{width:20px;color:var(--btext);font-weight:700}
+.sheetwrap{position:absolute;inset:0;background:var(--scrim);display:flex;flex-direction:column;justify-content:flex-end;z-index:6}
+.sheet{background:var(--ground);border-radius:22px 22px 0 0;padding:8px 16px 0}
+:root.dark .sheet{background:var(--mist)}
+.handle{width:32px;height:4px;border-radius:2px;background:var(--ink2);opacity:.5;margin:6px auto 12px}
+.dialog{position:absolute;left:24px;right:24px;top:50%;transform:translateY(-50%);background:var(--ground);border-radius:22px;padding:24px 24px 12px;z-index:7}
+:root.dark .dialog{background:var(--mist)}
+.dialog h3{font-size:calc(20px*var(--f));line-height:1.3;font-weight:600;margin-bottom:12px}
+.dialog p{font-size:calc(15px*var(--f));line-height:1.47;color:var(--ink2)}
+.acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;flex-wrap:wrap}
+.albums{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:8px 16px}
+.album .t{border-radius:22px}
+.album b{display:block;font-size:calc(15px*var(--f));font-weight:600;margin-top:6px}
+.album span{font-size:calc(14px*var(--f));color:var(--ink2)}
+.kbd{flex:none;height:292px;background:#D3D6DE;display:flex;flex-direction:column;gap:9px;padding:10px 4px 8px}
+:root.dark .kbd{background:#1B1C26}
+.kbd .r{display:flex;gap:5px;justify-content:center}
+.kbd .k{width:33px;height:46px;border-radius:6px;background:#fff;display:flex;align-items:center;justify-content:center;font-size:19px;color:#111}
+:root.dark .kbd .k{background:#3A3B46;color:#eee}
+.kbd .k.w{width:52px;font-size:13px}.kbd .k.sp{width:170px}
+/* annotations */
+.ann{position:absolute;z-index:100;pointer-events:none}
+.badge{width:26px;height:26px;border-radius:13px;background:#E0007A;color:#fff;font:700 14px/26px "Funnel Sans";text-align:center;box-shadow:0 0 0 2px #fff}
+.tt{outline:1.5px dashed #E0007A;outline-offset:-1px}
+.inset{background:repeating-linear-gradient(135deg,rgba(224,0,122,.16) 0 6px,transparent 6px 12px);color:#E0007A;font:700 10px "Funnel Sans";display:flex;align-items:center;padding-left:6px}
+.tag{position:absolute;left:0;right:0;top:36px;z-index:99;display:none}
+.wf{position:absolute;left:8px;top:6px;z-index:101;background:#E0007A;color:#fff;font:700 10px/16px "Funnel Sans";padding:0 6px;border-radius:8px}
+</style></head><body>
+<div id="app"></div>
+<script>
+const P=new URLSearchParams(location.search);
+const F=P.get('f'), ANN=P.get('ann')!=='0', FONT=+(P.get('font')||1);
+if(P.get('theme')==='dark')document.documentElement.classList.add('dark');
+document.documentElement.style.setProperty('--f',FONT);
+const W=384,H=832;
+// ---- synthetic imagery (seeded, drawn here; no photo of anyone) ----
+function rng(s){let x=(s*2654435761)>>>0||1;return()=>((x=(x^(x<<13))>>>0,x=(x^(x>>>17))>>>0,x=(x^(x<<5))>>>0)/4294967296)}
+const SKIN=['#E0AC8C','#C68863','#8D5A3B','#F1C7A5','#B07250','#6B4128'];
+const HAIR=['#2B1D14','#5A3A22','#C9A15B','#1A1A1A','#8A4B2A','#D9D2C5'];
+const BG=['#7FA6C9','#9CC3A1','#E3C18A','#B9A3D0','#86B9B5','#D69C8A','#A7B4C2'];
+function face(r,cx,cy,s){const sk=SKIN[r()*SKIN.length|0],ha=HAIR[r()*HAIR.length|0];
+return `<ellipse cx="${cx}" cy="${cy-s*.18}" rx="${s*.5}" ry="${s*.5}" fill="${ha}"/><ellipse cx="${cx}" cy="${cy}" rx="${s*.36}" ry="${s*.46}" fill="${sk}"/>`+
+`<ellipse cx="${cx-s*.14}" cy="${cy-s*.06}" rx="${s*.05}" ry="${s*.04}" fill="#222"/><ellipse cx="${cx+s*.14}" cy="${cy-s*.06}" rx="${s*.05}" ry="${s*.04}" fill="#222"/>`+
+`<path d="M${cx-s*.12} ${cy+s*.2} Q${cx} ${cy+s*.29} ${cx+s*.12} ${cy+s*.2}" stroke="#7A3B3B" stroke-width="${s*.04}" fill="none" stroke-linecap="round"/>`+
+`<rect x="${cx-s*.5}" y="${cy+s*.5}" width="${s}" height="${s}" rx="${s*.3}" fill="${BG[(r()*BG.length|0)]}" opacity=".9"/>`}
+function img(seed,kind){const r=rng(seed+7);const bg=BG[r()*BG.length|0];let g=`<rect width="100" height="100" fill="${bg}"/>`;
+ if(kind==='scene'){g=`<rect width="100" height="100" fill="#9CC8E8"/><circle cx="${20+r()*60}" cy="22" r="9" fill="#F6D776"/><path d="M0 70 Q30 ${45+r()*15} 60 66 T100 60 V100 H0Z" fill="${['#6E9E5B','#C8B07A','#5B7E9E'][r()*3|0]}"/><path d="M0 85 Q50 72 100 84 V100 H0Z" fill="#4E7A45" opacity=".8"/>`}
+ else if(kind==='group'){g+=face(r,30,52,34)+face(r,70,50,34)}
+ else if(kind==='small'){g+=face(r,50,64,18)+`<rect y="80" width="100" height="20" fill="#C8B07A"/>`}
+ else if(kind==='ana'){g=`<rect width="100" height="100" fill="${bg}"/>`;const sk='#C68863';g+=`<ellipse cx="50" cy="40" rx="27" ry="27" fill="#2B1D14"/><ellipse cx="50" cy="50" rx="19" ry="25" fill="${sk}"/><ellipse cx="43" cy="46" rx="2.6" ry="2" fill="#222"/><ellipse cx="57" cy="46" rx="2.6" ry="2" fill="#222"/><path d="M44 61 Q50 66 56 61" stroke="#7A3B3B" stroke-width="2" fill="none"/><rect x="24" y="76" width="52" height="40" rx="16" fill="#E05A47"/>`}
+ else g+=face(r,50,52,44);
+ return `<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">${g}</svg>`}
+function kindOf(i){if(ANA_IDS.has(i))return 'ana';const k=i%11;return k===3||k===8?'scene':k===5?'group':k===9?'small':'face'}
+function tile(i,o={}){const cls=['t',o.sel?'sel':'',o.dim?'dim':'',o.flag?'flag':'',o.cls||''].join(' ');
+ return `<div class="${cls}" ${o.a?`data-ann="${o.a}"`:''}>${img(i,o.kind||kindOf(i))}${o.noSph?'':`<div class="sph">${o.sel||''}</div>`}</div>`}
+function grid(start,n,sel={},o={}){let s='<div class="grid">';for(let i=0;i<n;i++){const id=start+i;s+=tile(id,{sel:sel[id],dim:o.dimAll&&!sel[id],flag:o.flag===id,a:o.ann&&o.ann[id],kind:o.kinds&&o.kinds[id]})}return s+'</div>'}
+// ---- chrome ----
+const status=`<div class="status"><span>9:41</span><span>▴ ◢ ▮</span></div>`;
+const nav=`<div class="nav"><i></i></div>`;
+function topBar(o={}){return `<div class="top"><div class="icon tt" data-ann="${o.backAnn||''}" aria-label="${o.back==='back'?'Back':'Close'}">${o.back==='back'?'←':'✕'}</div><div class="ttl"><b>${o.title||'Choose photos'}</b><span>${o.sub||'of Ana, 3 to 12 photos'}</span></div>${o.noSort?'':`<div class="icon tt" data-ann="${o.sortAnn||''}" aria-label="Sort">⇅</div>`}</div>`}
+function search(q,o={}){return `<div class="search tt" data-ann="${o.a||''}"><span>⌕</span>${q?`<span class="q">${q}${o.caret?'<i class="caret"></i>':''}</span><div class="icon" aria-label="Clear">✕</div>`:`<span class="ph">Search photos, places, dates</span>`}</div>`}
+function tabs(active,a){return `<div class="tabs" data-ann="${a||''}"><div class="tab tt ${active==='photos'?'on':''}">Photos</div><div class="tab tt ${active==='albums'?'on':''}">Albums</div></div>`}
+const SEL={2:1,14:2,23:3};
+// Photos of Ana from People: the SAME photo ids (same rendering) as in All photos and the tray,
+// so one photo carries one pick number wherever it appears (stable identity, counted once).
+const ANA=[2,14,23,6];
+// Every photo of Ana drawn as Ana (one synthetic person); picks in every frame are her photos.
+const ANA_IDS=new Set([...ANA,0,1,4,7,10,11,12,13,301,402,405]);
+function bar(sel,o={}){const ids=Object.keys(sel).sort((a,b)=>sel[a]-sel[b]);const n=ids.length;
+ const tray=ids.map(id=>`<div class="t">${img(+id,kindOf(+id))}<div class="x">✕</div></div>`).join('');
+ const can=n>=3&&n<=12;
+ return `<div class="bar" data-ann="${o.a||''}">${n?`<div class="tray" data-ann="${o.trayAnn||''}">${tray}</div>`:''}<div class="row"><div class="count"><b>${n} of 12 chosen</b>${o.note?`<br>${o.note}`:n<3?`<br>Choose ${3-n} more`:''}</div><div class="btn tt ${can?'':'off'}" data-ann="${o.nextAnn||''}">Next</div></div></div>`}
+function annotate(){if(!ANN)return;const out=[];document.querySelectorAll('[data-ann]').forEach(e=>{const n=e.getAttribute('data-ann');if(!n)return;const r=e.getBoundingClientRect();
+ out.push(`<div class="ann badge" style="left:${r.right+30<=W?r.right+2:Math.min(W-28,Math.max(2,r.right-20))}px;top:${Math.max(38,Math.min(H-28,r.top-6))}px">${n}</div>`)});
+ out.push(`<div class="ann inset" style="left:0;top:0;width:${W}px;height:36px;justify-content:flex-end;padding-right:70px">status inset 36 dp</div>`);
+ out.push(`<div class="ann inset" style="left:0;top:${H-24}px;width:${W}px;height:24px">nav inset 24 dp</div>`);
+ out.push(`<div class="wf">WIREFRAME · proposed for #1202 · ${F}${FONT!==1?' · font 200%':''}${document.documentElement.classList.contains('dark')?' · dark':''}</div>`);
+ document.body.insertAdjacentHTML('beforeend',out.join(''));}
+if(!ANN)document.write('<style>.tt{outline:none}</style>');
+// ---- frames ----
+function home(o={}){const sel=o.sel||SEL;return `<div class="screen">${status}${topBar({backAnn:o.a?1:'',sortAnn:o.a?4:''})}${search('',{a:o.a?2:''})}${tabs('photos',o.a?3:'')}
+ <div class="body"><div class="sec" ${o.a?'data-ann="5"':''}><b>Photos of Ana</b><span>From People, 214</span></div>
+ <div class="strip">${ANA.map(id=>tile(id,{sel:sel[id]})).join('')}</div>
+ <div class="sec" ${o.a?'data-ann="6"':''}><b>All photos</b><span>Date taken, newest first</span></div>
+ <div class="date" ${o.a?'data-ann="7"':''}>November 2026</div>${grid(0,9,sel,{ann:o.a?{2:8}:null})}
+ <div class="date">October 2026</div>${grid(9,12,sel)}
+ <div class="scrub" style="top:330px" ${o.a?'data-ann="9"':''}><span>Nov</span><span>2026</span></div></div>
+ ${bar(sel,{a:'',trayAnn:o.a?10:'',nextAnn:o.a?11:''})}${nav}</div>`}
+const FR={
+'01-loading':()=>`<div class="screen">${status}${topBar({backAnn:1})}${search('',{})}${tabs('photos')}
+ <div class="body"><div class="sec"><b>All photos</b><span></span></div><div class="grid">${'<div class="sk"></div>'.repeat(15)}</div>
+ <div class="center" style="justify-content:flex-start;padding-top:180px"><svg width="120" height="70" viewBox="0 0 120 70" data-ann="2"><path d="M10 62 Q60 -10 110 62" stroke="var(--line)" stroke-width="4" fill="none" stroke-dasharray="2 8" stroke-linecap="round"/><circle cx="44" cy="22" r="11" fill="var(--fill)"/></svg><p data-ann="3">Loading your photos</p></div></div>
+ ${bar({},{nextAnn:4})}${nav}</div>`,
+'02-no-matches':()=>`<div class="screen">${status}${topBar({})}${search('zanzibar',{a:1})}${tabs('photos')}
+ <div class="body"><div class="center"><p data-ann="2">No photos match “zanzibar”.</p><p class="s">Try a place, a month or a year, like “March 2019”.</p><div class="btn tonal tt" data-ann="3">Clear search</div></div></div>
+ ${bar(SEL,{trayAnn:4})}${nav}</div>`,
+'03-error-retry':()=>`<div class="screen">${status}${topBar({backAnn:3})}${search('',{})}${tabs('photos')}
+ <div class="body"><div class="center"><p data-ann="1">Your photos couldn’t be loaded.</p><p class="s">Nothing you chose is lost.</p><div class="btn tt" data-ann="2">Try again</div></div></div>
+ ${bar(SEL,{})}${nav}</div>`,
+'04-person-and-all-photos':()=>home({a:1}),
+'05-deep-timeline-scrubber':()=>{const sel={2:1,14:2,23:3,402:4};return `<div class="screen">${status}${topBar({})}${search('',{})}${tabs('photos')}
+ <div class="body"><div class="date sticky" data-ann="1">March 2019</div>${grid(400,12,sel,{ann:{402:2}})}<div class="date">February 2019</div>${grid(412,9,sel)}
+ <div class="years" data-ann="3"><span>2026</span><span>2024</span><span>2022</span><span>2020</span><span class="cur">2019</span><span>2017</span><span>2015</span><span>2012</span></div>
+ <div class="scrub tt" style="top:292px" data-ann="4"><span>Mar</span><span>2019</span></div></div>
+ ${bar(sel,{trayAnn:5})}${nav}</div>`},
+'06-search-keyboard':()=>{const sel={2:1,14:2,23:3,301:4};const K=r=>`<div class="r">${r.split('').map(c=>`<div class="k">${c}</div>`).join('')}</div>`;return `<div class="screen">${status}${topBar({})}${search('beach',{a:1,caret:1})}${tabs('photos')}
+ <div class="body"><div class="sec"><b data-ann="2">31 photos</b><span>Newest first</span></div>${grid(300,9,sel,{kinds:{300:'face',301:'face',302:'scene',303:'group',304:'face',305:'scene',306:'face',307:'face',308:'small'},ann:{301:3}})}</div>
+ ${bar(sel,{a:4,trayAnn:'',nextAnn:''})}
+ <div class="kbd" data-ann="5">${K('qwertyuiop')}${K('asdfghjkl')}<div class="r"><div class="k w">⇧</div>${'zxcvbnm'.split('').map(c=>`<div class="k">${c}</div>`).join('')}<div class="k w">⌫</div></div><div class="r"><div class="k w">?123</div><div class="k">,</div><div class="k sp"></div><div class="k">.</div><div class="k w">⌕</div></div></div>${nav}</div>`},
+'07-albums':()=>{const A=[['Camera',8412,10],['Holiday 2019',236,402],['WhatsApp images',1907,21],['Family',512,50],['Screenshots',388,3],['Downloads',74,8]];return `<div class="screen">${status}${topBar({})}${search('',{})}${tabs('albums',1)}
+ <div class="body"><div class="albums">${A.map((a,i)=>`<div class="album tt" ${i===1?'data-ann="2"':''}>${tile(a[2],{noSph:1,kind:i%3===1?'scene':'face'})}<b>${a[0]}</b><span>${a[1].toLocaleString('nl-NL')} photos</span></div>`).join('')}</div></div>
+ ${bar(SEL,{trayAnn:3})}${nav}</div>`},
+'08-album-open':()=>{const sel={2:1,14:2,23:3,402:4,405:5};return `<div class="screen">${status}${topBar({back:'back',title:'Holiday 2019',sub:'236 photos',backAnn:1})}${search('',{})}${tabs('albums')}
+ <div class="body"><div class="date">March 2019</div>${grid(400,18,sel,{ann:{402:2}})}</div>
+ ${bar(sel,{trayAnn:3,nextAnn:''})}${nav}</div>`},
+'09-sort-menu':()=>home({})+`<div class="menu" data-ann="1"><div class="h">Sort by</div><div class="i tt"><span class="c">✓</span>Date taken, newest first</div><div class="i tt"><span class="c"></span>Date taken, oldest first</div><div class="i tt" data-ann="2"><span class="c"></span>Size, largest first</div><div class="i tt"><span class="c"></span>Name, A to Z</div></div>`,
+'10-no-usable-face':()=>{const sel=SEL;return `<div class="screen">${status}${topBar({})}${search('',{})}${tabs('photos')}
+ <div class="body"><div class="date">November 2026</div>${grid(0,9,sel,{flag:3,ann:{3:1}})}<div class="date">October 2026</div>${grid(9,12,sel,{flag:''})}
+ <div class="toast" data-ann="2"><span>No clear face in this photo. Try another one.</span></div></div>
+ ${bar(sel,{})}${nav}</div>`},
+'11-multiple-faces':()=>home({})+`<div class="sheetwrap"><div class="sheet"><div class="handle"></div><div class="sec" style="padding:0 0 12px"><b data-ann="1">Which one is Ana?</b></div>
+ <div style="position:relative;width:100%;aspect-ratio:1;border-radius:22px;overflow:hidden">${img(5,'group')}
+ <div class="tt" data-ann="2" style="position:absolute;left:12%;top:24%;width:36%;height:38%;border:3px solid #fff;border-radius:50%"></div>
+ <div class="tt" style="position:absolute;left:52%;top:22%;width:36%;height:38%;border:3px solid #fff;border-radius:50%"></div></div>
+ <div class="row" style="padding:12px 0 8px;justify-content:space-between"><span class="count">Tap Ana’s face.</span><div class="btn text tt" data-ann="3">Skip this photo</div></div>${nav}</div></div>`,
+'12-twelve-selected-limit':()=>{const sel={};[2,14,23,0,1,4,6,7,10,11,12,13].forEach((id,i)=>sel[id]=i+1);return `<div class="screen">${status}${topBar({})}${search('',{})}${tabs('photos')}
+ <div class="body"><div class="date">November 2026</div>${grid(0,9,sel,{dimAll:1,ann:{5:1}})}<div class="date">October 2026</div>${grid(9,12,sel,{dimAll:1})}
+ <div class="toast" data-ann="2"><span>12 is the most. Remove one to add another.</span></div></div>
+ ${bar(sel,{trayAnn:3,nextAnn:4,note:'That’s the most you can choose'})}${nav}</div>`},
+'13-dark':()=>home({a:1}),
+'14-font-200':()=>home({a:1}),
+'15-close-with-choices':()=>home({})+`<div class="sheetwrap" style="justify-content:center"></div><div class="dialog" data-ann="1"><h3>Discard 3 chosen photos?</h3><p>You can choose them again later.</p><div class="acts"><div class="btn text tt" data-ann="2">Keep choosing</div><div class="btn text tt" data-ann="3">Discard</div></div></div>`,
+};
+document.getElementById('app').innerHTML=(FR[F]||(()=>`<p>unknown frame ${F}</p>`))();
+document.fonts.ready.then(()=>{annotate();document.title='ready'});
+</script></body></html>
