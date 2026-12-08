@@ -54,6 +54,14 @@ class MotionTourEvidenceTest {
     private val fixtures = SyntheticHeaderFixtures(
         sizes = List(12) { if (it % 2 == 0) 120 to 90 else 90 to 120 },
         folderOf = { "ATLAS-Motion-Tour-1593" },
+        // PNG MediaStore DATE_TAKEN can be dropped on a rescan. The shared
+        // fixture accepts a date-bearing camera name so the gallery filename
+        // date fallback recovers the same anniversary as DATE_TAKEN.
+        nameOf = { step, taken ->
+            val day = java.time.Instant.ofEpochMilli(taken)
+                .atZone(ZoneId.systemDefault()).toLocalDate()
+            "IMG_${day.toString().replace("-", "")}_FLOW_EV_$step.png"
+        },
         // The real Stories planner requires at least three On-this-day items
         // from previous years. Twelve consecutive recent dates produce an
         // empty Stories route, not a story tile to capture.
