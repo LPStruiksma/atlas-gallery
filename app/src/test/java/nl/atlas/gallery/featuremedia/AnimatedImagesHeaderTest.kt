@@ -6,9 +6,14 @@ import org.junit.Test
 
 class AnimatedImagesHeaderTest {
     @Test
-    fun recognizesBothGifHeaderVersions() {
-        assertTrue(animatedHeader(gifHeader("GIF87a")))
-        assertTrue(animatedHeader(gifHeader("GIF89a")))
+    fun recognizesBothGifHeaderVersionsWhenTheyContainMultipleFrames() {
+        assertTrue(animatedHeader(gif("GIF87a", frames = 2)))
+        assertTrue(animatedHeader(gif("GIF89a", frames = 2)))
+    }
+
+    @Test
+    fun doesNotMarkSingleFrameGifAsAnimated() {
+        assertFalse(animatedHeader(gif("GIF89a", frames = 1)))
     }
 
     @Test
@@ -38,8 +43,16 @@ class AnimatedImagesHeaderTest {
         assertFalse(animatedHeader("RIFF".toByteArray(Charsets.US_ASCII) + byteArrayOf(1, 2, 3, 4)))
     }
 
-    private fun gifHeader(signature: String): ByteArray = ByteArray(13).apply {
-        signature.toByteArray(Charsets.US_ASCII).copyInto(this, 0)
+    private fun gif(signature: String, frames: Int): ByteArray {
+        val frame = byteArrayOf(
+            0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, // image separator + descriptor
+            2, 0 // LZW minimum code size + empty image-data terminator
+        )
+        return signature.toByteArray(Charsets.US_ASCII) +
+            byteArrayOf(1, 0, 1, 0, 0, 0, 0) + // logical screen descriptor, no color table
+            ByteArray(0).also { } + // keep construction explicit
+            ByteArray(frames).flatMap { frame.toList() }.toByteArray() +
+            byteArrayOf(0x3b) // trailer
     }
 
     private fun webpVp8x(animationFlag: Int): ByteArray = ByteArray(30).apply {
