@@ -6,12 +6,18 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.File
 
 /**
  * Golden files are JSON a non-Atlas reader can consume without the private database.
  * Test fixtures contain generated media names and no personal media.
  */
+// Android's mockable JVM org.json stubs return null; use Robolectric's real JSON parser.
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class CollectionManifestGoldenTest {
     private fun golden(name: String): String =
         File("../test-fixtures/collections-v1/$name").readText()
