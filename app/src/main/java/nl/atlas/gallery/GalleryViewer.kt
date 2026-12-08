@@ -1125,7 +1125,7 @@ private fun GalleryViewerSnapshot(
                                 value = isAnimatedMedia(context, media)
                             }
                             if (animated) AnimatedImageBadge(
-                                Modifier.align(Alignment.BottomEnd), dark = true, availableWidthDp = 40)
+                                Modifier.align(Alignment.BottomEnd), dark = true, availableWidthDp = 48)
                             }
                         }
                     }
