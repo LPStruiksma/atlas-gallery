@@ -445,6 +445,7 @@ fun AtlasAlbumsScreen(
             actions = {
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                     historyScope = SearchHistoryScope.ALBUMS,
+                    noMatchText = if (displayedAlbums.isEmpty()) "No albums match “${searchText.trim()}”" else null,
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                     })
