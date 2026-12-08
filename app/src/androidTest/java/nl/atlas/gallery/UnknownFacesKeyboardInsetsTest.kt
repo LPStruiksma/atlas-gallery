@@ -509,10 +509,16 @@ class UnknownFacesKeyboardInsetsTest {
             steady()
             return
         }
-        openPeople()
-        awaitTag("atlas-people-unnamed")
-        compose.tap(hasTestTag("atlas-people-unnamed")) {
-            compose.exists(hasTestTag("atlas-group-name"), useUnmergedTree = true)
+        // Scan publication can leave the user already on the People home
+        // route. Re-entering Collections here can toggle the slab underneath
+        // an automatically restored review sheet, so only navigate when needed.
+        val peopleHome = hasTestTag("atlas-people-home")
+        if (!compose.exists(peopleHome, useUnmergedTree = true)) openPeople()
+        if (!compose.exists(hasTestTag("atlas-unknown-face-review-screen"), useUnmergedTree = true)) {
+            awaitTag("atlas-people-unnamed")
+            compose.tap(hasTestTag("atlas-people-unnamed")) {
+                compose.exists(hasTestTag("atlas-group-name"), useUnmergedTree = true)
+            }
         }
         steady()
     }
