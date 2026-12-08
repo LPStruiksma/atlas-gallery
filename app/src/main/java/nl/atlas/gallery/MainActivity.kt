@@ -1989,6 +1989,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     var viewerAccessEpoch by remember { mutableLongStateOf(-1L) }
+    // The viewer may outlive ordinary catalogue publications. These two values
+    // preserve only the grant and semantic route scope that admitted its opening.
+    var viewerGrantAtOpen by remember { mutableStateOf<GalleryMediaGrant?>(null) }
+    var viewerReturnScopeAtOpen by remember { mutableStateOf<String?>(null) }
     // #23 ephemeral, grant-scoped visual handoff only. No thumbnail bitmap or URI
     // survives a route close, permission transition or Activity recreation.
     var sharedPhotoOrigin by remember { mutableStateOf<SharedPhotoOrigin?>(null) }
@@ -2429,6 +2433,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         similarStep == FindSimilarStep.Results -> similarResults?.records.orEmpty()
         else -> scopedVisible
     }
+    // Stable route/scope identity intentionally excludes publication epoch and
+    // list identity. A fresh catalogue within this same scope remains eligible.
+    val viewerReturnScope =
+        "$overviewRoute|$albumRoute|$overviewQuery|$overviewScope|$searchFacets"
     // A6 measures publication-to-next-Compose-frame, not MediaStore scan time.
     LaunchedEffect(publishedGallery.epoch, publishedGallery.fromCache) {
         if (grants.hasAny && publishedGallery.epoch >= 0L &&
@@ -2606,13 +2614,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // For original proportions, the URI lookup is also off-main; the
     // GalleryViewer callback must never linearly scan 150k photos on touch.
     LaunchedEffect(pendingRatioReturn, viewerUri, CatalogSourceKey(visible),
-        originalProportions, grants, awaitingScopedRefresh, publishedGallery.epoch) {
+        originalProportions, grants, awaitingScopedRefresh, publishedGallery.epoch,
+        viewerReturnScope) {
         val request = pendingRatioReturn ?: return@LaunchedEffect
         if (viewerUri != null) return@LaunchedEffect
+        val liveGrant = readGalleryMediaGrant(context)
+        val returnAuthorized = liveGrant == grants &&
+            publishedGallery.matchesGrantedScope(liveGrant)
         if (!originalProportions ||
-            !viewerReturnMatchesCurrentRoute(request, visible, 0,
-                grants.hasAny && publishedGallery.showable(grants),
-                publishedGallery.epoch)) {
+            !viewerReturnMatchesCurrentRoute(request, 0, liveGrant,
+                returnAuthorized, viewerReturnScope)) {
             pendingRatioReturn = null
             return@LaunchedEffect
         }
@@ -2627,7 +2638,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         if (pendingRatioReturn === request && found >= 0 &&
             request.source === visible &&
-            grants.hasAny && publishedGallery.showable(grants)) {
+            readGalleryMediaGrant(context) == grants &&
+            publishedGallery.matchesGrantedScope(grants) &&
+            viewerReturnScope == request.scope) {
             pendingRatioAnchor = found to request.uri
         }
         if (pendingRatioReturn === request) pendingRatioReturn = null
@@ -2674,33 +2687,35 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         grants, awaitingScopedRefresh, publishedGallery.epoch) {
         val request = pendingViewerReturn ?: return@LaunchedEffect
         if (viewerUri != null) return@LaunchedEffect
+        if (sortPending || scopedPending || albumSelectionPending) return@LaunchedEffect
         val route = when {
             personFilter != null -> 2
             tab == 3 -> 1
             else -> 0
         }
+        val liveGrant = readGalleryMediaGrant(context)
+        val returnAuthorized = liveGrant == grants &&
+            publishedGallery.matchesGrantedScope(liveGrant) &&
+            awaitingScopedRefresh == 0L
         if ((route == 0 && originalProportions) ||
             !viewerReturnMatchesCurrentRoute(
-                request, visible, route, grants.hasAny &&
-                    publishedGallery.showable(grants),
-                publishedGallery.epoch)
+                request, route, liveGrant, returnAuthorized, viewerReturnScope)
         ) {
             pendingViewerReturn = null
             return@LaunchedEffect
         }
-        val source = request.source
         val index = withContext(Dispatchers.Default) {
-            var found = -1
-            for (i in source.indices) {
-                if ((i and 511) == 0) currentCoroutineContext().ensureActive()
-                if (source[i].uri == request.uri) { found = i; break }
-            }
-            found
+            val worker = currentCoroutineContext()
+            resolveViewerReturnIndexOrNull(
+                request, visible, route, liveGrant, returnAuthorized, viewerReturnScope
+            ) { worker.ensureActive() }
         }
-        if (index < 0) {
+        if (index == null) {
+            // No target or surviving neighbour: preserve the grid's prior position.
             pendingViewerReturn = null
             return@LaunchedEffect
         }
+        val returnUri = visible[index].uri
         if (route == 0 && timelineEnabled) {
             // G's dated LazyGrid has additional full-span HEADER slots.
             // Resolve the photo's slot using G's exact pure index off-main;
@@ -2718,8 +2733,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
             val timeline = withContext(Dispatchers.Default) {
                 val worker = currentCoroutineContext()
-                val projection = ArrayList<TimelineMedia>(source.size)
-                source.forEachIndexed { i, item ->
+                val projection = ArrayList<TimelineMedia>(visible.size)
+                visible.forEachIndexed { i, item ->
                     if ((i and 511) == 0) worker.ensureActive()
                     projection.add(TimelineMedia(item.uri, if (sort.key == MediaSortKey.DATE_MODIFIED && item.modifiedAtSeconds > 0L && item.modifiedAtSeconds <= Long.MAX_VALUE / 1000L) item.modifiedAtSeconds * 1000L else item.takenAtMillis))
                 }
@@ -2735,14 +2750,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 snapshotFlow { timelineGridState.layoutInfo.totalItemsCount }
                     .first { it == timeline.slots.size && it > slot }
             } != null
+            val applyGrant = readGalleryMediaGrant(context)
+            val applyAuthorized = applyGrant == grants &&
+                publishedGallery.matchesGrantedScope(applyGrant) &&
+                awaitingScopedRefresh == 0L
             if (ready && pendingViewerReturn === request && viewerUri == null &&
+                viewerReturnMatchesCurrentRoute(
+                    request, route, applyGrant, applyAuthorized, viewerReturnScope
+                ) &&
                 admittedTimelineReturnSlotOrNull(
-                    request, visible, route,
-                    authorized = grants.hasAny &&
-                        publishedGallery.showable(grants),
-                    mediaIndex = index, timeline = timeline,
-                    mountedItemCount = timelineGridState.layoutInfo.totalItemsCount,
-                    currentAccessEpoch = publishedGallery.epoch
+                    request, visible, route, applyAuthorized, applyGrant, viewerReturnScope,
+                    returnUri, index, timeline, timelineGridState.layoutInfo.totalItemsCount
                 ) == slot
             ) {
                 // Keep the exact pre-open offset; only seek when the photo the
@@ -2761,13 +2779,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 snapshotFlow { destination.layoutInfo.totalItemsCount }
                     .first { it > index }
             } != null
+            val applyGrant = readGalleryMediaGrant(context)
+            val applyAuthorized = applyGrant == grants &&
+                publishedGallery.matchesGrantedScope(applyGrant) &&
+                awaitingScopedRefresh == 0L
             if (ready && pendingViewerReturn === request && viewerUri == null &&
-                viewerReturnCanApply(request, visible, route,
-                    grantAuthorized = grants.hasAny &&
-                        publishedGallery.showable(grants),
-                    mediaIndex = index,
-                    mountedItemCount = destination.layoutInfo.totalItemsCount,
-                    currentAccessEpoch = publishedGallery.epoch)
+                viewerReturnMatchesCurrentRoute(
+                    request, route, applyGrant, applyAuthorized, viewerReturnScope
+                ) && visible.getOrNull(index)?.uri == returnUri &&
+                destination.layoutInfo.totalItemsCount > index
             ) {
                 if (!destination.isItemOnScreen(index)) destination.scrollToItem(index)
             }
@@ -2829,6 +2849,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         PerformanceSession.viewerOpened()
         viewerItems = items
         viewerAccessEpoch = publishedGallery.epoch
+        viewerGrantAtOpen = grants
+        viewerReturnScopeAtOpen = viewerReturnScope
         viewerUri = uri
     }
     fun closeViewer() {
@@ -2841,6 +2863,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerUri = null
         viewerItems = null
         viewerAccessEpoch = -1L
+        viewerGrantAtOpen = null
+        viewerReturnScopeAtOpen = null
         sharedPhotoOrigin = null
         lastSettledViewerUri = null
         viewerExitShared = false
@@ -3718,26 +3742,28 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 // An exit must never contract towards the originally tapped
                 // cell if a different photo is now settled.
                 lastSettledViewerUri = lastViewedUri
-                if (viewerAllowed && viewerAccessEpoch == publishedGallery.epoch &&
-                    grants.hasAny &&
-                    publishedGallery.showable(grants) &&
-                    // Stories (#439) open the viewer from Albums: no grid to restore.
-                    contextItems === visible && tab != 1 && faceStep == null &&
-                    similarStep == null) {
-                    if (tab == 0 && originalProportions) {
-                        // Only record the immutable intent on the click path.
-                        // Off-main resolution happens after the viewer unmounts.
+                val grantAtOpen = viewerGrantAtOpen
+                val scopeAtOpen = viewerReturnScopeAtOpen
+                val currentGrant = readGalleryMediaGrant(context)
+                val routeAtOpen = when {
+                    personFilter != null -> 2
+                    tab == 3 -> 1
+                    else -> 0
+                }
+                if (viewerAllowed && grantAtOpen != null &&
+                    grantAtOpen == grants && currentGrant == grants &&
+                    publishedGallery.matchesGrantedScope(currentGrant) &&
+                    scopeAtOpen != null && scopeAtOpen == viewerReturnScope &&
+                    // Stories (#439) open from Albums: no grid to restore.
+                    tab != 1 && faceStep == null && similarStep == null) {
+                    if (routeAtOpen == 0 && originalProportions) {
                         pendingRatioReturn = PendingViewerReturn(
-                            contextItems, lastViewedUri, 0,
-                            publishedGallery.epoch)
+                            contextItems, lastViewedUri, routeAtOpen,
+                            grantAtOpen, scopeAtOpen)
                     } else {
                         pendingViewerReturn = PendingViewerReturn(
-                            contextItems, lastViewedUri,
-                            when {
-                                personFilter != null -> 2
-                                tab == 3 -> 1
-                                else -> 0
-                            }, publishedGallery.epoch)
+                            contextItems, lastViewedUri, routeAtOpen,
+                            grantAtOpen, scopeAtOpen)
                     }
                 }
             },
@@ -4591,7 +4617,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             pendingSelectionRestore = null
                                             pendingViewerReturn = request.focal?.let {
                                                 PendingViewerReturn(visible, it.mediaKey, 0,
-                                                    publishedGallery.epoch)
+                                                    grants, viewerReturnScope)
                                             }
                                             timelineEntryDensity =
                                                 request.destination?.squareDensityOrNull()
