@@ -1625,7 +1625,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val photosTimelineGridState = rememberLazyGridState()
     val albumTimelineGridState = rememberLazyGridState()
     val timelineGridState = if (albumRoute != null) albumTimelineGridState else photosTimelineGridState
-    val displayedRelativeDayRevision = relativeDayRevision
     // Exact slots G's timeline currently displays. Its lazy keys are positional
     // (no private URIs), so layout-switch anchors resolve visible slot indices here.
     var timelineDisplayed by remember {
@@ -4494,6 +4493,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             key(CatalogSourceKey(visible)) {
                                 AtlasRatioGallery(
                                     items = visible,
+                                    relativeDayRevision = relativeDayRevision,
                                     aspectRatioOf = { it.displayAspectRatioOrNull() },
                                     onOpen = { openViewer(visible, it.uri) },
                                     state = ratioListState,
@@ -4590,6 +4590,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 MediaSortKey.FILE_NAME, MediaSortKey.RANDOM -> TimelineSort.RANDOM
             },
                                     gridState = timelineGridState,
+                                    relativeDayRevision = relativeDayRevision,
                                     onOpen = { openViewer(visible, it.uri) },
                                     viewKey = "photos",
                                     mediaSort = sort,
