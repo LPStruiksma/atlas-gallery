@@ -48,25 +48,33 @@ class MotionTourEvidenceTest {
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
         // Navigation operates on the real Activity, not a component mock.
         // Every sample resets its entry state before the next named journey.
-        journey("grid-viewer") {
-            openFirstPhoto()
+        // Prepare real-Activity navigation with auto advance enabled; freeze
+        // only for the user gesture that the sheet is intended to show.
+        journey("grid-viewer", prepare = {
+            goPictures()
+            compose.waitForNode(mediaTile())
+        }) {
+            compose.onAllNodes(mediaTile())[0].performClick()
         }
-        journey("viewer-swipe") {
+        journey("viewer-swipe", prepare = {
             openFirstPhoto()
+        }) {
             compose.onNodeWithTag("atlas-main-pager").performTouchInput {
                 swipeLeft(durationMillis = 160L)
             }
         }
-        journey("viewer-details") {
+        journey("viewer-details", prepare = {
             openFirstPhoto()
+        }) {
             compose.onNodeWithTag("atlas-viewer-details-open").performClick()
         }
-        journey("album-back") {
+        journey("album-back", prepare = {
             compose.openAlbumsSection()
             val album = hasTestTag("atlas-album-card") and
                 hasText("ATLAS-Motion-Tour-1593", substring = true)
             compose.waitForNode(album)
             compose.onNode(album).performClick()
+        }) {
             compose.onNodeWithTag("atlas-header-back").performClick()
         }
         journey("pictures-collections") {
@@ -75,53 +83,57 @@ class MotionTourEvidenceTest {
         journey("open-search") {
             compose.onNodeWithTag("atlas-nav-search").performClick()
         }
-        journey("selection") {
+        journey("selection", prepare = {
             goPictures()
-            val tile = mediaTile()
-            compose.onNode(tile).performTouchInput { longClick() }
-            compose.waitForNode(hasTestTag("atlas-selection-count"))
-            systemBack()
+            compose.waitForNode(mediaTile())
+        }) {
+            compose.onNode(mediaTile()).performTouchInput { longClick() }
         }
-        journey("open-sort") {
+        journey("open-sort", prepare = {
             goPictures()
+        }) {
             compose.onNodeWithTag("atlas-photos-sort").performClick()
         }
-        journey("settings-back") {
+        journey("settings-back", prepare = {
             goPictures()
             compose.onNodeWithTag("atlas-header-more").performClick()
             compose.waitForNode(hasTestTag("atlas-library-status"))
             compose.onNodeWithTag("atlas-library-status").performClick()
             compose.waitForNode(hasTestTag("atlas-settings-screen"))
+        }) {
             compose.onNodeWithTag("atlas-header-back").performClick()
         }
         // The video seek is captured by the same real-Activity journey once a
         // synthetic MediaStore video fixture is available; until then this
         // evidence unit remains draft rather than publishing a false frame.
-        journey("story-start") {
+        journey("story-start", prepare = {
             compose.openAlbumsSection()
             compose.onNodeWithTag("atlas-header-more").performClick()
             compose.waitForNode(hasTestTag("atlas-albums-menu-stories"))
             compose.onNodeWithTag("atlas-albums-menu-stories").performClick()
             compose.waitForNode(hasTestTag("atlas-stories-grid"))
+        }) {
             compose.onNodeWithTag("atlas-story-on_this_day").performClick()
         }
     }
 
-    private fun journey(name: String, action: () -> Unit) {
+    private fun journey(name: String, prepare: () -> Unit = {}, trigger: () -> Unit) {
         resetToPictures()
         val frames = mutableListOf<Bitmap>()
         try {
-            // This action can involve navigation setup and Compose waits.
-            // Avoid freezing while those setup waits run; sampled screenshots
-            // remain provisional until setup/trigger are split per journey.
-            action()
+            // Complete navigation and layout before time-zero. A trigger is
+            // deliberately isolated from setup so its transition is sampled.
+            prepare()
+            compose.waitForIdle()
             compose.mainClock.autoAdvance = false
+            trigger()
             val times = listOf(0L, 40L, 80L, 120L, 160L, 240L)
             var previous = 0L
             for (at in times) {
                 val delta = at - previous
                 if (delta > 0) compose.mainClock.advanceTimeBy(delta)
-                compose.waitForIdle()
+                // No waitForIdle(): it can settle the animation and turn the
+                // contact sheet into six final-state screenshots.
                 frames += requireNotNull(InstrumentationRegistry.getInstrumentation()
                     .uiAutomation.takeScreenshot()) {
                     "Motion tour $name: screenshot acquisition failed at $at ms"
