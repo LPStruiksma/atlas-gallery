@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -170,7 +171,7 @@ internal fun AnimatedViewerImage(media: MediaRecord, modifier: Modifier = Modifi
             AndroidView(factory = { android.widget.ImageView(it).apply {
                 scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             } }, update = { it.setImageDrawable(image) },
-                modifier = Modifier.testTag("atlas-animation-playing"))
+                modifier = Modifier.fillMaxSize().testTag("atlas-animation-playing"))
         }
         if (reduced && image != null) {
             TextButton(onClick = { requested = !requested },
