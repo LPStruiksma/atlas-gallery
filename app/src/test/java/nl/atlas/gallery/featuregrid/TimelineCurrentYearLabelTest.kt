@@ -86,4 +86,28 @@ class TimelineCurrentYearLabelTest {
         assertEquals(listOf("Today", "Yesterday"),
             amsterdamIndex.headers.map { it.header.label })
     }
+    @Test fun relativeDaysUseDeviceCalendarAcrossMidnightAndTimeZones() {
+        val instantBefore = Instant.parse("2026-03-29T21:30:00Z")
+        val instantAfter = Instant.parse("2026-03-29T22:30:00Z")
+        val sample = listOf(
+            TimelineMedia("first", Instant.parse("2026-03-29T12:00:00Z").toEpochMilli()),
+            TimelineMedia("earlier", Instant.parse("2026-03-28T12:00:00Z").toEpochMilli())
+        )
+        fun labels(now: Instant, zone: ZoneId) =
+            buildGridTimelineIndex(sample, TimelineSort.NEWEST, GridDensity.MEDIUM,
+                zone, locale, clock = Clock.fixed(now, zone))
+                .headers.map { it.header.label }
+        // Amsterdam has crossed local midnight after the DST jump; UTC has not.
+        assertEquals(listOf("Today", "Yesterday"), labels(instantBefore, amsterdam))
+        assertEquals(listOf("Yesterday", "28 Mar"), labels(instantAfter, amsterdam))
+        assertEquals(listOf("Today", "Yesterday"), labels(instantAfter, ZoneId.of("UTC")))
+    }
+
+    @Test fun nonChronologicalSortHasNoRelativeHeadings() {
+        val items = listOf(TimelineMedia("a", at(2026, 11, 13)))
+        val index = buildGridTimelineIndex(items, TimelineSort.LARGEST,
+            GridDensity.MEDIUM, amsterdam, locale, clock = clock2026)
+        assertEquals(emptyList<String>(), index.headers.map { it.header.label })
+    }
+
 }
