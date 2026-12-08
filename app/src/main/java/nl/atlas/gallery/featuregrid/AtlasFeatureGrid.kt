@@ -578,7 +578,7 @@ fun AtlasFeatureGrid(
                 translationY = pose.translationY
             } })
         ) {
-            itemsIndexed(items, key = { index, _ -> gridLazySaveablePositionKey(index) }) { _, media ->
+            itemsIndexed(items, key = { index, _ -> gridLazySaveablePositionKey(index) }) { index, media ->
                 // Keep coordinates outside Compose state: scroll frames must not
                 // recompose every visible tile merely to track its rectangle.
                 val sourceBounds = remember(media.uri) { arrayOf<Rect?>(null) }
@@ -617,7 +617,12 @@ fun AtlasFeatureGrid(
                     val animated by androidx.compose.runtime.produceState(false, media.uri) {
                         value = isAnimatedMedia(context, media)
                     }
-                    if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd))
+                    val availableWidthDp = with(LocalDensity.current) {
+                        state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                            ?.size?.width?.toDp()?.value?.toInt() ?: 0
+                    }
+                    if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
+                        availableWidthDp = availableWidthDp)
                     // Samsung: every tile shows its circle while selecting.
                     if (selecting) SelectionCheckCircle(isSelected,
                         Modifier.align(Alignment.TopStart).padding(5.dp))
