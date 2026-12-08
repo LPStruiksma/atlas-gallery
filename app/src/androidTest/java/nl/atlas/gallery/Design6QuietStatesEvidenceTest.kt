@@ -1,6 +1,15 @@
 package nl.atlas.gallery
 
+import android.Manifest
+import android.content.ContentValues
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.net.Uri
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.util.Log
 import android.view.WindowInsets as PlatformWindowInsets
 import androidx.compose.foundation.layout.Box
@@ -37,6 +46,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.featurealbums.AlbumLoadIssue
 import nl.atlas.gallery.featurealbums.AlbumMediaFilter
 import nl.atlas.gallery.featurealbums.AlbumSort
@@ -51,6 +61,8 @@ import nl.atlas.gallery.featurepeopleui.PeopleHomeScreen
 import nl.atlas.gallery.featurepeopleui.PeopleHomeUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import java.io.ByteArrayOutputStream
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -221,9 +233,21 @@ class Design6QuietStatesEvidenceTest {
 
             compose.runOnIdle { restoring = true }
             compose.waitForIdle()
-            compose.onNodeWithTag("atlas-people-restoring").assertExists()
+            compose.onNodeWithTag("atlas-people-restoring").assertIsDisplayed()
+            compose.onNodeWithTag("atlas-people-restoring-arc").assertExists()
+            compose.onNodeWithText("Restoring people").assertIsDisplayed()
             compose.onNodeWithTag("atlas-people-empty").assertDoesNotExist()
+            compose.onNodeWithText("Discover faces").assertDoesNotExist()
             saveUiEvidence("people-136-restoring-$mode.png")
+
+            // Restoration stays a separate truthful status when a scan is also
+            // independently active; it never borrows the scanner's count.
+            compose.runOnIdle { phase = FaceDiscoveryPhase.SCANNING }
+            compose.waitForIdle()
+            compose.onNodeWithTag("atlas-people-progress-line").assertExists()
+            compose.onNodeWithTag("atlas-people-restoring").assertIsDisplayed()
+            compose.onNodeWithText("Restoring people").assertIsDisplayed()
+            saveUiEvidence("people-136-restoring-scanning-$mode.png")
 
             compose.runOnIdle {
                 restoring = false
@@ -395,45 +419,211 @@ class Design6QuietStatesEvidenceTest {
      */
     @Test fun photosPartialAccessShowsTheSelectionWithNoBanner() {
         var dark by mutableStateOf(false)
-        val selected = inventedMedia(5, 913_620_000L)
-        compose.setContent {
-            Design6SystemBars(dark)
-            AtlasGalleryTheme(dark = dark) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Box(Modifier.fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.safeDrawing)) {
-                        AtlasTimelineGallery(
-                            items = selected,
-                            sort = TimelineSort.NEWEST,
-                            gridState = rememberLazyGridState(),
-                            onOpen = {},
-                            viewKey = "photos-136-partial")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val target = instrumentation.targetContext
+        val hadImagePermission = target.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) ==
+            PackageManager.PERMISSION_GRANTED
+        val fixtures = seedDesign6PhotosFixtures(target)
+        try {
+            // This test checks a selected-media UI state, not Android's permission
+            // picker. Grant only the read permission needed to open our own rows.
+            if (!hadImagePermission) {
+                instrumentation.uiAutomation.grantRuntimePermission(
+                    target.packageName, Manifest.permission.READ_MEDIA_IMAGES)
+            }
+            val selected = fixtures.records
+            compose.setContent {
+                Design6SystemBars(dark)
+                AtlasGalleryTheme(dark = dark) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        Box(Modifier.fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.safeDrawing)) {
+                            AtlasTimelineGallery(
+                                items = selected,
+                                sort = TimelineSort.NEWEST,
+                                gridState = rememberLazyGridState(),
+                                onOpen = {},
+                                viewKey = "photos-136-partial")
+                        }
                     }
                 }
             }
-        }
-        for (theme in listOf(false, true)) {
-            val mode = if (theme) "dark" else "light"
-            compose.runOnIdle { dark = theme }
-            // #693: the same blank-ground race as Month/Year (run 44707919448):
-            // a replan after this wait shows nothing until Compose syncs, so
-            // every look waits for the grid again.
-            val gridShown = {
-                compose.waitUntil(30_000L) {
-                    compose.onAllNodesWithTag("atlas-timeline-grid")
-                        .fetchSemanticsNodes().isNotEmpty()
+            for (theme in listOf(false, true)) {
+                val mode = if (theme) "dark" else "light"
+                compose.runOnIdle { dark = theme }
+                val gridShown = {
+                    compose.waitUntil(30_000L) {
+                        compose.onAllNodesWithTag("atlas-timeline-grid")
+                            .fetchSemanticsNodes().isNotEmpty()
+                    }
+                    // Require every provider-backed media tile, not merely the
+                    // surrounding grid, before taking the evidence screenshot.
+                    selected.forEach { media ->
+                        compose.waitUntil(30_000L) {
+                            compose.onAllNodesWithTag("atlas-timeline-media-${media.id}")
+                                .fetchSemanticsNodes().isNotEmpty()
+                        }
+                    }
+                    compose.waitForIdle()
                 }
-                compose.waitForIdle()
+                gridShown()
+                compose.onNodeWithTag("atlas-timeline-empty").assertDoesNotExist()
+                compose.onNodeWithTag("atlas-quiet-title").assertDoesNotExist()
+                for (banner in listOf("selected", "access", "Allow", "Manage", "more photos")) {
+                    assertTrue("partial access shows a banner: $banner",
+                        compose.onAllNodesWithText(banner, substring = true, ignoreCase = true)
+                            .fetchSemanticsNodes().isEmpty())
+                }
+                saveUiEvidence("photos-136-partial-access-$mode.png", gridShown)
             }
-            gridShown()
-            compose.onNodeWithTag("atlas-timeline-empty").assertDoesNotExist()
-            compose.onNodeWithTag("atlas-quiet-title").assertDoesNotExist()
-            for (banner in listOf("selected", "access", "Allow", "Manage", "more photos")) {
-                assertTrue("partial access shows a banner: $banner",
-                    compose.onAllNodesWithText(banner, substring = true, ignoreCase = true)
-                        .fetchSemanticsNodes().isEmpty())
+        } finally {
+            try {
+                deleteDesign6PhotosFixtures(target, fixtures.uris)
+            } finally {
+                if (!hadImagePermission) {
+                    instrumentation.uiAutomation.revokeRuntimePermission(
+                        target.packageName, Manifest.permission.READ_MEDIA_IMAGES)
+                }
             }
-            saveUiEvidence("photos-136-partial-access-$mode.png", gridShown)
+        }
+    }
+
+    private data class Design6PhotosFixtures(
+        val records: List<MediaRecord>,
+        val uris: List<Uri>
+    )
+
+    /** Five locally drawn PNGs; each MediaRecord names its real provider row. */
+    private fun seedDesign6PhotosFixtures(target: Context): Design6PhotosFixtures {
+        val resolver = target.contentResolver
+        val uris = mutableListOf<Uri>()
+        try {
+            repeat(5) { index ->
+                val bitmap = Bitmap.createBitmap(180, 120, Bitmap.Config.ARGB_8888)
+                try {
+                    val pixels = IntArray(180 * 120) { pixel ->
+                        val x = pixel % 180
+                        val y = pixel / 180
+                        val band = (x / 30 + y / 30 + index) % 3
+                        when (band) {
+                            0 -> Color.rgb(28 + index * 24, 76 + y % 100, 150 + x % 90)
+                            1 -> Color.rgb(190 - index * 18, 42 + x % 110, 50 + y % 120)
+                            else -> Color.rgb(36 + y % 100, 150 + index * 16, 48 + x % 120)
+                        }
+                    }
+                    bitmap.setPixels(pixels, 0, 180, 0, 0, 180, 120)
+                    val bytes = ByteArrayOutputStream().use { output ->
+                        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                            "Could not encode synthetic Design6 PNG #${index + 1}"
+                        }
+                        output.toByteArray()
+                    }
+                    val name = "ATLAS_Design6_1625_${index + 1}.png"
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/ATLAS-Design6-1625/")
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                        put(MediaStore.Images.Media.DATE_TAKEN, 1_700_000_000_000L - index * 3_600_000L)
+                    }
+                    val uri = requireNotNull(resolver.insert(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)) {
+                        "MediaStore insert returned null for synthetic Design6 row $name"
+                    }
+                    uris += uri // own the row before writing, so even a write failure cleans it
+                    requireNotNull(resolver.openOutputStream(uri)) {
+                        "MediaStore output stream was null for $uri"
+                    }.use { it.write(bytes) }
+                    val published = resolver.update(uri, ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }, null, null)
+                    check(published == 1) {
+                        "Publishing synthetic Design6 row failed: uri=$uri updated=$published"
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+
+            val records = uris.map { uri ->
+                val columns = arrayOf(
+                    MediaStore.MediaColumns._ID,
+                    MediaStore.Images.Media.DISPLAY_NAME,
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    MediaStore.MediaColumns.SIZE,
+                    MediaStore.Images.Media.DATE_TAKEN,
+                    MediaStore.MediaColumns.DATE_MODIFIED
+                )
+                val cursor = requireNotNull(resolver.query(uri, columns, null, null, null)) {
+                    "MediaStore metadata query returned null for synthetic Design6 row $uri"
+                }
+                cursor.use {
+                    check(it.moveToFirst()) { "Inserted synthetic Design6 row was not queryable: $uri" }
+                    val record = MediaRecord(
+                        id = it.getLong(0),
+                        uri = uri.toString(),
+                        name = it.getString(1),
+                        relativePath = it.getString(2),
+                        sizeBytes = it.getLong(3),
+                        takenAtMillis = it.getLong(4),
+                        isVideo = false,
+                        modifiedAtSeconds = it.getLong(5)
+                    )
+                    // Decode through the exact content URI that AtlasTimelineGallery
+                    // will consume, so a valid MediaStore row alone is insufficient.
+                    val decoded = requireNotNull(resolver.openInputStream(uri)) {
+                        "MediaStore input stream was null for $uri"
+                    }.use { input ->
+                        requireNotNull(BitmapFactory.decodeStream(input)) {
+                            "Synthetic MediaStore PNG did not decode: $uri"
+                        }
+                    }
+                    try {
+                        check(decoded.width == 180 && decoded.height == 120) {
+                            "Unexpected synthetic PNG dimensions for $uri: ${decoded.width}x${decoded.height}"
+                        }
+                    } finally {
+                        decoded.recycle()
+                    }
+                    record
+                }
+            }
+            check(records.size == 5 && records.map { it.uri }.toSet().size == 5) {
+                "Design6 must seed five distinct MediaStore-backed PNG records; got ${records.size}"
+            }
+            return Design6PhotosFixtures(records, uris.toList())
+        } catch (failure: Throwable) {
+            uris.forEach { uri ->
+                runCatching { resolver.delete(uri, null, null) }.onFailure(failure::addSuppressed)
+            }
+            throw failure
+        }
+    }
+
+    /** Delete only the five exact URIs owned by this test, then prove they are absent. */
+    private fun deleteDesign6PhotosFixtures(target: Context, uris: List<Uri>) {
+        val resolver = target.contentResolver
+        val cleanupFailures = mutableListOf<Throwable>()
+        uris.forEach { uri ->
+            try {
+                val deleted = resolver.delete(uri, null, null)
+                assertEquals("failed to delete synthetic MediaStore fixture $uri", 1, deleted)
+                val cursor = requireNotNull(resolver.query(uri,
+                    arrayOf(MediaStore.MediaColumns._ID), null, null, null)) {
+                    "MediaStore cleanup verification query returned null for $uri"
+                }
+                cursor.use {
+                    assertEquals("fixture cleanup left a MediaStore row: $uri", 0, it.count)
+                }
+            } catch (failure: Throwable) {
+                cleanupFailures += failure
+            }
+        }
+        if (cleanupFailures.isNotEmpty()) {
+            val failure = AssertionError(
+                "Synthetic Design6 MediaStore cleanup failed for ${cleanupFailures.size} URI(s)")
+            cleanupFailures.forEach(failure::addSuppressed)
+            throw failure
         }
     }
 
