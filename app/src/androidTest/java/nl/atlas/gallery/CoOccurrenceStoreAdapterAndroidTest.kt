@@ -274,7 +274,11 @@ class CoOccurrenceStoreAdapterAndroidTest {
         val generationChanges = CoOccurrenceStoreAdapter(store, epoch, current) {
             if (tokenCalls.incrementAndGet() == 2) {
                 store.writableDatabase.execSQL(
+                    "UPDATE people_names SET name='Synthetic Ada Renamed' WHERE person_key='person-A'")
+                store.writableDatabase.execSQL(
                     "UPDATE people_review_generation SET revision=2 WHERE singleton=1")
+                store.writableDatabase.execSQL(
+                    "UPDATE people_matched_generation SET revision=2 WHERE singleton=1")
             }
             true
         }.build()
@@ -282,6 +286,21 @@ class CoOccurrenceStoreAdapterAndroidTest {
         assertEquals("REVIEW_GENERATION",
             (generationChanges as CoOccurrenceResult.Unavailable).failure.code)
         assertEquals("post-query-token", generationChanges.failure.stage)
+    }
+
+    @Test fun providerSnapshotChangeDuringProjectionRefusesWholeQuery() {
+        seed()
+        var providerCurrent = true
+        val directory = liveDirectory(providerCurrent = { providerCurrent })
+        val calls = AtomicInteger()
+        val changed = CoOccurrenceStoreAdapter(store, epoch, directory) {
+            if (calls.incrementAndGet() == 2) providerCurrent = false
+            true
+        }.build()
+        assertTrue(changed is CoOccurrenceResult.Unavailable)
+        assertEquals("SCOPE_PROVIDER_CHANGED",
+            (changed as CoOccurrenceResult.Unavailable).failure.code)
+        assertEquals("directory-projection", changed.failure.stage)
     }
 
     @Test fun revokedProviderAndModelChangeAreNeverReportedAsEmptySuccess() {
