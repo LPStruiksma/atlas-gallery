@@ -156,6 +156,8 @@ import nl.atlas.gallery.featurepeople.social.CoOccurrenceFailure
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceGraph
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceResult
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceStoreAdapter
+import nl.atlas.gallery.featurepeople.social.CoOccurrenceToken
+import nl.atlas.gallery.featurepersistence.CoOccurrenceStoreProjection
 
 /** Battery and storage facts for [FaceScanConditions]; injectable for tests. */
 internal data class PeoplePowerState(
@@ -2625,6 +2627,50 @@ internal class PeopleDiscoveryHost(
             store, scoped.epoch, scoped.directory,
             scopeCurrent = { scopeCurrent(scoped.epoch) }
         ).build()
+    }
+
+    /**
+     * Fresh, cheap token for every graph query. A caller must obtain this again
+     * for each pairs/exact request; retaining a token with a graph would defeat
+     * stale-snapshot detection. Blocking; IO only.
+     */
+    fun coOccurrenceToken(galleryGrant: String?): CoOccurrenceResult<CoOccurrenceToken> {
+        fun unavailable(code: String, stage: String, detail: String) =
+            CoOccurrenceResult.Unavailable(CoOccurrenceFailure(code, stage, detail))
+        val scoped = synchronized(lock) {
+            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
+        } ?: return unavailable(
+            "SCOPE_PROVIDER_CHANGED", "host-scope",
+            "There is no current opted-in People scope for the requested gallery grant."
+        )
+        if (!scopeCurrent(scoped.epoch) || !scoped.directory.isCurrent()) {
+            return unavailable(
+                "SCOPE_PROVIDER_CHANGED", "host-scope",
+                "The live People permission or media-provider snapshot is no longer current."
+            )
+        }
+        val projection = store.coOccurrenceProjection(scoped.epoch, includeRows = false)
+        if (projection is CoOccurrenceStoreProjection.Unavailable) {
+            return CoOccurrenceResult.Unavailable(CoOccurrenceFailure(
+                projection.failure.code, projection.failure.stage, projection.failure.detail,
+                projection.failure.membershipRows, projection.failure.moments
+            ))
+        }
+        projection as CoOccurrenceStoreProjection.Available
+        if (!projection.token.publicationServable) return unavailable(
+            "PUBLICATION_NOT_SERVABLE", "store-publication",
+            "The published People membership is not servable for graph queries."
+        )
+        if (!scopeCurrent(scoped.epoch) || !scoped.directory.isCurrent()) {
+            return unavailable(
+                "SCOPE_PROVIDER_CHANGED", "post-token-scope",
+                "The live People permission or media-provider snapshot changed during token validation."
+            )
+        }
+        CoOccurrenceResult.Available(CoOccurrenceToken(
+            projection.token.permissionEpoch, projection.token.modelVersion,
+            projection.token.reviewGeneration
+        ))
     }
 
     /**
