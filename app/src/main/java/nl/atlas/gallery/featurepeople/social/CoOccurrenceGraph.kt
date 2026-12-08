@@ -23,7 +23,7 @@ class CoOccurrenceGraph private constructor(
     )
 
     fun pairs(current: CoOccurrenceToken, personKey: String): CoOccurrenceResult<List<CoOccurrencePair>> {
-        if (current != token) return CoOccurrenceResult.Unavailable(tokenFailure(token, current))(tokenFailure(token, current))
+        if (current != token) return CoOccurrenceResult.Unavailable(tokenFailure(token, current))
         return CoOccurrenceResult.Available(personIndex[personKey]?.let { neighbors[it] } ?: emptyList())
     }
 
