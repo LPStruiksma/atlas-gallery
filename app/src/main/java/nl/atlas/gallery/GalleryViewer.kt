@@ -1127,7 +1127,7 @@ private fun GalleryViewerSnapshot(
                                     RoundedCornerShape(STRIP_TILE_RADIUS))
                                     .testTag("atlas-filmstrip-ring") else Modifier)) {
                             MediaPreview(
-                                // The parent already announces Photo/Video N of M
+                                // The parent already announces Photo/Video/Animated image N of M
                                 // and filename. Suppress the duplicated Coil
                                 // bitmap announcement for one clear focus target.
                                 media, Modifier.fillMaxSize().clearAndSetSemantics {},
@@ -1137,7 +1137,7 @@ private fun GalleryViewerSnapshot(
                             )
                             if (media.isVideo) Icon(Icons.Filled.PlayArrow, null,
                                 Modifier.align(Alignment.Center).size(14.dp), tint = Color.White)
-                                                        if (animated) AnimatedImageBadge(
+                            if (animated) AnimatedImageBadge(
                                 Modifier.align(Alignment.BottomEnd), dark = true, availableWidthDp = 48)
                             }
                         }
