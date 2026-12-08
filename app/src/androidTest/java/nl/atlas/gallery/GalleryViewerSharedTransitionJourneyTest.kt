@@ -312,9 +312,10 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             moveSpan(.25f, .17f)
             compose.onNodeWithTag("atlas-shared-photo-exit").assertDoesNotExist()
             saveUiEvidence("flow3-pinch-held-$mode.png")
-            assertGridShowsThrough(
-                compose.onNodeWithTag("atlas-viewer-drag-photo").fetchSemanticsNode().boundsInRoot.top,
-                "held below-fit pinch")
+            // The pinch pose is drawn inside the full-screen photo node, so its
+            // bounds stay at the top. A pinch to 68% of fit keeps the photo
+            // below y=700 on the 1080x2340 S24 display: sample above that.
+            assertGridShowsThrough(700f, "held below-fit pinch")
             moveSpan(.17f, .25f)
             pager.performTouchInput { up(0); up(1) }
             compose.mainClock.advanceTimeBy(600L)
@@ -477,6 +478,10 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             .first { it.label == ORIGINAL_PROPORTIONS_ACTION }
         compose.runOnIdle { check(action.action()) }
         compose.waitForNode(hasTestTag("atlas-ratio-gallery"))
+        // Run 47975493715 (dark) entered the six-photo ratio list at its end
+        // (scroll 2511/2611), where only square fixtures were composed.
+        compose.onNodeWithTag("atlas-ratio-gallery").performScrollToIndex(0)
+        compose.waitForIdle()
         val ratioTile = SemanticsMatcher("non-square synthetic ratio photo") { node ->
             val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
             tag.startsWith("atlas-ratio-media-") && tag.endsWith("-photo") &&
