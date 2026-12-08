@@ -251,7 +251,7 @@ private fun hasMultipleGifFrames(input: InputStream, screenPacked: Int): Boolean
             }
             else -> {
                 // Preserve the exact unexpected marker in the caller's log.
-                Log.w(TAG, "animated GIF header inspection stopped at marker 0x\${marker.toString(16)}")
+                Log.w(TAG, "animated GIF header inspection stopped at marker 0x" + marker.toString(16))
                 return false
             }
         }
