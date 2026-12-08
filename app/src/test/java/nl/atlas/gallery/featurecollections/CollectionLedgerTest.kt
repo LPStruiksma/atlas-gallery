@@ -273,7 +273,7 @@ class CollectionLedgerTest {
         val existing = ledger.createList("Local title", 1, uid = "album-0001")
         val ref = ledger.add(existing.id, listOf(photo(1)), 4).refIds.single()
         val before = ledger.counts()
-        val foreign = java.io.File("test-fixtures/collections-v1/same-uid-title.json").readText()
+        val foreign = java.io.File("../test-fixtures/collections-v1/same-uid-title.json").readText()
         val parsed = CollectionManifestCodec.decode(foreign)
         val result = ledger.importManifest(parsed)
         assertEquals(0, result.newCollections)
@@ -296,7 +296,7 @@ class CollectionLedgerTest {
         for (name in listOf("future-version.json", "duplicate-ref-uid.json")) {
             assertThrows(CollectionManifestException::class.java) {
                 val parsed = CollectionManifestCodec.decode(
-                    java.io.File("test-fixtures/collections-v1/$name").readText())
+                    java.io.File("../test-fixtures/collections-v1/$name").readText())
                 ledger.importManifest(parsed)
             }
             assertEquals(beforeCounts, ledger.counts())
