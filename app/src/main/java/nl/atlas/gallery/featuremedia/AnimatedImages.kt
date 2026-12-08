@@ -1,0 +1,184 @@
+package nl.atlas.gallery.featuremedia
+
+import android.content.Context
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
+import android.provider.Settings
+import androidx.annotation.RequiresApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import nl.atlas.gallery.MediaRecord
+
+// File length limits protect against a large compressed stream or dimension bomb.
+// The ordinary still-image pipeline remains visible if animation is unavailable.
+internal const val MAX_ANIMATED_BYTES = 50L * 1024L * 1024L
+private const val HEADER_BYTES = 16 * 1024
+
+internal fun mayBeAnimated(media: MediaRecord): Boolean =
+    !media.isVideo && media.sizeBytes in 1 until MAX_ANIMATED_BYTES &&
+        (media.name.endsWith(".gif", true) || media.name.endsWith(".webp", true))
+
+/** Header confirmation avoids accepting a renamed static WebP as animation. */
+internal fun animatedHeader(bytes: ByteArray, length: Int = bytes.size): Boolean {
+    if (length < 12) return false
+    val gif = length >= 6 && (String(bytes, 0, 6, Charsets.US_ASCII) == "GIF89a" ||
+        String(bytes, 0, 6, Charsets.US_ASCII) == "GIF87a")
+    if (gif) return true
+    if (String(bytes, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+        String(bytes, 8, 4, Charsets.US_ASCII) != "WEBP") return false
+    var i = 12
+    while (i + 8 <= length) {
+        val fourCc = String(bytes, i, 4, Charsets.US_ASCII)
+        val chunkLength = (bytes[i + 4].toLong() and 255L) or
+            ((bytes[i + 5].toLong() and 255L) shl 8) or
+            ((bytes[i + 6].toLong() and 255L) shl 16) or
+            ((bytes[i + 7].toLong() and 255L) shl 24)
+        if (fourCc == "ANIM") return true
+        if (fourCc == "VP8X" && chunkLength >= 1L && i + 9 <= length &&
+            (bytes[i + 8].toInt() and 0x02) != 0) return true
+        val next = i.toLong() + 8L + chunkLength + (chunkLength and 1L)
+        if (next > length || next <= i) break
+        i = next.toInt()
+    }
+    return false
+}
+
+internal suspend fun isAnimatedMedia(context: Context, media: MediaRecord): Boolean =
+    if (!mayBeAnimated(media)) false else withContext(Dispatchers.IO) {
+        try {
+            context.contentResolver.openInputStream(Uri.parse(media.uri))?.use { stream ->
+                val bytes = ByteArray(HEADER_BYTES)
+                var n = 0
+                while (n < bytes.size) {
+                    val read = stream.read(bytes, n, bytes.size - n)
+                    if (read <= 0) break
+                    n += read
+                }
+                animatedHeader(bytes, n)
+            } ?: false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+internal fun motionDisabled(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT >= 26 &&
+        !android.animation.ValueAnimator.areAnimatorsEnabled()) return true
+    return try {
+        Settings.Global.getFloat(context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    } catch (_: Exception) { false }
+}
+
+/** Opaque, passive mark; does not consume tile gestures. */
+@Composable
+internal fun AnimatedImageBadge(
+    modifier: Modifier = Modifier,
+    dark: Boolean = false,
+    availableWidthDp: Int = 80
+) {
+    if (availableWidthDp < 44) return
+    val ground = if (dark) Color(0xFF14152A) else Color(0xFFF2F3F8)
+    val ink = if (dark) Color(0xFFF2F3F8) else Color(0xFF0E1030)
+    Box(modifier.padding(3.dp).clip(RoundedCornerShape(4.dp))
+        .background(ground).testTag("atlas-animated-image-badge")) {
+        Text("GIF", Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+            color = ink, style = MaterialTheme.typography.labelSmall,
+            maxLines = 1)
+    }
+}
+
+@RequiresApi(28)
+private fun decodeAnimated(context: Context, media: MediaRecord): AnimatedImageDrawable? {
+    if (media.sizeBytes !in 1 until MAX_ANIMATED_BYTES) return null
+    return try {
+        val drawable = ImageDecoder.decodeDrawable(
+            ImageDecoder.createSource(context.contentResolver, Uri.parse(media.uri))) {
+                decoder, info, _ ->
+                // Guard decoded pixel count as well as compressed byte count.
+                if (info.size.width.toLong() * info.size.height > 32_000_000L)
+                    decoder.setTargetSampleSize(4)
+            }
+        drawable as? AnimatedImageDrawable
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/** The caller mounts only the single settled foreground item. */
+@Composable
+internal fun AnimatedViewerImage(media: MediaRecord, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var drawable by remember(media.uri) { mutableStateOf<AnimatedImageDrawable?>(null) }
+    var requested by remember(media.uri) { mutableStateOf(false) }
+    var foreground by remember { mutableStateOf(
+        owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    val reduced = motionDisabled(context)
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            foreground = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(media.uri, foreground) {
+        if (foreground) {
+            val loaded = withContext(Dispatchers.IO) {
+                decodeAnimated(context.applicationContext, media)
+            }
+            drawable = loaded
+        } else {
+            drawable?.stop()
+            drawable = null
+            requested = false
+        }
+    }
+    val playing = foreground && (!reduced || requested) && drawable != null
+    DisposableEffect(drawable, playing) {
+        if (playing) drawable?.start() else drawable?.stop()
+        onDispose { drawable?.stop() }
+    }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        val image = drawable
+        if (image != null) {
+            AndroidView(factory = { android.widget.ImageView(it).apply {
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            } }, update = { it.setImageDrawable(image) },
+                modifier = Modifier.matchParentSize().testTag("atlas-animation-playing"))
+        }
+        if (reduced && image != null) {
+            TextButton(onClick = { requested = !requested },
+                modifier = Modifier.align(Alignment.BottomCenter).sizeIn(minWidth = 48.dp,
+                    minHeight = 48.dp).testTag("atlas-animation-toggle")) {
+                Text(if (requested) "Pause animation" else "Play animation")
+            }
+        }
+    }
+}
