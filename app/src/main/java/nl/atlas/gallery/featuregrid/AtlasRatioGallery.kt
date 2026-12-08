@@ -514,11 +514,10 @@ private fun DayHeading(
     onToggleDay: () -> Unit
 ) {
     val locale = java.util.Locale.getDefault()
-    val label = remember(millis, locale) {
-        val zone = java.time.ZoneId.systemDefault()
-        epochDayOrNull(millis, zone)?.let {
-            dayHeadingLabel(it, java.time.LocalDate.now(zone), locale)
-        }.orEmpty()
+    val zone = java.time.ZoneId.systemDefault()
+    val today = java.time.LocalDate.now(zone)
+    val label = remember(millis, locale, zone, today) {
+        epochDayOrNull(millis, zone)?.let { dayHeadingLabel(it, today, locale) }.orEmpty()
     }
     Row(
         Modifier.fillMaxWidth().height(heightDp)
