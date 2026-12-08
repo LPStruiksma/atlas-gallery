@@ -220,6 +220,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         }
         compose.mainClock.advanceTimeBy(600L)
         compose.waitForIdle()
+        awaitRevealReady()
         val photo = compose.onNodeWithTag("atlas-viewer-drag-photo")
         val resting = photo.fetchSemanticsNode().boundsInRoot
         val startCounter = counter()
@@ -236,6 +237,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             assertTrue("Held drag must move and shrink the photo",
                 dragged.top > resting.top && dragged.width < resting.width)
             saveUiEvidence("flow3-drag-held-$mode.png")
+            assertGridShowsThrough(dragged.top, "held down-drag")
             pager.performTouchInput {
                 repeat(6) { moveBy(Offset(0f, -height * .025f)) }
                 up()
@@ -281,6 +283,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         }
         compose.mainClock.advanceTimeBy(600L)
         compose.waitForIdle()
+        awaitRevealReady()
         val startCounter = counter()
         val pager = compose.onNodeWithTag("atlas-main-pager")
 
@@ -309,6 +312,9 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             moveSpan(.25f, .17f)
             compose.onNodeWithTag("atlas-shared-photo-exit").assertDoesNotExist()
             saveUiEvidence("flow3-pinch-held-$mode.png")
+            assertGridShowsThrough(
+                compose.onNodeWithTag("atlas-viewer-drag-photo").fetchSemanticsNode().boundsInRoot.top,
+                "held below-fit pinch")
             moveSpan(.17f, .25f)
             pager.performTouchInput { up(0); up(1) }
             compose.mainClock.advanceTimeBy(600L)
@@ -351,6 +357,36 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             result
         }
         return "atlas-timeline-media-$id"
+    }
+
+    // The measured return tile must be in place before a gesture can reveal it.
+    private fun awaitRevealReady() {
+        val ready = SemanticsMatcher.expectValue(ViewerReturnRevealReadyKey, true)
+        compose.awaitThat("the settled photo's grid tile is measured under the viewer", 10_000L) {
+            compose.onAllNodes(ready, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    // Brief frames B-D (#593): the black ground recedes over the positioned grid.
+    // Only the light theme can tell a revealed grid (white page) from black.
+    private fun assertGridShowsThrough(photoTop: Float, what: String) {
+        if (dark) return
+        val shot = requireNotNull(InstrumentationRegistry.getInstrumentation()
+            .uiAutomation.takeScreenshot()) { "no screenshot for $what" }
+        try {
+            // A band between the top chrome and the moved photo is ground only.
+            val y = ((photoTop + 320f) / 2f).toInt().coerceIn(320, shot.height - 1)
+            assertTrue("$what: photo top $photoTop leaves no ground band", photoTop > 360f)
+            val samples = listOf(.1f, .3f, .5f, .7f, .9f).map { fx ->
+                val c = shot.getPixel((shot.width * fx).toInt(), y)
+                (android.graphics.Color.red(c) * 299 + android.graphics.Color.green(c) * 587 +
+                    android.graphics.Color.blue(c) * 114) / 1000
+            }
+            assertTrue("$what: ground behind the photo is still black at y=$y, luma $samples",
+                samples.maxOrNull()!! > 40)
+        } finally {
+            shot.recycle()
+        }
     }
 
     private fun datedFixtureName(prefix: String, step: Int, taken: Long): String {

@@ -782,6 +782,10 @@ private fun GalleryViewerSnapshot(
             viewerHeightPx.intValue = it.height
             viewerWidthPx.intValue = it.width
         }
+        .semantics {
+            this[ViewerReturnRevealReadyKey] = returnRevealUri != null &&
+                returnRevealUri == items.getOrNull(pagerState.settledPage)?.uri
+        }
         .testTag("atlas-viewer")) {
         // The photo follows a down-drag and shrinks against a dimming black
         // backdrop. For an up-drag the image scales above the rising details cue.
@@ -2322,6 +2326,8 @@ internal val ViewerPhotoSharpAtKey = SemanticsPropertyKey<Long>("AtlasViewerPhot
  * the decode lands, so a gesture test that zooms earlier races the decode.
  */
 internal val ViewerPhotoDecodedKey = SemanticsPropertyKey<Boolean>("AtlasViewerPhotoDecoded")
+/** FLOW-3 (#593): a measured grid tile for the settled photo sits ready under the viewer. */
+internal val ViewerReturnRevealReadyKey = SemanticsPropertyKey<Boolean>("AtlasViewerReturnRevealReady")
 
 /** Emulator proof of the actual preview result source, not a borrowed placeholder. */
 internal val ViewerPhotoPreviewMemoryHitKey = SemanticsPropertyKey<Boolean>("AtlasViewerPhotoPreviewMemoryHit")

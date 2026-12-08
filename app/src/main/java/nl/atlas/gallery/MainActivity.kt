@@ -3740,7 +3740,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val renderViewer: @Composable () -> Unit = {
     if (contextItems != null && currentUri != null) {
       // #662: the viewer stays dark whatever the phone's setting, as on Samsung.
-      AtlasDarkRoute {
+      // Its ground is drawn by SharedPhotoMotionLayer (opaque until a measured
+      // return target exists) and GalleryViewer (recedes with the exit pose),
+      // never by the route page, which would hide the grid underneath (#593).
+      AtlasDarkRoute(pageColor = Color.Transparent) {
         SharedPhotoMotionLayer(
             origin = sharedPhotoOrigin?.takeIf {
                 viewerAllowed && viewerAccessEpoch == publishedGallery.epoch &&
