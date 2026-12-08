@@ -241,6 +241,10 @@ fun PeopleHomeScreen(
         )
         if (sortSheetOpen) PeopleSortSheet(sortChoice, onSortChoice) { sortSheetOpen = false }
         PeopleScanProgress(discovery)
+        if (restoring && tiles.isEmpty()) {
+            PeopleRestorationProgress()
+            return@Column
+        }
         if (filteredTiles.isEmpty()) {
             if (tiles.isNotEmpty()) {
                 AtlasEmptyState(title = "No matching people",
@@ -437,6 +441,31 @@ private fun PeopleScanProgress(state: FaceDiscoveryUiState) {
                 .semantics { stateDescription = line }.testTag("atlas-people-status"),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A truthful indeterminate cue: this screen receives no restoration count. */
+@Composable
+private fun PeopleRestorationProgress() {
+    Row(
+        Modifier.fillMaxWidth()
+            .semantics { stateDescription = "Restoring people" }
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .testTag("atlas-people-restoring"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AtlasLoadingArc(null, size = 28.dp, tag = "atlas-people-restoring-arc")
+        Spacer(Modifier.width(10.dp))
+        Text(
+            "Restoring people",
+            modifier = Modifier.weight(1f)
+                .semantics { stateDescription = "Restoring people" }
+                .testTag("atlas-people-restoring-copy"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
