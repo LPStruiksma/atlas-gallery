@@ -128,7 +128,7 @@ class MotionTourEvidenceTest {
             goPictures()
             compose.waitForNode(mediaTile())
         }) {
-            compose.onAllNodes(mediaTile())[0].performClick()
+            compose.onNode(firstPhotoTile()).performClick()
         }
         journey("viewer-swipe", prepare = {
             openFirstPhoto()
@@ -162,8 +162,7 @@ class MotionTourEvidenceTest {
             goPictures()
             compose.waitForNode(mediaTile())
         }) {
-            compose.onNode(mediaTile() and hasContentDescription("IMG_HEADER_FIXTURE_1.png", substring = true))
-                .performTouchInput { longClick() }
+            compose.onNode(firstPhotoTile()).performTouchInput { longClick() }
         }
         journey("open-sort", prepare = {
             goPictures()
@@ -388,6 +387,9 @@ class MotionTourEvidenceTest {
         }
     }
 
+    private fun firstPhotoTile() = mediaTile() and
+        hasContentDescription("IMG_HEADER_FIXTURE_1.png", substring = true)
+
     private fun mediaTile() = SemanticsMatcher("synthetic visible media tile") { node ->
         val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
         tag.startsWith("atlas-timeline-media-") || tag.startsWith("atlas-grid-media-")
@@ -396,7 +398,7 @@ class MotionTourEvidenceTest {
     private fun openFirstPhoto() {
         goPictures()
         compose.waitForNode(mediaTile())
-        compose.onAllNodes(mediaTile())[0].performClick()
+        compose.onNode(firstPhotoTile()).performClick()
         compose.waitForNode(hasTestTag("atlas-photo-counter"))
     }
 
