@@ -7,8 +7,8 @@ import org.junit.Test
 class AnimatedImagesHeaderTest {
     @Test
     fun recognizesBothGifHeaderVersions() {
-        assertTrue(animatedHeader("GIF87a".toByteArray(Charsets.US_ASCII)))
-        assertTrue(animatedHeader("GIF89a".toByteArray(Charsets.US_ASCII)))
+        assertTrue(animatedHeader(gifHeader("GIF87a")))
+        assertTrue(animatedHeader(gifHeader("GIF89a")))
     }
 
     @Test
@@ -36,6 +36,10 @@ class AnimatedImagesHeaderTest {
     @Test
     fun rejectsTruncatedWebpContainer() {
         assertFalse(animatedHeader("RIFF".toByteArray(Charsets.US_ASCII) + byteArrayOf(1, 2, 3, 4)))
+    }
+
+    private fun gifHeader(signature: String): ByteArray = ByteArray(13).apply {
+        signature.toByteArray(Charsets.US_ASCII).copyInto(this, 0)
     }
 
     private fun webpVp8x(animationFlag: Int): ByteArray = ByteArray(30).apply {
