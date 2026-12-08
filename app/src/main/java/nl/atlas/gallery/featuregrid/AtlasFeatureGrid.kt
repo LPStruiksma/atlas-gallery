@@ -70,6 +70,8 @@ import nl.atlas.gallery.featuredesign.AtlasTokens
 import androidx.compose.ui.layout.ContentScale
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuremedia.AnimatedImageBadge
+import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import nl.atlas.gallery.SharedPhotoOrigins
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
@@ -576,7 +578,7 @@ fun AtlasFeatureGrid(
                 translationY = pose.translationY
             } })
         ) {
-            itemsIndexed(items, key = { index, _ -> gridLazySaveablePositionKey(index) }) { _, media ->
+            itemsIndexed(items, key = { index, _ -> gridLazySaveablePositionKey(index) }) { index, media ->
                 // Keep coordinates outside Compose state: scroll frames must not
                 // recompose every visible tile merely to track its rectangle.
                 val sourceBounds = remember(media.uri) { arrayOf<Rect?>(null) }
@@ -612,6 +614,15 @@ fun AtlasFeatureGrid(
                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels, gridTile = true)
                     if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd)
                         .padding(6.dp), style = MaterialTheme.typography.titleMedium)
+                    val animated by androidx.compose.runtime.produceState(false, media.uri) {
+                        value = isAnimatedMedia(context, media)
+                    }
+                    val availableWidthDp = with(LocalDensity.current) {
+                        state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                            ?.size?.width?.toDp()?.value?.toInt() ?: 0
+                    }
+                    if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
+                        availableWidthDp = availableWidthDp)
                     // Samsung: every tile shows its circle while selecting.
                     if (selecting) SelectionCheckCircle(isSelected,
                         Modifier.align(Alignment.TopStart).padding(5.dp))
