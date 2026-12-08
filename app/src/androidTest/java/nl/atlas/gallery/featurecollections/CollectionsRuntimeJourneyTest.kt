@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.media.ExifInterface
 import android.media.MediaScannerConnection
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -114,8 +115,9 @@ class CollectionsRuntimeJourneyTest {
      * The test itself writes, moves and deletes files, and the media scanner
      * keeps touching those rows for a moment, so a scan may see the provider
      * move under it and refuse itself (GalleryProviderSnapshotChanged, PR #1600
-     * run, job 147078881624). Scan again; each scan takes real time. Each
-     * refusal is logged with its reason.
+     * run, job 147078881624). Briefly pace retries to let the asynchronous
+     * provider updates settle; preserve the repository's snapshot guard.
+     * Each refusal is logged with its reason.
      */
     private fun settledLoad(repository: GalleryRepository): List<MediaRecord> {
         repeat(SCAN_RETRIES) { attempt ->
@@ -123,6 +125,7 @@ class CollectionsRuntimeJourneyTest {
                 return repository.load()
             } catch (changed: GalleryProviderSnapshotChanged) {
                 Log.i("ATLAS_COLLECTIONS", "scan refused attempt=${attempt + 1}: $changed", changed)
+                if (attempt < SCAN_RETRIES - 1) SystemClock.sleep(SCAN_RETRY_DELAY_MS)
             }
         }
         return repository.load()
@@ -175,5 +178,8 @@ class CollectionsRuntimeJourneyTest {
         return stdout
     }
 
-    private companion object { const val SCAN_RETRIES = 8 }
+    private companion object {
+        const val SCAN_RETRIES = 8
+        const val SCAN_RETRY_DELAY_MS = 150L
+    }
 }
