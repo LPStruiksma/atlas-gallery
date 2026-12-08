@@ -2620,7 +2620,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (viewerUri != null) return@LaunchedEffect
         val liveGrant = readGalleryMediaGrant(context)
         val returnAuthorized = liveGrant == grants &&
-            publishedGallery.matchesGrantedScope(liveGrant)
+            publishedGallery.matchesGrantedScope(liveGrant) &&
+            publishedGallery.satisfies(awaitingScopedRefresh) &&
+            (pendingScopedGrant == null || pendingScopedGrant == liveGrant)
         if (!originalProportions ||
             !viewerReturnMatchesCurrentRoute(request, 0, liveGrant,
                 returnAuthorized, viewerReturnScope)) {
@@ -2629,19 +2631,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         val found = withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
-            var index = -1
-            for (i in request.source.indices) {
-                if ((i and 511) == 0) worker.ensureActive()
-                if (request.source[i].uri == request.uri) { index = i; break }
-            }
-            index
+            resolveViewerReturnIndexOrNull(
+                request, visible, 0, liveGrant, returnAuthorized, viewerReturnScope
+            ) { worker.ensureActive() }
         }
-        if (pendingRatioReturn === request && found >= 0 &&
-            request.source === visible &&
+        if (pendingRatioReturn === request && found != null &&
             readGalleryMediaGrant(context) == grants &&
             publishedGallery.matchesGrantedScope(grants) &&
+            publishedGallery.satisfies(awaitingScopedRefresh) &&
             viewerReturnScope == request.scope) {
-            pendingRatioAnchor = found to request.uri
+            pendingRatioAnchor = found to visible[found].uri
         }
         if (pendingRatioReturn === request) pendingRatioReturn = null
     }
@@ -2696,7 +2695,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val liveGrant = readGalleryMediaGrant(context)
         val returnAuthorized = liveGrant == grants &&
             publishedGallery.matchesGrantedScope(liveGrant) &&
-            awaitingScopedRefresh == 0L
+            publishedGallery.satisfies(awaitingScopedRefresh) &&
+            (pendingScopedGrant == null || pendingScopedGrant == liveGrant)
         if ((route == 0 && originalProportions) ||
             !viewerReturnMatchesCurrentRoute(
                 request, route, liveGrant, returnAuthorized, viewerReturnScope)
@@ -2753,7 +2753,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             val applyGrant = readGalleryMediaGrant(context)
             val applyAuthorized = applyGrant == grants &&
                 publishedGallery.matchesGrantedScope(applyGrant) &&
-                awaitingScopedRefresh == 0L
+                publishedGallery.satisfies(awaitingScopedRefresh) &&
+                (pendingScopedGrant == null || pendingScopedGrant == applyGrant)
             if (ready && pendingViewerReturn === request && viewerUri == null &&
                 viewerReturnMatchesCurrentRoute(
                     request, route, applyGrant, applyAuthorized, viewerReturnScope
@@ -2782,7 +2783,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             val applyGrant = readGalleryMediaGrant(context)
             val applyAuthorized = applyGrant == grants &&
                 publishedGallery.matchesGrantedScope(applyGrant) &&
-                awaitingScopedRefresh == 0L
+                publishedGallery.satisfies(awaitingScopedRefresh) &&
+                (pendingScopedGrant == null || pendingScopedGrant == applyGrant)
             if (ready && pendingViewerReturn === request && viewerUri == null &&
                 viewerReturnMatchesCurrentRoute(
                     request, route, applyGrant, applyAuthorized, viewerReturnScope
