@@ -45,7 +45,7 @@ class MotionTourEvidenceTest {
         RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)
 
     @Test fun contactSheets() = withAnimatorScale("1") {
-        waitFor(hasTestTag("atlas-nav-photos"))
+        compose.waitForNode(hasTestTag("atlas-nav-photos"))
         // Navigation operates on the real Activity, not a component mock.
         // Every sample resets its entry state before the next named journey.
         journey("grid-viewer") {
@@ -65,7 +65,7 @@ class MotionTourEvidenceTest {
             compose.openAlbumsSection()
             val album = hasTestTag("atlas-album-card") and
                 hasText("ATLAS-Motion-Tour-1593", substring = true)
-            waitFor(album)
+            compose.waitForNode(album)
             compose.onNode(album).performClick()
             compose.onNodeWithTag("atlas-header-back").performClick()
         }
@@ -79,7 +79,7 @@ class MotionTourEvidenceTest {
             goPictures()
             val tile = mediaTile()
             compose.onNode(tile).performTouchInput { longClick() }
-            waitFor(hasTestTag("atlas-selection-count"))
+            compose.waitForNode(hasTestTag("atlas-selection-count"))
             systemBack()
         }
         journey("open-sort") {
@@ -89,9 +89,9 @@ class MotionTourEvidenceTest {
         journey("settings-back") {
             goPictures()
             compose.onNodeWithTag("atlas-header-more").performClick()
-            waitFor(hasTestTag("atlas-library-status"))
+            compose.waitForNode(hasTestTag("atlas-library-status"))
             compose.onNodeWithTag("atlas-library-status").performClick()
-            waitFor(hasTestTag("atlas-settings-screen"))
+            compose.waitForNode(hasTestTag("atlas-settings-screen"))
             compose.onNodeWithTag("atlas-header-back").performClick()
         }
         // The video seek is captured by the same real-Activity journey once a
@@ -100,9 +100,9 @@ class MotionTourEvidenceTest {
         journey("story-start") {
             compose.openAlbumsSection()
             compose.onNodeWithTag("atlas-header-more").performClick()
-            waitFor(hasTestTag("atlas-albums-menu-stories"))
+            compose.waitForNode(hasTestTag("atlas-albums-menu-stories"))
             compose.onNodeWithTag("atlas-albums-menu-stories").performClick()
-            waitFor(hasTestTag("atlas-stories-grid"))
+            compose.waitForNode(hasTestTag("atlas-stories-grid"))
             compose.onNodeWithTag("atlas-story-on_this_day").performClick()
         }
     }
@@ -177,17 +177,17 @@ class MotionTourEvidenceTest {
 
     private fun openFirstPhoto() {
         goPictures()
-        waitFor(mediaTile())
+        compose.waitForNode(mediaTile())
         compose.onAllNodes(mediaTile())[0].performClick()
-        waitFor(hasTestTag("atlas-photo-counter"))
+        compose.waitForNode(hasTestTag("atlas-photo-counter"))
     }
 
     private fun goPictures() {
         if (compose.onAllNodes(hasTestTag("atlas-nav-photos"))
             .fetchSemanticsNodes().isEmpty()) systemBack()
-        waitFor(hasTestTag("atlas-nav-photos"))
+        compose.waitForNode(hasTestTag("atlas-nav-photos"))
         compose.onNodeWithTag("atlas-nav-photos").performClick()
-        waitFor(hasTestTag("atlas-timeline-grid") or hasTestTag("atlas-feature-grid"))
+        compose.waitForNode(hasTestTag("atlas-timeline-grid") or hasTestTag("atlas-feature-grid"))
     }
 
     private fun resetToPictures() {
@@ -210,5 +210,4 @@ class MotionTourEvidenceTest {
         compose.waitForIdle()
     }
 
-    private fun waitFor(matcher: SemanticsMatcher) = compose.waitForNode(matcher)
 }
