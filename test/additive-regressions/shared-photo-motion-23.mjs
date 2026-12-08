@@ -78,8 +78,11 @@ test("a fresh touch inherits a cancelling drag but must earn new dismissal inten
 test("idle settled photo prepositions without committing or freezing viewer input", () => {
   const viewer = readFileSync(new URL("../../app/src/main/java/nl/atlas/gallery/GalleryViewer.kt", import.meta.url), "utf8");
   assert.match(viewer, /pagerState\.settledPage == pagerState\.currentPage/);
-  assert.match(viewer, /collectLatest \{ uri ->\s*if \(uri != null\) \{\s*delay\(350L\)/);
-  assert.match(viewer, /latestPrepareCallback\?\.invoke\(uri\)/);
+  assert.match(viewer, /collectLatest \{ media ->\s*if \(media != null\) \{\s*delay\(350L\)/);
+  // #1605 timing: no grid mount during the settled photo's first sharp decode.
+  assert.match(viewer, /withTimeoutOrNull\(VIEWER_PREPARE_AFTER_SHARP_MAX_MS\) \{\s*snapshotFlow \{ latestFocusedReturnSize\.value \}\.first \{ it != IntSize\.Zero \}/);
+  assert.match(viewer, /latestPrepareCallback\?\.invoke\(media\.uri\)/);
+  assert.match(main, /if \(currentUri == null \|\| returnAuthorized\) \{/);
   assert.match(main, /onPrepareSettledUri = \{ uri -> prepareViewerReturn\(uri\) \}/);
   assert.match(main, /if \(!returnCommitted\) return@LaunchedEffect/);
   assert.match(main, /if \(currentUri != null && returnCommitted\)/);
