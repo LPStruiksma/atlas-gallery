@@ -768,21 +768,52 @@ class SwapPersonMachine(
             return update { it.copy(pick = pick.copy(message = "Choose up to 12 photos.")) }
         }
         background {
-            val resolved = runCatching { host.preparePick(photo) }.getOrNull()
+            var preparationFailure: Exception? = null
+            val resolved = try {
+                host.preparePick(photo)
+            } catch (failure: Exception) {
+                preparationFailure = failure
+                null
+            }
             onMain {
-                val current = state.pick ?: return@onMain
-                if (state.sheet != SwapSheet.CHOOSE_PHOTOS || current.chosen.any { it.first.id == photo.id }) return@onMain
-                if (resolved == null || resolved.faces.isEmpty()) {
-                    update { it.copy(pick = current.copy(message = "No clear face in this photo. Try another one.")) }
-                } else if (resolved.faces.size == 1) {
-                    if (current.chosen.size < SwapPickState.MAX_PICK)
-                        update { it.copy(pick = current.copy(chosen = current.chosen + (resolved to resolved.faces[0]), message = null)) }
-                } else {
-                    val match = if (current.chosen.isEmpty()) null
-                        else runCatching { host.matchFace(resolved, current.chosen) }.getOrNull()
-                    if (match != null && match in resolved.faces.indices)
-                        update { it.copy(pick = current.copy(chosen = current.chosen + (resolved to resolved.faces[match]), message = null)) }
-                    else update { it.copy(sheet = SwapSheet.WHICH_FACE, pick = current.copy(asking = resolved, message = null)) }
+                val current = state.pick
+                if (state.sheet != SwapSheet.CHOOSE_PHOTOS || current == null) {
+                    background { host.discardPick(photo.id) }
+                    return@onMain
+                }
+                if (current.chosen.any { it.first.id == photo.id }) return@onMain
+                when {
+                    preparationFailure != null -> update {
+                        it.copy(pick = current.copy(message =
+                            "Photo preparation failed:\\n${preparationFailure.stackTraceToString()}"))
+                    }
+                    resolved == null || resolved.faces.isEmpty() -> update {
+                        it.copy(pick = current.copy(message = "No clear face in this photo. Try another one."))
+                    }
+                    current.chosen.size >= SwapPickState.MAX_PICK -> {
+                        background { host.discardPick(photo.id) }
+                        update { it.copy(pick = current.copy(message = "Choose up to 12 photos.")) }
+                    }
+                    resolved.faces.size == 1 -> update {
+                        it.copy(pick = current.copy(chosen = current.chosen + (resolved to resolved.faces[0]), message = null))
+                    }
+                    else -> {
+                        var matchFailure: Exception? = null
+                        val match = if (current.chosen.isEmpty()) null else try {
+                            host.matchFace(resolved, current.chosen)
+                        } catch (failure: Exception) {
+                            matchFailure = failure
+                            null
+                        }
+                        if (matchFailure != null) update {
+                            it.copy(sheet = SwapSheet.WHICH_FACE, pick = current.copy(asking = resolved,
+                                message = "Face matching failed:\\n${matchFailure.stackTraceToString()}"))
+                        } else if (match != null && match in resolved.faces.indices) update {
+                            it.copy(pick = current.copy(chosen = current.chosen + (resolved to resolved.faces[match]), message = null))
+                        } else update {
+                            it.copy(sheet = SwapSheet.WHICH_FACE, pick = current.copy(asking = resolved, message = null))
+                        }
+                    }
                 }
             }
         }
