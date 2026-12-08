@@ -4016,9 +4016,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     // grid to its first item; other destinations still navigate.
                     if (destination == AtlasDestination.PHOTOS && tab == 0) {
                         atlasScope.launch {
-                    val reduceMotion = android.provider.Settings.Global.getFloat(
-                        context.contentResolver,
-                        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+                            val reduceMotion = android.provider.Settings.Global.getFloat(
+                                context.contentResolver,
+                                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
                             suspend fun androidx.compose.foundation.lazy.grid.LazyGridState.goToFirst() {
                                 if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) return
                                 if (reduceMotion) scrollToItem(0)
