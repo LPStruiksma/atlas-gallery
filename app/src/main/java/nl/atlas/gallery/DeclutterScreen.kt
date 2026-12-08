@@ -395,6 +395,8 @@ private fun DeclutterReviewScreen(
                     query = searchText,
                     onQueryChange = { searchText = it },
                     initialScope = AtlasSearchScope.THIS_SCREEN,
+                    // #1318 landscape single row keeps Move and Back beside the keyboard.
+                    headerBar = false,
                     selectedScope = searchScope,
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY) {
