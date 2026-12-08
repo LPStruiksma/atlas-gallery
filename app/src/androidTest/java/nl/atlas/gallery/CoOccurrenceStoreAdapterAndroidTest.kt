@@ -317,6 +317,8 @@ class CoOccurrenceStoreAdapterAndroidTest {
             if (calls.incrementAndGet() == 2) {
                 store.writableDatabase.execSQL(
                     "UPDATE cluster_generation SET dirty=1,pending=1 WHERE singleton=1")
+                store.writableDatabase.execSQL(
+                    "UPDATE people_matched_generation SET revision=NULL WHERE singleton=1")
             }
             true
         }.build()
