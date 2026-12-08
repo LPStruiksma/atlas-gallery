@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const source = readFileSync(new URL('../../app/src/androidTest/java/nl/atlas/gallery/featurecollections/CollectionsRuntimeJourneyTest.kt', import.meta.url), 'utf8');
-const settled = source.slice(source.indexOf('private fun settledLoad('), source.indexOf('private fun evidence('));
+const settledStart = source.indexOf('private suspend fun settledLoad(');
+const settledEnd = source.indexOf('private fun evidence(', settledStart);
+assert.ok(settledStart >= 0, 'test-only suspending settledLoad function must exist');
+assert.ok(settledEnd > settledStart, 'settledLoad must precede evidence function');
+const settled = source.slice(settledStart, settledEnd);
 
 test('#1619: all three stages use the same test-only settled snapshot load', () => {
   assert.equal((source.match(/= settledLoad\(repository\)/g) || []).length, 3);
