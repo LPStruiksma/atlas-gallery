@@ -31,6 +31,10 @@ internal object AlbumShortcuts {
         }
     }
 
+    /** A shortcut waits for the grant-bound publication requested by the current Activity. */
+    fun publicationIsFreshForShortcut(publicationEpoch: Long, requiredTicket: Long): Boolean =
+        publicationEpoch >= requiredTicket
+
     /** JVM-testable decoder; Android Intent is only a transport for these strings. */
     fun decode(action: String?, volume: String?, path: String?): AlbumBucketKey? {
         if (action != ACTION_OPEN_ALBUM || volume == null || path == null) return null

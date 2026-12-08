@@ -2568,7 +2568,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // Never consume the deep link against a stale/cached publication, an
         // in-flight access refresh, or an unfinished async album projection.
         // In particular an empty interim catalogue is not a deleted album.
-        if (busy || albumCards == null || publishedGallery.fromCache ||
+        if (!AlbumShortcuts.publicationIsFreshForShortcut(
+                publishedGallery.epoch, awaitingScopedRefresh) ||
+            busy || albumCards == null || publishedGallery.fromCache ||
             !grants.hasAny || !publishedGallery.showable(grants) ||
             readGalleryMediaGrant(context) != grants ||
             vm.publishedInventory.value.epoch != publishedGallery.epoch ||
