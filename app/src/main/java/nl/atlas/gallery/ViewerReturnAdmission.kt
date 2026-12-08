@@ -79,30 +79,35 @@ internal fun resolveViewerReturnIndexOrNull(
     }
     if (originalIndex < 0) return null
 
-    val currentUris = HashSet<String>(current.size)
+    val currentIndexByUri = HashMap<String, Int>(current.size)
     current.forEachIndexed { index, item ->
         if ((index and 511) == 0) cancellationCheckpoint()
-        currentUris.add(item.uri)
+        currentIndexByUri.putIfAbsent(item.uri, index)
     }
 
-    var selectedUri: String? = pending.uri.takeIf { it in currentUris }
+    var selectedUri: String? = pending.uri.takeIf { it in currentIndexByUri }
     if (selectedUri == null) {
-        var index = originalIndex + 1
-        while (index < pending.source.size && selectedUri == null) {
-            if ((index and 511) == 0) cancellationCheckpoint()
-            val candidate = pending.source[index].uri
-            if (candidate in currentUris) selectedUri = candidate
-            index++
-        }
-        index = originalIndex - 1
-        while (index >= 0 && selectedUri == null) {
-            if ((index and 511) == 0) cancellationCheckpoint()
-            val candidate = pending.source[index].uri
-            if (candidate in currentUris) selectedUri = candidate
-            index--
+        // Search outward by distance. On equal distance prefer the next item
+        // in the viewer's traversal order, then the previous item.
+        var distance = 1
+        while (distance < pending.source.size && selectedUri == null) {
+            cancellationCheckpoint()
+            val next = originalIndex + distance
+            if (next < pending.source.size) {
+                val candidate = pending.source[next].uri
+                if (candidate in currentIndexByUri) selectedUri = candidate
+            }
+            if (selectedUri == null) {
+                val previous = originalIndex - distance
+                if (previous >= 0) {
+                    val candidate = pending.source[previous].uri
+                    if (candidate in currentIndexByUri) selectedUri = candidate
+                }
+            }
+            distance++
         }
     }
 
     val uri = selectedUri ?: return null
-    return current.indexOfFirst { it.uri == uri }.takeIf { it >= 0 }
+    return currentIndexByUri[uri]
 }
