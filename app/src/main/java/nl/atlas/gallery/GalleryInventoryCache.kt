@@ -18,6 +18,20 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Compact binary: folder, volume, provider-version and URI-prefix strings are
  * interned once, so a 250k-item library is a few MB, not tens of MB.
  */
+internal fun interface CacheReadDiagnostic {
+    fun observe(stage: String, outcome: String, error: Throwable?)
+}
+
+// A diagnostic failure must never replace a cache fallback or original throw.
+private fun CacheReadDiagnostic?.report(stage: String, outcome: String, error: Throwable? = null) {
+    if (this == null) return
+    try {
+        observe(stage, outcome, error)
+    } catch (_: Throwable) {
+        // Best effort, including when the original failure was heap exhaustion.
+    }
+}
+
 internal object GalleryInventoryCacheCodec {
     private const val MAGIC = 0x41544c43 // "ATLC"
     /** #602: v3 adds the MediaStore checkpoint; v2 files still decode without one. */
@@ -92,12 +106,19 @@ internal object GalleryInventoryCacheCodec {
     }
 
     /** Returns null for any unknown, truncated or corrupt file. */
-    fun decode(input: InputStream, checkActive: () -> Unit = {}): Snapshot? = try {
+    fun decode(input: InputStream, checkActive: () -> Unit = {}): Snapshot? =
+        decode(input, null, checkActive)
+
+    fun decode(input: InputStream, diagnostic: CacheReadDiagnostic?,
+               checkActive: () -> Unit = {}): Snapshot? = try {
         val data = DataInputStream(BufferedInputStream(input, 1 shl 16))
         val magic = data.readInt()
         val version = data.readInt()
         if (magic != MAGIC ||
-            (version != VERSION && version != VERSION_WITHOUT_CHECKPOINT)) null else {
+            (version != VERSION && version != VERSION_WITHOUT_CHECKPOINT)) {
+            diagnostic.report("decode", "invalid_header")
+            null
+        } else {
             val bits = data.readUnsignedByte()
             val grant = GalleryMediaGrant(bits and 1 != 0, bits and 2 != 0, bits and 4 != 0)
             val checkpoint = if (version == VERSION) readCheckpoint(data) else null
@@ -138,12 +159,24 @@ internal object GalleryInventoryCacheCodec {
                     isFavorite = flags and 2 != 0, favoriteKnown = flags and 4 != 0,
                     dateSource = source))
             }
-            if (data.read() != -1) null else Snapshot(grant, items, checkpoint)
+            if (data.read() != -1) {
+                diagnostic.report("decode", "trailing_bytes")
+                null
+            } else {
+                val snapshot = Snapshot(grant, items, checkpoint)
+                diagnostic.report("decode", "hit")
+                snapshot
+            }
         }
     } catch (cancelled: java.util.concurrent.CancellationException) {
+        diagnostic.report("decode", "cancelled", cancelled)
         throw cancelled
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        diagnostic.report("decode", "decode_exception", error)
         null
+    } catch (oom: OutOfMemoryError) {
+        diagnostic.report("decode", "out_of_memory", oom)
+        throw oom
     }
 
     /** -1 = no checkpoint. Then per volume: name, version, generation (-1 = none). */
@@ -190,8 +223,15 @@ internal object GalleryInventoryCacheCodec {
  * encoder cannot publish after access loss. The lock protects both the
  * final rename and deletion (including the temporary file).
  */
-internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
+internal class GalleryInventoryCacheFile private constructor(
+    fileProvider: () -> File,
+    private val openForRead: (File) -> InputStream
+) {
+    constructor(fileProvider: () -> File) : this(fileProvider, { it.inputStream() })
     constructor(file: File) : this({ file })
+    // Test seam for the existing open/use/close boundary, not a second read.
+    internal constructor(file: File, openForRead: (File) -> InputStream) :
+        this({ file }, openForRead)
 
     /**
      * #435: resolved on first IO, never in the constructor. Reading
@@ -212,15 +252,53 @@ internal class GalleryInventoryCacheFile(fileProvider: () -> File) {
     private enum class PendingRestore { NONE, TEMP_ONLY, FILE_AND_TEMP }
 
     fun read(checkActive: () -> Unit = {}): GalleryInventoryCacheCodec.Snapshot? =
+        read(null, checkActive)
+
+    fun read(diagnostic: CacheReadDiagnostic?,
+             checkActive: () -> Unit = {}): GalleryInventoryCacheCodec.Snapshot? =
         synchronized(fileLock) {
-            settleLocked()
-            if (revoked.get() || !file.isFile) null
-            else try {
-                file.inputStream().use { GalleryInventoryCacheCodec.decode(it, checkActive) }
+            // These operations were outside the fallback catch before the
+            // witness. Observe, but keep the original exception boundary.
+            val unavailable = try {
+                settleLocked()
+                when {
+                    revoked.get() -> "revoked"
+                    !file.isFile -> "not_file"
+                    else -> null
+                }
+            } catch (error: Throwable) {
+                diagnostic.report("read", when (error) {
+                    is java.util.concurrent.CancellationException -> "pre_open_cancelled"
+                    is OutOfMemoryError -> "pre_open_out_of_memory"
+                    else -> "pre_open_exception"
+                }, error)
+                throw error
+            }
+            if (unavailable != null) {
+                diagnostic.report("read", unavailable)
+                null
+            } else try {
+                var decodedOutcome = "not_observed"
+                val decoder = diagnostic?.let { sink ->
+                    CacheReadDiagnostic { stage, outcome, error ->
+                        decodedOutcome = outcome
+                        sink.report(stage, outcome, error)
+                    }
+                }
+                val result = openForRead(file).use {
+                    GalleryInventoryCacheCodec.decode(it, decoder, checkActive)
+                }
+                // Only report terminal success/null after close succeeded.
+                diagnostic.report("read", decodedOutcome)
+                result
             } catch (cancelled: java.util.concurrent.CancellationException) {
+                diagnostic.report("read", "cancelled", cancelled)
                 throw cancelled
-            } catch (_: Exception) { null
-            } catch (_: OutOfMemoryError) {
+            } catch (error: Exception) {
+                diagnostic.report("read", "file_exception", error)
+                null
+            } catch (oom: OutOfMemoryError) {
+                diagnostic.report("read", "out_of_memory", oom)
                 // #41: the phone ran out of heap in decode twice in one day.
                 // The cache is an optimisation: without it the scan fills the
                 // screen. The half-built list is unreachable from here on.

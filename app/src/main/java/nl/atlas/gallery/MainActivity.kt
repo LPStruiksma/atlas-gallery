@@ -665,6 +665,7 @@ class MainActivity : ComponentActivity() {
             (android.os.Build.HARDWARE in setOf("ranchu", "goldfish") ||
                 android.os.Build.FINGERPRINT.contains("emulator")) &&
             File(noBackupFilesDir, "atlas-perf-a1-enabled").isFile) {
+            PerfA1ColdWitness.enable()
             perfA1Probe = PerfA1FrameProbe(window)
         }
         applyAtlasSystemBars(window, resources.configuration.isNightMode())
@@ -4797,9 +4798,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 drawContent()
                                 if (albumRoute == null && visible.isNotEmpty() &&
                                     publishedGallery.epoch >= 0L &&
-                                    publishedGallery.showable(grants) &&
-                                    (publishedGallery.fromCache || perfA1Probe.isWarm)) {
-                                    perfA1Probe.noteDraw(publishedGallery.fromCache)
+                                    publishedGallery.showable(grants)) {
+                                    PerfA1ColdWitness.current?.firstDraw(publishedGallery.fromCache)
+                                    if (publishedGallery.fromCache || perfA1Probe.isWarm) {
+                                        perfA1Probe.noteDraw(publishedGallery.fromCache)
+                                    }
                                 }
                             }) { perfA1PhotosContent() }
                         } else {

@@ -720,25 +720,43 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
      */
     private fun loadCachedInventory() {
         cachedInventoryLoad = viewModelScope.launch {
+            val processWitness = PerfA1ColdWitness.current
+            val cacheDiagnostic = processWitness?.claimCacheRead()
+            val readWitness = processWitness?.takeIf { cacheDiagnostic != null }
             val cached = try {
                 withContext(Dispatchers.IO) {
                     val readContext = currentCoroutineContext()
-                    inventoryCache.read { readContext.ensureActive() }
+                    inventoryCache.read(cacheDiagnostic) { readContext.ensureActive() }
                 }
             } catch (cancelled: CancellationException) {
+                readWitness?.repositoryFailure("cancelled", cancelled)
+                readWitness?.cachePublication("skipped_cancelled")
                 throw cancelled
-            } catch (_: Exception) { null } ?: return@launch
+            } catch (error: Exception) {
+                readWitness?.repositoryFailure("exception", error)
+                null
+            } catch (oom: OutOfMemoryError) {
+                readWitness?.repositoryFailure("out_of_memory", oom)
+                readWitness?.cachePublication("skipped_out_of_memory")
+                throw oom
+            } ?: run {
+                readWitness?.cachePublication("skipped_no_snapshot")
+                return@launch
+            }
             val current = _publishedInventory.value
             val liveGrant = readGalleryMediaGrant(getApplication<Application>())
             if (mayShowCachedGalleryInventory(current, liveGrant, mediaAccessRevoked,
                     cached.grant)) {
                 _publishedInventory.value = GalleryPublishedInventory(
                     current.epoch, cached.items, liveGrant, fromCache = true)
+                readWitness?.cachePublication("published")
                 cachedCheckpoint = cached.checkpoint?.takeIf {
                     cached.grant == liveGrant && galleryDeltaEligible(liveGrant)
                 }
                 android.util.Log.i("ATLAS_SCAN", "cache published items=${cached.items.size} " +
                     "checkpoint=${cachedCheckpoint != null}")
+            } else {
+                readWitness?.cachePublication("skipped_ineligible")
             }
         }
     }
@@ -933,6 +951,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                         _publishedInventory.value = GalleryPublishedInventory(
                             ticket, inventory, observedGrantAtStart
                         )
+                        PerfA1ColdWitness.current?.freshPublication()
                         publishedCheckpoint = scan.checkpoint
                         // #676: a change during the scan (observed, or seen as
                         // moved generations) follows as the delta from the

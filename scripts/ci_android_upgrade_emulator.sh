@@ -932,9 +932,35 @@ run_perf_a1_cached_frame() (
       return 1
     fi
   }
+  local cold_attempt_open=0
+  local i=0 pid=unknown capture=""
+  # Print the unfiltered tag record before any next launch clears logcat.
+  # Missing stages are explicitly unobserved, never zero latency. This
+  # witness is independent of every legacy acceptance/aggregation predicate.
+  a1_report_cold_attempt() {
+    if [[ "$cold_attempt_open" != "1" ]]; then return 0; fi
+    cold_attempt_open=0
+    local snapshot stage
+    echo "ATLAS_PERF_A1 cold_attempt index=$i pid=$pid emulator=$model api=$api head=$head"
+    if snapshot="$(timeout 30 adb logcat -d -v raw -s ATLAS_PERF_A1:I 2>&1)"; then
+      printf '%s\n' "$snapshot"
+    else
+      echo "ATLAS_PERF_A1 cold_attempt_dump_failed pid=$pid; last polled record follows"
+      printf '%s\n' "$snapshot" "$capture"
+      snapshot="$capture"
+    fi
+    for stage in read cache_publication fresh_publication first_draw; do
+      if [[ ! "$pid" =~ ^[0-9]+$ ]] ||
+         ! printf '%s\n' "$snapshot" | grep -E "^event=cold_witness pid=$pid .* stage=$stage " >/dev/null; then
+        echo "ATLAS_PERF_A1 cold_stage pid=$pid stage=$stage outcome=not_observed"
+      fi
+    done
+    return 0
+  }
   a1_finish() {
     local status="$?"
     trap - EXIT
+    a1_report_cold_attempt
     if [[ "$seeded" == "1" ]]; then
       a1_phase cleanup cleanupOnlyPerfA1Fixture || status=1
     fi
@@ -955,7 +981,7 @@ run_perf_a1_cached_frame() (
   a1_phase seed seedCachedPicturesOutsideTimedWindow
 
   local -a times=() pids=()
-  local i attempt pid capture line ms logged_pid ready refreshed
+  local attempt line ms logged_pid ready refreshed
   # A cold launch whose first Photos draw was already the *fresh* publication
   # (the cache was never drawn) measures nothing: it is an invalid attempt, not
   # a slow sample. Allow at most two such attempts per run, each a new process,
@@ -984,9 +1010,15 @@ run_perf_a1_cached_frame() (
     fi
     adb shell am force-stop "$pkg"
     adb logcat -c || true
+    pid=unknown
+    capture=""
+    cold_attempt_open=1
     adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
     pid="$(adb shell pidof "$pkg" | tr -d '\r')"
-    [[ "$pid" =~ ^[0-9]+$ ]] || { echo "::error::Missing cold app PID"; exit 1; }
+    [[ "$pid" =~ ^[0-9]+$ ]] || {
+      pid=unknown
+      echo "::error::Missing cold app PID"; exit 1;
+    }
     for prior in "${pids[@]}"; do
       [[ "$pid" != "$prior" ]] || {
         echo "::error::Reused PID across independent cold samples"; exit 1;
@@ -1004,6 +1036,7 @@ run_perf_a1_cached_frame() (
       if [[ -n "$line" && "$refreshed" == "1" ]]; then break; fi
       sleep 0.5
     done
+    a1_report_cold_attempt
     [[ "$refreshed" == "1" ]] || {
       echo "::error::PERF-A1A fresh background publication did not follow cold render"; exit 1;
     }

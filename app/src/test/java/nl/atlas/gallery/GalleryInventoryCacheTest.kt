@@ -500,4 +500,132 @@ class GalleryInventoryCacheTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test fun witnessDistinguishesReadOutcomesWithoutChangingNullableApi() {
+        val dir = Files.createTempDirectory("atlas-cache-witness-").toFile()
+        try {
+            val file = java.io.File(dir, "inventory.bin")
+            val cache = GalleryInventoryCacheFile(file)
+            val events = mutableListOf<Triple<String, String, Throwable?>>()
+            val sink = CacheReadDiagnostic { stage, outcome, error ->
+                events.add(Triple(stage, outcome, error))
+            }
+            fun terminal(expected: String) {
+                assertEquals(listOf(expected),
+                    events.filter { it.first == "read" }.map { it.second })
+                events.clear()
+            }
+            assertNull(cache.read(sink))
+            terminal("not_file")
+            cache.write(full, listOf(record(1)))
+            assertEquals(cache.read(), cache.read(sink))
+            terminal("hit")
+            val good = file.readBytes()
+            file.writeBytes(good.copyOf().also { it[0] = 0 })
+            assertNull(cache.read(sink))
+            terminal("invalid_header")
+            file.writeBytes(good + byteArrayOf(1))
+            assertNull(cache.read(sink))
+            terminal("trailing_bytes")
+            file.writeBytes(good.copyOf(good.size - 3))
+            assertNull(cache.read(sink))
+            assertTrue(events.any { it.first == "decode" && it.third is java.io.EOFException })
+            terminal("decode_exception")
+            file.writeBytes(good)
+            val cancelled = java.util.concurrent.CancellationException("synthetic cancellation")
+            assertTrue(runCatching { cache.read(sink) { throw cancelled } }.exceptionOrNull() === cancelled)
+            terminal("cancelled")
+            assertNull(cache.read(sink) { throw OutOfMemoryError("synthetic exhaustion") })
+            terminal("out_of_memory")
+            cache.invalidate()
+            assertNull(cache.read(sink))
+            terminal("revoked")
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun witnessPreservesThrowingProviderAndFullExceptionObject() {
+        val original = java.io.IOException("synthetic setup", IllegalStateException("synthetic cause"))
+        original.addSuppressed(java.io.IOException("synthetic suppressed"))
+        val cache = GalleryInventoryCacheFile { throw original }
+        val events = mutableListOf<Triple<String, String, Throwable?>>()
+        val sink = CacheReadDiagnostic { stage, outcome, error ->
+            events.add(Triple(stage, outcome, error))
+        }
+        assertTrue(runCatching { cache.read() }.exceptionOrNull() === original)
+        assertTrue(runCatching { cache.read(sink) }.exceptionOrNull() === original)
+        val terminal = events.single { it.first == "read" }
+        assertEquals("pre_open_exception", terminal.second)
+        assertTrue(terminal.third === original)
+        val trace = terminal.third!!.stackTraceToString()
+        assertTrue(trace.contains("synthetic setup"))
+        assertTrue(trace.contains("synthetic cause"))
+        assertTrue(trace.contains("synthetic suppressed"))
+        assertTrue(trace.contains("witnessPreservesThrowingProviderAndFullExceptionObject"))
+        assertTrue(runCatching {
+            cache.read(CacheReadDiagnostic { _, _, _ -> error("synthetic sink failure") })
+        }.exceptionOrNull() === original)
+    }
+
+    @Test fun witnessDoesNotChangeDecoderFallbackOrSuccessfulReadWhenSinkFails() {
+        val sink = CacheReadDiagnostic { _, _, _ -> throw OutOfMemoryError("synthetic diagnostic failure") }
+        val good = roundTrip(full, listOf(record(1)))
+        assertEquals(listOf(record(1)), GalleryInventoryCacheCodec.decode(
+            ByteArrayInputStream(good), sink)?.items)
+        assertNull(GalleryInventoryCacheCodec.decode(ByteArrayInputStream(byteArrayOf()), sink))
+        val original = java.io.IOException("synthetic decoder failure")
+        val errors = mutableListOf<Throwable>()
+        val throwing = object : java.io.InputStream() {
+            override fun read(): Int = throw original
+        }
+        assertNull(GalleryInventoryCacheCodec.decode(throwing,
+            CacheReadDiagnostic { _, _, error -> if (error != null) errors.add(error) }))
+        assertTrue(errors.single() === original)
+    }
+
+    @Test fun witnessRetainsDecodeAndCloseFailuresAndFinalFileOutcomeWins() {
+        val dir = Files.createTempDirectory("atlas-cache-close-witness-").toFile()
+        try {
+            val file = java.io.File(dir, "inventory.bin")
+            file.writeBytes(roundTrip(full, listOf(record(1))))
+            val decodeError = java.io.IOException("synthetic decode")
+            val closeError = java.io.IOException("synthetic close")
+            val events = mutableListOf<Triple<String, String, Throwable?>>()
+            val sink = CacheReadDiagnostic { stage, outcome, error ->
+                events.add(Triple(stage, outcome, error))
+            }
+            val both = GalleryInventoryCacheFile(file) {
+                object : java.io.InputStream() {
+                    override fun read(): Int = throw decodeError
+                    override fun close() { throw closeError }
+                }
+            }
+            assertNull(both.read())
+            assertNull(both.read(sink))
+            assertTrue(events.any { it.first == "decode" && it.second == "decode_exception" && it.third === decodeError })
+            assertEquals(Triple("read", "file_exception", closeError),
+                events.single { it.first == "read" })
+            events.clear()
+
+            val hitThenClose = GalleryInventoryCacheFile(file) {
+                object : java.io.FilterInputStream(ByteArrayInputStream(file.readBytes())) {
+                    override fun close() { throw closeError }
+                }
+            }
+            assertNull(hitThenClose.read(sink))
+            assertTrue(events.any { it.first == "decode" && it.second == "hit" })
+            assertEquals(Triple("read", "file_exception", closeError),
+                events.single { it.first == "read" })
+            events.clear()
+
+            val openError = java.io.IOException("synthetic open")
+            val openFails = GalleryInventoryCacheFile(file) { throw openError }
+            assertNull(openFails.read())
+            assertNull(openFails.read(sink))
+            assertEquals(listOf(Triple("read", "file_exception", openError)), events)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
