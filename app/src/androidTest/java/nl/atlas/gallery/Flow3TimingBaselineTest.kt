@@ -98,15 +98,21 @@ abstract class Flow3TimingBaselineTest(private val dark: Boolean) {
         // first frame), keyed by the photo's own MediaStore URI.
         val fixtureUri = instrumentation.targetContext.contentResolver.query(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media._ID),
-            "${MediaStore.Images.Media.DISPLAY_NAME} LIKE ?", arrayOf("IMG_HEADER_FIXTURE_1.%"), null
+            "${MediaStore.Images.Media.DISPLAY_NAME} LIKE ? AND ${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?",
+            arrayOf("IMG_HEADER_FIXTURE_1.%", "Pictures/ATLAS-Flow3-Timing/%"), null
         )?.use { c -> if (c.moveToFirst()) android.content.ContentUris.withAppendedId(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(0)).toString() else null }
         fun cachedSizes(): List<String> {
             val uri = fixtureUri ?: return listOf("uri-not-found")
             val cache = coil3.SingletonImageLoader.get(instrumentation.targetContext).memoryCache
                 ?: return listOf("no-memory-cache")
-            return cache.keys.map { it.key }.filter { it.startsWith("atlas-media-v2|") && it.contains(uri) }
-                .map { it.substringAfterLast('|') }.sorted()
+            val keys = cache.keys.map { it.key }
+            val id = uri.substringAfterLast('/')
+            val mine = keys.filter { it.startsWith("atlas-media-v2|") &&
+                it.contains("|${id.length}:$id|") }.map { it.substringAfterLast('|') }.sorted()
+            // Empty: say what the cache holds, so a wrong match is visible.
+            return mine.ifEmpty { listOf("none-of-${keys.size}:$uri") +
+                keys.filter { it.startsWith("atlas-media-v2|") }.take(2).map { it.take(140) } }
         }
         try {
             instrumentation.runOnMainSync {
