@@ -75,6 +75,11 @@ internal class CoOccurrenceStoreAdapter(
                     previousSource = directory.authorizedSource(
                         FaceMediaKey(member.mediaKey, member.revision))
                     previousResolved = true
+                } catch (cancelled: java.util.concurrent.CancellationException) {
+                    throw cancelled
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw interrupted
                 } catch (_: SecurityException) {
                     if (!scopeValid()) return unavailable(
                         "SCOPE_PROVIDER_CHANGED", "directory-row-resolution",
@@ -85,6 +90,16 @@ internal class CoOccurrenceStoreAdapter(
                     // grant. Omit its moments; never widen authority or fail the
                     // remaining current rows.
                     unresolvedMediaRows++
+                } catch (error: Exception) {
+                    val trace = java.io.StringWriter().also {
+                        error.printStackTrace(java.io.PrintWriter(it))
+                    }.toString()
+                    return unavailable(
+                        "PROJECTION_FAILURE", "directory-row-resolution",
+                        "Authorized media-key resolution failed: ${error.javaClass.name}: " +
+                            "${error.message ?: "no message"}\n$trace",
+                        rows.size, unresolvedMediaRows
+                    )
                 }
             }
 
@@ -167,13 +182,18 @@ internal class CoOccurrenceStoreAdapter(
 
         val graph = try {
             CoOccurrenceGraph.build(CoOccurrenceSnapshot(token, rows))
-        } catch (error: IllegalArgumentException) {
+        } catch (cancelled: java.util.concurrent.CancellationException) {
+            throw cancelled
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw interrupted
+        } catch (error: Exception) {
             val trace = java.io.StringWriter().also {
                 error.printStackTrace(java.io.PrintWriter(it))
             }.toString()
             return unavailable(
                 "PROJECTION_FAILURE", "graph-build",
-                "The authorized co-occurrence rows violated the graph contract: " +
+                "Authorized co-occurrence graph construction failed: " +
                     "${error.javaClass.name}: ${error.message ?: "no message"}\n$trace",
                 rows.size, unresolvedMediaRows
             )
