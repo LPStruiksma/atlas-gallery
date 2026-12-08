@@ -152,6 +152,10 @@ import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import nl.atlas.gallery.featurepersistence.IndexedFacePageCursor
 import nl.atlas.gallery.featurepersistence.IndexedMedia
+import nl.atlas.gallery.featurepeople.social.CoOccurrenceFailure
+import nl.atlas.gallery.featurepeople.social.CoOccurrenceGraph
+import nl.atlas.gallery.featurepeople.social.CoOccurrenceResult
+import nl.atlas.gallery.featurepeople.social.CoOccurrenceStoreAdapter
 
 /** Battery and storage facts for [FaceScanConditions]; injectable for tests. */
 internal data class PeoplePowerState(
@@ -2608,6 +2612,29 @@ internal class PeopleDiscoveryHost(
      * the grant or at another revision is left out). Null while the scope is
      * gone. Blocking; IO only.
      */
+    /**
+     * PEOPLE-CO-2: build a fresh graph from the current authorized published People
+     * snapshot. Blocking; IO only. No cached graph survives this call or a token change.
+     */
+    fun coOccurrenceGraph(galleryGrant: String?): CoOccurrenceResult<CoOccurrenceGraph> {
+        val scoped = synchronized(lock) {
+            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
+        } ?: return CoOccurrenceResult.Unavailable(CoOccurrenceFailure(
+            "SCOPE_PROVIDER_CHANGED", "host-scope",
+            "There is no current opted-in People scope for the requested gallery grant."
+        ))
+        if (!scopeCurrent(scoped.epoch) || !scoped.directory.isCurrent()) {
+            return CoOccurrenceResult.Unavailable(CoOccurrenceFailure(
+                "SCOPE_PROVIDER_CHANGED", "host-scope",
+                "The live People permission or media-provider snapshot is no longer current."
+            ))
+        }
+        return CoOccurrenceStoreAdapter(
+            store, scoped.epoch, scoped.directory,
+            scopeCurrent = { scopeCurrent(scoped.epoch) }
+        ).build()
+    }
+
     fun personAlbumUris(galleryGrant: String?, person: PersonKey): Set<String>? {
         val s = synchronized(lock) {
             scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
