@@ -137,7 +137,7 @@ internal fun AnimatedViewerImage(media: MediaRecord, modifier: Modifier = Modifi
     val owner = LocalLifecycleOwner.current
     var drawable by remember(media.uri) { mutableStateOf<AnimatedImageDrawable?>(null) }
     var requested by remember(media.uri) { mutableStateOf(false) }
-    var foreground by remember { mutableStateOf(
+    var foreground by remember(owner) { mutableStateOf(
         owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     val reduced = motionDisabled(context)
     DisposableEffect(owner) {
