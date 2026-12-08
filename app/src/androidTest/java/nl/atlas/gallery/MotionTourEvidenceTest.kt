@@ -58,7 +58,9 @@ class MotionTourEvidenceTest {
         // from previous years. Twelve consecutive recent dates produce an
         // empty Stories route, not a story tile to capture.
         takenOf = { step, _ ->
-            LocalDate.now(ZoneId.systemDefault()).minusYears(step.toLong())
+            // The first item must also be in a prior year. A current-year
+            // anniversary is not eligible for the On-this-day story.
+            LocalDate.now(ZoneId.systemDefault()).minusYears(step.toLong() + 1L)
                 .atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         }
     )
