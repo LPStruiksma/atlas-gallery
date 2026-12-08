@@ -70,11 +70,11 @@ internal fun resolveViewerReturnIndexOrNull(
     ) return null
 
     var originalIndex = -1
-    pending.source.forEachIndexed { index, item ->
+    for (index in pending.source.indices) {
         if ((index and 511) == 0) cancellationCheckpoint()
-        if (item.uri == pending.uri) {
+        if (pending.source[index].uri == pending.uri) {
             originalIndex = index
-            return@forEachIndexed
+            break
         }
     }
     if (originalIndex < 0) return null
