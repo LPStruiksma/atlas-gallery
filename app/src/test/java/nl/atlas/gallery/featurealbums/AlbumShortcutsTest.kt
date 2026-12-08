@@ -18,11 +18,17 @@ class AlbumShortcutsTest {
         assertFalse(AlbumShortcuts.publicationIsFreshForShortcut(14L, Long.MAX_VALUE))
     }
 
+    @Test fun storageRootAlbumIsAValidShortcutRoute() {
+        assertTrue(AlbumShortcuts.validPath(""))
+        assertEquals(AlbumBucketKey("external_primary", ""),
+            AlbumShortcuts.decode(AlbumShortcuts.ACTION_OPEN_ALBUM, "external_primary", ""))
+    }
+
     @Test fun rejectedInputsCannotBecomeAlbumRoutes() {
         assertNull(AlbumShortcuts.decode("android.intent.action.VIEW",
             "external", "DCIM/Camera/"))
         assertNull(AlbumShortcuts.decode(AlbumShortcuts.ACTION_OPEN_ALBUM, null, "DCIM/Camera/"))
-        for (path in listOf("", "/", "../DCIM/", "DCIM//Camera/", "DCIM/Camera",
+        for (path in listOf("/", "../DCIM/", "DCIM//Camera/", "DCIM/Camera",
                 "DCIM/./", "DCIM/../", "DCIM/Camera/\u0000/")) {
             assertFalse(path, AlbumShortcuts.validPath(path))
         }

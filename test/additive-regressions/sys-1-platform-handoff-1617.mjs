@@ -32,6 +32,7 @@ test('Print and album shortcut remain explicit OS-owned actions in existing menu
   assert.match(albums, /Text\("Add to Home screen"\)/);
   assert.match(albums, /onPinAlbum\(album\)/);
   assert.match(shortcuts, /manager\.requestPinShortcut\(info, null\)/);
+  assert.match(shortcuts, /value\.isEmpty\(\) \|\|/);
   assert.match(print, /manager\.print\("ATLAS photo", PhotoAdapter\(context, record\.uri\), null\)/);
 });
 

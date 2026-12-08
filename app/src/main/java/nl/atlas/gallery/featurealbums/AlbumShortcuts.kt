@@ -47,11 +47,12 @@ internal object AlbumShortcuts {
     fun validVolume(value: String): Boolean =
         value.matches(Regex("[A-Za-z0-9_-]{1,80}"))
 
-    fun validPath(value: String): Boolean =
+    fun validPath(value: String): Boolean = value.isEmpty() || (
         value.isNotBlank() && value.length <= 2048 &&
             value.endsWith("/") && !value.startsWith("/") &&
             value.none { it == '\u0000' || it == '\u0001' } &&
             value.split('/').dropLast(1).all { it.isNotBlank() && it != "." && it != ".." }
+        )
 
     fun launchIntent(context: Context, album: AlbumBucketKey): Intent =
         Intent(context, MainActivity::class.java).apply {
