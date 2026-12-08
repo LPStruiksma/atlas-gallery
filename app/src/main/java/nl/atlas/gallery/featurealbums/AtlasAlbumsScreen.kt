@@ -9,6 +9,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -61,6 +63,8 @@ import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuredesign.AtlasScrollAwayHeader
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.GalleryMediaGrant
+import nl.atlas.gallery.GalleryPublishedInventory
 import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuresearch.AtlasSearch
@@ -68,6 +72,84 @@ import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 import java.text.NumberFormat
+
+/**
+ * The populated Collections list has an independent saveable numeric anchor.
+ * Loading, failed and permission-off screens contain fewer rows and must not
+ * clamp that anchor during a grant refresh or Activity recreation.
+ */
+internal class CollectionsScrollStates(
+    val ready: LazyListState,
+    private val placeholder: LazyListState
+) {
+    fun forContent(populated: Boolean): LazyListState =
+        if (populated) ready else placeholder
+}
+
+@Composable
+internal fun rememberCollectionsScrollStates(): CollectionsScrollStates {
+    val ready = rememberLazyListState()
+    val placeholder = rememberLazyListState()
+    return remember(ready, placeholder) { CollectionsScrollStates(ready, placeholder) }
+}
+
+/**
+ * Collections strips name and may reuse decoded covers, unlike the permissive
+ * Pictures display snapshot. Reject the old scope before either building or
+ * rendering rows, including a same-bit selected-photo reselection.
+ */
+internal fun currentCollectionsGrant(
+    publication: GalleryPublishedInventory,
+    grant: GalleryMediaGrant,
+    requiredEpoch: Long
+): String? = publication.epoch.toString().takeIf {
+    publication.matchesGrantedScope(grant) && publication.satisfies(requiredEpoch)
+}
+
+
+/** The same action-time authorization fence, with only non-identifying state
+ * in refusals. Do not log inventories, paths, row names or person keys. */
+internal fun collectionsActionCurrent(
+    renderedToken: String?,
+    renderedGrant: GalleryMediaGrant,
+    actual: GalleryMediaGrant,
+    renderedPublication: GalleryPublishedInventory,
+    currentPublication: GalleryPublishedInventory,
+    requiredEpoch: Long,
+    hiddenSnapshotMatches: Boolean,
+    refuse: (String) -> Unit
+): Boolean {
+    val grantMatches = actual == renderedGrant
+    val publicationIdentical = currentPublication === renderedPublication
+    val grantTokenMatches =
+        currentCollectionsGrant(currentPublication, actual, requiredEpoch) == renderedToken
+    if (renderedToken != null && grantMatches && publicationIdentical &&
+        grantTokenMatches && hiddenSnapshotMatches) return true
+
+    fun bits(grant: GalleryMediaGrant?): String = grant?.let {
+        "images=${it.images},videos=${it.videos},selected=${it.selected}"
+    } ?: "null"
+    refuse("renderedTokenPresent=${renderedToken != null} grantMatches=$grantMatches " +
+        "publicationIdentical=$publicationIdentical grantTokenMatches=$grantTokenMatches " +
+        "hiddenSnapshotMatches=$hiddenSnapshotMatches " +
+        "scopeMatches=${currentPublication.matchesGrantedScope(actual)} " +
+        "ticketSatisfied=${currentPublication.satisfies(requiredEpoch)} " +
+        "renderedEpoch=${renderedPublication.epoch} currentEpoch=${currentPublication.epoch} " +
+        "requiredEpoch=$requiredEpoch fromCache=${currentPublication.fromCache} " +
+        "renderedGrant=(${bits(renderedGrant)}) actualGrant=(${bits(actual)}) " +
+        "observedGrant=(${bits(currentPublication.observedGrant)})")
+    return false
+}
+
+/** Preserve short-circuit row checks and report the exact failed predicate. */
+internal fun collectionsActionCheck(
+    predicate: String,
+    allowed: Boolean,
+    refuse: (String) -> Unit
+): Boolean {
+    if (!allowed) refuse("$predicate=false")
+    return allowed
+}
 
 private fun mediaSummary(album: AlbumSummary): String {
     val parts = buildList {
