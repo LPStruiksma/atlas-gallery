@@ -61,7 +61,6 @@ import nl.atlas.gallery.featurepeopleui.PeopleHomeScreen
 import nl.atlas.gallery.featurepeopleui.PeopleHomeUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import java.io.ByteArrayOutputStream
 import org.junit.Rule
 import org.junit.Test
