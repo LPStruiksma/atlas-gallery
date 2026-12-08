@@ -129,7 +129,7 @@ So: one reference for anything a person decides about a photo, one ledger for li
 | **ORG-4** | One read shape for every kind of group in the host; Favourites (#1189), Saved search (#578) and types (#576) plug into it | ORG-2 | no |
 | **ORG-5** | Hidden items adopt the reference, so a provider reset cannot hide the wrong photo (#585) | ORG-1, #1177 merged | no |
 | **ORG-6** | People's confirmed assignments adopt the reference, so naming work survives a new phone | ORG-1, #1546 settled | no |
-| **ORG-7** | Export and restore in Settings, through the existing choose-a-file path; optional automatic copy to a chosen folder | ORG-2 | yes |
+| **ORG-7** | Export and restore in Settings, through the existing choose-a-file path; optional automatic copy to a chosen folder. The export must stream: at 250k memberships the file is about 46 MiB and building it as one JSON tree ran a 512 MiB test JVM out of memory (#1604) | ORG-2 | yes |
 | **ORG-8** | Turn a folder of copies into an album and free the space; collect from a list of names | ORG-2, Trash #1188 | yes |
 | **ORG-9** | Make a folder copy for other apps, with the storage cost shown first | ORG-2, #1185 | yes |
 | **ORG-10** | Albums in Android's device-to-device transfer (manifest, owner merge, with PRIV-4 #1239) | ORG-1 | no |
