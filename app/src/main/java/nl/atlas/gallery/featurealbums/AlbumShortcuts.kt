@@ -1,0 +1,82 @@
+package nl.atlas.gallery.featurealbums
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.drawable.Icon
+import android.os.Build
+import nl.atlas.gallery.MainActivity
+
+/**
+ * SYS-1: the launcher owns shortcut approval and placement.
+ * The intent contains stable MediaStore album identity, not a cover URI or
+ * a position in the currently filtered collection.
+ */
+internal object AlbumShortcuts {
+    const val ACTION_OPEN_ALBUM = "nl.atlas.gallery.action.OPEN_ALBUM"
+    const val EXTRA_VOLUME = "nl.atlas.gallery.shortcut.volume"
+    const val EXTRA_PATH = "nl.atlas.gallery.shortcut.path"
+    const val SHORTCUT_PREFIX = "album:"
+
+    fun routeFrom(intent: Intent?): AlbumBucketKey? {
+        if (intent?.action != ACTION_OPEN_ALBUM) return null
+        val volume = intent.getStringExtra(EXTRA_VOLUME) ?: return null
+        val path = intent.getStringExtra(EXTRA_PATH) ?: return null
+        if (!validVolume(volume) || !validPath(path)) return null
+        return AlbumBucketKey(volume, path)
+    }
+
+    fun validVolume(value: String): Boolean =
+        value.matches(Regex("[A-Za-z0-9_-]{1,80}"))
+
+    fun validPath(value: String): Boolean =
+        value.isNotBlank() && value.length <= 2048 &&
+            value.endsWith("/") && !value.startsWith("/") &&
+            value.none { it == '\\u0000' || it == '\\u0001' } &&
+            value.split('/').dropLast(1).all { it.isNotBlank() && it != "." && it != ".." }
+
+    fun launchIntent(context: Context, album: AlbumBucketKey): Intent =
+        Intent(context, MainActivity::class.java).apply {
+            action = ACTION_OPEN_ALBUM
+            putExtra(EXTRA_VOLUME, album.volumeName)
+            putExtra(EXTRA_PATH, album.relativePath)
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+
+    fun requestPin(context: Context, album: AlbumSummary): Boolean {
+        if (Build.VERSION.SDK_INT < 26) return false
+        if (!validVolume(album.volumeName) || !validPath(album.relativePath)) return false
+        val manager = context.getSystemService(ShortcutManager::class.java) ?: return false
+        if (!manager.isRequestPinShortcutSupported) return false
+        val key = AlbumBucketKey(album.volumeName, album.relativePath)
+        val shortcutId = SHORTCUT_PREFIX + key.volumeName + ":" +
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest(key.relativePath.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+        val cover = album.coverMedia?.takeIf { !it.isVideo }?.let { record ->
+            try {
+                context.contentResolver.openInputStream(android.net.Uri.parse(record.uri))?.use {
+                    stream -> BitmapFactory.decodeStream(stream)
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+        val icon = if (cover != null) {
+            val side = 192
+            val square = Bitmap.createScaledBitmap(cover, side, side, true)
+            Icon.createWithBitmap(square)
+        } else Icon.createWithResource(context, nl.atlas.gallery.R.mipmap.ic_launcher)
+        val title = album.title.ifBlank { "Album" }
+        val info = ShortcutInfo.Builder(context, shortcutId)
+            .setShortLabel(title.take(40))
+            .setLongLabel(title.take(100))
+            .setIcon(icon)
+            .setIntent(launchIntent(context, key))
+            .build()
+        return manager.requestPinShortcut(info, null)
+    }
+}
