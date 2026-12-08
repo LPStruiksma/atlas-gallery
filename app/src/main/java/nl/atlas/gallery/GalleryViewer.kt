@@ -2416,10 +2416,10 @@ internal val ViewerPhotoSharpAtKey = SemanticsPropertyKey<Long>("AtlasViewerPhot
  * the decode lands, so a gesture test that zooms earlier races the decode.
  */
 internal val ViewerPhotoDecodedKey = SemanticsPropertyKey<Boolean>("AtlasViewerPhotoDecoded")
-/** FLOW-3 (#593): a measured grid tile for the settled photo sits ready under the viewer. */
 /** FLOW-3: longest wait for the settled photo's sharp base before preparing a return. */
 internal const val VIEWER_PREPARE_AFTER_SHARP_MAX_MS = 1500L
 
+/** FLOW-3 (#593): a measured grid tile for the settled photo sits ready under the viewer. */
 internal val ViewerReturnRevealReadyKey = SemanticsPropertyKey<Boolean>("AtlasViewerReturnRevealReady")
 
 /** Emulator proof of the actual preview result source, not a borrowed placeholder. */
