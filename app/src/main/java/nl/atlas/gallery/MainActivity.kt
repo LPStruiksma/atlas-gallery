@@ -4226,7 +4226,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         if (openListAlbum != null && !sortPending && !albumSelectionPending)
                             // C1/C5: count in words, then one quiet note for members not on this phone.
                             listOfNotNull(albumCountWords(visible.count { !it.isVideo }, visible.count { it.isVideo }),
-                                albumNotHereLine(openListAlbum.notHere)).joinToString(" · ")
+                                albumNotHereLine(openListAlbum.notHere)).joinToString(". ")
                         else if (albumDetailOpen && !sortPending && !albumSelectionPending)
                             NumberFormat.getIntegerInstance().format(visible.size) +
                                 (if (visible.size == 1) " item" else " items")

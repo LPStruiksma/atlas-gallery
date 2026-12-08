@@ -80,7 +80,7 @@ class AlbumActions(
         show(deletedMessage(entry.title), undo { runtime.edit { it.restoreCollection(deleted) } })
     }
 
-    private fun stale() = messages.show("Selection changed · select again")
+    private fun stale() = messages.show("Selection changed. Select again.")
 
     private fun show(text: String, action: SelectionResultAction?) = messages.show(text, action = action)
 
@@ -97,7 +97,7 @@ class AlbumActions(
             } catch (failure: Exception) {
                 // Raw record for diagnostics; the screen says plainly that nothing was saved.
                 Log.w(TAG, "album $what failed", failure)
-                messages.show("Couldn’t change the album · ${failure.javaClass.simpleName}: ${failure.message}")
+                messages.show("Couldn’t change the album. ${failure.javaClass.simpleName}: ${failure.message}")
             }
         }
     }
