@@ -31,9 +31,9 @@ class ViewerReturnAdmissionTest {
 
     @Test fun removedPhotoFallsBackToPreviousNeighbourWhenNoLaterItemSurvives() {
         val opened = listOf(media(1), media(2), media(3))
-        val current = listOf(media(3), media(1))
+        val current = listOf(media(1))
         val request = PendingViewerReturn(opened, opened[1].uri, 0, grant, "photos")
-        assertEquals(1, resolveViewerReturnIndexOrNull(
+        assertEquals(0, resolveViewerReturnIndexOrNull(
             request, current, 0, grant, true, "photos"))
     }
 
