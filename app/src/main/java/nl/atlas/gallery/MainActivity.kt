@@ -4193,7 +4193,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     pendingViewerReturn = mediaIndex?.let { index ->
                         visible.getOrNull(index)?.let { item ->
                             PendingViewerReturn(visible, item.uri, 0,
-                                publishedGallery.epoch)
+                                grants, viewerReturnScope)
                         }
                     }
                     originalProportions = false
@@ -4210,7 +4210,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         publishedGallery.epoch)
                     pendingViewerReturn = uri?.let {
                         PendingViewerReturn(visible, it, 0,
-                            publishedGallery.epoch)
+                            grants, viewerReturnScope)
                     }
                     timelineEnabled = false
                 } else {
@@ -4220,7 +4220,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     val index = photosGridState.firstVisibleItemIndex
                     pendingViewerReturn = visible.getOrNull(index)?.let {
                         PendingViewerReturn(visible, it.uri, 0,
-                            publishedGallery.epoch)
+                            grants, viewerReturnScope)
                     }
                     timelineEnabled = true
                 }
