@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import android.content.Context
+import android.util.Log
 import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
@@ -82,7 +83,8 @@ internal object ViewerPrintHandoff {
             context.contentResolver.openAssetFileDescriptor(Uri.parse(record.uri), "r")?.use {
                 if (it.length == 0L) return Result.UNREADABLE
             } ?: return Result.UNREADABLE
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            Log.w("AtlasPrint", "Opening photo for print failed", error)
             return Result.UNREADABLE
         }
         val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
@@ -90,7 +92,8 @@ internal object ViewerPrintHandoff {
         return try {
             manager.print("ATLAS photo", PhotoAdapter(context, record.uri), null)
             Result.STARTED
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            Log.e("AtlasPrint", "Android print handoff failed", error)
             Result.UNAVAILABLE
         }
     }
@@ -177,7 +180,8 @@ internal object ViewerPrintHandoff {
                     callback.onWriteFinished(arrayOf(PageRange(0, 0)))
                 }
             } catch (error: Exception) {
-                callback.onWriteFailed(error.message ?: error.toString())
+                Log.e("AtlasPrint", "Writing print document failed", error)
+                callback.onWriteFailed(error.stackTraceToString())
             } finally {
                 document.close()
             }

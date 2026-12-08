@@ -7,6 +7,7 @@ import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
+import android.util.Log
 import android.os.Build
 import nl.atlas.gallery.MainActivity
 
@@ -26,7 +27,8 @@ internal object AlbumShortcuts {
         return try {
             decode(intent.action, intent.getStringExtra(EXTRA_VOLUME),
                 intent.getStringExtra(EXTRA_PATH))
-        } catch (_: RuntimeException) {
+        } catch (error: RuntimeException) {
+            Log.w("AtlasAlbumShortcut", "Shortcut intent could not be decoded", error)
             null
         }
     }
@@ -97,7 +99,8 @@ internal object AlbumShortcuts {
                 .setIntent(launchIntent(context, key))
                 .build()
             manager.requestPinShortcut(info, null)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            Log.e("AtlasAlbumShortcut", "Pinned shortcut request failed", error)
             false
         }
     }
