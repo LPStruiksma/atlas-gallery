@@ -103,6 +103,11 @@ class CoOccurrenceGraph private constructor(
          * Current source revisions and real authorization must be checked by the adapter.
          */
         fun build(snapshot: CoOccurrenceSnapshot): CoOccurrenceGraph {
+            val token = snapshot.token
+            require(listOf(token.authorizationEpoch, token.modelVersion,
+                token.publicationGeneration).all {
+                it.isNotBlank() && it.length <= 256 && '\\u0000' !in it
+            }) { "Invalid opaque co-occurrence token" }
             val rows = snapshot.rows
             val keys = HashSet<String>()
             for (row in rows) {
