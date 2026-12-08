@@ -2705,6 +2705,14 @@ class FaceIndexStore(
         } catch (interrupted: InterruptedException) {
             Thread.currentThread().interrupt()
             throw interrupted
+        } catch (error: IllegalArgumentException) {
+            val trace = java.io.StringWriter().also { error.printStackTrace(java.io.PrintWriter(it)) }.toString()
+            val detail = "Invalid permission epoch for People projection: ${error.message ?: "no message"}\n$trace"
+            Log.w("ATLAS_CO_OCCURRENCE",
+                "projection_refused code=AUTHORIZATION_EPOCH stage=store-authorization " +
+                    "detail=${error.message ?: "no message"}")
+            unavailable("AUTHORIZATION_EPOCH", "store-authorization", detail,
+                diagnosticRows, diagnosticMoments)
         } catch (error: Exception) {
             val trace = java.io.StringWriter().also { error.printStackTrace(java.io.PrintWriter(it)) }.toString()
             val detail = "Authorized People projection failed: ${error.javaClass.name}: " +
