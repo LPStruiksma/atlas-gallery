@@ -4012,13 +4012,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     UsageRecorder.count(UsageAction.A15)
                     if (destination == AtlasDestination.PEOPLE) peopleTabStartNs = entryNs
                     if (destination == AtlasDestination.SEARCH) searchTabStartNs = entryNs
-                    // Re-tapping Pictures keeps an album open and moves the active
-                    // grid to its first item; other destinations still navigate.
-                    if (destination == AtlasDestination.PHOTOS && tab == 0) {
-                        atlasScope.launch {
-                            val reducedMotion = android.provider.Settings.Global.getFloat(
-                                context.contentResolver,
-                                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
                             suspend fun androidx.compose.foundation.lazy.grid.LazyGridState.goToFirst() {
                                 if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) return
                                 if (reducedMotion) scrollToItem(0)
@@ -4028,6 +4021,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     animateScrollToItem(0)
                                 }
                             }
+                    // Re-tapping Pictures keeps an album open and moves the active
+                    // grid to its first item; other destinations still navigate.
+                    if (destination == AtlasDestination.PHOTOS && tab == 0) {
+                        atlasScope.launch {
+                            val reducedMotion = android.provider.Settings.Global.getFloat(
+                                context.contentResolver,
+                                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
                             when {
                                 originalProportions -> {
                                     if (ratioListState.firstVisibleItemIndex == 0 &&
