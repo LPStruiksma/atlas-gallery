@@ -89,6 +89,10 @@ interface SwapPersonHost {
     fun photosToPick(): List<SwapPickPhoto>
     /** Resolve faces for one tapped tile, rather than scanning the library. */
     fun preparePick(photo: SwapPickPhoto): SwapPickPhoto? = photo
+    /** Drop the preview and embeddings when a tile is deselected or skipped. */
+    fun discardPick(photoId: String) {}
+    /** Remove every temporary picker preview when this selection session ends. */
+    fun clearPickSession() {}
     /** Index of the face matching [chosen] when its margin is clear, else null (ask). */
     fun matchFace(photo: SwapPickPhoto, chosen: List<Pair<SwapPickPhoto, FaceBox>>): Int?
     fun createProfile(faces: List<Pair<SwapPickPhoto, FaceBox>>, name: String?): SwapPersonChoice
@@ -757,6 +761,7 @@ class SwapPersonMachine(
     fun togglePick(photo: SwapPickPhoto) {
         val pick = state.pick ?: return
         if (pick.chosen.any { it.first.id == photo.id }) {
+            background { host.discardPick(photo.id) }
             return update { it.copy(pick = pick.copy(chosen = pick.chosen.filterNot { c -> c.first.id == photo.id })) }
         }
         if (pick.chosen.size >= SwapPickState.MAX_PICK) {
@@ -787,6 +792,7 @@ class SwapPersonMachine(
         val pick = state.pick ?: return
         val photo = pick.asking ?: return
         val chosen = if (face == null) pick.chosen else pick.chosen + (photo to face)
+        if (face == null) background { host.discardPick(photo.id) }
         update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = pick.copy(asking = null, chosen = chosen)) }
     }
 
@@ -798,8 +804,12 @@ class SwapPersonMachine(
             references.keys.removeAll { it.first == profile }
             update { it.copy(sheet = SwapSheet.PHOTOS_USED, pick = null, photosUsed = null) }
             background {
-                runCatching { host.addReferences(profile, pick.chosen) }
-                val photos = runCatching { host.referencePhotos(profile) }.getOrDefault(emptyList())
+                val photos = try {
+                    host.addReferences(profile, pick.chosen)
+                    host.referencePhotos(profile)
+                } finally {
+                    host.clearPickSession()
+                }
                 onMain { update { it.copy(photosUsed = photos) } }
             }
         } else update { it.copy(pick = pick.copy(naming = true)) }
@@ -811,7 +821,11 @@ class SwapPersonMachine(
         val pick = state.pick ?: return
         update { it.copy(sheet = SwapSheet.NONE, pick = null) }
         background {
-            val person = runCatching { host.createProfile(pick.chosen, pick.name.trim().ifEmpty { null }) }.getOrNull()
+            val person = try {
+                host.createProfile(pick.chosen, pick.name.trim().ifEmpty { null })
+            } finally {
+                host.clearPickSession()
+            }
             onMain { if (person != null) pickPerson(person) }
         }
     }
@@ -828,6 +842,7 @@ class SwapPersonMachine(
                     else it.copy(sheet = SwapSheet.NONE, pick = null)
                 }
             }
+                if (pick?.naming != true && pick?.forProfile == null) background { host.clearPickSession() }
             SwapSheet.PHOTOS_USED -> {
                 update { it.copy(sheet = SwapSheet.NONE, photosUsed = null, forgetDialog = false) }
                 // Changes to the photos take effect for the next versions.
