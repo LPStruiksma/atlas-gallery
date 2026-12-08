@@ -11,7 +11,6 @@ import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.tap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performScrollToIndex
@@ -194,13 +193,17 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 compose.mainClock.advanceTimeBy(64L)
                 compose.waitForIdle()
                 // #1605 review: a Back before the sharp-gated preparation must
-                // still contract toward the measured tile, not fade full-size.
+                // still travel toward the measured tile, not fade in place. A
+                // ratio tile can be full width, so check motion, not size.
                 val exit = compose.onNodeWithTag("atlas-shared-photo-exit")
                     .fetchSemanticsNode().boundsInRoot
-                val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
-                assertTrue("Back midpoint should show the photo smaller than fit: $exit in $root",
-                    exit.width < root.width * .95f && exit.height < root.height * .95f)
                 saveUiEvidence(shot)
+                compose.mainClock.advanceTimeBy(48L)
+                compose.waitForIdle()
+                val later = compose.onAllNodes(hasTestTag("atlas-shared-photo-exit"))
+                    .fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+                assertTrue("Back midpoint should move the photo toward its tile: $exit then $later",
+                    later != null && later != exit)
                 compose.mainClock.advanceTimeBy(320L)
                 return
             }
