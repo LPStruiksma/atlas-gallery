@@ -122,7 +122,7 @@ class CollectionsRuntimeJourneyTest {
             try {
                 return repository.load()
             } catch (changed: GalleryProviderSnapshotChanged) {
-                Log.i("ATLAS_COLLECTIONS", "scan refused attempt=${attempt + 1}: $changed")
+                Log.i("ATLAS_COLLECTIONS", "scan refused attempt=${attempt + 1}: $changed", changed)
             }
         }
         return repository.load()
