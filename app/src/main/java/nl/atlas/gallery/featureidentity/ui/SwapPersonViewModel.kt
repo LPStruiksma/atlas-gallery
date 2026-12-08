@@ -777,15 +777,16 @@ class SwapPersonMachine(
             }
             onMain {
                 val current = state.pick
+                val prepareFailure = preparationFailure
                 if (state.sheet != SwapSheet.CHOOSE_PHOTOS || current == null) {
                     background { host.discardPick(photo.id) }
                     return@onMain
                 }
                 if (current.chosen.any { it.first.id == photo.id }) return@onMain
                 when {
-                    preparationFailure != null -> update {
+                    prepareFailure != null -> update {
                         it.copy(pick = current.copy(message =
-                            "Photo preparation failed:\\n${preparationFailure.stackTraceToString()}"))
+                            "Photo preparation failed:\\n${prepareFailure.stackTraceToString()}"))
                     }
                     resolved == null || resolved.faces.isEmpty() -> update {
                         it.copy(pick = current.copy(message = "No clear face in this photo. Try another one."))
