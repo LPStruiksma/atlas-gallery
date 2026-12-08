@@ -2562,7 +2562,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // Resolve only against the current permission-scoped album publication.
     // A missing or no-longer-accessible folder falls back to Collections.
-    LaunchedEffect(requestedShortcut, shortcutGeneration, albumCards, grants) {
+    LaunchedEffect(requestedShortcut, shortcutGeneration, albumCards, grants, hiddenAlbums) {
         val key = requestedShortcut ?: return@LaunchedEffect
         if (albumCards == null) return@LaunchedEffect
         val found = albums.firstOrNull {
