@@ -1,6 +1,6 @@
 package nl.atlas.gallery.featurepeople.social
 
-/** Equality binds a caller to the same authorized publication; not an authorization check itself. */
+/** A typed, non-identifying refusal or projection failure. */
 data class CoOccurrenceFailure(
     val code: String,
     val stage: String,
@@ -9,6 +9,7 @@ data class CoOccurrenceFailure(
     val membershipRows: Int? = null,
     val moments: Int? = null
 )
+/** Equality binds a caller to the same authorized publication; not an authorization check itself. */
 data class CoOccurrenceToken(
     val authorizationEpoch: String,
     val modelVersion: String,
