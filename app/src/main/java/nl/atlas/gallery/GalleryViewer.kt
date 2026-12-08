@@ -1087,13 +1087,14 @@ private fun GalleryViewerSnapshot(
                     videoScrubBridge.durationMs > 0L &&
                     !stripState.isScrollInProgress && !pagerState.isScrollInProgress &&
                     selectionRequest == null
+                if (!loneVideoStrip) {
                 LazyRow(
                     state = stripState,
                     flingBehavior = snapFling,
                     contentPadding = PaddingValues(horizontal = contentPad),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxSize()
-                        .alpha(if (videoStripShown || loneVideoStrip) 0f else 1f)
+                        .alpha(if (videoStripShown) 0f else 1f)
                         .testTag("atlas-filmstrip")
                         // Cancel even during the held pre-touch-slop phase.
                         // The down isn't consumed: LazyRow drag/fling and tile
@@ -1156,6 +1157,7 @@ private fun GalleryViewerSnapshot(
                         }
                     }
                 }
+                } // #573: a lone caller-granted video shows only its frame strip
                 if (videoStripShown) {
                     ViewerVideoFrameStrip(
                         items = items,
