@@ -837,7 +837,9 @@ if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
   strictmode_baseline_417
   lapis_cold_start_splash_986
 fi
-if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi
+# Defer the connected-test failure until the PRIV-3 lifecycle evidence has run.
+# The suite failure remains blocking; it must not suppress the independent
+# saved-task and avatar lifecycle acceptance below.
 # #1051: positive evidence that the platform frame reporter stalled, from the
 # app's own four diagnostic snapshots for one PID. Everything else (no
 # snapshots, metrics still arriving, an evicted or dropped frame, an invalid
@@ -1212,7 +1214,13 @@ if [[ "$SHARD_INDEX" == "0" ]]; then
   # PRIV-3 (#1238): saved-task process death for the private-work sweep (AI Edit and Swap person).
   # shellcheck source=scripts/ci/private_work_lifecycle.sh
   source "$(dirname "${BASH_SOURCE[0]}")/ci/private_work_lifecycle.sh"
-  private_work_lifecycle || { echo "::error::PRIV-3 saved-task process death failed"; exit 1; }
+  private_work_status=0
+  private_work_lifecycle || private_work_status=$?
+  if [[ "$connected_status" != "0" || "$private_work_status" != "0" ]]; then
+    echo "::error::Emulator acceptance failed (connectedDebugAndroidTest=$connected_status, PRIV-3=$private_work_status)"
+    if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi
+    exit "$private_work_status"
+  fi
 
   # #43: real process death mid-scan. The seed opts in through the app's own
   # host while unplugged (chain enqueued, nothing scanned). Charging lets
