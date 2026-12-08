@@ -4012,16 +4012,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     UsageRecorder.count(UsageAction.A15)
                     if (destination == AtlasDestination.PEOPLE) peopleTabStartNs = entryNs
                     if (destination == AtlasDestination.SEARCH) searchTabStartNs = entryNs
+                    val reduceMotion = android.provider.Settings.Global.getFloat(
+                        context.contentResolver,
+                        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
                     // Re-tapping Pictures keeps an album open and moves the active
                     // grid to its first item; other destinations still navigate.
                     if (destination == AtlasDestination.PHOTOS && tab == 0) {
                         atlasScope.launch {
-                            val reducedMotion = android.provider.Settings.Global.getFloat(
-                                context.contentResolver,
-                                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
                             suspend fun androidx.compose.foundation.lazy.grid.LazyGridState.goToFirst() {
                                 if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) return
-                                if (reducedMotion) scrollToItem(0)
+                                if (reduceMotion) scrollToItem(0)
                                 else {
                                     if (firstVisibleItemIndex > 80) scrollToItem(60)
                                     animateScrollToItem(0)
@@ -4031,7 +4031,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 originalProportions -> {
                                     if (ratioListState.firstVisibleItemIndex == 0 &&
                                         ratioListState.firstVisibleItemScrollOffset == 0) return@launch
-                                    if (reducedMotion) ratioListState.scrollToItem(0)
+                                    if (reduceMotion) ratioListState.scrollToItem(0)
                                     else {
                                         if (ratioListState.firstVisibleItemIndex > 80)
                                             ratioListState.scrollToItem(60)
