@@ -160,3 +160,15 @@ test('People review uses scoped resize for oversized suggestion bringIntoView', 
   assert.match(journey, /softInputMode/);
   assert.match(journey, /abs\(list\.bottom - keyboardTop\) <= 2f/);
 });
+
+// #1577: the long suggestion must not make the keyboard form taller than its viewport.
+test('long suggestion labels remain bounded while Add and Not stay reachable', () => {
+  const screen = read(src + 'featurepeopleui/UnknownFacesReviewScreen.kt');
+  const suggestion = screen.slice(screen.indexOf('suggestions.forEach { album ->'),
+    screen.indexOf('\n        }', screen.indexOf('suggestions.forEach { album ->')));
+  assert.match(suggestion, /Text\(album\.name,[\s\S]*?maxLines = 2,[\s\S]*?overflow = TextOverflow\.Ellipsis/);
+  assert.match(suggestion, /Text\("Not \$\{album\.name\}",[\s\S]*?maxLines = 1,[\s\S]*?overflow = TextOverflow\.Ellipsis/);
+  assert.match(suggestion, /widthIn\(max = 120\.dp\)/);
+  assert.match(suggestion, /Text\("Add"\)/);
+  assert.match(suggestion, /RejectSuggestion\(group\.id, album\.person\)/);
+});
