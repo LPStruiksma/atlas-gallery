@@ -67,6 +67,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import coil3.SingletonImageLoader
+import coil3.compose.AsyncImage
+import coil3.memory.MemoryCache
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -336,10 +340,13 @@ internal fun ViewerVideoFrameStrip(
                 val frame = frames.getOrNull(i)
                 Box(Modifier.width(VIDEO_STRIP_TILE_WIDTH).fillMaxHeight()
                     .testTag("atlas-video-frame-tile-$i")) {
+                    // Until its own frame lands a tile shows the video's strip
+                    // thumbnail, but only from memory: three more decodes of the
+                    // same file would compete with the player for a decoder.
                     if (frame != null) Image(frame, contentDescription = null,
                         modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else MediaPreview(media, Modifier.fillMaxSize().clearAndSetSemantics {},
-                        ContentScale.Crop, thumbnailPixels)
+                    else StripCachedPreview(media, Modifier.fillMaxSize(), thumbnailPixels,
+                        decodeIfMissing = false)
                 }
             }
         }
@@ -367,8 +374,8 @@ internal fun ViewerVideoFrameStrip(
                     .clearAndSetSemantics {}
                     .clickable(role = Role.Button) { onSelect(index) }
                 ) {
-                    MediaPreview(neighbour, Modifier.fillMaxSize().clearAndSetSemantics {},
-                        ContentScale.Crop, thumbnailPixels)
+                    StripCachedPreview(neighbour, Modifier.fillMaxSize(), thumbnailPixels,
+                        decodeIfMissing = true)
                     if (neighbour.isVideo) androidx.compose.material3.Icon(
                         androidx.compose.material.icons.Icons.Filled.PlayArrow, null,
                         Modifier.align(Alignment.Center).size(14.dp), tint = Color.White)
@@ -548,3 +555,40 @@ internal fun ViewerVideoCompactRow(
         }
     }
 }
+
+/**
+ * #961: a strip thumbnail that reuses the filmstrip's decoded copy. The
+ * filmstrip under this layer requests the same thumbnail at the same time,
+ * and Coil does not share a decode that is still running, so a second
+ * request here would decode every video twice and, with the player and the
+ * frame strip, run the device out of video decoders (the player's decoder
+ * was reclaimed on the emulator). A memory hit shows at once; a miss waits
+ * [STRIP_DECODE_WAIT_MS] for the filmstrip's copy, then decodes only if
+ * [decodeIfMissing].
+ */
+@Composable
+private fun StripCachedPreview(
+    media: MediaRecord, modifier: Modifier, pixels: Int, decodeIfMissing: Boolean
+) {
+    val context = LocalContext.current
+    val epoch = LocalGalleryPublicationEpoch.current
+    val request = remember(media, pixels, epoch) {
+        mediaPreviewRequest(context, media, pixels, epoch)
+    }
+    fun cached(): Boolean = request.memoryCacheKey?.let { key ->
+        SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(key)) != null
+    } == true
+    var show by remember(request) { mutableStateOf(cached()) }
+    if (!show) LaunchedEffect(request) {
+        delay(STRIP_DECODE_WAIT_MS)
+        show = decodeIfMissing || cached()
+        while (!show) {
+            delay(STRIP_DECODE_WAIT_MS)
+            show = cached()
+        }
+    }
+    if (show) AsyncImage(model = request, contentDescription = null,
+        contentScale = ContentScale.Crop, modifier = modifier.clearAndSetSemantics {})
+}
+
+private const val STRIP_DECODE_WAIT_MS = 600L

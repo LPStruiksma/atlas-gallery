@@ -1318,6 +1318,7 @@ private val VIEWER_MENU_ROW = 56.dp
 private val STRIP_SPHERE_TOP = 2.dp
 private val STRIP_HEIGHT = 64.dp
 private const val STRIP_THUMB_PIXELS = 144
+private const val VIDEO_PLAYER_RECOVERIES = 2
 // Chrome fades instead of popping (spec §0 Motion).
 private val CHROME_ENTER = fadeIn(tween(200))
 private val CHROME_EXIT = fadeOut(tween(200))
@@ -2943,6 +2944,24 @@ internal fun VideoPage(
                         if (activeHost.isOwner(token)) {
                             actuallyPlaying = isPlaying
                         }
+                    }
+                    // #961: a decoder taken back by the system (another app, or
+                    // thumbnail and frame-strip decodes, can need it) left the
+                    // page black until the next video. Prepare again, twice at
+                    // most per landing, and keep the full error in the log.
+                    private var recoveries = 0
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        val owner = activeHost.isOwner(token)
+                        val retry = owner && recoveries < VIDEO_PLAYER_RECOVERIES
+                        android.util.Log.w(
+                            "AtlasVideoPlayer",
+                            "player error ${error.errorCodeName} (${error.errorCode}) owner=$owner " +
+                                "recovery=${recoveries + 1}/$VIDEO_PLAYER_RECOVERIES retry=$retry",
+                            error
+                        )
+                        if (!retry) return
+                        recoveries++
+                        player.prepare()
                     }
                 }
                 activeListener = listener
