@@ -28,6 +28,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
@@ -148,11 +149,13 @@ internal fun AnimatedViewerImage(media: MediaRecord, modifier: Modifier = Modifi
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
+    // A canceled decode must not publish after focus/lifecycle leaves this page.
     LaunchedEffect(media.uri, foreground) {
         if (foreground) {
             val loaded = withContext(Dispatchers.IO) {
                 decodeAnimated(context.applicationContext, media)
             }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             drawable = loaded
         } else {
             drawable?.stop()
