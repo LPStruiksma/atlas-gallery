@@ -806,9 +806,10 @@ class SwapPersonMachine(
                             matchFailure = failure
                             null
                         }
-                        if (matchFailure != null) update {
+                        val matchingFailure = matchFailure
+                        if (matchingFailure != null) update {
                             it.copy(sheet = SwapSheet.WHICH_FACE, pick = current.copy(asking = resolved,
-                                message = "Face matching failed:\\n${matchFailure.stackTraceToString()}"))
+                                message = "Face matching failed:\\n${matchingFailure.stackTraceToString()}"))
                         } else if (match != null && match in resolved.faces.indices) update {
                             it.copy(pick = current.copy(chosen = current.chosen + (resolved to resolved.faces[match]), message = null))
                         } else update {
@@ -825,7 +826,8 @@ class SwapPersonMachine(
         val photo = pick.asking ?: return
         val chosen = if (face == null) pick.chosen else pick.chosen + (photo to face)
         if (face == null) background { host.discardPick(photo.id) }
-        update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = pick.copy(asking = null, chosen = chosen)) }
+        update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = pick.copy(asking = null, chosen = chosen,
+            message = if (face == null) pick.message else null)) }
     }
 
     fun pickNext() {
@@ -892,6 +894,7 @@ class SwapPersonMachine(
         if (closed) return
         closed = true
         queue.clear()
+        host.clearPickSession()
         (sessions.values + retired).forEach { runCatching { it.close() } }
         sessions.clear(); retired.clear()
         runCatching { keeper.clear() }
