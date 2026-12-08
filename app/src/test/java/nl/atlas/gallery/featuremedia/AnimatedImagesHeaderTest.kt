@@ -39,6 +39,11 @@ class AnimatedImagesHeaderTest {
     }
 
     @Test
+    fun rejectsLengthBeyondAvailableHeaderBytes() {
+        assertFalse(animatedHeader(byteArrayOf(1, 2, 3, 4), length = 100))
+    }
+
+    @Test
     fun rejectsTruncatedWebpContainer() {
         assertFalse(animatedHeader("RIFF".toByteArray(Charsets.US_ASCII) + byteArrayOf(1, 2, 3, 4)))
     }
