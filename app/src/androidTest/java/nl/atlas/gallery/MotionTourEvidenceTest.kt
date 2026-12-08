@@ -202,15 +202,19 @@ class MotionTourEvidenceTest {
             // Exercise a real Media3 play/pause cycle, then seek through the
             // actual slider semantics; no mock player or media record is used.
             compose.onNodeWithTag("atlas-video-play-pause").performClick()
-            compose.waitUntil(10_000L) {
-                compose.onAllNodes(hasContentDescription("Pause video"))
-                    .fetchSemanticsNodes().isNotEmpty()
-            }
+            // The viewer publishes the play intent to its icon from a 180 ms
+            // Compose coroutine poll. This journey has frozen the Compose clock
+            // to sample frames deterministically, so advance that clock rather
+            // than waiting in real time for a virtual-time coroutine.
+            compose.mainClock.advanceTimeBy(200L)
+            compose.waitForIdle()
+            compose.onNodeWithTag("atlas-video-play-pause")
+                .assert(hasContentDescription("Pause video"))
             compose.onNodeWithTag("atlas-video-play-pause").performClick()
-            compose.waitUntil(10_000L) {
-                compose.onAllNodes(hasContentDescription("Play video"))
-                    .fetchSemanticsNodes().isNotEmpty()
-            }
+            compose.mainClock.advanceTimeBy(200L)
+            compose.waitForIdle()
+            compose.onNodeWithTag("atlas-video-play-pause")
+                .assert(hasContentDescription("Play video"))
             val seekRange = requireNotNull(compose.onNodeWithTag("atlas-video-frame-strip")
                 .fetchSemanticsNode().config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)) {
                 "Synthetic video frame strip exposes no adjustable progress range"
