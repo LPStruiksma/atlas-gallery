@@ -2667,7 +2667,7 @@ internal class PeopleDiscoveryHost(
                 "The live People permission or media-provider snapshot changed during token validation."
             )
         }
-        CoOccurrenceResult.Available(CoOccurrenceToken(
+        return CoOccurrenceResult.Available(CoOccurrenceToken(
             projection.token.permissionEpoch, projection.token.modelVersion,
             projection.token.reviewGeneration
         ))
