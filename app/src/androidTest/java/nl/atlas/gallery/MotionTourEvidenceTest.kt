@@ -126,6 +126,9 @@ class MotionTourEvidenceTest {
             prepare()
             compose.waitForIdle()
             compose.mainClock.autoAdvance = false
+            // Compose's test interactions may synchronize and advance the
+            // clock themselves; see the exact-head emulator sheets before
+            // treating these offsets as verified motion timing.
             trigger()
             val times = listOf(0L, 40L, 80L, 120L, 160L, 240L)
             var previous = 0L
