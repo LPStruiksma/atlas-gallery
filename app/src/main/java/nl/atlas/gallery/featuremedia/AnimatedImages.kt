@@ -50,7 +50,7 @@ internal fun mayBeAnimated(media: MediaRecord): Boolean =
 
 /** Header confirmation avoids accepting a renamed static WebP as animation. */
 internal fun animatedHeader(bytes: ByteArray, length: Int = bytes.size): Boolean {
-    if (length < 12) return false
+    if (length < 12 || length > bytes.size) return false
     val gif = length >= 6 && (String(bytes, 0, 6, Charsets.US_ASCII) == "GIF89a" ||
         String(bytes, 0, 6, Charsets.US_ASCII) == "GIF87a")
     if (gif) return hasMultipleGifFrames(bytes, length)
@@ -130,7 +130,11 @@ private fun hasMultipleGifFrames(bytes: ByteArray, length: Int): Boolean {
 internal suspend fun isAnimatedMedia(context: Context, media: MediaRecord): Boolean =
     if (!mayBeAnimated(media)) false else withContext(Dispatchers.IO) {
         try {
-            context.contentResolver.openInputStream(Uri.parse(media.uri))?.use { stream ->
+            val input = context.contentResolver.openInputStream(Uri.parse(media.uri))
+            if (input == null) {
+                Log.e(TAG, "animated media header inspection returned no input stream")
+                false
+            } else input.use { stream ->
                 val bytes = ByteArray(HEADER_BYTES)
                 var n = 0
                 while (n < bytes.size) {
@@ -139,7 +143,7 @@ internal suspend fun isAnimatedMedia(context: Context, media: MediaRecord): Bool
                     n += read
                 }
                 animatedHeader(bytes, n)
-            } ?: false
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
