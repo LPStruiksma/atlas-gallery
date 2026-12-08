@@ -182,7 +182,7 @@ class OrgMediaStoreIdentityProbeTest {
                 "classification",
                 when {
                     equalBytes -> "equal"
-                    sameLength -> "same_length_with_blanked_ranges"
+                    sameLength -> "same_length_different_bytes"
                     else -> "different_length"
                 }
             )
