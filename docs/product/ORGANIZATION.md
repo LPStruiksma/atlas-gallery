@@ -129,10 +129,17 @@ So: one reference for anything a person decides about a photo, one ledger for li
 | **ORG-4** | One read shape for every kind of group in the host; Favourites (#1189), Saved search (#578) and types (#576) plug into it | ORG-2 | no |
 | **ORG-5** | Hidden items adopt the reference, so a provider reset cannot hide the wrong photo (#585) | ORG-1, #1177 merged | no |
 | **ORG-6** | People's confirmed assignments adopt the reference, so naming work survives a new phone | ORG-1, #1546 settled | no |
-| **ORG-7** | Export and restore in Settings, through the existing choose-a-file path; optional automatic copy to a chosen folder | ORG-2 | yes |
+| **ORG-7** | Export and restore in Settings, through the existing choose-a-file path; optional automatic copy to a chosen folder. The export must stream: at 250k memberships the file is about 46 MiB and building it as one JSON tree ran a 512 MiB test JVM out of memory (#1604) | ORG-2 | yes |
 | **ORG-8** | Turn a folder of copies into an album and free the space; collect from a list of names | ORG-2, Trash #1188 | yes |
 | **ORG-9** | Make a folder copy for other apps, with the storage cost shown first | ORG-2, #1185 | yes |
 | **ORG-10** | Albums in Android's device-to-device transfer (manifest, owner merge, with PRIV-4 #1239) | ORG-1 | no |
+
+ORG-1 as built (`CollectionsRuntime`):
+
+- Idle until the album file exists: no file is opened or read for a person who never made an album. The cold-start disk cache is never resolved against; only a catalogue from a real scan, bound to the grant it was read under.
+- One resolve per published catalogue, off the main thread; a newer catalogue cancels the older pass. Every album's view comes from that one pass. A snapshot carries the exact catalogue object it was computed from and is never shown for another.
+- Background, in batches of 16 with a pause, only while Atlas is in the foreground or charging: the bounded fingerprint of album members that have none, then one byte check for members accepted only by folder, name and signature after a provider change. Other bytes at that spot make the member a choice ("replaced at its old place"), its provider version is dropped so the row alone never proves it again, and later passes check its bytes until it is found by proof. Only album members are ever read.
+- Diagnostics are aggregate counts only (albums, references, memberships, unresolved by state and reason, without fingerprint, fingerprints taken, read failures, replaced found, last resolve time and catalogue size). Wiring them into the diagnostics export waits for that shared file to be free.
 
 Earliest safe vertical slice: ORG-0, then ORG-1 and ORG-2. After ORG-2 the first journey works on the phone: one photo in three albums, no copies, folders untouched.
 

@@ -223,6 +223,11 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
             buildList(c.count) { while (c.moveToNext()) add(storedRef(c)) }
         }
 
+    fun ref(refId: Long): StoredMediaRef? =
+        readableDatabase.rawQuery("SELECT $REF_COLUMNS FROM refs r WHERE r.id=?", arrayOf(refId.toString())).use { c ->
+            if (c.moveToFirst()) storedRef(c) else null
+        }
+
     /** References still waiting for their background fingerprint, oldest first. */
     fun refsWithoutFingerprint(limit: Int): List<StoredMediaRef> =
         readableDatabase.rawQuery("SELECT $REF_COLUMNS FROM refs r WHERE r.fp_sha256 IS NULL AND r.state='LIVE' " +
@@ -305,6 +310,22 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         }
         changed
     }
+
+    /**
+     * A background byte check found other bytes at the row or path this
+     * reference was accepted on. It becomes a choice (AMBIGUOUS,
+     * REPLACED_AT_PATH) with its path, signature and fingerprint kept and its
+     * provider version cleared, so the row alone never proves it again; the
+     * runtime then resolves it
+     * with a byte check until a resolution proves it again. Returns false
+     * when the reference no longer exists.
+     */
+    fun markReplaced(refId: Long): Boolean =
+        writableDatabase.update("refs", ContentValues().apply {
+            put("state", MediaRefState.AMBIGUOUS.name); put("reason", MediaRefReason.REPLACED_AT_PATH.name)
+            // The row number no longer proves anything for this reference.
+            putNull("provider_version")
+        }, "id=?", arrayOf(refId.toString())) == 1
 
     /** Drops references no collection uses any more. */
     fun pruneUnusedRefs(): Int =
