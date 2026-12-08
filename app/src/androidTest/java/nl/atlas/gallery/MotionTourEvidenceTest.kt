@@ -16,7 +16,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -189,12 +188,13 @@ class MotionTourEvidenceTest {
             val videoTile = hasTestTag("atlas-timeline-media-$videoId")
             compose.waitForNode(videoTile)
             compose.onNode(videoTile).performClick()
-            compose.waitForNode(hasTestTag("atlas-video-seek"))
+            compose.waitForNode(hasTestTag("atlas-video-frame-strip"))
             compose.waitForNode(hasTestTag("atlas-video-play-pause"))
             compose.waitUntil(20_000L) {
                 runCatching {
-                    compose.onNodeWithTag("atlas-video-seek").assertIsEnabled()
-                }.isSuccess
+                    compose.onNodeWithTag("atlas-video-frame-strip").fetchSemanticsNode()
+                        .config.getOrNull(SemanticsProperties.ProgressBarRangeInfo) != null
+                }.getOrDefault(false)
             }
             compose.onNodeWithTag("atlas-video-play-pause")
                 .assert(hasContentDescription("Play video"))
@@ -211,9 +211,15 @@ class MotionTourEvidenceTest {
                 compose.onAllNodes(hasContentDescription("Play video"))
                     .fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithTag("atlas-video-seek").performSemanticsAction(
+            val seekRange = requireNotNull(compose.onNodeWithTag("atlas-video-frame-strip")
+                .fetchSemanticsNode().config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)) {
+                "Synthetic video frame strip exposes no adjustable progress range"
+            }.range
+            compose.onNodeWithTag("atlas-video-frame-strip").performSemanticsAction(
                 androidx.compose.ui.semantics.SemanticsActions.SetProgress
-            ) { setProgress -> setProgress(0.72f) }
+            ) { setProgress ->
+                setProgress(seekRange.start + (seekRange.endInclusive - seekRange.start) * 0.72f)
+            }
         }
         journey("story-start", prepare = {
             compose.openAlbumsSection()
