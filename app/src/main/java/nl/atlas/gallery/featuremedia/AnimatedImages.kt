@@ -6,6 +6,8 @@ import android.graphics.drawable.AnimatedImageDrawable
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
+import android.view.View
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -22,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -38,6 +42,7 @@ import nl.atlas.gallery.featuredesign.AtlasTokens
 // The ordinary still-image pipeline remains visible if animation is unavailable.
 internal const val MAX_ANIMATED_BYTES = 50L * 1024L * 1024L
 private const val HEADER_BYTES = 16 * 1024
+private const val TAG = "AtlasAnimatedImages"
 
 internal fun mayBeAnimated(media: MediaRecord): Boolean =
     !media.isVideo && media.sizeBytes in 1 until MAX_ANIMATED_BYTES &&
@@ -83,7 +88,8 @@ internal suspend fun isAnimatedMedia(context: Context, media: MediaRecord): Bool
             } ?: false
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            Log.e(TAG, "animated media header inspection failed", failure)
             false
         }
     }
@@ -94,7 +100,10 @@ internal fun motionDisabled(context: Context): Boolean {
     return try {
         Settings.Global.getFloat(context.contentResolver,
             Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-    } catch (_: Exception) { false }
+    } catch (failure: Exception) {
+        Log.e(TAG, "reading system animation preference failed", failure)
+        false
+    }
 }
 
 /** Opaque, passive mark; does not consume tile gestures. */
@@ -108,7 +117,9 @@ internal fun AnimatedImageBadge(
     val ground = if (dark) AtlasTokens.Colors.Dark.Surface else AtlasTokens.Colors.Light.Surface
     val ink = if (dark) AtlasTokens.Colors.Dark.Ink else AtlasTokens.Colors.Light.Ink
     Box(modifier.padding(3.dp).clip(RoundedCornerShape(4.dp))
-        .background(ground).testTag("atlas-animated-image-badge")) {
+        .background(ground)
+        .semantics { contentDescription = "Animated image" }
+        .testTag("atlas-animated-image-badge")) {
         Text("GIF", Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
             color = ink, style = MaterialTheme.typography.labelSmall,
             maxLines = 1)
@@ -127,7 +138,8 @@ private fun decodeAnimated(context: Context, media: MediaRecord): AnimatedImageD
                     decoder.setTargetSampleSize(4)
             }
         drawable as? AnimatedImageDrawable
-    } catch (_: Exception) {
+    } catch (failure: Exception) {
+        Log.e(TAG, "animated media decode failed", failure)
         null
     }
 }
@@ -173,7 +185,12 @@ internal fun AnimatedViewerImage(media: MediaRecord, modifier: Modifier = Modifi
         if (image != null) {
             AndroidView(factory = { android.widget.ImageView(it).apply {
                 scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-            } }, update = { it.setImageDrawable(image) },
+                contentDescription = "Animated image"
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            } }, update = {
+                it.contentDescription = "Animated image"
+                it.setImageDrawable(image)
+            },
                 modifier = Modifier.fillMaxSize().testTag("atlas-animation-playing"))
         }
         if (reduced && image != null) {
