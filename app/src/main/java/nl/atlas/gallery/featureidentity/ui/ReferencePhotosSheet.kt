@@ -154,7 +154,7 @@ internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, ma
                     val chosen = pick.chosen.any { it.first.id == photo.id }
                     Box(Modifier.fillMaxWidth().aspectRatio(1f).clickable { machine.togglePick(photo) }
                         .testTag("swap-choose-photo").semantics { this.selected = chosen }) {
-                        if (photo.image.path.startsWith("content:")) {
+                        if (photo.image.handle.startsWith("content:")) {
                             androidx.compose.material3.Text("Photo", modifier = Modifier.align(Alignment.Center))
                         } else {
                             FaceCropImage(photo.image, null, Modifier.fillMaxSize().then(if (chosen) Modifier.padding(8.dp)
