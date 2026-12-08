@@ -454,9 +454,19 @@ internal class AtlasSwapPersonHost(
 
     // ---- S8 choose photos ----
 
-    override fun photosToPick(): List<SwapPickPhoto> {
+    override fun discardPick(photoId: String) {
+        val discarded = synchronized(picks) { picks.remove(photoId) }
+        discarded?.file?.delete()
+    }
+
+    override fun clearPickSession() {
         synchronized(picks) { picks.clear() }
-        File(sessionDir, "pick").apply { deleteRecursively(); mkdirs() }
+        File(sessionDir, "pick").deleteRecursively()
+    }
+
+    override fun photosToPick(): List<SwapPickPhoto> {
+        clearPickSession()
+        File(sessionDir, "pick").mkdirs()
         // Keep the entire authorized still-photo catalogue. Do not decode/detect every item.
         return ports.media().asSequence().filter { !it.isVideo }
             .sortedByDescending { it.takenAtMillis }.distinctBy { it.uri }
