@@ -53,6 +53,8 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
@@ -638,15 +640,22 @@ private fun UnknownIdentityGroupCard(
                         ?.takeIf { it in album.observations }
                         ?: album.observations.first()
                     Box(Modifier.size(48.dp)) { preview(face) }
-                    Text(album.name, Modifier.weight(1f))
+                    // #1577: the rejection label must not force the weighted name
+                    // into a one-character column and inflate the form past the IME.
+                    Text(album.name, Modifier.weight(1f),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                     TextButton(enabled = enabled,
                         onClick = { confirmPosition = albums.indexOf(album) }) {
                         Text("Add")
                     }
                     TextButton(enabled = enabled,
+                        modifier = Modifier.widthIn(max = 120.dp),
                         onClick = {
                             onAction(PeopleReviewAction.RejectSuggestion(group.id, album.person))
-                        }) { Text("Not ${album.name}") }
+                        }) {
+                        Text("Not ${album.name}", maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
