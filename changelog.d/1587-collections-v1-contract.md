@@ -1,2 +1,2 @@
 type: improvement
-- Collections v1 exports now have standalone JSON golden examples. Import decoding reports skipped future kinds and refuses duplicate or malformed known entries before the ledger is touched; the format and additive/no-delete semantics are documented. Same-UID title conflict reporting remains a ledger follow-up after #1585.
+- Collections v1 adds standalone JSON goldens and strict import validation: skip future kinds, reject duplicate IDs or malformed entries before ledger changes, and document additive/no-delete semantics. Same-UID title conflicts remain a ledger follow-up after #1585.
