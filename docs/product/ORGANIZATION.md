@@ -80,7 +80,6 @@ Import is **additive by collection UID and reference UID**: previously stored co
 Readers ignore unknown object fields. An unknown collection `kind` is skipped as a whole and its kind/index is available through `decodeWithReport`; known collection entries must be structurally valid. An unsupported version, malformed known entry, duplicate reference UID, repeated known collection UID or repeated membership refuses the entire manifest before any ledger mutation. A missing or JSON-null `providerVersion` decodes to Kotlin null. Missing optional `fingerprint` means no byte proof. No v1 version bump is implied.
 
 Canonical, synthetic, independently parseable golden files live in [`test-fixtures/collections-v1/`](../../test-fixtures/collections-v1/). Consumers can use `minimal-v1.json` as a reference without running Atlas or opening its SQLite database. Imports should never be used to delete media or infer that a missing photo is gone.
-
 ## 4. Identity and reconciliation
 
 A reference attaches to a photo only with one of these proofs, strongest and cheapest first:
@@ -108,6 +107,10 @@ Anything less is reported, never attached: several look-alikes, a weak match on 
 | SD card out, or "selected photos" access | Inaccessible |
 
 Limits stated plainly. The fingerprint samples the file, so it tells photos apart but is not proof against a crafted file, and it never authorizes Trash: Photo DNA's full SHA-256 keeps that job. Android blanks location tags in the bytes of photos Atlas does not own until the media-location permission is held, so each fingerprint records which view it saw and views are never compared. A cloud app that removes a local file and later restores a recompressed one yields a different file; Atlas reports it for a choice.
+
+### List import (`ReferenceListMatcher`)
+
+Name-only list import (`name`, `name<TAB>size`, or `name,size`) matches entries against the catalogue without reading file bytes. Distinct catalogue rows with the same case-insensitive name, byte size, and media kind—including identical-byte copies in different folders—are never coalesced by row order. When more than one distinct row matches without byte proof, `ReferenceListMatcher` reports `ListedMatch.Several` with all matching candidates in deterministic `(volumeName, id)` order so a person can choose or a later byte-proof step can resolve them. Malformed or unknown list entries keep their original diagnostics (`ListedMatch.NotFound`).
 
 ## 5. What shares what
 
