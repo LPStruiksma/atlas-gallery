@@ -86,7 +86,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -126,6 +128,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.abs
 import kotlin.math.max
+import androidx.compose.ui.util.fastAny
+import androidx.compose.ui.util.fastFirstOrNull
+import androidx.compose.ui.util.fastForEach
 
 /**
  * Filmstrip gestures are the primary navigation mechanism here.
@@ -637,6 +642,9 @@ private fun GalleryViewerSnapshot(
     // Live drag transforms are animated back on cancellation and read only by
     // their owning layers, not by the full viewer on each pointer frame.
     val dragOffset = remember { mutableFloatStateOf(0f) }
+    // ZOOM-1 (#588): a photo's quick zoom tells this tracker to stand down.
+    val quickScaleOwner = remember { ViewerQuickScaleOwner() }
+    SideEffect { quickScaleOwner.enabled = !detailsShown }
     val dragAnimation = remember { Animatable(0f) }
     var dragAnimationJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val dragScope = rememberCoroutineScope()
@@ -776,12 +784,20 @@ private fun GalleryViewerSnapshot(
                         tracker.addPosition(down.uptimeMillis, down.position)
                         dragAnimationJob?.cancel()
                         dragOffset.floatValue = 0f
+                        // ZOOM-1 (#588): a quick zoom claimed during this gesture
+                        // owns it; never close, open Details or page from it.
+                        val quickClaimsAtDown = quickScaleOwner.claims
 
                         var released = false
                         do {
                             val event = awaitPointerEvent(pass = PointerEventPass.Main)
                             val change = event.changes.firstOrNull { it.id == down.id }
                                 ?: break
+                            // Checked on every move and on the release event.
+                            if (quickScaleOwner.claims != quickClaimsAtDown) {
+                                cancelViewerDrag()
+                                break
+                            }
                             if (event.changes.size != 1 || currentZoom.floatValue > 1.01f) {
                                 cancelViewerDrag()
                                 break
@@ -936,6 +952,7 @@ private fun GalleryViewerSnapshot(
                     faceBoxes = faceHighlights[media.uri].orEmpty(),
                     forceFresh = editorReturn.mustReload(media.uri),
                     refreshRevision = editorReturn.revision,
+                    quickScale = quickScaleOwner,
                     onZoomChanged = { level ->
                         if (focused) currentZoom.floatValue = level
                     },
@@ -1626,6 +1643,7 @@ private fun PhotoPage(
     motionProbe: ViewerFilmstripMotionProbe?,
     faceBoxes: List<IndexedFaceBox>,
     forceFresh: Boolean, refreshRevision: Long,
+    quickScale: ViewerQuickScaleOwner,
     onZoomChanged: (Float) -> Unit, onToggleChrome: () -> Unit,
     onEdgePageRequested: (Int) -> Unit,
     onPreviewReady: (() -> Unit)?,
@@ -1673,6 +1691,18 @@ private fun PhotoPage(
         arrayOfNulls<kotlinx.coroutines.Job>(1)
     }
     LaunchedEffect(zoomedIn) { if (zoomedIn) zoomedOnce = true }
+    /** Accessibility zoom about the centre, inside the same limits as pinch. */
+    fun zoomAroundCentre(factor: Float): Boolean {
+        doubleTapZoom[0]?.cancel()
+        val previous = zoomPose
+        val next = viewerZoomGesture(previous, factor, 0f, 0f,
+            viewport.width / 2f, viewport.height / 2f, viewport.width, viewport.height,
+            decodedSize.width, decodedSize.height, maxZoom())
+        if (next == previous) return false
+        zoomPose = next
+        latestZoomChanged(next.scale)
+        return true
+    }
     LaunchedEffect(viewport, decodedSize, tiledSize) {
         zoomPose = viewerReboundZoom(zoomPose, viewport.width, viewport.height,
             decodedSize.width, decodedSize.height, maxZoom())
@@ -1742,6 +1772,8 @@ private fun PhotoPage(
                         // FLOW-4 (#713): a new touch takes over from the
                         // animated double-tap zoom wherever it has got to.
                         doubleTapZoom[0]?.cancel()
+                        // ZOOM-1 (#588): no pan or edge paging from a quick zoom.
+                        val quickClaimsAtDown = quickScale.claims
                         // A pinch is a single atomic gesture: when its second
                         // finger lifts (or the photo reaches 1x), the remaining
                         // movement must NOT unexpectedly page to another photo.
@@ -1749,13 +1781,29 @@ private fun PhotoPage(
                         val poseAtDown = zoomPose
                         var edgeTravelX = 0f
                         var multiTouch = false
+                        // Hold sub-slop motion on a potential second tap. If it
+                        // rejects as a one-finger drag, replay it into normal pan.
+                        var deferredPan = Offset.Zero
                         do {
                             val event = awaitPointerEvent()
+                            // Quick zoom (Initial pass) already handled this event.
+                            if (quickScale.pending) {
+                                deferredPan += event.calculatePan()
+                                continue
+                            }
+                            if (quickScale.active) {
+                                deferredPan = Offset.Zero
+                                continue
+                            }
                             val activePointers = event.changes.count { it.pressed }
                             claimed = viewerGestureOwned(claimed, activePointers, zoomPose.scale)
                             if (claimed && activePointers > 0) {
                                 val centroid = event.calculateCentroid(useCurrent = false)
-                                val pan = event.calculatePan()
+                                // Pinch takes over at the current pose, without
+                                // replaying a reserved one-finger translation.
+                                if (activePointers > 1) deferredPan = Offset.Zero
+                                val pan = event.calculatePan() + deferredPan
+                                deferredPan = Offset.Zero
                                 val gestureZoom = event.calculateZoom()
                                 val previous = zoomPose
                                 if (activePointers > 1) {
@@ -1789,7 +1837,7 @@ private fun PhotoPage(
                                 }
                             }
                         } while (event.changes.any { it.pressed })
-                        if (!multiTouch) {
+                        if (!multiTouch && quickScale.claims == quickClaimsAtDown) {
                             val target = viewerEdgePageTarget(
                                 pageIndex, itemCount, edgeTravelX, viewport.width)
                             if (target != null) latestEdgeCallback(target)
@@ -1803,7 +1851,10 @@ private fun PhotoPage(
                     // focus change (which restarts this block) also ends it.
                     coroutineScope {
                         detectTapGestures(
-                            onTap = { latestToggleChrome() },
+                            // ZOOM-1 (#588): Compose reports a cancelled second tap
+                            // as the first tap. A quick zoom cancels it by claiming
+                            // the drag (Initial pass, same event), so no toggle then.
+                            onTap = { if (!quickScale.active && !quickScale.pending) latestToggleChrome() },
                             onDoubleTap = { tap ->
                                 doubleTapZoom[0]?.cancel()
                                 val from = zoomPose
@@ -1841,6 +1892,73 @@ private fun PhotoPage(
                         )
                     }
                 }
+                .pointerInput(media.uri, imageRevision, focused) {
+                    // ZOOM-1 (#588): double-tap, hold, drag vertically. Runs in
+                    // the Initial pass, ahead of the tap detector, the pan loop,
+                    // the pager and the viewer's close/Details drag, so a claimed
+                    // drag is consumed before any of them can act on it. The
+                    // ownership rule is documented on ViewerQuickScaleTracker.
+                    val quick = ViewerQuickScaleTracker(viewConfiguration.doubleTapTimeoutMillis,
+                        viewConfiguration.doubleTapMinTimeMillis, viewConfiguration.touchSlop)
+                    val pxPerDp = density
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false,
+                            pass = PointerEventPass.Initial)
+                        try {
+                            quickScale.pending = quick.down(down.uptimeMillis, down.position.x, down.position.y,
+                                enabled = quickScale.enabled)
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.fastFirstOrNull { it.id == down.id }
+                                if (change == null) {
+                                    quick.cancel()
+                                    break
+                                }
+                                if (change.changedToUpIgnoreConsumed()) {
+                                    if (quick.up(change.uptimeMillis, change.position.x,
+                                            change.position.y) == ViewerQuickScaleStep.END) {
+                                        change.consume()
+                                    }
+                                    break
+                                }
+                                var pressed = 0
+                                event.changes.fastForEach { if (it.pressed) pressed++ }
+                                val step = quick.move(change.position.x, change.position.y, pressed)
+                                quickScale.pending = quick.pending
+                                when (step) {
+                                    ViewerQuickScaleStep.CLAIM -> {
+                                        doubleTapZoom[0]?.cancel()
+                                        quickScale.claim()
+                                        quick.begin(zoomPose.scale, change.position.y)
+                                        event.changes.fastForEach { it.consume() }
+                                    }
+                                    ViewerQuickScaleStep.SCALE -> {
+                                        val target = quick.targetScale(change.position.y, pxPerDp,
+                                            1f, maxZoom())
+                                        val previous = zoomPose
+                                        val next = viewerZoomGesture(previous,
+                                            target / previous.scale, 0f, 0f,
+                                            quick.pivotX, quick.pivotY,
+                                            viewport.width, viewport.height,
+                                            decodedSize.width, decodedSize.height, maxZoom())
+                                        if (next != previous) {
+                                            zoomPose = next
+                                            latestZoomChanged(next.scale)
+                                        }
+                                        event.changes.fastForEach { it.consume() }
+                                    }
+                                    // A second pointer: pinch takes over at this pose.
+                                    ViewerQuickScaleStep.END -> quickScale.active = false
+                                    ViewerQuickScaleStep.NONE -> Unit
+                                }
+                            } while (event.changes.fastAny { it.pressed })
+                        } finally {
+                            if (quick.pending || quick.scaling) quick.cancel()
+                            quickScale.pending = false
+                            quickScale.active = false
+                        }
+                    }
+                }
                 // Raw pointerInput gestures do not supply TalkBack with an
                 // activation action. Expose the same chrome toggle, even in
                 // immersive mode where there is no visible toolbar button.
@@ -1860,6 +1978,10 @@ private fun PhotoPage(
                             onToggleChrome()
                             true
                         }
+                        // ZOOM-1 (#588): a non-gesture route to the same zoom.
+                        customActions = listOf(
+                            CustomAccessibilityAction("Zoom in") { zoomAroundCentre(2f) },
+                            CustomAccessibilityAction("Zoom out") { zoomAroundCentre(.5f) })
                     }
                 }
                 // Innermost: transforms only the drawn photo content.
