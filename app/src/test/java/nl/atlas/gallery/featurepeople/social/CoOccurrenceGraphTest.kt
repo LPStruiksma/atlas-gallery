@@ -6,9 +6,9 @@ import java.lang.ref.Reference
 import kotlin.random.Random
 
 class CoOccurrenceGraphTest {
-    private val token = CoOccurrenceToken(1, "model", 2)
+    private val token = CoOccurrenceToken("grant-1", "model", "people-review:2")
     private fun row(media: String, person: String, time: Long? = 100L,
-                    frame: Long? = null, revision: Long = 1,
+                    frame: Long? = null, revision: String = "source-revision-1",
                     provenance: CoOccurrenceProvenance = CoOccurrenceProvenance.MATCHED,
                     stamp: CoOccurrenceToken = token) =
         CoOccurrenceRow(stamp, person, media, revision,
@@ -90,10 +90,10 @@ class CoOccurrenceGraphTest {
             catch (_: IllegalArgumentException) { }
         }
         val original = graph(listOf(base, row("p", "b")))
-        assertEquals(CoOccurrenceResult.Unavailable, original.pairs(next, "a"))
-        assertEquals(CoOccurrenceResult.Unavailable, original.exact(next, setOf("a")))
-        assertEquals(CoOccurrenceResult.Unavailable, original.exact(token.copy(authorizationEpoch = 2), emptySet()))
-        assertEquals(CoOccurrenceResult.Unavailable, original.pairs(token.copy(modelVersion = "other"), "a"))
+        assertEquals("REVIEW_GENERATION", (original.pairs(next, "a") as CoOccurrenceResult.Unavailable).failure.code)
+        assertEquals("REVIEW_GENERATION", (original.exact(next, setOf("a")) as CoOccurrenceResult.Unavailable).failure.code)
+        assertEquals("AUTHORIZATION_EPOCH", (original.exact(token.copy(authorizationEpoch = "grant-2"), emptySet()) as CoOccurrenceResult.Unavailable).failure.code)
+        assertEquals("MODEL_VERSION", (original.pairs(token.copy(modelVersion = "other"), "a") as CoOccurrenceResult.Unavailable).failure.code)
         // Display names are not inputs; renaming cannot change stable-key evidence.
         val displayNames = mutableMapOf("a" to "Old name")
         displayNames["a"] = "New name"
@@ -102,7 +102,7 @@ class CoOccurrenceGraphTest {
             row("p", "split", revision = 2, stamp = next)), next)
         assertTrue(available(replacement.exact(next, setOf("a", "b"))).isEmpty())
         assertEquals(1, available(replacement.exact(next, setOf("a", "split"))).size)
-        assertEquals(CoOccurrenceResult.Unavailable, replacement.pairs(token, "a"))
+        assertEquals("REVIEW_GENERATION", (replacement.pairs(token, "a") as CoOccurrenceResult.Unavailable).failure.code)
     }
 
     private data class RefMoment(val key: CoOccurrenceMomentKey, val date: Long?, val people: Set<String>)
