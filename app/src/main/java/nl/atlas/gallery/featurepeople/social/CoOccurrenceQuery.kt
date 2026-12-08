@@ -1,10 +1,18 @@
 package nl.atlas.gallery.featurepeople.social
 
 /** Equality binds a caller to the same authorized publication; not an authorization check itself. */
+data class CoOccurrenceFailure(
+    val code: String,
+    val stage: String,
+    /** Exact non-private stop/error detail; never include person/media keys, names or URIs. */
+    val detail: String,
+    val membershipRows: Int? = null,
+    val moments: Int? = null
+)
 data class CoOccurrenceToken(
-    val authorizationEpoch: Long,
+    val authorizationEpoch: String,
     val modelVersion: String,
-    val publicationGeneration: Long
+    val publicationGeneration: String
 )
 
 enum class CoOccurrenceMedia { PHOTO, VIDEO }
@@ -14,7 +22,7 @@ data class CoOccurrenceRow(
     val token: CoOccurrenceToken,
     val personKey: String,
     val mediaKey: String,
-    val revision: Long,
+    val revision: String,
     val media: CoOccurrenceMedia,
     val captureMs: Long?,
     val frameMs: Long?,
@@ -49,5 +57,5 @@ data class CoOccurrenceEvidence(
 
 sealed interface CoOccurrenceResult<out T> {
     data class Available<T>(val value: T) : CoOccurrenceResult<T>
-    data object Unavailable : CoOccurrenceResult<Nothing>
+    data class Unavailable(val failure: CoOccurrenceFailure) : CoOccurrenceResult<Nothing>
 }
