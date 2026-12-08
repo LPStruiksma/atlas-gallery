@@ -4012,13 +4012,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     UsageRecorder.count(UsageAction.A15)
                     if (destination == AtlasDestination.PEOPLE) peopleTabStartNs = entryNs
                     if (destination == AtlasDestination.SEARCH) searchTabStartNs = entryNs
-                    val reduceMotion = android.provider.Settings.Global.getFloat(
-                        context.contentResolver,
-                        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
                     // Re-tapping Pictures keeps an album open and moves the active
                     // grid to its first item; other destinations still navigate.
                     if (destination == AtlasDestination.PHOTOS && tab == 0) {
                         atlasScope.launch {
+                    val reduceMotion = android.provider.Settings.Global.getFloat(
+                        context.contentResolver,
+                        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
                             suspend fun androidx.compose.foundation.lazy.grid.LazyGridState.goToFirst() {
                                 if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) return
                                 if (reduceMotion) scrollToItem(0)
