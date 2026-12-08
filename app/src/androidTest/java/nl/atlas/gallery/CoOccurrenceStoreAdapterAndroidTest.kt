@@ -10,12 +10,10 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import nl.atlas.gallery.featureface.FaceAuthorizedMediaDirectory
-import nl.atlas.gallery.featureface.FaceMediaKey
 import nl.atlas.gallery.featureface.FaceVisibleMedia
 import nl.atlas.gallery.featureface.toDurableFaceKey
 import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceGraph
-import nl.atlas.gallery.featurepeople.social.CoOccurrenceMomentKey
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceResult
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceStoreAdapter
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceToken
@@ -257,7 +255,7 @@ class CoOccurrenceStoreAdapterAndroidTest {
         val keys = (evidence as CoOccurrenceResult.Available).value.map { it.key.mediaKey }.toSet()
         val orphanKey = photosAndVideo.single { it.id == 7L }.toDurableFaceKey().canonicalMediaKey
         assertFalse(orphanKey in keys)
-        assertEquals(3, keys.size)
+        assertEquals(2, keys.size)
     }
 
     @Test fun changedScopeDuringProjectionAndChangedReviewTokenRefuseWholeQuery() {
@@ -288,8 +286,10 @@ class CoOccurrenceStoreAdapterAndroidTest {
 
     @Test fun revokedProviderAndModelChangeAreNeverReportedAsEmptySuccess() {
         seed()
-        val revoked = liveDirectory(currentEpoch = { null })
-        val denied = CoOccurrenceStoreAdapter(store, epoch, revoked) { false }.build()
+        var activeEpoch: String? = epoch
+        val revoked = liveDirectory(currentEpoch = { activeEpoch })
+        activeEpoch = null
+        val denied = CoOccurrenceStoreAdapter(store, epoch, revoked) { activeEpoch == epoch }.build()
         assertTrue(denied is CoOccurrenceResult.Unavailable)
         assertEquals("SCOPE_PROVIDER_CHANGED",
             (denied as CoOccurrenceResult.Unavailable).failure.code)
@@ -309,23 +309,40 @@ class CoOccurrenceStoreAdapterAndroidTest {
         assertEquals("post-query-token", modelChanges.failure.stage)
     }
 
+    @Test fun publicationHoldDuringQueryIsUnavailableNotEmptySuccess() {
+        seed()
+        val current = liveDirectory()
+        val calls = AtomicInteger()
+        val held = CoOccurrenceStoreAdapter(store, epoch, current) {
+            if (calls.incrementAndGet() == 2) {
+                store.writableDatabase.execSQL(
+                    "UPDATE cluster_generation SET dirty=1,pending=1 WHERE singleton=1")
+            }
+            true
+        }.build()
+        assertTrue(held is CoOccurrenceResult.Unavailable)
+        assertEquals("PUBLICATION_NOT_SERVABLE",
+            (held as CoOccurrenceResult.Unavailable).failure.code)
+        assertEquals("post-query-publication", held.failure.stage)
+    }
+
     @Test fun projectionCapsAcceptExactLimitAndRefuseCapPlusOneWithoutTruncation() {
         seed()
         val exact = store.coOccurrenceProjection(
-            epoch, maxMoments = 4, maxMembershipRows = 6)
+            epoch, maxMoments = 5, maxMembershipRows = 7)
         assertTrue(exact is CoOccurrenceStoreProjection.Available)
         val momentPlusOne = store.coOccurrenceProjection(
-            epoch, maxMoments = 3, maxMembershipRows = 6)
+            epoch, maxMoments = 4, maxMembershipRows = 7)
         assertTrue(momentPlusOne is CoOccurrenceStoreProjection.Unavailable)
         assertEquals("MOMENT_CAP",
             (momentPlusOne as CoOccurrenceStoreProjection.Unavailable).failure.code)
-        assertEquals(4, momentPlusOne.failure.moments)
+        assertEquals(5, momentPlusOne.failure.moments)
 
         val rowPlusOne = store.coOccurrenceProjection(
-            epoch, maxMoments = 4, maxMembershipRows = 5)
+            epoch, maxMoments = 5, maxMembershipRows = 6)
         assertTrue(rowPlusOne is CoOccurrenceStoreProjection.Unavailable)
         assertEquals("MEMBERSHIP_ROW_CAP",
             (rowPlusOne as CoOccurrenceStoreProjection.Unavailable).failure.code)
-        assertEquals(6, rowPlusOne.failure.membershipRows)
+        assertEquals(7, rowPlusOne.failure.membershipRows)
     }
 }
