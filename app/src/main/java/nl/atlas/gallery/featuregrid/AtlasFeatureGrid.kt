@@ -70,6 +70,8 @@ import nl.atlas.gallery.featuredesign.AtlasTokens
 import androidx.compose.ui.layout.ContentScale
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuremedia.AnimatedImageBadge
+import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import nl.atlas.gallery.SharedPhotoOrigins
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
@@ -612,6 +614,10 @@ fun AtlasFeatureGrid(
                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels, gridTile = true)
                     if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd)
                         .padding(6.dp), style = MaterialTheme.typography.titleMedium)
+                    val animated by androidx.compose.runtime.produceState(false, media.uri) {
+                        value = isAnimatedMedia(context, media)
+                    }
+                    if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd))
                     // Samsung: every tile shows its circle while selecting.
                     if (selecting) SelectionCheckCircle(isSelected,
                         Modifier.align(Alignment.TopStart).padding(5.dp))
