@@ -152,7 +152,7 @@ class CoOccurrenceStoreAdapterAndroidTest {
             val notFace = refs.getValue(6).single()
             db.execSQL("""INSERT INTO face_reviews(media_key,ordinal,decision)
                 VALUES(?,?,'NOT_A_FACE')""",
-                arrayOf(indexed.getValue(6).key, notFace.ordinal))
+                arrayOf<Any>(indexed.getValue(6).key, notFace.ordinal))
             matched(refs.getValue(7).single(), "person-A")
 
             // The assignment rows and their exact review generation are one
