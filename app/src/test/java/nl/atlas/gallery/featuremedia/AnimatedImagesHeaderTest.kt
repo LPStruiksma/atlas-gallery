@@ -17,7 +17,17 @@ class AnimatedImagesHeaderTest {
     fun recognizesGifWhenFirstFrameDataExceedsTheOldSixteenKiBPeek() {
         val bytes = gifWithLargeFirstFrame()
         assertTrue(bytes.size > 16 * 1024)
-        assertTrue(animatedHeader(ByteArrayInputStream(bytes)))
+        assertTrue(inspectAnimatedMediaHeader(ByteArrayInputStream(bytes)))
+    }
+
+    @Test
+    fun productionStreamInspectorRecognizesAnimatedGifFromByteZero() {
+        assertTrue(inspectAnimatedMediaHeader(ByteArrayInputStream(gif("GIF89a", frames = 2))))
+    }
+
+    @Test
+    fun productionStreamInspectorRecognizesAnimatedWebpFromByteZero() {
+        assertTrue(inspectAnimatedMediaHeader(ByteArrayInputStream(webpVp8x(animationFlag = 0x02))))
     }
 
     @Test
