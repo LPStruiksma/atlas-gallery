@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import nl.atlas.gallery.MediaRecord
+import kotlinx.coroutines.CancellationException
 import nl.atlas.gallery.featureaiedit.provider.EditImage
 import nl.atlas.gallery.featureaiedit.provider.ImageFormat
 import nl.atlas.gallery.featureidentity.engine.EngineRoute
@@ -753,7 +754,22 @@ class SwapPersonMachine(
     fun choosePhotos(forProfile: String? = null) {
         update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = SwapPickState(forProfile), notice = null) }
         background {
-            val photos = runCatching { host.photosToPick() }.getOrDefault(emptyList())
+            val photos = try {
+                host.photosToPick()
+            } catch (stopped: CancellationException) {
+                throw stopped
+            } catch (failure: Exception) {
+                onMain {
+                    update { s ->
+                        s.copy(pick = s.pick?.copy(
+                            photos = emptyList(),
+                            loading = false,
+                            message = "Photo catalogue failed:\\n${failure.stackTraceToString()}"
+                        ))
+                    }
+                }
+                return@background
+            }
             onMain { update { s -> s.copy(pick = s.pick?.copy(photos = photos, loading = false)) } }
         }
     }
