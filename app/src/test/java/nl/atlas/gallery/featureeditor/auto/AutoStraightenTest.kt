@@ -69,8 +69,15 @@ class AutoStraightenTest {
         for (horizontal in listOf(true, false)) {
             for (angle in listOf(-5.0, 4.0)) {
                 val image = grid(512, 384, angle, horizontal, spacing = 16)
-                val suggestion = requireNotNull(AutoStraighten.suggest(image, 512, 384))
-                assertEquals(-angle, suggestion.degrees, 0.5)
+                val suggestion = AutoStraighten.suggest(image, 512, 384)
+                assertTrue(
+                    "Dense rotated grid returned no confident angle: horizontal=$horizontal angle=$angle suggestion=$suggestion",
+                    suggestion != null,
+                )
+                assertEquals(
+                    "Dense rotated grid selected wrong angle: horizontal=$horizontal angle=$angle suggestion=$suggestion",
+                    -angle, requireNotNull(suggestion).degrees, 0.5,
+                )
             }
         }
     }
