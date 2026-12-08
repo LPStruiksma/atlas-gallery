@@ -295,20 +295,30 @@ class CollectionLedgerTest {
         assertEquals(100_000, counts.refs)
         assertEquals(100_000 + 1_999 * 75, counts.memberships)
 
+        // The read and resolve run in their own function so their objects can
+        // be collected. The 250k-membership manifest is not encoded here: the
+        // in-memory JSON tree plus its 46 MiB string ran the shared 512 MiB test
+        // JVM out of memory (main run 47937200199, PR #1604 run 47949021384).
+        // A streaming export at this size belongs to ORG-7; the codec's own
+        // round-trip tests cover the format.
+        val (readMillis, resolveMillis) = readAndResolveEverything(big.id, catalogue)
+        val oneStart = System.nanoTime()
+        val albumsOfOne = ledger.collectionsOf(catalogue[5_000].volumeName, catalogue[5_000].id)
+        val oneMicros = (System.nanoTime() - oneStart) / 1_000
+        println("ORG-0 ledger at ${counts.memberships} memberships: write ${writeMillis} ms, " +
+            "read 100k-member album ${readMillis} ms, resolve ${resolveMillis} ms, " +
+            "albums of one photo ${oneMicros} us (${albumsOfOne.size} albums)")
+        assertTrue(albumsOfOne.isNotEmpty())
+    }
+
+    private fun readAndResolveEverything(albumId: Long, catalogue: List<MediaRecord>): Pair<Long, Long> {
         val readStart = System.nanoTime()
-        val members = ledger.members(big.id)
+        val members = ledger.members(albumId)
         val readMillis = (System.nanoTime() - readStart) / 1_000_000
         val resolveStart = System.nanoTime()
         val shown = CollectionView.of(members, MediaRefResolver.resolve(members.map { it.stored.ref }, catalogue, FULL))
         val resolveMillis = (System.nanoTime() - resolveStart) / 1_000_000
-        val oneStart = System.nanoTime()
-        val albumsOfOne = ledger.collectionsOf(catalogue[5_000].volumeName, catalogue[5_000].id)
-        val oneMicros = (System.nanoTime() - oneStart) / 1_000
-        val manifestBytes = CollectionManifestCodec.encode(ledger.exportManifest(9)).length
-        println("ORG-0 ledger at ${counts.memberships} memberships: write ${writeMillis} ms, " +
-            "read 100k-member album ${readMillis} ms, resolve ${resolveMillis} ms, " +
-            "albums of one photo ${oneMicros} us (${albumsOfOne.size} albums), manifest ${manifestBytes / 1024} KiB")
         assertEquals(100_000, shown.records.size)
-        assertTrue(albumsOfOne.isNotEmpty())
+        return readMillis to resolveMillis
     }
 }
