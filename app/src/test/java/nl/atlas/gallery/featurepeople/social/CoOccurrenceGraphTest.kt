@@ -75,9 +75,9 @@ class CoOccurrenceGraphTest {
 
     @Test fun rejectsInconsistentSnapshotsAndFencesReplacement() {
         val base = row("p", "a")
-        val next = token.copy(publicationGeneration = 3)
+        val next = token.copy(publicationGeneration = "people-review:3")
         val malformed = listOf(
-            listOf(base, row("p", "b", revision = 2)),
+            listOf(base, row("p", "b", revision = "source-revision-2")),
             listOf(base, row("p", "b", stamp = next)),
             listOf(base, row("p", "b", time = 101)),
             listOf(base, row("p", "b", frame = 0)),
