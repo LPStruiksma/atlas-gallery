@@ -26,9 +26,9 @@ class TimelineCurrentYearLabelTest {
         )
         val days = buildGridTimelineIndex(items, TimelineSort.NEWEST, GridDensity.MEDIUM,
             amsterdam, locale, clock = clock2026)
-        assertEquals(listOf("12 Nov", "12 Nov 2025"),
+        assertEquals(listOf("Yesterday", "12 Nov 2025"),
             days.headers.map { it.header.label })
-        assertEquals("12 Nov", days.bubbleForEntry(days.entryForMedia(0)))
+        assertEquals("Yesterday", days.bubbleForEntry(days.entryForMedia(0)))
         assertEquals("12 Nov 2025", days.bubbleForEntry(days.entryForMedia(1)))
         assertEquals(listOf("header:DAY:2026-11-12", "header:DAY:2025-11-12"),
             days.headers.map { it.header.stableKey })
@@ -64,7 +64,7 @@ class TimelineCurrentYearLabelTest {
         )
         val index = buildGridTimelineIndex(items, TimelineSort.NEWEST, GridDensity.MEDIUM,
             amsterdam, locale, mergeSparseDaysBelow = 4, clock = clock2027)
-        assertEquals(listOf("1 Jan", "31 Dec 2026"), index.headers.map { it.header.label })
+        assertEquals(listOf("Today", "Yesterday"), index.headers.map { it.header.label })
         assertEquals(listOf("header:DAY:2027-01-01", "header:DAY:2026-12-31"),
             index.headers.map { it.header.stableKey })
         assertEquals(listOf(1, 1), index.headers.map { it.header.mediaCount })
@@ -79,11 +79,11 @@ class TimelineCurrentYearLabelTest {
         )
         val losAngeles = buildGridTimelineIndex(items, TimelineSort.NEWEST, GridDensity.MEDIUM,
             ZoneId.of("America/Los_Angeles"), locale, clock = clock)
-        assertEquals(listOf("1 Jan 2027", "31 Dec"),
+        assertEquals(listOf("1 Jan 2027", "Yesterday"),
             losAngeles.headers.map { it.header.label })
         val amsterdamIndex = buildGridTimelineIndex(items, TimelineSort.NEWEST, GridDensity.MEDIUM,
             amsterdam, locale, clock = clock)
-        assertEquals(listOf("1 Jan", "31 Dec 2026"),
+        assertEquals(listOf("Today", "Yesterday"),
             amsterdamIndex.headers.map { it.header.label })
     }
 }
