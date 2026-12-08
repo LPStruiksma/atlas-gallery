@@ -164,6 +164,9 @@ private val VIDEO_PLAYHEAD_WIDTH = 2.dp
 private const val FRAME_TILE_PX_W = 112
 private const val FRAME_TILE_PX_H = 134
 private const val NEIGHBOURS_EACH_SIDE = 8
+private const val FRAME_STRIP_START_DELAY_MS = 700L
+/** One retriever at a time across all viewer videos (open, decode, close never overlap). */
+private val frameStripWorker = Dispatchers.IO.limitedParallelism(1)
 
 /**
  * VIDEO-V2 (#961): the current video's filmstrip slot, expanded into one
@@ -220,7 +223,13 @@ internal fun ViewerVideoFrameStrip(
     }
     LaunchedEffect(media.uri, count, duration) {
         if (count <= 0 || frames.all { it != null }) return@LaunchedEffect
-        val worker = Dispatchers.IO.limitedParallelism(1)
+        // Let the player take its decoder first: the emulator's (and some
+        // phones') hardware decoders are few, and MediaCodec reclaimed one
+        // when strip decodes overlapped rapid video landings (PR #1601 run
+        // 47945872160, PerfVideo1TimingTest). One shared worker also makes an
+        // old video's retriever close before the next one opens.
+        delay(FRAME_STRIP_START_DELAY_MS)
+        val worker = frameStripWorker
         val session = createAndroidSeekPreviewSession(
             context = context.applicationContext, uri = media.uri,
             gestureId = -media.id,
