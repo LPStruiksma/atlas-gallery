@@ -94,6 +94,7 @@ fun AtlasRatioGallery(
     onOpen: (MediaRecord) -> Unit,
     modifier: Modifier = Modifier,
     state: LazyListState = rememberLazyListState(),
+    relativeDayRevision: Int = 0,
     onLayoutReady: (RatioLayout) -> Unit = {},
     /** The host publication epoch, including grant changes on a reused list. */
     catalogueEpoch: Long = 0L,
@@ -387,6 +388,7 @@ fun AtlasRatioGallery(
                         val first = items[row.firstMediaIndex]
                         DayHeading(
                             millis = dateOfCurrent?.invoke(first) ?: 0L,
+                            relativeDayRevision = relativeDayRevision,
                             heightDp = with(density) { row.headerPx.toDp() },
                             selecting = selectedMediaUris != null && onSelectionChange != null,
                             daySelected = selectedMediaUris != null && run {
@@ -508,6 +510,7 @@ internal const val DAY_HEADING_PADDING_DP = 18f
 @Composable
 private fun DayHeading(
     millis: Long,
+    relativeDayRevision: Int,
     heightDp: androidx.compose.ui.unit.Dp,
     selecting: Boolean,
     daySelected: Boolean,
@@ -516,7 +519,7 @@ private fun DayHeading(
     val locale = java.util.Locale.getDefault()
     val zone = java.time.ZoneId.systemDefault()
     val today = java.time.LocalDate.now(zone)
-    val label = remember(millis, locale, zone, today) {
+    val label = remember(millis, locale, zone, today, relativeDayRevision) {
         epochDayOrNull(millis, zone)?.let { dayHeadingLabel(it, today, locale) }.orEmpty()
     }
     Row(
