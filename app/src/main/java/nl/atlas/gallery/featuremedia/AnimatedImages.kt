@@ -20,7 +20,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -32,6 +31,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuredesign.AtlasTokens
 
 // File length limits protect against a large compressed stream or dimension bomb.
 // The ordinary still-image pipeline remains visible if animation is unavailable.
@@ -104,8 +104,8 @@ internal fun AnimatedImageBadge(
     availableWidthDp: Int = 80
 ) {
     if (availableWidthDp < 44) return
-    val ground = if (dark) Color(0xFF14152A) else Color(0xFFF2F3F8)
-    val ink = if (dark) Color(0xFFF2F3F8) else Color(0xFF0E1030)
+    val ground = if (dark) AtlasTokens.Colors.Dark.Surface else AtlasTokens.Colors.Light.Surface
+    val ink = if (dark) AtlasTokens.Colors.Dark.Ink else AtlasTokens.Colors.Light.Ink
     Box(modifier.padding(3.dp).clip(RoundedCornerShape(4.dp))
         .background(ground).testTag("atlas-animated-image-badge")) {
         Text("GIF", Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
