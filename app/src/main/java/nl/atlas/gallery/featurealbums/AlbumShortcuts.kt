@@ -23,8 +23,17 @@ internal object AlbumShortcuts {
 
     fun routeFrom(intent: Intent?): AlbumBucketKey? {
         if (intent?.action != ACTION_OPEN_ALBUM) return null
-        val volume = intent.getStringExtra(EXTRA_VOLUME) ?: return null
-        val path = intent.getStringExtra(EXTRA_PATH) ?: return null
+        return try {
+            decode(intent.action, intent.getStringExtra(EXTRA_VOLUME),
+                intent.getStringExtra(EXTRA_PATH))
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
+    /** JVM-testable decoder; Android Intent is only a transport for these strings. */
+    fun decode(action: String?, volume: String?, path: String?): AlbumBucketKey? {
+        if (action != ACTION_OPEN_ALBUM || volume == null || path == null) return null
         if (!validVolume(volume) || !validPath(path)) return null
         return AlbumBucketKey(volume, path)
     }
@@ -49,34 +58,43 @@ internal object AlbumShortcuts {
     fun requestPin(context: Context, album: AlbumSummary): Boolean {
         if (Build.VERSION.SDK_INT < 26) return false
         if (!validVolume(album.volumeName) || !validPath(album.relativePath)) return false
-        val manager = context.getSystemService(ShortcutManager::class.java) ?: return false
-        if (!manager.isRequestPinShortcutSupported) return false
-        val key = AlbumBucketKey(album.volumeName, album.relativePath)
-        val shortcutId = SHORTCUT_PREFIX + key.volumeName + ":" +
-            java.security.MessageDigest.getInstance("SHA-256")
-                .digest(key.relativePath.toByteArray(Charsets.UTF_8))
-                .joinToString("") { "%02x".format(it) }
-        val cover = album.coverMedia?.takeIf { !it.isVideo }?.let { record ->
-            try {
-                context.contentResolver.openInputStream(android.net.Uri.parse(record.uri))?.use {
-                    stream -> BitmapFactory.decodeStream(stream)
+        return try {
+            val manager = context.getSystemService(ShortcutManager::class.java) ?: return false
+            if (!manager.isRequestPinShortcutSupported) return false
+            val key = AlbumBucketKey(album.volumeName, album.relativePath)
+            val shortcutId = SHORTCUT_PREFIX + key.volumeName + ":" +
+                java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(key.relativePath.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it) }
+            val icon = album.coverMedia?.takeIf { !it.isVideo }?.let { record ->
+                // Bound decode memory even for a 200-megapixel library photo.
+                context.contentResolver.openInputStream(android.net.Uri.parse(record.uri))?.use { stream ->
+                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeStream(stream, null, options)
+                    val longest = maxOf(options.outWidth, options.outHeight)
+                    if (longest <= 0) null else {
+                        val sample = (longest / 192).coerceAtLeast(1)
+                        context.contentResolver.openInputStream(android.net.Uri.parse(record.uri))
+                            ?.use { second ->
+                                BitmapFactory.decodeStream(second, null,
+                                    BitmapFactory.Options().apply { inSampleSize = sample })
+                            }
+                    }
                 }
-            } catch (_: Exception) {
-                null
-            }
+            }?.let { bitmap ->
+                val scaled = Bitmap.createScaledBitmap(bitmap, 192, 192, true)
+                Icon.createWithBitmap(scaled)
+            } ?: Icon.createWithResource(context, nl.atlas.gallery.R.mipmap.ic_launcher)
+            val title = album.title.ifBlank { "Album" }
+            val info = ShortcutInfo.Builder(context, shortcutId)
+                .setShortLabel(title.take(40))
+                .setLongLabel(title.take(100))
+                .setIcon(icon)
+                .setIntent(launchIntent(context, key))
+                .build()
+            manager.requestPinShortcut(info, null)
+        } catch (_: Exception) {
+            false
         }
-        val icon = if (cover != null) {
-            val side = 192
-            val square = Bitmap.createScaledBitmap(cover, side, side, true)
-            Icon.createWithBitmap(square)
-        } else Icon.createWithResource(context, nl.atlas.gallery.R.mipmap.ic_launcher)
-        val title = album.title.ifBlank { "Album" }
-        val info = ShortcutInfo.Builder(context, shortcutId)
-            .setShortLabel(title.take(40))
-            .setLongLabel(title.take(100))
-            .setIcon(icon)
-            .setIntent(launchIntent(context, key))
-            .build()
-        return try { manager.requestPinShortcut(info, null) } catch (_: Exception) { false }
     }
 }
