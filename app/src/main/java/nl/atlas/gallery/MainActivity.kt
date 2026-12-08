@@ -2615,9 +2615,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // GalleryViewer callback must never linearly scan 150k photos on touch.
     LaunchedEffect(pendingRatioReturn, viewerUri, CatalogSourceKey(visible),
         originalProportions, grants, awaitingScopedRefresh, publishedGallery.epoch,
-        viewerReturnScope) {
+        viewerReturnScope, busy, sortPending, scopedPending, albumSelectionPending) {
         val request = pendingRatioReturn ?: return@LaunchedEffect
         if (viewerUri != null) return@LaunchedEffect
+        if (busy || sortPending || scopedPending || albumSelectionPending)
+            return@LaunchedEffect
         val liveGrant = readGalleryMediaGrant(context)
         val returnAuthorized = liveGrant == grants &&
             publishedGallery.matchesGrantedScope(liveGrant) &&
@@ -2684,10 +2686,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     LaunchedEffect(pendingViewerReturn, viewerUri, CatalogSourceKey(visible),
         tab, personFilter, originalProportions, timelineEnabled, sort,
         grants, awaitingScopedRefresh, publishedGallery.epoch, viewerReturnScope,
-        sortPending, scopedPending, albumSelectionPending) {
+        busy, sortPending, scopedPending, albumSelectionPending) {
         val request = pendingViewerReturn ?: return@LaunchedEffect
         if (viewerUri != null) return@LaunchedEffect
-        if (sortPending || scopedPending || albumSelectionPending) return@LaunchedEffect
+        if (busy || sortPending || scopedPending || albumSelectionPending)
+            return@LaunchedEffect
         val route = when {
             personFilter != null -> 2
             tab == 3 -> 1
