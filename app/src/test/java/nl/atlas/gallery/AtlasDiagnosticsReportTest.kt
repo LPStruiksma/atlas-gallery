@@ -37,8 +37,8 @@ class AtlasDiagnosticsReportTest {
     @Test fun historicalCrashTimeAndVersionAreNotReportedAsCurrent() {
         val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
             version = "0.15.0",
-            lastCrash = "ATLAS last crash\\nTime: 2026-11-22T10:10:07.560Z\\n" +
-                "Version: 0.9.2\\nException: java.lang.OutOfMemoryError\\n"
+            lastCrash = "ATLAS last crash\nTime: 2026-11-22T10:10:07.560Z\n" +
+                "Version: 0.9.2\nException: java.lang.OutOfMemoryError\n"
         ))
         assertTrue(text.contains("Version: 0.15.0"))
         assertTrue(text.contains("Crash time: 2026-11-22T10:10:07.560Z"))
@@ -48,8 +48,8 @@ class AtlasDiagnosticsReportTest {
 
     @Test fun invalidCrashMetadataIsNotExported() {
         val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
-            lastCrash = "Time: 2026-11-22T10:10:07.560Z /private/path\\n" +
-                "Version: 0.9.2 content://private\\nException: OtherThrowable"
+            lastCrash = "Time: 2026-11-22T10:10:07.560Z /private/path\n" +
+                "Version: 0.9.2 content://private\nException: OtherThrowable"
         ))
         assertTrue(text.contains("Crash time: unavailable"))
         assertTrue(text.contains("Crash version: unavailable"))
