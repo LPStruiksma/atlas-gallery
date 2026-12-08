@@ -768,7 +768,7 @@ class SwapPersonMachine(
                         s.copy(pick = s.pick?.copy(
                             photos = emptyList(),
                             loading = false,
-                            message = "Photo catalogue failed:\\n${failure.stackTraceToString()}"
+                            message = "Photo catalogue failed:\n${failure.stackTraceToString()}"
                         ))
                     }
                 }
@@ -790,7 +790,7 @@ class SwapPersonMachine(
                         personPhotoUris = personUris,
                         loading = false,
                         message = peopleFailure?.let {
-                            "People photos could not be read:\\n${it.stackTraceToString()}"
+                            "People photos could not be read:\n${it.stackTraceToString()}"
                         }
                     ))
                 }
@@ -826,7 +826,7 @@ class SwapPersonMachine(
                 when {
                     prepareFailure != null -> update {
                         it.copy(pick = current.copy(message =
-                            "Photo preparation failed:\\n${prepareFailure.stackTraceToString()}"))
+                            "Photo preparation failed:\n${prepareFailure.stackTraceToString()}"))
                     }
                     resolved == null || resolved.faces.isEmpty() -> update {
                         it.copy(pick = current.copy(message = "No clear face in this photo. Try another one."))
@@ -849,7 +849,7 @@ class SwapPersonMachine(
                         val matchingFailure = matchFailure
                         if (matchingFailure != null) update {
                             it.copy(sheet = SwapSheet.WHICH_FACE, pick = current.copy(asking = resolved,
-                                message = "Face matching failed:\\n${matchingFailure.stackTraceToString()}"))
+                                message = "Face matching failed:\n${matchingFailure.stackTraceToString()}"))
                         } else if (match != null && match in resolved.faces.indices) update {
                             it.copy(pick = current.copy(chosen = current.chosen + (resolved to resolved.faces[match]), message = null))
                         } else update {
