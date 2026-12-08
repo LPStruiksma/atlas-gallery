@@ -53,7 +53,7 @@ internal fun animatedHeader(bytes: ByteArray, length: Int = bytes.size): Boolean
     if (length < 12) return false
     val gif = length >= 6 && (String(bytes, 0, 6, Charsets.US_ASCII) == "GIF89a" ||
         String(bytes, 0, 6, Charsets.US_ASCII) == "GIF87a")
-    if (gif) return true
+    if (gif) return hasMultipleGifFrames(bytes, length)
     if (String(bytes, 0, 4, Charsets.US_ASCII) != "RIFF" ||
         String(bytes, 8, 4, Charsets.US_ASCII) != "WEBP") return false
     var i = 12
@@ -69,6 +69,60 @@ internal fun animatedHeader(bytes: ByteArray, length: Int = bytes.size): Boolean
         val next = i.toLong() + 8L + chunkLength + (chunkLength and 1L)
         if (next > length || next <= i) break
         i = next.toInt()
+    }
+    return false
+}
+
+/**
+ * GIF has no animated bit in its file header. Walk the bounded header window's
+ * image/extension sub-blocks and report animation only after a second image
+ * descriptor. A truncated window remains a still-image fallback.
+ */
+private fun hasMultipleGifFrames(bytes: ByteArray, length: Int): Boolean {
+    if (length < 13) return false
+    var offset = 13
+    val screenPacked = bytes[10].toInt() and 0xff
+    if ((screenPacked and 0x80) != 0) {
+        val entries = 2 shl (screenPacked and 0x07)
+        offset += entries * 3
+    }
+    if (offset > length) return false
+
+    fun skipSubBlocks(): Boolean {
+        while (offset < length) {
+            val size = bytes[offset++].toInt() and 0xff
+            if (size == 0) return true
+            if (offset + size > length) return false
+            offset += size
+        }
+        return false
+    }
+
+    var frames = 0
+    while (offset < length) {
+        when (bytes[offset++].toInt() and 0xff) {
+            0x3b -> return false // trailer: one frame only
+            0x21 -> {
+                if (offset >= length) return false
+                offset++ // extension label
+                if (!skipSubBlocks()) return false
+            }
+            0x2c -> {
+                if (offset + 9 > length) return false
+                val imagePacked = bytes[offset + 8].toInt() and 0xff
+                offset += 9
+                if ((imagePacked and 0x80) != 0) {
+                    val entries = 2 shl (imagePacked and 0x07)
+                    offset += entries * 3
+                }
+                if (offset >= length) return false
+                offset++ // LZW minimum code size
+                if (!skipSubBlocks()) return false
+                frames++
+                if (frames >= 2) return true
+            }
+            else -> return false
+        }
     }
     return false
 }
