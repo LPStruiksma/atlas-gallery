@@ -136,6 +136,14 @@ test('real-Activity keyboard journeys enter People through the current Collectio
   assert.doesNotMatch(journey, /"atlas-nav-people"/);
 });
 
+test('openReview reuses the People home route instead of reopening Collections', () => {
+  const journey = read('app/src/androidTest/java/nl/atlas/gallery/UnknownFacesKeyboardInsetsTest.kt');
+  const openReview = journey.slice(journey.indexOf('private fun openReview()'),
+    journey.indexOf('private fun headerBounds()'));
+  assert.match(openReview,
+    /if \(!compose\.exists\(hasTestTag\("atlas-people-home"\), useUnmergedTree = true\)\) openPeople\(\)/);
+});
+
 test('eligible suggestion compacts the sticky header before obscuring the title', () => {
   const screen = read(src + 'featurepeopleui/UnknownFacesReviewScreen.kt');
   assert.match(screen, /val hasEligibleSuggestion = visiblePeople\?\.let/);
