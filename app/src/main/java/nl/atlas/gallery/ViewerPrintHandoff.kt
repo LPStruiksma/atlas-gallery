@@ -1,24 +1,20 @@
 package nl.atlas.gallery
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfDocument
+import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.print.PageRange
 import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
-import android.net.Uri
 import java.io.FileOutputStream
-import java.io.IOException
+import kotlin.math.ceil
 
-/**
- * SYS-1: the selected MediaStore still is rendered into a single printable page.
- * The Android print framework owns preview, printer selection, cancellation and
- * the final output. No media metadata or EXIF is copied into the print document.
- */
+/** Only the bitmap pixels are drawn; no EXIF or location metadata enters the PDF. */
 internal object ViewerPrintHandoff {
     enum class Result(val message: String) {
         STARTED("Android print preview opened"),
@@ -27,13 +23,47 @@ internal object ViewerPrintHandoff {
         UNAVAILABLE("Android printing is unavailable")
     }
 
+    /** Android specifies MediaSize in mils and resolution in dots per inch. */
+    internal data class PageGeometry(
+        val width: Int, val height: Int, val marginLeft: Int,
+        val marginTop: Int, val drawableWidth: Int, val drawableHeight: Int
+    )
+
+    internal fun geometry(attributes: PrintAttributes): PageGeometry {
+        val size = attributes.mediaSize ?: PrintAttributes.MediaSize.NA_LETTER
+        // PdfDocument page coordinates are points (1/72 inch); orientation is supplied
+        // by the current MediaSize, not by the photographed bitmap.
+        val w = ((size.widthMils * 72L + 500L) / 1000L).toInt().coerceAtLeast(1)
+        val h = ((size.heightMils * 72L + 500L) / 1000L).toInt().coerceAtLeast(1)
+        val margins = attributes.minMargins ?: PrintAttributes.Margins.NO_MARGINS
+        val left = ((margins.leftMils * 72L + 500L) / 1000L).toInt().coerceIn(0, w - 1)
+        val top = ((margins.topMils * 72L + 500L) / 1000L).toInt().coerceIn(0, h - 1)
+        val right = ((margins.rightMils * 72L + 500L) / 1000L).toInt().coerceAtLeast(0)
+        val bottom = ((margins.bottomMils * 72L + 500L) / 1000L).toInt().coerceAtLeast(0)
+        return PageGeometry(w, h, left, top,
+            (w - left - right).coerceAtLeast(1), (h - top - bottom).coerceAtLeast(1))
+    }
+
+    /** Power-of-two sampling keeps high-resolution photos below the printable pixel budget. */
+    internal fun sampleSize(imageWidth: Int, imageHeight: Int, pageWidth: Int, pageHeight: Int): Int {
+        require(imageWidth > 0 && imageHeight > 0 && pageWidth > 0 && pageHeight > 0)
+        val targetWidth = pageWidth * 4L
+        val targetHeight = pageHeight * 4L
+        var sample = 1
+        while (sample < 1 shl 30 &&
+            ((imageWidth.toLong() / sample) > targetWidth * 2 ||
+                (imageHeight.toLong() / sample) > targetHeight * 2 ||
+                (imageWidth.toLong() / sample) * (imageHeight.toLong() / sample) > 16_000_000L)
+        ) sample *= 2
+        return sample
+    }
+
     fun print(context: Context, record: MediaRecord): Result {
         if (record.isVideo ||
             !ViewerImageActionHandoff.isSingleMediaStoreImage(record.uri, record.id))
             return Result.UNSUPPORTED
-        val resolver = context.contentResolver
         try {
-            resolver.openAssetFileDescriptor(Uri.parse(record.uri), "r")?.use {
+            context.contentResolver.openAssetFileDescriptor(Uri.parse(record.uri), "r")?.use {
                 if (it.length == 0L) return Result.UNREADABLE
             } ?: return Result.UNREADABLE
         } catch (_: Exception) {
@@ -73,44 +103,63 @@ internal object ViewerPrintHandoff {
         }
 
         override fun onWrite(
-            pages: Array<out android.print.PageRange>,
-            destination: ParcelFileDescriptor,
-            cancellationSignal: CancellationSignal,
-            callback: WriteResultCallback
+            pages: Array<out PageRange>, destination: ParcelFileDescriptor,
+            cancellationSignal: CancellationSignal, callback: WriteResultCallback
         ) {
             if (cancellationSignal.isCanceled) {
                 callback.onWriteCancelled()
                 return
             }
+            if (pages.none { it.start <= 0 && it.end >= 0 }) {
+                callback.onWriteFinished(emptyArray())
+                return
+            }
+            val chosen = attributes ?: run {
+                callback.onWriteFailed("Print layout attributes are unavailable")
+                return
+            }
+            val pageSize = geometry(chosen)
             val document = PdfDocument()
             try {
-                context.contentResolver.openInputStream(Uri.parse(uri))?.use { input ->
-                    BitmapFactory.decodeStream(input)
-                }?.let { bitmap ->
-                    val pageWidth = 612
-                    val pageHeight = 792
-                    val page = document.startPage(PdfDocument.PageInfo.Builder(
-                        pageWidth, pageHeight, 1).create())
-                    val scale = minOf(
-                        pageWidth.toFloat() / bitmap.width,
-                        pageHeight.toFloat() / bitmap.height
-                    )
-                    val w = bitmap.width * scale
-                    val h = bitmap.height * scale
-                    val left = (pageWidth - w) / 2f
-                    val top = (pageHeight - h) / 2f
-                    page.canvas.drawBitmap(bitmap, null,
-                        android.graphics.RectF(left, top, left + w, top + h), null)
-                    document.finishPage(page)
-                    bitmap.recycle()
-                    if (cancellationSignal.isCanceled) callback.onWriteCancelled()
-                    else {
-                        FileOutputStream(destination.fileDescriptor).use { output ->
-                            document.writeTo(output)
-                        }
-                        callback.onWriteFinished(arrayOf(android.print.PageRange.ALL_PAGES))
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(Uri.parse(uri))?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                } ?: throw IllegalStateException("The selected photo stream could not be opened")
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0)
+                    throw IllegalStateException("The selected photo dimensions could not be decoded")
+                val sample = sampleSize(bounds.outWidth, bounds.outHeight,
+                    pageSize.drawableWidth, pageSize.drawableHeight)
+                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                val bitmap = context.contentResolver.openInputStream(Uri.parse(uri))?.use {
+                    BitmapFactory.decodeStream(it, null, options)
+                } ?: throw IllegalStateException("The sampled photo could not be decoded")
+                try {
+                    if (cancellationSignal.isCanceled) {
+                        callback.onWriteCancelled()
+                        return
                     }
-                } ?: callback.onWriteFailed("The selected photo could not be decoded")
+                    val page = document.startPage(PdfDocument.PageInfo.Builder(
+                        pageSize.width, pageSize.height, 1).create())
+                    val scale = minOf(
+                        pageSize.drawableWidth.toFloat() / bitmap.width,
+                        pageSize.drawableHeight.toFloat() / bitmap.height
+                    )
+                    val width = bitmap.width * scale
+                    val height = bitmap.height * scale
+                    val left = pageSize.marginLeft + (pageSize.drawableWidth - width) / 2f
+                    val top = pageSize.marginTop + (pageSize.drawableHeight - height) / 2f
+                    page.canvas.drawBitmap(bitmap, null,
+                        android.graphics.RectF(left, top, left + width, top + height), null)
+                    document.finishPage(page)
+                } finally {
+                    bitmap.recycle()
+                }
+                if (cancellationSignal.isCanceled) {
+                    callback.onWriteCancelled()
+                } else {
+                    FileOutputStream(destination.fileDescriptor).use { document.writeTo(it) }
+                    callback.onWriteFinished(arrayOf(PageRange(0, 0)))
+                }
             } catch (error: Exception) {
                 callback.onWriteFailed(error.message ?: error.toString())
             } finally {
