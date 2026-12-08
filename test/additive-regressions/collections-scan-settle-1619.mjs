@@ -13,7 +13,7 @@ test('#1619: all three stages use the same test-only settled snapshot load', () 
 
 test('#1619: retries allow MediaProvider writes to settle, are bounded, and do not weaken the product guard', () => {
   assert.match(settled, /repeat\(SCAN_RETRIES\) \{ attempt ->/);
-  assert.match(settled, /if \(attempt < SCAN_RETRIES - 1\) SystemClock\.sleep\(SCAN_RETRY_DELAY_MS\)/);
+  assert.match(settled, /if \(attempt < SCAN_RETRIES - 1\) delay\(SCAN_RETRY_DELAY_MS\)/);
   assert.match(source, /const val SCAN_RETRIES = 8/);
   assert.match(source, /const val SCAN_RETRY_DELAY_MS = 150L/);
   assert.match(settled, /return repository\.load\(\)/);
