@@ -88,6 +88,8 @@ interface SwapPersonHost {
     /** Downloads the one-time setup; resumes after a dropped connection. True when done. */
     fun download(onProgress: (Float) -> Unit): Boolean
     fun photosToPick(): List<SwapPickPhoto>
+    /** Authorized MediaStore URIs that People currently associates with this profile, or null when unavailable. */
+    fun personPhotoUris(profileId: String): Set<String>? = null
     /** Resolve faces for one tapped tile, rather than scanning the library. */
     fun preparePick(photo: SwapPickPhoto): SwapPickPhoto? = photo
     /** Drop the preview and embeddings when a tile is deselected or skipped. */
@@ -189,6 +191,7 @@ sealed interface SwapOverlay {
 data class SwapPickState(
     val forProfile: String?,
     val photos: List<SwapPickPhoto> = emptyList(),
+    val personPhotoUris: Set<String>? = null,
     val loading: Boolean = true,
     val chosen: List<Pair<SwapPickPhoto, FaceBox>> = emptyList(),
     val asking: SwapPickPhoto? = null,
@@ -753,6 +756,7 @@ class SwapPersonMachine(
     /** "Choose photos" (S8) for a new person, or "+ Add photos" for [forProfile]. */
     fun choosePhotos(forProfile: String? = null) {
         update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = SwapPickState(forProfile), notice = null) }
+        val personProfile = forProfile ?: state.person?.profileId
         background {
             val photos = try {
                 host.photosToPick()
@@ -770,7 +774,27 @@ class SwapPersonMachine(
                 }
                 return@background
             }
-            onMain { update { s -> s.copy(pick = s.pick?.copy(photos = photos, loading = false)) } }
+            var peopleFailure: Exception? = null
+            val personUris = if (personProfile == null) null else try {
+                host.personPhotoUris(personProfile)
+            } catch (stopped: CancellationException) {
+                throw stopped
+            } catch (failure: Exception) {
+                peopleFailure = failure
+                null
+            }
+            onMain {
+                update { s ->
+                    s.copy(pick = s.pick?.copy(
+                        photos = photos,
+                        personPhotoUris = personUris,
+                        loading = false,
+                        message = peopleFailure?.let {
+                            "People photos could not be read:\\n${it.stackTraceToString()}"
+                        }
+                    ))
+                }
+            }
         }
     }
 
