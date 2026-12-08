@@ -3796,7 +3796,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
                 launchResult != PhotoEditorHandoff.Result.UNAVAILABLE
             },
-            onPrepareSettledUri = { uri -> prepareViewerReturn(uri) },
+            onPrepareSettledUri = null, // DIAGNOSTIC V1: no return preparation
             returnRevealUri = revealTargetUri,
             onCommitGestureFrame = { uri, frame ->
                 if (!returnCommitted && !viewerExitShared) committedGestureFrame = uri to frame
