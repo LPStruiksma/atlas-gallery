@@ -1094,12 +1094,19 @@ private fun GalleryViewerSnapshot(
                         // BRAND-L4 (#657, Structure 6): each item is a 48 dp wide
                         // target holding a 40 dp tile (8 dp visual gap); the current
                         // item gets a 2 dp white ring and the small sphere above it.
+                        val animated by produceState(false, media.uri) {
+                            value = isAnimatedMedia(context, media)
+                        }
                         Box(Modifier.size(STRIP_ITEM_WIDTH, STRIP_HEIGHT)
                             .testTag("atlas-thumbnail-$index")
                             .semantics(mergeDescendants = true) {
                                 this.selected = selected
-                                contentDescription = "${if (media.isVideo) "Video" else "Photo"} " +
-                                    "${index + 1} of ${items.size}: ${media.name}"
+                                val kind = when {
+                                    media.isVideo -> "Video"
+                                    animated -> "Animated image"
+                                    else -> "Photo"
+                                }
+                                contentDescription = "$kind ${index + 1} of ${items.size}: ${media.name}"
                                 stateDescription = if (selected) "Currently displayed" else "Not selected"
                             }
                             .clickable(role = Role.Button) {
@@ -1130,10 +1137,7 @@ private fun GalleryViewerSnapshot(
                             )
                             if (media.isVideo) Icon(Icons.Filled.PlayArrow, null,
                                 Modifier.align(Alignment.Center).size(14.dp), tint = Color.White)
-                            val animated by produceState(false, media.uri) {
-                                value = isAnimatedMedia(context, media)
-                            }
-                            if (animated) AnimatedImageBadge(
+                                                        if (animated) AnimatedImageBadge(
                                 Modifier.align(Alignment.BottomEnd), dark = true, availableWidthDp = 48)
                             }
                         }
