@@ -461,14 +461,14 @@ internal class AtlasSwapPersonHost(
         return ports.media().asSequence().filter { !it.isVideo }
             .sortedByDescending { it.takenAtMillis }.distinctBy { it.uri }
             .map { record ->
-                SwapPickPhoto(record.uri, EditImage(record.uri, 1, 1, ImageFormat.JPEG), emptyList())
+                SwapPickPhoto(record.uri, EditImage(record.uri, 1, 1, ImageFormat.JPEG), emptyList(), record)
             }.toList()
     }
 
     override fun preparePick(photo: SwapPickPhoto): SwapPickPhoto? {
         synchronized(picks) { picks[photo.id] }?.let { stored ->
             return SwapPickPhoto(photo.id, EditImage(stored.file.path, stored.width, stored.height,
-                ImageFormat.JPEG), stored.faces.map { boxOf(it, stored.width, stored.height) })
+                ImageFormat.JPEG), stored.faces.map { boxOf(it, stored.width, stored.height) }, stored.record)
         }
         val record = ports.media().firstOrNull { !it.isVideo && it.uri == photo.id } ?: return null
         if (!SwapPersonMediaCheck.eligible(app, record)) return null
@@ -488,7 +488,7 @@ internal class AtlasSwapPersonHost(
             val stored = Pick(record, bitmap.width, bitmap.height, file, faces, vectors)
             synchronized(picks) { picks[record.uri] = stored }
             return SwapPickPhoto(record.uri, EditImage(file.path, bitmap.width, bitmap.height,
-                ImageFormat.JPEG), faces.map { boxOf(it, bitmap.width, bitmap.height) })
+                ImageFormat.JPEG), faces.map { boxOf(it, bitmap.width, bitmap.height) }, record)
         } finally { bitmap.recycle() }
     }
 
