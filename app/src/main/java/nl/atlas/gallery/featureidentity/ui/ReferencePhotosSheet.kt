@@ -46,6 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -57,6 +58,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import nl.atlas.gallery.MediaPreview
 import kotlin.math.max
 
 /**
@@ -154,11 +156,15 @@ internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, ma
                     val chosen = pick.chosen.any { it.first.id == photo.id }
                     Box(Modifier.fillMaxWidth().aspectRatio(1f).clickable { machine.togglePick(photo) }
                         .testTag("swap-choose-photo").semantics { this.selected = chosen }) {
-                        if (photo.image.handle.startsWith("content:")) {
-                            androidx.compose.material3.Text("Photo", modifier = Modifier.align(Alignment.Center))
+                        val imageModifier = Modifier.fillMaxSize().then(if (chosen) Modifier.padding(8.dp)
+                            .clip(RoundedCornerShape(8.dp)) else Modifier)
+                        val media = photo.media
+                        if (media != null) {
+                            // The shared permission-aware preview pipeline decodes only composed,
+                            // on-screen tiles; selecting a tile is the only face-detection trigger.
+                            MediaPreview(media, imageModifier, ContentScale.Crop, 256)
                         } else {
-                            FaceCropImage(photo.image, null, Modifier.fillMaxSize().then(if (chosen) Modifier.padding(8.dp)
-                                .clip(RoundedCornerShape(8.dp)) else Modifier))
+                            FaceCropImage(photo.image, null, imageModifier)
                         }
                         Box(Modifier.align(Alignment.TopStart).padding(6.dp).size(24.dp).clip(CircleShape)
                             .background(if (chosen) MaterialTheme.colorScheme.primary else SwapColors.Scrim)
