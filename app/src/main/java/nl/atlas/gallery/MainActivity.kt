@@ -4044,28 +4044,28 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                         }
                     } else {
-                    // The slab opens the L5 landing, not the Albums category.
-                    collectionsLandingOpen = destination == AtlasDestination.ALBUMS
-                    tab = when (destination) {
-                        AtlasDestination.PHOTOS -> 0
-                        AtlasDestination.ALBUMS -> 1
-                        AtlasDestination.PEOPLE -> 2
-                        AtlasDestination.SEARCH -> 3
-                    }
-                    statusOpen = false
-                    settingsOpen = false
-                    storiesOpen = false
-                    storyPlayback.position = null
-                    photoDnaOpen = false
-                    hideAlbumsOpen = false
-                    personFilter = null
-                    nativePersonAlbum = null
-                    hiddenPeopleOpen = false
-                    needsSplittingOpen = false
-                    hiddenNeedsSplittingOpen = false
-                    album = null
-                    albumVolume = null
-                    albumReturnToAlbums = false
+                        // The slab opens the L5 landing, not the Albums category.
+                        collectionsLandingOpen = destination == AtlasDestination.ALBUMS
+                        tab = when (destination) {
+                            AtlasDestination.PHOTOS -> 0
+                            AtlasDestination.ALBUMS -> 1
+                            AtlasDestination.PEOPLE -> 2
+                            AtlasDestination.SEARCH -> 3
+                        }
+                        statusOpen = false
+                        settingsOpen = false
+                        storiesOpen = false
+                        storyPlayback.position = null
+                        photoDnaOpen = false
+                        hideAlbumsOpen = false
+                        personFilter = null
+                        nativePersonAlbum = null
+                        hiddenPeopleOpen = false
+                        needsSplittingOpen = false
+                        hiddenNeedsSplittingOpen = false
+                        album = null
+                        albumVolume = null
+                        albumReturnToAlbums = false
                     }
                 }
                 )
