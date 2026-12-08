@@ -631,13 +631,13 @@ private fun AlbumGrid(
                         onReorderAlbums?.invoke(moveUnpinnedAlbum(shown, index, index + 1)); true
                     })
                 }
-            } + if (onChooseCover != null && onReorderAlbums != null) listOf(
+            } + (if (onChooseCover != null && onReorderAlbums != null) listOf(
                 CustomAccessibilityAction("Choose cover") {
                     onChooseCover(AlbumRoute(album.relativePath, mediaFilter, album.volumeName)); true
-                }) else emptyList() + if (onPinAlbum != null && onReorderAlbums != null) listOf(
+                }) else emptyList()) + (if (onPinAlbum != null && onReorderAlbums != null) listOf(
                 CustomAccessibilityAction("Add to Home screen") {
                     onPinAlbum(album); true
-                }) else emptyList()
+                }) else emptyList())
             AtlasAlbumCard(
                 album, onOpen = onOpenAlbum, mediaFilter = mediaFilter,
                 coverIllustration = coverIllustration, coverRenderer = coverRenderer,
