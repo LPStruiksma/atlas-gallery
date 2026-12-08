@@ -2605,14 +2605,6 @@ internal class PeopleDiscoveryHost(
     }
 
     /**
-     * URIs of [person]'s photos under the current grant: confirmed faces and
-     * the ones grouping added on its own (#580, stored with membership, so no
-     * review snapshot is needed), each resolved through the scope's
-     * authorized directory (a photo outside
-     * the grant or at another revision is left out). Null while the scope is
-     * gone. Blocking; IO only.
-     */
-    /**
      * PEOPLE-CO-2: build a fresh graph from the current authorized published People
      * snapshot. Blocking; IO only. No cached graph survives this call or a token change.
      */
@@ -2635,6 +2627,13 @@ internal class PeopleDiscoveryHost(
         ).build()
     }
 
+    /**
+     * URIs of [person]'s photos under the current grant: confirmed faces and
+     * the ones grouping added on its own (#580, stored with membership, so no
+     * review snapshot is needed), each resolved through the scope's
+     * authorized directory (a photo outside the grant or at another revision
+     * is left out). Null while the scope is gone. Blocking; IO only.
+     */
     fun personAlbumUris(galleryGrant: String?, person: PersonKey): Set<String>? {
         val s = synchronized(lock) {
             scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
