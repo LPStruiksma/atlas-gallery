@@ -14,7 +14,7 @@ import java.io.File
  */
 class CollectionManifestGoldenTest {
     private fun golden(name: String): String =
-        File("test-fixtures/collections-v1/$name").readText()
+        File("../test-fixtures/collections-v1/$name").readText()
 
     @Test fun minimalV1RoundTripsWithAllPortableFields() {
         val source = golden("minimal-v1.json")
