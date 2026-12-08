@@ -475,6 +475,28 @@ internal class AtlasSwapPersonHost(
             }.toList()
     }
 
+    /**
+     * The same People publication used by S1 and identity references supplies the named-person
+     * strip. Resolve only currently authorized, still-photo locations; never infer membership
+     * from profile names or the locally selected references.
+     */
+    override fun personPhotoUris(profileId: String): Set<String>? {
+        val personKey = SwapPersonPeopleRules.placeholderKey(profileId)
+            ?: resolve(profileId, create = false)?.peoplePersonKey
+            ?: return null
+        val reads = ports.discovery.identityPeopleReads(ports.galleryGrant()) ?: return null
+        val faces = PeopleReferenceSource(reads).faces(personKey, limit = 2_000)
+            as? PeopleFacesRead.Faces ?: return null
+        val mediaByReference = ports.media().asSequence().filter { !it.isVideo }.mapNotNull { record ->
+            val key = record.toFaceVisibleMedia(editorRevision = 0L).durableFaceKeyOrNull()
+                ?: return@mapNotNull null
+            (key.canonicalMediaKey to key.sourceRevision) to record.uri
+        }.toMap()
+        return faces.faces.mapNotNull { face ->
+            mediaByReference[face.mediaKey to face.revision]
+        }.toCollection(LinkedHashSet())
+    }
+
     override fun preparePick(photo: SwapPickPhoto): SwapPickPhoto? {
         synchronized(picks) { picks[photo.id] }?.let { stored ->
             return SwapPickPhoto(photo.id, EditImage(stored.file.path, stored.width, stored.height,
