@@ -53,8 +53,6 @@ test('PEOPLE-CO-2 resolves every key against the live exact-revision directory',
   assert.match(host, /fun coOccurrenceGraph\(galleryGrant: String\?\)/);
   assert.match(host, /fun coOccurrenceToken\(galleryGrant: String\?\)/);
   assert.match(host, /publicationServable/);
-  assert.match(host, /fun coOccurrenceToken\(galleryGrant: String\?\)/);
-  assert.match(host, /publicationServable/);
 });
 
 test('PEOPLE-CO-2 has synthetic Android proof for grant, provenance, frames and caps', () => {
