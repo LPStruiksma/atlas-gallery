@@ -34,12 +34,25 @@ assert.match(micro, /if \(!now && \(wasAllowed \|\| first\)\)/);
 // connectedDebugAndroidTest can uninstall/reinstall both test and target APKs;
 // the separate-process phase must reinstall them before granting photo access.
 const ciScript = read('scripts/ci_android_upgrade_emulator.sh');
-const afterConnected = ciScript.split('if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi')[1];
-assert.ok(afterConnected, 'relaunch checks must run after a successful connected test suite');
-const appInstall = afterConnected.indexOf('adb install -r "$NEW"');
-const testInstall = afterConnected.indexOf('adb install -r "$TEST"');
-const mediaGrant = afterConnected.indexOf('adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES');
-assert.ok(appInstall >= 0 && testInstall > appInstall && mediaGrant > testInstall,
-  'reinstall both APKs after the connected suite and before the real-process photo grant');
+// A connected-suite failure must not suppress the independent PRIV-3 lifecycle
+// phases, but it remains a blocking status after those phases have run.
+assert.doesNotMatch(ciScript,
+  /if \[\[ "\$connected_status" != "0" \]\]; then exit "\$connected_status"; fi/,
+  'connected-test failures must be deferred rather than exiting before PRIV-3');
+const connectedRun = ciScript.indexOf('gradle :app:connectedDebugAndroidTest');
+const appInstall = ciScript.indexOf('adb install -r "$NEW"', connectedRun);
+const testInstall = ciScript.indexOf('adb install -r "$TEST"', appInstall);
+const mediaGrant = ciScript.indexOf('adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES', testInstall);
+const privateLifecycle = ciScript.indexOf('private_work_lifecycle || private_work_status=$?', mediaGrant);
+const combinedGate = ciScript.indexOf(
+  'if [[ "$connected_status" != "0" || "$private_work_status" != "0" ]]',
+  privateLifecycle
+);
+assert.ok(connectedRun >= 0 && appInstall > connectedRun && testInstall > appInstall &&
+  mediaGrant > testInstall && privateLifecycle > mediaGrant && combinedGate > privateLifecycle,
+  'run independent lifecycle evidence after the connected suite, and gate on both statuses afterward');
+assert.match(ciScript, /Emulator acceptance failed \(connectedDebugAndroidTest=\$connected_status, PRIV-3=\$private_work_status\)/);
+assert.match(ciScript, /if \[\[ "\$connected_status" != "0" \]\]; then exit "\$connected_status"; fi/);
+assert.match(ciScript, /exit "\$private_work_status"/);
 
 console.log('relaunch-durability-31: source contracts pass');
