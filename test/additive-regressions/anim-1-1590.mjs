@@ -22,6 +22,15 @@ test('viewer stops playback off-centre, in background and under remove-animation
   assert.match(read(helper), /Pause animation/);
   assert.match(read(helper), /Play animation/);
 });
+test('animated media is accurately announced and tiny tiles omit the visible badge', () => {
+  const helperSource = read(helper);
+  const viewerSource = read(viewer);
+  assert.match(helperSource, /contentDescription = "Animated image"/);
+  assert.match(helperSource, /availableWidthDp < 44/);
+  assert.match(helperSource, /hasMultipleGifFrames/);
+  assert.match(viewerSource, /animated -> "Animated image"/);
+});
+
 test('grid and filmstrip show static GIF badges without an animated decoder', () => {
   const badge = read(helper);
   assert.match(badge, /AnimatedImageBadge/);
