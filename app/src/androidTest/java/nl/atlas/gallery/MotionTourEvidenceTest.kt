@@ -36,6 +36,8 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * FLOW-EV (#1593). Read-only motion samples of the *running* Atlas
@@ -51,7 +53,14 @@ import java.io.File
 class MotionTourEvidenceTest {
     private val fixtures = SyntheticHeaderFixtures(
         sizes = List(12) { if (it % 2 == 0) 120 to 90 else 90 to 120 },
-        folderOf = { "ATLAS-Motion-Tour-1593" }
+        folderOf = { "ATLAS-Motion-Tour-1593" },
+        // The real Stories planner requires at least three On-this-day items
+        // from previous years. Twelve consecutive recent dates produce an
+        // empty Stories route, not a story tile to capture.
+        takenOf = { step, _ ->
+            LocalDate.now(ZoneId.systemDefault()).minusYears(step.toLong())
+                .atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }
     )
     private val compose = createAndroidComposeRule<MainActivity>()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
