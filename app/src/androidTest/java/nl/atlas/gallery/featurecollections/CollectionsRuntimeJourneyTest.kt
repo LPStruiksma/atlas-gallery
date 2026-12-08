@@ -7,8 +7,6 @@ import android.graphics.Color
 import android.media.ExifInterface
 import android.media.MediaScannerConnection
 import android.os.ParcelFileDescriptor
-import android.os.Build
-import android.provider.MediaStore
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
