@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featureaiedit.provider.EditImage
 import nl.atlas.gallery.featureaiedit.provider.ImageFormat
 import nl.atlas.gallery.featureidentity.engine.EngineRoute
@@ -64,7 +65,13 @@ sealed interface SwapSetupStatus {
 }
 
 /** A photo offered in "Choose photos" (S8) and its detected faces. */
-data class SwapPickPhoto(val id: String, val image: EditImage, val faces: List<FaceBox>)
+data class SwapPickPhoto(
+    val id: String,
+    val image: EditImage,
+    val faces: List<FaceBox>,
+    /** Authorized MediaStore record for the lazy gallery thumbnail; null for synthetic/test picks. */
+    val media: MediaRecord? = null
+)
 
 /** A reference photo shown in "Photos used" (S7). */
 data class SwapReferencePhoto(val id: String, val face: SwapFace)
