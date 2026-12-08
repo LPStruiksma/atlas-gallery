@@ -74,7 +74,8 @@ data class IndexedFaceLocation(
 data class CoOccurrenceStoreToken(
     val permissionEpoch: String,
     val modelVersion: String,
-    val reviewGeneration: String
+    val reviewGeneration: String,
+    val publicationServable: Boolean
 )
 data class CoOccurrenceStoreMember(
     val personKey: String,
@@ -2584,20 +2585,25 @@ class FaceIndexStore(
         ) = CoOccurrenceStoreProjection.Unavailable(
             CoOccurrenceStoreFailure(code, stage, detail, rows, moments)
         )
+        var diagnosticRows = 0
+        var diagnosticMoments = 0
         return try {
             authorizedEmbeddingRead(epoch,
                 unavailable("AUTHORIZATION_EPOCH", "store-authorization",
                     "The requested permission epoch is not active in the face index store.")
             ) { db, version ->
-                if (!servable(db)) {
-                    unavailable("PUBLICATION_NOT_SERVABLE", "store-publication",
-                        "The published People membership is not servable: its matched assignment generation is pending.")
-                } else {
-                    val token = CoOccurrenceStoreToken(
-                        epoch, version, PeopleReviewRecords.generation(reviewRevision(db)))
-                    if (!includeRows) {
-                        CoOccurrenceStoreProjection.Available(token, emptyList())
-                    } else {
+                val publicationServable = servable(db)
+                val token = CoOccurrenceStoreToken(
+                    epoch, version, PeopleReviewRecords.generation(reviewRevision(db)),
+                    publicationServable
+                )
+                when {
+                    !publicationServable && includeRows -> unavailable(
+                        "PUBLICATION_NOT_SERVABLE", "store-publication",
+                        "The published People membership is not servable: its matched assignment generation is pending."
+                    )
+                    !includeRows -> CoOccurrenceStoreProjection.Available(token, emptyList())
+                    else -> {
                         val rows = ArrayList<CoOccurrenceStoreMember>()
                         var memberCount = 0
                         var momentCount = 0
@@ -2646,6 +2652,7 @@ class FaceIndexStore(
                         ).use { cursor ->
                             while (cursor.moveToNext()) {
                                 memberCount++
+                                diagnosticRows = memberCount
                                 if (memberCount > maxMembershipRows) {
                                     limitFailure = CoOccurrenceStoreFailure(
                                         "MEMBERSHIP_ROW_CAP", "store-projection-cursor",
@@ -2659,6 +2666,7 @@ class FaceIndexStore(
                                 val frame = if (cursor.isNull(3)) null else cursor.getLong(3)
                                 if (!previousSet || mediaKey != previousMedia || frame != previousFrame) {
                                     momentCount++
+                                    diagnosticMoments = momentCount
                                     previousMedia = mediaKey
                                     previousFrame = frame
                                     previousSet = true
@@ -2704,7 +2712,8 @@ class FaceIndexStore(
             Log.e("ATLAS_CO_OCCURRENCE",
                 "projection_failed code=PROJECTION_FAILURE stage=store-projection " +
                     "detail=${error.javaClass.name}: ${error.message ?: "no message"}", error)
-            unavailable("PROJECTION_FAILURE", "store-projection", detail)
+            unavailable("PROJECTION_FAILURE", "store-projection", detail,
+                diagnosticRows, diagnosticMoments)
         }
     }
 
