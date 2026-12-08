@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import android.view.View
+import java.io.InputStream
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -127,6 +128,137 @@ private fun hasMultipleGifFrames(bytes: ByteArray, length: Int): Boolean {
     return false
 }
 
+
+/**
+ * Streaming header inspection. GIF frame data is stored in sub-blocks and can
+ * be much larger than the fixed WebP/header peek, so consume GIF sub-blocks
+ * through the existing compressed-file bound instead of treating a 16 KiB
+ * prefix as a complete GIF header.
+ */
+internal fun animatedHeader(input: InputStream): Boolean {
+    val prefix = ByteArray(12)
+    var prefixSize = 0
+    while (prefixSize < prefix.size) {
+        val count = input.read(prefix, prefixSize, prefix.size - prefixSize)
+        if (count < 0) return false
+        if (count == 0) {
+            val value = input.read()
+            if (value < 0) return false
+            prefix[prefixSize++] = value.toByte()
+        } else {
+            prefixSize += count
+        }
+    }
+
+    val gif = String(prefix, 0, 6, Charsets.US_ASCII) == "GIF89a" ||
+        String(prefix, 0, 6, Charsets.US_ASCII) == "GIF87a"
+    if (gif) return hasMultipleGifFrames(input, prefix[10].toInt() and 0xff)
+
+    val bytes = ByteArray(HEADER_BYTES)
+    prefix.copyInto(bytes)
+    var length = prefix.size
+    while (length < bytes.size) {
+        val count = input.read(bytes, length, bytes.size - length)
+        if (count < 0) break
+        if (count == 0) {
+            val value = input.read()
+            if (value < 0) break
+            bytes[length++] = value.toByte()
+        } else {
+            length += count
+        }
+    }
+    return animatedHeader(bytes, length)
+}
+
+/** The first 12 bytes were already consumed; scan GIF data up to the file bound. */
+private fun hasMultipleGifFrames(input: InputStream, screenPacked: Int): Boolean {
+    var consumed = 12L
+
+    fun readByte(): Int? {
+        if (consumed >= MAX_ANIMATED_BYTES) return null
+        val value = input.read()
+        if (value < 0) return null
+        consumed++
+        return value
+    }
+
+    fun readExactly(count: Int): ByteArray? {
+        val result = ByteArray(count)
+        for (index in result.indices) {
+            val value = readByte() ?: return null
+            result[index] = value.toByte()
+        }
+        return result
+    }
+
+    fun skipExactly(count: Int): Boolean {
+        var remaining = count
+        val buffer = ByteArray(8 * 1024)
+        while (remaining > 0) {
+            if (consumed >= MAX_ANIMATED_BYTES) return false
+            val request = minOf(buffer.size, remaining.toLong().coerceAtMost(
+                MAX_ANIMATED_BYTES - consumed
+            ).toInt())
+            val read = input.read(buffer, 0, request)
+            if (read < 0) return false
+            if (read == 0) {
+                if (readByte() == null) return false
+                remaining--
+            } else {
+                consumed += read
+                remaining -= read
+            }
+        }
+        return true
+    }
+
+    fun skipSubBlocks(): Boolean {
+        while (true) {
+            val size = readByte() ?: return false
+            if (size == 0) return true
+            if (!skipExactly(size)) return false
+        }
+    }
+
+    // The logical screen descriptor's first six bytes were in the prefix.
+    // Its final aspect-ratio byte is still unread.
+    if (readByte() == null) return false
+    if ((screenPacked and 0x80) != 0) {
+        val entries = 2 shl (screenPacked and 0x07)
+        if (!skipExactly(entries * 3)) return false
+    }
+
+    var frames = 0
+    while (consumed < MAX_ANIMATED_BYTES) {
+        when (val marker = readByte() ?: return false) {
+            0x3b -> return false // Trailer before a second descriptor.
+            0x21 -> {
+                if (readByte() == null) return false // Extension label.
+                if (!skipSubBlocks()) return false
+            }
+            0x2c -> {
+                val descriptor = readExactly(9) ?: return false
+                val imagePacked = descriptor[8].toInt() and 0xff
+                if ((imagePacked and 0x80) != 0) {
+                    val entries = 2 shl (imagePacked and 0x07)
+                    if (!skipExactly(entries * 3)) return false
+                }
+                if (readByte() == null) return false // LZW minimum code size.
+                if (!skipSubBlocks()) return false
+                frames++
+                if (frames >= 2) return true
+            }
+            else -> {
+                // Preserve the exact unexpected marker in the caller's log.
+                Log.w(TAG, "animated GIF header inspection stopped at marker 0x\${marker.toString(16)}")
+                return false
+            }
+        }
+    }
+    return false
+}
+
 internal suspend fun isAnimatedMedia(context: Context, media: MediaRecord): Boolean =
     if (!mayBeAnimated(media)) false else withContext(Dispatchers.IO) {
         try {
@@ -142,7 +274,7 @@ internal suspend fun isAnimatedMedia(context: Context, media: MediaRecord): Bool
                     if (read <= 0) break
                     n += read
                 }
-                animatedHeader(bytes, n)
+                animatedHeader(stream)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

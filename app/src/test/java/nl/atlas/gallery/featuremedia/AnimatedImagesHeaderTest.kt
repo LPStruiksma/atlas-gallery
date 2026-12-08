@@ -1,5 +1,7 @@
 package nl.atlas.gallery.featuremedia
 
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,6 +11,13 @@ class AnimatedImagesHeaderTest {
     fun recognizesBothGifHeaderVersionsWhenTheyContainMultipleFrames() {
         assertTrue(animatedHeader(gif("GIF87a", frames = 2)))
         assertTrue(animatedHeader(gif("GIF89a", frames = 2)))
+    }
+
+    @Test
+    fun recognizesGifWhenFirstFrameDataExceedsTheOldSixteenKiBPeek() {
+        val bytes = gifWithLargeFirstFrame()
+        assertTrue(bytes.size > 16 * 1024)
+        assertTrue(animatedHeader(ByteArrayInputStream(bytes)))
     }
 
     @Test
@@ -57,6 +66,27 @@ class AnimatedImagesHeaderTest {
             byteArrayOf(1, 0, 1, 0, 0, 0, 0) + // logical screen descriptor, no color table
             ByteArray(frame.size * frames) { index -> frame[index % frame.size] } +
             byteArrayOf(0x3b) // trailer
+    }
+
+    private fun gifWithLargeFirstFrame(): ByteArray {
+        val output = ByteArrayOutputStream()
+        output.write("GIF89a".toByteArray(Charsets.US_ASCII))
+        output.write(byteArrayOf(1, 0, 1, 0, 0, 0, 0))
+        val imageDescriptor = byteArrayOf(
+            0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0
+        )
+        output.write(imageDescriptor)
+        output.write(2) // LZW minimum code size.
+        repeat(70) {
+            output.write(255) // Maximum GIF data sub-block size.
+            output.write(ByteArray(255) { 0x2a })
+        }
+        output.write(0) // End of first image data.
+        output.write(imageDescriptor)
+        output.write(2)
+        output.write(0) // End of second image data.
+        output.write(0x3b)
+        return output.toByteArray()
     }
 
     private fun webpVp8x(animationFlag: Int): ByteArray = ByteArray(30).apply {
