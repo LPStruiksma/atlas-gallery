@@ -69,6 +69,34 @@ data class IndexedFaceLocation(
 ) {
     init { require(frameMs == null || frameMs >= 0) }
 }
+
+/** Opaque tokens and metadata-only rows streamed from one authorized People read. */
+data class CoOccurrenceStoreToken(
+    val permissionEpoch: String,
+    val modelVersion: String,
+    val reviewGeneration: String
+)
+data class CoOccurrenceStoreMember(
+    val personKey: String,
+    val mediaKey: String,
+    val revision: String,
+    val frameMs: Long?,
+    val provenance: String
+)
+data class CoOccurrenceStoreFailure(
+    val code: String,
+    val stage: String,
+    val detail: String,
+    val membershipRows: Int? = null,
+    val moments: Int? = null
+)
+sealed interface CoOccurrenceStoreProjection {
+    data class Available(
+        val token: CoOccurrenceStoreToken,
+        val members: List<CoOccurrenceStoreMember>
+    ) : CoOccurrenceStoreProjection
+    data class Unavailable(val failure: CoOccurrenceStoreFailure) : CoOccurrenceStoreProjection
+}
 private val FACE_UID = Regex("[0-9a-f]{32}")
 /**
  * #553: one face of one photo for the viewer's People row. [clusterAnchor] is
