@@ -2565,7 +2565,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     LaunchedEffect(requestedShortcut, shortcutGeneration, albumCards, busy) {
         val key = requestedShortcut ?: return@LaunchedEffect
         if (albumCards == null || busy) return@LaunchedEffect
-        val found = albums.firstOrNull {
+        val found = allAlbums.orEmpty().firstOrNull {
             it.volumeName == key.volumeName && it.relativePath == key.relativePath
         }
         if (found != null) {
