@@ -591,7 +591,7 @@ s24_display_968 set
 display_startup_1354 after-set
 
 # #1632: Stream the Dark 200 viewer checkpoints independently of Gradle and
-# capture a full process-thread snapshot if this test stays in one stage.
+# keep the full test process log for postmortem diagnostics if one stage stalls.
 # Never alter test progress, idle synchronization or the suite result. A job
 # cancelled by its outer limit still uploads ui-evidence/ with these records.
 viewer_diag_1632="ui-evidence/diag-1632-viewer-shard${SHARD_INDEX}.txt"
