@@ -589,7 +589,31 @@ display_boundary_1354_start
 display_startup_1354 before-set
 s24_display_968 set
 display_startup_1354 after-set
+
+# #1632: Stream the Dark 200 viewer checkpoints independently of Gradle and
+# capture a full process-thread snapshot if this test stays in one stage.
+# Never alter test progress, idle synchronization or the suite result. A job
+# cancelled by its outer limit still uploads ui-evidence/ with these records.
+viewer_diag_1632="ui-evidence/diag-1632-viewer-shard${SHARD_INDEX}.txt"
+viewer_diag_pid=""
+viewer_diag_1632_start() {
+  [[ "$SHARD_INDEX" == "0" ]] || return 0
+  mkdir -p ui-evidence
+  adb logcat -v threadtime -s ATLAS_V01_1632:V '*:S' > "$viewer_diag_1632" 2>&1 &
+  viewer_diag_pid=$!
+  echo "#1632 viewer stage stream: $viewer_diag_1632"
+}
+viewer_diag_1632_stop() {
+  [[ -n "$viewer_diag_pid" ]] || return 0
+  local code=0
+  kill "$viewer_diag_pid" 2>>"$viewer_diag_1632" || code=$?
+  wait "$viewer_diag_pid" || code=$?
+  echo "#1632 viewer stage stream stopped: exit=$code"
+  viewer_diag_pid=""
+}
+viewer_diag_1632_start
 gradle :app:connectedDebugAndroidTest "${shard_args[@]}" --no-daemon --stacktrace || connected_status=$?
+viewer_diag_1632_stop
 launcher_anr_report_1110 "after the suite"
 display_boundary_1354_stop
 s24_display_968 reset
