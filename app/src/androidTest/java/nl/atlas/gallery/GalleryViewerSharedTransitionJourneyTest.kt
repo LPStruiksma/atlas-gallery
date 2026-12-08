@@ -612,8 +612,11 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 compose.tap(hasTestTag("atlas-back")) {
                     compose.onAllNodes(hasTestTag("atlas-viewer")).fetchSemanticsNodes().isEmpty()
                 }
-                compose.waitForIdle()
-                compose.onNode(timingTile, useUnmergedTree = true).assertIsDisplayed()
+                // The returning tile is revealed once the exit lands; wait for it
+                // (merged tree, as above) instead of sampling the first idle frame.
+                compose.awaitThat("the timing tile is shown again after Back") {
+                    runCatching { compose.onNode(timingTile).assertIsDisplayed() }.isSuccess
+                }
             }
         } finally {
             instrumentation.runOnMainSync { window.removeOnFrameMetricsAvailableListener(listener) }
