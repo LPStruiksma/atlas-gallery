@@ -101,6 +101,7 @@ import nl.atlas.gallery.featureidentity.ui.SwapPersonEntry
 import nl.atlas.gallery.featureidentity.ui.SwapPersonEntryPorts
 import nl.atlas.gallery.featureidentity.ui.SwapPersonMediaCheck
 import nl.atlas.gallery.featurealbums.AlbumBucketKey
+import nl.atlas.gallery.featurealbums.AlbumShortcuts
 import nl.atlas.gallery.featureinsights.InsightsRow
 import nl.atlas.gallery.featureinsights.InsightsScope
 import nl.atlas.gallery.featureinsights.InsightsUiState
@@ -641,6 +642,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pickSession = savedInstanceState?.getInt(PICK_SESSION_KEY, 0) ?: 0
+        pendingShortcut = AlbumShortcuts.routeFrom(intent)
         if (!acceptExternalIntent(intent)) return
         // Opt-in marker is created only by the synthetic hosted benchmark.
         // Release builds and normal debug sessions never install a listener.
@@ -694,7 +696,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        pendingShortcut = AlbumShortcuts.routeFrom(intent)
+        shortcutGeneration++
         acceptExternalIntent(intent, newRequest = true)
+    }
+
+    internal var pendingShortcut by mutableStateOf<AlbumBucketKey?>(null)
+        private set
+    internal var shortcutGeneration by mutableIntStateOf(0)
+        private set
+    internal fun consumeShortcut(expected: AlbumBucketKey) {
+        if (pendingShortcut == expected) pendingShortcut = null
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1480,6 +1492,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     BackHandler(enabled = settingsOpen && !statusOpen && !insightsOpen) { settingsOpen = false }
     LaunchedEffect(settingsOpen) { if (!settingsOpen) insightsOpen = false }
     var albumReturnToAlbums by rememberSaveable { mutableStateOf(false) }
+    val host = context as? MainActivity
+    val requestedShortcut = host?.pendingShortcut
+    val shortcutGeneration = host?.shortcutGeneration ?: 0
     // E2a (#439): Stories open over the Albums tab; no new primary destination.
     var storiesOpen by rememberSaveable { mutableStateOf(false) }
     // E2b (#442): Photo DNA also opens over the Albums tab.
@@ -2537,13 +2552,35 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     val albumCards = rememberAsyncAlbumCards(media, albumSort, albumMediaFilter,
-        accessEpoch = publishedGallery.epoch, enabled = tab == 1,
+        accessEpoch = publishedGallery.epoch, enabled = tab == 1 || requestedShortcut != null,
         retryEpoch = albumRetryEpoch, failureState = albumFailed,
         coverPreferences = activeCoverPreferences, customOrder = albumCustomOrder,
         customOrderRevision = albumOrderRevision)
     val allAlbums = albumCards?.albums
     val albums = remember(allAlbums, hiddenAlbums) {
         HiddenAlbums.visibleAlbums(allAlbums.orEmpty(), hiddenAlbums)
+    }
+    // Resolve only against the current permission-scoped album publication.
+    // A missing or no-longer-accessible folder falls back to Collections.
+    LaunchedEffect(requestedShortcut, shortcutGeneration, albumCards, busy) {
+        val key = requestedShortcut ?: return@LaunchedEffect
+        if (albumCards == null || busy) return@LaunchedEffect
+        val found = albums.firstOrNull {
+            it.volumeName == key.volumeName && it.relativePath == key.relativePath
+        }
+        if (found != null) {
+            album = key.relativePath
+            albumVolume = key.volumeName
+            albumSelectedFilter = AlbumMediaFilter.ALL
+            albumReturnToAlbums = true
+            tab = 0
+        } else {
+            album = null
+            albumVolume = null
+            tab = 1
+            Toast.makeText(context, "Album is no longer available", Toast.LENGTH_SHORT).show()
+        }
+        host?.consumeShortcut(key)
     }
     val pickerAlbumCards = rememberAsyncAlbumCards(media, albumSort, AlbumMediaFilter.ALL,
         accessEpoch = publishedGallery.epoch, enabled = albumPicker != null,
@@ -3659,6 +3696,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 vm.refresh()
             },
             onAiEdit = { photo -> openAiEdit(photo) },
+            onPrint = { photo ->
+                val result = ViewerPrintHandoff.print(context, photo)
+                if (result != ViewerPrintHandoff.Result.STARTED)
+                    Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+            },
             swapPerson = viewerSwapPerson,
             onEdit = { photo ->
                 val launchResult = PhotoEditorHandoff.launch(context, photo)
@@ -4912,6 +4954,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             loadIssue = if (albumFailed.value && !busy)
                                 AlbumLoadIssue.READ_FAILED else null,
                             onRetry = { albumRetryEpoch++ },
+                            onPinAlbum = { selected ->
+                                // The OS owns approval; a returned request is not confirmation.
+                                if (!AlbumShortcuts.requestPin(context, selected))
+                                    Toast.makeText(context, "Home screen shortcut unavailable",
+                                        Toast.LENGTH_SHORT).show()
+                            },
                             onChooseCover = { route ->
                                 if (!busy && !albumsPending &&
                                     currentCoverSourceOrNull() === media) {
