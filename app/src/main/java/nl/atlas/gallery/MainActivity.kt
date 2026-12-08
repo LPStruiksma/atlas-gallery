@@ -3898,6 +3898,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     } else if (returnPreparation?.request?.uri == lastSettledViewerUri &&
                         returnPreparation != null) {
                         returnCommitted = true
+                    } else if (lastSettledViewerUri?.let { uri ->
+                            // #1605: Back before the sharp-gated preparation landed.
+                            // Prepare now; the committed effect waits up to its
+                            // measured deadline and fades only if no tile arrives
+                            // or the route is not authorized.
+                            prepareViewerReturn(uri)
+                            returnPreparation?.request?.uri == uri
+                        } == true) {
+                        returnCommitted = true
                     } else {
                         // Non-grid sources have no mounted destination or safe
                         // tile. Fade the viewer to its black ground, then restore
