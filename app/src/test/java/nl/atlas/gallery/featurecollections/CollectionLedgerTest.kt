@@ -295,19 +295,19 @@ class CollectionLedgerTest {
         assertEquals(100_000, counts.refs)
         assertEquals(100_000 + 1_999 * 75, counts.memberships)
 
-        // Each large step runs in its own (non-inline) function so its objects
-        // can be collected before the next one: holding the 100k members, their
-        // resolutions and the 250k-membership manifest at once ran the 512 MiB
-        // test JVM out of memory on some CI runs (OutOfMemoryError at the
-        // manifest encode, main run 47937200199).
+        // The read and resolve run in their own function so their objects can
+        // be collected. The 250k-membership manifest is not encoded here: the
+        // in-memory JSON tree plus its 46 MiB string ran the shared 512 MiB test
+        // JVM out of memory (main run 47937200199, PR #1604 run 47949021384).
+        // A streaming export at this size belongs to ORG-7; the codec's own
+        // round-trip tests cover the format.
         val (readMillis, resolveMillis) = readAndResolveEverything(big.id, catalogue)
         val oneStart = System.nanoTime()
         val albumsOfOne = ledger.collectionsOf(catalogue[5_000].volumeName, catalogue[5_000].id)
         val oneMicros = (System.nanoTime() - oneStart) / 1_000
-        val manifestBytes = manifestLength()
         println("ORG-0 ledger at ${counts.memberships} memberships: write ${writeMillis} ms, " +
             "read 100k-member album ${readMillis} ms, resolve ${resolveMillis} ms, " +
-            "albums of one photo ${oneMicros} us (${albumsOfOne.size} albums), manifest ${manifestBytes / 1024} KiB")
+            "albums of one photo ${oneMicros} us (${albumsOfOne.size} albums)")
         assertTrue(albumsOfOne.isNotEmpty())
     }
 
@@ -321,6 +321,4 @@ class CollectionLedgerTest {
         assertEquals(100_000, shown.records.size)
         return readMillis to resolveMillis
     }
-
-    private fun manifestLength(): Int = CollectionManifestCodec.encode(ledger.exportManifest(9)).length
 }
