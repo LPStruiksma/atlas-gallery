@@ -1625,6 +1625,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val photosTimelineGridState = rememberLazyGridState()
     val albumTimelineGridState = rememberLazyGridState()
     val timelineGridState = if (albumRoute != null) albumTimelineGridState else photosTimelineGridState
+    val displayedRelativeDayRevision = relativeDayRevision
     // Exact slots G's timeline currently displays. Its lazy keys are positional
     // (no private URIs), so layout-switch anchors resolve visible slot indices here.
     var timelineDisplayed by remember {
@@ -1993,6 +1994,33 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var trashPreflightPending by remember { mutableStateOf(false) }
     val atlasScope = rememberCoroutineScope()
+    // A single host clock pulse keeps relative-date labels current without
+    // rebuilding the catalogue. The receivers also catch manual clock/zone edits.
+    var relativeDayRevision by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        val filter = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_TIME_CHANGED)
+            addAction(android.content.Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(android.content.Intent.ACTION_DATE_CHANGED)
+        }
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(
+                context: android.content.Context,
+                intent: android.content.Intent
+            ) { relativeDayRevision++ }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            context, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    LaunchedEffect(relativeDayRevision) {
+        val zone = java.time.ZoneId.systemDefault()
+        val now = java.time.ZonedDateTime.now(zone)
+        val next = now.toLocalDate().plusDays(1).atStartOfDay(zone)
+        val millis = java.time.Duration.between(now, next).toMillis().coerceAtLeast(1L)
+        delay(millis)
+        relativeDayRevision++
+    }
     fun closeDeclutter() {
         declutterFolder = null
         declutterItems = null
