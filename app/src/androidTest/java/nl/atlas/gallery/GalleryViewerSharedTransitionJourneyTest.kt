@@ -603,13 +603,29 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             val duration = metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION)
             if (start > 0L && duration > 0L) frames.add(start to duration)
         }
-        data class Open(val start: Long, val end: Long, val first: Long, val sharp: Long)
+        data class Open(val start: Long, val end: Long, val first: Long, val sharp: Long,
+            val cachedBeforeTap: List<String>, val previewMemoryHit: Boolean?)
         val opens = mutableListOf<Open>()
         val focused = SemanticsMatcher("timing photo with both PERF-3 stamps") { node ->
             node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
                 .any { it.startsWith("Photo viewer: IMG_HEADER_FIXTURE_1.") } &&
                 (node.config.getOrNull(ViewerPhotoFirstFrameAtKey) ?: 0L) > 0L &&
                 (node.config.getOrNull(ViewerPhotoSharpAtKey) ?: 0L) > 0L
+        }
+        // #1605 timing diagnostic: which sizes of the timing photo are in the
+        // memory cache at the tap (PERF-3 borrows the sharpest one as the
+        // first frame), keyed by the photo's own MediaStore URI.
+        val fixtureUri = instrumentation.targetContext.contentResolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media._ID),
+            "${MediaStore.Images.Media.DISPLAY_NAME} LIKE ?", arrayOf("IMG_HEADER_FIXTURE_1.%"), null
+        )?.use { c -> if (c.moveToFirst()) android.content.ContentUris.withAppendedId(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(0)).toString() else null }
+        fun cachedSizes(): List<String> {
+            val uri = fixtureUri ?: return listOf("uri-not-found")
+            val cache = coil3.SingletonImageLoader.get(instrumentation.targetContext).memoryCache
+                ?: return listOf("no-memory-cache")
+            return cache.keys.map { it.key }.filter { it.startsWith("atlas-media-v2|") && it.contains(uri) }
+                .map { it.substringAfterLast('|') }.sorted()
         }
         try {
             instrumentation.runOnMainSync {
@@ -624,6 +640,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 instrumentation.runOnMainSync { window.decorView.getLocationOnScreen(origin) }
                 val x = bounds.center.x + origin[0]
                 val y = bounds.center.y + origin[1]
+                val cachedBeforeTap = cachedSizes()
                 val start = System.nanoTime()
                 val downAt = android.os.SystemClock.uptimeMillis()
                 for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
@@ -642,6 +659,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 val config = compose.onNode(focused, useUnmergedTree = true).fetchSemanticsNode().config
                 val first = config[ViewerPhotoFirstFrameAtKey]
                 val sharp = config[ViewerPhotoSharpAtKey]
+                val previewMemoryHit = config.getOrNull(ViewerPhotoPreviewMemoryHitKey)
                 compose.awaitThat("the shared entry overlay has completed") {
                     compose.onAllNodes(hasTestTag("atlas-shared-photo-enter")).fetchSemanticsNodes().isEmpty()
                 }
@@ -649,7 +667,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 val end = System.nanoTime()
                 assertTrue("PERF-3 callback stamps must belong to this open",
                     first in start..end && sharp in start..end)
-                opens += Open(start, end, first, sharp)
+                opens += Open(start, end, first, sharp, cachedBeforeTap, previewMemoryHit)
                 compose.tap(hasTestTag("atlas-back")) {
                     compose.onAllNodes(hasTestTag("atlas-viewer")).fetchSemanticsNodes().isEmpty()
                 }
@@ -684,6 +702,8 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 .put("frame_total_ms", org.json.JSONArray(durations.map { ms(it) }))
                 .put("listener_drops_all_trials", dropped.get())
                 .put("refresh_hz", compose.activity.display?.refreshRate ?: 0f)
+                .put("cached_sizes_before_tap", org.json.JSONArray(open.cachedBeforeTap))
+                .put("preview_memory_hit", open.previewMemoryHit?.toString() ?: "not-reported")
             android.util.Log.i("ATLAS_SCALE", "FLOW3_OPEN_TIMING " + report)
             println("FLOW3_OPEN_TIMING " + report)
         }
