@@ -65,5 +65,5 @@ test('PEOPLE-CO-2 has synthetic Android proof for grant, provenance, frames and 
   assert.match(android, /projectionCapsAcceptExactLimitAndRefuseCapPlusOneWithoutTruncation/);
   assert.match(android, /providerSnapshotChangeDuringProjectionRefusesWholeQuery/);
   assert.match(android, /reviewChangeDuringGraphConstructionRefusesTheBuiltSnapshot/);
-  assert.match(docs, /same read-only, epoch-authorized SQLite transaction/);
+  assert.match(docs, /one read-only, epoch-authorized SQLite transaction/);
 });
