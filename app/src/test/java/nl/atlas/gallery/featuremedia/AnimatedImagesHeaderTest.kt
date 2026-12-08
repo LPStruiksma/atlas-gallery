@@ -50,8 +50,7 @@ class AnimatedImagesHeaderTest {
         )
         return signature.toByteArray(Charsets.US_ASCII) +
             byteArrayOf(1, 0, 1, 0, 0, 0, 0) + // logical screen descriptor, no color table
-            ByteArray(0).also { } + // keep construction explicit
-            ByteArray(frames).flatMap { frame.toList() }.toByteArray() +
+            ByteArray(frame.size * frames) { index -> frame[index % frame.size] } +
             byteArrayOf(0x3b) // trailer
     }
 
