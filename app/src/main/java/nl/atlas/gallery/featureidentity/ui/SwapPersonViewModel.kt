@@ -836,13 +836,16 @@ class SwapPersonMachine(
             SwapSheet.WHICH_FACE -> answerWhichFace(null)
             SwapSheet.CHOOSE_PHOTOS -> {
                 val pick = s.pick
-                update {
-                    if (pick?.naming == true) it.copy(pick = pick.copy(naming = false))
-                    else if (pick?.forProfile != null) it.copy(sheet = SwapSheet.PHOTOS_USED, pick = null)
-                    else it.copy(sheet = SwapSheet.NONE, pick = null)
+                if (pick?.naming == true) {
+                    update { it.copy(pick = pick.copy(naming = false)) }
+                } else if (pick?.forProfile != null) {
+                    update { it.copy(sheet = SwapSheet.PHOTOS_USED, pick = null) }
+                    background { host.clearPickSession() }
+                } else {
+                    update { it.copy(sheet = SwapSheet.NONE, pick = null) }
+                    background { host.clearPickSession() }
                 }
             }
-                if (pick?.naming != true && pick?.forProfile == null) background { host.clearPickSession() }
             SwapSheet.PHOTOS_USED -> {
                 update { it.copy(sheet = SwapSheet.NONE, photosUsed = null, forgetDialog = false) }
                 // Changes to the photos take effect for the next versions.
