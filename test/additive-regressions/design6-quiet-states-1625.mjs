@@ -38,7 +38,7 @@ test('Design6 Photos partial-access fixtures are five real decodable MediaStore 
   assert.ok(evidence.includes('uri.toString()'));
   assert.ok(evidence.includes('ATLAS-Design6-1625'));
   assert.ok(evidence.includes('resolver.delete(uri, null, null)'));
-  assert.ok(evidence.includes('assertEquals("fixture cleanup left a MediaStore row"'));
+  assert.ok(evidence.includes('fixture cleanup left a MediaStore row: $uri'));
   assert.ok(evidence.includes('atlas-timeline-media-'));
   assert.ok(evidence.includes('photos-136-partial-access-$mode.png'));
 });
