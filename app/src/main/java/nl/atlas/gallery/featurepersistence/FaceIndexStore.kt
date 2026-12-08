@@ -2573,8 +2573,11 @@ class FaceIndexStore(
      * Blocking; call from the host's IO worker only.
      */
     fun coOccurrenceProjection(
-        epoch: String, includeRows: Boolean = true
+        epoch: String, includeRows: Boolean = true,
+        maxMoments: Int = CO_OCCURRENCE_MAX_MOMENTS,
+        maxMembershipRows: Int = CO_OCCURRENCE_MAX_MEMBERSHIP_ROWS
     ): CoOccurrenceStoreProjection {
+        require(maxMoments > 0 && maxMembershipRows > 0) { "Co-occurrence limits must be positive" }
         fun unavailable(
             code: String, stage: String, detail: String,
             rows: Int? = null, moments: Int? = null
@@ -2643,11 +2646,11 @@ class FaceIndexStore(
                         ).use { cursor ->
                             while (cursor.moveToNext()) {
                                 memberCount++
-                                if (memberCount > CO_OCCURRENCE_MAX_MEMBERSHIP_ROWS) {
+                                if (memberCount > maxMembershipRows) {
                                     limitFailure = CoOccurrenceStoreFailure(
                                         "MEMBERSHIP_ROW_CAP", "store-projection-cursor",
                                         "Published membership projection exceeded " +
-                                            "$CO_OCCURRENCE_MAX_MEMBERSHIP_ROWS rows; no rows were truncated.",
+                                            "$maxMembershipRows rows; no rows were truncated.",
                                         memberCount, momentCount
                                     )
                                     break
@@ -2659,11 +2662,11 @@ class FaceIndexStore(
                                     previousMedia = mediaKey
                                     previousFrame = frame
                                     previousSet = true
-                                    if (momentCount > CO_OCCURRENCE_MAX_MOMENTS) {
+                                    if (momentCount > maxMoments) {
                                         limitFailure = CoOccurrenceStoreFailure(
                                             "MOMENT_CAP", "store-projection-cursor",
                                             "Published membership projection exceeded " +
-                                                "$CO_OCCURRENCE_MAX_MOMENTS distinct media/frame moments; no rows were truncated.",
+                                                "$maxMoments distinct media/frame moments; no rows were truncated.",
                                             memberCount, momentCount
                                         )
                                         break
