@@ -23,13 +23,13 @@ class CoOccurrenceGraph private constructor(
     )
 
     fun pairs(current: CoOccurrenceToken, personKey: String): CoOccurrenceResult<List<CoOccurrencePair>> {
-        if (current != token) return CoOccurrenceResult.Unavailable(tokenFailure(token, current))
+        if (current != token) return CoOccurrenceResult.Unavailable(tokenFailure(token, current))(tokenFailure(token, current))
         return CoOccurrenceResult.Available(personIndex[personKey]?.let { neighbors[it] } ?: emptyList())
     }
 
     /** ALL selected stable keys at the same moment; returns only selected provenance. */
     fun exact(current: CoOccurrenceToken, selected: Set<String>): CoOccurrenceResult<List<CoOccurrenceEvidence>> {
-        if (current != token) return CoOccurrenceResult.Unavailable
+        if (current != token) return CoOccurrenceResult.Unavailable(tokenFailure(token, current))
         if (selected.isEmpty()) return CoOccurrenceResult.Available(emptyList())
         val ids = selected.map { personIndex[it] ?: return CoOccurrenceResult.Available(emptyList()) }.sorted()
         val shortest = ids.minByOrNull { postings[it].size }!!
