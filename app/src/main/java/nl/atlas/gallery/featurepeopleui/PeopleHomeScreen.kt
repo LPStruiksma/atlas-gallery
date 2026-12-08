@@ -249,8 +249,6 @@ fun PeopleHomeScreen(
             if (tiles.isNotEmpty()) {
                 AtlasEmptyState(title = "No matching people",
                     titleTag = "atlas-people-no-match")
-            } else if (restoring) {
-                Box(Modifier.fillMaxSize().testTag("atlas-people-restoring"))
             } else {
                 PeopleEmptyState(discovery.phase, scan.start)
             }
