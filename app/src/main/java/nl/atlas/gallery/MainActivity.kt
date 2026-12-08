@@ -2570,7 +2570,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // In particular an empty interim catalogue is not a deleted album.
         if (busy || albumCards == null || publishedGallery.fromCache ||
             !grants.hasAny || !publishedGallery.showable(grants) ||
-            awaitingScopedRefresh > 0L ||
+            pendingScopedGrant != null ||
             readGalleryMediaGrant(context) != grants ||
             vm.publishedInventory.value.epoch != publishedGallery.epoch ||
             !vm.publishedInventory.value.matchesGrantedScope(grants))
