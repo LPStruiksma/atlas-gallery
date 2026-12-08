@@ -259,6 +259,9 @@ private fun hasMultipleGifFrames(input: InputStream, screenPacked: Int): Boolean
     return false
 }
 
+/** Inspect the resolver-opened stream from byte zero; do not consume a prefix first. */
+internal fun inspectAnimatedMediaHeader(input: InputStream): Boolean = animatedHeader(input)
+
 internal suspend fun isAnimatedMedia(context: Context, media: MediaRecord): Boolean =
     if (!mayBeAnimated(media)) false else withContext(Dispatchers.IO) {
         try {
@@ -267,14 +270,7 @@ internal suspend fun isAnimatedMedia(context: Context, media: MediaRecord): Bool
                 Log.e(TAG, "animated media header inspection returned no input stream")
                 false
             } else input.use { stream ->
-                val bytes = ByteArray(HEADER_BYTES)
-                var n = 0
-                while (n < bytes.size) {
-                    val read = stream.read(bytes, n, bytes.size - n)
-                    if (read <= 0) break
-                    n += read
-                }
-                animatedHeader(stream)
+                inspectAnimatedMediaHeader(stream)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
