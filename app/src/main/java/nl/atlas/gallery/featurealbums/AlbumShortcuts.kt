@@ -77,6 +77,6 @@ internal object AlbumShortcuts {
             .setIcon(icon)
             .setIntent(launchIntent(context, key))
             .build()
-        return manager.requestPinShortcut(info, null)
+        return try { manager.requestPinShortcut(info, null) } catch (_: Exception) { false }
     }
 }
