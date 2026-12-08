@@ -123,8 +123,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.abs
 import kotlin.math.max
@@ -422,23 +424,6 @@ private fun GalleryViewerSnapshot(
         }
     }
     var heldScrubIndex by remember(CatalogSourceKey(items)) { mutableStateOf<Int?>(null) }
-    // Prepare only an idle settled URI, never intermediate scrub frames. The
-    // debounce leaves the initial viewer/thumbnail decode path alone on entry.
-    val latestPrepareCallback by rememberUpdatedState(onPrepareSettledUri)
-    LaunchedEffect(pagerState, stripState, CatalogSourceKey(items), onPrepareSettledUri != null) {
-        if (latestPrepareCallback == null) return@LaunchedEffect
-        snapshotFlow {
-            if (!pagerState.isScrollInProgress && !stripState.isScrollInProgress &&
-                selectionRequest == null && heldScrubIndex == null &&
-                pagerState.settledPage == pagerState.currentPage)
-                items.getOrNull(pagerState.settledPage)?.uri else null
-        }.collectLatest { uri ->
-            if (uri != null) {
-                delay(350L)
-                latestPrepareCallback?.invoke(uri)
-            }
-        }
-    }
     LaunchedEffect(CatalogSourceKey(items)) {
         snapshotFlow { liveScrubCentre }.collect { if (it != null) heldScrubIndex = it }
     }
@@ -698,6 +683,31 @@ private fun GalleryViewerSnapshot(
     val viewerWidthPx = remember { mutableIntStateOf(0) }
     val focusedReturnSize = remember(pagerState.currentPage, editorReturn.revision) {
         mutableStateOf(IntSize.Zero)
+    }
+    // Prepare only an idle settled URI, never intermediate scrub frames. The
+    // debounce leaves the initial viewer/thumbnail decode path alone on entry:
+    // preparing mounts the grid under the viewer, whose thumbnail loads compete
+    // with the photo's own decodes, so it also waits for the settled photo's
+    // 2400 px base (bounded, so a video or failed decode still prepares).
+    // #1605 timing: preparing during the first sharp decode cost ~500 ms.
+    val latestPrepareCallback by rememberUpdatedState(onPrepareSettledUri)
+    val latestFocusedReturnSize by rememberUpdatedState(focusedReturnSize)
+    LaunchedEffect(pagerState, stripState, CatalogSourceKey(items), onPrepareSettledUri != null) {
+        if (latestPrepareCallback == null) return@LaunchedEffect
+        snapshotFlow {
+            if (!pagerState.isScrollInProgress && !stripState.isScrollInProgress &&
+                selectionRequest == null && heldScrubIndex == null &&
+                pagerState.settledPage == pagerState.currentPage)
+                items.getOrNull(pagerState.settledPage) else null
+        }.collectLatest { media ->
+            if (media != null) {
+                delay(350L)
+                if (!media.isVideo) withTimeoutOrNull(VIEWER_PREPARE_AFTER_SHARP_MAX_MS) {
+                    snapshotFlow { latestFocusedReturnSize.value }.first { it != IntSize.Zero }
+                }
+                latestPrepareCallback?.invoke(media.uri)
+            }
+        }
     }
     val latestCommitGestureFrame by rememberUpdatedState(onCommitGestureFrame)
     fun recordGestureFrame(pose: ViewerPinchExitPose) {
@@ -2407,6 +2417,9 @@ internal val ViewerPhotoSharpAtKey = SemanticsPropertyKey<Long>("AtlasViewerPhot
  */
 internal val ViewerPhotoDecodedKey = SemanticsPropertyKey<Boolean>("AtlasViewerPhotoDecoded")
 /** FLOW-3 (#593): a measured grid tile for the settled photo sits ready under the viewer. */
+/** FLOW-3: longest wait for the settled photo's sharp base before preparing a return. */
+internal const val VIEWER_PREPARE_AFTER_SHARP_MAX_MS = 1500L
+
 internal val ViewerReturnRevealReadyKey = SemanticsPropertyKey<Boolean>("AtlasViewerReturnRevealReady")
 
 /** Emulator proof of the actual preview result source, not a borrowed placeholder. */

@@ -4032,11 +4032,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
 
     Box(Modifier.fillMaxSize()) {
-    // FLOW-3: the page stays composed under the viewer. Disposing it on open and
-    // recomposing it when the return preparation lands (350 ms after settle) ran
-    // a full grid composition during the first sharp decode (#1605 timing). It is
-    // never shown before the return is authorized: allowUnderlay needs
-    // returnAuthorized, and SharedPhotoMotionLayer draws its ground otherwise.
+    if (currentUri == null || returnAuthorized) {
     CompositionLocalProvider(LocalMeasuredViewerReturn provides preparation) {
     Box(Modifier.fillMaxSize().then(if (currentUri != null)
         Modifier.clearAndSetSemantics {} else Modifier)) {
@@ -5379,6 +5375,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // keyboard is closed, and right above the keyboard when it is open.
     SearchHistorySnackbarHost(searchHistory, Modifier.align(Alignment.BottomCenter),
         bottomClearance = if (!settingsOpen && !statusOpen) AtlasTabPillHeight + 22.dp else 8.dp)
+    }
     }
     }
     }
