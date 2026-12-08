@@ -347,6 +347,27 @@ class CoOccurrenceStoreAdapterAndroidTest {
         assertEquals("post-query-publication", held.failure.stage)
     }
 
+    @Test fun reviewChangeDuringGraphConstructionRefusesTheBuiltSnapshot() {
+        seed()
+        val current = liveDirectory()
+        val calls = AtomicInteger()
+        val changed = CoOccurrenceStoreAdapter(store, epoch, current) {
+            if (calls.incrementAndGet() == 11) {
+                store.writableDatabase.execSQL(
+                    "UPDATE people_names SET name='Synthetic Ada After Build' WHERE person_key='person-A'")
+                store.writableDatabase.execSQL(
+                    "UPDATE people_review_generation SET revision=2 WHERE singleton=1")
+                store.writableDatabase.execSQL(
+                    "UPDATE people_matched_generation SET revision=2 WHERE singleton=1")
+            }
+            true
+        }.build()
+        assertTrue(changed is CoOccurrenceResult.Unavailable)
+        assertEquals("REVIEW_GENERATION",
+            (changed as CoOccurrenceResult.Unavailable).failure.code)
+        assertEquals("post-graph-token", changed.failure.stage)
+    }
+
     @Test fun projectionCapsAcceptExactLimitAndRefuseCapPlusOneWithoutTruncation() {
         seed()
         val exact = store.coOccurrenceProjection(
