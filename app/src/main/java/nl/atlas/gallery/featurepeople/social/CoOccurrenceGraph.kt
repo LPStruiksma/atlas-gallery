@@ -106,7 +106,7 @@ class CoOccurrenceGraph private constructor(
             val token = snapshot.token
             require(listOf(token.authorizationEpoch, token.modelVersion,
                 token.publicationGeneration).all {
-                it.isNotBlank() && it.length <= 256 && '\\u0000' !in it
+                it.isNotBlank() && it.length <= 256 && '\u0000' !in it
             }) { "Invalid opaque co-occurrence token" }
             val rows = snapshot.rows
             val keys = HashSet<String>()
