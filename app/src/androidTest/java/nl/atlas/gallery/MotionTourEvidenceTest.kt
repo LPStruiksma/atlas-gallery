@@ -111,10 +111,11 @@ class MotionTourEvidenceTest {
         resetToPictures()
         val frames = mutableListOf<Bitmap>()
         try {
-            // Freeze before dispatching the transition. Otherwise Compose can
-            // finish it during the action, leaving six settled screenshots.
-            compose.mainClock.autoAdvance = false
+            // This action can involve navigation setup and Compose waits.
+            // Avoid freezing while those setup waits run; sampled screenshots
+            // remain provisional until setup/trigger are split per journey.
             action()
+            compose.mainClock.autoAdvance = false
             val times = listOf(0L, 40L, 80L, 120L, 160L, 240L)
             var previous = 0L
             for (at in times) {
