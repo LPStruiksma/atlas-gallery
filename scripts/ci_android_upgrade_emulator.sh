@@ -1464,6 +1464,137 @@ if [[ "$SHARD_INDEX" == "0" ]]; then
   echo "PASS: #43 a face scan killed mid-run (SIGKILL) resumed in a new worker process without the Activity"
 fi
 
+# #1379 (goal #31): parse optional recorded emulator cold-start median from BASELINE.md.
+# Returns a positive number when recorded, or "pending" while #1360 has not recorded one.
+read_persistence_baseline_cold_p50_1379() {
+  local file="${1:-docs/perf/BASELINE.md}" val=""
+  if [[ -f "$file" ]]; then
+    val="$(sed -nE 's/^[[:space:]-]*`?persistence_acceptance_cold_p50_ms:[[:space:]]*([0-9]+([.][0-9]+)?)`?([[:space:]].*)?$/\1/p' "$file" | head -1 || true)"
+  fi
+  if [[ "$val" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+    printf '%s\n' "$val"
+  else
+    printf 'pending\n'
+  fi
+}
+
+# #1379 (goal #31): detect crashes belonging to nl.atlas.gallery only (never fail
+# on unrelated emulator Launcher3 FinalizerWatchdogDaemon crashes; see #1110).
+atlas_crash_in_log_1379() {
+  local log_text="$1"
+  grep -Eq 'Process:[[:space:]]*nl[.]atlas[.]gallery([[:space:],]|$)|Process[[:space:]]+nl[.]atlas[.]gallery.*crashed' <<<"$log_text"
+}
+
+# #1379 (goal #31): automated 5x force-stop + 5x warm-resume persistence acceptance
+# check on synthetic fixtures. Runs on shard 1 (or shard 0 when unsharded) so shard 0
+# stays within its cap and remains disjoint from #1045/#1360's PERF-A1A block.
+run_persistence_acceptance_1379() (
+  set -euo pipefail
+  local pkg=nl.atlas.gallery
+  [[ "${GITHUB_ACTIONS:-}" == "true" &&
+    "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] || {
+    echo "::error::#1379 persistence acceptance requires isolated GitHub emulator"; exit 1
+  }
+  local head baseline_cold_p50 seeded=0 cycle crash_log=""
+  local crash_dir="app/build/outputs/androidTest-results/accept1379"
+  mkdir -p "$crash_dir"
+  head="$(git rev-parse HEAD)"
+  baseline_cold_p50="$(read_persistence_baseline_cold_p50_1379 docs/perf/BASELINE.md)"
+
+  accept1379_phase() {
+    local phase="$1" method="$2"
+    shift 2
+    local stage="$phase" instrument_status=0 crash_status=0
+    if [[ "$phase" == "forceStop" ]]; then stage="force-stop cycle $cycle"; fi
+    local capture="$crash_dir/$stage.instrumentation.log"
+    adb shell am instrument -w -r -e atlasAccept31Phase "$phase" "$@" \
+      -e class "nl.atlas.gallery.PersistenceAcceptanceBenchmarkTest#$method" "$RUNNER" \
+      > "$capture" 2>&1 || instrument_status=$?
+    cat "$capture"
+    if [[ "$instrument_status" == "0" ]] && ! grep -Fq 'OK (1 test)' "$capture"; then
+      instrument_status=1
+    fi
+    # Capture before returning, even if instrumentation failed or cleanup is running.
+    check_atlas_crash_1379 "$stage" || crash_status=$?
+    if [[ "$instrument_status" != "0" ]]; then
+      echo "::error::#1379 $stage instrumentation failed (status=$instrument_status)"
+      cat "$crash_dir/$stage.log"
+      return "$instrument_status"
+    fi
+    return "$crash_status"
+  }
+
+  check_atlas_crash_1379() {
+    local stage="$1"
+    local capture="$crash_dir/$stage.log" capture_status=0
+    timeout 30 adb logcat -d -b crash > "$capture" 2>&1 || capture_status=$?
+    printf '%s\n' "$capture_status" > "$capture.status"
+    if [[ "$capture_status" != "0" ]]; then
+      echo "::warning::#1379 $stage crash logcat exit=$capture_status; full output in $capture"
+      cat "$capture"
+    fi
+    crash_log="$(cat "$capture")"
+    if atlas_crash_in_log_1379 "$crash_log"; then
+      echo "$crash_log"
+      echo "::error::#1379 $stage emitted an nl.atlas.gallery process crash"
+      return 1
+    fi
+    if grep -q 'FATAL EXCEPTION' <<<"$crash_log"; then
+      echo "::warning::#1379 $stage saw a non-ATLAS crash in logcat -b crash (ignored; not nl.atlas.gallery)"
+      echo "Full crash buffer preserved in $capture (shard test-results artifact)"
+      cat "$capture"
+    fi
+  }
+
+  accept1379_finish() {
+    local rc="$?"
+    trap - EXIT
+    # Also preserve failures outside instrumentation (e.g. force-stop or grant).
+    if [[ "$rc" != "0" ]]; then
+      check_atlas_crash_1379 "before cleanup failure" || true
+    fi
+    echo "::group::ATLAS_PERSIST31 #31 persistence acceptance benchmark (#1379)"
+    timeout 30 adb logcat -d -v raw -s ATLAS_PERSIST31:I || echo "ATLAS_PERSIST31 logcat unavailable"
+    timeout 30 adb logcat -d -v raw -s ATLAS_SCALE:I | grep 'event=persist31_summary' || true
+    echo "::endgroup::"
+    if [[ "$seeded" == "1" ]]; then
+      adb shell pm grant "$pkg" android.permission.READ_MEDIA_IMAGES || true
+      adb shell pm grant "$pkg" android.permission.READ_MEDIA_VIDEO || true
+      local cleanup_status=0
+      accept1379_phase cleanup cleanupPersistenceAcceptance || cleanup_status=$?
+      if [[ "$rc" == "0" ]]; then rc="$cleanup_status"; fi
+    fi
+    local clear_status=0
+    adb shell pm clear "$pkg" >/dev/null || clear_status=$?
+    if [[ "$clear_status" != "0" ]]; then
+      check_atlas_crash_1379 "final clear failure" || true
+      if [[ "$rc" == "0" ]]; then rc="$clear_status"; fi
+    fi
+    if [[ "$rc" == "0" ]]; then
+      echo "PASS: #1379 5x force-stop and 5x warm-resume #31 persistence acceptance (baseline_cold_p50_ms=$baseline_cold_p50)"
+    fi
+    exit "$rc"
+  }
+  trap accept1379_finish EXIT
+
+  adb shell pm clear "$pkg" >/dev/null
+  adb shell pm grant "$pkg" android.permission.READ_MEDIA_IMAGES
+  adb shell pm grant "$pkg" android.permission.READ_MEDIA_VIDEO
+  adb logcat -G 16M || true
+  adb logcat -c || true
+  seeded=1
+  accept1379_phase seed seedPartwayState
+
+  for cycle in 1 2 3 4 5; do
+    adb shell am force-stop nl.atlas.gallery
+    accept1379_phase forceStop verifyForceStopCycle -e atlasAccept31Cycle "$cycle"
+  done
+
+  accept1379_phase warmResume verifyWarmResumeCyclesAndSummary \
+    -e atlasAccept31BaselineColdP50Ms "$baseline_cold_p50" \
+    -e atlasAccept31Head "$head"
+)
+
 # The candidate UI tests above assert three-column geometry and exercise
 # Albums menus. Run only the paired theme capture here with the same synthetic
 # fixture as the baseline. Shard 1 owns the candidate captures; shard 0 owns
@@ -1477,6 +1608,7 @@ if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
   for mode in light dark; do
     for scale in 100 200; do capture_brand_l2 after "$mode" "$scale"; done
   done
+  run_persistence_acceptance_1379
 fi
 
 evidence_pulled=1

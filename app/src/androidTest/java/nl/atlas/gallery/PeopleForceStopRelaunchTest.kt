@@ -64,10 +64,7 @@ class PeopleForceStopRelaunchTest {
     private val target = instrumentation.targetContext
     private val root = File(target.noBackupFilesDir, "atlas-ci-relaunch31")
     private val prefsName = "atlas-ci-relaunch31-opt-in"
-    private val choices = PeopleOptInMemory.preferences(object : ContextWrapper(target) {
-        override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences =
-            target.getSharedPreferences(prefsName, mode)
-    })
+    private val choices = isolatedOptInMemory(target, prefsName)
     private val specs = HashMap<Long, SyntheticFace.Spec>()
     private var faces: FaceIndexStore? = null
     private var visual: VisualIndexStore? = null
@@ -82,10 +79,7 @@ class PeopleForceStopRelaunchTest {
                     return
                 }
                 try {
-                    assertTrue("Only an isolated emulator may execute process phases",
-                        android.os.Build.HARDWARE in setOf("ranchu", "goldfish") ||
-                            android.os.Build.FINGERPRINT.contains("generic") ||
-                            android.os.Build.FINGERPRINT.contains("emulator"))
+                    assertIsolatedEmulator()
                     if (phase == "seed") {
                         assertTrue("The seed fixture must start empty", !root.exists())
                         insertFixtures()
@@ -107,31 +101,18 @@ class PeopleForceStopRelaunchTest {
     @get:Rule val chain: RuleChain =
         RuleChain.outerRule(S24DisplayRule()).around(prepare).around(compose)
 
-    private fun spec(i: Int) = SyntheticFace.Spec(
-        480, 480, 0.4f + 0.02f * i, 0.5f, 0.8f + 0.01f * i)
+    private fun spec(i: Int) = syntheticFaceSpec(i)
 
     private fun insertFixtures() {
         assertTrue(readGalleryMediaGrant(target).images)
         root.mkdirs()
         for (i in 1..PHOTOS) {
-            val uri = requireNotNull(target.contentResolver.insert(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, "IMG_RELAUNCH31_$i.png")
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$FOLDER/")
-                    put(MediaStore.Images.Media.DATE_TAKEN,
-                        System.currentTimeMillis() - i * 86_400_000L)
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }))
-            val bitmap = SyntheticFace.bitmap(spec(i))
-            try {
-                requireNotNull(target.contentResolver.openOutputStream(uri)).use {
-                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
-                }
-            } finally { bitmap.recycle() }
-            target.contentResolver.update(uri, ContentValues().apply {
-                put(MediaStore.MediaColumns.IS_PENDING, 0)
-            }, null, null)
+            val uri = insertSyntheticPng(
+                target = target,
+                folder = FOLDER,
+                name = "IMG_RELAUNCH31_$i.png",
+                takenAtMs = System.currentTimeMillis() - i * 86_400_000L
+            ) { SyntheticFace.bitmap(spec(i)) }
             specs[ContentUris.parseId(uri)] = spec(i)
         }
         assertEquals(PHOTOS, specs.size)
@@ -152,71 +133,17 @@ class PeopleForceStopRelaunchTest {
         assertEquals("real MediaStore fixtures survived process stop", PHOTOS, specs.size)
     }
 
-    private fun dbContext(file: File): Context = object : ContextWrapper(target) {
-        override fun getDatabasePath(name: String): File = file
-        override fun openOrCreateDatabase(
-            name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?
-        ): SQLiteDatabase = SQLiteDatabase.openOrCreateDatabase(file, factory)
-        override fun openOrCreateDatabase(
-            name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?,
-            errorHandler: DatabaseErrorHandler?
-        ): SQLiteDatabase = SQLiteDatabase.openDatabase(
-            file.path, factory, SQLiteDatabase.CREATE_IF_NECESSARY, errorHandler)
-    }
-
     private fun installHost() {
-        root.mkdirs()
-        val faceStore = FaceIndexStore(dbContext(File(root, "faces.db")))
-        val visualStore = VisualIndexStore(dbContext(File(root, "visual.db")))
-        faces = faceStore
-        visual = visualStore
-        host = PeopleDiscoveryHost(
-            store = faceStore,
-            visualStore = visualStore,
-            optInMemory = choices,
-            photoGrantCurrent = { readGalleryMediaGrant(target).images },
-            photoGrantToken = { galleryPhotoGrantToken(target) },
-            inferenceFactory = {
-                FaceEmbeddingPipeline.forOnnx(
-                    OnnxFaceDetector.fromAssets(target.assets, scoreThreshold = 0.6f),
-                    OnnxFaceEmbedder.fromAssets(target.assets))
-            },
-            readerFor = { directory ->
-                FaceFrameReader { lease, _ ->
-                    val id = Uri.parse(directory.authorizedUri(lease.media))
-                        .lastPathSegment?.toLongOrNull()
-                    val drawing = id?.let { specs[it] }
-                        ?: throw FaceSourceSkipped("NOT_A_FIXTURE")
-                    AndroidBitmapFaceFrame(SyntheticFace.bitmap(drawing))
-                }
-            },
-            power = { PeoplePowerState(true, batteryNotLow = true, storageNotLow = true) },
-            scheduler = object : PeopleScanScheduling {
-                override fun start() = Unit
-                override fun next() = Unit
-                override fun later() = Unit
-                override fun cancel() = Unit
-            },
-            visualEmbedderFactory = {
-                object : ImageEmbedder {
-                    override val modelVersion = MODEL
-                    override val dimension = 8
-                    override fun embed(bitmap: Bitmap): FloatArray =
-                        FloatArray(8) { 0.35355338f }
-                    override fun close() = Unit
-                }
-            },
-            visualDecoderFor = { directory ->
-                { media ->
-                    val id = Uri.parse(directory.authorizedUri(
-                        nl.atlas.gallery.featureface.FaceMediaKey(media.key, media.revision)))
-                        .lastPathSegment?.toLongOrNull()
-                    id?.let { specs[it] }?.let { SyntheticFace.bitmap(it) }
-                }
-            },
-            visualModelVersion = MODEL,
-            visualDimension = 8
+        val created = buildSyntheticPeopleHost(
+            target = target,
+            root = root,
+            choices = choices,
+            specs = specs,
+            visualModelVersion = MODEL
         )
+        faces = created.faces
+        visual = created.visual
+        host = created.host
         PeopleDiscoveryHost.replaceAppForTest(host)
     }
 
@@ -388,12 +315,164 @@ class PeopleForceStopRelaunchTest {
         saveUiEvidence("relaunch31-$phase-albums.png")
     }
 
-    private companion object {
+    internal class SyntheticPeopleHostBundle(
+        val faces: FaceIndexStore,
+        val visual: VisualIndexStore,
+        val host: PeopleDiscoveryHost
+    )
+
+    internal companion object {
         const val PHOTOS = 6
         /** #31: relaunch to named People, on a slow CI emulator; logged as measured. */
         const val FIRST_PEOPLE_MS = 8_000L
         const val FOLDER = "ATLAS-Relaunch31"
         const val NAME = "Synthetic Relaunch Person"
         const val MODEL = "ci-relaunch31-visual-v1"
+
+        fun assertIsolatedEmulator(
+            message: String = "Only an isolated emulator may execute process phases"
+        ) {
+            assertTrue(
+                message,
+                android.os.Build.HARDWARE in setOf("ranchu", "goldfish") ||
+                    android.os.Build.FINGERPRINT.contains("generic") ||
+                    android.os.Build.FINGERPRINT.contains("emulator")
+            )
+        }
+
+        fun syntheticFaceSpec(i: Int): SyntheticFace.Spec = SyntheticFace.Spec(
+            480, 480, 0.4f + 0.02f * i, 0.5f, 0.8f + 0.01f * i
+        )
+
+        fun isolatedOptInMemory(target: Context, prefsName: String): PeopleOptInMemory =
+            PeopleOptInMemory.preferences(object : ContextWrapper(target) {
+                override fun getSharedPreferences(
+                    name: String, mode: Int
+                ): android.content.SharedPreferences =
+                    target.getSharedPreferences(prefsName, mode)
+            })
+
+        fun isolatedDbContext(target: Context, file: File): Context = object : ContextWrapper(target) {
+            override fun getDatabasePath(name: String): File = file
+            override fun openOrCreateDatabase(
+                name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?
+            ): SQLiteDatabase = SQLiteDatabase.openOrCreateDatabase(file, factory)
+            override fun openOrCreateDatabase(
+                name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?,
+                errorHandler: DatabaseErrorHandler?
+            ): SQLiteDatabase = SQLiteDatabase.openDatabase(
+                file.path, factory, SQLiteDatabase.CREATE_IF_NECESSARY, errorHandler)
+        }
+
+        fun insertSyntheticPng(
+            target: Context,
+            folder: String,
+            name: String,
+            takenAtMs: Long,
+            draw: () -> Bitmap
+        ): Uri {
+            val resolver = target.contentResolver
+            val uri = requireNotNull(resolver.insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$folder/")
+                    put(MediaStore.Images.Media.DATE_TAKEN, takenAtMs)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }))
+            val bitmap = draw()
+            try {
+                requireNotNull(resolver.openOutputStream(uri)).use {
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+            } catch (error: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw error
+            } finally {
+                bitmap.recycle()
+            }
+            assertEquals(1, resolver.update(uri, ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }, null, null))
+            return uri
+        }
+
+        fun plainSyntheticBitmap(): Bitmap =
+            Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(android.graphics.Color.rgb(40, 120, 200))
+            }
+
+        fun buildSyntheticPeopleHost(
+            target: Context,
+            root: File,
+            choices: PeopleOptInMemory,
+            specs: Map<Long, SyntheticFace.Spec>,
+            visualModelVersion: String,
+            plainPhotoIds: Set<Long> = emptySet(),
+            onVisualEmbed: () -> Unit = {}
+        ): SyntheticPeopleHostBundle {
+            root.mkdirs()
+            val faceStore = FaceIndexStore(isolatedDbContext(target, File(root, "faces.db")))
+            val visualStore = VisualIndexStore(isolatedDbContext(target, File(root, "visual.db")))
+            val host = PeopleDiscoveryHost(
+                store = faceStore,
+                visualStore = visualStore,
+                optInMemory = choices,
+                photoGrantCurrent = { readGalleryMediaGrant(target).images },
+                photoGrantToken = { galleryPhotoGrantToken(target) },
+                inferenceFactory = {
+                    FaceEmbeddingPipeline.forOnnx(
+                        OnnxFaceDetector.fromAssets(target.assets, scoreThreshold = 0.6f),
+                        OnnxFaceEmbedder.fromAssets(target.assets))
+                },
+                readerFor = { directory ->
+                    FaceFrameReader { lease, _ ->
+                        val id = Uri.parse(directory.authorizedUri(lease.media))
+                            .lastPathSegment?.toLongOrNull()
+                        val bitmap = when {
+                            id != null && specs.containsKey(id) ->
+                                SyntheticFace.bitmap(specs.getValue(id))
+                            id != null && id in plainPhotoIds -> plainSyntheticBitmap()
+                            else -> throw FaceSourceSkipped("NOT_A_FIXTURE")
+                        }
+                        AndroidBitmapFaceFrame(bitmap)
+                    }
+                },
+                power = { PeoplePowerState(true, batteryNotLow = true, storageNotLow = true) },
+                scheduler = object : PeopleScanScheduling {
+                    override fun start() = Unit
+                    override fun next() = Unit
+                    override fun later() = Unit
+                    override fun cancel() = Unit
+                },
+                visualEmbedderFactory = {
+                    object : ImageEmbedder {
+                        override val modelVersion = visualModelVersion
+                        override val dimension = 8
+                        override fun embed(bitmap: Bitmap): FloatArray {
+                            onVisualEmbed()
+                            return FloatArray(8) { 0.35355338f }
+                        }
+                        override fun close() = Unit
+                    }
+                },
+                visualDecoderFor = { directory ->
+                    { media ->
+                        val id = Uri.parse(directory.authorizedUri(
+                            nl.atlas.gallery.featureface.FaceMediaKey(media.key, media.revision)))
+                            .lastPathSegment?.toLongOrNull()
+                        when {
+                            id != null && specs.containsKey(id) ->
+                                SyntheticFace.bitmap(specs.getValue(id))
+                            id != null && id in plainPhotoIds -> plainSyntheticBitmap()
+                            else -> null
+                        }
+                    }
+                },
+                visualModelVersion = visualModelVersion,
+                visualDimension = 8
+            )
+            return SyntheticPeopleHostBundle(faceStore, visualStore, host)
+        }
     }
 }

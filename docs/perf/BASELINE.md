@@ -59,3 +59,25 @@ Multicore emulators and physical devices are not measured; no general or device 
 Deterministic JVM tests cover percentile/ring-buffer bounds, unknown keys, frame over-budget ratios, and initial-viewer/swipe preview samples. `PerformanceReportTest` pins the Settings copy. `PerformanceSettingsJourneyTest` renders the Settings screen with fixed synthetic aggregates at 1080×2340 and declares nine screenshots (`scripts/ui-evidence.d/63-perf-0.txt`): overview and action details in light and dark, populated and empty, plus the overview at 200% font.
 
 The code and tests on this PR are **not automatically evidence of a green run**. The exact-head Android build/JVM checks must pass, followed by the API35 emulator shards, screenshot artifact validation, an independent CLEAN Review and a checked merge join. The PR's current draft/dev state must not be called accepted until the required CI and rendered images actually exist. No owner-phone measurements are claimed.
+
+## #31 persistence acceptance benchmark (#1379)
+
+Automated acceptance for [#31](https://github.com/LPStruiksma/atlas-gallery/issues/31) runs in the existing API 35 emulator job (`emulator-ui shard 1`, or shard 0 in an unsharded run) via `PersistenceAcceptanceBenchmarkTest` driven by `scripts/ci_android_upgrade_emulator.sh`. It uses synthetic fixtures only (6 scanned synthetic face photos + 12 pending synthetic photos, isolated app-private SQLite stores and preferences) and never touches real photos, faces, or names.
+
+Each run seeds a partway People and visual-index scan with formed People groups, then executes:
+- **5 force-stop relaunch cycles** (`adb shell am force-stop nl.atlas.gallery` between separate OS processes), and
+- **5 background/foreground cycles** (`Lifecycle.State.CREATED` → `Lifecycle.State.RESUMED`).
+
+Every cycle asserts that Photos (`atlas-timeline-grid`, no `atlas-first-scan`) and Albums (`atlas-album-card`) render a readable first frame, the People group count (named and unnamed) matches before relaunch/resume without flashing `"No people"` or `"Discover faces"`, Settings never shows `"Face scanning: Unavailable"` or `"Restoring…"`, and both face and visual scan progress continue forward from where they left off instead of restarting from zero.
+
+**Crash diagnostics:** each phase (seed, each force-stop cycle, warm resume and cleanup), including failed instrumentation, writes its full crash buffer, logcat exit status (`.log.status`) and instrumentation output to `app/build/outputs/androidTest-results/accept1379/` in the existing shard test-results artifact. A failed phase captures before cleanup, and a failure outside instrumentation also gets a pre-cleanup snapshot. Unrelated crashes are logged with their full message and trace and do not fail the benchmark; cleanup does not replace an earlier failure status.
+
+**Where to read the timings:** open the `emulator-ui shard 1` job log (or shard 0 when unsharded) and expand `ATLAS_PERSIST31 #31 persistence acceptance benchmark (#1379)`. Each run prints:
+- per-cycle lines (`sample mode=cold|warm cycle=1..5 ...`),
+- six aggregate summary lines (`aggregate mode=cold|warm metric=photos_ms|albums_ms|people_ms n=5 p50_ms=... p90_ms=... emulator=... api=... head=...`), also mirrored into `ATLAS_SCALE` (`event=persist31_summary`), and
+- one budget verdict line (`budget baseline_cold_p50_ms=... measured_cold_p50_ms=... multiplier=1.5 status=...`).
+
+**Budget gate:** fails on any state assertion failure, or when the cold-start Photos median (`p50_ms`) exceeds **1.5×** the recorded emulator cold-start median below. Until [#1360](https://github.com/LPStruiksma/atlas-gallery/pull/1360) records a numeric emulator baseline here, the check records all timings (`status=baseline_pending`) and fails only on state assertions. These are relative hosted API 35 emulator timings, not physical S24+ numbers.
+
+- `persistence_acceptance_cold_p50_ms: pending` (awaiting #1360 emulator baseline)
+
