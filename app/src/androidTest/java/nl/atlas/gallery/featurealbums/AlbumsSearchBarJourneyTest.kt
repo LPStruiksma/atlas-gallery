@@ -1,6 +1,10 @@
 package nl.atlas.gallery.featurealbums
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
@@ -53,11 +57,14 @@ class AlbumsSearchBarJourneyTest {
         val theme = if (dark) "dark" else "light"
         rule.setContent {
             AtlasGalleryTheme(dark = dark) {
+                // Like the app host: a Surface (content colour) below the status bar.
+                Surface(Modifier.fillMaxSize().statusBarsPadding()) {
                 AtlasAlbumsScreen(
                     albums = albums, sort = AlbumSort.NAME, onSort = {},
                     mediaFilter = AlbumMediaFilter.ALL, onMediaFilterChange = {},
                     onOpenAlbum = {}, onSearchWholeLibrary = {}
                 )
+                }
             }
         }
         rule.onAllNodesWithTag("atlas-album-card").assertCountEquals(albums.size)

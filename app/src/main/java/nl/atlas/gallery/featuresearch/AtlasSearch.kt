@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.clip
@@ -487,6 +488,8 @@ internal fun AtlasHeaderSearchBar(
         keyboard?.show()
     }
     val colors = MaterialTheme.colorScheme
+    // The header may sit on a bare background (no Surface): set the icon colour here.
+    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = AtlasHeaderHeight)
             .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -533,5 +536,6 @@ internal fun AtlasHeaderSearchBar(
             }
         }
         trailingChips?.invoke()
+    }
     }
 }
