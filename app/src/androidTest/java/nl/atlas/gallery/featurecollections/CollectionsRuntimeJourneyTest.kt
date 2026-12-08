@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.GalleryProviderSnapshotChanged
 import nl.atlas.gallery.GalleryRepository
 import nl.atlas.gallery.MediaRecord
 import org.junit.Assert.assertEquals
@@ -64,7 +65,7 @@ class CollectionsRuntimeJourneyTest {
             write(second, secondBytes)
             scan(first, second)
 
-            val start = repository.load()
+            val start = settledLoad(repository)
             val a = start.single { it.name == File(first).name }
             val b = start.single { it.name == File(second).name }
             CollectionLedger(context, ledgerName).use { ledger ->
@@ -80,7 +81,7 @@ class CollectionsRuntimeJourneyTest {
             shell("mv $first $firstMoved")
             shell("rm -f $second")
             scan(first, firstMoved, second)
-            val after = repository.load()
+            val after = settledLoad(repository)
             runtime.refresh(CollectionsCatalogue(after, 2, after, scope1))
             runtime.awaitBackground()
             val view = runtime.snapshot.value!!.views.values.single()
@@ -92,7 +93,7 @@ class CollectionsRuntimeJourneyTest {
 
             write(second, secondBytes)
             scan(second)
-            val back = repository.load()
+            val back = settledLoad(repository)
             runtime.refresh(CollectionsCatalogue(back, 3, back, scope1))
             runtime.awaitBackground()
             val restored = runtime.snapshot.value!!.views.values.single()
@@ -107,6 +108,24 @@ class CollectionsRuntimeJourneyTest {
             scan(first, second, firstMoved)
             context.deleteDatabase(ledgerName)
         }
+    }
+
+    /**
+     * The test itself writes, moves and deletes files, and the media scanner
+     * keeps touching those rows for a moment, so a scan may see the provider
+     * move under it and refuse itself (GalleryProviderSnapshotChanged, PR #1600
+     * run, job 147078881624). Scan again; each scan takes real time. Each
+     * refusal is logged with its reason.
+     */
+    private fun settledLoad(repository: GalleryRepository): List<MediaRecord> {
+        repeat(SCAN_RETRIES) { attempt ->
+            try {
+                return repository.load()
+            } catch (changed: GalleryProviderSnapshotChanged) {
+                Log.i("ATLAS_COLLECTIONS", "scan refused attempt=${attempt + 1}: $changed", changed)
+            }
+        }
+        return repository.load()
     }
 
     private fun evidence(step: String, catalogue: List<MediaRecord>, runtime: CollectionsRuntime) {
@@ -155,4 +174,6 @@ class CollectionsRuntimeJourneyTest {
         if (input == null) assertTrue("shell failed: $command; stderr=$stderr", stderr.isBlank())
         return stdout
     }
+
+    private companion object { const val SCAN_RETRIES = 8 }
 }
