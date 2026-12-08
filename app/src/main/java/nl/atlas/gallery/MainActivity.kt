@@ -3985,6 +3985,29 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     UsageRecorder.count(UsageAction.A15)
                     if (destination == AtlasDestination.PEOPLE) peopleTabStartNs = entryNs
                     if (destination == AtlasDestination.SEARCH) searchTabStartNs = entryNs
+                    // Re-tapping Pictures keeps an album open and moves the active
+                    // grid to its first item; other destinations still navigate.
+                    if (destination == AtlasDestination.PHOTOS && tab == 0) {
+                        atlasScope.launch {
+                            val reducedMotion = android.provider.Settings.Global.getFloat(
+                                context.contentResolver,
+                                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+                            when {
+                                originalProportions -> {
+                                    if (reducedMotion) ratioListState.scrollToItem(0)
+                                    else ratioListState.animateScrollToItem(0)
+                                }
+                                timelineEnabled -> {
+                                    if (reducedMotion) timelineGridState.scrollToItem(0)
+                                    else timelineGridState.animateScrollToItem(0)
+                                }
+                                else -> {
+                                    if (reducedMotion) photosGridState.scrollToItem(0)
+                                    else photosGridState.animateScrollToItem(0)
+                                }
+                            }
+                        }
+                    } else {
                     // The slab opens the L5 landing, not the Albums category.
                     collectionsLandingOpen = destination == AtlasDestination.ALBUMS
                     tab = when (destination) {
@@ -4007,6 +4030,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     album = null
                     albumVolume = null
                     albumReturnToAlbums = false
+                    }
                 }
                 )
             }
