@@ -456,36 +456,40 @@ internal class AtlasSwapPersonHost(
 
     override fun photosToPick(): List<SwapPickPhoto> {
         synchronized(picks) { picks.clear() }
-        val dir = File(sessionDir, "pick").apply { deleteRecursively(); mkdirs() }
-        val recent = ports.media().asSequence().filter { !it.isVideo }
-            .sortedByDescending { it.takenAtMillis }.take(MAX_PICK_SCAN).toList()
-        val out = ArrayList<SwapPickPhoto>()
-        val detector = runCatching { OnnxFaceDetector.fromAssets(app.assets) }.getOrNull() ?: return out
-        val embedder = runCatching { OnnxFaceEmbedder.fromAssets(app.assets) }.getOrNull()
-        try {
-            for (record in recent) {
-                if (out.size >= MAX_PICK) break
-                if (!SwapPersonMediaCheck.eligible(app, record)) continue
-                val bitmap = decodeBounded(Uri.parse(record.uri), PICK_EDGE) ?: continue
-                try {
-                    val faces = runCatching { detector.detectFaces(bitmap) }.getOrDefault(emptyList())
-                        .filter { it.width >= 12f && it.height >= 12f }
-                    if (faces.isEmpty()) continue
-                    val vectors = embedder?.let { e -> runCatching { e.embedAll(bitmap, faces).map { it?.vector } }.getOrNull() }
-                        ?: List(faces.size) { null }
-                    val file = File(dir, "${out.size}.jpg")
-                    if (!writeJpeg(bitmap, file, recycle = false)) continue
-                    val pick = Pick(record, bitmap.width, bitmap.height, file, faces, vectors)
-                    synchronized(picks) { picks[record.uri] = pick }
-                    out += SwapPickPhoto(record.uri, EditImage(file.path, bitmap.width, bitmap.height, ImageFormat.JPEG),
-                        faces.map { boxOf(it, bitmap.width, bitmap.height) })
-                } finally { bitmap.recycle() }
-            }
-        } finally {
-            runCatching { detector.close() }
-            runCatching { embedder?.close() }
+        File(sessionDir, "pick").apply { deleteRecursively(); mkdirs() }
+        // Keep the entire authorized still-photo catalogue. Do not decode/detect every item.
+        return ports.media().asSequence().filter { !it.isVideo }
+            .sortedByDescending { it.takenAtMillis }.distinctBy { it.uri }
+            .map { record ->
+                SwapPickPhoto(record.uri, EditImage(record.uri, 1, 1, ImageFormat.JPEG), emptyList())
+            }.toList()
+    }
+
+    override fun preparePick(photo: SwapPickPhoto): SwapPickPhoto? {
+        synchronized(picks) { picks[photo.id] }?.let { stored ->
+            return SwapPickPhoto(photo.id, EditImage(stored.file.path, stored.width, stored.height,
+                ImageFormat.JPEG), stored.faces.map { boxOf(it, stored.width, stored.height) })
         }
-        return out
+        val record = ports.media().firstOrNull { !it.isVideo && it.uri == photo.id } ?: return null
+        if (!SwapPersonMediaCheck.eligible(app, record)) return null
+        val bitmap = decodeBounded(Uri.parse(record.uri), PICK_EDGE) ?: return null
+        try {
+            val detector = OnnxFaceDetector.fromAssets(app.assets)
+            val faces = try { detector.detectFaces(bitmap).filter { it.width >= 12f && it.height >= 12f } }
+                finally { detector.close() }
+            if (faces.isEmpty()) return null
+            val embedder = runCatching { OnnxFaceEmbedder.fromAssets(app.assets) }.getOrNull()
+            val vectors = try {
+                embedder?.let { e -> e.embedAll(bitmap, faces).map { it?.vector } }
+                    ?: List(faces.size) { null }
+            } finally { embedder?.close() }
+            val file = File(File(sessionDir, "pick"), digest(record.uri) + ".jpg")
+            if (!writeJpeg(bitmap, file, recycle = false)) return null
+            val stored = Pick(record, bitmap.width, bitmap.height, file, faces, vectors)
+            synchronized(picks) { picks[record.uri] = stored }
+            return SwapPickPhoto(record.uri, EditImage(file.path, bitmap.width, bitmap.height,
+                ImageFormat.JPEG), faces.map { boxOf(it, bitmap.width, bitmap.height) })
+        } finally { bitmap.recycle() }
     }
 
     private fun boxOf(f: YuNetFace, w: Int, h: Int): FaceBox {
