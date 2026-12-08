@@ -79,7 +79,7 @@ class TimelineCurrentYearLabelTest {
         )
         val losAngeles = buildGridTimelineIndex(items, TimelineSort.NEWEST, GridDensity.MEDIUM,
             ZoneId.of("America/Los_Angeles"), locale, clock = clock)
-        assertEquals(listOf("1 Jan 2027", "Yesterday"),
+        assertEquals(listOf("1 Jan 2027", "Today"),
             losAngeles.headers.map { it.header.label })
         val amsterdamIndex = buildGridTimelineIndex(items, TimelineSort.NEWEST, GridDensity.MEDIUM,
             amsterdam, locale, clock = clock)
