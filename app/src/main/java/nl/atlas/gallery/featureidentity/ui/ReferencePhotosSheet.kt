@@ -144,7 +144,8 @@ internal fun PhotosUsedSheet(state: SwapPersonUiState, machine: SwapPersonMachin
 @Composable
 internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, machine: SwapPersonMachine) {
     val who = pick.forProfile?.let { state.person?.displayName } ?: "this person"
-    if (state.sheet == SwapSheet.WHICH_FACE && pick.asking != null) return WhichFaceSheet(pick.asking, who, machine)
+    if (state.sheet == SwapSheet.WHICH_FACE && pick.asking != null)
+        return WhichFaceSheet(pick.asking, who, machine, pick.message)
     var query by remember(pick.photos) { mutableStateOf("") }
     var sortKey by remember(pick.photos) { mutableStateOf(MediaSortKey.DATE_CREATED) }
     var sortDirection by remember(pick.photos) { mutableStateOf(SortDirection.DESCENDING) }
@@ -292,10 +293,15 @@ private fun androidx.compose.foundation.layout.ColumnScope.NamingStep(pick: Swap
 
 /** "Which one is <name>?": the photo with every face outlined (≥ 48 dp targets) and Skip. */
 @Composable
-private fun WhichFaceSheet(photo: SwapPickPhoto, who: String, machine: SwapPersonMachine) {
+private fun WhichFaceSheet(photo: SwapPickPhoto, who: String, machine: SwapPersonMachine, message: String?) {
     SwapBottomSheet(expanded = true, onExpandedChange = {}, onDismiss = { machine.answerWhichFace(null) }, tag = "swap-which-face") {
         Text("Which one is $who?", fontSize = 20.sp, fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        message?.let {
+            Text(it, color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)
+                    .testTag("swap-which-face-message"))
+        }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).background(Color.Black)) {
             val w = constraints.maxWidth.toFloat()
             val h = constraints.maxHeight.toFloat()
