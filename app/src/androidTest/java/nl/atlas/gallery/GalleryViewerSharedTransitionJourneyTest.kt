@@ -59,7 +59,10 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 sizes = mixedSizes,
                 folderOf = { "ATLAS-Flow3-Story" },
                 takenOf = { step, _ -> today.minusYears(step.toLong()).atTime(12, 0)
-                    .atZone(zone).toInstant().toEpochMilli() }
+                    .atZone(zone).toInstant().toEpochMilli() },
+                // Date in the name too: the scanner can drop DATE_TAKEN on PNGs,
+                // and On this day needs the years-ago dates.
+                nameOf = { step, taken -> datedFixtureName("F3S", step, taken) }
             ).apply(base, description)
         } else if (description.methodName != "offscreenSettledPhotoReturnsToItsOwnTile") {
             SyntheticHeaderFixtures(sizes = mixedSizes).apply(base, description)
@@ -75,7 +78,11 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                             .putString("pictures.direction", "DESCENDING").commit())
                         SyntheticHeaderFixtures(
                             sizes = List(OFFSCREEN_COUNT) { mixedSizes[it % mixedSizes.size] },
-                            folderOf = { OFFSCREEN_FOLDER }
+                            folderOf = { OFFSCREEN_FOLDER },
+                            // The date is also in the name (IMG_yyyyMMdd_HHmmss), so the
+                            // dated order holds when the emulator's scanner drops
+                            // DATE_TAKEN on these PNGs (seen 12-08: all 40 under one day).
+                            nameOf = { step, taken -> datedFixtureName("F3O", step, taken) }
                         ).apply(base, description).evaluate()
                     } finally {
                         check(prefs.edit().putString("pictures.key", key)
@@ -334,8 +341,8 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         val id = requireNotNull(resolver.query(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.Images.Media._ID),
-            "${MediaStore.Images.Media.RELATIVE_PATH} = ? AND ${MediaStore.Images.Media.DISPLAY_NAME} = ?",
-            arrayOf("Pictures/$OFFSCREEN_FOLDER/", "IMG_HEADER_FIXTURE_$step.png"),
+            "${MediaStore.Images.Media.RELATIVE_PATH} = ? AND ${MediaStore.Images.Media.DISPLAY_NAME} LIKE ?",
+            arrayOf("Pictures/$OFFSCREEN_FOLDER/", "IMG_%_F3O-$step.png"),
             null
         )).use { cursor ->
             check(cursor.moveToFirst()) { "Missing synthetic offscreen fixture $step" }
@@ -344,6 +351,12 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             result
         }
         return "atlas-timeline-media-$id"
+    }
+
+    private fun datedFixtureName(prefix: String, step: Int, taken: Long): String {
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.ROOT)
+            .format(java.util.Date(taken))
+        return "IMG_${stamp}_$prefix-$step.png"
     }
 
     @Test fun offscreenSettledPhotoReturnsToItsOwnTile() {
@@ -474,8 +487,9 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
     @Test fun nonGridStoryReturnFadesWithoutTile() {
         firstTile()
         compose.onNodeWithTag("atlas-nav-albums").performClick()
-        compose.waitForNode(hasTestTag("atlas-albums-stories-entry"))
-        compose.onNodeWithTag("atlas-albums-stories-entry").performClick()
+        // BRAND-L5: Collections opens a landing; Stories is one of its categories.
+        compose.waitForNode(hasTestTag("atlas-collections-category-stories"))
+        compose.onNodeWithTag("atlas-collections-category-stories").performClick()
         compose.waitForNode(hasTestTag("atlas-story-on_this_day"))
         compose.onNodeWithTag("atlas-story-on_this_day").performClick()
         compose.waitForNode(hasTestTag("atlas-story-open-gallery"))
@@ -561,8 +575,8 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(thread.looper))
             }
             repeat(5) {
-                val target = compose.onNode(timingTile, useUnmergedTree = true)
-                    .assertFullyVisible()
+                // Merged tree: the tile merges its child's description.
+                val target = compose.onNode(timingTile).assertFullyVisible()
                 compose.waitForIdle()
                 val bounds = target.fetchSemanticsNode().boundsInWindow
                 val origin = IntArray(2)
