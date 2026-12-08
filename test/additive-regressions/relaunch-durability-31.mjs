@@ -36,9 +36,9 @@ assert.match(micro, /if \(!now && \(wasAllowed \|\| first\)\)/);
 const ciScript = read('scripts/ci_android_upgrade_emulator.sh');
 // A connected-suite failure must not suppress the independent PRIV-3 lifecycle
 // phases, but it remains a blocking status after those phases have run.
-assert.doesNotMatch(ciScript,
-  /if \[\[ "\$connected_status" != "0" \]\]; then exit "\$connected_status"; fi/,
-  'connected-test failures must be deferred rather than exiting before PRIV-3');
+const connectedExit = ciScript.indexOf(
+  'if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi'
+);
 const connectedRun = ciScript.indexOf('gradle :app:connectedDebugAndroidTest');
 const appInstall = ciScript.indexOf('adb install -r "$NEW"', connectedRun);
 const testInstall = ciScript.indexOf('adb install -r "$TEST"', appInstall);
@@ -51,6 +51,9 @@ const combinedGate = ciScript.indexOf(
 assert.ok(connectedRun >= 0 && appInstall > connectedRun && testInstall > appInstall &&
   mediaGrant > testInstall && privateLifecycle > mediaGrant && combinedGate > privateLifecycle,
   'run independent lifecycle evidence after the connected suite, and gate on both statuses afterward');
+assert.ok(connectedExit > combinedGate &&
+  ciScript.indexOf('if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi', 0) === connectedExit,
+  'the connected-test exit must occur only inside the post-lifecycle combined gate');
 assert.match(ciScript, /Emulator acceptance failed \(connectedDebugAndroidTest=\$connected_status, PRIV-3=\$private_work_status\)/);
 assert.match(ciScript, /if \[\[ "\$connected_status" != "0" \]\]; then exit "\$connected_status"; fi/);
 assert.match(ciScript, /exit "\$private_work_status"/);
