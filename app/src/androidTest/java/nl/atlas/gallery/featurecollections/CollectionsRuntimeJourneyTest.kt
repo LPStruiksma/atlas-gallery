@@ -7,7 +7,8 @@ import android.graphics.Color
 import android.media.ExifInterface
 import android.media.MediaScannerConnection
 import android.os.ParcelFileDescriptor
-import android.os.SystemClock
+import android.os.Build
+import android.provider.MediaStore
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -16,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.delay
 import nl.atlas.gallery.GalleryProviderSnapshotChanged
 import nl.atlas.gallery.GalleryRepository
 import nl.atlas.gallery.MediaRecord
@@ -119,13 +121,13 @@ class CollectionsRuntimeJourneyTest {
      * provider updates settle; preserve the repository's snapshot guard.
      * Each refusal is logged with its reason.
      */
-    private fun settledLoad(repository: GalleryRepository): List<MediaRecord> {
+    private suspend fun settledLoad(repository: GalleryRepository): List<MediaRecord> {
         repeat(SCAN_RETRIES) { attempt ->
             try {
                 return repository.load()
             } catch (changed: GalleryProviderSnapshotChanged) {
                 Log.i("ATLAS_COLLECTIONS", "scan refused attempt=${attempt + 1}: $changed", changed)
-                if (attempt < SCAN_RETRIES - 1) SystemClock.sleep(SCAN_RETRY_DELAY_MS)
+                if (attempt < SCAN_RETRIES - 1) delay(SCAN_RETRY_DELAY_MS)
             }
         }
         return repository.load()
