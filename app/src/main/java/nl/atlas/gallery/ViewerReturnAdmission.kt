@@ -49,8 +49,8 @@ internal fun viewerReturnMatchesCurrentRoute(
 
 /**
  * Resolve the ended-on URI in the currently published, already-authorized
- * list. When it was removed, search outward in the viewer's original traversal
- * order (next item first, then previous) and return the surviving neighbour.
+ * list. When it was removed, search outward by distance in the viewer's original
+ * traversal order, preferring the next item only when candidates are equally near.
  *
  * The URI set is built once, so a large catalogue is O(n), not repeated
  * List.equals/index scans. Call on a worker dispatcher; [cancellationCheckpoint]
