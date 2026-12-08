@@ -26,7 +26,7 @@ test('SYS-1 shortcut waits for the grant-bound publication before resolving its 
 });
 
 test('Print and album shortcut remain explicit OS-owned actions in existing menus', () => {
-  assert.match(viewer, /if \(onPrint != null && access == ViewerAccess\.LIBRARY && !current\.isVideo\)/);
+  assert.match(viewer, /if \(onPrint != null && access == ViewerAccess\.LIBRARY &&\s*!current\.isVideo\)/);
   assert.match(viewer, /text = \{ Text\("Print"\) \}/);
   assert.match(viewer, /onClick = \{ aiEditMenuOpen = false; onPrint\(current\) \}/);
   assert.match(albums, /Text\("Add to Home screen"\)/);
