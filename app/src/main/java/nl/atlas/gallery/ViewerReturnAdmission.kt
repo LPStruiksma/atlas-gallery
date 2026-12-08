@@ -82,7 +82,7 @@ internal fun resolveViewerReturnIndexOrNull(
     val currentIndexByUri = HashMap<String, Int>(current.size)
     current.forEachIndexed { index, item ->
         if ((index and 511) == 0) cancellationCheckpoint()
-        currentIndexByUri.putIfAbsent(item.uri, index)
+        if (!currentIndexByUri.containsKey(item.uri)) currentIndexByUri[item.uri] = index
     }
 
     var selectedUri: String? = pending.uri.takeIf { it in currentIndexByUri }
