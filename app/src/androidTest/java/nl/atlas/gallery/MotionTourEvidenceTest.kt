@@ -162,7 +162,8 @@ class MotionTourEvidenceTest {
             goPictures()
             compose.waitForNode(mediaTile())
         }) {
-            compose.onNode(mediaTile()).performTouchInput { longClick() }
+            compose.onNode(mediaTile() and hasContentDescription("IMG_HEADER_FIXTURE_1.png", substring = true))
+                .performTouchInput { longClick() }
         }
         journey("open-sort", prepare = {
             goPictures()
