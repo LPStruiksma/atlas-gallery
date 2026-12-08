@@ -12,7 +12,6 @@ import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import java.io.FileOutputStream
-import kotlin.math.ceil
 
 /** Only the bitmap pixels are drawn; no EXIF or location metadata enters the PDF. */
 internal object ViewerPrintHandoff {
@@ -31,15 +30,32 @@ internal object ViewerPrintHandoff {
 
     internal fun geometry(attributes: PrintAttributes): PageGeometry {
         val size = attributes.mediaSize ?: PrintAttributes.MediaSize.NA_LETTER
-        // PdfDocument page coordinates are points (1/72 inch); orientation is supplied
-        // by the current MediaSize, not by the photographed bitmap.
-        val w = ((size.widthMils * 72L + 500L) / 1000L).toInt().coerceAtLeast(1)
-        val h = ((size.heightMils * 72L + 500L) / 1000L).toInt().coerceAtLeast(1)
         val margins = attributes.minMargins ?: PrintAttributes.Margins.NO_MARGINS
-        val left = ((margins.leftMils * 72L + 500L) / 1000L).toInt().coerceIn(0, w - 1)
-        val top = ((margins.topMils * 72L + 500L) / 1000L).toInt().coerceIn(0, h - 1)
-        val right = ((margins.rightMils * 72L + 500L) / 1000L).toInt().coerceAtLeast(0)
-        val bottom = ((margins.bottomMils * 72L + 500L) / 1000L).toInt().coerceAtLeast(0)
+        return geometryMils(
+            size.widthMils, size.heightMils,
+            margins.leftMils, margins.topMils, margins.rightMils, margins.bottomMils
+        )
+    }
+
+    /**
+     * Pure page geometry in thousandths of an inch, testable without Android
+     * framework stubs. The platform adapter supplies the selected print options.
+     */
+    internal fun geometryMils(
+        widthMils: Int, heightMils: Int,
+        leftMils: Int, topMils: Int, rightMils: Int, bottomMils: Int
+    ): PageGeometry {
+        require(widthMils > 0 && heightMils > 0)
+        // PdfDocument page coordinates are points (1/72 inch); orientation is
+        // supplied by the selected paper geometry, not by the photo bitmap.
+        fun points(mils: Int): Int =
+            ((mils.toLong() * 72L + 500L) / 1000L).toInt()
+        val w = points(widthMils).coerceAtLeast(1)
+        val h = points(heightMils).coerceAtLeast(1)
+        val left = points(leftMils).coerceIn(0, w - 1)
+        val top = points(topMils).coerceIn(0, h - 1)
+        val right = points(rightMils).coerceAtLeast(0)
+        val bottom = points(bottomMils).coerceAtLeast(0)
         return PageGeometry(w, h, left, top,
             (w - left - right).coerceAtLeast(1), (h - top - bottom).coerceAtLeast(1))
     }
