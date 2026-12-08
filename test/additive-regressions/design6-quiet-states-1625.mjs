@@ -16,7 +16,7 @@ test('Design6 People restoration is a quiet, accessible arc row, not an empty sc
   assert.ok(people.includes('PeopleRestorationProgress()'));
   assert.ok(people.includes('AtlasLoadingArc(null, size = 28.dp'));
   assert.ok(people.includes('Spacer(Modifier.width(10.dp))'));
-  assert.ok(people.includes('Text("Restoring people"'));
+  assert.match(people, /Text\\(\\s*"Restoring people"/);
   assert.ok(people.includes('stateDescription = "Restoring people"'));
   assert.ok(people.includes('testTag("atlas-people-restoring")'));
   assert.ok(people.includes('MaterialTheme.typography.bodySmall'));
