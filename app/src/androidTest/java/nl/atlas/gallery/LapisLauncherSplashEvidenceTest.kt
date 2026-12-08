@@ -372,31 +372,44 @@ abstract class LapisRealLauncherEvidence(private val dark: Boolean) {
     private fun awaitStableIcon(timeoutMs: Long): Bitmap? {
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         var previous: android.graphics.Rect? = null
+        // Poll against observed launcher accessibility and screenshot state, never a fixed delay.
+        // UiAutomation events wake the poll when Launcher3 redraws after a mode transition.
+        val automation = interactiveUiAutomation()
         while (SystemClock.uptimeMillis() < deadline) {
             if (!launcherEntryVisible()) {
                 previous = null
-                SystemClock.sleep(250L)
-                continue
+            } else {
+                val frame = screenshot()
+                if (frame == null) {
+                    lastScan = "UiAutomation returned no screenshot; ${describeFocus()}"
+                } else {
+                    val box = lapisIcon(frame)
+                    if (box != null && previous != null && near(box, previous)) {
+                        android.util.Log.i("ATLAS_LAPIS", "launcher icon at $box (dark=$dark)")
+                        return frame
+                    }
+                    frame.recycle()
+                    previous = box
+                }
             }
-            val frame = screenshot()
-            if (frame == null) {
-                lastScan = "UiAutomation returned no screenshot; ${describeFocus()}"
-                SystemClock.sleep(250L)
-                continue
+            // Block on launcher state updates instead of sleeping for an assumed redraw time.
+            // A missed event only delays the next inspection; the deadline remains authoritative.
+            val remaining = deadline - SystemClock.uptimeMillis()
+            if (remaining > 0) {
+                try {
+                    automation.executeAndWaitForEvent(
+                        {}, { event ->
+                            event.packageName?.toString() == "com.android.launcher3"
+                        }, minOf(remaining, 250L)
+                    )
+                } catch (_: java.util.concurrent.TimeoutException) {
+                    // No matching event in this interval; inspect the actual screen again.
+                }
             }
-            val box = lapisIcon(frame)
-            if (box != null && previous != null && near(box, previous)) {
-                android.util.Log.i("ATLAS_LAPIS", "launcher icon at $box (dark=$dark)")
-                return frame
-            }
-            frame.recycle()
-            previous = box
-            SystemClock.sleep(250L)
         }
         android.util.Log.i("ATLAS_LAPIS", "no stable launcher icon: $lastScan")
         return null
     }
-
     private fun near(a: android.graphics.Rect, b: android.graphics.Rect) =
         abs(a.left - b.left) <= 6 && abs(a.top - b.top) <= 6 && abs(a.right - b.right) <= 6 && abs(a.bottom - b.bottom) <= 6
 
