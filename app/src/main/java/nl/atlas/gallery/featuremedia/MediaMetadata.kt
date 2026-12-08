@@ -169,14 +169,14 @@ fun MediaRecord.presentationCacheKeyOrNull(
  * [presentationCacheKeyOrNull] for this item and epoch is null.
  */
 internal fun MediaRecord.presentationCacheKeyPrefixOrNull(
-    catalogueEpoch: Long, editorRevision: Long = 0L
+    catalogueEpoch: Long, editorRevision: Long = 0L, mediaUri: String = uri
 ): String? {
     if (catalogueEpoch < 0L || editorRevision < 0L) return null
     val version = providerVersion?.takeIf { it.isNotBlank() } ?: return null
     if (generationModified <= 0L) return null
     return buildString(160) {
         append("atlas-media-v2|")
-        for (part in listOf(uri, volumeName, isVideo.toString(), id.toString(), version)) {
+        for (part in listOf(mediaUri, volumeName, isVideo.toString(), id.toString(), version)) {
             append(part.length).append(':').append(part).append('|')
         }
         append(generationModified).append('|').append(sizeBytes).append('|')

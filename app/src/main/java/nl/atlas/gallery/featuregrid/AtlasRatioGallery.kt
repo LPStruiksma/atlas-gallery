@@ -64,6 +64,7 @@ import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.MediaRecord
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import nl.atlas.gallery.featureorganization.DragSelectRange
@@ -411,10 +412,17 @@ fun AtlasRatioGallery(
                     ) {
                         for (inRow in 0 until row.mediaCount) {
                             val media = items[row.firstMediaIndex + inRow]
+                            val mediaUri = remember(media) { media.uri }
                             val selecting = selectedMediaUris != null && onMediaToggle != null
-                            val isSelected = selecting && media.uri in selectedMediaUris.orEmpty()
+                            val isSelected = selecting && mediaUri in selectedMediaUris.orEmpty()
                             val cellWidth = with(density) { row.cellWidthsPx[inRow].toDp() }
                             val cellHeight = with(density) { row.heightPx.toDp() }
+                            val handleClick = {
+                                // Live state at click time: never open mid-selection.
+                                val toggle = toggleCurrent
+                                if (selectionCurrent != null && toggle != null) toggle(media)
+                                else currentOpen(media)
+                            }
                             Box(
                                 // #504: square-cornered, no placeholder box; the
                                 // photo fills its cell edge to edge (Samsung look).
@@ -422,22 +430,23 @@ fun AtlasRatioGallery(
                                     .clipToBounds()
                                     // The pointer long press belongs to the list's drag
                                     // detector; TalkBack gets the same start as an action.
-                                    .then(if (onSelectionChange != null && !selecting) Modifier.semantics {
-                                        onLongClick("Select ${media.name}") {
-                                            selectionChangeCurrent?.invoke(
-                                                selectionCurrent.orEmpty() + media.uri)
+                                    // Labels stay inside semantics so flings do not build them per frame (#1216).
+                                    .semantics {
+                                        onClick(label = if (selecting) "Select ${media.name}"
+                                            else "Open ${media.name}") {
+                                            handleClick()
                                             true
                                         }
-                                    } else Modifier)
-                                    .clickable(onClickLabel = if (selecting) "Select ${media.name}"
-                                        else "Open ${media.name}") {
-                                        // Live state at click time: never open mid-selection.
-                                        val toggle = toggleCurrent
-                                        if (selectionCurrent != null && toggle != null) toggle(media)
-                                        else currentOpen(media)
+                                        if (onSelectionChange != null && !selecting) {
+                                            onLongClick("Select ${media.name}") {
+                                                selectionChangeCurrent?.invoke(
+                                                    selectionCurrent.orEmpty() + mediaUri)
+                                                true
+                                            }
+                                        }
+                                        if (selecting) selected = isSelected
                                     }
-                                    .then(if (selecting) Modifier.semantics { selected = isSelected }
-                                        else Modifier)
+                                    .clickable(onClick = handleClick)
                                     .testTag("atlas-ratio-media-${media.id}-${if (media.isVideo) "video" else "photo"}")
                             ) {
                                 // Physical tile bounds, rather than a fixed 900 px decode,
@@ -448,13 +457,13 @@ fun AtlasRatioGallery(
                                 )
                                 // Only cells planned without a provider ratio ask
                                 // for the decoded size; the rest stay callback-free.
-                                val needsRatio = !learned.containsKey(media.uri) &&
-                                    currentAspect(media) == null
+                                val needsRatio = currentAspect(media) == null &&
+                                    !learned.containsKey(mediaUri)
                                 MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop,
                                     requestPixels,
                                     onImageSize = if (!needsRatio) null else { w, h ->
-                                        learnedRatioOrNull(w, h)?.let { learned[media.uri] = it }
-                                    }, gridTile = true)
+                                        learnedRatioOrNull(w, h)?.let { learned[mediaUri] = it }
+                                    }, gridTile = true, mediaUri = mediaUri)
                                 if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd).padding(6.dp))
                                 // Samsung: every tile shows its circle while selecting.
                                 if (selecting) SelectionCheckCircle(isSelected,
