@@ -8,4 +8,5 @@ motion-tour-open-search
 motion-tour-selection
 motion-tour-open-sort
 motion-tour-settings-back
+motion-tour-video-seek
 motion-tour-story-start
