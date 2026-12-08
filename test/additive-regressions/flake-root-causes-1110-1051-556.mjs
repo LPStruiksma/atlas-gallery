@@ -23,7 +23,7 @@ test('error dialogs are off and the launcher record is printed before any instal
   // The launcher's render-context crash (ReferenceQueueDaemon) is an am_crash, not an ANR.
   assert.ok(shell.includes("am_crash.*com[.]android[.]launcher3"), "launcher crashes are in the excerpt");
   assert.match(shell, /dumpsys activity exit-info com\.android\.launcher3/);
-  assert.match(shell, /connected_status=\$\?\nlauncher_anr_report_1110 "after the suite"/);
+  assert.match(shell, /connected_status=\$\?\nviewer_diag_1632_stop\nlauncher_anr_report_1110 "after the suite"/);
 });
 
 test('the launcher guard only reports and restarts: it can never fail or skip the suite', () => {
