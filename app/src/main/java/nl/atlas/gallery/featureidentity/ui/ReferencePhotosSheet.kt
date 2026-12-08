@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -305,7 +304,6 @@ internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, ma
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(personPhotos, key = { it.id }) { photo ->
-                            val chosen = pick.chosen.any { it.first.id == photo.id }
                             SwapPickPhotoTile(photo, pick.chosen, machine, Modifier.width(84.dp))
                         }
                     }
@@ -333,7 +331,6 @@ internal fun ChoosePhotosSheet(state: SwapPersonUiState, pick: SwapPickState, ma
                         contentPadding = PaddingValues(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         items(visiblePhotos, key = { it.id }) { photo ->
-                            val chosen = pick.chosen.any { it.first.id == photo.id }
                             SwapPickPhotoTile(photo, pick.chosen, machine, Modifier.fillMaxWidth())
                         }
                     }
