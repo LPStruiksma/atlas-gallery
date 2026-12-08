@@ -50,6 +50,15 @@ class ViewerReturnAdmissionTest {
             request, opened, 0, grant, false, "photos"))
     }
 
+    @Test fun nearestPreviousNeighbourWinsOverMoreDistantNextItem() {
+        val opened = listOf(media(1), media(2), media(3), media(4), media(5), media(6))
+        val current = listOf(media(6), media(1))
+        val request = PendingViewerReturn(opened, opened[2].uri, 0, grant, "photos")
+        // Previous id 1 is two steps away; next id 6 is three steps away.
+        assertEquals(1, resolveViewerReturnIndexOrNull(
+            request, current, 0, grant, true, "photos"))
+    }
+
     @Test fun noSurvivingNeighbourKeepsTheGridAtItsPriorPosition() {
         val opened = listOf(media(1), media(2))
         val request = PendingViewerReturn(opened, opened[1].uri, 0, grant, "photos")
