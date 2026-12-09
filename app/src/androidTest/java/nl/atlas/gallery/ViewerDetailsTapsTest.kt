@@ -82,7 +82,7 @@ class ViewerDetailsTapsTest {
         // This contract complements the real MediaStore/emulator journey.
         val neighbour = photo.copy(id = 1654L,
             uri = "content://synthetic-atlas-test/images/1654",
-            displayName = "Second photo.jpg")
+            name = "Second photo.jpg")
         var route by mutableStateOf(false)
         var selected by mutableStateOf<MediaRecord?>(null)
 
