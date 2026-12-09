@@ -89,4 +89,37 @@ class Sys1AlbumPinJourneyTest {
             }
         }
     }
+
+    /** Shortcut transport round-trips the exact grant-scoped key and rejects bad launches. */
+    @Test fun shortcutIntentUsesStableAlbumIdentity() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val key = nl.atlas.gallery.featurealbums.AlbumBucketKey("external_primary", "Pictures/Synthetic/")
+        val intent = nl.atlas.gallery.featurealbums.AlbumShortcuts.launchIntent(context, key)
+        assertEquals(nl.atlas.gallery.featurealbums.AlbumShortcuts.ACTION_OPEN_ALBUM, intent.action)
+        assertEquals(key, nl.atlas.gallery.featurealbums.AlbumShortcuts.routeFrom(intent))
+
+        val missingPath = android.content.Intent(intent).apply {
+            removeExtra(nl.atlas.gallery.featurealbums.AlbumShortcuts.EXTRA_PATH)
+        }
+        org.junit.Assert.assertNull(nl.atlas.gallery.featurealbums.AlbumShortcuts.routeFrom(missingPath))
+        val traversal = android.content.Intent(intent).apply {
+            putExtra(nl.atlas.gallery.featurealbums.AlbumShortcuts.EXTRA_PATH, "../Other/")
+        }
+        org.junit.Assert.assertNull(nl.atlas.gallery.featurealbums.AlbumShortcuts.routeFrom(traversal))
+        val wrongAction = android.content.Intent(intent).apply { action = android.content.Intent.ACTION_VIEW }
+        org.junit.Assert.assertNull(nl.atlas.gallery.featurealbums.AlbumShortcuts.routeFrom(wrongAction))
+    }
+
+    /** A shortcut route must wait for the media publication requested on launch. */
+    @Test fun shortcutPublicationRequiresFreshGrantBoundEpoch() {
+        org.junit.Assert.assertFalse(
+            nl.atlas.gallery.featurealbums.AlbumShortcuts.publicationIsFreshForShortcut(6L, 7L)
+        )
+        org.junit.Assert.assertTrue(
+            nl.atlas.gallery.featurealbums.AlbumShortcuts.publicationIsFreshForShortcut(7L, 7L)
+        )
+        org.junit.Assert.assertTrue(
+            nl.atlas.gallery.featurealbums.AlbumShortcuts.publicationIsFreshForShortcut(8L, 7L)
+        )
+    }
 }
