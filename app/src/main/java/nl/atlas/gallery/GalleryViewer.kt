@@ -1185,7 +1185,8 @@ private fun GalleryViewerSnapshot(
                         if (onPrint != null && access == ViewerAccess.LIBRARY && !current.isVideo)
                             DropdownMenuItem(
                                 text = { Text("Print") },
-                                modifier = Modifier.testTag("atlas-viewer-print"),
+                                modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
+                                    .testTag("atlas-viewer-print"),
                                 onClick = { aiEditMenuOpen = false; onPrint(current) })
                     }
                 }

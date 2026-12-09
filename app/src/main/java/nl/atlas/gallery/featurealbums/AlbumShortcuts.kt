@@ -33,6 +33,14 @@ internal object AlbumShortcuts {
         }
     }
 
+    /** Largest centred square inside a width x height image (no stretching). */
+    data class SquareCrop(val left: Int, val top: Int, val side: Int)
+
+    fun squareCrop(width: Int, height: Int): SquareCrop {
+        val side = minOf(width, height).coerceAtLeast(1)
+        return SquareCrop((width - side) / 2, (height - side) / 2, side)
+    }
+
     /** A shortcut waits for the grant-bound publication requested by the current Activity. */
     fun publicationIsFreshForShortcut(publicationEpoch: Long, requiredTicket: Long): Boolean =
         publicationEpoch >= requiredTicket
@@ -89,7 +97,10 @@ internal object AlbumShortcuts {
                     }
                 }
             }?.let { bitmap ->
-                val scaled = Bitmap.createScaledBitmap(bitmap, 192, 192, true)
+                // Centre-crop to a square first: scaling a 4:3 cover straight to 192x192 squashes it.
+                val crop = squareCrop(bitmap.width, bitmap.height)
+                val square = Bitmap.createBitmap(bitmap, crop.left, crop.top, crop.side, crop.side)
+                val scaled = Bitmap.createScaledBitmap(square, 192, 192, true)
                 Icon.createWithBitmap(scaled)
             } ?: Icon.createWithResource(context, nl.atlas.gallery.R.mipmap.ic_launcher)
             val title = album.title.ifBlank { "Album" }

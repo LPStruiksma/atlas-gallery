@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -76,12 +77,18 @@ class Sys1AlbumPinJourneyTest {
                     LocalDensity provides Density(density.density, 2f)
                 ) {
                     AtlasGalleryTheme(dark = dark) {
-                        AtlasAlbumCard(
-                            album = album,
-                            onOpen = { opens++ },
-                            mediaFilter = AlbumMediaFilter.VIDEOS,
-                            onPinAlbum = { requests += it }
-                        )
+                        // A themed page, so the dark capture is dark end to end.
+                        androidx.compose.material3.Surface(
+                            modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                            color = androidx.compose.material3.MaterialTheme.colorScheme.background
+                        ) {
+                            AtlasAlbumCard(
+                                album = album,
+                                onOpen = { opens++ },
+                                mediaFilter = AlbumMediaFilter.VIDEOS,
+                                onPinAlbum = { requests += it }
+                            )
+                        }
                     }
                 }
             }
