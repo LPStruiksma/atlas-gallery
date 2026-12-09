@@ -344,6 +344,7 @@ fun LocalSearchControls(
                 onClick = { onFiltersChange(filters.copy(quickFacet = null)) },
                 label = { Text(filters.quickFacet.name.replace('_', ' ').lowercase()
                     .replaceFirstChar { it.titlecase() } + " ×") },
+                shape = SearchChipShape,
                 modifier = Modifier.padding(horizontal = 16.dp)
                     .testTag("atlas-search-quick-facet-remove"))
         }
