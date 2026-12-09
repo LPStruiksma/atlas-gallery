@@ -64,6 +64,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
+import nl.atlas.gallery.LocalPerfA1DebugWitness
 import nl.atlas.gallery.LocalPerfA1PhotoDraw
 import nl.atlas.gallery.MediaRecord
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -205,7 +206,7 @@ fun AtlasRatioGallery(
                 learnedGeneration = size
             }
         }
-        val traceStartupPlan = allowFirstViewportPrefix && dayMode && LocalPerfA1PhotoDraw.current != null
+        val traceStartupPlan = allowFirstViewportPrefix && dayMode && LocalPerfA1DebugWitness.current
         LaunchedEffect(catalogEpoch, planInputs, learnedGeneration) {
             fun tracePlan(phase: String, planned: Int = 0) {
                 if (traceStartupPlan) android.util.Log.i("ATLAS_PICTURES_PHASE",
@@ -395,9 +396,9 @@ fun AtlasRatioGallery(
             // Observe the decoded tile, not the moment a planner publishes a list.
             // Only the instrumented Pictures subtree supplies a parent witness.
             val planPhotoDraw: ((Long) -> Unit)? = if (parentPhotoDraw != null &&
-                allowFirstViewportPrefix && dayMode) { epoch ->
+                traceStartupPlan) { epoch ->
                 parentPhotoDraw(epoch)
-                if (epoch == catalogueEpoch && planDrawLogged.compareAndSet(false, true)) {
+                if (epoch == publicationEpoch && planDrawLogged.compareAndSet(false, true)) {
                     val stage = if (completePlan) "full" else "prefix"
                     val anchorIndex = ready.rows.getOrNull(state.firstVisibleItemIndex)?.firstMediaIndex ?: -1
                     android.util.Log.i("ATLAS_PICTURES_PLAN",

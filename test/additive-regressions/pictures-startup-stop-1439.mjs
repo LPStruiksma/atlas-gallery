@@ -399,9 +399,10 @@ test('incremental timeline anchor uses measured vertical content padding without
 test('cold day diagnostics distinguish committed projection, planner readiness and cancellation from decoded draw', () => {
   const host = main();
   const rows = ratio();
-  assert.match(host, /if \(perfA1Probe != null && tab == 0 && albumRoute == null && originalProportions\)/);
+  // #1045 installs the probe in every build: phase logs follow the debug witness only.
+  assert.match(host, /if \(perfA1Probe\?\.debugWitness == true && tab == 0 && albumRoute == null && originalProportions\)/);
   assert.match(host, /ATLAS_PICTURES_PHASE[\s\S]*phase=projection[\s\S]*cached=\$\{publishedGallery.fromCache\}[\s\S]*sort_pending=\$sortPending[\s\S]*visible=\$\{visible.size\}/);
-  assert.match(rows, /val traceStartupPlan = allowFirstViewportPrefix && dayMode && LocalPerfA1PhotoDraw.current != null/);
+  assert.match(rows, /val traceStartupPlan = allowFirstViewportPrefix && dayMode && LocalPerfA1DebugWitness.current/);
   assert.match(rows, /tracePlan\("start"\)[\s\S]*planDayRowsFirstViewport/);
   assert.match(rows, /currentLayoutReady\(prefix\)\s+tracePlan\("prefix_ready", prefix.mediaCount\)/);
   assert.match(rows, /currentLayoutReady\(computed\)\s+tracePlan\("full_ready", computed.mediaCount\)/);
@@ -482,4 +483,21 @@ test('day-row zoom requests carry the publication epoch the host checks them aga
     host.indexOf('onCompactGridRequested = { request ->'));
   assert.match(call, /publicationEpoch = publishedGallery\.epoch,/);
   assert.match(host, /request\.isCurrentFor\(publishedGallery\.epoch,/);
+});
+
+test('always-on #1045 probe keeps tile draws cheap and startup logs debug-only', () => {
+  const host = main();
+  const rows = ratio();
+  assert.match(host, /val wantsDraws: Boolean get\(\) = !reported && !stopped && !closed && photosActive/);
+  const witness = host.slice(host.indexOf('val photoDraw: (Long) -> Unit = photoDraw@'),
+    host.indexOf('CompositionLocalProvider(LocalPerfA1PhotoDraw provides photoDraw'));
+  // A warm return bumps drawGeneration; reading it in each tile's draw scope redraws them.
+  assert.match(witness, /perfA1Probe\.drawGeneration < 0/);
+  // No grant binder calls once the probe has reported.
+  assert.ok(witness.indexOf('if (!perfA1Probe.wantsDraws) return@photoDraw') <
+    witness.indexOf('readGalleryMediaGrant(context)'));
+  assert.match(host, /perfA1Probe\.debugWitness && java\.io\.File\(context\.noBackupFilesDir,/);
+  assert.match(host, /if \(debugWitness\) Log\.i\("ATLAS_PICTURES_PHASE",/);
+  assert.match(host, /if \(debugWitness\) Log\.i\("ATLAS_PERF_A1",\s*"event=cached_draw pid=\$\{android\.os\.Process\.myPid\(\)\} confirmed_by_ticket=/);
+  assert.match(rows, /if \(epoch == publicationEpoch && planDrawLogged\.compareAndSet/);
 });
