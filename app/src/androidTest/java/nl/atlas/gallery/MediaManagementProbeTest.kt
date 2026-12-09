@@ -1,7 +1,6 @@
 package nl.atlas.gallery
 
 import android.app.Activity
-import android.app.Instrumentation
 import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Intent
@@ -55,8 +54,6 @@ class MediaManagementProbeTest {
         try {
             val pending = make()
             record(operation, "pendingIntent", pending)
-            val monitor = instrumentation.addMonitor(
-                "com.android.permissioncontroller.permission.ui.GrantPermissionsActivity", null, false)
             try {
                 // Activity result and any OS confirmation are both evidence.
                 val activity = instrumentation.startActivitySync(
@@ -65,10 +62,10 @@ class MediaManagementProbeTest {
                 activity.execute(pending, operation)
                 instrumentation.waitForIdleSync()
                 record(operation, "result", activity.resultLog)
-                record(operation, "dialogMonitorHits", monitor.hits)
+                record(operation, "dialogShown", "not-observable-from-this-activity")
                 activity.finish()
             } finally {
-                instrumentation.removeMonitor(monitor)
+                // The exact result is emitted by ProbeResultActivity.
             }
         } catch (e: Throwable) {
             Log.e(tag, "api=${Build.VERSION.SDK_INT} operation=$operation exception", e)
