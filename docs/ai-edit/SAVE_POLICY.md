@@ -173,3 +173,5 @@ transaction; the durable journal retains uncertain history and permits only
 proven local finalization. The full recovery/Undo/reopen and both-editor
 rendered matrix is required by #1159; do not treat the policy as evidence
 that the matrix has passed.
+
+The shared EDIT-3 save path also applies its location preference to standard GPS properties in carried XMP, in addition to EXIF GPS tags. Its recovery conflicts may have no identifiable URI or observed digest if a journal is corrupt; see [editor save recovery](../editor/SAVE.md#recovery-diagnostics-and-location-opt-out). This does not change the separate AI Edit path until EDIT-5 adopts the shared saver.
