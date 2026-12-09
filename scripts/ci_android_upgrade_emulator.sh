@@ -917,51 +917,49 @@ retry_summary="ui-evidence/retry-summary.txt"
 mkdir -p ui-evidence
 printf 'ATLAS_RETRY initial-status %s\n' "$connected_status" > "$retry_summary"
 if [[ "$connected_status" != "0" ]]; then
-  # A failure in a test file this change touches is never replayed (R-MERGE-11).
+  # Initial Gradle failure always remains red; replay is only diagnostic.
   retry_selectors="$(python3 scripts/ci_android_retry_methods.py \
     app/build/outputs/androidTest-results/connected . upgrade-baseline)" || retry_selectors=""
   if [[ -z "$retry_selectors" ]]; then
-    echo "ATLAS_RETRY ineligible: no complete 1..5 failed-method selection"
-    echo "ATLAS_RETRY result FAIL ineligible" >> "$retry_summary"
+    echo "ATLAS_RETRY ineligible: no complete 1..5 failed-method selection" | tee -a "$retry_summary"
   else
     mapfile -t retry_methods <<< "$retry_selectors"
-    printf 'ATLAS_RETRY first-failure %s\n' "${retry_methods[@]}" | tee -a "$retry_summary"
     for retry_method in "${retry_methods[@]}"; do
+      printf 'ATLAS_RETRY first-failure method=%s\n' "$retry_method" | tee -a "$retry_summary"
       echo "::warning::ATLAS_RETRY first failure $retry_method; one retry follows"
     done
-    # connectedDebugAndroidTest removes its APKs; reinstall the exact same
-    # candidate and test APKs. Capture the complete native runner output.
     retry_capture="$RUNNER_TEMP/atlas-connected-retry-shard-${SHARD_INDEX}.txt"
     retry_install=0
     adb install -r "$NEW" || retry_install=$?
     if [[ "$retry_install" == "0" ]]; then
       adb install -r "$TEST" || retry_install=$?
     fi
+    replay_pass=0
     if [[ "$retry_install" == "0" ]]; then
       retry_csv="$(IFS=,; echo "${retry_methods[*]}")"
       retry_exit=0
       adb shell am instrument -w -r -e class "$retry_csv" "$RUNNER" \
         > "$retry_capture" 2>&1 || retry_exit=$?
       cat "$retry_capture"
-      # AndroidJUnitRunner must report precisely the selected successful
-      # tests and no failure. An empty or partial invocation is not a pass.
+      # Normalize adb CRLF and require the complete selected test count.
       if [[ "$retry_exit" == "0" ]] &&
-        grep -Eq "^OK \\(${#retry_methods[@]} tests?\\)\\r?$" "$retry_capture" &&
+        tr -d '\r' < "$retry_capture" | grep -Eq "^OK \(${#retry_methods[@]} tests?\)$" &&
         ! grep -Eq "^FAILURES!!!|^INSTRUMENTATION_FAILED:|^Error in " "$retry_capture"; then
-        connected_status=0
+        replay_pass=1
       fi
     else
-      echo "ATLAS_RETRY reinstall failed (exit $retry_install)"
+      echo "ATLAS_RETRY reinstall failed (exit $retry_install)" | tee -a "$retry_summary"
     fi
     for retry_method in "${retry_methods[@]}"; do
-      if [[ "$connected_status" == "0" ]]; then
-        printf 'ATLAS_RETRY result PASS %s\n' "$retry_method" | tee -a "$retry_summary"
+      if [[ "$replay_pass" == "1" ]]; then
+        printf 'ATLAS_RETRY first-failure method=%s replay=pass\n' "$retry_method" | tee -a "$retry_summary"
       else
-        printf 'ATLAS_RETRY result FAIL %s\n' "$retry_method" | tee -a "$retry_summary"
+        printf 'ATLAS_RETRY first-failure method=%s replay=fail\n' "$retry_method" | tee -a "$retry_summary"
       fi
     done
   fi
 fi
+# Retain the first Gradle result regardless of the diagnostic retry.
 if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi
 # #1051: positive evidence that the platform frame reporter stalled, from the
 # app's own four diagnostic snapshots for one PID. Everything else (no
