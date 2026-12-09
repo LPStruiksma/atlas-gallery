@@ -1811,7 +1811,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Pictures may retain an old display snapshot during a grant refresh (#505).
     // Collections names and strips must wait for the fresh grant-bound publication.
     val collectionsGrant = currentCollectionsGrant(publishedGallery, grants, awaitingScopedRefresh)
-    val collectionProjectionActive = (collectionsLandingOpen || collectionsVisited) && collectionsGrant != null
+    val collectionProjectionActive = (collectionsLandingOpen || collectionsVisited || tab == 2) && collectionsGrant != null
     val collectionCards = rememberAsyncReviewedPeopleCards(
         media, people, collectionsGrant.orEmpty(),
         active = collectionProjectionActive,
@@ -4815,6 +4815,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // plans. Keep this composable mounted across deltas
                             // so it can preserve the visible media scroll anchor.
                             key(if (albumRoute == null) "photos-timeline" else CatalogSourceKey(visible)) {
+                                val atlasEpoch = publishedGallery.epoch
                                 AtlasTimelineGallery(
                                     items = visible,
                                     sort = when (sort.key) {
@@ -4831,6 +4832,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     busy = busy || sortPending || albumSelectionPending || scopedPending,
                                     catalogueEpoch = publishedGallery.epoch,
                                     preserveScrollOnIncremental = publishedGallery.incremental && albumRoute == null,
+                                    picturesAtlasAccess = if (albumRoute == null && !scopedActive) ({
+                                        galleryAccessCurrent() && publishedGallery.epoch == atlasEpoch &&
+                                            readGalleryMediaGrant(context) == grants
+                                    }) else null,
                                     onDisplayedSlots = { timelineDisplayed = it },
                                     header = if (headerScrollsWithGrid) ({
                                         Box(Modifier.fillMaxWidth().background(DeepBg)) {
@@ -5497,7 +5502,19 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                             Column(Modifier.fillMaxSize()) {
                             AtlasCollectionsSections(AtlasCollectionsSection.PEOPLE, onSelectCollectionsSection)
+                            val currentImportedRows = currentReviewedPeopleCollectionRowsOrNull(
+                                collectionCards?.projection, media, people,
+                                collectionsGrant, hiddenAlbums)
+                            val currentNativeRows = discoveryHost.currentNativeCollectionsRows(
+                                nativeProjection, media, roster, collectionsGrant, hiddenAlbums)
                             PeopleHomeScreen(
+                                importedPhotoRows = currentImportedRows.orEmpty()
+                                    .associate { it.personId to it.photos },
+                                nativePhotoRows = currentNativeRows.orEmpty()
+                                    .associate { it.person to it.photos },
+                                photoPreview = { photo, previewModifier ->
+                                    MediaPreview(photo, previewModifier, ContentScale.Fit, 400)
+                                },
                                 sortChoice = peopleSortChoice,
                                 onSortChoice = { choice ->
                                     peopleSortChoice = choice
