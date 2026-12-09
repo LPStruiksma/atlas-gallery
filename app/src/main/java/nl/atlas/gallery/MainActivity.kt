@@ -4092,8 +4092,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerUri != null && viewerItems != null -> listOf(
             GestureTips.Kind.VIEWER_DETAILS,
             GestureTips.Kind.VIEWER_CLOSE,
-            GestureTips.Kind.VIEWER_ZOOM,
-            GestureTips.Kind.VIDEO_SCRUB)
+            GestureTips.Kind.VIEWER_ZOOM) + if (viewerItems?.firstOrNull { it.uri == viewerUri }?.isVideo == true) {
+                listOf(GestureTips.Kind.VIDEO_SCRUB)
+            } else {
+                emptyList()
+            }
         declutterFolder != null -> listOf(GestureTips.Kind.CLEAN_UP)
         tab == 1 && albums.isNotEmpty() -> listOf(GestureTips.Kind.ALBUM_REORDER)
         tab == 0 && batchSelection != null -> listOf(
