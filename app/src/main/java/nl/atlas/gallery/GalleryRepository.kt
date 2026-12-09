@@ -705,8 +705,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     // HIDE-1 (#585): the Hidden set is read in the same IO pass as the cached
     // catalogue and published just before it, so the first cached grid frame can
     // draw already filtered. Null still means "unknown" (fail-closed in the UI).
-    private val _hiddenPrefetch = MutableStateFlow<Set<String>?>(null)
-    internal val hiddenPrefetch = _hiddenPrefetch.asStateFlow()
+    internal val hiddenLive = nl.atlas.gallery.featurepersistence.HiddenLiveSet()
+    internal val hiddenPrefetch = hiddenLive.keys
 
     init {
         application.contentResolver.registerContentObserver(
@@ -739,7 +739,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) { null }
-            if (hidden != null) _hiddenPrefetch.value = hidden
+            hiddenLive.seedFromDisk(hidden)
             val cached = read ?: return@launch
             val current = _publishedInventory.value
             val liveGrant = readGalleryMediaGrant(getApplication<Application>())

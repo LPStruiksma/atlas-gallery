@@ -1485,7 +1485,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // published. Unread or unreadable means "unknown", which shows nothing
     // rather than revealing hidden media; the read is retried, never guessed.
     val hiddenStore = remember { HiddenMediaStore(context.applicationContext) }
-    var hiddenKeys by remember { mutableStateOf<Set<String>?>(null) }
+    // Starts from the ViewModel's live set, so recreation (rotation, theme) keeps
+    // every committed hide/unhide instead of re-reading a stale snapshot.
+    var hiddenKeys by remember { mutableStateOf<Set<String>?>(vm.hiddenLive.keys.value) }
     // Read alongside the cached catalogue (GalleryViewModel), so a cold start's
     // cached first frame is not held back by a separate Hidden read.
     val prefetchedHidden by vm.hiddenPrefetch.collectAsState()
@@ -1497,7 +1499,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         var attempt = 0
         while (hiddenKeys == null) {
             val read = withContext(Dispatchers.IO) { hiddenStore.readOrNull() }
-            if (hiddenKeys == null) hiddenKeys = read
+            vm.hiddenLive.seedFromDisk(read)
+            if (hiddenKeys == null) hiddenKeys = vm.hiddenLive.keys.value
             if (hiddenKeys == null) {
                 if (attempt++ == 0) Toast.makeText(context,
                     "Couldn't load hidden items. Try again.", Toast.LENGTH_SHORT).show()
@@ -3335,6 +3338,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
             hiddenKeys = if (hide) HiddenMedia.withHidden(current, changed)
                 else HiddenMedia.withoutHidden(current, changed)
+            // The ViewModel's live set survives recreation; keep it equal to this one.
+            hiddenKeys?.let { vm.hiddenLive.committed(it) }
             reconcileHiddenViewer()
             // A committed membership change invalidates already-resolved search
             // results, not just future queries over the newly filtered list.

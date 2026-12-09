@@ -8,6 +8,25 @@ import android.database.sqlite.SQLiteOpenHelper
 import nl.atlas.gallery.MediaRecord
 
 /**
+ * HIDE-1 (#585): the process-wide live Hidden set, owned by the ViewModel so it
+ * survives Activity recreation. A disk read only seeds it while it is unknown;
+ * every committed hide/unhide replaces it. A new composition (rotation, theme
+ * change) therefore starts from the latest committed set, never a stale read.
+ */
+class HiddenLiveSet {
+    private val _keys = kotlinx.coroutines.flow.MutableStateFlow<Set<String>?>(null)
+    val keys: kotlinx.coroutines.flow.StateFlow<Set<String>?> = _keys
+
+    /** A disk read result; ignored once a set is known (a commit may be newer). */
+    fun seedFromDisk(read: Set<String>?) {
+        if (read != null) _keys.compareAndSet(null, read)
+    }
+
+    /** The set after a committed write. Always wins. */
+    fun committed(set: Set<String>) { _keys.value = set }
+}
+
+/**
  * HIDE-1 (#585): the app-level Hidden set. A hidden item is only a stored media
  * key; no file is moved, renamed, encrypted or changed in MediaStore, and other
  * apps still see the file. This is a presentation filter, not protection.
