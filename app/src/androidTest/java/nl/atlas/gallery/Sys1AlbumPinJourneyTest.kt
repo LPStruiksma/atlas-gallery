@@ -87,7 +87,9 @@ class Sys1AlbumPinJourneyTest {
             }
             rule.onNodeWithTag("atlas-album-card").assertExists()
                 .performTouchInput { longClick() }
-            rule.onNodeWithTag("atlas-album-pin-shortcut").assertExists().performClick()
+            rule.onNodeWithTag("atlas-album-pin-shortcut").assertExists()
+            saveUiEvidence("sys1-1595-pin-menu-font200-${if (dark) "dark" else "light"}.png") { rule.waitForIdle() }
+            rule.onNodeWithTag("atlas-album-pin-shortcut").performClick()
             rule.runOnIdle {
                 assertEquals("dark=$dark", listOf(album), requests)
                 assertEquals("dark=$dark", 0, opens)
