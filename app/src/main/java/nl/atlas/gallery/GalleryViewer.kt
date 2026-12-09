@@ -71,6 +71,8 @@ import androidx.compose.ui.graphics.Color
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuremedia.AnimatedViewerImage
+import nl.atlas.gallery.featuremedia.AnimatedPlayToggle
+import nl.atlas.gallery.featuremedia.rememberAnimatedViewerState
 import nl.atlas.gallery.featuremedia.AnimatedImageBadge
 import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1761,6 +1763,7 @@ private fun PhotoPage(
                 forceFresh = forceFresh, refreshRevision = imageRevision)
             Icon(Icons.Filled.PlayArrow, "Video preview", Modifier.size(72.dp), tint = Color.White)
         } else {
+            val animatedState = rememberAnimatedViewerState(media.uri)
             // Input, size and semantics modifiers MUST precede graphicsLayer:
             // modifiers after a scaling layer receive inverse-transformed
             // (scaled-down) pointer coordinates. That made a zoomed photo
@@ -2059,11 +2062,19 @@ private fun PhotoPage(
                     value = isAnimatedMedia(context, media)
                 }
                 if (animationCandidate && focused && fullResolution) {
-                    AnimatedViewerImage(media, Modifier.fillMaxSize())
+                    AnimatedViewerImage(media, animatedState, Modifier.fillMaxSize())
                 }
                 // Inside the zoom layer, so the box follows pinch and pan.
                 if (faceBoxes.isNotEmpty()) FaceHighlightOverlay(faceBoxes,
                     viewerOrientedSize(media, decodedSize))
+            }
+            // #1590: outside the zoom layer and above the filmstrip and action pill
+            // (the video controls' slot), clear of the system navigation bar.
+            if (chromeVisible) {
+                AnimatedPlayToggle(animatedState, Modifier.align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                    .padding(bottom = 164.dp))
             }
         }
     }

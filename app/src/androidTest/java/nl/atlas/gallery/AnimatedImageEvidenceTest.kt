@@ -12,6 +12,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,11 +68,22 @@ class AnimatedImageReducedMotionEvidenceTest {
             compose.exists(toggle and hasAnyDescendantText("Play animation"), useUnmergedTree = true)
         }
         compose.awaitScreenStill("anim-1590-reduced-play")
+        // In the viewer chrome above the filmstrip: never under the system navigation bar.
+        val button = compose.onNode(toggle, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val strip = compose.onNode(hasTestTag("atlas-filmstrip"), useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        check(button.bottom <= strip.top) { "Play animation $button overlaps the filmstrip $strip" }
+        check(button.height >= 48.dp) { "Play animation target $button is under 48 dp" }
         saveUiEvidence("anim-1590-reduced-motion-play-dark.png")
         compose.tap(toggle) {
             compose.exists(toggle and hasAnyDescendantText("Pause animation"), useUnmergedTree = true)
         }
-        saveUiEvidence("anim-1590-reduced-motion-pause-dark.png")
+        compose.awaitScreenStill("anim-1590-reduced-pause")
+        saveUiEvidence("anim-1590-reduced-motion-pause-dark.png") {
+            check(compose.exists(toggle and hasAnyDescendantText("Pause animation"), useUnmergedTree = true)) {
+                "Pause animation label not shown at capture"
+            }
+        }
     }
 }
 

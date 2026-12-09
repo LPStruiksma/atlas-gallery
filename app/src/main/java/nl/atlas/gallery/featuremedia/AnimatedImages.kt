@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -345,22 +347,46 @@ private fun decodeAnimated(context: Context, media: MediaRecord): AnimatedImageD
     }
 }
 
+/**
+ * Shared by the photo (inside the zoom layer) and its reduced-motion toggle
+ * (viewer chrome, outside the zoom layer), so the control never scales with
+ * the photo or sits under the system navigation bar (#1590 review).
+ */
+@Stable
+class AnimatedViewerState internal constructor() {
+    internal var drawable by mutableStateOf<AnimatedImageDrawable?>(null)
+    internal var requested by mutableStateOf(false)
+    internal var reduced by mutableStateOf(false)
+    /** True while a decoded animation waits on the user's explicit Play. */
+    val showsToggle: Boolean get() = reduced && drawable != null
+}
+
+@Composable
+fun rememberAnimatedViewerState(uri: String): AnimatedViewerState = remember(uri) { AnimatedViewerState() }
+
 /** The caller mounts only the single settled foreground item. */
 @Composable
-internal fun AnimatedViewerImage(media: MediaRecord, modifier: Modifier = Modifier) {
+internal fun AnimatedViewerImage(media: MediaRecord, state: AnimatedViewerState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    var drawable by remember(media.uri) { mutableStateOf<AnimatedImageDrawable?>(null) }
-    var requested by remember(media.uri) { mutableStateOf(false) }
     var foreground by remember(owner) { mutableStateOf(
         owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     val reduced = motionDisabled(context)
+    SideEffect { state.reduced = reduced }
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, _ ->
             foreground = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    // Unmounted (page lost focus): the chrome toggle must not outlive the animation.
+    DisposableEffect(state) {
+        onDispose {
+            state.drawable?.stop()
+            state.drawable = null
+            state.requested = false
+        }
     }
     // A canceled decode must not publish after focus/lifecycle leaves this page.
     LaunchedEffect(media.uri, foreground) {
@@ -369,37 +395,49 @@ internal fun AnimatedViewerImage(media: MediaRecord, modifier: Modifier = Modifi
                 decodeAnimated(context.applicationContext, media)
             }
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            drawable = loaded
+            state.drawable = loaded
         } else {
-            drawable?.stop()
-            drawable = null
-            requested = false
+            state.drawable?.stop()
+            state.drawable = null
+            state.requested = false
         }
     }
-    val playing = foreground && (!reduced || requested) && drawable != null
+    val drawable = state.drawable
+    val playing = foreground && (!reduced || state.requested) && drawable != null
     DisposableEffect(drawable, playing) {
         if (playing) drawable?.start() else drawable?.stop()
         onDispose { drawable?.stop() }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
-        val image = drawable
-        if (image != null) {
+        if (drawable != null) {
             AndroidView(factory = { android.widget.ImageView(it).apply {
                 scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
                 contentDescription = "Animated image"
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             } }, update = {
                 it.contentDescription = "Animated image"
-                it.setImageDrawable(image)
+                it.setImageDrawable(drawable)
             },
                 modifier = Modifier.fillMaxSize().testTag("atlas-animation-playing"))
         }
-        if (reduced && image != null) {
-            TextButton(onClick = { requested = !requested },
-                modifier = Modifier.align(Alignment.BottomCenter).sizeIn(minWidth = 48.dp,
-                    minHeight = 48.dp).testTag("atlas-animation-toggle")) {
-                Text(if (requested) "Pause animation" else "Play animation")
-            }
-        }
+    }
+}
+
+/**
+ * Reduced motion: the explicit "Play animation" opt-in. The caller places it in
+ * the viewer chrome above the filmstrip and action pill, clear of the system bars.
+ * White on the viewer scrim (the viewer ground is black in both themes), 48 dp.
+ */
+@Composable
+fun AnimatedPlayToggle(state: AnimatedViewerState, modifier: Modifier = Modifier) {
+    if (!state.showsToggle) return
+    TextButton(onClick = { state.requested = !state.requested },
+        colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+        modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(AtlasTokens.Colors.Viewer.Scrim)
+            .testTag("atlas-animation-toggle")) {
+        Text(if (state.requested) "Pause animation" else "Play animation",
+            style = MaterialTheme.typography.labelLarge)
     }
 }
