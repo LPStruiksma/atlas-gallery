@@ -9,6 +9,7 @@ const details = read('app/src/main/java/nl/atlas/gallery/ViewerDetailsSheet.kt')
 const viewer = read('app/src/main/java/nl/atlas/gallery/GalleryViewer.kt');
 const host = read('app/src/main/java/nl/atlas/gallery/MainActivity.kt');
 const instrumented = read('app/src/androidTest/java/nl/atlas/gallery/ViewerDetailsTapsTest.kt');
+const journey = read('app/src/androidTest/java/nl/atlas/gallery/ViewerDetailsFolderJourneyTest.kt');
 
 test('Path navigation is a dedicated accessible 48dp target with no external action', () => {
     assert.match(details, /testTag\("atlas-details-open-folder"\)/);
@@ -33,4 +34,12 @@ test('Copy long-press writes the full value, respects Android system clipboard n
     assert.match(details, /onLongClick\(label = "Copy"\)/);
     assert.match(details, /if \(!actionsEnabled \|\| value\.isBlank\(\)\) return/);
     assert.match(instrumented, /fun longPressCopiesFullNameAndExposesCopyAction/);
+});
+
+test('Folder route is proven in the real MainActivity, and copy is not a click', () => {
+    assert.match(journey, /createAndroidComposeRule<MainActivity>\(\)/);
+    assert.match(journey, /fun openFolderFromDetailsThenBackPeelsEachRouteInOrder/);
+    assert.match(journey, /onBackPressedDispatcher\.onBackPressed\(\)/);
+    assert.doesNotMatch(details, /combinedClickable\(\s*onClick = \{\}/);
+    assert.match(details, /detectTapGestures\(onLongPress = \{ onCopy\(value\) \}\)/);
 });

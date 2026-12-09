@@ -8,7 +8,8 @@ import android.content.ClipboardManager
 import android.widget.Toast
 import android.provider.MediaStore
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -215,15 +216,16 @@ internal fun ViewerDetailsContent(
             Text("Details", color = muted, style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(12.dp))
             capture?.let {
+                val headline = remember(it) {
+                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                        .format(Date(it))
+                }
                 Text(
-                    remember(it) {
-                        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                            .format(Date(it))
-                    },
+                    headline,
                     style = MaterialTheme.typography.headlineSmall,
+                    // Copies exactly the text on screen.
                     modifier = Modifier.testTag("atlas-details-capture-date")
-                        .then(if (actionsEnabled) Modifier.combinedClickable(
-                            onClick = {}, onLongClick = { copyValue(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))) }) else Modifier)
+                        .copyOnLongPress(actionsEnabled, headline, ::copyValue)
                 )
                 Spacer(Modifier.height(16.dp))
             }
@@ -318,6 +320,16 @@ internal fun ViewerDetailsSurface(
 /** Quiet Frame viewer ground: the details continue the viewer's black. */
 internal val VIEWER_DETAILS_GROUND = Color.Black
 
+/**
+ * Long-press copy that leaves the value plain text: no click action, so TalkBack
+ * does not announce a button with a do-nothing double-tap. The custom "Copy"
+ * action is the non-gesture route.
+ */
+private fun Modifier.copyOnLongPress(enabled: Boolean, value: String, onCopy: (String) -> Unit): Modifier =
+    if (!enabled) this else this
+        .pointerInput(value) { detectTapGestures(onLongPress = { onCopy(value) }) }
+        .semantics { onLongClick(label = "Copy") { onCopy(value); true } }
+
 @Composable
 private fun ViewerDetailRow(
     label: String, value: String, actionsEnabled: Boolean = false,
@@ -337,10 +349,7 @@ private fun ViewerDetailRow(
             Text(value, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f, fill = false)
-                    .then(if (copy) Modifier.combinedClickable(
-                        onClick = {}, onLongClick = { onCopy(value) })
-                        .semantics { onLongClick(label = "Copy") { onCopy(value); true } }
-                    else Modifier)
+                    .copyOnLongPress(copy, value, onCopy)
                     .testTag("atlas-details-value-$label"))
             if (onOpen != null) {
                 IconButton(onClick = onOpen, modifier = Modifier
