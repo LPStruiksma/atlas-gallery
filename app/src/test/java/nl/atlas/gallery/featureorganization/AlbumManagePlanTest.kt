@@ -70,7 +70,7 @@ class AlbumManagePlanTest {
 
     @Test fun trashAndRenameRejectMalformedPhysicalPaths() {
         val paths = listOf("", "/", "Pictures/Trip", "/Pictures/Trip/",
-            "Pictures//Trip/", "Pictures/../Trip/", "Pictures/./Trip/", "Pictures\\\\Trip/")
+            "Pictures//Trip/", "Pictures/../Trip/", "Pictures/./Trip/", "Pictures\\Trip/")
         paths.forEach { path ->
             val bad = available.copy(bucket = source.copy(relativePath = path))
             val records = listOf(media(1, path = path))
