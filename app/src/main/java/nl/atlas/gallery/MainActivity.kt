@@ -4100,7 +4100,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         insightsOpen || collectionsLandingOpen || visualIndexOpen ||
         provenanceDetailsOpen || peopleNumbersOpen || peopleReviewOpen ||
         hiddenPeopleOpen || needsSplittingOpen || hiddenNeedsSplittingOpen ||
-        trashPreflightPending || aiEditSourceUri != null || swapPersonSourceUri != null
+        trashPreflightPending || aiEditSourceUri != null || swapPersonSourceUri != null ||
+        WindowInsets.isImeVisible
     LaunchedEffect(tipScreen, tipBlocked, gestureTipTick, selectionResults.current) {
         displayedGestureTip = null
         if (tipScreen == null || tipBlocked || selectionResults.current != null) return@LaunchedEffect
