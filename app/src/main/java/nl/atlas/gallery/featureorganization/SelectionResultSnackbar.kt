@@ -17,6 +17,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -164,6 +167,53 @@ fun SelectionResultSnackbarHost(messages: SelectionResultMessages, modifier: Mod
                     ) { Text(action.label) }
                 }
             }
+        }
+    }
+}
+
+
+/** A lower-priority, one-line hint in the existing result slot, never a second overlay. */
+@Composable
+fun GestureTipInSelectionSlot(
+    messages: SelectionResultMessages,
+    tip: String?,
+    onActuallyShown: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (messages.current != null) {
+        SelectionResultSnackbarHost(messages, modifier)
+        return
+    }
+    if (tip == null) return
+    // Only the attached visible slot consumes persistent tip eligibility.
+    androidx.compose.runtime.SideEffect(onActuallyShown)
+    LaunchedEffect(tip) {
+        delay(4_000L)
+        onDismiss()
+    }
+    Box(
+        modifier.fillMaxWidth().padding(
+            start = SelectionResultSideMargin, end = SelectionResultSideMargin,
+            bottom = SelectionResultBarClearance),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = SelectionResultMaxWidth)
+                .testTag("atlas-gesture-tip")
+                .clickable(onClick = onDismiss)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface
+        ) {
+            Text(
+                text = tip,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
+                    .testTag("atlas-gesture-tip-text"),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
