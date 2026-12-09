@@ -702,6 +702,12 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     // share, or cache and scan would each hold a full copy of the library.
     private var cachedInventoryLoad: Job? = null
 
+    // HIDE-1 (#585): the Hidden set is read in the same IO pass as the cached
+    // catalogue and published just before it, so the first cached grid frame can
+    // draw already filtered. Null still means "unknown" (fail-closed in the UI).
+    private val _hiddenPrefetch = MutableStateFlow<Set<String>?>(null)
+    internal val hiddenPrefetch = _hiddenPrefetch.asStateFlow()
+
     init {
         application.contentResolver.registerContentObserver(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, mediaObserver
@@ -720,14 +726,21 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
      */
     private fun loadCachedInventory() {
         cachedInventoryLoad = viewModelScope.launch {
-            val cached = try {
+            var hidden: Set<String>? = null
+            val read = try {
                 withContext(Dispatchers.IO) {
+                    hidden = try {
+                        nl.atlas.gallery.featurepersistence.HiddenMediaStore(getApplication<Application>())
+                            .use { it.readOrNull() }
+                    } catch (_: Exception) { null }
                     val readContext = currentCoroutineContext()
                     inventoryCache.read { readContext.ensureActive() }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) { null } ?: return@launch
+            } catch (_: Exception) { null }
+            if (hidden != null) _hiddenPrefetch.value = hidden
+            val cached = read ?: return@launch
             val current = _publishedInventory.value
             val liveGrant = readGalleryMediaGrant(getApplication<Application>())
             if (mayShowCachedGalleryInventory(current, liveGrant, mediaAccessRevoked,

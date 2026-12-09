@@ -1486,10 +1486,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // rather than revealing hidden media; the read is retried, never guessed.
     val hiddenStore = remember { HiddenMediaStore(context.applicationContext) }
     var hiddenKeys by remember { mutableStateOf<Set<String>?>(null) }
+    // Read alongside the cached catalogue (GalleryViewModel), so a cold start's
+    // cached first frame is not held back by a separate Hidden read.
+    val prefetchedHidden by vm.hiddenPrefetch.collectAsState()
+    LaunchedEffect(prefetchedHidden) {
+        val prefetched = prefetchedHidden
+        if (hiddenKeys == null && prefetched != null) hiddenKeys = prefetched
+    }
     LaunchedEffect(hiddenStore) {
         var attempt = 0
         while (hiddenKeys == null) {
-            hiddenKeys = withContext(Dispatchers.IO) { hiddenStore.readOrNull() }
+            val read = withContext(Dispatchers.IO) { hiddenStore.readOrNull() }
+            if (hiddenKeys == null) hiddenKeys = read
             if (hiddenKeys == null) {
                 if (attempt++ == 0) Toast.makeText(context,
                     "Couldn't load hidden items. Try again.", Toast.LENGTH_SHORT).show()
@@ -1501,8 +1509,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // albums, all search, People covers, Stories, Photo DNA, Declutter), so the
     // one shared filter is applied exactly here. Identity is preserved when
     // nothing is hidden (callers compare catalogue references).
-    val media = remember(CatalogSourceKey(allMedia), hiddenKeys) {
-        val hidden = hiddenKeys
+    val media = remember(CatalogSourceKey(allMedia), hiddenKeys, prefetchedHidden) {
+        val hidden = hiddenKeys ?: prefetchedHidden
         if (hidden == null) emptyList() else HiddenMedia.visible(allMedia, hidden)
     }
     if (perfA1Probe != null) {
