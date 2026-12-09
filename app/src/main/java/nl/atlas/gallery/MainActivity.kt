@@ -4095,7 +4095,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         else -> null
     }
     val tipBlocked = confirmNamesExport || pendingNamesImport != null ||
-        addToAlbumOpen || newAlbumOpen || renameAlbumOpen || batchOperating
+        addToAlbumOpen || newAlbumOpen || renameAlbumOpen || batchOperating ||
+        albumPicker != null || hideAlbumsOpen || storiesOpen || photoDnaOpen ||
+        insightsOpen || collectionsLandingOpen || visualIndexOpen ||
+        provenanceDetailsOpen || peopleNumbersOpen || peopleReviewOpen ||
+        hiddenPeopleOpen || needsSplittingOpen || hiddenNeedsSplittingOpen ||
+        trashPreflightPending || aiEditSourceUri != null || swapPersonSourceUri != null
     LaunchedEffect(tipScreen, tipBlocked, gestureTipTick, selectionResults.current) {
         displayedGestureTip = null
         if (tipScreen == null || tipBlocked || selectionResults.current != null) return@LaunchedEffect
