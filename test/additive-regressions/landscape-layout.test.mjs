@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+const root = new URL("../../", import.meta.url);
+const source = path => readFileSync(new URL(path, root), "utf8");
+
+test("LAND-1: landscape square-grid columns derive from measured safe viewport", () => {
+  const helper = source("app/src/main/java/nl/atlas/gallery/featuregrid/LandscapeGridColumns.kt");
+  assert.match(helper, /fun landscapeGridColumns\(/);
+  assert.match(helper, /portraitColumns/);
+  assert.match(helper, /viewportWidthPx/);
+  assert.match(helper, /viewportHeightPx/);
+  assert.match(helper, /coerceAtLeast\(portraitColumns\)/);
+  const feature = source("app/src/main/java/nl/atlas/gallery/featuregrid/AtlasFeatureGrid.kt");
+  const timeline = source("app/src/main/java/nl/atlas/gallery/featuregrid/AtlasTimelineGallery.kt");
+  assert.match(feature, /landscapeGridColumns\(/);
+  assert.match(timeline, /landscapeGridColumns\(/);
+});
+
+test("LAND-1: landscape viewer has one measured bottom control band, no elevated video row", () => {
+  const viewer = source("app/src/main/java/nl/atlas/gallery/GalleryViewer.kt");
+  assert.match(viewer, /atlas-viewer-bottom-chrome/);
+  assert.match(viewer, /landscapeChrome/);
+  assert.match(viewer, /STRIP_ITEM_WIDTH \* 3/);
+  assert.match(viewer, /atlas-viewer-action-slab/);
+  assert.match(viewer, /atlas-filmstrip-ring/);
+  assert.doesNotMatch(viewer, /bottom = 164\.dp/);
+});
+
+test("LAND-1: approved landscape contract is documented", () => {
+  assert.match(source("docs/design/QUIET_FRAME.md"), /## Landscape/);
+});
