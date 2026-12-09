@@ -281,7 +281,12 @@ fun AtlasSystemBarIcons(dark: Boolean) {
  * is shown; leaving it restores the icons for the surrounding theme.
  */
 @Composable
-fun AtlasDarkRoute(content: @Composable () -> Unit) {
+fun AtlasDarkRoute(
+    // FLOW-3 (#593): the viewer passes Transparent and draws its own ground,
+    // so the positioned grid can show through while a photo is dragged home.
+    pageColor: Color = AtlasPageColor,
+    content: @Composable () -> Unit
+) {
     val outerDark = LocalAtlasDark.current
     val view = LocalView.current
     DisposableEffect(view, outerDark) {
@@ -298,7 +303,7 @@ fun AtlasDarkRoute(content: @Composable () -> Unit) {
         // surrounding page's, which is near-black under the light theme.
         Surface(
             Modifier.fillMaxSize(),
-            color = AtlasPageColor,
+            color = pageColor,
             contentColor = MaterialTheme.colorScheme.onBackground,
             content = content
         )
