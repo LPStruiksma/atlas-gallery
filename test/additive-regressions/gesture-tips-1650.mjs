@@ -38,5 +38,5 @@ test('timeline day-select completion is wired only to the day-header action', ()
   assert.match(timeline, /onDayGroupSelection:\s*\(\(\) -> Unit\)\? = null/);
   assert.match(timeline, /selectionChangeCurrent\?\.invoke\(toggleGroup\([\s\S]*?dayGroupSelectionCurrent\?\.invoke\(\)/);
   const mainTimeline = main.slice(main.indexOf('AtlasTimelineGallery('), main.indexOf('AtlasFeatureGrid(', main.indexOf('AtlasTimelineGallery(')));
-  assert.match(mainTimeline, /onDayGroupSelection\s*=\s*\{\s*completeGesture\(GestureTips\.Kind\.DAY_SELECT\)/);
+  assert.match(mainTimeline, /onDayGroupSelection\s*=\s*\{[\s\S]*?accepted\s*=\s*batchSelection[\s\S]*?accepted\.isCurrentFor\(visible, publishedGallery\.epoch, true\)[\s\S]*?completeGesture\(GestureTips\.Kind\.DAY_SELECT\)/);
 });
