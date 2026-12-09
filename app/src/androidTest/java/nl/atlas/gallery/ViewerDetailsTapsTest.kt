@@ -4,8 +4,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -72,4 +76,59 @@ class ViewerDetailsTapsTest {
             .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
         rule.runOnIdle { assertNull(opened) }
     }
+    @Test fun folderMemberBackJourneyRetainsOriginAndDetails() {
+        // Synthetic host-route state: the underlying Details node remains mounted
+        // while the indexed-folder grid and then its selected photo are shown.
+        // This contract complements the real MediaStore/emulator journey.
+        val neighbour = photo.copy(id = 1654L,
+            uri = "content://synthetic-atlas-test/images/1654",
+            displayName = "Second photo.jpg")
+        var route by mutableStateOf(false)
+        var selected by mutableStateOf<MediaRecord?>(null)
+
+        rule.setContent {
+            AtlasGalleryTheme {
+                Box(Modifier.fillMaxSize()) {
+                    ViewerDetailsContent(photo, loadMetadata = false,
+                        onOpenFolder = { route = true },
+                        modifier = Modifier.fillMaxSize())
+                    if (route) {
+                        Box(Modifier.fillMaxSize().testTag("atlas-details-folder-album")) {
+                            androidx.compose.material3.Button(
+                                onClick = { selected = neighbour },
+                                modifier = Modifier.testTag("atlas-test-open-member")
+                            ) {
+                                androidx.compose.material3.Text("Second photo")
+                            }
+                        }
+                    }
+                    if (selected != null) {
+                        Box(Modifier.fillMaxSize().testTag("atlas-details-folder-photo")) {
+                            androidx.compose.material3.Button(
+                                onClick = { selected = null },
+                                modifier = Modifier.testTag("atlas-test-back-to-folder")
+                            ) {
+                                androidx.compose.material3.Text("Back to folder")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        rule.onNodeWithTag("atlas-details-open-folder", useUnmergedTree = true)
+            .performScrollTo().performClick()
+        rule.onNodeWithTag("atlas-details-folder-album").assertExists()
+        rule.onNodeWithTag("atlas-test-open-member").performClick()
+        rule.onNodeWithTag("atlas-details-folder-photo").assertExists()
+        rule.runOnIdle { assertEquals(neighbour, selected) }
+
+        rule.onNodeWithTag("atlas-test-back-to-folder").performClick()
+        rule.onNodeWithTag("atlas-details-folder-album").assertExists()
+        rule.onNodeWithTag("atlas-details-folder-photo").assertDoesNotExist()
+        rule.runOnIdle { route = false }
+        rule.onNodeWithTag("atlas-details-open-folder", useUnmergedTree = true).assertExists()
+        rule.runOnIdle { assertNull(selected) }
+    }
+
 }
