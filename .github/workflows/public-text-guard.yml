@@ -153,13 +153,13 @@ jobs:
               for page in json.loads((base / (name + ".json")).read_text()):
                   for record in page:
                       records.append((kind, record))
-          # Read newest 100 across all text-bearing records; report a precise
-          # item URL, kind and source line without ever echoing the matched data.
-          records = sorted(records, key=lambda pair: pair[1].get("updated_at") or pair[1].get("created_at") or "", reverse=True)[:100]
+          # Preserve the title/body and the newest 100 discussion entries.
+          # Report a precise item URL, kind and source line, never the matched data.
+          records = [records[0]] + sorted(records[1:], key=lambda pair: pair[1].get("updated_at") or pair[1].get("created_at") or "", reverse=True)[:100]
           with (base / "discussion.jsonl").open("w") as out:
               for kind, record in records:
-                  text = (record.get("title", "") + "\\n" if kind == "issue" else "") + (record.get("body") or "")
-                  out.write(json.dumps({"text": text, "source": kind + " " + record.get("html_url", "")}) + "\\n")
+                  text = (record.get("title", "") + "\n" if kind == "issue" else "") + (record.get("body") or "")
+                  out.write(json.dumps({"text": text, "source": kind + " " + record.get("html_url", "")}) + "\n")
           PY
           python3 - "$RUNNER_TEMP" <<'PY'
           import json, pathlib, sys
@@ -176,6 +176,7 @@ jobs:
           count=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["count"])' "$RUNNER_TEMP/findings.json")
           if [ "$count" -gt 0 ]; then
             echo "hit=1" >> "$GITHUB_OUTPUT"
+            echo "::error::Public text guard found $count possible personal-data pattern(s) in this item's current discussion."
           else
             echo "hit=0" >> "$GITHUB_OUTPUT"
           fi
@@ -188,22 +189,12 @@ jobs:
         run: |
           python3 - "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/findings.json" > "$RUNNER_TEMP/comment.md" <<'PY'
           import json, sys
-          event = json.load(open(sys.argv[1]))
           found = json.load(open(sys.argv[2]))
-          item = event.get("comment") or event.get("review") or event.get("pull_request") or event.get("issue") or {}
-          author = (item.get("user") or {}).get("login") or (event.get("sender") or {}).get("login") or ""
-          where = found["findings"][0]["source"]
-          link = item.get("html_url") or ""
-          lines = sorted({(f["label"], f["line"]) for f in found["findings"]}, key=lambda x: (x[1], x[0]))
-          hits = "\n".join(f"- {label}, line {line}" for label, line in lines)
-          print(f"Public text guard: the {where} {link} may contain personal data.\n")
-          print(hits + "\n")
-          print(
-              (f"@{author}, " if author else "")
-              + "this repository is public. Please edit the text to remove it; the edit history stays visible,"
-              " so the owner may also delete the old revision. If the value is synthetic, add"
-              " `guard: allow-public` to that line. The matched text is not repeated here."
-          )
+          first = found["findings"][0]
+          lines = sorted({(f["source"], f["label"], f["line"]) for f in found["findings"]}, key=lambda x: (x[0], x[2], x[1]))
+          print("Public text guard found possible personal data in this item:\\n")
+          print("\\n".join(f"- {source}: {label}, line {line}" for source, label, line in lines))
+          print("\\nPlease edit the source text (including older comments where applicable). Edit history remains visible. Synthetic values may use `guard: allow-public` on their line; matched content is not reproduced.")
           PY
           gh api "repos/$REPO/issues/$NUMBER/comments" -F "body=@$RUNNER_TEMP/comment.md" > /dev/null
           gh api "repos/$REPO/issues/$NUMBER/labels" -f "labels[]=leak-check" > /dev/null
