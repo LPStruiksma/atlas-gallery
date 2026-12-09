@@ -68,6 +68,22 @@ class AlbumManagePlanTest {
                 "Spring", emptySet(), emptySet(), 2_000))
     }
 
+    @Test fun invalidConsentLimitNeverCreatesAnAcceptedPlan() {
+        val records = listOf(media(1))
+        for (limit in listOf(0, -1)) {
+            assertEquals(AlbumManageDecision.Refused(AlbumManageRefusal.TOO_MANY_ITEMS),
+                planAlbumRename(available, records, "Spring", emptySet(), emptySet(), limit))
+            assertEquals(AlbumManageDecision.Refused(AlbumManageRefusal.TOO_MANY_ITEMS),
+                planAlbumTrash(available, records, limit))
+        }
+    }
+
+    @Test fun membershipRecheckRejectsDuplicateObservedItems() {
+        val records = listOf(media(1), media(2))
+        val plan = accepted(planAlbumTrash(available, records, 2_000))
+        assertFalse(albumManageMembershipCurrent(plan, listOf(media(1), media(1))))
+    }
+
     @Test fun neverSilentlyChunksConsentBeyondPlatformLimit() {
         val records = (1L..2_001L).map { media(it) }
         assertEquals(AlbumManageDecision.Refused(AlbumManageRefusal.TOO_MANY_ITEMS),
