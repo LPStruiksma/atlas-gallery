@@ -268,7 +268,7 @@ fun AtlasSearch(
         var field by remember { mutableStateOf(TextFieldValue(query, selection = TextRange(query.length))) }
         var lastEmitted by remember { mutableStateOf<String?>(null) }
         // Parent echoes must not reset a user-placed caret or selection.
-        if (field.text != query && query != lastEmitted) {
+        if (field.text != query && (query != lastEmitted || query.isEmpty())) {
             field = TextFieldValue(query, selection = TextRange(query.length))
         }
         OutlinedTextField(
@@ -502,7 +502,7 @@ internal fun AtlasHeaderSearchBar(
     }
     var field by remember { mutableStateOf(TextFieldValue(query, selection = TextRange(query.length))) }
     var lastEmitted by remember { mutableStateOf<String?>(null) }
-    if (field.text != query && query != lastEmitted) {
+    if (field.text != query && (query != lastEmitted || query.isEmpty())) {
         field = TextFieldValue(query, selection = TextRange(query.length))
     }
     val colors = MaterialTheme.colorScheme
@@ -550,7 +550,13 @@ internal fun AtlasHeaderSearchBar(
             )
             if (query.isNotEmpty()) {
                 IconButton(
-                    onClick = { onQueryChange(""); focus.requestFocus(); keyboard?.show() },
+                    onClick = {
+                        field = TextFieldValue("", selection = TextRange.Zero)
+                        lastEmitted = ""
+                        onQueryChange("")
+                        focus.requestFocus()
+                        keyboard?.show()
+                    },
                     modifier = Modifier.testTag("atlas-search-clear")
                 ) { Icon(Icons.Filled.Close, contentDescription = "Clear search") }
             } else {
