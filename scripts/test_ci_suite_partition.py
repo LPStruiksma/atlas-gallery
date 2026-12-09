@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from ci_suite_partition import PREFIX, SHARD_COUNT, inventory, load_weights, measure, partition, verify
+from ci_suite_partition import MEMORY_HEAVY, PREFIX, SHARD_COUNT, inventory, load_weights, measure, partition, verify
 
 
 def raw(items):
@@ -44,6 +44,18 @@ class SuitePartitionTest(unittest.TestCase):
         self.assertEqual(alone, {"nl.test.Slow"})
         # Unmeasured classes fall back to method count x default; still deterministic.
         self.assertEqual(bins, partition(set(reversed(sorted(many | slow | rest))), weights))
+
+    def test_memory_heavy_classes_spread_across_shards(self):
+        heavy = sorted(MEMORY_HEAVY)
+        tests = {(cls, "test") for cls in heavy} | {(f"nl.test.R{i}", "test") for i in range(40)}
+        # Make the heavy classes cheap so pure time balancing would stack them.
+        weights = (1000, {**{cls: 1 for cls in heavy}, **{f"nl.test.R{i}": 50000 for i in range(40)}})
+        bins = partition(tests, weights)
+        counts = sorted(len(b & MEMORY_HEAVY) for b in bins)
+        self.assertEqual(counts, [len(heavy) // SHARD_COUNT] * SHARD_COUNT
+                         if len(heavy) % SHARD_COUNT == 0 else counts)
+        self.assertLessEqual(max(counts) - min(counts), 1)
+        self.assertEqual(bins, partition(set(reversed(sorted(tests))), weights))
 
     def test_committed_weights_and_measure(self):
         per_method, classes = load_weights()

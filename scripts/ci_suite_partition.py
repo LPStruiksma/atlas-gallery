@@ -12,6 +12,22 @@ CLASS = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+")
 SHARD_COUNT = 4
 PREFIX = "ATLAS-android-UI-evidence-shard-"
 WEIGHTS = Path(__file__).with_name("ci_suite_weights.json")
+# Classes that grow the shared instrumentation process by hundreds of MB.
+# Each shard runs its classes in one app process, and on PR run 48357597172
+# (head 762ede6, both attempts) the shard that drew five of these was killed
+# by lowmemorykiller at its last class (1.04 GB RSS + 1.58 GB swap, #1760),
+# while the same suite split two-and-three passed. They are spread one per
+# shard before the time-balanced fill.
+MEMORY_HEAVY = frozenset({
+    "nl.atlas.gallery.FaceIndexStoreScaleAndroidTest",
+    "nl.atlas.gallery.FaceSearchCorpusAndroidTest",
+    "nl.atlas.gallery.GalleryInventoryHeapStressTest",
+    "nl.atlas.gallery.PeopleLibraryScaleAndroidTest",
+    "nl.atlas.gallery.PeopleProjectionHeapAndroidTest",
+    "nl.atlas.gallery.PhotoDnaMediaStoreCrashScaleTest",
+    "nl.atlas.gallery.PhotoDnaScaleAndroidTest",
+    "nl.atlas.gallery.benchmark.FaceScanThroughputBenchmarkTest",
+})
 
 
 def require(condition, message):
@@ -94,9 +110,17 @@ def partition(tests, weights=None):
 
     bins = [set() for _ in range(SHARD_COUNT)]
     loads = [0] * SHARD_COUNT
-    # Greedy longest class first onto the least-loaded shard; class name and
-    # shard index break ties. Integer milliseconds keep it reproducible.
-    for cls in sorted(classes, key=lambda c: (-cost(c), c)):
+    heavy = [0] * SHARD_COUNT
+    # Memory-heavy classes first, each onto the shard holding the fewest of
+    # them, then the least-loaded one.
+    for cls in sorted(classes.keys() & MEMORY_HEAVY, key=lambda c: (-cost(c), c)):
+        index = min(range(SHARD_COUNT), key=lambda i: (heavy[i], loads[i], i))
+        bins[index].add(cls)
+        loads[index] += cost(cls)
+        heavy[index] += 1
+    # Then greedy longest class first onto the least-loaded shard; class name
+    # and shard index break ties. Integer milliseconds keep it reproducible.
+    for cls in sorted(classes.keys() - MEMORY_HEAVY, key=lambda c: (-cost(c), c)):
         index = min(range(SHARD_COUNT), key=lambda i: (loads[i], i))
         bins[index].add(cls)
         loads[index] += cost(cls)
