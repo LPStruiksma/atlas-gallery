@@ -3,7 +3,11 @@ package nl.atlas.gallery.featurealbums
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
+import nl.atlas.gallery.MediaRecord
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -50,10 +54,28 @@ abstract class CollectionsRosterEvidenceJourney(
         .around(S24DisplayRule()).around(DisplayPrefsRule(dark, fontScale)).around(compose)
 
     @Test fun countRecentAndScopedSearchKeepPhotoFirstRowsLazy() {
+        // Real-shaped dates (2025, one day apart) so rows show a plausible date, not 1970.
+        val day = 86_400_000L
+        val base = 1_748_779_200_000L // 2025-06-01 12:00 UTC
         val profiles = (1L..500L).map { id ->
             PeopleProfileUi(id, "Synthetic member $id", id.toInt(), id.toInt(),
-                firstAppearanceMs = 1L, mostRecentAppearanceMs = 501L - id)
+                firstAppearanceMs = base - 500L * day,
+                mostRecentAppearanceMs = base - id * day)
         }
+        // Up to four synthetic photos per person, mixed portrait/landscape, so the
+        // evidence shows the photo strip instead of "No photo previews".
+        val shapes = listOf(3000 to 4000, 4000 to 3000, 3000 to 3000, 4000 to 3000)
+        val photoRows = profiles.associate { profile ->
+            profile.personId to (0 until 4).map { n ->
+                val (w, h) = shapes[n]
+                MediaRecord(id = profile.personId * 10 + n,
+                    uri = "content://synthetic/roster/${profile.personId}/$n",
+                    name = "IMG_SYNTH_${profile.personId}_$n.jpg", relativePath = "DCIM/Camera/",
+                    sizeBytes = 1_000_000L, takenAtMillis = base - profile.personId * day - n * 3_600_000L,
+                    isVideo = false, widthPixels = w, heightPixels = h)
+            }
+        }
+        val swatches = listOf(Color(0xFF5B7DB1), Color(0xFFB98A5E), Color(0xFF6E9C76), Color(0xFF9A6FA8))
         val sort = mutableStateOf(PeopleSortChoice(PeopleSortKey.MEDIA_COUNT, true))
         val opened = mutableListOf<Long>()
         compose.setContent {
@@ -61,7 +83,11 @@ abstract class CollectionsRosterEvidenceJourney(
                 PeopleHomeScreen(
                     state = PeopleHomeUiState(profiles = profiles),
                     onOpenProfile = { opened += it },
-                    sortChoice = sort.value, onSortChoice = { sort.value = it }
+                    sortChoice = sort.value, onSortChoice = { sort.value = it },
+                    importedPhotoRows = photoRows,
+                    photoPreview = { photo, modifier ->
+                        Box(modifier.background(swatches[(photo.id % 10).toInt() % swatches.size]))
+                    }
                 )
             }
         }

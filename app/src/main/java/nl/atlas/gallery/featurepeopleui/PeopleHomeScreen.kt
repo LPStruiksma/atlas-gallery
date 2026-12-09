@@ -351,15 +351,16 @@ private fun UnnamedGroupTile(
     nativePortrait: @Composable (NativeFaceObservationId) -> Unit,
     modifier: Modifier
 ) {
-    Column(
+    // Full-width list row: a 64 dp face, not a screen-wide circle (#1725 review).
+    Row(
         modifier = modifier
             .then(if (onOpenReview != null) Modifier.clickable { onOpenReview() } else Modifier)
             .testTag("atlas-people-unnamed"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        PortraitCircle { nativePortrait(tile.face) }
-        Text("Add name", style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+        Box(Modifier.width(64.dp)) { PortraitCircle { nativePortrait(tile.face) } }
+        Text("Add name", style = MaterialTheme.typography.titleMedium, maxLines = 1,
             overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
