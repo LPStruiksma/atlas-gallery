@@ -96,6 +96,8 @@ jobs:
           python3 scripts/ci_emulator_scope.py --rev "${MERGE_SHA}" < "$paths_file" >> "$GITHUB_OUTPUT"
       - name: Verify preview signing trust boundary before Gradle
         run: python3 -m unittest discover -s .github/tests -p 'test_preview_signing_boundary.py'
+      - name: Test API 35 splash navigation diagnostic contract
+        run: python3 -m unittest discover -s scripts -p 'test_splash_nav_diagnostic_contract.py' -v
       - name: Validate release source contract before Android SDK setup
         run: |
           python3 scripts/verify_contract.py
