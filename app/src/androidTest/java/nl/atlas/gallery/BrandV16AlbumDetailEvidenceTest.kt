@@ -136,7 +136,7 @@ abstract class BrandV16AlbumDetailEvidence(private val dark: Boolean) {
         // the full card (cover + multi-line label). Tap the visible cover,
         // as a person would, rather than the obscured card midpoint.
         compose.onAllNodes(fixtureAlbum).onFirst().performTouchInput {
-            click(Offset(size.width / 2f, size.width / 2f))
+            click(center)
         }
         compose.waitForNode(hasTestTag("atlas-header-title") and
             hasText("ATLAS-Theme-Fixture", substring = true))
