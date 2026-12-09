@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -25,6 +29,7 @@ import nl.atlas.gallery.featureaiedit.save.AiEditLineageStore
 import nl.atlas.gallery.featureaiedit.save.AiEditDetails
 import nl.atlas.gallery.featureaiedit.save.aiEditDetailsFor
 import nl.atlas.gallery.featuredesign.darkGalleryColors
+import nl.atlas.gallery.featuredesign.AtlasTokens
 
 internal data class ViewerDimensions(val width: Int, val height: Int)
 
@@ -168,8 +173,7 @@ internal fun ViewerDetailsContent(
     val displayedDimensions = dimensions ?: media.takeIf {
         it.widthPixels > 0 && it.heightPixels > 0
     }?.let { ViewerDimensions(it.widthPixels, it.heightPixels) }
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val capture = viewerCaptureDateMillis(facts, metadata)
+        val capture = viewerCaptureDateMillis(facts, metadata)
     val cameraRows = if (media.isVideo) emptyList() else viewerCameraRows(metadata)
     val videoRows = if (media.isVideo) {
         viewerVideoRows(metadata, media.durationMillis)
@@ -179,7 +183,8 @@ internal fun ViewerDetailsContent(
             .padding(horizontal = 24.dp)
             .padding(top = 20.dp, bottom = 36.dp)
     ) {
-            Text("Details", color = muted, style = MaterialTheme.typography.labelLarge)
+            Text("Details", color = AtlasTokens.Colors.Dark.BrandText,
+                style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(12.dp))
             capture?.let {
                 Text(
@@ -209,7 +214,17 @@ internal fun ViewerDetailsContent(
                 !queryFinished -> "Reading…"
                 else -> "Unavailable"
             }
-            ViewerDetailRow("Resolution", resolution)
+            if (resolution == "Reading…") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(AtlasTokens.Sphere.Loading)
+                        .clip(CircleShape)
+                        .background(AtlasTokens.Colors.Dark.BrandText))
+                    Spacer(Modifier.width(8.dp))
+                    ViewerDetailRow("Resolution", resolution, modifier = Modifier.weight(1f))
+                }
+            } else {
+                ViewerDetailRow("Resolution", resolution)
+            }
             viewerMegapixels(displayedDimensions)?.let { ViewerDetailRow("Megapixels", it) }
 
             // #553 preserved: the same interactive People section and callbacks.
@@ -273,8 +288,8 @@ internal fun ViewerDetailsSurface(
 internal val VIEWER_DETAILS_GROUND = Color.Black
 
 @Composable
-private fun ViewerDetailRow(label: String, value: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
+private fun ViewerDetailRow(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(vertical = 9.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(3.dp))
