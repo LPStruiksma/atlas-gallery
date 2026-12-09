@@ -179,11 +179,7 @@ fun AtlasFeatureGrid(
     // distinguishes equal-looking catalogs published under different grants.
     val sourceEpoch = GridCatalogIdentity(items, catalogueEpoch)
     // The logical density survives rotation; only the measured physical grid changes.
-    val gridWindow = androidx.compose.ui.platform.LocalConfiguration.current
-    val requestedWidthPx = with(LocalDensity.current) { gridWindow.screenWidthDp.dp.roundToPx() }
-    val requestedHeightPx = with(LocalDensity.current) { gridWindow.screenHeightDp.dp.roundToPx() }
-    fun columnsFor(level: GridDensity, widthPx: Int = requestedWidthPx,
-        heightPx: Int = requestedHeightPx): Int = landscapeGridColumns(
+    fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int = landscapeGridColumns(
         widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(1), level.columns, gapPx)
 
     var pendingAnchor by remember { mutableStateOf<GridAnchorCommit?>(null) }
@@ -322,12 +318,12 @@ fun AtlasFeatureGrid(
             val contentWidthPx = (viewportWidthPx - 2 * startPadPx).coerceAtLeast(0)
             fun levelPixels(level: Int): Int {
                 val side = GridViewportGeometry(viewportWidthPx.coerceAtLeast(1), 1, gapPx, gapPx, 0)
-                    .cellSidePx(columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, requestedHeightPx))
+                    .cellSidePx(columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx))
                 return gridPreviewRequestPixels(side, side)
             }
             fun levelGeometry(level: Int) = UniformGridLevel(items.size,
                 composeGridColumnSlots(contentWidthPx, tileGapPx,
-                    columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, requestedHeightPx)),
+                    columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx)),
                 tileGapPx, startPadPx, heightPx, bottomPadPx)
             // A tile whose own size is still decoding shows the copy a
             // neighbouring level already decoded: no grey blink at a commit.
