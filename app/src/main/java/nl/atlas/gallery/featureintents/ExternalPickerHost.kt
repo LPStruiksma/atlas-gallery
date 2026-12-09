@@ -467,6 +467,7 @@ private fun PickerTopBar(request: ExternalEntry.Pick, onCancel: () -> Unit) {
  * surface; the open one is a lapis pill with white text (the held state), the
  * others plain ink. Each is a 48 dp tab; the change is a cut, never animated.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun PickerTabs(tab: PickerTab, onTab: (PickerTab) -> Unit) {
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -474,8 +475,12 @@ private fun PickerTabs(tab: PickerTab, onTab: (PickerTab) -> Unit) {
         Surface(shape = RoundedCornerShape(PickerLapis.SecondaryRadius),
             color = MaterialTheme.colorScheme.surfaceVariant,
             contentColor = MaterialTheme.colorScheme.onSurface) {
-            Row(Modifier.padding(AtlasTokens.Spacing.SlabPadding).selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            // Like the navigation slab: one line normally; at large text a place
+            // that no longer fits wraps to a second line instead of being clipped.
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.padding(AtlasTokens.Spacing.SlabPadding).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp, androidx.compose.ui.Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 PickerTabPlace("Pictures", tab == PickerTab.PICTURES, ExternalPickerTags.TAB_PICTURES) {
                     onTab(PickerTab.PICTURES)
                 }

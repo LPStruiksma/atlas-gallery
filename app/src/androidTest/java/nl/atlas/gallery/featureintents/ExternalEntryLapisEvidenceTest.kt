@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -25,6 +26,7 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -80,6 +82,13 @@ class ExternalEntryLapisEvidenceTest(private val dark: Boolean, private val font
         for (tag in listOf(ExternalPickerTags.TAB_PICTURES, ExternalPickerTags.TAB_ALBUMS,
                 ExternalPickerPeopleTags.TAB, ExternalPickerTags.TOP_CANCEL, ExternalPickerTags.CANCEL)) {
             compose.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        }
+        // No place may be clipped at the screen edge, even at 200% text.
+        val screen = compose.onNodeWithTag(ExternalPickerTags.ROOT).getBoundsInRoot()
+        for (tag in listOf(ExternalPickerTags.TAB_PICTURES, ExternalPickerTags.TAB_ALBUMS, ExternalPickerPeopleTags.TAB)) {
+            val bounds = compose.onNodeWithTag(tag).getBoundsInRoot()
+            assertTrue("$tag is clipped: $bounds outside $screen",
+                bounds.left >= screen.left && bounds.right <= screen.right)
         }
         compose.onNodeWithTag(ExternalPickerTags.DONE).assertIsDisplayed().assertIsEnabled()
             .assertTextEquals("Done (2)").assertHeightIsAtLeast(48.dp)
