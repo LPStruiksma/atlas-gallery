@@ -135,7 +135,7 @@ class Sys1AlbumPinJourneyTest {
             }
             scenario.onActivity { activity ->
                 val warm = nl.atlas.gallery.featurealbums.AlbumShortcuts.launchIntent(activity, key)
-                activity.onNewIntent(warm)
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(activity, warm)
                 assertEquals(key, activity.pendingShortcut)
                 org.junit.Assert.assertTrue(activity.shortcutGeneration > 0)
             }
