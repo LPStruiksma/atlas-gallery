@@ -8,6 +8,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -17,6 +20,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -24,11 +29,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,11 +47,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -73,6 +80,7 @@ import nl.atlas.gallery.featurealbums.AtlasAlbumsScreen
 import nl.atlas.gallery.featurealbums.buildAlbumSummaries
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
+import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
 import nl.atlas.gallery.featuregrid.TimelineSort
 import nl.atlas.gallery.featuregrid.rememberAtlasGridState
@@ -389,9 +397,15 @@ internal fun ExternalPickerFrame(
             Box(Modifier.weight(1f).fillMaxWidth(), content = body)
         }
         error?.let { message ->
-            Text(message, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite }.testTag(ExternalPickerTags.ERROR),
-                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            // BRAND-V14: quiet 22 dp secondary surface, plain ink; never a red banner.
+            Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(PickerLapis.SecondaryRadius),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurface) {
+                Text(message, Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }.testTag(ExternalPickerTags.ERROR),
+                    style = MaterialTheme.typography.bodyLarge)
+            }
         }
         PickerActions(
             doneLabel = PickCopy.done(request, chosenCount),
@@ -442,23 +456,53 @@ private fun PickerTopBar(request: ExternalEntry.Pick, onCancel: () -> Unit) {
         Spacer(Modifier.width(8.dp))
         Text(PickCopy.title(request), Modifier.weight(1f).semantics { heading() }
             .testTag(ExternalPickerTags.TITLE),
-            style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // BRAND-V14: Lapis titles are brand-text (#2639C9 light, #8C9BFF dark).
+            style = MaterialTheme.typography.titleLarge, color = PickerLapis.titleColor(),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * BRAND-V14: the picker's three ways in sit on one quiet 22 dp secondary
+ * surface; the open one is a lapis pill with white text (the held state), the
+ * others plain ink. Each is a 48 dp tab; the change is a cut, never animated.
+ */
+@Composable
+private fun PickerTabs(tab: PickerTab, onTab: (PickerTab) -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        contentAlignment = androidx.compose.ui.Alignment.Center) {
+        Surface(shape = RoundedCornerShape(PickerLapis.SecondaryRadius),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.onSurface) {
+            Row(Modifier.padding(AtlasTokens.Spacing.SlabPadding).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                PickerTabPlace("Pictures", tab == PickerTab.PICTURES, ExternalPickerTags.TAB_PICTURES) {
+                    onTab(PickerTab.PICTURES)
+                }
+                PickerTabPlace("Albums", tab == PickerTab.ALBUMS, ExternalPickerTags.TAB_ALBUMS) {
+                    onTab(PickerTab.ALBUMS)
+                }
+                PickerTabPlace("People", tab == PickerTab.PEOPLE, ExternalPickerPeopleTags.TAB) {
+                    onTab(PickerTab.PEOPLE)
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun PickerTabs(tab: PickerTab, onTab: (PickerTab) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = tab == PickerTab.PICTURES, onClick = { onTab(PickerTab.PICTURES) },
-            label = { Text("Pictures") },
-            modifier = Modifier.heightIn(min = 48.dp).testTag(ExternalPickerTags.TAB_PICTURES))
-        FilterChip(selected = tab == PickerTab.ALBUMS, onClick = { onTab(PickerTab.ALBUMS) },
-            label = { Text("Albums") },
-            modifier = Modifier.heightIn(min = 48.dp).testTag(ExternalPickerTags.TAB_ALBUMS))
-        FilterChip(selected = tab == PickerTab.PEOPLE, onClick = { onTab(PickerTab.PEOPLE) },
-            label = { Text("People") },
-            modifier = Modifier.heightIn(min = 48.dp).testTag(ExternalPickerPeopleTags.TAB))
+private fun PickerTabPlace(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+    Box(Modifier.heightIn(min = AtlasTokens.Spacing.MinimumTarget)
+        .widthIn(min = AtlasTokens.Spacing.MinimumTarget)
+        .clip(RoundedCornerShape(PickerLapis.PillRadius))
+        .background(if (selected) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+        .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+        .padding(horizontal = AtlasTokens.Spacing.SlabPlacePadding)
+        .testTag(tag),
+        contentAlignment = androidx.compose.ui.Alignment.Center) {
+        Text(label, style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1)
     }
 }
 
@@ -506,7 +550,8 @@ private fun PickerGrid(
         if (route != null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                IconButton(onClick = onAlbumBack, modifier = Modifier.testTag(ExternalPickerTags.ALBUM_BACK)) {
+                IconButton(onClick = onAlbumBack, modifier = Modifier.size(AtlasTokens.Spacing.MinimumTarget)
+                    .testTag(ExternalPickerTags.ALBUM_BACK)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to albums")
                 }
                 Text(route.relativePath.trimEnd('/').substringAfterLast('/').ifBlank { "Album" },
@@ -557,7 +602,8 @@ private fun PickerPersonGrid(
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag(ExternalPickerPeopleTags.PERSON_BACK)) {
+            IconButton(onClick = onBack, modifier = Modifier.size(AtlasTokens.Spacing.MinimumTarget)
+                .testTag(ExternalPickerPeopleTags.PERSON_BACK)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to people")
             }
             Text(person.name, Modifier.testTag(ExternalPickerPeopleTags.PERSON_TITLE),
@@ -594,14 +640,40 @@ private fun PickerPersonGrid(
     }
 }
 
+/**
+ * BRAND-V14: no full-width band. Cancel is quiet text; Done is the wide lapis
+ * action slab (brand-fill, 24 dp radius, white label) in the thumb zone.
+ */
 @Composable
 private fun PickerActions(doneLabel: String, doneEnabled: Boolean, onCancel: () -> Unit, onDone: () -> Unit) {
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-        .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp, androidx.compose.ui.Alignment.End)) {
-        OutlinedButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)
-            .testTag(ExternalPickerTags.CANCEL)) { Text("Cancel") }
-        Button(onClick = onDone, enabled = doneEnabled, modifier = Modifier.heightIn(min = 48.dp)
-            .testTag(ExternalPickerTags.DONE)) { Text(doneLabel) }
+    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = AtlasTokens.Spacing.MinimumTarget)
+            .testTag(ExternalPickerTags.CANCEL)) { Text("Cancel", style = MaterialTheme.typography.labelLarge) }
+        Button(onClick = onDone, enabled = doneEnabled,
+            shape = RoundedCornerShape(AtlasTokens.Radii.Slab),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+            modifier = Modifier.weight(1f).heightIn(min = PickerLapis.ActionHeight)
+                .testTag(ExternalPickerTags.DONE)) {
+            Text(doneLabel, style = MaterialTheme.typography.labelLarge, maxLines = 2,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
     }
+}
+
+/** BRAND-V14 measures for the picker's own chrome (Quiet Frame v3). */
+internal object PickerLapis {
+    /** v3: 22 dp for secondary surfaces. */
+    val SecondaryRadius = 22.dp
+    /** The open tab's pill inside the 22 dp surface. */
+    val PillRadius = 18.dp
+    /** The Done slab: taller than the 48 dp minimum, like the v3 action slab. */
+    val ActionHeight = 56.dp
+
+    /** brand-text: the theme's primary is #8C9BFF in dark; in light brand-fill and brand-text share #2639C9. */
+    @Composable
+    fun titleColor() = MaterialTheme.colorScheme.primary
 }
