@@ -308,7 +308,8 @@ fun AtlasFeatureGrid(
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val viewportWidthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
-            val actualColumns = columnsFor(density, viewportWidthPx, requestedHeightPx)
+            val actualColumns = columnsFor(density, viewportWidthPx,
+                with(LocalDensity.current) { maxHeight.roundToPx() })
             val cellPx = GridViewportGeometry(
                 viewportWidthPx.coerceAtLeast(1), 1, gapPx, gapPx, 0
             ).cellSidePx(actualColumns)
