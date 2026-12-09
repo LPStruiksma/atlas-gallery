@@ -68,6 +68,19 @@ class AlbumManagePlanTest {
                 "Spring", emptySet(), emptySet(), 2_000))
     }
 
+    @Test fun trashAndRenameRejectMalformedPhysicalPaths() {
+        val paths = listOf("", "/", "Pictures/Trip", "/Pictures/Trip/",
+            "Pictures//Trip/", "Pictures/../Trip/", "Pictures/./Trip/", "Pictures\\\\Trip/")
+        paths.forEach { path ->
+            val bad = available.copy(bucket = source.copy(relativePath = path))
+            val records = listOf(media(1, path = path))
+            assertEquals("rename: $path", AlbumManageDecision.Refused(AlbumManageRefusal.NOT_PHYSICAL),
+                planAlbumRename(bad, records, "Spring", emptySet(), emptySet(), 2_000))
+            assertEquals("trash: $path", AlbumManageDecision.Refused(AlbumManageRefusal.NOT_PHYSICAL),
+                planAlbumTrash(bad, records, 2_000))
+        }
+    }
+
     @Test fun invalidConsentLimitNeverCreatesAnAcceptedPlan() {
         val records = listOf(media(1))
         for (limit in listOf(0, -1)) {
