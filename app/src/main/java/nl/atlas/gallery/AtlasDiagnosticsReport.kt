@@ -92,6 +92,8 @@ private val ACCESS = setOf("NONE", "FULL", "SELECTED", "PARTIAL")
 private val OUTCOMES = setOf("SUCCESS", "FAILED", "SNAPSHOT_CHANGED", "OUT_OF_MEMORY",
     "CANCELLED", "SUPERSEDED", "PROVIDER_ERROR", "PERMISSION_DENIED")
 private val STATES = setOf("ENQUEUED", "RUNNING", "SUCCEEDED", "FAILED", "BLOCKED", "CANCELLED")
+private val CRASH_TIME = Regex("(?m)^Time: (\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z)$")
+private val CRASH_VERSION = Regex("(?m)^Version: ([A-Za-z0-9_.-]{1,64})$")
 private val CRASH_EXCEPTION = Regex(
     "(?m)^Exception: (java\\.lang\\.(?:OutOfMemoryError|IllegalStateException|" +
         "IllegalArgumentException|NullPointerException|RuntimeException|" +
@@ -208,6 +210,11 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     // Never copy the stored report verbatim. Even a corrupted/app-modified file
     // cannot smuggle its free-text message into an export.
     line("Last crash recorded", yesNo(s.lastCrash != null))
+    // Historical crash metadata must not be mistaken for this build's failure.
+    line("Crash time", s.lastCrash?.let { CRASH_TIME.find(it)?.groupValues?.get(1) }
+        ?: "unavailable")
+    line("Crash version", s.lastCrash?.let { CRASH_VERSION.find(it)?.groupValues?.get(1) }
+        ?.takeIf(VERSION::matches) ?: "unavailable")
     line("Crash exception", s.lastCrash?.let { CRASH_EXCEPTION.find(it)?.groupValues?.get(1) }
         ?: "unavailable")
     for (exit in s.exits.takeLast(5)) {
