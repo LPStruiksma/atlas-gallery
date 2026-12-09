@@ -2624,7 +2624,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     val albumCards = rememberAsyncAlbumCards(media, albumSort, albumMediaFilter,
-        accessEpoch = publishedGallery.epoch, enabled = tab == 1 || requestedShortcut != null,
+        accessEpoch = publishedGallery.epoch, enabled = tab == 1,
         retryEpoch = albumRetryEpoch, failureState = albumFailed,
         coverPreferences = activeCoverPreferences, customOrder = albumCustomOrder,
         customOrderRevision = albumOrderRevision)
