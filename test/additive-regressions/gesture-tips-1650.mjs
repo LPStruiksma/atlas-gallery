@@ -15,7 +15,7 @@ assert.ok(kinds?.length, 'GestureTips.Kind must enumerate the gestures');
 
 test('each reference gesture has eligible contextual copy', () => {
   const hints = main.slice(main.indexOf('val tipCopy = when ('), main.indexOf('CompositionLocalProvider(LocalSearchHistory'));
-  const candidates = main.slice(main.indexOf('val tipScreen:'), main.indexOf('val tipBlocked ='));
+  const candidates = main.slice(main.indexOf('val tipCandidates:'), main.indexOf('val tipBlocked ='));
   for (const kind of kinds) {
     assert.match(hints, new RegExp(`GestureTips\\.Kind\\.${kind}\\s*->\\s*"`), `missing hint for ${kind}`);
     assert.match(candidates, new RegExp(`GestureTips\\.Kind\\.${kind}\\b`), `missing screen eligibility for ${kind}`);
