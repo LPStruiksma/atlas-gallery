@@ -11,6 +11,10 @@ test('real launcher evidence checks installed ATLAS entry and visible drawer bef
   assert.match(section, /LauncherApps/);
   assert.match(section, /getActivityList\(/);
   assert.match(section, /launcherEntryVisible\(/);
+  assert.match(section, /window\.isActive/);
+  assert.match(section, /lastSwipeAt/);
+  assert.match(section, /val box = lapisIcon\(frame\)/);
+  assert.match(section, /if \(box != null && previous != null && near\(box, previous\)\)/);
   assert.match(section, /awaitStableIcon\(/);
   assert.match(section, /saveBitmapEvidence\("lapis656-real-launcher-/);
   assert.match(section, /lapisIcon\(frame\)/);
