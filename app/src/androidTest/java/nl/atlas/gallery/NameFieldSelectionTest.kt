@@ -5,19 +5,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.featuredesign.rememberSelectedNameText
+import nl.atlas.gallery.testkit.KeyboardRule
+import nl.atlas.gallery.testkit.TestKeyboard
+import nl.atlas.gallery.testkit.typeText
 import org.junit.Assert.assertEquals
 import org.junit.Rule
+import org.junit.rules.RuleChain
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class NameFieldSelectionTest {
-    @get:Rule val compose = createComposeRule()
+    private val compose = createComposeRule()
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(KeyboardRule(TestKeyboard.None))
+        .around(compose)
 
     @Test fun populatedNameInitiallySelectsEntireValue() {
         var seen: TextFieldValue? = null
@@ -87,8 +93,7 @@ class NameFieldSelectionTest {
                 onConfirm = {}
             )
         }
-        compose.onNodeWithTag("atlas-album-name-field")
-            .performTextReplacement("New album")
+        compose.typeText(hasTestTag("atlas-album-name-field"), "New album")
         compose.runOnIdle {
             assertEquals("New album", parent)
             assertEquals(1, parentEchoCount)
