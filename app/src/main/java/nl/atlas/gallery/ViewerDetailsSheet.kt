@@ -15,7 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -339,7 +339,7 @@ private fun ViewerDetailRow(
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .semantics { contentDescription = "Open folder" }
                     .testTag("atlas-details-open-folder")) {
-                    Icon(Icons.AutoMirrored.Filled.ChevronRight,
+                    Icon(Icons.AutoMirrored.Filled.ArrowForwardIos,
                         contentDescription = null)
                 }
             }
