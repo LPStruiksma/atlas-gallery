@@ -57,7 +57,7 @@ gradle -p tools/speech_bench/jvm installDist --no-daemon
 python tools/speech_bench/jvm/compare_host.py --model "$MODEL_DIR" --model-pins "$MODEL_PINS" --fixtures "$RUNNER_TEMP/speech-fixtures" --fixture-report "$RUNNER_TEMP/speech-fixtures-report.json" --launcher tools/speech_bench/jvm/build/install/speech1-host/bin/speech1-host --out "$RUNNER_TEMP/speech-proof.json"
 ```
 
-Pinned conversion licence remains unresolved: the current ONNX community model card identifies the OpenAI source but does not state a licence, and the pinned conversion tree and FLEURS parquet metadata requests were inaccessible through this seat's web reader. The OpenAI small card shows Apache-2.0 metadata, not a pinned licence text. No licence clearance, full input pins, actual export or real inference is claimed. Next: verify pinned upstream licence texts and independent full hashes or complete reproducible export, add actual host failure/silence/cleanup checks, wire the isolated protected proof workflow and run exact-head proof; update vision only with measured evidence. No weakening of acceptance.
+Provenance is resolved in merged [SPEECH-1P #1748](https://github.com/LPStruiksma/atlas-gallery/pull/1748): verified pinned upstream MIT licence text, full model/FLEURS digests and an executed reproducible own-export decoder, distinct from the community reference. The remaining blocker is **Kotlin execution proof**, not provenance: run exact-head ORT and same-artifact 60-clip EN/NL WER, inspect noisy-silence and native cleanup, create the isolated protected proof workflow, and update the vision only with actual Kotlin measurements. No Kotlin inference or WER success is claimed.
 
 ## Host smoke checks (authored, not executed)
 
