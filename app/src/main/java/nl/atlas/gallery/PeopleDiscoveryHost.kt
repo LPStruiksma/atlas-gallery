@@ -684,7 +684,9 @@ internal class PeopleDiscoveryHost(
      * served and before its people are regrouped, so a test can read status
      * in exactly that window. The app passes nothing.
      */
-    private val onCarried: () -> Unit = {}
+    private val onCarried: () -> Unit = {},
+    /** PRIV-3 (#1238): invoked when [revoke] clears People (opt-out or photo-grant loss). */
+    private val onRevoked: () -> Unit = {}
 ) {
     companion object {
         /**
@@ -781,6 +783,10 @@ internal class PeopleDiscoveryHost(
                 override fun next() = PeopleScanWorkScheduler.enqueueNextBatch(context)
                 override fun later() = PeopleScanWorkScheduler.enqueueNextBatch(context, delayed = true)
                 override fun cancel() = PeopleScanWorkScheduler.cancel(context)
+            },
+            onRevoked = {
+                val report = PrivateWorkFileSweep.purgeAvatars(context.cacheDir)
+                Log.i("ATLAS_PRIV3", "revoke avatar purge deleted=${report.deleted} retained=${report.retained} failures=${report.failures}")
             }
         )
 
@@ -940,6 +946,16 @@ internal class PeopleDiscoveryHost(
         scope?.takeIf { it.galleryGrant == galleryGrant && optedIn }?.epoch
             ?: galleryGrant?.let { "atlas-people-gallery:$it" }
     }
+
+    /**
+     * PRIV-3 (#1238): current live People epoch for avatar cache retention, or null when People
+     * is off, revoked, or no face publication is live for [galleryGrant]. Never returns the
+     * placeholder gallery-grant token from [displayEpoch].
+     */
+    fun publishedAvatarEpoch(galleryGrant: String?): String? =
+        if (galleryGrant == null) null else synchronized(lock) {
+            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant && liveEpoch == it.epoch }?.epoch
+        }
 
     /** #31: true while a readable catalogue already serves [galleryGrant]. */
     fun serves(galleryGrant: String?): Boolean = galleryGrant != null && synchronized(lock) {
@@ -1145,6 +1161,9 @@ internal class PeopleDiscoveryHost(
         scheduler.disarm()
         store.invalidatePermissionScope()
         stopVisual(keepOptIn = false)
+        try { onRevoked() } catch (e: Exception) {
+            Log.w("ATLAS_PRIV3", "onRevoked avatar purge failed", e)
+        }
         changed()
     }
 

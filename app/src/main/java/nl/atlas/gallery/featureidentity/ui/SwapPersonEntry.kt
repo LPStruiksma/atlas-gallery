@@ -75,7 +75,6 @@ import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.security.MessageDigest
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -276,7 +275,7 @@ internal fun SwapPersonEntry(
             val host = remember(sessionId) { AtlasSwapPersonHost(app, stablePorts, source, p.file, SwapSourceFiles.dir(app.cacheDir, sessionId)) }
             val machine = remember(vm, sessionId) {
                 vm.initialize(host, host.engine, p.image, app.cacheDir,
-                    host.saver(vm, Uri.parse(source.uri)))
+                    host.saver(vm, Uri.parse(source.uri)), ownerSession = sessionId)
             }
             SwapPersonFlow(
                 state = vm.ui,
@@ -335,7 +334,7 @@ internal class AtlasSwapPersonHost(
 
     private fun avatar(epoch: String?, faceUid: String): SwapFace? {
         if (epoch == null) return null
-        val file = File(app.cacheDir, "atlas-identity-avatars/" + digest("$epoch|$faceUid") + ".jpg")
+        val file = File(app.cacheDir, nl.atlas.gallery.PrivateWorkFileSweep.AVATARS + "/" + nl.atlas.gallery.PrivateWorkFileSweep.avatarName(epoch, faceUid))
         if (!file.isFile) {
             val bitmap = ports.discovery.faceCrop(epoch, faceUid) ?: return null
             if (!writeJpeg(bitmap, file, recycle = false)) return null
@@ -664,9 +663,6 @@ internal class AtlasSwapPersonHost(
         return if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
         else EditImage(file.path, bounds.outWidth, bounds.outHeight, ImageFormat.JPEG)
     }
-
-    private fun digest(text: String): String =
-        MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
 
     companion object {
         @Volatile private var sharedStore: IdentityProfileStore? = null

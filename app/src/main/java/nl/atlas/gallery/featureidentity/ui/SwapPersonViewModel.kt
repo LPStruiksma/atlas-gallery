@@ -1034,10 +1034,17 @@ class SwapPersonViewModel(private val handle: SavedStateHandle) : ViewModel() {
         engine: IdentityEditEngine,
         source: EditImage,
         cacheDir: File,
-        saver: SwapPersonSaver
+        saver: SwapPersonSaver,
+        ownerSession: String? = null
     ): SwapPersonMachine {
         machine?.let { return it }
         val flowId = handle.get<String>(KEY_FLOW) ?: java.util.UUID.randomUUID().toString().also { handle[KEY_FLOW] = it }
+        // PRIV-3: the kept folder is named by this flow id; record which caller session restores it
+        // so the private-work sweep can prove ownership (also maps folders made before this change).
+        if (ownerSession != null) {
+            try { nl.atlas.gallery.PrivateWorkFileSweep.recordSwapOwner(cacheDir, flowId, ownerSession) }
+            catch (e: Exception) { android.util.Log.w("ATLAS_PRIV3", "Could not record kept-folder owner for flow $flowId", e) }
+        }
         val m = SwapPersonMachine(
             host = host, engine = engine, source = source,
             workspaceRoot = File(cacheDir, "atlas-identity"),
