@@ -244,7 +244,8 @@ internal fun ViewerDetailsContent(
                 !queryFinished -> "Reading…"
                 else -> "Unavailable"
             }
-            ViewerDetailRow("Resolution", resolution, actionsEnabled, ::copyValue)
+            ViewerDetailRow("Resolution", resolution,
+                actionsEnabled && displayedDimensions != null, ::copyValue)
             viewerMegapixels(displayedDimensions)?.let { ViewerDetailRow("Megapixels", it, actionsEnabled, ::copyValue) }
 
             // #553 preserved: the same interactive People section and callbacks.
