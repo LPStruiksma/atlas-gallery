@@ -47,6 +47,9 @@ internal fun CollectionsLanding(
     onHideAlbums: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    /** HIDE-1 (#585): visible hidden count (null while unknown) and its collection. */
+    hiddenCount: Int? = null,
+    onOpenHidden: (() -> Unit)? = null,
     onRequestAccess: (() -> Unit)? = null,
     preview: @Composable (MediaRecord, Modifier) -> Unit
 ) {
@@ -135,6 +138,23 @@ internal fun CollectionsLanding(
                         else section.title,
                         style = MaterialTheme.typography.titleMedium
                     )
+                }
+            }
+            // HIDE-1 (#585): a utility row with label and count, never covers.
+            if (onOpenHidden != null && access != CollectionAccess.OFF) item {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = AtlasSpace.MinimumTarget)
+                        .clickable(role = Role.Button, onClick = onOpenHidden)
+                        .padding(vertical = 12.dp)
+                        .testTag("atlas-albums-hidden-row"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Hidden", style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f))
+                    if (hiddenCount != null) Text(hiddenCount.toString(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

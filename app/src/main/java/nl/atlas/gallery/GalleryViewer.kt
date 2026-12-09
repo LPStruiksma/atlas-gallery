@@ -1054,7 +1054,9 @@ private fun GalleryViewerSnapshot(
                 // AI Edit is inside the viewer overflow, never another permanent pencil.
                 val aiEditShown = onAiEdit != null && !current.isVideo &&
                     PhotoEditorHandoff.eligible(current)
-                val hideShown = onHideToggle != null && access == ViewerAccess.LIBRARY
+                // BRAND-V01 (#785): a video shows no More; videos hide from selection.
+                val hideShown = onHideToggle != null && access == ViewerAccess.LIBRARY &&
+                    !current.isVideo
                 if (aiEditShown || hideShown) Box {
                     IconButton(onClick = { aiEditMenuOpen = true },
                         modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-more")) {

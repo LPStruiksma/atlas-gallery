@@ -109,9 +109,8 @@ abstract class HiddenItemsJourney(private val dark: Boolean) {
 
             // 2. Albums → the Hidden row (label and count, no covers) lists exactly the two.
             compose.tap(hasTestTag("atlas-nav-albums"))
-            awaitNode(hasTestTag("atlas-album-grid"))
-            compose.onNodeWithTag("atlas-album-grid")
-                .performScrollToNode(hasTestTag("atlas-albums-hidden-row"))
+            awaitNode(hasTestTag("atlas-collections-list"))
+            awaitNode(hasTestTag("atlas-albums-hidden-row"), scrollIn = "atlas-collections-list")
             awaitNode(hasTestTag("atlas-albums-hidden-row"))
             compose.waitForIdle()
             saveUiEvidence("hidden-585-collections-row-$theme.png")
@@ -199,6 +198,14 @@ abstract class HiddenItemsJourney(private val dark: Boolean) {
 
     private fun awaitNode(matcher: SemanticsMatcher) =
         compose.awaitThat("a node matching $matcher") { compose.exists(matcher) }
+
+    /** The Hidden row sits after the categories in a lazy list: scroll it in, then wait. */
+    private fun awaitNode(matcher: SemanticsMatcher, scrollIn: String) {
+        compose.awaitThat("$matcher reachable in $scrollIn") {
+            runCatching { compose.onNodeWithTag(scrollIn).performScrollToNode(matcher) }.isSuccess
+        }
+        awaitNode(matcher)
+    }
 
     private companion object {
         const val FIXTURE_PATH = "Pictures/ATLAS-Hide-Fixture/"

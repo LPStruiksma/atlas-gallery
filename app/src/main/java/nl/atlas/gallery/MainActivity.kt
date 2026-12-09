@@ -5243,6 +5243,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 CollectionLoad.FAILED
                             albumsLoading || (renderedPeople.isNotEmpty() && reviewedRows == null) ||
                                 (roster != null && nativeRows == null) -> CollectionLoad.LOADING
+                            // HIDE-1: until the hidden set is read, members come from an empty
+                            // visible list; showing that would clamp the saved list anchor.
+                            hiddenKeys == null -> CollectionLoad.LOADING
                             else -> CollectionLoad.READY
                         }
                         CollectionsLanding(
@@ -5257,6 +5260,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onSettings = { settingsOpen = true },
                             onPhotoDna = { photoDnaOpen = true },
                             onHideAlbums = { hideAlbumsOpen = true },
+                            hiddenCount = hiddenKeys?.let { allMedia.size - media.size },
+                            onOpenHidden = { hiddenOpen = true },
                             onRetry = {
                                 if (collectionsGrant == null) requestScopedRefresh(grants)
                                 else albumRetryEpoch++
