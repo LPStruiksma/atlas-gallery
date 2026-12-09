@@ -188,3 +188,19 @@ object PeopleUndoJournal {
         delta
     }
 }
+
+
+/** One token is persisted for one accepted, reversible mutation only. */
+data class PendingPeopleUndo(
+    val id: String,
+    val operation: String,
+    val delta: PeopleUndoDelta,
+    val tally: nl.atlas.gallery.featurepeople.identity.ReviewTally?
+)
+
+data class StoredPeopleUndo(
+    val token: PeopleUndoToken,
+    val operation: String,
+    val delta: PeopleUndoDelta,
+    val tally: nl.atlas.gallery.featurepeople.identity.ReviewTally?
+)
