@@ -195,7 +195,6 @@ jobs:
           python3 - "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/findings.json" > "$RUNNER_TEMP/comment.md" <<'PY'
           import json, sys
           found = json.load(open(sys.argv[2]))
-          first = found["findings"][0]
           lines = sorted({(f["source"], f["label"], f["line"]) for f in found["findings"]}, key=lambda x: (x[0], x[2], x[1]))
           print("Public text guard found possible personal data in this item:")
           for source, label, line in lines:
