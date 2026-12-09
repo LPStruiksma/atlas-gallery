@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.DisplayPrefsRule
+import nl.atlas.gallery.testkit.HangWatchdogRule
 import nl.atlas.gallery.testkit.assertFullyVisible
 import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
@@ -74,7 +75,7 @@ class BrandV01ViewerDark200EvidenceTest : BrandV01ViewerJourney(dark = true, fon
 class BrandV01ViewerReducedMotionEvidenceTest {
     private val fixtures = V01Fixtures()
     private val compose = createAndroidComposeRule<MainActivity>()
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(HangWatchdogRule()).around(S24DisplayRule())
         .around(DisplayPrefsRule(dark = true)).around(fixtures).around(compose)
 
     /** With remove-animations on, a strip tap lands ring, sphere and photo at once. */
@@ -96,7 +97,7 @@ class BrandV01ViewerReducedMotionEvidenceTest {
 abstract class BrandV01ViewerJourney(private val dark: Boolean, private val fontScale: Float) {
     private val fixtures = V01Fixtures()
     private val compose = createAndroidComposeRule<MainActivity>()
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(HangWatchdogRule()).around(S24DisplayRule())
         .around(DisplayPrefsRule(dark, fontScale)).around(fixtures).around(compose)
 
     private val suffix get() = "${if (dark) "dark" else "light"}-${(fontScale * 100).toInt()}"
