@@ -3866,6 +3866,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 vm.publishedInventory.value.epoch == viewerAccessEpoch &&
                 vm.publishedInventory.value.showable(grants)
             if (authorized) {
+                Box(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize().background(DeepBg)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .testTag("atlas-details-folder-album")) {
@@ -3891,6 +3892,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                         }, viewKey = "photos", catalogueEpoch = viewerAccessEpoch)
                 }
+
                 val selectedUri = detailsFolderPhotoUri
                 val selectedItems = folderItems.takeIf { entries ->
                     selectedUri != null && entries.any { it.uri == selectedUri }
@@ -3907,6 +3909,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     LaunchedEffect(selectedUri, folderSelection) {
                         detailsFolderPhotoUri = null
                     }
+                }
                 }
             } else {
                 LaunchedEffect(route, grants) {
