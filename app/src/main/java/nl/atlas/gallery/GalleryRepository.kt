@@ -766,16 +766,21 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
 
     fun refreshIfChanged() {
         if (clearing || mediaAccessRevoked) return
-        // Resume can miss a provider notification (including changes while the
-        // process was dead). Reading generations per mounted volume is cheap;
-        // never infer freshness from the in-process observer's dirty bit alone.
-        val publication = _publishedInventory.value
-        val checkpoint = publishedCheckpoint
-        if (_busy.value) return
-        if (inventoryDirty || checkpoint == null || publication.fromCache) {
+        // #676: a running delta-following scan picks the change up itself.
+        if (_busy.value && runningScanFollowsUp) return
+        if (inventoryDirty) {
             refresh()
             return
         }
+        // Resume can miss a provider notification (including changes while the
+        // process was dead). Reading generations per mounted volume is cheap;
+        // never infer freshness from the in-process observer's dirty bit alone.
+        // Without a published baseline (cache still shown, or no scan has
+        // published yet) there is nothing to compare: the pending scan owns
+        // freshness. A plain resume, e.g. a rotation, must not force a rescan.
+        val publication = _publishedInventory.value
+        val checkpoint = publishedCheckpoint
+        if (_busy.value || checkpoint == null || publication.fromCache) return
         viewModelScope.launch {
             val atStart = publication
             val result = try {
