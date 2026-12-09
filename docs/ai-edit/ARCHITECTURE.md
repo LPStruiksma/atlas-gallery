@@ -152,3 +152,20 @@ The editor now runs the real hosted adapters. Only what this section names happe
 | Public-repo or usage-telemetry exposure | Synthetic/licensed fixtures only; avoid storing real media, keys, prompts, file identifiers or People data in CI, GitHub or usage export |
 
 Implementation, paid API calls, external image uploads during development, credentials, manifest edits and backend deployment each require their own scoped unit and any applicable owner gate. The existing on-device intelligence architecture is **not** changed by this AI Edit proposal.
+
+### Shared copy-save uncertainty (EDIT-3C1, #1159)
+
+AI Edit and Identity Studio use the same local recovery classifier and
+versioned acceptance correlation. Unresolved matching attempts or
+unacknowledged legacy records in the source folder produce a typed result
+before insertion; the existing result/failure surface warns that the
+previous save may have completed. Cancel returns to the selected result;
+Save another copy explicitly accepts possible duplication, with a single-use
+challenge rechecked under the save mutex. Distinct known keys continue
+normally. Recovery never deletes or updates a provider row and does not
+infer deletion from absence. Durable legacy acknowledgements retain the
+historical journal and lineage. Session Undo retains its existing provider
+authority and only finalizes an exactly bound leftover local journal.
+See [SAVE_POLICY.md](SAVE_POLICY.md) for the recovery contract and proof
+boundaries. This does not establish source/candidate provenance or in-place
+Save/Revert parity.

@@ -60,6 +60,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val peopleOptIn: Boolean? = null,
     val lastPublicationMs: Long? = null,
     val publicationDurationMs: Long? = null,
+    /** #1546: the last long People step, kept across process death. */
+    val peopleStep: PeopleStepRecord? = null,
     val visualOptIn: Boolean? = null,
     val visualDone: Int? = null,
     val visualTotal: Int? = null,
@@ -88,6 +90,8 @@ private val ACCESS = setOf("NONE", "FULL", "SELECTED", "PARTIAL")
 private val OUTCOMES = setOf("SUCCESS", "FAILED", "SNAPSHOT_CHANGED", "OUT_OF_MEMORY",
     "CANCELLED", "SUPERSEDED", "PROVIDER_ERROR", "PERMISSION_DENIED")
 private val STATES = setOf("ENQUEUED", "RUNNING", "SUCCEEDED", "FAILED", "BLOCKED", "CANCELLED")
+private val CRASH_TIME = Regex("(?m)^Time: (\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z)$")
+private val CRASH_VERSION = Regex("(?m)^Version: ([A-Za-z0-9_.-]{1,64})$")
 private val CRASH_EXCEPTION = Regex(
     "(?m)^Exception: (java\\.lang\\.(?:OutOfMemoryError|IllegalStateException|" +
         "IllegalArgumentException|NullPointerException|RuntimeException|" +
@@ -108,6 +112,25 @@ private fun safeLog(raw: String): String? {
         if (value.toLongOrNull() == null && value !in LOG_ENUMS) return null
     }
     return raw.takeIf { it.length <= 240 }
+}
+
+private val STEP_FAILURE = Regex("[A-Za-z0-9_.$]{1,120}(?:: [ -~]{0,400})?")
+
+/**
+ * #1546: the raw exception class and message of a failed People step. Our own
+ * failures carry fixed messages and SQLite's carry codes, never row values.
+ * #45 still holds for this export: a message with a path or URI, or one that
+ * is not a single printable line, is withheld, and the line says exactly that
+ * (the full message stays in the ATLAS_FACE logcat line on the phone).
+ */
+internal fun stepFailure(raw: String?): String {
+    if (raw == null) return "none"
+    val type = raw.substringBefore(": ")
+    if (!STEP_FAILURE.matches(raw)) return if (Regex("[A-Za-z0-9_.$]{1,120}").matches(type))
+        "$type: message withheld (not one printable line, ${raw.length} chars)"
+        else "withheld (not an exception line, ${raw.length} chars)"
+    if ('/' in raw || '\\' in raw) return "$type: message withheld (contains a path or URI)"
+    return raw
 }
 
 private fun code(value: String?, allowed: Set<String>): String =
@@ -148,6 +171,12 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("People opted in", yesNo(s.peopleOptIn))
     line("Last People publication epoch ms", count(s.lastPublicationMs))
     line("Last People publication duration ms", count(s.publicationDurationMs))
+    // #1546: a STARTED step with no later DONE/FAILED was cut off by process death.
+    line("People last step", code(s.peopleStep?.step, PeopleStepRecord.STEPS))
+    line("People last step state", code(s.peopleStep?.state, PeopleStepRecord.STATES))
+    line("People last step epoch ms", count(s.peopleStep?.atMs))
+    line("People last step duration ms", count(s.peopleStep?.durationMs))
+    line("People last step failure", stepFailure(s.peopleStep?.failure))
     line("Visual opted in", yesNo(s.visualOptIn))
     line("Visual done", count(s.visualDone))
     line("Visual total", count(s.visualTotal))
@@ -173,6 +202,11 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     // Never copy the stored report verbatim. Even a corrupted/app-modified file
     // cannot smuggle its free-text message into an export.
     line("Last crash recorded", yesNo(s.lastCrash != null))
+    // Historical crash metadata must not be mistaken for this build's failure.
+    line("Crash time", s.lastCrash?.let { CRASH_TIME.find(it)?.groupValues?.get(1) }
+        ?: "unavailable")
+    line("Crash version", s.lastCrash?.let { CRASH_VERSION.find(it)?.groupValues?.get(1) }
+        ?.takeIf(VERSION::matches) ?: "unavailable")
     line("Crash exception", s.lastCrash?.let { CRASH_EXCEPTION.find(it)?.groupValues?.get(1) }
         ?: "unavailable")
     for (exit in s.exits.takeLast(5)) {

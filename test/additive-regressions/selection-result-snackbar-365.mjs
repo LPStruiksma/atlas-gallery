@@ -59,13 +59,20 @@ test('one host lives in the Scaffold snackbar slot, above whichever bar is shown
   assert.equal(main.match(/rememberSaveable\(saver = SelectionResultMessages\.Saver\) \{ SelectionResultMessages\(\) \}/g).length, 1);
 });
 
-test('the host replaces instead of stacking, auto-dismisses and offers no Undo', () => {
+test('the host replaces instead of stacking, auto-dismisses and offers Undo only for album lists', () => {
   assert.match(host, /generation/);
   assert.match(host, /calculateRecommendedTimeoutMillis/);
   assert.match(host, /LiveRegionMode\.Polite/);
   assert.match(host, /inverseSurface/);
-  assert.doesNotMatch(host, /\bSnackbarHostState\b|\bactionLabel\b|TextButton|onAction/);
-  assert.doesNotMatch(host.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ''), /Undo/i);
+  assert.doesNotMatch(host, /\bSnackbarHostState\b|\bactionLabel\b|onAction/);
+  // ORG-2 (#1568): a button is drawn only from a message's own action, and the
+  // only actions are the exact Undo of album list changes (no file is touched).
+  // File operations (Trash, Copy, Move, Share, Favourite) still offer none.
+  assert.match(host, /message\.action\?\.let/);
+  assert.doesNotMatch(main, /SelectionResultAction\(/);
+  for (const header of flows) assert.doesNotMatch(block(main, header), /action\s*=/, `${header} offers an action`);
+  const albums = read('app/src/main/java/nl/atlas/gallery/featurecollections/AlbumActions.kt');
+  assert.match(albums, /SelectionResultAction\("Undo", "atlas-album-undo"\)/);
 });
 
 test('Trash stays Android consent only, with its prompt captured before and after', () => {

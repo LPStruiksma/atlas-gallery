@@ -28,6 +28,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -535,6 +536,17 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         GalleryPublishedInventory(epoch = 0L, items = emptyList())
     )
     internal val publishedInventory = _publishedInventory.asStateFlow()
+    // ORG-1 (#1567): albums follow their photos off the main thread. Idle, and
+    // nothing opened, until an album exists; never runs on the disk cache.
+    internal val collections = nl.atlas.gallery.featurecollections.CollectionsRuntime(
+        nl.atlas.gallery.featurecollections.AndroidCollectionsEnvironment(application), viewModelScope
+    ).also { runtime ->
+        runtime.follow(_publishedInventory.map { published ->
+            nl.atlas.gallery.featurecollections.collectionsCatalogueOf(published) {
+                nl.atlas.gallery.featurecollections.mountedMediaVolumes(application)
+            }
+        })
+    }
     private val _failedInventoryEpoch = MutableStateFlow(0L)
     val failedInventoryEpoch = _failedInventoryEpoch.asStateFlow()
     // #505: cold start opens straight into the last catalogue from disk.
@@ -789,6 +801,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         // Abort a blocked provider query BEFORE clearing its coroutine scope.
         activeScan.abortAll()
         getApplication<Application>().contentResolver.unregisterContentObserver(mediaObserver)
+        collections.close()
         super.onCleared()
     }
 

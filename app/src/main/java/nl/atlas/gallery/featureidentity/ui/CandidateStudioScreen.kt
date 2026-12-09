@@ -155,25 +155,36 @@ internal fun CandidateStudioScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().background(SwapColors.Canvas).testTag("swap-studio")) {
-        StudioTopBar(state, machine)
-        Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(0.dp)).testTag("swap-canvas")) {
-            HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = zoom.scale <= 1f,
-                key = { pages.getOrNull(it) ?: -1 }) { page ->
-                val key = pages.getOrNull(page)
-                val version = state.versions.firstOrNull { it.key == key }
-                CanvasPage(state, source, version, zoom, holdingOriginal,
-                    onHold = { holdingOriginal = it },
-                    onEdgeSwipe = { step ->
-                        val to = (pager.currentPage + step).coerceIn(0, pages.size - 1)
-                        if (to != pager.currentPage) scope.launch { pager.animateScrollToPage(to) }
-                    })
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // In landscape the strip and refine band leave a short clipped canvas.
+        // Keep the existing uncertainty card over the studio, not inside that canvas.
+        val wideUncertainty = maxWidth > maxHeight && state.save is SwapSave.Uncertain
+        Column(Modifier.fillMaxSize().background(SwapColors.Canvas).testTag("swap-studio")) {
+            StudioTopBar(state, machine)
+            Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(0.dp)).testTag("swap-canvas")) {
+                HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = zoom.scale <= 1f,
+                    key = { pages.getOrNull(it) ?: -1 }) { page ->
+                    val key = pages.getOrNull(page)
+                    val version = state.versions.firstOrNull { it.key == key }
+                    CanvasPage(state, source, version, zoom, holdingOriginal,
+                        onHold = { holdingOriginal = it },
+                        onEdgeSwipe = { step ->
+                            val to = (pager.currentPage + step).coerceIn(0, pages.size - 1)
+                            if (to != pager.currentPage) scope.launch { pager.animateScrollToPage(to) }
+                        })
+                }
+                OriginalPill(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp)) { holdingOriginal = it }
+                if (!wideUncertainty) {
+                    StudioCanvasMessages(state, machine, onView, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp))
+                }
             }
-            OriginalPill(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp)) { holdingOriginal = it }
-            StudioCanvasMessages(state, machine, onView, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp))
+            VersionStrip(state, source, machine)
+            BottomBand(state, machine)
         }
-        VersionStrip(state, source, machine)
-        BottomBand(state, machine)
+        if (wideUncertainty) {
+            StudioCanvasMessages(state, machine, onView,
+                Modifier.align(Alignment.Center).statusBarsPadding().navigationBarsPadding())
+        }
     }
     when (val overlay = state.overlay) {
         SwapOverlay.CompareAll -> CompareAllScreen(state, source, machine)
@@ -211,7 +222,8 @@ private fun StudioTopBar(state: SwapPersonUiState, machine: SwapPersonMachine) {
                 }
             }
         }
-        val canSave = state.selectedVersion?.status == VersionStatus.READY && state.save != SwapSave.Saving
+        val canSave = state.selectedVersion?.status == VersionStatus.READY &&
+            state.save != SwapSave.Saving && state.save !is SwapSave.Uncertain
         TextButton(machine::save, Modifier.heightIn(min = 48.dp).testTag("swap-save"), enabled = canSave) {
             if (state.save == SwapSave.Saving) CircularProgressIndicator(Modifier.size(18.dp), color = SwapColors.Accent, strokeWidth = 2.dp)
             else Text("Save", color = if (canSave) SwapColors.Accent else SwapColors.OnCanvasMuted,
@@ -344,6 +356,10 @@ private fun StudioCanvasMessages(state: SwapPersonUiState, machine: SwapPersonMa
             tag = "swap-too-few")
         state.save is SwapSave.Saved -> CanvasMessage("Saved as a copy", modifier,
             primary = "View" to { onView((state.save as SwapSave.Saved).handle) }, tag = "swap-saved")
+        state.save is SwapSave.Uncertain -> CanvasMessage(
+            "Previous save may have completed. Check your gallery before saving another copy.", modifier,
+            primary = "Save another copy" to machine::confirmNewCopy,
+            secondary = "Cancel" to machine::cancelNewCopy, tag = "swap-save-uncertain")
         state.save == SwapSave.Failed -> CanvasMessage("Couldn't save this copy.", modifier,
             primary = "Try again" to machine::save, tag = "swap-save-failed")
     }
