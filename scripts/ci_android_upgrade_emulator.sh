@@ -943,7 +943,7 @@ if [[ "$connected_status" != "0" ]]; then
       cat "$retry_capture"
       # Normalize adb CRLF and require the complete selected test count.
       if [[ "$retry_exit" == "0" ]] &&
-        tr -d '\r' < "$retry_capture" | grep -Eq "^OK \(${#retry_methods[@]} tests?\)$" &&
+        grep -Eq "^OK \\(${#retry_methods[@]} tests?\\)$" <(tr -d '\r' < "$retry_capture") &&
         ! grep -Eq "^FAILURES!!!|^INSTRUMENTATION_FAILED:|^Error in " "$retry_capture"; then
         replay_pass=1
       fi
