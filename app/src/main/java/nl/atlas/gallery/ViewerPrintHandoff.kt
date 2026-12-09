@@ -176,7 +176,10 @@ internal object ViewerPrintHandoff {
                 if (cancellationSignal.isCanceled) {
                     callback.onWriteCancelled()
                 } else {
-                    FileOutputStream(destination.fileDescriptor).use { document.writeTo(it) }
+                    // The print framework owns destination; do not close its descriptor.
+                    val output = FileOutputStream(destination.fileDescriptor)
+                    document.writeTo(output)
+                    output.flush()
                     callback.onWriteFinished(arrayOf(PageRange(0, 0)))
                 }
             } catch (error: Exception) {
