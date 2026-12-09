@@ -134,7 +134,7 @@ fun planAlbumTrash(
 private fun validPhysicalAlbumPath(path: String): Boolean =
     path.endsWith('/') && path.split('/').dropLast(1).all { segment ->
         segment.isNotEmpty() && segment != "." && segment != ".." &&
-            !segment.contains('\\\\') && !segment.contains(':')
+            !segment.contains('\\') && !segment.contains(':')
     }
 
 private fun scopeRefusal(scope: AlbumManageScope): AlbumManageRefusal? = when {
