@@ -275,8 +275,9 @@ fun AtlasSearch(
             value = field,
             onValueChange = { next ->
                 field = next
-                lastEmitted = boundSearchQueryInput(next.text)
-                onQueryChange(lastEmitted!!)
+                val bounded = boundSearchQueryInput(next.text)
+                lastEmitted = bounded
+                onQueryChange(bounded)
             },
             singleLine = true,
             placeholder = { Text("Search") },
