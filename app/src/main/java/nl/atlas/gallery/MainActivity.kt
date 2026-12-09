@@ -4815,6 +4815,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             // plans. Keep this composable mounted across deltas
                             // so it can preserve the visible media scroll anchor.
                             key(if (albumRoute == null) "photos-timeline" else CatalogSourceKey(visible)) {
+                                val atlasEpoch = publishedGallery.epoch
                                 AtlasTimelineGallery(
                                     items = visible,
                                     sort = when (sort.key) {
@@ -4831,6 +4832,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     busy = busy || sortPending || albumSelectionPending || scopedPending,
                                     catalogueEpoch = publishedGallery.epoch,
                                     preserveScrollOnIncremental = publishedGallery.incremental && albumRoute == null,
+                                    picturesAtlasAccess = if (albumRoute == null && !scopedActive) ({
+                                        galleryAccessCurrent() && publishedGallery.epoch == atlasEpoch &&
+                                            readGalleryMediaGrant(context) == grants
+                                    }) else null,
                                     onDisplayedSlots = { timelineDisplayed = it },
                                     header = if (headerScrollsWithGrid) ({
                                         Box(Modifier.fillMaxWidth().background(DeepBg)) {
