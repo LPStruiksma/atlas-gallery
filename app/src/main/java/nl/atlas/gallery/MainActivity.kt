@@ -4073,6 +4073,34 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         hiddenNeedsSplittingOpen = false
     }
 
+    val tipScreen: GestureTips.Kind? = when {
+        settingsOpen || statusOpen || !access || busy || error != null -> null
+        viewerUri != null && viewerItems != null -> GestureTips.Kind.VIEWER_DETAILS
+        declutterFolder != null -> GestureTips.Kind.CLEAN_UP
+        tab == 1 && albums != null && albums.isNotEmpty() -> GestureTips.Kind.ALBUM_REORDER
+        tab == 0 && batchSelection != null -> GestureTips.Kind.RANGE_SELECT
+        tab == 0 && visible.isNotEmpty() && galleryEntries >= 3 ->
+            GestureTips.Kind.GRID_SIZE
+        else -> null
+    }
+    val tipBlocked = confirmNamesExport || pendingNamesImport != null ||
+        addToAlbumOpen || newAlbumOpen || renameAlbumOpen || batchOperating
+    LaunchedEffect(tipScreen, tipBlocked, gestureTipTick, selectionResults.current) {
+        displayedGestureTip = null
+        if (tipScreen == null || tipBlocked || selectionResults.current != null) return@LaunchedEffect
+        delay(60_000L)
+        val now = SystemClock.elapsedRealtime()
+        displayedGestureTip = gestureTips.choose(
+            listOf(tipScreen), now, screenReady = true, obstructed = tipBlocked)
+    }
+    val tipCopy = when (displayedGestureTip?.takeIf { it == tipScreen && !tipBlocked }) {
+        GestureTips.Kind.GRID_SIZE -> "Pinch to change the size"
+        GestureTips.Kind.RANGE_SELECT -> "Drag to select more"
+        GestureTips.Kind.VIEWER_DETAILS -> "Swipe up for details"
+        GestureTips.Kind.ALBUM_REORDER -> "Hold and drag to reorder albums"
+        GestureTips.Kind.CLEAN_UP -> "Swipe to keep or delete"
+        else -> null
+    }
     CompositionLocalProvider(LocalSearchHistory provides searchHistory) {
     Box(Modifier.fillMaxSize()) {
     Scaffold(
@@ -4085,7 +4113,20 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // #365: Scaffold puts this slot on top of the measured bottom bar, so the
         // result follows whichever pill is visible (selection or nav) and stays
         // above the system navigation bar when neither is shown.
-        snackbarHost = { SelectionResultSnackbarHost(selectionResults) },
+        snackbarHost = {
+            GestureTipInSelectionSlot(
+                messages = selectionResults, tip = tipCopy,
+                onActuallyShown = {
+                    displayedGestureTip?.let { kind ->
+                        if (!gestureTips.rendered(kind, SystemClock.elapsedRealtime(),
+                                screenReady = true, obstructed = tipBlocked)) {
+                            displayedGestureTip = null
+                        }
+                    }
+                },
+                onDismiss = { displayedGestureTip = null }
+            )
+        },
         bottomBar = {
             if (!settingsOpen && !statusOpen) {
             val photosSelection = batchSelection?.takeIf {
