@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 1080 2340"><title>SEARCH-START 68+ people and 200% font stress, synthetic design only</title><rect width="1080" height="2340" fill="#FFFFFF"/>
 <defs><clipPath id="scroll"><rect x="0" y="300" width="1080" height="960"/></clipPath></defs>
-<desc>Proposed 200 percent text stress: horizontal person row extends beyond the viewport and includes a reachable All people route at its end. Oversized shortcut controls use full-width stacked rows and wrapped labels. Visible portion is an initial vertical scroll position with keyboard open, not a measured Android capture.</desc>
+<desc>Proposed 200 percent text stress: horizontal person row extends beyond the viewport and includes a reachable All people route at its end. Oversized shortcut controls use full-width stacked rows and wrapped labels. Visible portion is the initial vertical scroll position with keyboard open. Paired frame 09 shows the vertical offset and paired frame 10 the horizontal strip end.</desc>
 <text x="48" y="50" font-family="Funnel Sans, Arial, sans-serif" font-size="36" font-weight="700" fill="#0E1030">9:41</text>
 <text x="850" y="50" font-family="Funnel Sans, Arial, sans-serif" font-size="30" font-weight="400" fill="#0E1030">LTE 83%</text>
 <text x="52" y="204" font-family="Funnel Sans, Arial, sans-serif" font-size="114" font-weight="700" fill="#2639C9">Search</text>
 <text x="52" y="259" font-family="Funnel Sans, Arial, sans-serif" font-size="36" font-weight="400" fill="#5A5F7A">Search photos, people and places</text>
 <g clip-path="url(#scroll)">
-<!-- Vertical scroll position zero: recents and person preview. All people appears at the end of the horizontally scrollable strip after swiping past the first five faces; this is a schematic spatial arrangement, not a simultaneous viewport of horizontal positions. -->
+<!-- Vertical scroll position zero: recents and person preview. All people appears at the end of the horizontally scrollable strip after swiping past the first five faces; paired frame 10 shows this separately at horizontal end. -->
 <text x="52" y="400" font-family="Funnel Sans, Arial, sans-serif" font-size="68" font-weight="600" fill="#0E1030">Recent searches</text>
 <text x="52" y="548" font-family="Funnel Sans, Arial, sans-serif" font-size="70" fill="#5A5F7A">Lake Como</text>
 <text x="52" y="680" font-family="Funnel Sans, Arial, sans-serif" font-size="78" font-weight="600" fill="#0E1030">People</text>
@@ -18,10 +18,7 @@
 <text x="502" y="1010" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#0E1030">Noah</text>
 <circle cx="782" cy="850" r="84" fill="#F2F3F8"/><circle cx="782" cy="835" r="37" fill="#E7CBB7"/><path d="M732 903 Q782 851 832 903" fill="#74839A"/>
 <text x="715" y="1010" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#0E1030">Zoe</text>
-<!-- All people stays in the horizontally scrollable strip, never floats outside it. -->
-<rect x="52" y="1075" width="700" height="150" rx="50" fill="#F2F3F8"/>
-<text x="78" y="1173" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#2639C9">All people</text>
-<text x="698" y="1173" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#2639C9">›</text>
+<!-- All people is illustrated at the horizontal strip end in paired frame 10, not beneath the first faces. -->
 <!-- Following controls live at deeper vertical scroll offsets. The clipping window is not a text clipping mask. -->
 <text x="52" y="1336" font-family="Funnel Sans, Arial, sans-serif" font-size="78" font-weight="600" fill="#0E1030">Shortcuts</text>
 <rect x="52" y="1420" width="940" height="148" rx="62" fill="#F2F3F8"/>
