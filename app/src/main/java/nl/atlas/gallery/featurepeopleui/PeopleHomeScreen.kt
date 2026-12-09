@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,6 +72,7 @@ import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.scopedNameMatches
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 import nl.atlas.gallery.featurepeopleui.PeopleSortChoice
 import nl.atlas.gallery.featurepeopleui.PeopleSortKey
 import nl.atlas.gallery.featurepeopleui.PeopleSortStats
@@ -107,6 +109,12 @@ fun PeopleHomeScreen(
     onPauseDiscovery: (() -> Unit)? = null,
     onResumeDiscovery: (() -> Unit)? = null,
     onOpenReview: (() -> Unit)? = null,
+    /** A specific unnamed group, never the generic Unknown review route. */
+    onOpenUnnamedGroup: ((FaceClusterId) -> Unit)? = null,
+    /** State is hosted above the person-route conditional so Back does not remount at top. */
+    searchQuery: String? = null,
+    onSearchQueryChange: ((String) -> Unit)? = null,
+    listState: LazyListState? = null,
     /** Native confirmed People, kept separate from imported V4 numeric IDs. */
     nativePeopleReview: PeopleHomeSummary? = null,
     nativePeopleSourceGeneration: String? = null,
@@ -140,7 +148,9 @@ fun PeopleHomeScreen(
 ) {
     val discovery = state.discovery.restrictedToGrant(currentPermissionEpoch)
     val locale = LocalConfiguration.current.locales[0]
-    var searchText by remember(currentPermissionEpoch) { mutableStateOf("") }
+    var localSearchText by remember(currentPermissionEpoch) { mutableStateOf("") }
+    val searchText = searchQuery ?: localSearchText
+    val updateSearch: (String) -> Unit = onSearchQueryChange ?: { localSearchText = it }
     var sortSheetOpen by rememberSaveable { mutableStateOf(false) }
     // The native review snapshot is grant-scoped and never mixed with imported
     // V4 numeric IDs. Its confirmed names appear in the same People grid.
@@ -232,7 +242,7 @@ fun PeopleHomeScreen(
                     modifier = Modifier.size(48.dp).testTag("atlas-people-sort-open")) {
                     Icon(Icons.Filled.Sort, contentDescription = "Sort people")
                 }
-                AtlasSearch(query = searchText, onQueryChange = { searchText = it },
+                AtlasSearch(query = searchText, onQueryChange = updateSearch,
                     historyScope = SearchHistoryScope.PEOPLE,
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
@@ -254,6 +264,7 @@ fun PeopleHomeScreen(
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("atlas-people-home"),
+            state = listState ?: androidx.compose.foundation.lazy.rememberLazyListState(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
@@ -275,7 +286,7 @@ fun PeopleHomeScreen(
                                     onOpenNativePersonAlbum, liveNativePeopleAtAction,
                                     nativePortrait, locale, Modifier.weight(1f))
                             is PeopleGridTile.Unnamed ->
-                                UnnamedGroupTile(tile, onOpenReview, nativePortrait,
+                                UnnamedGroupTile(tile, onOpenUnnamedGroup, nativePortrait,
                                     Modifier.weight(1f))
                         }
                     }
@@ -343,17 +354,19 @@ private sealed interface PeopleGridTile {
     data class Unnamed(val face: NativeFaceObservationId, val faceCount: Int) : PeopleGridTile
 }
 
-/** #579: an unnamed group; tapping opens review, where it can be named. */
+/** #579/#1646: an unnamed group opens that particular group, not all Unknown faces. */
 @Composable
 private fun UnnamedGroupTile(
     tile: PeopleGridTile.Unnamed,
-    onOpenReview: (() -> Unit)?,
+    onOpenUnnamedGroup: ((FaceClusterId) -> Unit)?,
     nativePortrait: @Composable (NativeFaceObservationId) -> Unit,
     modifier: Modifier
 ) {
     Column(
         modifier = modifier
-            .then(if (onOpenReview != null) Modifier.clickable { onOpenReview() } else Modifier)
+            .then(if (onOpenUnnamedGroup != null) Modifier.clickable {
+                onOpenUnnamedGroup(FaceClusterId(tile.face))
+            } else Modifier)
             .testTag("atlas-people-unnamed"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
