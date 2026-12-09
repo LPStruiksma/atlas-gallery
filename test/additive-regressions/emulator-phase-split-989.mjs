@@ -7,7 +7,7 @@ const suite = workflow.split('  emulator-ui-shard:\n')[1]?.split('\n  emulator-'
 const upgrade = workflow.split('  emulator-upgrade:\n')[1]?.split('\n  emulator-')[0] ?? '';
 const join = workflow.split('  emulator-ui:\n')[1] ?? '';
 assert.match(suite, /shard: \[0, 1, 2, 3\]/);
-assert.match(suite, /timeout-minutes: 35/);
+assert.match(suite, /timeout-minutes: 45/);
 assert.doesNotMatch(suite, /needs: build|path: upgrade-baseline/);
 assert.match(suite, /ATLAS_PHASES=suite.*ATLAS_SHARD_COUNT=4/);
 assert.match(upgrade, /path: upgrade-baseline/);
