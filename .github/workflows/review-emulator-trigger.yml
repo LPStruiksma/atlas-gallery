@@ -55,5 +55,14 @@ jobs:
             echo "::error::The head moved from $HEAD_SHA to $tip after the label was added: no emulator run started. Add emulator:run again for the new head."
             exit 1
           fi
+          # workflow_run.head_sha may be the PR test-merge SHA. Match the exact
+          # actual PR head from the run's associated pull_requests instead.
+          live_run=$(gh api --paginate --slurp "repos/$GH_REPO/actions/workflows/build-apk.yml/runs?event=pull_request&per_page=100" \
+            --jq '[.[][] | select(.status == "queued" or .status == "in_progress") | select(.head_branch == env.HEAD_REF) | select(any(.pull_requests[]?; .number == (env.PR_NUMBER | tonumber) and .head.sha == env.HEAD_SHA)) | .id] | first // empty')
+          if [[ -n "$live_run" ]]; then
+            echo "PR run $live_run already covers $HEAD_REF at $HEAD_SHA; no dispatch."
+            gh api "repos/$GH_REPO/issues/$PR_NUMBER/comments" -f "body=Skipped emulator dispatch: [PR run $live_run](https://github.com/$GH_REPO/actions/runs/$live_run) is already queued or in progress for head $HEAD_SHA."
+            exit 0
+          fi
           echo "Dispatching emulators for $HEAD_REF at $HEAD_SHA"
           gh workflow run build-apk.yml --ref "$HEAD_REF" -f run_ui_tests=true -f api_level=35
