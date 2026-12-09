@@ -26,7 +26,7 @@ test("LAND-1: landscape viewer has one measured bottom control band, no elevated
   assert.match(viewer, /atlas-viewer-action-slab/);
   assert.match(viewer, /atlas-filmstrip-ring/);
   assert.match(viewer, /transportWidth = if/);
-  assert.match(viewer, /onTogglePlay = \\{ videoScrubBridge\\.togglePlay\\(\\) \\}/);
+  assert.match(viewer, /onTogglePlay = \{ videoScrubBridge\.togglePlay\(\) \}/);
   assert.match(viewer, /chromeVisible && separateVideoControls/);
   assert.match(viewer, /val separateVideoControls = scrubBridge == null/);
   assert.doesNotMatch(viewer, /82\\.dp else 164\\.dp/);
