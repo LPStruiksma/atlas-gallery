@@ -614,7 +614,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
      */
     private var runningScanFollowsUp = false
 
-    private fun launchIncremental(delayMillis: Long) {
+    private fun launchIncremental(delayMillis: Long, resumeCheck: Boolean = false) {
         incrementalJob?.cancel()
         incrementalJob = viewModelScope.launch {
             if (delayMillis > 0) delay(delayMillis)
@@ -628,7 +628,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 refresh()
                 return@launch
             }
-            if (pendingUnknownChange) {
+            if (pendingUnknownChange && !resumeCheck) {
                 refresh() // no safely identifiable delta: authoritative scan
                 return@launch
             }
@@ -638,13 +638,23 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             // Selected-media access can change without an observer notification.
             // Only full image+video grants are eligible for background deltas.
             if (!grant.images || !grant.videos ||
-                snapshot.fromCache || snapshot.observedGrant != grant) return@launch
+                snapshot.fromCache || snapshot.observedGrant != grant) {
+                // A resume check has no callback to wait for: without a usable
+                // delta, the moved generation still needs the full scan.
+                if (resumeCheck) { inventoryDirty = true; refresh() }
+                return@launch
+            }
             val hints = pendingChangedItems.values.toList()
             val observerRevision = mediaChangeVersion.get()
             val result = try {
                 withContext(Dispatchers.IO) {
                     val context = currentCoroutineContext()
-                    repo.loadIncremental(snapshot.items, checkpoint, hints) {
+                    // #1552 resume check: a generation moved while no callback was
+                    // seen (process asleep). The checkpoint delta finds deleted rows
+                    // too, without the full rescan a plain resume must not cost.
+                    if (resumeCheck) repo.loadSinceCheckpoint(snapshot.items, checkpoint) {
+                        context.ensureActive()
+                    } else repo.loadIncremental(snapshot.items, checkpoint, hints) {
                         context.ensureActive()
                     }
                 }
@@ -663,7 +673,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 inventoryDirty = true
                 return@launch
             }
-            if (result.items === snapshot.items) {
+            if (result.items === snapshot.items ||
+                (resumeCheck && sameGalleryRows(result.items, snapshot.items))) {
                 publishedCheckpoint = result.checkpoint
                 pendingChangedItems.clear()
                 pendingUnknownChange = false
@@ -797,16 +808,25 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             }
             if (clearing || mediaAccessRevoked || _publishedInventory.value !== atStart ||
                 publishedCheckpoint != checkpoint) return@launch
-            if (result != checkpoint) {
-                inventoryDirty = true
-                if (!_busy.value) {
-                    // A missed callback might represent a deletion: generation
-                    // queries cannot return removed rows, so use the full scan.
-                    refresh()
-                }
+            if (result != checkpoint && !_busy.value) {
+                // A missed callback might be an insert, edit or deletion. The
+                // checkpoint delta reads presence per collection (deletions
+                // included) and publishes only a real change; it falls back to
+                // the full scan itself on any doubt. Unrelated files bumping the
+                // volume generation no longer cost a full rescan per resume.
+                launchIncremental(0, resumeCheck = true)
             }
         }
     }
+
+    /** Same rows in the same order, by identity and provider change stamps. */
+    private fun sameGalleryRows(a: List<MediaRecord>, b: List<MediaRecord>): Boolean =
+        a.size == b.size && a.indices.all { i ->
+            val x = a[i]; val y = b[i]
+            x.id == y.id && x.isVideo == y.isVideo && x.volumeName == y.volumeName &&
+                x.uri == y.uri && x.generationModified == y.generationModified &&
+                x.modifiedAtSeconds == y.modifiedAtSeconds && x.sizeBytes == y.sizeBytes
+        }
 
     override fun onCleared() {
         clearing = true
