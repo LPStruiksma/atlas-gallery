@@ -188,11 +188,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.NamingStep(pick: Swap
         var field by remember(pick.forProfile, pick.naming) { mutableStateOf(TextFieldValue(pick.name,
             selection = TextRange(0, pick.name.length))) }
         // The machine may reset the name when changing the selected profile.
-        // Echoes of local typing leave the user's selection untouched.
-        if (field.text != pick.name) field = TextFieldValue(pick.name,
-            selection = TextRange(0, pick.name.length))
+        // Parent echoes of local typing must not restore selection or move the caret.
+        var lastEmitted by remember(pick.forProfile, pick.naming) { mutableStateOf<String?>(null) }
+        if (field.text != pick.name && pick.name != lastEmitted) {
+            field = TextFieldValue(pick.name, selection = TextRange(0, pick.name.length))
+        }
         OutlinedTextField(value = field, onValueChange = { next ->
             field = next
+            lastEmitted = next.text
             machine.nameChanged(next.text)
         }, modifier = Modifier.weight(1f).testTag("swap-name-field"),
             placeholder = { Text("Name this person") }, singleLine = true,
