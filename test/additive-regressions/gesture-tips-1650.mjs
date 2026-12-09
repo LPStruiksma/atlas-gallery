@@ -31,3 +31,12 @@ test('video scrub candidate is only eligible for the current video', () => {
   assert.match(candidates, /GestureTips\.Kind\.VIDEO_SCRUB/);
   assert.match(candidates, /viewerItems\?\.firstOrNull\s*\{\s*it\.uri == viewerUri\s*\}\?\.isVideo\s*==\s*true/);
 });
+
+// A day-check action is distinct from the generic URI selection callback.
+test('timeline day-select completion is wired only to the day-header action', () => {
+  const timeline = read('app/src/main/java/nl/atlas/gallery/featuregrid/AtlasTimelineGallery.kt');
+  assert.match(timeline, /onDayGroupSelection:\s*\(\(\) -> Unit\)\? = null/);
+  assert.match(timeline, /selectionChangeCurrent\?\.invoke\(toggleGroup\([\s\S]*?dayGroupSelectionCurrent\?\.invoke\(\)/);
+  const mainTimeline = main.slice(main.indexOf('AtlasTimelineGallery('), main.indexOf('AtlasFeatureGrid(', main.indexOf('AtlasTimelineGallery(')));
+  assert.match(mainTimeline, /onDayGroupSelection\s*=\s*\{\s*completeGesture\(GestureTips\.Kind\.DAY_SELECT\)/);
+});
