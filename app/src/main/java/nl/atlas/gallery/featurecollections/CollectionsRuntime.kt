@@ -160,6 +160,26 @@ class CollectionsRuntime(
         background = scope.launch(dispatcher) { backgroundPass(ledger, catalogue, rowChecks, byRef) }
     }
 
+    /**
+     * ORG-2 (#1568): one album change. Opens the ledger (creating it on the
+     * first album), runs [change], then republishes against the latest
+     * catalogue so every screen sees the change. Writes rows only: no file is
+     * read, copied, moved or deleted. Null when the runtime is closed.
+     */
+    suspend fun <T> edit(change: (CollectionLedger) -> T): T? = withContext(dispatcher) {
+        refreshing.withLock {
+            val ledger = ledgerForWrite() ?: return@withLock null
+            val result = change(ledger)
+            latest?.let { refreshLocked(it) }
+            result
+        }
+    }
+
+    private fun ledgerForWrite(): CollectionLedger? = synchronized(lock) {
+        if (closed) return null
+        ledger ?: environment.openLedger().also { ledger = it }
+    }
+
     private suspend fun Job.cancelAndJoinQuietly() { cancel(); join() }
 
     private fun ledgerOrNull(): CollectionLedger? = synchronized(lock) {

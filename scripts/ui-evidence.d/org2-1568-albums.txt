@@ -1,0 +1,22 @@
+# ORG-2 (#1568): albums that never copy a file. Real Activity journey (light and dark) plus the
+# preflight-required landscape Add sheet with the keyboard open on New album.
+org2-1568-add-sheet-empty-light
+org2-1568-add-sheet-new-album-keyboard-light
+org2-1568-added-light
+org2-1568-albums-home-light
+org2-1568-album-page-light
+org2-1568-select-in-album-light
+org2-1568-removed-light
+org2-1568-album-more-light
+org2-1568-deleted-light
+org2-1568-add-sheet-empty-dark
+org2-1568-add-sheet-new-album-keyboard-dark
+org2-1568-added-dark
+org2-1568-albums-home-dark
+org2-1568-album-page-dark
+org2-1568-select-in-album-dark
+org2-1568-removed-dark
+org2-1568-album-more-dark
+org2-1568-deleted-dark
+org2-1568-add-sheet-landscape-keyboard-light
+org2-1568-add-sheet-landscape-keyboard-dark
