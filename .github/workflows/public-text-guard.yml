@@ -158,8 +158,8 @@ jobs:
           records = [records[0]] + sorted(records[1:], key=lambda pair: pair[1].get("updated_at") or pair[1].get("created_at") or "", reverse=True)[:100]
           with (base / "discussion.jsonl").open("w") as out:
               for kind, record in records:
-                  text = (record.get("title", "") + "\n" if kind == "issue" else "") + (record.get("body") or "")
-                  out.write(json.dumps({"text": text, "source": kind + " " + record.get("html_url", "")}) + "\n")
+                  text = (record.get("title", "") + "\\n" if kind == "issue" else "") + (record.get("body") or "")
+                  out.write(json.dumps({"text": text, "source": kind + " " + record.get("html_url", "")}) + "\\n")
           PY
           python3 - "$RUNNER_TEMP" <<'PY'
           import json, pathlib, sys
