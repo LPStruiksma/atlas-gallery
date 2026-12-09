@@ -57,9 +57,6 @@ fun planAlbumRename(
     if (maxConsentItems <= 0 || members.size > maxConsentItems.coerceAtMost(2_000)) {
         return AlbumManageDecision.Refused(AlbumManageRefusal.TOO_MANY_ITEMS)
     }
-    if (!validPhysicalAlbumPath(scope.bucket.relativePath)) {
-        return AlbumManageDecision.Refused(AlbumManageRefusal.NOT_PHYSICAL)
-    }
     val canonicalPath = scope.bucket.relativePath
     if (members.any {
             !sameStorageVolume(it.volumeName, scope.bucket.volumeName) ||
@@ -114,6 +111,9 @@ fun planAlbumTrash(
 ): AlbumManageDecision {
     scopeRefusal(scope)?.let { return AlbumManageDecision.Refused(it) }
     if (members.isEmpty()) return AlbumManageDecision.Refused(AlbumManageRefusal.NO_MEMBERS)
+    if (!validPhysicalAlbumPath(scope.bucket.relativePath)) {
+        return AlbumManageDecision.Refused(AlbumManageRefusal.NOT_PHYSICAL)
+    }
     if (maxConsentItems <= 0 || members.size > maxConsentItems.coerceAtMost(2_000)) {
         return AlbumManageDecision.Refused(AlbumManageRefusal.TOO_MANY_ITEMS)
     }
