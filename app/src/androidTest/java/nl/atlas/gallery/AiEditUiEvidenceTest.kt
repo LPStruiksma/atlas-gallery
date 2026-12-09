@@ -2,6 +2,7 @@ package nl.atlas.gallery
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -93,6 +94,8 @@ class AiEditUiEvidenceTest {
         return Uri.fromFile(file)
     }
 
+    private var evidenceCase = "not-in-state-loop"
+
     private fun assertWithinBars(tag: String) {
         val decor = compose.activity.window.decorView
         val insets = ViewCompat.getRootWindowInsets(decor)
@@ -101,6 +104,25 @@ class AiEditUiEvidenceTest {
             insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else 0
         val bounds = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
         val safeBottom = decor.height - maxOf(bars?.bottom ?: 0, imeBottom)
+        // Capture geometry at assertion time, not after ActivityScenario teardown (#1542).
+        // The assertion and 2 px tolerance below remain unchanged.
+        if (tag == "atlas-ai-edit-action-TRY_AGAIN") {
+            val slab = compose.onNodeWithTag("atlas-ai-edit-slab")
+                .fetchSemanticsNode().boundsInWindow
+            val screen = compose.onNodeWithTag("atlas-ai-edit-screen")
+                .fetchSemanticsNode().boundsInWindow
+            val location = IntArray(2)
+            decor.getLocationOnScreen(location)
+            Log.i("ATLAS_AIE_INSETS",
+                "case=$evidenceCase action=$bounds slab=$slab screen=$screen " +
+                    "decor=${decor.width}x${decor.height} decorAt=${location.contentToString()} " +
+                    "systemBars=$bars cutout=${insets?.getInsets(WindowInsetsCompat.Type.displayCutout())} " +
+                    "ime=${insets?.getInsets(WindowInsetsCompat.Type.ime())} " +
+                    "imeVisible=${insets?.isVisible(WindowInsetsCompat.Type.ime())} " +
+                    "rootInsetsPresent=${insets != null} windowFocus=${decor.hasWindowFocus()} " +
+                    "fontScale=${compose.activity.resources.configuration.fontScale} " +
+                    "safeBottom=$safeBottom excess=${bounds.bottom - safeBottom}")
+        }
         assertTrue("$tag top ${bounds.top} overlaps system bars ${bars?.top}",
             bounds.top >= (bars?.top ?: 0) - 2f)
         assertTrue("$tag bottom ${bounds.bottom} exceeds inset boundary $safeBottom",
@@ -194,6 +216,7 @@ class AiEditUiEvidenceTest {
         for (theme in listOf(false, true)) for (case in cases) {
             compose.runOnIdle { dark = theme; state = case.state; extras = case.extras }
             compose.waitForIdle()
+            evidenceCase = "theme=${if (theme) "dark" else "light"} case=${case.name} phase=${case.state.phase} issue=${case.state.issue} fontScale=$fontScale"
             compose.onNodeWithTag("atlas-ai-edit-screen").assertExists()
             compose.onNodeWithTag(case.tag).assertExists()
             if (case.extras.gate == null) {
@@ -238,6 +261,7 @@ class AiEditUiEvidenceTest {
                 compose.waitForIdle()
                 val tag = when (name) { "compose" -> "atlas-ai-edit-generate"; "result" -> "atlas-ai-edit-accept"
                     else -> "atlas-ai-edit-action-TRY_AGAIN" }
+                evidenceCase = "theme=${if (theme) "dark" else "light"} font13=$name issue=${s.issue} fontScale=$fontScale"
                 assertWithinBars(tag)
                 assertTrue("photo ${photoHeightDp()} dp at font 1.3", photoHeightDp() >= 220f)
                 saveUiEvidence("aie-20-${if (theme) "dark" else "light"}-font13-$name.png")

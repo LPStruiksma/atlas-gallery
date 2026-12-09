@@ -25,5 +25,5 @@ assert.match(main, /onRetryLocation = \{ retryLocationChoice = true \}/);
 assert.match(main, /if \(retryLocationRequestInFlight && !copyRequestInFlight\) \{/);
 assert.match(main, /Settings\.ACTION_APPLICATION_DETAILS_SETTINGS/);
 assert.match(main, /if \(retryLocationChoice\) \{/);
-assert.match(snackbar, /containsControls = message\.retryMediaLocation/);
+assert.match(snackbar, /containsControls = message\.action != null \|\| message\.retryMediaLocation/);
 assert.match(snackbar, /messages\.takeLocationRetry\(message\.generation\)/);

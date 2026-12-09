@@ -6,6 +6,7 @@ import nl.atlas.gallery.featureaiedit.save.AiEditCandidate
 import nl.atlas.gallery.featureaiedit.save.AiEditImageFormat
 import nl.atlas.gallery.featureaiedit.save.AiEditSaveResult
 import nl.atlas.gallery.featureaiedit.save.AiEditSaver
+import nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge
 import nl.atlas.gallery.featureaiedit.save.IdentityEditLineage
 import nl.atlas.gallery.featureidentity.engine.EngineRoute
 import nl.atlas.gallery.featureidentity.engine.IdentityCandidate
@@ -31,6 +32,7 @@ internal class IdentityEditSave(
     suspend fun save(
         request: Request,
         onRefresh: () -> Unit = {},
+        acknowledgement: AiEditSaveChallenge? = null,
         onFocus: (Uri) -> Unit = {}
     ): AiEditSaveResult = saver.save(
         AiEditCandidate(
@@ -45,7 +47,7 @@ internal class IdentityEditSave(
             format = request.format,
             createdAtMillis = request.createdAtMillis,
             identity = provenance(request)
-        ), onRefresh, onFocus
+        ), onRefresh = onRefresh, acknowledgement = acknowledgement, onFocus = onFocus
     )
 
     companion object {

@@ -108,5 +108,73 @@ class T(unittest.TestCase):
                                          str(queries), "--samples", "2"]), 0)
             self.assertEqual(json.loads(output.getvalue())["accuracy_by_kind"]["label"], "1/1")
 
+    def test_baseline_reproduces_sub_locality_regressions_and_strategies_resolve_them(self):
+        # Synthetic model of Maastricht/Binnenstad (PPLX), Den Haag/Centrum (PPLX),
+        # Oost-Vlieland (small PPL), and Liege/La Boverie (PPL pop=0 neighborhood).
+        rows = [
+            (13591987, "Binnenstad", 50.8505, 5.6895, 0, "", "", "PPLX", "NL", "05", "0935", "", "", "Limburg", "Gemeente Maastricht"),
+            (2751283, "Maastricht", 50.8483, 5.6889, 122378, "Maastricht", "Maastricht", "PPLA", "NL", "05", "0935", "", "", "Limburg", "Gemeente Maastricht"),
+            (11525101, "Centrum", 52.0782, 4.3102, 0, "", "", "PPLX", "NL", "11", "0518", "", "", "South Holland", "Gemeente Den Haag"),
+            (2747373, "The Hague", 52.0767, 4.2986, 474292, "The Hague", "Den Haag", "PPLG", "NL", "11", "0518", "", "", "South Holland", "Gemeente Den Haag"),
+            (2749334, "Oost-Vlieland", 53.2958, 5.0744, 1202, "", "", "PPL", "NL", "02", "0096", "", "", "Friesland", "Gemeente Vlieland"),
+            (2793742, "La Boverie", 50.6305, 5.5780, 0, "", "", "PPL", "BE", "WAL", "WLG", "62", "62063", "Wallonia", "Liège"),
+            (2803231, "Amercoeur", 50.6305, 5.5780, 0, "", "", "PPL", "BE", "WAL", "WLG", "62", "62063", "Wallonia", "Liège"),
+            (2792413, "Liège", 50.6337, 5.5675, 195278, "Liège", "Luik", "PPL", "BE", "WAL", "WLG", "62", "62063", "Wallonia", "Liège"),
+        ]
+        idx = pg.PlaceIndex(rows)
+
+        # Baseline reproduces Binnenstad & Centrum failures
+        b_maas = idx.resolve(50.8500, 5.6890, strategy="baseline")
+        self.assertEqual(b_maas["selected"]["name"], "Binnenstad")
+        self.assertEqual(b_maas["selected"]["feature_code"], "PPLX")
+        self.assertFalse(b_maas["containment_proven"])
+
+        b_dh = idx.resolve(52.0780, 4.3100, strategy="baseline")
+        self.assertEqual(b_dh["selected"]["name"], "Centrum")
+        self.assertEqual((b_dh["selected"]["en"], b_dh["selected"]["nl"]), ("", ""))
+
+        # feature_filtered fixes PPLX cases and retains small town, but misses PPL-tagged neighborhood (La Boverie)
+        self.assertEqual(idx.resolve(50.8500, 5.6890, strategy="feature_filtered")["selected"]["name"], "Maastricht")
+        ff_dh = idx.resolve(52.0780, 4.3100, strategy="feature_filtered")
+        self.assertEqual((ff_dh["selected"]["en"], ff_dh["selected"]["nl"]), ("The Hague", "Den Haag"))
+        self.assertEqual(ff_dh["resolution_reason"], "excluded_sub_locality")
+        self.assertEqual(idx.resolve(53.2960, 5.0560, strategy="feature_filtered")["selected"]["name"], "Oost-Vlieland")
+        ff_liege = idx.resolve(50.6305, 5.5780, strategy="feature_filtered")
+        self.assertEqual(ff_liege["selected"]["name"], "La Boverie")
+        self.assertEqual(ff_liege["raw_nearest"]["tie_count"], 2)
+
+        # admin_parent_mapped fixes PPLX and PPL-pop=0 neighborhood via admin key while retaining small town
+        am_maas = idx.resolve(50.8500, 5.6890, strategy="admin_parent_mapped")
+        self.assertEqual(am_maas["selected"]["name"], "Maastricht")
+        self.assertEqual(am_maas["resolution_reason"], "promoted_via_admin_key")
+        self.assertEqual(am_maas["raw_nearest"]["name"], "Binnenstad")
+        am_liege = idx.resolve(50.6305, 5.5780, strategy="admin_parent_mapped")
+        self.assertEqual(am_liege["selected"]["name"], "Liège")
+        self.assertEqual((am_liege["selected"]["en"], am_liege["selected"]["nl"]), ("Liège", "Luik"))
+        self.assertEqual(idx.resolve(53.2960, 5.0560, strategy="admin_parent_mapped")["selected"]["name"], "Oost-Vlieland")
+
+    def test_prepare_multi_country_roundtrip_offline(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            be_place = row(10, "Kanne", 50.81, 5.66, pop=1186).replace("\tNL\t", "\tBE\t")
+            be_alt = alt(10, 10, "nl", "Kanne", "1")
+            for fn, member, data in (
+                ("NL.zip", "NL.txt", "".join(PLACES)),
+                ("alt-NL.zip", "NL.txt", "".join(ALTS)),
+                ("BE.zip", "BE.txt", be_place),
+                ("alt-BE.zip", "BE.txt", be_alt),
+            ):
+                with zipfile.ZipFile(d / fn, "w") as z:
+                    z.writestr(member, data)
+            out = d / "nl-be.tsv.gz"
+            with contextlib.redirect_stdout(io.StringIO()):
+                pg.main(["prepare", "--source", str(d), "--output", str(out), "--country", "NL,BE"])
+            m = json.loads(Path(str(out) + ".manifest.json").read_text())
+            self.assertEqual(m["countries"], ["NL", "BE"])
+            self.assertEqual(m["rows"], 4)
+            idx = pg.PlaceIndex.load(out)
+            self.assertEqual(idx.resolve(50.81, 5.66, strategy="admin_parent_mapped")["selected"]["country_code"], "BE")
+
+
 if __name__ == "__main__":
     unittest.main()

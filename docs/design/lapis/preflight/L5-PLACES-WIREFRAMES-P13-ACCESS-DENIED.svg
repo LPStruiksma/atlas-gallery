@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 1080 2340" role="img" aria-labelledby="title description"><title id="title">P13-ACCESS-DENIED proposed Places UI</title><desc id="description">Synthetic scenic fixtures only, not Android proof</desc>
+<rect x="0" y="0" width="1080" height="2340" rx="0" fill="#000000"/>
+<rect x="0" y="0" width="1080" height="85" rx="0" fill="#14152A"/>
+<text x="60" y="61" fill="#F2F3F8" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="33">09:41</text>
+<text x="810" y="61" fill="#F2F3F8" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="32">●  ▰  ▰</text>
+<text x="55" y="210" fill="#8C9BFF" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="84">‹</text>
+<text x="170" y="210" fill="#8C9BFF" font-family="Funnel Sans, Arial, sans-serif" font-weight="700" font-size="83">Places</text>
+<text x="70" y="298" fill="#9AA0B8" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="27">PROPOSED • PRE-BUILD • SYNTHETIC FIXTURES</text>
+<circle cx="116" cy="498" r="26" fill="#3448E0"/>
+<text x="170" y="510" fill="#F2F3F8" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="45">Photo access is off.</text>
+<text x="170" y="588" fill="#9AA0B8" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="45">No retained thumbnails or false zero count.</text>
+<rect x="170" y="716" width="690" height="94" rx="47" fill="#3448E0"/>
+<text x="202" y="776" fill="#FFFFFF" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="39">Manage photo access</text>
+<rect x="118" y="2110" width="844" height="150" rx="75" fill="#3448E0"/>
+<rect x="423" y="2127" width="351" height="116" rx="58" fill="#FFFFFF"/>
+<text x="180" y="2206" fill="#FFFFFF" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="45">Pictures</text>
+<text x="460" y="2206" fill="#3448E0" font-family="Funnel Sans, Arial, sans-serif" font-weight="700" font-size="43">Collections</text>
+<circle cx="880" cy="2185" r="56" fill="#FFFFFF"/>
+<text x="859" y="2205" fill="#3448E0" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="54">⌕</text>
+<rect x="365" y="2316" width="350" height="10" rx="5" fill="#9AA0B8"/>
+<text x="67" y="2025" fill="#9AA0B8" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="27">State denied • 1080×2340px</text>
+</svg>

@@ -1,0 +1,86 @@
+name: ATLAS first-photo host frame evidence
+on:
+  workflow_dispatch:
+    inputs:
+      diagnostic_sha:
+        description: Full commit SHA reachable from a branch in this repository
+        required: true
+        type: string
+      mode:
+        description: Fixed evidence operation
+        required: true
+        type: choice
+        options: [probe, capture]
+        default: probe
+permissions:
+  contents: read
+jobs:
+  isolated-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DIAGNOSTIC_SHA: ${{ inputs.diagnostic_sha }}
+      EVIDENCE_MODE: ${{ inputs.mode }}
+      EVIDENCE_DIR: ${{ runner.temp }}/first-photo-frame-evidence
+    steps:
+      - name: Validate dispatch input
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$EVIDENCE_DIR"
+          {
+            printf 'workflow_ref=%s\nworkflow_sha=%s\nrequested_sha=%s\nmode=%s\n' "$GITHUB_REF" "$GITHUB_SHA" "$DIAGNOSTIC_SHA" "$EVIDENCE_MODE"
+            [[ "$GITHUB_REF" == refs/heads/main ]] || { echo 'Dispatch the trusted workflow on main'; exit 1; }
+            [[ "$DIAGNOSTIC_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Expected full lowercase commit SHA'; exit 1; }
+            case "$EVIDENCE_MODE" in probe|capture) ;; *) echo 'Invalid mode'; exit 1;; esac
+          } 2>&1 | tee "$EVIDENCE_DIR/dispatch.log"
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.diagnostic_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify same-repository branch and exact checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            actual="$(git rev-parse HEAD)"
+            printf 'actual_sha=%s\n' "$actual"
+            [[ "$actual" == "$DIAGNOSTIC_SHA" ]] || { echo 'Checkout SHA mismatch'; exit 1; }
+            branches="$(git for-each-ref --contains "$actual" --format='%(refname)' refs/remotes/origin/)"
+            printf 'containing_refs=%s\n' "$branches"
+            [[ -n "$branches" ]] || { echo 'SHA not reachable from a same-repository branch'; exit 1; }
+          } 2>&1 | tee "$EVIDENCE_DIR/checkout.log"
+      - name: Offline tooling tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tools/perf/first_photo_frame_evidence -p 'test_*.py' -v 2>&1 | tee "$EVIDENCE_DIR/tooling-tests.log"
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Baseline KVM and system image setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/ci_enable_kvm.sh 2>&1 | tee "$EVIDENCE_DIR/kvm.log"
+          bash scripts/ci_install_emulator_image.sh 2>&1 | tee "$EVIDENCE_DIR/image.log"
+      - name: Run isolated evidence entry point on baseline emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          # Same action defaults as build-apk.yml; no capture-specific flags.
+          script: python3 tools/perf/first_photo_frame_evidence/run.py
+      - name: Retain raw evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-photo-frame-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.EVIDENCE_DIR }}
+          if-no-files-found: error
+          retention-days: 14

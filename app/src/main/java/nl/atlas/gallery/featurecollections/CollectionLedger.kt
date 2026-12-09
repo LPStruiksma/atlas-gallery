@@ -1,0 +1,507 @@
+package nl.atlas.gallery.featurecollections
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
+import android.database.sqlite.SQLiteOpenHelper
+import nl.atlas.gallery.MediaRecord
+import java.util.UUID
+
+/** A group a person made. It holds references; it never holds, copies or moves a file. */
+data class AtlasCollection(
+    val id: Long,
+    /** Portable id, the same in every export of this collection. */
+    val uid: String,
+    val kind: CollectionKind,
+    val title: String,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long
+)
+
+/**
+ * Only kinds whose members a person chooses one by one live in the ledger.
+ * Folders, Favourites, People, Places and searches keep their own source of
+ * truth and are not copied here.
+ */
+enum class CollectionKind(val code: Int) {
+    LIST(1);
+
+    companion object {
+        fun of(code: Int): CollectionKind? = entries.firstOrNull { it.code == code }
+    }
+}
+
+data class StoredMediaRef(val id: Long, val ref: MediaRef, val state: MediaRefState, val reason: MediaRefReason?)
+
+data class CollectionMember(val stored: StoredMediaRef, val addedAtMillis: Long)
+
+data class AddToCollectionResult(
+    val added: Int,
+    val alreadyThere: Int,
+    val refIds: List<Long>,
+    /** Only the references this call made members, for an exact Undo. */
+    val newMembers: List<Long> = emptyList()
+)
+
+/** Everything needed to put a deleted collection back exactly (Undo). */
+data class DeletedCollection(val collection: AtlasCollection, val members: List<Pair<Long, Long>>)
+
+data class LedgerCounts(val collections: Int, val refs: Int, val memberships: Int, val unresolvedRefs: Int)
+
+/**
+ * ORG-0 (#1565): the organization ledger. One private SQLite file,
+ * `atlas_collections.db`, in the style of the other Atlas stores.
+ *
+ * Adding a photo writes two small rows and touches no file. One photo has one
+ * reference row however many collections it is in. Nothing here is the
+ * portable format: [CollectionManifestCodec] is, so this schema can change
+ * with an ordinary migration.
+ *
+ * Blocking: call from an IO dispatcher. A schema this class does not know is
+ * refused, never dropped.
+ */
+class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
+    SQLiteOpenHelper(context, name, null, SCHEMA_VERSION) {
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        db.setForeignKeyConstraintsEnabled(true)
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE collections(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uid TEXT NOT NULL UNIQUE,
+            kind INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL)""")
+        db.execSQL("""CREATE TABLE refs(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uid TEXT NOT NULL UNIQUE,
+            is_video INTEGER NOT NULL,
+            volume TEXT NOT NULL,
+            media_id INTEGER NOT NULL,
+            provider_version TEXT,
+            relative_path TEXT NOT NULL,
+            display_name TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL,
+            taken_at INTEGER NOT NULL,
+            taken_is_capture INTEGER NOT NULL,
+            width INTEGER NOT NULL,
+            height INTEGER NOT NULL,
+            duration INTEGER NOT NULL,
+            fp_algorithm TEXT,
+            fp_view TEXT,
+            fp_size INTEGER,
+            fp_sha256 TEXT,
+            state TEXT NOT NULL,
+            reason TEXT)""")
+        // One reference per photo that is known to be here. Unresolved references keep their last row
+        // as a hint and stay out of this index, so the same photo can be added again meanwhile.
+        db.execSQL("CREATE UNIQUE INDEX refs_row ON refs(volume, media_id) WHERE state='LIVE'")
+        db.execSQL("CREATE INDEX refs_open ON refs(state) WHERE state != 'LIVE'")
+        db.execSQL("CREATE INDEX refs_no_fingerprint ON refs(id) WHERE fp_sha256 IS NULL")
+        db.execSQL("""CREATE TABLE members(
+            collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+            ref_id INTEGER NOT NULL REFERENCES refs(id) ON DELETE CASCADE,
+            added_at INTEGER NOT NULL,
+            PRIMARY KEY(collection_id, ref_id)) WITHOUT ROWID""")
+        db.execSQL("CREATE INDEX members_by_ref ON members(ref_id, collection_id)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        throw SQLiteException("Unsupported collections schema $oldVersion -> $newVersion; saved albums are kept, not reset")
+    }
+
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        throw SQLiteException("Unsupported collections downgrade $oldVersion -> $newVersion; saved albums are kept")
+    }
+
+    // Collections
+
+    fun createList(title: String, nowMillis: Long, uid: String = newUid()): AtlasCollection {
+        val clean = requireTitle(title)
+        val id = writableDatabase.insertOrThrow("collections", null, ContentValues().apply {
+            put("uid", uid); put("kind", CollectionKind.LIST.code); put("title", clean)
+            put("created_at", nowMillis); put("updated_at", nowMillis)
+        })
+        return AtlasCollection(id, uid, CollectionKind.LIST, clean, nowMillis, nowMillis)
+    }
+
+    fun rename(collectionId: Long, title: String, nowMillis: Long): Boolean =
+        writableDatabase.update("collections", ContentValues().apply {
+            put("title", requireTitle(title)); put("updated_at", nowMillis)
+        }, "id=?", arrayOf(collectionId.toString())) == 1
+
+    fun collections(): List<AtlasCollection> =
+        readableDatabase.rawQuery("SELECT id,uid,kind,title,created_at,updated_at FROM collections ORDER BY id", null)
+            .use { c -> buildList { while (c.moveToNext()) collectionOrNull(c)?.let(::add) } }
+
+    fun collection(collectionId: Long): AtlasCollection? =
+        readableDatabase.rawQuery("SELECT id,uid,kind,title,created_at,updated_at FROM collections WHERE id=?",
+            arrayOf(collectionId.toString())).use { c -> if (c.moveToFirst()) collectionOrNull(c) else null }
+
+    /** Removes the collection and its memberships. No file and no reference to a photo elsewhere is touched. */
+    fun deleteCollection(collectionId: Long): DeletedCollection? = transaction { db ->
+        val existing = collection(collectionId) ?: return@transaction null
+        val members = db.rawQuery("SELECT ref_id, added_at FROM members WHERE collection_id=?",
+            arrayOf(collectionId.toString())).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to c.getLong(1)) } }
+        db.delete("collections", "id=?", arrayOf(collectionId.toString()))
+        DeletedCollection(existing, members)
+    }
+
+    /** Undo of [deleteCollection]. Members whose reference has since been pruned are skipped. */
+    fun restoreCollection(deleted: DeletedCollection): AtlasCollection = transaction { db ->
+        val source = deleted.collection
+        val id = db.insertOrThrow("collections", null, ContentValues().apply {
+            put("uid", source.uid); put("kind", source.kind.code); put("title", source.title)
+            put("created_at", source.createdAtMillis); put("updated_at", source.updatedAtMillis)
+        })
+        for ((refId, addedAt) in deleted.members) {
+            val known = db.rawQuery("SELECT 1 FROM refs WHERE id=?", arrayOf(refId.toString())).use { it.moveToFirst() }
+            if (known) insertMember(db, id, refId, addedAt)
+        }
+        source.copy(id = id)
+    }
+
+    // Membership
+
+    /**
+     * Adds current catalogue records to a collection. Writes rows only; the
+     * photos stay where they are. A photo already referenced reuses its row.
+     */
+    fun add(collectionId: Long, records: List<MediaRecord>, nowMillis: Long): AddToCollectionResult = transaction { db ->
+        requireNotNull(collection(collectionId)) { "No such collection $collectionId" }
+        var added = 0
+        var already = 0
+        val ids = ArrayList<Long>(records.size)
+        val fresh = ArrayList<Long>(records.size)
+        for (record in records) {
+            val refId = refIdForRow(db, record.volumeName, record.id)
+                ?: insertRef(db, MediaRef.of(record, newUid()), MediaRefState.LIVE, null)
+            ids.add(refId)
+            if (insertMember(db, collectionId, refId, nowMillis)) { added++; fresh.add(refId) } else already++
+        }
+        // Adding also counts as using the album, so it moves up in the Add sheet.
+        touch(db, collectionId, nowMillis)
+        AddToCollectionResult(added, already, ids, fresh)
+    }
+
+    /** Removes memberships only. Returns how many were removed. */
+    fun remove(collectionId: Long, refIds: Collection<Long>, nowMillis: Long): Int = transaction { db ->
+        var removed = 0
+        for (refId in refIds) removed += db.delete("members", "collection_id=? AND ref_id=?",
+            arrayOf(collectionId.toString(), refId.toString()))
+        if (removed > 0) touch(db, collectionId, nowMillis)
+        removed
+    }
+
+    /** The memberships of [refIds] with their times, read before a Remove so Undo restores them exactly. */
+    fun membershipsOf(collectionId: Long, refIds: Collection<Long>): List<Pair<Long, Long>> {
+        val wanted = refIds.toHashSet()
+        return readableDatabase.rawQuery("SELECT ref_id, added_at FROM members WHERE collection_id=?",
+            arrayOf(collectionId.toString())).use { c ->
+            buildList { while (c.moveToNext()) if (c.getLong(0) in wanted) add(c.getLong(0) to c.getLong(1)) }
+        }
+    }
+
+    /** Undo of [remove]: the same memberships with their original times. */
+    fun readd(collectionId: Long, members: List<Pair<Long, Long>>, nowMillis: Long): Int = transaction { db ->
+        var added = 0
+        for ((refId, addedAt) in members) if (insertMember(db, collectionId, refId, addedAt)) added++
+        if (added > 0) touch(db, collectionId, nowMillis)
+        added
+    }
+
+    /** Members in the order they were added, newest last. */
+    fun members(collectionId: Long): List<CollectionMember> =
+        readableDatabase.rawQuery("SELECT $REF_COLUMNS, m.added_at FROM members m JOIN refs r ON r.id = m.ref_id " +
+            "WHERE m.collection_id=? ORDER BY m.added_at, r.id", arrayOf(collectionId.toString())).use { c ->
+            buildList(c.count) { while (c.moveToNext()) add(CollectionMember(storedRef(c), c.getLong(REF_COLUMN_COUNT))) }
+        }
+
+    fun memberCount(collectionId: Long): Int =
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM members WHERE collection_id=?",
+            arrayOf(collectionId.toString())).use { c -> c.moveToFirst(); c.getInt(0) }
+
+    /** The collections one photo is in, for "In albums" on a photo. */
+    fun collectionsOf(volumeName: String, mediaId: Long): List<AtlasCollection> =
+        readableDatabase.rawQuery("SELECT c.id,c.uid,c.kind,c.title,c.created_at,c.updated_at FROM collections c " +
+            "JOIN members m ON m.collection_id = c.id JOIN refs r ON r.id = m.ref_id " +
+            "WHERE r.volume=? AND r.media_id=? AND r.state='LIVE' ORDER BY c.id", arrayOf(volumeName, mediaId.toString()))
+            .use { c -> buildList { while (c.moveToNext()) collectionOrNull(c)?.let(::add) } }
+
+    // References
+
+    fun refs(): List<StoredMediaRef> =
+        readableDatabase.rawQuery("SELECT $REF_COLUMNS FROM refs r ORDER BY r.id", null).use { c ->
+            buildList(c.count) { while (c.moveToNext()) add(storedRef(c)) }
+        }
+
+    fun ref(refId: Long): StoredMediaRef? =
+        readableDatabase.rawQuery("SELECT $REF_COLUMNS FROM refs r WHERE r.id=?", arrayOf(refId.toString())).use { c ->
+            if (c.moveToFirst()) storedRef(c) else null
+        }
+
+    /** References still waiting for their background fingerprint, oldest first. */
+    fun refsWithoutFingerprint(limit: Int): List<StoredMediaRef> =
+        readableDatabase.rawQuery("SELECT $REF_COLUMNS FROM refs r WHERE r.fp_sha256 IS NULL AND r.state='LIVE' " +
+            "ORDER BY r.id LIMIT ?", arrayOf(limit.coerceIn(1, 10_000).toString())).use { c ->
+            buildList(c.count) { while (c.moveToNext()) add(storedRef(c)) }
+        }
+
+    /** Stores a fingerprint only while the reference still describes a file of that size. */
+    fun setFingerprint(refId: Long, fingerprint: MediaFingerprint): Boolean =
+        writableDatabase.update("refs", ContentValues().apply {
+            put("fp_algorithm", fingerprint.algorithm); put("fp_view", fingerprint.view.name)
+            put("fp_size", fingerprint.sizeBytes); put("fp_sha256", fingerprint.sha256Hex)
+        }, "id=? AND size_bytes=?", arrayOf(refId.toString(), fingerprint.sizeBytes.toString())) == 1
+
+    /**
+     * Records what [MediaRefResolver] found. A resolved reference takes the
+     * record's current row, path and signature; a file whose bytes changed
+     * loses its now stale fingerprint. An unresolved one keeps every stored
+     * hint and only changes state, so a later catalogue can still find it.
+     *
+     * When two references in this batch are proven to be the same file (a
+     * photo added again while its first reference was unresolved), they are
+     * merged: memberships move to the surviving row and nothing is counted
+     * twice. A stored holder of the row that this batch has not proven is
+     * never merged into: it is set aside as unresolved with all its hints and
+     * albums, and its own resolution places it.
+     */
+    fun applyResolutions(stored: List<StoredMediaRef>, resolutions: List<MediaRefResolution>): Int = transaction { db ->
+        require(stored.size == resolutions.size) { "One resolution per stored reference" }
+        var changed = 0
+        // Row -> reference that this batch has proven to be at that row. Only
+        // such a reference may absorb another: a stored LIVE owner that this
+        // batch has not confirmed may itself have moved (after a provider
+        // reset rows are handed out again), so its claim on the row is stale.
+        val confirmed = HashMap<Pair<String, Long>, Long>()
+        val demoted = HashSet<Long>()
+        for (index in stored.indices) {
+            val before = stored[index]
+            val resolution = resolutions[index]
+            val record = resolution.record
+            if (record == null) {
+                if (before.state != resolution.state || before.reason != resolution.reason || before.id in demoted) {
+                    db.update("refs", ContentValues().apply {
+                        put("state", resolution.state.name); put("reason", resolution.reason?.name)
+                    }, "id=?", arrayOf(before.id.toString()))
+                    changed++
+                }
+                continue
+            }
+            val rowKey = record.volumeName to record.id
+            val proven = confirmed[rowKey]
+            if (proven != null && proven != before.id) {
+                // Two references proven to be the same file: keep one, with both sets of albums.
+                db.execSQL("INSERT OR IGNORE INTO members(collection_id, ref_id, added_at) " +
+                    "SELECT collection_id, ?, added_at FROM members WHERE ref_id=?", arrayOf<Any>(proven, before.id))
+                db.delete("refs", "id=?", arrayOf(before.id.toString()))
+                changed++
+                continue
+            }
+            val owner = refIdForRow(db, record.volumeName, record.id)
+            if (owner != null && owner != before.id) {
+                // Unconfirmed holder of this row: step it aside, keeping every
+                // hint and album. Its own resolution (later in this batch or in
+                // the next one) puts it where it belongs, or merges it here.
+                db.update("refs", ContentValues().apply {
+                    put("state", MediaRefState.MISSING.name); put("reason", MediaRefReason.ROW_NOW_DIFFERENT.name)
+                }, "id=?", arrayOf(owner.toString()))
+                demoted.add(owner)
+                changed++
+            }
+            val now = MediaRef.of(record, before.ref.uid, before.ref.fingerprint)
+            val staleFingerprint = MediaRefDrift.CONTENT_CHANGED in resolution.drift ||
+                before.ref.fingerprint?.sizeBytes?.let { it != record.sizeBytes } == true
+            if (now != before.ref || before.state != MediaRefState.LIVE || staleFingerprint || before.id in demoted) {
+                db.update("refs", refValues(if (staleFingerprint) now.copy(fingerprint = null) else now,
+                    MediaRefState.LIVE, null), "id=?", arrayOf(before.id.toString()))
+                changed++
+            }
+            confirmed[rowKey] = before.id
+        }
+        changed
+    }
+
+    /**
+     * A background byte check found other bytes at the row or path this
+     * reference was accepted on. It becomes a choice (AMBIGUOUS,
+     * REPLACED_AT_PATH) with its path, signature and fingerprint kept and its
+     * provider version cleared, so the row alone never proves it again; the
+     * runtime then resolves it
+     * with a byte check until a resolution proves it again. Returns false
+     * when the reference no longer exists.
+     */
+    fun markReplaced(refId: Long): Boolean =
+        writableDatabase.update("refs", ContentValues().apply {
+            put("state", MediaRefState.AMBIGUOUS.name); put("reason", MediaRefReason.REPLACED_AT_PATH.name)
+            // The row number no longer proves anything for this reference.
+            putNull("provider_version")
+        }, "id=?", arrayOf(refId.toString())) == 1
+
+    /** Drops references no collection uses any more. */
+    fun pruneUnusedRefs(): Int =
+        writableDatabase.delete("refs", "id NOT IN (SELECT ref_id FROM members)", null)
+
+    fun counts(): LedgerCounts = readableDatabase.let { db ->
+        fun count(sql: String) = db.rawQuery(sql, null).use { c -> c.moveToFirst(); c.getInt(0) }
+        LedgerCounts(
+            collections = count("SELECT COUNT(*) FROM collections"),
+            refs = count("SELECT COUNT(*) FROM refs"),
+            memberships = count("SELECT COUNT(*) FROM members"),
+            unresolvedRefs = count("SELECT COUNT(*) FROM refs WHERE state != 'LIVE'")
+        )
+    }
+
+    // Export and restore
+
+    fun exportManifest(nowMillis: Long): CollectionManifest {
+        val refs = refs()
+        val uidOf = HashMap<Long, String>(refs.size * 2)
+        refs.forEach { uidOf[it.id] = it.ref.uid }
+        val collections = collections().map { collection ->
+            val items = readableDatabase.rawQuery("SELECT ref_id, added_at FROM members WHERE collection_id=? " +
+                "ORDER BY added_at, ref_id", arrayOf(collection.id.toString())).use { c ->
+                buildList(c.count) {
+                    while (c.moveToNext()) uidOf[c.getLong(0)]?.let { add(ManifestItem(it, c.getLong(1))) }
+                }
+            }
+            ManifestCollection(collection.uid, collection.kind, collection.title,
+                collection.createdAtMillis, collection.updatedAtMillis, items)
+        }
+        return CollectionManifest(nowMillis, collections, refs.map { it.ref })
+    }
+
+    /**
+     * Merges a manifest. Collections and references are matched by uid, so
+     * importing the same file twice changes nothing and importing a newer
+     * export of the same album adds its new photos. Nothing is removed.
+     * Imported references start as MISSING, with the exported row as a hint,
+     * until the resolver has proven where each photo is on this phone. On the
+     * phone that wrote the export the row is still exact; on another phone the
+     * provider version differs and the resolver asks for path or fingerprint proof.
+     */
+    fun importManifest(manifest: CollectionManifest): ManifestImportResult = transaction { db ->
+        val refIdByUid = HashMap<String, Long>()
+        var newRefs = 0
+        for (ref in manifest.refs) {
+            val existing = db.rawQuery("SELECT id FROM refs WHERE uid=?", arrayOf(ref.uid))
+                .use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+            val id = existing ?: run {
+                newRefs++
+                insertRef(db, ref, MediaRefState.MISSING, MediaRefReason.NO_CANDIDATE)
+            }
+            refIdByUid[ref.uid] = id
+        }
+        var newCollections = 0
+        var newMemberships = 0
+        for (source in manifest.collections) {
+            val existing = db.rawQuery("SELECT id FROM collections WHERE uid=?", arrayOf(source.uid))
+                .use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+            val id = existing ?: run {
+                newCollections++
+                db.insertOrThrow("collections", null, ContentValues().apply {
+                    put("uid", source.uid); put("kind", source.kind.code); put("title", requireTitle(source.title))
+                    put("created_at", source.createdAtMillis); put("updated_at", source.updatedAtMillis)
+                })
+            }
+            for (item in source.items) {
+                val refId = refIdByUid[item.refUid] ?: continue
+                if (insertMember(db, id, refId, item.addedAtMillis)) newMemberships++
+            }
+        }
+        ManifestImportResult(newCollections, newRefs, newMemberships)
+    }
+
+    // Internals
+
+    private fun refIdForRow(db: SQLiteDatabase, volume: String, mediaId: Long): Long? =
+        db.rawQuery("SELECT id FROM refs WHERE volume=? AND media_id=? AND state='LIVE'", arrayOf(volume, mediaId.toString()))
+            .use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+
+    private fun insertRef(db: SQLiteDatabase, ref: MediaRef, state: MediaRefState, reason: MediaRefReason?): Long =
+        db.insertOrThrow("refs", null, refValues(ref, state, reason).apply { put("uid", ref.uid) })
+
+    private fun refValues(ref: MediaRef, state: MediaRefState, reason: MediaRefReason?) = ContentValues().apply {
+        put("is_video", if (ref.isVideo) 1 else 0)
+        put("volume", ref.row.volumeName); put("media_id", ref.row.mediaId)
+        put("provider_version", ref.row.providerVersion)
+        put("relative_path", ref.path.relativePath); put("display_name", ref.path.displayName)
+        put("size_bytes", ref.signature.sizeBytes); put("taken_at", ref.signature.takenAtMillis)
+        put("taken_is_capture", if (ref.signature.takenIsCaptureEvidence) 1 else 0)
+        put("width", ref.signature.widthPixels); put("height", ref.signature.heightPixels)
+        put("duration", ref.signature.durationMillis)
+        val fingerprint = ref.fingerprint
+        put("fp_algorithm", fingerprint?.algorithm); put("fp_view", fingerprint?.view?.name)
+        if (fingerprint != null) put("fp_size", fingerprint.sizeBytes) else putNull("fp_size")
+        put("fp_sha256", fingerprint?.sha256Hex)
+        put("state", state.name); put("reason", reason?.name)
+    }
+
+    private fun insertMember(db: SQLiteDatabase, collectionId: Long, refId: Long, addedAt: Long): Boolean =
+        db.insertWithOnConflict("members", null, ContentValues().apply {
+            put("collection_id", collectionId); put("ref_id", refId); put("added_at", addedAt)
+        }, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+
+    private fun touch(db: SQLiteDatabase, collectionId: Long, nowMillis: Long) {
+        db.update("collections", ContentValues().apply { put("updated_at", nowMillis) },
+            "id=?", arrayOf(collectionId.toString()))
+    }
+
+    private fun collectionOrNull(c: Cursor): AtlasCollection? {
+        val kind = CollectionKind.of(c.getInt(2)) ?: return null
+        return AtlasCollection(c.getLong(0), c.getString(1), kind, c.getString(3), c.getLong(4), c.getLong(5))
+    }
+
+    private fun storedRef(c: Cursor): StoredMediaRef {
+        val fingerprint = if (c.isNull(16)) null else MediaFingerprint(
+            c.getString(13), MediaByteView.valueOf(c.getString(14)), c.getLong(15), c.getString(16))
+        val ref = MediaRef(
+            uid = c.getString(1), isVideo = c.getInt(2) != 0,
+            row = MediaRowLocator(c.getString(3), c.getLong(4), if (c.isNull(5)) null else c.getString(5)),
+            path = MediaPathHint(c.getString(6), c.getString(7)),
+            signature = MediaSignature(c.getLong(8), c.getLong(9), c.getInt(10) != 0,
+                c.getInt(11), c.getInt(12), c.getLong(17)),
+            fingerprint = fingerprint
+        )
+        val reason = if (c.isNull(19)) null else runCatching { MediaRefReason.valueOf(c.getString(19)) }.getOrNull()
+        return StoredMediaRef(c.getLong(0), ref, MediaRefState.valueOf(c.getString(18)), reason)
+    }
+
+    private fun <T> transaction(block: (SQLiteDatabase) -> T): T {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val result = block(db)
+            db.setTransactionSuccessful()
+            return result
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun requireTitle(title: String): String {
+        val clean = title.trim()
+        require(clean.isNotEmpty() && clean.length <= MAX_TITLE_CHARS && clean.none { it.isISOControl() }) {
+            "A collection needs a name of 1 to $MAX_TITLE_CHARS characters"
+        }
+        return clean
+    }
+
+    companion object {
+        const val DATABASE_NAME = "atlas_collections.db"
+        const val SCHEMA_VERSION = 1
+        const val MAX_TITLE_CHARS = 100
+        private const val REF_COLUMN_COUNT = 20
+        private const val REF_COLUMNS = "r.id, r.uid, r.is_video, r.volume, r.media_id, r.provider_version, " +
+            "r.relative_path, r.display_name, r.size_bytes, r.taken_at, r.taken_is_capture, r.width, r.height, " +
+            "r.fp_algorithm, r.fp_view, r.fp_size, r.fp_sha256, r.duration, r.state, r.reason"
+
+        fun newUid(): String = UUID.randomUUID().toString()
+    }
+}
