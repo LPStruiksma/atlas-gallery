@@ -32,7 +32,7 @@ class PerformanceAggregates(
     private val keys = setOf("cold_start_ms", "warm_resume_ms", "viewer_ms", "grid_frame_ms",
         "grid_frame_over_budget",
         "face_photos_min", "visual_photos_min", "heap_fraction") +
-        (1..22).map { "action_a${it}_ms" }
+        (1..22).map { "action_a${it}_ms" } + SWAP_KEYS
     private class Ring(capacity: Int) {
         private val values = DoubleArray(capacity)
         private var next = 0
@@ -156,6 +156,13 @@ class PerformanceAggregates(
     fun flush() = persist(null)
 
     companion object {
+        /**
+         * SWAP-L1 (#1531): Swap person steps, in flow order: the S1 list ready, tap to the
+         * person's references, references to the face found, to the first version, and each
+         * later version. Milliseconds only; no person, photo or face reaches a sample.
+         */
+        val SWAP_KEYS = listOf("swap_people_ms", "swap_refs_ms", "swap_target_ms",
+            "swap_first_version_ms", "swap_version_ms")
         private val FRAME_KEYS = setOf("grid_frame_ms", "grid_frame_over_budget", "action_a2_ms", "action_a10_ms")
         /** Non-frame metrics retain periodic saves; frame metrics flush at scroll end/pause. */
         const val SAVE_EVERY = 16
@@ -270,6 +277,10 @@ internal object PerformanceSession {
         if (accepted && usage) UsageRecorder.measured(action, elapsedMs)
         return accepted
     }
+
+    /** SWAP-L1 (#1531): one Swap person step ([PerformanceAggregates.SWAP_KEYS]). */
+    fun recordSwapMs(metric: String, elapsedMs: Double): Boolean =
+        metric in PerformanceAggregates.SWAP_KEYS && aggregate.record(metric, elapsedMs)
 
     fun recordActionElapsedNs(action: Int, beganNs: Long): Boolean {
         if (action !in 1..11 || beganNs <= 0L) return false

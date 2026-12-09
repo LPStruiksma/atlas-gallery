@@ -99,7 +99,9 @@ class PerformanceSettingsJourneyTest {
                         bottom <= viewportBottom + 1f)
                 }
                 if (!populated) {
-                    assertEquals(6 + PerformanceReport.INSTRUMENTED_ACTIONS - 4,
+                    // SWAP-L1 (#1531): the five "Swap person: …" rows follow the actions.
+                    assertEquals(6 + PerformanceReport.INSTRUMENTED_ACTIONS - 4 +
+                        PerformanceAggregates.SWAP_KEYS.size,
                         compose.onAllNodesWithText(PerformanceReport.NO_DATA)
                             .fetchSemanticsNodes().size)
                 }
