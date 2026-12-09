@@ -7,7 +7,9 @@ const page = source.slice(source.indexOf("internal fun VideoPage("), source.inde
 
 test("playback errors are handled by a listener installed before prepare and scoped to the owner and attempt", () => {
   assert.match(page, /fun isCurrent\(\) = activeHost\.isOwner\(token\) && attempt == currentAttempt/);
-  assert.match(page, /override fun onPlayerError\([^)]*\) \{\s*if \(!isCurrent\(\)\) return/);
+  assert.match(page, /override fun onPlayerError\([^)]*\) \{\s*val owner = isCurrent\(\)[\s\S]{0,500}?if \(!owner\) return/);
+  // #961 auto-recovery stays: two silent prepares per attempt before the error shows.
+  assert.match(page, /if \(retry\) \{\s*recoveries\+\+\s*player\.prepare\(\)\s*return\s*\}\s*playbackFailure = error/);
   assert.match(page, /beforePrepare = \{ player, token ->\s*installAttemptListener\(player, token\)/);
   assert.match(page, /stripPrivateMediaUri\(error\.stackTraceToString\(\), uri\)/);
 });

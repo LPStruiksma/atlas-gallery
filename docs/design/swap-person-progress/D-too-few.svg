@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 1080 2340" role="img" aria-label="D-too-few: synthetic pre-build wireframe">
+<title>D-too-few — SWAP-L1 synthetic layout proof</title>
+<rect width="1080" height="2340" fill="#000000"/>
+<text x="65" y="85" fill="#FFFFFF" font-size="38" font-family="sans-serif">9:41</text>
+<rect x="980" y="48" width="59" height="32" rx="9" stroke="#FFFFFF" stroke-width="4" fill="none"/>
+<rect x="105" y="275" width="870" height="910" rx="35" fill="#252A40"/>
+<circle cx="540" cy="680" r="220" fill="#4B587B"/><circle cx="540" cy="680" r="130" fill="#8EA2CB"/>
+<text x="540" y="1132" fill="#FFFFFF" font-size="28" text-anchor="middle">Selected photo · synthetic placeholder</text>
+<rect y="1380" width="1080" height="960" rx="58" fill="#F2F3F8"/>
+<rect x="470" y="1400" width="140" height="13" rx="7" fill="#5A5F7A"/>
+<text x="70" y="1535" font-size="60" font-weight="bold" fill="#2639C9" font-family="sans-serif">Swap person</text>
+<text x="990" y="1527" font-size="80" fill="#0E1030" text-anchor="middle" font-family="sans-serif">×</text>
+<path d="M92 1601 A27 27 0 1 1 101 1649" stroke="#2639C9" stroke-width="9" fill="none"/>
+<circle cx="109" cy="1597" r="12" fill="#2639C9"/>
+<text x="146" y="1594" font-size="34" fill="#0E1030" font-family="sans-serif">Add a few more photos of Alex</text>
+<rect x="70" y="1668" width="940" height="105" rx="28" fill="#2639C9"/><text x="540" y="1736" text-anchor="middle" fill="#FFFFFF" font-size="39" font-weight="bold">Add photos</text>
+<text x="70" y="1850" font-size="43" font-weight="bold" fill="#0E1030">People</text>
+<g><circle cx="160" cy="1968" r="81" fill="#89A6C8"/><circle cx="160" cy="1958" r="44" fill="#E2C8AC"/><circle cx="220" cy="1899" r="27" fill="#2639C9" stroke="#FFFFFF" stroke-width="7"/><text x="160" y="2088" font-size="30" text-anchor="middle" fill="#0E1030">Alex</text></g><g><circle cx="413" cy="1968" r="81" fill="#C9AB8D"/><circle cx="413" cy="1958" r="44" fill="#F1D5B8"/><text x="413" y="2088" font-size="30" text-anchor="middle" fill="#0E1030">Morgan</text></g><g><circle cx="666" cy="1968" r="81" fill="#91BDB7"/><circle cx="666" cy="1958" r="44" fill="#C5E5D9"/><text x="666" y="2088" font-size="30" text-anchor="middle" fill="#0E1030">Sam</text></g><g><circle cx="919" cy="1968" r="81" fill="#C3A8C6"/><circle cx="919" cy="1958" r="44" fill="#E6C7DF"/><text x="919" y="2088" font-size="23" text-anchor="middle" fill="#0E1030"><tspan x="919">Alexandria-</tspan><tspan x="919" dy="30">Catherine</tspan></text></g>
+<rect x="405" y="2303" width="270" height="12" rx="6" fill="#0E1030"/>
+</svg>
