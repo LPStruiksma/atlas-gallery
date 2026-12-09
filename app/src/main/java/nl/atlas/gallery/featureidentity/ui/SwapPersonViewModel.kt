@@ -954,6 +954,16 @@ class SwapPersonMachine(
                 val photos = try {
                     host.addReferences(profile, pick.chosen)
                     host.referencePhotos(profile)
+                } catch (stopped: CancellationException) {
+                    throw stopped
+                } catch (failure: Exception) {
+                    // Keep the choice on screen with the full record; never let a
+                    // reference write crash the swap-person worker thread.
+                    onMain {
+                        update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = pick.copy(
+                            message = "Adding photos failed:\n${failure.stackTraceToString()}")) }
+                    }
+                    return@background
                 } finally {
                     host.clearPickSession()
                 }
@@ -970,6 +980,14 @@ class SwapPersonMachine(
         background {
             val person = try {
                 host.createProfile(pick.chosen, pick.name.trim().ifEmpty { null })
+            } catch (stopped: CancellationException) {
+                throw stopped
+            } catch (failure: Exception) {
+                onMain {
+                    update { it.copy(sheet = SwapSheet.CHOOSE_PHOTOS, pick = pick.copy(
+                        message = "Creating the person failed:\n${failure.stackTraceToString()}")) }
+                }
+                return@background
             } finally {
                 host.clearPickSession()
             }

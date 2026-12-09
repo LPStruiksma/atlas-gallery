@@ -55,6 +55,9 @@ class SwapPersonViewModelTest {
         val forgotten = ArrayList<String>()
         var matchResult: Int? = null
         var pickFailure: RuntimeException? = null
+        var addFailure: RuntimeException? = null
+        var createFailure: RuntimeException? = null
+        var pickSessionsCleared = 0
         var personPhotos: Set<String>? = null
         val pickPhotos = listOf(
             SwapPickPhoto("p1", source, listOf(faceA.box)),
@@ -77,12 +80,17 @@ class SwapPersonViewModelTest {
         }
         override fun personPhotoUris(profileId: String): Set<String>? = personPhotos
         override fun matchFace(photo: SwapPickPhoto, chosen: List<Pair<SwapPickPhoto, FaceBox>>) = matchResult
-        override fun createProfile(faces: List<Pair<SwapPickPhoto, FaceBox>>, name: String?) =
-            person("new", name ?: "", faces.size).also { people = people + it }
-        override fun addReferences(profileId: String, faces: List<Pair<SwapPickPhoto, FaceBox>>) {}
+        override fun createProfile(faces: List<Pair<SwapPickPhoto, FaceBox>>, name: String?): SwapPersonChoice {
+            createFailure?.let { throw it }
+            return person("new", name ?: "", faces.size).also { people = people + it }
+        }
+        override fun addReferences(profileId: String, faces: List<Pair<SwapPickPhoto, FaceBox>>) {
+            addFailure?.let { throw it }
+        }
         override fun referencePhotos(profileId: String) =
             List(4) { SwapReferencePhoto("r$it", SwapFace(source, faceA.box)) }
         override fun removeReference(profileId: String, referenceId: String) {}
+        override fun clearPickSession() { pickSessionsCleared++ }
         override fun forget(profileId: String) { forgotten += profileId }
         override fun markUsed(profileId: String) { used += profileId }
     }
@@ -407,6 +415,37 @@ class SwapPersonViewModelTest {
         assertTrue(pick.photos.isEmpty())
         assertTrue(pick.message!!.contains("IllegalStateException"))
         assertTrue(pick.message!!.contains("Synthetic picker read failed"))
+    }
+
+    @Test fun failedReferenceWritesKeepThePickWithTheOriginalFailure() {
+        val m = machine(); m.start()
+        fun chooseFour() {
+            val photos = m.state.pick!!.photos
+            m.togglePick(photos[1]); m.answerWhichFace(faceB.box)
+            m.togglePick(photos[0])
+            host.matchResult = 0
+            m.togglePick(photos[3])
+            assertTrue(m.state.pick!!.canContinue)
+        }
+
+        // New person: naming confirm with a failing createProfile.
+        host.createFailure = IllegalStateException("Synthetic profile write failed")
+        m.choosePhotos(); chooseFour()
+        m.pickNext(); m.nameChanged("Synthetic Sam")
+        val cleared = host.pickSessionsCleared
+        m.pickDone()
+        assertEquals(SwapSheet.CHOOSE_PHOTOS, m.state.sheet)
+        assertTrue(m.state.pick!!.message!!.contains("IllegalStateException"))
+        assertTrue(m.state.pick!!.message!!.contains("Synthetic profile write failed"))
+        assertTrue(host.pickSessionsCleared > cleared)
+
+        // Existing person: "+ Add photos" with a failing addReferences.
+        host.addFailure = IllegalStateException("Synthetic reference write failed")
+        m.closeSheet(); m.closeSheet()
+        m.choosePhotos(forProfile = "p1"); chooseFour()
+        m.pickNext()
+        assertEquals(SwapSheet.CHOOSE_PHOTOS, m.state.sheet)
+        assertTrue(m.state.pick!!.message!!.contains("Synthetic reference write failed"))
     }
 
     @Test fun choosePhotosAsksWhichFaceThenNamesAndContinues() {
