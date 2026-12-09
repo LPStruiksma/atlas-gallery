@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -84,11 +85,7 @@ class ViewerVideoChromeJourneyTest {
                 }
             }
             awaitPlayer()
-            compose.waitUntil(20_000L) {
-                runCatching {
-                    compose.onNodeWithTag("atlas-video-seek").assertIsEnabled()
-                }.isSuccess
-            }
+            awaitFrameStrip()
             val originalStripY = compose.onNodeWithTag("atlas-filmstrip")
                 .fetchSemanticsNode().boundsInRoot.center.y
             for (theme in listOf("dark", "light")) {
@@ -96,7 +93,13 @@ class ViewerVideoChromeJourneyTest {
                 compose.onNodeWithTag("atlas-video-play-pause")
                     .assertHasClickAction()
                     .assert(hasContentDescription("Play video"))
-                compose.onNodeWithTag("atlas-video-seek").assertIsDisplayed()
+                // VIDEO-V2/V3 (#961): the frame strip replaces the seek bar;
+                // Save frame sits left of the compact play pill.
+                compose.onNodeWithTag("atlas-video-frame-strip").assertIsDisplayed()
+                compose.onNodeWithTag("atlas-video-frame-run").assertIsDisplayed()
+                compose.onNodeWithTag("atlas-video-save-frame").assertHasClickAction()
+                    .assert(hasContentDescription("Save frame as photo"))
+                compose.onAllNodesWithTag("atlas-video-seek").assertCountEquals(0)
                 saveUiEvidence("viewer-video-$theme-still.png")
                 recorder.capture("video/short/$theme/portrait/still",
                     "viewer-video-$theme-still.png", insetSample)
@@ -178,35 +181,42 @@ class ViewerVideoChromeJourneyTest {
                 recorder.capture("video/short/$theme/portrait/paused",
                     "viewer-video-$theme-paused.png", insetSample)
 
-                // Hold the slider thumb long enough for an actual extracted
-                // video frame, not a generic image or the photo filmstrip.
-                compose.onNodeWithTag("atlas-video-seek").performTouchInput {
-                    down(Offset(width * 0.20f, height * 0.5f))
-                    moveTo(Offset(width * 0.78f, height * 0.5f))
+                // VIDEO-V2 (#961): drag the frame strip. The run slides under
+                // the fixed playhead; the main view seeks; release lands where
+                // the finger left it and the video stays paused.
+                val timeBefore = videoTimeText()
+                compose.onNodeWithTag("atlas-video-frame-strip").performTouchInput {
+                    down(Offset(width * 0.5f, height * 0.6f))
+                    moveTo(Offset(width * 0.42f, height * 0.6f))
+                    moveTo(Offset(width * 0.30f, height * 0.6f))
+                    moveTo(Offset(width * 0.18f, height * 0.6f))
                 }
-                compose.waitUntil(15_000L) {
-                    // Wait for extracted pixels, not just the preview shell.
-                    compose.onAllNodesWithTag("atlas-video-seek-frame")
-                        .fetchSemanticsNodes().isNotEmpty()
-                }
-                compose.onNodeWithTag("atlas-video-seek-preview").assertIsDisplayed()
-                compose.onNodeWithTag("atlas-video-seek-frame").assertIsDisplayed()
+                compose.waitUntil(10_000L) { videoTimeText() != timeBefore }
                 saveUiEvidence("viewer-video-$theme-seek.png")
                 recorder.capture("video/short/$theme/portrait/seek-preview",
                     "viewer-video-$theme-seek.png", insetSample)
-                compose.onNodeWithTag("atlas-video-seek").performTouchInput { up() }
+                val draggedTime = videoTimeText()
+                compose.onNodeWithTag("atlas-video-frame-strip").performTouchInput { up() }
+                compose.waitForIdle()
                 compose.waitUntil(10_000L) {
                     compose.onAllNodes(hasContentDescription("Play video"))
                         .fetchSemanticsNodes().isNotEmpty()
                 }
-                // Actual Material3 slider accessibility actions, not a mock
-                // progress bar. Capture endpoints even if the renderer cannot
-                // provide a distinct frame at exactly 0 or duration.
-                for ((endpoint, fraction) in listOf("start" to 0f, "end" to 1f)) {
-                    compose.onNodeWithTag("atlas-video-seek")
+                // The exact seek on release may settle on the neighbouring
+                // frame (run 47981218576 read 0:04 then 0:03), so allow one
+                // second; a jump back towards the drag start fails.
+                fun seconds(text: String?): Int = text.orEmpty().substringBefore(" /").trim()
+                    .split(":").let { p -> (p.getOrNull(0)?.toIntOrNull() ?: -100) * 60 +
+                        (p.getOrNull(1)?.toIntOrNull() ?: 0) }
+                val settled = videoTimeText()
+                assertTrue("release keeps the dragged position: dragged=$draggedTime settled=$settled",
+                    kotlin.math.abs(seconds(settled) - seconds(draggedTime)) <= 1)
+                // TalkBack path: the strip is one adjustable node (0 .. duration ms).
+                for ((endpoint, target) in listOf("start" to 0f, "end" to 1e9f)) {
+                    compose.onNodeWithTag("atlas-video-frame-strip")
                         .performSemanticsAction(
                             androidx.compose.ui.semantics.SemanticsActions.SetProgress) {
-                            it(fraction)
+                            it(target)
                         }
                     compose.waitForIdle()
                     val file = "viewer-609-video-$theme-seek-$endpoint.png"
@@ -219,23 +229,19 @@ class ViewerVideoChromeJourneyTest {
                 // Remount between themes to isolate the second theme's playback
                 // checks from the first theme's endpoint evidence.
                 if (theme == "dark") {
-                    compose.onNodeWithTag("atlas-thumbnail-1").performClick()
+                    compose.onNodeWithTag("atlas-video-strip-neighbour-1").performClick()
                     compose.waitUntil(10_000L) {
                         compose.onAllNodesWithTag("atlas-viewer-video-player")
                             .fetchSemanticsNodes().isEmpty()
                     }
                     compose.onNodeWithTag("atlas-thumbnail-0").performClick()
                     awaitPlayer()
-                    compose.waitUntil(20_000L) {
-                        runCatching {
-                            compose.onNodeWithTag("atlas-video-seek").assertIsEnabled()
-                        }.isSuccess
-                    }
+                    awaitFrameStrip()
                 }
             }
 
             // Delayed mount and teardown still work when the pager changes.
-            compose.onNodeWithTag("atlas-thumbnail-1").performClick()
+            compose.onNodeWithTag("atlas-video-strip-neighbour-1").performClick()
             compose.waitUntil(10_000L) {
                 compose.onAllNodesWithTag("atlas-viewer-video-player")
                     .fetchSemanticsNodes().isEmpty()
@@ -324,6 +330,89 @@ class ViewerVideoChromeJourneyTest {
                 assertTrue("checkpoint is nonnegative", checkpoint!! >= 0L)
             }
         } finally {
+            video.delete()
+        }
+    }
+
+    /** VIDEO-V2 (#961): the current video's frame strip is up and bound to the player. */
+    private fun awaitFrameStrip() {
+        compose.waitUntil(20_000L) {
+            compose.onAllNodesWithTag("atlas-video-frame-strip")
+                .fetchSemanticsNodes().isNotEmpty() &&
+                runCatching {
+                    compose.onNodeWithTag("atlas-video-play-pause").assertIsEnabled()
+                }.isSuccess
+        }
+    }
+
+    private fun videoTimeText(): String? =
+        compose.onAllNodesWithTag("atlas-video-time", useUnmergedTree = true)
+            .fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull()
+            ?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
+            ?.joinToString("") { it.text }
+
+    /**
+     * VIDEO-V3 (#961): Save frame writes a new photo through MediaStore at the
+     * source's full size, beside the video, and leaves the video untouched.
+     */
+    @Test fun saveFrameWritesFullSizePhotoBesideTheVideo() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val video = File.createTempFile("viewer-save-frame-961-", ".mp4", context.cacheDir)
+        val resolver = context.contentResolver
+        val baseName = "Invented save-frame clip 961"
+        fun savedRows(): List<Triple<android.net.Uri, Int, Int>> {
+            val rows = mutableListOf<Triple<android.net.Uri, Int, Int>>()
+            resolver.query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(android.provider.MediaStore.Images.Media._ID,
+                    android.provider.MediaStore.Images.Media.WIDTH,
+                    android.provider.MediaStore.Images.Media.HEIGHT),
+                "${android.provider.MediaStore.Images.Media.DISPLAY_NAME} LIKE ?",
+                arrayOf("${baseName}_frame_%"), null)?.use { c ->
+                while (c.moveToNext()) rows += Triple(
+                    android.content.ContentUris.withAppendedId(
+                        android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(0)),
+                    c.getInt(1), c.getInt(2))
+            }
+            return rows
+        }
+        try {
+            savedRows().forEach { resolver.delete(it.first, null, null) }
+            encodeSolidColourVideo(video)
+            val videoBytes = video.readBytes()
+            val items = listOf(MediaRecord(961L, Uri.fromFile(video).toString(), "$baseName.mp4",
+                "DCIM/ATLAS-SYNTHETIC/", video.length(), 1_700_000_000_000L, true))
+            compose.setContent {
+                AtlasGalleryTheme(dark = true) { GalleryViewer(items, items[0].uri, onBack = {}) }
+            }
+            awaitPlayer()
+            awaitFrameStrip()
+            compose.onNodeWithTag("atlas-video-frame-strip").performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(2_000f) }
+            // The render shows the strip with its own frames, not placeholders.
+            compose.waitUntil(15_000L) {
+                compose.onAllNodesWithTag("atlas-video-frame-image-0", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+            saveUiEvidence("viewer-video-save-frame-ready.png")
+            compose.onNodeWithTag("atlas-video-save-frame").performClick()
+            compose.waitUntil(15_000L) { savedRows().isNotEmpty() }
+            val rows = savedRows()
+            assertEquals("exactly one new photo", 1, rows.size)
+            val (_, w, h) = rows.single()
+            // encodeSolidColourVideo writes 128 x 96.
+            assertEquals("saved at the source width", 128, w)
+            assertEquals("saved at the source height", 96, h)
+            resolver.openInputStream(rows.single().first)!!.use { input ->
+                val decoded = android.graphics.BitmapFactory.decodeStream(input)
+                assertEquals(128, decoded.width)
+                assertEquals(96, decoded.height)
+                decoded.recycle()
+            }
+            assertTrue("the video file is unchanged", videoBytes.contentEquals(video.readBytes()))
+            android.util.Log.i("ATLAS_961", "SAVE_FRAME rows=${rows.size} size=${w}x$h")
+        } finally {
+            savedRows().forEach { resolver.delete(it.first, null, null) }
             video.delete()
         }
     }
