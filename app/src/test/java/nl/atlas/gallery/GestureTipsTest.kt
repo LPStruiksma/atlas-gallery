@@ -1,6 +1,5 @@
 package nl.atlas.gallery
 
-import android.content.Context
 import org.junit.Assert.*
 import org.junit.Test
 
