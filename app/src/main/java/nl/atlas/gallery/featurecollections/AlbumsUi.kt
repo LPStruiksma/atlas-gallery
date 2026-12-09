@@ -300,15 +300,14 @@ fun AlbumNameField(
     confirmLabel: String,
     onConfirm: () -> Unit
 ) {
-    // The parent String changes on typing; keep this selection state for the
-    // field's lifetime so an edit never reselects the whole new value.
+    // A parent may replace the editor's target while this field stays mounted.
+    // A local edit is echoed back as value: never reselect it on that echo.
     var field by remember { mutableStateOf(
         androidx.compose.ui.text.input.TextFieldValue(value,
             selection = androidx.compose.ui.text.TextRange(0, value.length))
     ) }
-    // Parent-side reset is distinct from a local edit acknowledgement.
-    // Keep an IME/touch selection when the parent echoes our new text.
-    if (field.text != value) {
+    var lastEmitted by remember { mutableStateOf<String?>(null) }
+    if (field.text != value && value != lastEmitted) {
         field = androidx.compose.ui.text.input.TextFieldValue(value,
             selection = androidx.compose.ui.text.TextRange(0, value.length))
     }
@@ -320,6 +319,7 @@ fun AlbumNameField(
             OutlinedTextField(
                 value = field, onValueChange = { next ->
                     field = next
+                    lastEmitted = next.text
                     onValueChange(next.text)
                 }, singleLine = true,
                 placeholder = { Text("New album") },

@@ -3,6 +3,9 @@ package nl.atlas.gallery
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -70,6 +73,44 @@ class NameFieldSelectionTest {
         compose.runOnIdle {
             assertEquals("Second", seen!!.text)
             assertEquals(TextRange(0, "Second".length), seen!!.selection)
+        }
+    }
+    @Test fun albumFieldParentEchoPreservesTypedValue() {
+        var parent by androidx.compose.runtime.mutableStateOf("Old album")
+        var parentEchoCount = 0
+        compose.setContent {
+            nl.atlas.gallery.featurecollections.AlbumNameField(
+                value = parent,
+                onValueChange = { parentEchoCount++; parent = it },
+                check = nl.atlas.gallery.featurecollections.AlbumNameCheck.Ok,
+                confirmLabel = "Save",
+                onConfirm = {}
+            )
+        }
+        compose.onNodeWithTag("atlas-album-name-field")
+            .performTextReplacement("New album")
+        compose.runOnIdle {
+            assertEquals("New album", parent)
+            assertEquals(1, parentEchoCount)
+        }
+    }
+
+    @Test fun personUnchangedSaveDismissesWithoutWrite() {
+        var dismissed = 0
+        var saved = 0
+        compose.setContent {
+            nl.atlas.gallery.PersonNameDialog(
+                initial = "Ada",
+                suggestions = { emptyList() },
+                suggestionPortrait = {},
+                onDismiss = { dismissed++ },
+                onSave = { saved++ }
+            )
+        }
+        compose.onNodeWithTag("atlas-person-name-save").performClick()
+        compose.runOnIdle {
+            assertEquals(1, dismissed)
+            assertEquals(0, saved)
         }
     }
 }
