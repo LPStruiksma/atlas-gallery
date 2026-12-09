@@ -2,7 +2,7 @@
 
 Owner words (Lukas, 2026-12-09 21:15Z, Claude project thread): "honestly these are all exceptional ... lots more of this please, in every way, shape or form. and id like to have all current ideas incorporated into atlas!"
 
-These screens are **design targets, not runtime evidence**. They were drawn in HTML at 390 × 844 pt and exported at 1080 × 2337 px. They show the intended look and behaviour of each idea on top of the calm "Quiet gallery" base (direction A). The base direction (A, B or C) is still Lukas's choice. Board with all directions and ideas: https://claude.ai/artifact/NYi575VBkQugaWwQjEUJ2t
+These screens are **design targets, not runtime evidence**. They were drawn in HTML at 390 × 844 pt and exported at 1080 × 2337 px. They show the intended look and behaviour of each idea on top of the calm "Quiet gallery" base (direction A), drawn before Lukas chose the Atlas Editorial look (direction C, [`EDITORIAL.md`](../EDITORIAL.md)) on 2026-12-09. They will be redrawn on C; the idea and behaviour in each stays. Board with all directions and ideas: https://claude.ai/artifact/NYi575VBkQugaWwQjEUJ2t
 
 Photos are licence-clean stock from Lorem Picsum (Unsplash licence). Names and counts are invented sample data. No private photos, faces or records.
 

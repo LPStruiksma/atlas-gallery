@@ -12,11 +12,11 @@ The S24+ evidence target is **1080 × 2340 px at density 450** via `S24DisplayRu
 
 **Evidence provenance:** separate (a) reference research/benchmarks, (b) synthetic annotated pre-build target diagrams, (c) code observations, and (d) actual exact-head Android runtime captures and task observations. (a–c) can guide a brief or evidence backlog but cannot establish a runtime visual score. BRAND pre-build packs (#753, #806/#807/#809) and the pinned code audit [LAPIS_COVERAGE](../design/LAPIS_COVERAGE.md) do not establish runtime scores. Before/after UI evidence must identify both heads, fixture, tester, timestamp, viewport/theme and capture manifest; a new head needs current-head proof. No new runtime renders are claimed in this documentation revision.
 
-## Checklist (nine equally weighted cells)
+## Checklist (ten equally weighted cells)
 
 | ID | Check (0/1/2 per applicable screen/action) | Binding anchor |
 |---|---|---|
-| **T** | Funnel Display screen title 38/44 sp, Funnel Sans roles and sentence case; readable hierarchy and plain counts, no bold all-caps, middle-dot meta strings, oversized captions or filenames in viewer chrome | Quiet Frame Type, Brand; OWNER_INTENT removal list; parity §1 |
+| **T** | Funnel Display screen title per [Atlas Editorial](../design/EDITORIAL.md) (52/54 sp, ink; 32/36 sp on sub-screens and sheets), Funnel Sans roles and sentence case; readable hierarchy and plain counts, no bold all-caps, middle-dot meta strings, oversized captions or filenames in viewer chrome | Quiet Frame Type, Brand; OWNER_INTENT removal list; parity §1 |
 | **S** | Primary photos visible while acting; 2 dp grid gaps, justified real-shape day rows without letterbox or crop, square tiles from month zoom outward, real-shape collection strips; no gratuitous chrome | Quiet Frame Structure, Spacing; parity §2–3, `GRID:G1-G7`, `GRID:T1-T2` |
 | **R** | v3 radius vocabulary: 8 dp strip tiles, 22 dp secondary surfaces, 24 dp slabs, round held sphere; no mandatory Samsung album cover cards or circular People portraits | Quiet Frame Spacing and Components |
 | **C** | System light/dark tokens, single lapis accent in solid fields and readable titles (not thin outlines), black viewer and #3448E0 viewer slab, actual text contrast ≥4.5:1; preserve semantic error/destructive colors where required | Quiet Frame Colour tokens; LAPIS_COVERAGE state checks; parity §1 |
@@ -25,8 +25,9 @@ The S24+ evidence target is **1080 × 2340 px at density 450** via `S24DisplayRu
 | **M** | User-driven Lift 200 ms, atlas follows finger, no autonomous decoration, immediate cut under remove-animations; retain parity fling momentum, soft settle, haptics and specified in-feature timing (grid↔viewer 200 ms, pinch 350 ms, double tap 160 ms) | Quiet Frame Motion; parity §0–2 `VIEW:V20,V23`, `GRID:G3-G4`, `PERF:S11` |
 | **E** | Empty/loading/error/permission/feedback states: one plain sentence and useful next step, held-sphere progress with truthful count when known, cached content stays visible, no unnecessary confirmation or blocker; preserve Android-required consent | Quiet Frame Components; OWNER_INTENT; parity §5, §7 |
 | **H** | ≥48 dp interactive targets, discoverable approved feature homes and in-feature gestures, accessible labels, TalkBack alternatives (including atlas places list), keyboard/IME and font-scale checks; preserve long-press, range selection, edge auto-scroll, swipe and action outcomes | Quiet Frame Structure/Spacing; parity §1–5 `GRID:S1-S4`; #130 |
+| **K** | Craft: real-looking frames (stock or photo-like synthetic, no clip-art or on-screen annotations), captions that match the photos and the same person on every frame, one headline and one hero per screen, no explanatory taglines, lapis only on brand and active things, and the premium test (does not read as a template, student project or settings page next to Apple Photos, Google Photos and a print magazine); a 0/1 names the failing element and the fix | [Atlas Editorial](../design/EDITORIAL.md) craft bar |
 
-**Scoring denominator:** fully applicable row = 9 × 2 = 18. Score earned/(2 × applicable); do not calculate a percentage while any applicable cell is **?**. Failed items count verified 0/1 cells only, not unknowns; retain a separate unknown count. Do not count multiple observations of the same row/cell as multiple failed cells. Record feature omissions and flow defects against the affected cells and action states; they cannot be hidden by a visually attractive result.
+**Scoring denominator:** fully applicable row = 10 × 2 = 20. Score earned/(2 × applicable); do not calculate a percentage while any applicable cell is **?**. Failed items count verified 0/1 cells only, not unknowns; retain a separate unknown count. Do not count multiple observations of the same row/cell as multiple failed cells. Record feature omissions and flow defects against the affected cells and action states; they cannot be hidden by a visually attractive result.
 
 ## House rules (One Atlas)
 
@@ -54,7 +55,7 @@ Use the existing frequency × verified failed-cell metric, now split into two **
 
 ## D1–D21 inventory and evaluation ledger
 
-All nine cells start at **?**: no runtime score has been established in this revision. Historical D19 (F=1, Sort sheets) is folded into D20 (F=3) per the [inventory update](https://github.com/LPStruiksma/atlas-gallery/issues/120#issuecomment-6893776730); D19 is an alias, **not** an independently scored row. D20 covers all overview sort keys and extras; D21 covers in-screen search. Row names below reflect approved v3 homes rather than old tabs. “Declared” refers to the historical matrix source, not verified current-head attachments; “missing” means still needs action-specific evidence, not a verified defect. Cross-references point to existing owners, not proposed parallel implementation or an assertion of completion.
+All ten cells start at **?**: no runtime score has been established in this revision. Historical D19 (F=1, Sort sheets) is folded into D20 (F=3) per the [inventory update](https://github.com/LPStruiksma/atlas-gallery/issues/120#issuecomment-6893776730); D19 is an alias, **not** an independently scored row. D20 covers all overview sort keys and extras; D21 covers in-screen search. Row names below reflect approved v3 homes rather than old tabs. “Declared” refers to the historical matrix source, not verified current-head attachments; “missing” means still needs action-specific evidence, not a verified defect. Cross-references point to existing owners, not proposed parallel implementation or an assertion of completion.
 
 | ID | Screen / action | F (est.) | T | S | R | C | I | G | M | E | H | Declared paired evidence / remaining action-state proof | Existing owner / related work |
 |---|---|---:|---|---|---|---|---|---|---|---|---|---|---|
@@ -81,7 +82,7 @@ All nine cells start at **?**: no runtime score has been established in this rev
 
 **D19 → D20:** historical sort sheet row; retain ID for traceability only, no separate score or frequency multiplication.
 
-**Current audit totals:** 20/20 active rows unscored; 0/180 cells inspected; 180 unknown. Verified 0/1 gaps and flow/visual ranking are **undetermined**, not zero. The parity contract's named surfaces are a different denominator from this ledger. Every listed action/state must be covered before a row can be signed off; record a nine-cell sub-ledger per action/theme as needed (e.g. AI Edit/Swap within D2, launcher/splash within D4, external picker within D9, notification within D11). Roll up each cell to its lowest verified result if a failure exists, otherwise ? if required state proof is missing, otherwise 2 or justified —. Do not inflate the baseline denominator by counting sub-states as extra D-rows.
+**Current audit totals:** 20/20 active rows unscored; 0/200 cells inspected; 200 unknown. Verified 0/1 gaps and flow/visual ranking are **undetermined**, not zero. The parity contract's named surfaces are a different denominator from this ledger. Every listed action/state must be covered before a row can be signed off; record a ten-cell sub-ledger per action/theme as needed (e.g. AI Edit/Swap within D2, launcher/splash within D4, external picker within D9, notification within D11). Roll up each cell to its lowest verified result if a failure exists, otherwise ? if required state proof is missing, otherwise 2 or justified —. Do not inflate the baseline denominator by counting sub-states as extra D-rows.
 
 ### Existing implementation ownership and scope
 
