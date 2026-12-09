@@ -13,7 +13,7 @@ import java.security.MessageDigest
  * Permission/catalogue epochs are intentionally NOT a component of the
  * sourceRevision: unchanged photos stay processed after a renewed grant.
  * Photos with partial provider metadata use explicit unknown revision markers,
- * while valid legacy revisions remain byte-identical. A missing canonical
+ * while existing v1 records are migrated only by an explicit trusted proof. A missing canonical
  * volume/ID cannot produce an authorized identity.
  */
 object FaceMediaSourceKey {
@@ -22,6 +22,7 @@ object FaceMediaSourceKey {
     private const val VIDEO_REV_VERSION = "atlas-face-revision-video-v1"
     private const val UNKNOWN = "unknown"
     private const val WEAK_REV_VERSION = "atlas-face-revision-weak-v1"
+    private const val CONTENT_REV_VERSION = "atlas-face-content-revision-v2"
     private val VOLUME_NAME = Regex("[A-Za-z0-9_-]{1,120}")
     private const val HEX = "0123456789abcdef"
 
@@ -48,7 +49,10 @@ object FaceMediaSourceKey {
     /**
      * A photo can be decoded when optional MediaStore metadata is absent.
      * Unknown stays distinct from measured zero and from every later valid
-     * value. Existing complete photos keep their exact v1 revision digest.
+     * value. Generation changes for metadata-only MediaStore mutations, so
+     * v2 is keyed by content-oriented fields instead. Pixel edits that alter
+     * dimensions, size, modified time, orientation or editor revision still
+     * invalidate; same-size same-second replacements need byte evidence.
      */
     private fun photoKey(
         uri: String,
@@ -78,12 +82,12 @@ object FaceMediaSourceKey {
             modified != UNKNOWN && editor != UNKNOWN && widthPixels >= 0 &&
             heightPixels >= 0 && (orientationDegrees == Int.MIN_VALUE ||
                 orientationDegrees % 90 == 0)
-        val revision = digest(if (fullyValid) REV_VERSION else WEAK_REV_VERSION,
-            version, generation, size, modified,
+        val revision = digest(if (fullyValid) CONTENT_REV_VERSION else WEAK_REV_VERSION,
+            version, size, modified,
             if (fullyValid) widthPixels.toString() else width,
             if (fullyValid) heightPixels.toString() else height,
             rotation, editor)
-        return FaceMediaKey("atlas-face-media-v1:$canonical", "atlas-face-rev-v1:$revision")
+        return FaceMediaKey("atlas-face-media-v1:$canonical", "atlas-face-rev-v2:$revision")
     }
 
     private fun rotationStamp(orientationDegrees: Int): String =
