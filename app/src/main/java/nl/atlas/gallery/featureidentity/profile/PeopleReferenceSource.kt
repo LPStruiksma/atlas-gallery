@@ -1,12 +1,13 @@
 package nl.atlas.gallery.featureidentity.profile
 
+import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.featurepersistence.IndexedFaceLocation
 
 /*
  * IDS-4 (#472): read-only bridge from ATLAS People to identity profiles.
  * Every call goes through FaceIndexStore's existing read APIs
- * (activeEpoch, peopleReview, faceLocation, reviewObservationState) under
+ * (activeEpoch, personFaces, peopleReview, faceLocation, reviewObservationState) under
  * the active permission epoch. Nothing here writes People state, copies a
  * People name, or re-derives an identity: People stays the only authority.
  */
@@ -26,6 +27,12 @@ interface PeopleFaceReads {
     fun activeEpoch(): String?
     /** Null while People is revoked, superseded or not yet published. */
     fun facts(epoch: String): PeopleFaceFacts?
+    /**
+     * SWAP-L1 (#1531): the facts about [person] only, same gate as [facts]. Every other
+     * person's faces may be missing from the result, so use it only for [person]. The
+     * default reads everything; production reads one person without the whole library.
+     */
+    fun personFacts(epoch: String, person: String): PeopleFaceFacts? = facts(epoch)
     /** Null for an unknown face, a stale epoch, or a source not processed at its current revision. */
     fun location(epoch: String, faceUid: String): IndexedFaceLocation?
     /** True when the user said "not a face" for this observation. */
@@ -43,6 +50,15 @@ class FaceIndexStorePeopleReads(private val store: FaceIndexStore) : PeopleFaceR
             confirmed = clusters.reviews.confirmed.entries.associate { it.key.localHex to it.value.value },
             autoAdded = clusters.matched.entries.associate { it.key.localHex to it.value.person.value },
             rejected = clusters.reviews.rejectedPeople.mapTo(HashSet()) { it.observation.localHex to it.person.value }
+        )
+    }
+
+    override fun personFacts(epoch: String, person: String): PeopleFaceFacts? {
+        val faces = store.personFaces(epoch, PersonKey(person)) ?: return null
+        return PeopleFaceFacts(
+            confirmed = faces.confirmed.associateWith { person },
+            autoAdded = faces.autoAdded.associateWith { person },
+            rejected = faces.rejected.mapTo(HashSet()) { it to person }
         )
     }
 
@@ -150,7 +166,8 @@ class PeopleReferenceSource(private val reads: PeopleFaceReads) {
         require(IdentityProfileRules.validPersonKey(person)) { "Invalid person key" }
         require(limit in 1..2_000) { "Limit must be 1..2000" }
         val epoch = reads.activeEpoch() ?: return PeopleFacesRead.Unavailable
-        val facts = reads.facts(epoch) ?: return PeopleFacesRead.Unavailable
+        // SWAP-L1 (#1531): one person's rows, never the whole-library cluster state.
+        val facts = reads.personFacts(epoch, person) ?: return PeopleFacesRead.Unavailable
         val out = ArrayList<PeopleFaceCandidate>()
         for ((uid, basis) in PeopleReferenceRules.eligibleFaces(facts, person)) {
             if (out.size >= limit) break
