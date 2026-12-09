@@ -6,6 +6,10 @@ ids8-s1-people-light-100
 ids8-s1-search-keyboard-light-100
 ids8-s1-no-people-light-100
 ids8-s1-too-few-light-100
+ids8-s1-busy-references-light-100
+ids8-s1-busy-target-light-100
+ids8-s1-switch-person-light-100
+ids8-s1-people-not-ready-light-100
 ids8-s6-setup-offer-light-100
 ids8-s6-setup-running-light-100
 ids8-s6-setup-failed-light-100
@@ -40,6 +44,10 @@ ids8-s1-people-light-200
 ids8-s1-search-keyboard-light-200
 ids8-s1-no-people-light-200
 ids8-s1-too-few-light-200
+ids8-s1-busy-references-light-200
+ids8-s1-busy-target-light-200
+ids8-s1-switch-person-light-200
+ids8-s1-people-not-ready-light-200
 ids8-s6-setup-offer-light-200
 ids8-s6-setup-running-light-200
 ids8-s6-setup-failed-light-200
@@ -74,6 +82,10 @@ ids8-s1-people-dark-100
 ids8-s1-search-keyboard-dark-100
 ids8-s1-no-people-dark-100
 ids8-s1-too-few-dark-100
+ids8-s1-busy-references-dark-100
+ids8-s1-busy-target-dark-100
+ids8-s1-switch-person-dark-100
+ids8-s1-people-not-ready-dark-100
 ids8-s6-setup-offer-dark-100
 ids8-s6-setup-running-dark-100
 ids8-s6-setup-failed-dark-100
@@ -108,6 +120,10 @@ ids8-s1-people-dark-200
 ids8-s1-search-keyboard-dark-200
 ids8-s1-no-people-dark-200
 ids8-s1-too-few-dark-200
+ids8-s1-busy-references-dark-200
+ids8-s1-busy-target-dark-200
+ids8-s1-switch-person-dark-200
+ids8-s1-people-not-ready-dark-200
 ids8-s6-setup-offer-dark-200
 ids8-s6-setup-running-dark-200
 ids8-s6-setup-failed-dark-200
