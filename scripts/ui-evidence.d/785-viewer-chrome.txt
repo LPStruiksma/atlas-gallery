@@ -1,0 +1,23 @@
+# BRAND-V01 (#785): viewer chrome and filmstrip in the Quiet Frame v3 look. BrandV01Viewer*EvidenceTest
+# drives the real MainActivity at S24+ size with synthetic MediaStore PNGs and a generated clip.
+v01-785-revealed-light-100
+v01-785-hidden-light-100
+v01-785-more-light-100
+v01-785-strip-tap-light-100
+v01-785-video-light-100
+v01-785-revealed-dark-100
+v01-785-hidden-dark-100
+v01-785-more-dark-100
+v01-785-strip-tap-dark-100
+v01-785-video-dark-100
+v01-785-revealed-light-200
+v01-785-hidden-light-200
+v01-785-more-light-200
+v01-785-strip-tap-light-200
+v01-785-video-light-200
+v01-785-revealed-dark-200
+v01-785-hidden-dark-200
+v01-785-more-dark-200
+v01-785-strip-tap-dark-200
+v01-785-video-dark-200
+v01-785-reduced-motion-dark-100

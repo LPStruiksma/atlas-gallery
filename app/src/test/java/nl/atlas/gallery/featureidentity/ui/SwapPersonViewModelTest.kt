@@ -84,10 +84,17 @@ class SwapPersonViewModelTest {
     private class Saver : SwapPersonSaver {
         val saved = ArrayList<Triple<IdentityCandidate, String?, String?>>()
         var ok = true
+        var uncertainty: nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge? = null
+        val acknowledgements = ArrayList<nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge?>()
         override fun save(candidate: IdentityCandidate, profileId: String, variantId: String?,
-                          refinementParent: String?, done: (SwapSaveOutcome) -> Unit) {
+                          refinementParent: String?,
+                          acknowledgement: nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge?,
+                          done: (SwapSaveOutcome) -> Unit) {
             saved += Triple(candidate, variantId, refinementParent)
-            done(if (ok) SwapSaveOutcome.Saved("content://synthetic/${saved.size}") else SwapSaveOutcome.Failed)
+            acknowledgements += acknowledgement
+            val challenge = uncertainty
+            done(if (challenge != null && acknowledgement !== challenge) SwapSaveOutcome.Uncertain(challenge)
+                else if (ok) SwapSaveOutcome.Saved("content://synthetic/${saved.size}") else SwapSaveOutcome.Failed)
         }
     }
 
@@ -347,6 +354,29 @@ class SwapPersonViewModelTest {
         val f = machine(keepDir = File(root, "k2")); f.start(); f.pickPerson(host.people[0])
         f.save()
         assertEquals(SwapSave.Failed, f.state.save)
+    }
+
+    @Test fun uncertainCopyNeedsExplicitConfirmationAndCancelDoesNotSave() {
+        val challenge = nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge("v1:synthetic", setOf("journal"), emptySet())
+        saver.uncertainty = challenge
+        val m = machine(); m.start(); m.pickPerson(host.people[0])
+        val selected = m.state.selected
+        m.save()
+        assertEquals(SwapSave.Uncertain(selected!!, challenge), m.state.save)
+        m.save()
+        assertEquals(1, saver.saved.size)
+        m.cancelNewCopy()
+        assertEquals(SwapSave.Idle, m.state.save)
+        assertEquals(selected, m.state.selected)
+        m.confirmNewCopy()
+        assertEquals(1, saver.saved.size)
+        m.save()
+        assertEquals(SwapSave.Uncertain(selected, challenge), m.state.save)
+        m.confirmNewCopy()
+        assertEquals(SwapSave.Saved("content://synthetic/3"), m.state.save)
+        assertEquals(listOf(null, null, challenge), saver.acknowledgements)
+        m.confirmNewCopy()
+        assertEquals(3, saver.saved.size)
     }
 
     @Test fun choosePhotosAsksWhichFaceThenNamesAndContinues() {

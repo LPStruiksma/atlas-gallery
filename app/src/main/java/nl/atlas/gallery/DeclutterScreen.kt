@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
@@ -28,6 +30,8 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasPageColor
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.featuresearch.keyboardObscuredPx
+import nl.atlas.gallery.featuresearch.rememberHostWindowGeometry
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 import kotlinx.coroutines.delay
 
@@ -391,6 +395,8 @@ private fun DeclutterReviewScreen(
                     query = searchText,
                     onQueryChange = { searchText = it },
                     initialScope = AtlasSearchScope.THIS_SCREEN,
+                    // #1318 landscape single row keeps Move and Back beside the keyboard.
+                    headerBar = false,
                     selectedScope = searchScope,
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY) {
@@ -447,15 +453,31 @@ private fun DeclutterReviewScreen(
         if (reviewing) {
             val visiblePending = scopedNamedMatches(pending, searchText) { it.name + " " + it.album }
             // #702: only the body scrolls. The Move action is a sibling
-            // anchored at the bottom of the remaining IME-safe area, rather
+            // anchored at the bottom of the remaining keyboard-free area, rather
             // than the last child measured after a weighted list/Return button.
-            // safeDrawing above already accounts for the keyboard; do not add
-            // imePadding here or the inset will be applied twice.
+            // #1318: safeDrawing above does not see the keyboard when the
+            // window fits it (Compose IME inset 0), and the host may or may not
+            // resize. So reserve exactly the part of this viewport the keyboard
+            // physically covers on screen (0 when the host already resized or
+            // safeDrawing already moved it up), never the raw inset size.
             // The search popup owns a separate IME window. On S24+ landscape,
             // its visible top is 57px above the Activity review viewport bottom
-            // even after safeDrawing; reserve a small non-IME clearance for the
-            // anchored action rather than stacking imePadding on safeDrawing.
-            Box(Modifier.weight(1f).fillMaxWidth().padding(bottom = 24.dp)) {
+            // even after safeDrawing; keep a small non-IME clearance for the
+            // anchored action on top of that.
+            val host by rememberHostWindowGeometry()
+            var viewportBottomInHostPx by remember { mutableIntStateOf(-1) }
+            val viewportObscuredDp = if (viewportBottomInHostPx < 0) 0.dp else {
+                val obscuredPx = keyboardObscuredPx(
+                    host.topOnScreen + viewportBottomInHostPx, host.imeTopOnScreen)
+                // Round up so the action never ends a fraction of a pixel under the keyboard.
+                kotlin.math.ceil(obscuredPx / LocalDensity.current.density).dp
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()
+                .onGloballyPositioned { coordinates ->
+                    viewportBottomInHostPx = kotlin.math.ceil(
+                        coordinates.positionInRoot().y + coordinates.size.height).toInt()
+                }
+                .padding(bottom = 24.dp + viewportObscuredDp)) {
                 LazyColumn(
                     Modifier.fillMaxSize().testTag("atlas-declutter-review-body"),
                     verticalArrangement = Arrangement.spacedBy(6.dp),

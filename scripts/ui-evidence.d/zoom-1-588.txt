@@ -1,0 +1,5 @@
+# ZOOM-1 (#588): one-finger quick zoom. Viewer at fit and after a double-tap-hold-drag up (2x), light and dark; nothing new drawn.
+588-viewer-fit-light
+588-viewer-fit-dark
+588-viewer-quick-zoom-in-light
+588-viewer-quick-zoom-in-dark
