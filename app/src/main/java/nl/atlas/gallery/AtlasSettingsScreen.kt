@@ -441,9 +441,10 @@ private fun SettingsGroup(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(heading, Modifier.padding(start = 10.dp),
-            style = MaterialTheme.typography.titleMedium)
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface)
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             content = content
@@ -460,7 +461,7 @@ private fun SettingsActionRow(
     enabled: Boolean = true
 ) {
     SettingsRowLayout(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .then(if (enabled) Modifier else Modifier.alpha(0.5f))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .testTag(tag),
