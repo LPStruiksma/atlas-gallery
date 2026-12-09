@@ -15,6 +15,8 @@ test("LAND-1: landscape square-grid columns derive from measured safe viewport",
   const feature = source("app/src/main/java/nl/atlas/gallery/featuregrid/AtlasFeatureGrid.kt");
   const timeline = source("app/src/main/java/nl/atlas/gallery/featuregrid/AtlasTimelineGallery.kt");
   assert.match(feature, /landscapeGridColumns\(/);
+  assert.doesNotMatch(feature, /screenWidthDp|screenHeightDp/);
+  assert.match(feature, /columnsFor\(level: GridDensity, widthPx: Int, heightPx: Int\)/);
   assert.match(timeline, /landscapeGridColumns\(/);
 });
 
