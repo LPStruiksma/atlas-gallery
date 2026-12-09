@@ -373,6 +373,7 @@ abstract class LapisRealLauncherEvidence(private val dark: Boolean) {
         val automation = interactiveUiAutomation()
         var previous: android.graphics.Rect? = null
         var lastSwipeAt = 0L
+        var launcherEntryObserved = false
         while (SystemClock.uptimeMillis() < deadline) {
             val home = automation.windows.any { window ->
                 window.root?.packageName?.toString() == "com.android.launcher3" &&
@@ -385,8 +386,9 @@ abstract class LapisRealLauncherEvidence(private val dark: Boolean) {
                 // A failed Home->All Apps transition can be retried after Launcher3 settles.
                 // Pixel evidence remains mandatory whether accessibility exposes the label.
                 val entryVisible = launcherEntryVisible()
+                if (entryVisible) launcherEntryObserved = true
                 val now = SystemClock.uptimeMillis()
-                if (!entryVisible && (lastSwipeAt == 0L || now - lastSwipeAt >= 4_000L)) {
+                if (!entryVisible && !launcherEntryObserved && (lastSwipeAt == 0L || now - lastSwipeAt >= 4_000L)) {
                     nl.atlas.gallery.testkit.testShell("input swipe 540 1900 540 500 300")
                     lastSwipeAt = SystemClock.uptimeMillis()
                 }
