@@ -7,7 +7,7 @@
 <text x="52" y="259" font-family="Funnel Sans, Arial, sans-serif" font-size="36" font-weight="400" fill="#5A5F7A">Search photos, people and places</text>
 <g clip-path="url(#scroll)">
 <!-- Vertical scroll position zero: recents and person preview. All people appears at the end of the horizontally scrollable strip after swiping past the first five faces; this is a schematic spatial arrangement, not a simultaneous viewport of horizontal positions. -->
-<text x="52" y="400" font-family="Funnel Sans, Arial, sans-serif" font-size="78" font-weight="600" fill="#0E1030">Recent searches</text>
+<text x="52" y="400" font-family="Funnel Sans, Arial, sans-serif" font-size="68" font-weight="600" fill="#0E1030">Recent searches</text>
 <text x="52" y="548" font-family="Funnel Sans, Arial, sans-serif" font-size="70" fill="#5A5F7A">Lake Como</text>
 <text x="52" y="680" font-family="Funnel Sans, Arial, sans-serif" font-size="78" font-weight="600" fill="#0E1030">People</text>
 <circle cx="140" cy="850" r="84" fill="#F2F3F8"/><circle cx="140" cy="835" r="37" fill="#E7CBB7"/><path d="M90 903 Q140 851 190 903" fill="#74839A"/>
