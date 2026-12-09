@@ -753,7 +753,10 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
     }
 
     private companion object {
-        const val OFFSCREEN_COUNT = 40
+        // At the 7-column square stop (PicturesTestStopRule("SMALL"), #1439) all 40
+        // photos fit on one S24 screen, so the target is never off screen.
+        // 140 tiles are 20 rows, about 2,900 px, above the ~2,000 px viewport.
+        const val OFFSCREEN_COUNT = 140
         const val OFFSCREEN_FOLDER = "ATLAS-Flow3-Offscreen"
     }
 
