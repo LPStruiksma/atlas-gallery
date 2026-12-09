@@ -1,6 +1,6 @@
 # SEARCH-START #1651 — pre-build synthetic S24+ wireframes (2026-12-09)
 
-Eight authored SVG frames, each **1080 × 2340 pixels**; **not** screenshots of the Android app or an emulator. Face images are synthetic geometric placeholders. SVG uses declared Funnel Sans with Arial fallback; typeface fidelity is not claimed. A design density assumption of **3 px/dp** (360 × 780dp), not a measured S24+ setting, is used for tap-target calculations.
+Ten authored SVG frames, each **1080 × 2340 pixels**; **not** screenshots of the Android app or an emulator. Face images are synthetic geometric placeholders. SVG uses declared Funnel Sans with Arial fallback; typeface fidelity is not claimed. A design density assumption of **3 px/dp** (360 × 780dp), not a measured S24+ setting, is used for tap-target calculations.
 
 | Frame | State |
 | --- | --- |
@@ -9,7 +9,9 @@ Eight authored SVG frames, each **1080 × 2340 pixels**; **not** screenshots of 
 | [03-no-people-ime](03-no-people-ime.svg) | People unavailable and keyboard |
 | [04-person-results](04-person-results.svg) | Person facet selected and keyboard dismissed |
 | [05-video-results](05-video-results.svg) | Videos selected and keyboard dismissed |
-| [06-huge-people-200pct](06-huge-people-200pct.svg) | 68+ people and 200% font stress: proposed wide stacked controls in a scrolled keyboard-open view |
+| [06-huge-people-200pct](06-huge-people-200pct.svg) | 68+ people and 200% font stress: initial vertical offset zero; paired frames 09 and 10 show scrolled states |
+| [09-huge-people-200pct-scrolled](09-huge-people-200pct-scrolled.svg) | 200%-font vertical offset 1260px: shortcut controls visible with keyboard open |
+| [10-huge-people-200pct-strip-end](10-huge-people-200pct-strip-end.svg) | Horizontal People strip end with All people target and keyboard open |
 | [07-dark-populated](07-dark-populated.svg) | Dark theme and keyboard |
 | [08-no-eligible](08-no-eligible.svg) | No eligible suggestions and keyboard |
 
@@ -21,9 +23,19 @@ Eight authored SVG frames, each **1080 × 2340 pixels**; **not** screenshots of 
 * 200%-font and dark variants are **design stress sketches**, not actual accessibility/theme settings or captured screen responses. Content is clipped to the scroll viewport so it must scroll to expose overflow rather than place touch targets under keyboard.
 
 ### 200%-font correction after independent preflight
-The 2026-12-09 [preflight finding](https://github.com/LPStruiksma/atlas-gallery/issues/1651#issuecomment-7542181677) identified overflowing fixed-width controls in frame 06. Frame 06 now replaces three narrow side-by-side shortcuts with **940px-wide stacked rows** (minimum 148px/49.3dp tall under the 3px/dp assumption) and breaks “This month in earlier years” into two lines within a 212px-high row. At 66px type, the longest unwrapped row labels have ample 874px interior width. **All people** is now a 700×150px button at x52–752, y1075–1225 (50dp high under the stated density assumption). The horizontal strip remains independently scrollable, with full names announced by TalkBack; clipping is the vertical scroll viewport at y300–1260, not text clipping inside chips. The keyboard-open synthetic frame displays the first portion of a scrollable list; lower rows are intentionally out of frame, not absent or placed behind the keyboard. This same frame schematically shows All people at the *end* of a horizontally scrolled strip, not at the same horizontal offset as the initial faces. The independent preflight should assess this convention explicitly, rather than count it as a tested scroll transition. Scroll to expose each full control before interacting, with the fixed search bar/slab unchanged.
+The 2026-12-09 [preflight finding](https://github.com/LPStruiksma/atlas-gallery/issues/1651#issuecomment-7542181677) identified overflowing fixed-width controls in frame 06. Frame 06 now replaces three narrow side-by-side shortcuts with **940px-wide stacked rows** (minimum 148px/49.3dp tall under the 3px/dp assumption) and breaks “This month in earlier years” into two lines within a 212px-high row. At 66px type, the longest unwrapped row labels have ample 874px interior width. **All people** is now a 700×150px button at x52–752, y1075–1225 (50dp high under the stated density assumption). The horizontal strip remains independently scrollable, with full names announced by TalkBack; clipping is the vertical scroll viewport at y300–1260, not text clipping inside chips. The keyboard-open synthetic frame displays the first portion of a scrollable list; lower rows are intentionally out of frame, not absent or placed behind the keyboard. Frame 10 now separately draws All people inside the horizontal People strip after scrolling; frame 06 no longer draws it misleadingly beneath initial faces. The independent preflight should assess this convention explicitly, rather than count it as a tested scroll transition. Scroll to expose each full control before interacting, with the fixed search bar/slab unchanged.
 
 Still unverified: the synthetic geometry does not establish Android dynamic type layout, touch bounds, scroll mechanics or actual IME occlusion. Those are mandatory post-build emulator checks.
+
+### Paired pre-build 200% font scroll evidence
+
+Following [the independent BLOCKING review](https://github.com/LPStruiksma/atlas-gallery/issues/1651#issuecomment-7543131844), the design adds two explicitly separate, keyboard-open, synthetic scroll states.
+
+- Frame **06** depicts vertical offset 0 at the *beginning* of the horizontal People strip; no floating All people control is drawn below the initial portraits.
+- Frame **09** depicts vertical content offset **1260px**. With viewport y300–1260, four complete shortcut targets are shown: Favourites x52–992/y330–478, Screenshots x52–992/y500–648, This month in earlier years x52–992/y670–882 with two-line text, and Largest files x52–992/y904–1052. All are at least 148px high (49.3dp at the assumed 3px/dp), entirely above the fixed Search bar y1275–1415, slab y1427–1543 and keyboard starting y1550. The source-list Videos item is above the viewport at this scroll offset.
+- Frame **10** depicts the independent People-strip horizontal end, offset **930px** from its beginning. After five logical 214px portrait slots, All people occupies x120–910/y670–828 **inside** the strip (outlined at x52–992/y510–970); its 158px height is 52.7dp at the assumed density. This is separate from the initial portrait position, not a second vertical row.
+
+All dimensions are authored design geometry, not Android-measured scroll offsets or rendered screenshots. Actual font shaping, 200%-font responsiveness, IME resizing, TalkBack order, scroll interactions and tap targets remain unverified until the implementation's exact-head Android journeys. These frames request independent pre-build review; they do not themselves authorize UI implementation.
 
 ### Data/behavior contract
 People: only named person groups with at least one accessible searchable media item; sorted by accessible photo count descending, normalized display name ascending, stable person ID ascending. Top five in horizontal preview, full accessible names and All people route. No similarity-confidence claims. Tap reuses existing person search with removable chip; Back dismisses IME first.
