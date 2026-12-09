@@ -266,12 +266,17 @@ fun AtlasSearch(
     }
     val queryField: @Composable (Modifier) -> Unit = { fieldModifier ->
         var field by remember { mutableStateOf(TextFieldValue(query, selection = TextRange(query.length))) }
-        if (field.text != query) field = TextFieldValue(query, selection = TextRange(query.length))
+        var lastEmitted by remember { mutableStateOf<String?>(null) }
+        // Parent echoes must not reset a user-placed caret or selection.
+        if (field.text != query && query != lastEmitted) {
+            field = TextFieldValue(query, selection = TextRange(query.length))
+        }
         OutlinedTextField(
             value = field,
             onValueChange = { next ->
                 field = next
-                onQueryChange(boundSearchQueryInput(next.text))
+                lastEmitted = boundSearchQueryInput(next.text)
+                onQueryChange(lastEmitted!!)
             },
             singleLine = true,
             placeholder = { Text("Search") },
@@ -495,7 +500,10 @@ internal fun AtlasHeaderSearchBar(
         keyboard?.show()
     }
     var field by remember { mutableStateOf(TextFieldValue(query, selection = TextRange(query.length))) }
-    if (field.text != query) field = TextFieldValue(query, selection = TextRange(query.length))
+    var lastEmitted by remember { mutableStateOf<String?>(null) }
+    if (field.text != query && query != lastEmitted) {
+        field = TextFieldValue(query, selection = TextRange(query.length))
+    }
     val colors = MaterialTheme.colorScheme
     // The header may sit on a bare background (no Surface): set the icon colour here.
     CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
@@ -518,6 +526,7 @@ internal fun AtlasHeaderSearchBar(
                 value = field,
                 onValueChange = { next ->
                     field = next
+                    lastEmitted = next.text
                     onQueryChange(next.text)
                 },
                 singleLine = true,
