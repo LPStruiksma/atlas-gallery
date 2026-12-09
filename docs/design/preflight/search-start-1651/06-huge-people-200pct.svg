@@ -6,35 +6,24 @@
 <text x="52" y="204" font-family="Funnel Sans, Arial, sans-serif" font-size="114" font-weight="700" fill="#2639C9">Search</text>
 <text x="52" y="259" font-family="Funnel Sans, Arial, sans-serif" font-size="36" font-weight="400" fill="#5A5F7A">Search photos, people and places</text>
 <g clip-path="url(#scroll)">
-<text x="52" y="400" font-family="Funnel Sans, Arial, sans-serif" font-size="91.8" font-weight="600" fill="#0E1030">Recent searches</text>
-<text x="52" y="562" font-family="Funnel Sans, Arial, sans-serif" font-size="71.39999999999999" font-weight="400" fill="#5A5F7A">Lake Como</text>
-<text x="52" y="748.5" font-family="Funnel Sans, Arial, sans-serif" font-size="78" font-weight="600" fill="#0E1030">People</text>
-<circle cx="140" cy="945" r="84" fill="#F2F3F8"/>
-<circle cx="140" cy="930" r="37" fill="#E7CBB7"/>
-<path d="M90 998 Q140 946 190 998" fill="#74839A"/>
-<text x="85" y="1087" font-family="Funnel Sans, Arial, sans-serif" font-size="71.39999999999999" font-weight="600" fill="#0E1030">Ada</text>
-<circle cx="354" cy="945" r="84" fill="#F2F3F8"/>
-<circle cx="354" cy="930" r="37" fill="#E7CBB7"/>
-<path d="M304 998 Q354 946 404 998" fill="#74839A"/>
-<text x="299" y="1087" font-family="Funnel Sans, Arial, sans-serif" font-size="71.39999999999999" font-weight="600" fill="#0E1030">Mila</text>
-<circle cx="568" cy="945" r="84" fill="#F2F3F8"/>
-<circle cx="568" cy="930" r="37" fill="#E7CBB7"/>
-<path d="M518 998 Q568 946 618 998" fill="#74839A"/>
-<text x="513" y="1087" font-family="Funnel Sans, Arial, sans-serif" font-size="71.39999999999999" font-weight="600" fill="#0E1030">Noah</text>
-<circle cx="782" cy="945" r="84" fill="#F2F3F8"/>
-<circle cx="782" cy="930" r="37" fill="#E7CBB7"/>
-<path d="M732 998 Q782 946 832 998" fill="#74839A"/>
-<text x="727" y="1087" font-family="Funnel Sans, Arial, sans-serif" font-size="71.39999999999999" font-weight="600" fill="#0E1030">Zoe</text>
-<circle cx="996" cy="945" r="84" fill="#F2F3F8"/>
-<circle cx="996" cy="930" r="37" fill="#E7CBB7"/>
-<path d="M946 998 Q996 946 1046 998" fill="#74839A"/>
-<text x="941" y="1087" font-family="Funnel Sans, Arial, sans-serif" font-size="71.39999999999999" font-weight="600" fill="#0E1030">Leo</text>
-<!-- Long person strip scrolls horizontally; this frame depicts the first vertical scroll position and a horizontal offset sufficient to expose the All people control; shortcut rows below are reachable by vertical scrolling. -->
-<rect x="52" y="1090" width="620" height="150" rx="50" fill="#F2F3F8"/>
-<text x="78" y="1188" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#2639C9">All people</text>
-<text x="620" y="1188" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#2639C9">›</text>
-<text x="52" y="1340" font-family="Funnel Sans, Arial, sans-serif" font-size="78" font-weight="600" fill="#0E1030">Shortcuts</text>
-<!-- Full-width stacked chips keep 200% labels contained; scroll exposes each row above the fixed bar. -->
+<!-- At vertical scroll position 0, oversized recent and people controls appear; an independent horizontal offset in People exposes All people. -->
+<text x="52" y="400" font-family="Funnel Sans, Arial, sans-serif" font-size="78" font-weight="600" fill="#0E1030">Recent searches</text>
+<text x="52" y="548" font-family="Funnel Sans, Arial, sans-serif" font-size="70" fill="#5A5F7A">Lake Como</text>
+<text x="52" y="680" font-family="Funnel Sans, Arial, sans-serif" font-size="78" font-weight="600" fill="#0E1030">People</text>
+<circle cx="140" cy="850" r="84" fill="#F2F3F8"/><circle cx="140" cy="835" r="37" fill="#E7CBB7"/><path d="M90 903 Q140 851 190 903" fill="#74839A"/>
+<text x="78" y="1010" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#0E1030">Ada</text>
+<circle cx="354" cy="850" r="84" fill="#F2F3F8"/><circle cx="354" cy="835" r="37" fill="#E7CBB7"/><path d="M304 903 Q354 851 404 903" fill="#74839A"/>
+<text x="290" y="1010" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#0E1030">Mila</text>
+<circle cx="568" cy="850" r="84" fill="#F2F3F8"/><circle cx="568" cy="835" r="37" fill="#E7CBB7"/><path d="M518 903 Q568 851 618 903" fill="#74839A"/>
+<text x="502" y="1010" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#0E1030">Noah</text>
+<circle cx="782" cy="850" r="84" fill="#F2F3F8"/><circle cx="782" cy="835" r="37" fill="#E7CBB7"/><path d="M732 903 Q782 851 832 903" fill="#74839A"/>
+<text x="715" y="1010" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#0E1030">Zoe</text>
+<!-- All people stays in the horizontally scrollable strip, never floats outside it. -->
+<rect x="52" y="1075" width="620" height="150" rx="50" fill="#F2F3F8"/>
+<text x="78" y="1173" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#2639C9">All people</text>
+<text x="620" y="1173" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#2639C9">›</text>
+<!-- Following controls live at deeper vertical scroll offsets. The clipping window is not a text clipping mask. -->
+<text x="52" y="1336" font-family="Funnel Sans, Arial, sans-serif" font-size="78" font-weight="600" fill="#0E1030">Shortcuts</text>
 <rect x="52" y="1420" width="940" height="148" rx="62" fill="#F2F3F8"/>
 <text x="85" y="1519" font-family="Funnel Sans, Arial, sans-serif" font-size="66" fill="#0E1030">Videos</text>
 <rect x="52" y="1590" width="940" height="148" rx="62" fill="#F2F3F8"/>
