@@ -4101,8 +4101,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         provenanceDetailsOpen || peopleNumbersOpen || peopleReviewOpen ||
         hiddenPeopleOpen || needsSplittingOpen || hiddenNeedsSplittingOpen ||
         trashPreflightPending || aiEditSourceUri != null || swapPersonSourceUri != null ||
-        WindowInsets.isImeVisible ||
-        (androidx.compose.ui.platform.LocalAccessibilityManager.current?.isTouchExplorationEnabled == true)
+        (androidx.core.view.ViewCompat.getRootWindowInsets(androidx.compose.ui.platform.LocalView.current)
+            ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true) ||
+        ((context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager)
+            ?.isTouchExplorationEnabled == true)
     LaunchedEffect(tipScreen, tipBlocked, gestureTipTick, selectionResults.current) {
         displayedGestureTip = null
         if (tipScreen == null || tipBlocked || selectionResults.current != null) return@LaunchedEffect
