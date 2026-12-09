@@ -123,7 +123,9 @@ internal fun ViewerDetailsContent(
     photoPeople: ViewerPhotoPeople? = null,
     loadMetadata: Boolean = true,
     scrollState: ScrollState = rememberScrollState(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Only the settled full-screen details evidence surface needs the top inset. */
+    fullScreen: Boolean = false
 ) {
     val context = LocalContext.current
     val dimensionsReader = LocalViewerDimensionsReader.current
@@ -178,6 +180,9 @@ internal fun ViewerDetailsContent(
     Column(
         modifier.fillMaxSize().verticalScroll(scrollState)
             .padding(horizontal = 24.dp)
+            .then(if (fullScreen) Modifier.windowInsetsPadding(
+                WindowInsets.statusBars.union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.Top)) else Modifier)
             .padding(top = 20.dp, bottom = 36.dp)
     ) {
             Text("Details", color = AtlasTokens.Colors.Dark.BrandText,
@@ -264,7 +269,8 @@ internal fun ViewerDetailsSurface(
     modifier: Modifier = Modifier,
     photoPeople: ViewerPhotoPeople? = null,
     loadMetadata: Boolean = true,
-    contentAlpha: () -> Float = { 1f }
+    contentAlpha: () -> Float = { 1f },
+    fullScreen: Boolean = false
 ) {
     MaterialTheme(colorScheme = darkGalleryColors, typography = MaterialTheme.typography,
         shapes = MaterialTheme.shapes) {
@@ -273,7 +279,8 @@ internal fun ViewerDetailsSurface(
                 .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
                 ViewerDetailsContent(media, photoPeople, loadMetadata,
                     modifier = Modifier.graphicsLayer { alpha = contentAlpha() }
-                        .testTag("atlas-details-content"))
+                        .testTag("atlas-details-content"),
+                    fullScreen = fullScreen)
             }
         }
     }
