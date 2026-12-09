@@ -1,0 +1,37 @@
+# SEND-TO-PEOPLE #1775: pre-build design evidence
+
+**Status:** synthetic design mockups for independent Review; NOT runtime screenshots or a Design: PASS. **Issue:** https://github.com/LPStruiksma/atlas-gallery/issues/1775. **Session:** chatgpt/dev pull-7041139d. **UI:** yes. **Latitude:** open.
+
+**Design target:** https://github.com/LPStruiksma/atlas-gallery/blob/1b5eb9367890fc6d27921bab0a3422350d590eb5/docs/design/signature-ideas/07-send-to-who-is-in-them.jpg (PR #1778). **Current brand:** docs/design/QUIET_FRAME.md and docs/design/ONE_ATLAS.md on main.
+
+## State images: 1080 x 2340 SVG
+
+| Evidence | Intended review question |
+| --- | --- |
+| [01-four-people.svg](01-four-people.svg) | Four reviewed people in one selection; primary split-share sheet |
+| [02-unlinked-contact.svg](02-unlinked-contact.svg) | Unlinked person's contact-picker or continue-without prompt |
+| [03-unknown-faces.svg](03-unknown-faces.svg) | No reviewed people: ordinary whole-selection Android share |
+| [04-split-share-handoff.svg](04-split-share-handoff.svg) | Concept Android handoff for only Mila's 18 matching photos |
+| [05-light.svg](05-light.svg) | Light scheme sheet |
+| [06-dark.svg](06-dark.svg) | Dark scheme sheet, expanded treatment |
+| [07-font200.svg](07-font200.svg) | 200% type conceptual layout with vertical people list |
+
+**Photo provenance:** embeds the existing licence-clean sample-photo composition from PR #1778's design target (Lorem Picsum / Unsplash-labelled source). Names, people and counts are fictional, and the photo matches are illustrative. No private photos, real-person contact data or credentials. SVGs are self-contained and network-free; underlying source artwork was rendered at 1080 x 2337, adapted to the requested 1080 x 2340 viewport. The contact prompt and Android chooser are conceptual overlays, not OS screenshots or functional proof.
+
+## Design brief and interaction model
+
+1. From the existing selection's Share action, list only reviewed people who appear in one or more selected photos. Show the number of selected photos each appears in. A photo with several people belongs in several per-person subsets, but never in a person's subset if that person's appearance is absent.
+2. A person's tile opens Android ACTION_SEND_MULTIPLE for precisely that person's photo URIs. If a previously chosen device-local contact URI is present and the receiving app supports a person-specific target, offer it; otherwise fall back to the ordinary Android chooser. Never auto-send. The person/contact link is chosen via the system ACTION_PICK ContactsContract.Contacts picker. Do not require READ_CONTACTS, store phone numbers or upload contacts.
+3. If not linked: Choose contact, Continue without, Cancel. Cancel performs no handoff. A stale/removed contact link must still allow Continue without.
+4. Send to all 4 walks people one at a time, showing an explicit owner-driven chooser for each and waiting for the owner to advance. Returning from a chooser does not prove a send succeeded; do not claim it was sent. Back/cancel ends the walk without automatic follow-on sends.
+5. Other ways uses the existing Android chooser for the entire selected set. If there are no reviewed people in the selected photos, skip the people sheet and open that normal chooser directly.
+
+## Visual constraints
+
+Use Quiet Frame's photo-first selected grid and held-sphere selection markers (lapis fill and white halo); sheet floats above unchanged selected photos. Colours: light ground #FFFFFF, ink #0E1030, surface #F2F3F8, brand #2639C9; dark ground #000000, ink #F2F3F8, surface #14152A, brand #3448E0. Plain counts like 'in 18', no technical paths or model scores. Real Compose implementation must use bundled Funnel Sans, minimum 48 dp hit targets, 4.5:1 text contrast and adaptive insets. Portable SVGs use Arial fallback, not proof of actual bundled typography.
+
+## Review and follow-up evidence
+
+Independent Review must inspect every SVG and post Type: design-preflight with its rubric; only a separate Design: PASS unlocks Android implementation. It must explicitly answer whether a top product designer would ship the sheet as-is, including actual target tap areas, accessibility, light/dark balance and the 200% font layout.
+
+Implementation proof later: JVM synthetic split tests (multi-person photos, duplicate media, zero matches, unknown faces, revoked/stale contact, cancelled chooser, correct URI permissions and owner-driven sequencing); build-apk.yml#emulator-ui-shard screenshots, synthetic Android journey in light/dark/200% font and exact-head emulator:run. Existing person-page selection prerequisite: https://github.com/LPStruiksma/atlas-gallery/pull/1749 (open at preflight). This design-only PR deliberately has no Android code changes; no local Android or emulator test was run.
