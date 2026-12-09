@@ -10,6 +10,10 @@ assert.match(suite, /shard: \[0, 1, 2, 3\]/);
 assert.match(suite, /timeout-minutes: 45/);
 assert.doesNotMatch(suite, /needs: build|path: upgrade-baseline/);
 assert.match(suite, /ATLAS_PHASES=suite.*ATLAS_SHARD_COUNT=4/);
+// U3 (#988) replay in suite shards needs the base androidTest sources.
+assert.match(suite, /path: retry-baseline\n\s+sparse-checkout: app\/src\/androidTest/);
+assert.match(script, /\[\[ -d retry-baseline \]\] && retry_baseline=retry-baseline/);
+assert.match(script, /connected \. "\$retry_baseline"\)/);
 assert.match(upgrade, /path: upgrade-baseline/);
 assert.match(upgrade, /ATLAS_PHASES=upgrade/);
 assert.match(join, /needs: \[build, emulator-upgrade, emulator-ui-shard, emulator-scope\]/);

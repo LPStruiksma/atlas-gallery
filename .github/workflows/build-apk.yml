@@ -277,6 +277,15 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      # U3 (#988) replays a failed method only when its androidTest file is
+      # unchanged from the PR base (main for dispatch); shards build no baseline
+      # APK, so they check out just the base androidTest sources for that check.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || 'main' }}
+          path: retry-baseline
+          sparse-checkout: app/src/androidTest
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
