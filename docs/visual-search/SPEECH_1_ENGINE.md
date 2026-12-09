@@ -1,7 +1,7 @@
 # SPEECH-1 engine — implementation checkpoint
 
 Unit: [#1268](https://github.com/LPStruiksma/atlas-gallery/issues/1268), specification rev 2.
-Baseline: [SPEECH-0](SPEECH_0_FEASIBILITY.md). This is not yet a completed engine or a device measurement.
+Baseline: [SPEECH-0](SPEECH_0_FEASIBILITY.md). Provenance and own-export Python benchmark: [SPEECH-1P](SPEECH_1_PROVENANCE.md), merged in #1748. This is not yet a completed Kotlin engine or a device measurement.
 
 ## PCM and window contract
 
@@ -19,24 +19,37 @@ The log-mel implementation uses the SPEECH-0 400-point periodic Hann, 160-sample
 
 `WhisperOrtDecoder` opens only caller-local graphs and JSON files, shares the encoder result within one window, keeps the first result for cross-attention KV and the latest result for self-attention KV, and closes superseded results and all remaining owned resources. Partial session-open errors close any opened sessions. ORT's process-global environment is not owned. The production adapter is authored against the existing SPEECH-0 merged graph interface; its actual graph shape, zero-sized KV input, JSON/tokenizer behavior, and cleanup have **not** been executed or verified. The model directory requires `tokenizer.json`, `generation_config.json`, `preprocessor_config.json`, and the two quantized graphs under `onnx/`. No model is downloaded by the engine.
 
+## Verified provenance and selected proof artifact
+
+[SPEECH-1P #1325](SPEECH_1_PROVENANCE.md) finished in merged PR [#1748](https://github.com/LPStruiksma/atlas-gallery/pull/1748). The pinned OpenAI Whisper-small weights and their MIT licence text, tokenizer, mel filters, configs and both FLEURS parquet files were verified independently. The third-party community decoder remains an **unlicensed-for-shipping reference**; do not silently substitute it. The selected engine proof candidate is the *own*, reproducible quantized OpenAI export from the ledger:
+
+| Required local file | Independently verified SHA-256 |
+| --- | --- |
+| `onnx/encoder_model_quantized.onnx` | `a43a83f3c5361cd591cfa7c36f14b43cf7cb22f47a415cc14a8d557be800fa92` |
+| `onnx/decoder_model_merged_quantized.onnx` | `9b969eb7f33bca9abdab5594490a5f5990bf29012c1fa5801a8cb8325256c287` |
+| `tokenizer.json` | `27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566` |
+| `generation_config.json` | `71565b8ef50d0bf7a1193ed4bbed195b94e70c18894d81bba2f1233dcec3ab53` |
+| `preprocessor_config.json` | `9b5cd03a36fbb8a627c64d98a5b5b126ead95a77720723944487311f0110b666` |
+
+The decoder's merged-cache input/output names and shapes match the community graph, but Kotlin's graph execution and KV lifecycle on these bytes have **not** been run. The own-export Python reference (30 EN / 30 NL; 653 / 696 words) measured 5.67% EN and 23.56% NL micro WER, peak 2,685 MB RSS and host RTF 0.093 / 0.140. These numbers belong to the Python reference only, **not Kotlin**. The exporter is pinned with `PYTHONHASHSEED=0`; changing exporter seed can change the decoder file digest. The tested FLEURS parquet SHA-256 pins are EN `6428a4d04d3aac29e16b45e039bb1470a8bd7aa334cf92f7984c9c520d1f234d` and NL `a89456e5219b9cd311d1fedc9088a8fcaa4724c840de6db32df613a7968b15a1`, source revision `70bb2e84b976b7e960aa89f1c648e09c59f894dd`, byte-identical converted parquet revision `168de341b3db6859a9bac1c50a2ef5e3b47647e0`. Keep CC BY 4.0 FLEURS attribution.
+
 ## Evidence still required (not waived)
 
-- Verify the authored ORT 1.23.2 adapter, byte-level tokenizer, suppression, forced-language greedy loop, and native cleanup with the actual selected artifact; fix any compile/runtime/parity failures. Explicitly decide and test real silence/no-speech policy; digital zeros alone are not proof for noisy silence. The standalone host harness will need a JVM `org.json` implementation, without modifying app Gradle.
-- Read pinned upstream licence texts; original small conversion and tokenizer rights remain unresolved from SPEECH-0. If unverified, reproducibly export from pinned OpenAI small checkpoint with pinned exporter and quantization versions. Pin full revisions and SHA-256 of every graph, tokenizer, mel/config and FLEURS input; no model/audio in the APK or git. Do not treat card metadata as licence clearance.
-- Use the exact 60 sample IDs in `tools/speech_bench/results/host_whisper-small.json` (30 per language; 653 EN and 696 NL reference words), same normalizer and greedy mode. Prepare runner-local ephemeral PCM/reference fixtures. Compare real Kotlin and Python on the same artifact; require EN WER <=7.8%, NL <=25.6%, same-artifact difference <=2 absolute points, no missing samples or substitute results.
-- Standalone desktop ORT harness must compile these same production files, not a copy. Real inference, missing/corrupt models, repeatability and native resource release evidence; retained aggregate report with hashes, counts, WER, warmed RTF, model size, peak RSS and environment. No report transcripts or audio.
-- New read-only path-scoped standard-runner workflow in its own protected commit; normal Android CI unchanged. One candidate PR, independent Review, Lukas-only merge after checks. No early owner request.
-- Update the spoken-words row of ATLAS_VISION with actual evidence once proved; no completed capability claim yet. Device timing (#1242 extension or equivalent) precedes indexing/search. No scanner, extraction, index, UI or manifest change here.
+- Run the authored ORT 1.23.2 adapter, byte tokenizer, suppression, forced EN/NL greedy loop, and native cleanup on the **own-export** model, fixing any compile/runtime/parity failures. Prove real no-speech/noisy-silence semantics; exact digital zeros alone are insufficient.
+- Prepare the exact 60 ephemeral runner-local fixture clips (30 per language, 653 EN/696 NL reference words), with their pinned input hashes and original selection, on the same own-export model. Run actual Kotlin and Python inference on the same PCM. Require Kotlin EN WER ≤7.8%, NL ≤25.6%, and same-artifact difference ≤2 absolute points, no missing samples, mock scores or Python-only success.
+- Verify missing/corrupt graphs, repeatability, exception/close safety and native resources using actual model-backed host execution. Retain the aggregate report with complete failure diagnostics, model hashes and size, word counts, warmed RTF, peak RSS and environment; never upload fixture audio or transcripts.
+- Add a new read-only path-scoped standard-runner proof workflow in its **own protected commit**, using fixed source revisions/verified hashes and exact-head execution. Do not edit the existing Android workflow or app Gradle. Normal exact-head Android checks and independent Review remain required, and Lukas merges this protected-path PR.
+- Only after real Kotlin measurements, update the spoken-words row of `docs/product/ATLAS_VISION.md`. This engine has no wired app caller or device timing yet; SPEECH-2/3 still require separate device timing proof.
 
-Tests were authored but not executed by the connector seat. There is no exact-head real inference, licence or WER result yet.
+No current Kotlin host run, exact-head proof workflow result, or Kotlin WER pass is claimed.
 
 ## Host proof scaffold (not executed)
 
-`tools/speech_bench/prepare_speech1_fixtures.py` reproduces the original seeded selection, checks all 60 IDs and 653/696 normalized reference words against the committed baseline, validates full independently supplied parquet SHA-256 pins (also cross-checking the older prefixes), and writes finite little-endian float32 PCM and references to a fresh directory outside the checkout. Only aggregate provenance is printed. The full parquet pins still need to be established from the pinned upstream artifacts, not computed from an unchecked download and treated as independent evidence.
+`tools/speech_bench/prepare_speech1_fixtures.py` reproduces the original seeded selection, checks all 60 IDs and 653/696 normalized reference words against the committed baseline, validates full independently supplied parquet SHA-256 pins (also cross-checking the older prefixes), and writes finite little-endian float32 PCM and references to a fresh directory outside the checkout. Only aggregate provenance is printed. The full parquet pins are established independently in the merged SPEECH-1P ledger, and must be supplied verbatim to fixture preparation.
 
 `tools/speech_bench/jvm` is a standalone Gradle application compiling the four production feature files directly, with desktop ORT 1.23.2 and JVM org.json. The host runner warms each language, checks repeatability, and exercises the window engine with a borrowed warmed decoder; the outer scope owns actual native session closure. The companion `compare_host.py` verifies all five artifact hashes against supplied pins, runs the launcher via a captured hypothesis pipe (never invoke the launcher directly into CI logs), scores both implementations using the existing Python normalizer and the same PCM, and reports aggregate WER, timing, RSS and provenance. It enforces the specified ceilings and no more than two points Kotlin regression against the same artifact Python result. The host CLI/build and comparator have not yet been executed; additional actual missing/corrupt, silence and native cleanup proof is required.
 
-Suggested runner commands after establishing the licensed artifact, full input pins and pinned dependencies (all paths under runner temp except sources):
+Suggested runner commands using the verified own-export artifact, independent full input pins and pinned dependencies (all paths under runner temp except sources):
 
 ```sh
 python tools/speech_bench/prepare_speech1_fixtures.py --en-parquet "$EN_PQ" --nl-parquet "$NL_PQ" --en-sha256 "$EN_SHA" --nl-sha256 "$NL_SHA" --out "$RUNNER_TEMP/speech-fixtures" > "$RUNNER_TEMP/speech-fixtures-report.json"
@@ -46,8 +59,6 @@ python tools/speech_bench/jvm/compare_host.py --model "$MODEL_DIR" --model-pins 
 
 Pinned conversion licence remains unresolved: the current ONNX community model card identifies the OpenAI source but does not state a licence, and the pinned conversion tree and FLEURS parquet metadata requests were inaccessible through this seat's web reader. The OpenAI small card shows Apache-2.0 metadata, not a pinned licence text. No licence clearance, full input pins, actual export or real inference is claimed. Next: verify pinned upstream licence texts and independent full hashes or complete reproducible export, add actual host failure/silence/cleanup checks, wire the isolated protected proof workflow and run exact-head proof; update vision only with measured evidence. No weakening of acceptance.
 
-## Host smoke checks and unresolved provenance
+## Host smoke checks (authored, not executed)
 
-The host launcher now exercises a missing encoder and a corrupt decoder after opening the valid encoder, using temporary symbolic links to the verified JSON and encoder files. Expected native ORT rejections retain their stack traces; unexpected success or other failure aborts proof. It subsequently opens the real model, tests repeatability as before, verifies empty and digital-zero input through the real factory, closes twice and checks that inference after close is rejected. The metadata reports these checks only after they run. These are authored checks, not executed results, and the close contract is not an independent native leak measurement. Noisy no-speech behavior remains unresolved.
-
-A second provenance lookup found the English FLEURS parquet full SHA-256 `6428a4d04d3aac29e16b45e039bb1470a8bd7aa334cf92f7984c9c520d1f234d` at [a different upstream revision](https://huggingface.co/datasets/google/fleurs/blob/0b98f0538af50329c9b336824d7d697c594b9c26/en_us/test-00000-of-00001.parquet), matching the SPEECH-0 prefix but not independently establishing the selected conversion-revision identity. The pinned conversion and parquet API URLs remain inaccessible to this seat; the small conversion card still gives source attribution without a licence text. The English hash is a lead, not a substituted pin. The Dutch and remaining config/preprocessor full hashes and pinned source licence texts are not established. Do not fetch an unchecked artifact and bless its digest as an independent pin. Route Strategy to resolve source rights or package a reproducible export and execution path; no proof workflow, measured WER, or merge request is claimed.
+The host launcher tests missing encoder and corrupt decoder after valid encoder opening, using temporary symbolic links. The expected ORT exceptions retain native diagnostics. It then tests repeatability, empty and digital-zero input, idempotent close and rejected inference after close. The tests are **authored but unexecuted**; a close contract alone is not measured native leak proof. Noisy no-speech remains unresolved. Follow the [merged provenance ledger](SPEECH_1_PROVENANCE.md) for all verified digests, pinned rights and own-export commands; the earlier community-conversion rights blocker is closed.
