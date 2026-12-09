@@ -146,18 +146,19 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                     put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$folder/")
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
-                    if (fixtureCount > 6) {
-                        // Nine photos per day across decades, rather than one giant day.
-                        put(MediaStore.Images.Media.DATE_TAKEN,
-                            1_700_000_000_000L - ((index - 1) / 9) * 86_400_000L)
-                    }
+                    scaleTakenMillis(index)?.let { put(MediaStore.Images.Media.DATE_TAKEN, it) }
                 }))
             try {
                 requireNotNull(target.contentResolver.openOutputStream(uri)).use {
                     it.write(pngs[(index - 1) % pngs.size])
                 }
+                // The publish-time scan replaces an insert-time DATE_TAKEN with its
+                // own fallback for these EXIF-less PNGs (run 48226523224: all 150k
+                // rows landed on one day), so supply it again in the publish update,
+                // as MediaStoreAlbumTransfer does.
                 assertEquals(1, target.contentResolver.update(uri, ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    scaleTakenMillis(index)?.let { put(MediaStore.Images.Media.DATE_TAKEN, it) }
                 }, null, null))
             } catch (error: Throwable) {
                 // A failed image write must not strand an IS_PENDING row that
@@ -172,6 +173,10 @@ class PerfA1CachedFirstFrameBenchmarkTest {
         assertEquals(fixtureCount, rows().size)
     }
 
+    /** Nine photos per day across decades for the scale arm, rather than one giant day. */
+    private fun scaleTakenMillis(index: Int): Long? =
+        if (fixtureCount > 6) 1_700_000_000_000L - ((index - 1) / 9) * 86_400_000L else null
+
     private fun assertFixtureAndCache() {
         val fixtures = rows()
         assertEquals("All synthetic Pictures images must remain granted", fixtureCount, fixtures.size)
@@ -184,6 +189,16 @@ class PerfA1CachedFirstFrameBenchmarkTest {
             index <= 6 || index > fixtureCount - 6
         }
         assertEquals(minOf(fixtureCount, 12), sample.size)
+        if (fixtureCount > 6) {
+            // The scale arm depends on real day groups: verify the provider kept them.
+            val wrongDates = sample.mapNotNull { row ->
+                val index = row.name.removePrefix(prefix).removeSuffix(".png").toInt()
+                val expected = scaleTakenMillis(index)
+                if (row.takenAtMillis == expected) null
+                else "${row.name} id=${row.id} takenAtMillis=${row.takenAtMillis} expected=$expected"
+            }
+            assertTrue("Fixture DATE_TAKEN not kept by the provider: $wrongDates", wrongDates.isEmpty())
+        }
         sample.forEach { row ->
             target.contentResolver.openInputStream(android.net.Uri.parse(row.uri)).use { stream ->
                 assertNotNull("Fixture bitmap became inaccessible", stream)
