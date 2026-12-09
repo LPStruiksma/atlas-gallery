@@ -13,17 +13,28 @@ Photos are licence-clean stock from Lorem Picsum (Unsplash licence). Names and c
 | 2 | Your people by closeness: a constellation where distance means photos together; tap a pair to see them together | `02-people-constellation.jpg` | see record issue |
 | 3 | You stood here before: the viewer shows earlier photos taken at the same spot | `03-same-spot.jpg` | see record issue |
 | 4 | Search by group: "family at the beach" | `04-search-by-group.jpg` | #1756 |
-| 5 | Search where you are: on Mila's page, "santo" offers the Santorini album with only Mila | `05-search-where-you-are.jpg` | #1757 |
+| 5 | Search where you are: on Mila's page, "santo" offers the Santorini album, place and story, each with only Mila | `05-search-where-you-are.jpg` | #1757 |
 | 6 | Bursts become stacks: near-identical shots fold into one tile showing the sharpest | `06-burst-stacks.jpg` | #734 |
 | 7 | Send to who is in them: each person gets only the photos they appear in | `07-send-to-who-is-in-them.jpg` | see record issue |
-| 8 | Remove strangers: AI edit lifts out people who are not in your People | `08-remove-strangers.jpg` | see record issue |
-| 9 | Growing up: one face lined up across years, played as a short film | `09-growing-up.jpg` | #586 |
+| 8 | Remove strangers: AI edit lifts out people who are not in your People and keeps the ones who are | `08-remove-strangers.jpg` | see record issue |
+| 9 | Over the years (growing up): one person's photos lined up across years, played as a short film | `09-growing-up.jpg` | #586 |
 | 10 | Your world appears: first launch shows your places lighting up on the Atlas sphere while photos are read | `10-your-world-appears.jpg` | see record issue |
 | 11 | Zoom out to the world: pinch out past day, month and year onto your places on the Atlas sphere | `11-zoom-out-to-the-world.jpg` | see record issue |
-| 12 | Living albums: rule-based albums (person + scene + place) that fill themselves, no copies | `12-living-albums.jpg` | see record issue |
+| 12 | Living albums: rule-based albums (person + scene + place) that fill themselves, no copies | `12-living-albums.jpg` | #1788 |
 | 13 | The route: a trip drawn as the path you travelled, a stop per day, playable | `13-the-route.jpg` | see record issue |
 | 14 | Chapters: where you lived, read from where your evenings were, as renameable life chapters | `14-chapters.jpg` | see record issue |
 
 Craft notes that apply to all of them: photos carry the screen; lapis only where something is active; glass controls over photos; Funnel Display 600 titles at 30 sp in white, not 38 sp lapis; no storage paths or annotation chrome in the UI; counts in plain words.
 
+Sample cast, kept the same on every screen: Mila (blonde woman), Daan (man in the scarf), Mum and Dad, Bo the dog, Sanne, Joris, Ruben, Noor and her daughter Sam. Trips: Santorini (December, 412 photos), Lake Garda via the Alps (August, 206 photos).
+
 Round 3 owner words (2026-12-09 23:18Z): "Yes, all of these are also amazing, and I would love to include them. This perfectly fits the whole North Star of Atlas ... the personal storyline or repository or memory of your photos as a story."
+
+## Steer for future idea rounds (two pillars)
+
+Lukas refined the steer right after approving round 3. Read it together with the North Star in `docs/product/ATLAS_VISION.md` ("over time it can grow into a trustworthy personal memory of events, relationships, journeys and life stages"), not as a literal "personal storyline" feature.
+
+1. **Meaning of people, places and relationships.** Everyday photos stand for people, places and the ties between them. Atlas turns them back into a visceral experience of history, people and their relationships: ordinary media files placed in contexts where they gain meaning, or give meaning to other things. Owner words (2026-12-09 23:27Z): "These relatively everyday media files getting placed into contexts where they suddenly have more meaning or are used to give meaning to other things."
+2. **Cutting-edge or unusual technology and AI.** Features that are rarely offered but useful, interesting or innovative, and that support the experience in obvious or non-obvious ways. This includes parity with the very best gallery apps, both on the technology/AI side and on the storyline side. Owner words (2026-12-09 23:29Z): "cutting-edge or unusual applications of technology or AI that help us deliver a kind of service or include features that are either not currently offered that widely but are very useful or interesting or innovative."
+
+Every round should cover both pillars.
