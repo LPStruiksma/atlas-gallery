@@ -212,6 +212,24 @@ class GalleryMediaStoreObserverJourneyTest {
                 vm.publishedInventory.value.items.none { it.id == deletedId && !it.isVideo }
             }
 
+            // The new item and deletion must converge even when the owner
+            // performs the resume check while no scan is active. The provider
+            // may also have delivered a callback; either path is valid.
+            val noObserverUri = insertFictionalImage(resolver, 301).first
+            disposable += noObserverUri
+            val noObserverId = ContentUris.parseId(noObserverUri)
+            compose.awaitThat("new image appears before resumed check",
+                timeoutMs = 12_000L) {
+                vm.publishedInventory.value.items.any { it.id == noObserverId && !it.isVideo }
+            }
+            assertEquals(1, resolver.delete(noObserverUri, null, null))
+            disposable.remove(noObserverUri)
+            instrumentation.runOnMainSync { vm.refreshIfChanged() }
+            compose.awaitThat("deleted image disappears after resumed freshness check",
+                timeoutMs = 30_000L) {
+                vm.publishedInventory.value.items.none { it.id == noObserverId && !it.isVideo }
+            }
+
             // A provider callback overlapping a manual full scan must queue
             // a bounded authoritative follow-up (not be silently dropped).
             val epochBefore = vm.publishedInventory.value.epoch
