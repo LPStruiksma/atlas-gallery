@@ -9,10 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.foundation.layout.Row
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -30,6 +26,7 @@ import nl.atlas.gallery.featureaiedit.save.AiEditDetails
 import nl.atlas.gallery.featureaiedit.save.aiEditDetailsFor
 import nl.atlas.gallery.featuredesign.darkGalleryColors
 import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuredesign.AtlasLoadingArc
 
 internal data class ViewerDimensions(val width: Int, val height: Int)
 
@@ -173,7 +170,7 @@ internal fun ViewerDetailsContent(
     val displayedDimensions = dimensions ?: media.takeIf {
         it.widthPixels > 0 && it.heightPixels > 0
     }?.let { ViewerDimensions(it.widthPixels, it.heightPixels) }
-        val capture = viewerCaptureDateMillis(facts, metadata)
+    val capture = viewerCaptureDateMillis(facts, metadata)
     val cameraRows = if (media.isVideo) emptyList() else viewerCameraRows(metadata)
     val videoRows = if (media.isVideo) {
         viewerVideoRows(metadata, media.durationMillis)
@@ -215,10 +212,8 @@ internal fun ViewerDetailsContent(
                 else -> "Unavailable"
             }
             if (resolution == "Reading…") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(AtlasTokens.Sphere.Loading)
-                        .clip(CircleShape)
-                        .background(AtlasTokens.Colors.Dark.BrandText))
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    AtlasLoadingArc(progress = null, tag = "atlas-details-resolution-loading")
                     Spacer(Modifier.width(8.dp))
                     ViewerDetailRow("Resolution", resolution, modifier = Modifier.weight(1f))
                 }
