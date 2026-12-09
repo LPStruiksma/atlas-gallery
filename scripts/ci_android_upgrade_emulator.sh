@@ -917,8 +917,9 @@ retry_summary="ui-evidence/retry-summary.txt"
 mkdir -p ui-evidence
 printf 'ATLAS_RETRY initial-status %s\n' "$connected_status" > "$retry_summary"
 if [[ "$connected_status" != "0" ]]; then
+  # A failure in a test file this change touches is never replayed (R-MERGE-11).
   retry_selectors="$(python3 scripts/ci_android_retry_methods.py \
-    app/build/outputs/androidTest-results/connected)" || retry_selectors=""
+    app/build/outputs/androidTest-results/connected . upgrade-baseline)" || retry_selectors=""
   if [[ -z "$retry_selectors" ]]; then
     echo "ATLAS_RETRY ineligible: no complete 1..5 failed-method selection"
     echo "ATLAS_RETRY result FAIL ineligible" >> "$retry_summary"
