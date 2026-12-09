@@ -82,7 +82,7 @@ object FaceMediaSourceKey {
             heightPixels >= 0 && (orientationDegrees == Int.MIN_VALUE ||
                 orientationDegrees % 90 == 0)
         val revision = digest(if (fullyValid) CONTENT_REV_VERSION else WEAK_REV_VERSION,
-            version, size, modified,
+            version, if (fullyValid) "" else generation, size, modified,
             if (fullyValid) widthPixels.toString() else width,
             if (fullyValid) heightPixels.toString() else height,
             rotation, editor)
