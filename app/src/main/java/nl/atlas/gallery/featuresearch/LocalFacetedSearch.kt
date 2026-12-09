@@ -122,6 +122,7 @@ fun searchWithFacets(
         filters.anyConfirmedPersonIds.any { it !in personsById }) return emptyList()
     if (filters.onlyTheseIndexedFaces && filters.confirmedPersonIds.isEmpty()) return emptyList()
     val anyReviewedPaths = filters.anyConfirmedPersonIds.flatMap { personsById.getValue(it).imagePaths }.toHashSet()
+    val hasAnyReviewedSelection = filters.anyConfirmedPersonIds.isNotEmpty()
     val selectedPaths = filters.confirmedPersonIds
         .mapNotNull { personsById[it]?.imagePaths }
         .sortedBy { it.size }
@@ -224,7 +225,7 @@ fun searchWithFacets(
             path in relevantPaths && mayAttributeReviewedV4Person(
                 item.uri, item.isVideo, mediaVolumeOf(item), path
             )
-        if (anyReviewedPaths.isNotEmpty() &&
+        if (hasAnyReviewedSelection &&
             (!reviewedPrimaryImage || path !in anyReviewedPaths ||
                 path in ambiguousPaths)) return@forEachIndexed
         if (selectedPathIntersection != null &&
