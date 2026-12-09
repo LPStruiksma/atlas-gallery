@@ -3703,24 +3703,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     val currentUri = viewerUri?.takeIf { viewerAllowed }
-    if (detailsFolderRoute != null && currentUri != null) {
-        val route = detailsFolderRoute!!
-        val scoped = rememberAsyncRoutedAlbumSelection(sorted, route)?.selected.orEmpty()
-        BackHandler { detailsFolderRoute = null }
-        AtlasDarkRoute {
-            Column(Modifier.fillMaxSize()) {
-                TextButton(onClick = { detailsFolderRoute = null }) { Text("Back to photo") }
-                Text(route.relativePath, style = MaterialTheme.typography.titleLarge)
-                LazyVerticalGrid(columns = GridCells.Adaptive(112.dp), modifier = Modifier.fillMaxSize()) {
-                    items(scoped.size) { index ->
-                        val record = scoped[index]
-                        MediaPreview(record, Modifier.fillMaxWidth().aspectRatio(1f), ContentScale.Crop, 512)
-                    }
-                }
-            }
-        }
-        return
-    }
     if (contextItems != null && currentUri != null) {
       // #662: the viewer stays dark whatever the phone's setting, as on Samsung.
       AtlasDarkRoute {
@@ -3733,6 +3715,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             exiting = viewerExitShared,
             onExitFinished = { if (viewerUri != null) closeViewer() }
         ) {
+        Box(Modifier.fillMaxSize()) {
         GalleryViewer(
             contextItems, currentUri,
             timingProbe = PerformanceSession.viewerProbe(),
@@ -3866,6 +3849,23 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             }
         )
+        if (detailsFolderRoute != null) {
+            val route = detailsFolderRoute!!
+            val scoped = rememberAsyncRoutedAlbumSelection(sorted, route)?.selected.orEmpty()
+            BackHandler { detailsFolderRoute = null }
+            Column(Modifier.fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)) {
+                TextButton(onClick = { detailsFolderRoute = null }) { Text("Back to photo") }
+                Text(route.relativePath, style = MaterialTheme.typography.titleLarge)
+                LazyVerticalGrid(columns = GridCells.Adaptive(112.dp), modifier = Modifier.fillMaxSize()) {
+                    items(scoped.size) { index ->
+                        MediaPreview(scoped[index], Modifier.fillMaxWidth().aspectRatio(1f),
+                            ContentScale.Crop, 512)
+                    }
+                }
+            }
+        }
+        }
         }
       }
         return
