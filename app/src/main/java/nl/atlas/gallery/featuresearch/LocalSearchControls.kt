@@ -315,7 +315,7 @@ fun LocalSearchControls(
                         }
                     }
                     if (onAllPeople != null) item {
-                        TextButton(onClick = onAllPeople,
+                        TextButton(onClick = { onAllPeople() },
                             modifier = Modifier.testTag("atlas-search-start-all-people")) {
                             Text("All people")
                         }
