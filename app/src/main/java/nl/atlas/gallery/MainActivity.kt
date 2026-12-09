@@ -4079,7 +4079,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         settingsOpen || statusOpen || !access || busy || error != null -> null
         viewerUri != null && viewerItems != null -> GestureTips.Kind.VIEWER_DETAILS
         declutterFolder != null -> GestureTips.Kind.CLEAN_UP
-        tab == 1 && albums != null && albums.isNotEmpty() -> GestureTips.Kind.ALBUM_REORDER
+        tab == 1 && albums.isNotEmpty() -> GestureTips.Kind.ALBUM_REORDER
         tab == 0 && batchSelection != null -> GestureTips.Kind.RANGE_SELECT
         tab == 0 && visible.isNotEmpty() && galleryEntries >= 3 ->
             GestureTips.Kind.GRID_SIZE
