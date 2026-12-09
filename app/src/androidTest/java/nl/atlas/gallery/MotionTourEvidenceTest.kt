@@ -164,7 +164,7 @@ class MotionTourEvidenceTest {
             compose.openAlbumsSection()
             val album = hasTestTag("atlas-album-card") and
                 hasText("ATLAS-Motion-Tour-1593", substring = true) and
-                hasContentDescription("IMG_HEADER_FIXTURE_12.png", substring = true)
+                hasContentDescription("_FLOW_EV_12.png", substring = true)
             compose.waitForNode(album)
             compose.onNode(album).performClick()
         }) {
@@ -417,7 +417,7 @@ class MotionTourEvidenceTest {
     }
 
     private fun firstPhotoTile() = mediaTile() and
-        hasContentDescription("IMG_HEADER_FIXTURE_1.png", substring = true)
+        hasContentDescription("_FLOW_EV_1.png", substring = true)
 
     private fun mediaTile() = SemanticsMatcher("synthetic visible media tile") { node ->
         val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
