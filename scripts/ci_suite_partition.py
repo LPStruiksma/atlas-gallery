@@ -68,7 +68,7 @@ def inventory(raw):
 
 
 def load_weights(path=WEIGHTS):
-    """Measured seconds per class from full-suite XML; see `weights` below."""
+    """Measured milliseconds per class from full-suite XML; see `weights` below."""
     data = json.loads(path.read_text())
     per_method = data["default_method_ms"]
     classes = data["class_ms"]
