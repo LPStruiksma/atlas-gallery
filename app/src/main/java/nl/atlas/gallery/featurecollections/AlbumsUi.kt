@@ -350,6 +350,12 @@ fun AlbumNameSheet(
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var typed by rememberSaveable { mutableStateOf(initial) }
+    var submitted by remember(initial) { mutableStateOf(false) }
+    fun submit() {
+        if (submitted) return
+        submitted = true
+        if (typed.trim() == initial.trim()) onDismiss() else onConfirm(typed.trim())
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state,
         modifier = Modifier.testTag("atlas-album-name-sheet")) {
         Column(Modifier.fillMaxWidth().imePadding().padding(bottom = 16.dp),
@@ -357,7 +363,7 @@ fun AlbumNameSheet(
             Text(title, style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() })
             AlbumNameField(typed, { typed = it }, checkAlbumName(typed, existing, renaming), confirmLabel) {
-                onConfirm(typed.trim())
+                submit()
             }
         }
     }
