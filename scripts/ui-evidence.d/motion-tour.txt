@@ -1,0 +1,12 @@
+# FLOW-EV (#1593): six chronological frames in each synthetic Android motion contact sheet.
+motion-tour-grid-viewer
+motion-tour-viewer-swipe
+motion-tour-viewer-details
+motion-tour-album-back
+motion-tour-pictures-collections
+motion-tour-open-search
+motion-tour-selection
+motion-tour-open-sort
+motion-tour-settings-back
+motion-tour-video-seek
+motion-tour-story-start
