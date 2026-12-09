@@ -19,9 +19,9 @@
 <circle cx="782" cy="850" r="84" fill="#F2F3F8"/><circle cx="782" cy="835" r="37" fill="#E7CBB7"/><path d="M732 903 Q782 851 832 903" fill="#74839A"/>
 <text x="715" y="1010" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#0E1030">Zoe</text>
 <!-- All people stays in the horizontally scrollable strip, never floats outside it. -->
-<rect x="52" y="1075" width="620" height="150" rx="50" fill="#F2F3F8"/>
+<rect x="52" y="1075" width="700" height="150" rx="50" fill="#F2F3F8"/>
 <text x="78" y="1173" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#2639C9">All people</text>
-<text x="620" y="1173" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#2639C9">›</text>
+<text x="698" y="1173" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#2639C9">›</text>
 <!-- Following controls live at deeper vertical scroll offsets. The clipping window is not a text clipping mask. -->
 <text x="52" y="1336" font-family="Funnel Sans, Arial, sans-serif" font-size="78" font-weight="600" fill="#0E1030">Shortcuts</text>
 <rect x="52" y="1420" width="940" height="148" rx="62" fill="#F2F3F8"/>
