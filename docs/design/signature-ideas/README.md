@@ -17,7 +17,7 @@ Photos are licence-clean stock from Lorem Picsum (Unsplash licence). Names and c
 | 6 | Bursts become stacks: near-identical shots fold into one tile showing the sharpest | `06-burst-stacks.jpg` | #734 |
 | 7 | Send to who is in them: each person gets only the photos they appear in | `07-send-to-who-is-in-them.jpg` | see record issue |
 | 8 | Remove strangers: AI edit lifts out people who are not in your People and keeps the ones who are | `08-remove-strangers.jpg` | see record issue |
-| 9 | Over the years (growing up): one person's photos lined up across years, played as a short film | `09-growing-up.jpg` | #586 |
+| 9 | Over the years (growing up): one person's face lined up at the same eye line across years, played as a short film. Stock has no one person photographed over many years, so every frame here is Mila's People photo; on a phone each frame is a different year's photo | `09-growing-up.jpg` | #586 |
 | 10 | Your world appears: first launch shows your places lighting up on the Atlas sphere while photos are read | `10-your-world-appears.jpg` | see record issue |
 | 11 | Zoom out to the world: pinch out past day, month and year onto your places on the Atlas sphere | `11-zoom-out-to-the-world.jpg` | see record issue |
 | 12 | Living albums: rule-based albums (person + scene + place) that fill themselves, no copies | `12-living-albums.jpg` | #1788 |
