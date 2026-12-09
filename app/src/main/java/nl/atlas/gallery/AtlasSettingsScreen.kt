@@ -97,6 +97,7 @@ internal fun AtlasSettingsScreen(
     onUsageEnabled: (Boolean) -> Unit = {},
     onExportUsage: () -> UsageExportFile.Result = { UsageExportFile.Result.NOTHING_RECORDED },
     onClearUsage: () -> Unit = {},
+    onShowGestureHelp: () -> Unit = {},
     /** BENCH-PHONE-0: runs the speed test (progress: step, steps, label) and returns the report; null hides the row. */
     onRunSpeedTest: (suspend (progress: (Int, Int, String) -> Unit, stop: () -> Boolean) -> String)? = null,
     onCopySpeedTest: (String) -> Unit = {},
@@ -391,6 +392,7 @@ internal fun AtlasSettingsScreen(
                 onClearSearchHistory)
         }
         SettingsGroup("About", "atlas-settings-about") {
+            SettingsActionRow("Gestures", "atlas-settings-gestures", onClick = onShowGestureHelp)
             SettingsActionRow("Version", "atlas-settings-version", value = versionName)
             var whatsNewOpen by rememberSaveable { mutableStateOf(false) }
             SettingsActionRow("What's new", "atlas-settings-whats-new",
