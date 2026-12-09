@@ -1,9 +1,12 @@
 package nl.atlas.gallery
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -22,6 +25,8 @@ import nl.atlas.gallery.featurepeopleui.PeopleHomePerson
 import java.io.ByteArrayOutputStream
 import java.text.NumberFormat
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
@@ -76,6 +81,61 @@ class PeopleSortJourneyTest {
                 compose.onNodeWithTag("atlas-people-sort-open").performClick()
         }
         compose.onNodeWithTag("atlas-people-sort-open").assertExists()
+    }
+
+    /** #1646: the Activity's retained search/list holders outlive a person route. */
+    @Test fun peopleHomeReturnRestoresSearchAndScrollWithFortyPeople() {
+        val people = List(48) { n ->
+            PeopleProfileUi(n.toLong() + 1, "Synthetic person %02d".format(n), 3, 3)
+        }
+        val opened = mutableStateOf(false)
+        val query = mutableStateOf("")
+        var listState: androidx.compose.foundation.lazy.LazyListState? = null
+        compose.setContent {
+            val state = rememberLazyListState()
+            listState = state
+            AtlasGalleryTheme(dark = true) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    if (opened.value) {
+                        androidx.compose.material3.Text("Synthetic person detail")
+                    } else {
+                        PeopleHomeScreen(
+                            state = PeopleHomeUiState(profiles = people),
+                            onOpenProfile = { opened.value = true },
+                            searchQuery = query.value,
+                            onSearchQueryChange = { query.value = it },
+                            listState = state
+                        )
+                    }
+                }
+            }
+        }
+        compose.runOnIdle {
+            assertEquals(48, people.size)
+            listState!!.requestScrollToItem(9)
+        }
+        compose.waitForIdle()
+        var before = -1
+        var offset = -1
+        compose.runOnIdle {
+            before = listState!!.firstVisibleItemIndex
+            offset = listState!!.firstVisibleItemScrollOffset
+            assertEquals(9, before)
+            opened.value = true
+        }
+        compose.onNodeWithText("Synthetic person detail").assertExists()
+        compose.runOnIdle { opened.value = false }
+        compose.onNodeWithTag("atlas-people-home").assertExists()
+        compose.runOnIdle {
+            assertEquals(before, listState!!.firstVisibleItemIndex)
+            assertEquals(offset, listState!!.firstVisibleItemScrollOffset)
+            query.value = "person 3"
+        }
+        compose.onNodeWithTag("atlas-people-home").assertExists()
+        compose.runOnIdle { opened.value = true }
+        compose.onNodeWithText("Synthetic person detail").assertExists()
+        compose.runOnIdle { opened.value = false }
+        compose.runOnIdle { assertEquals("person 3", query.value) }
     }
 
     @Test fun peopleCountGridLightTheme() = renderPeopleCounts(dark = false)
