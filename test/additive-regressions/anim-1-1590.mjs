@@ -39,3 +39,9 @@ test('grid and filmstrip show static GIF badges without an animated decoder', ()
   }
   assert.match(read(viewer), /AnimatedImageBadge\(/);
 });
+
+test('feature grid badge width never reads the scroll layout per tile', () => {
+  const source = read(grid + 'AtlasFeatureGrid.kt');
+  assert.doesNotMatch(source, /visibleItemsInfo\.firstOrNull \{ it\.index == index \}/);
+  assert.match(source, /availableWidthDp = with\(localDensity\) \{ cellPx\.toDp\(\)/);
+});

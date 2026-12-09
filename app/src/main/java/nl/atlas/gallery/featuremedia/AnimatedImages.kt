@@ -262,13 +262,28 @@ private fun hasMultipleGifFrames(input: InputStream, screenPacked: Int): Boolean
 /** Inspect the resolver-opened stream from byte zero; do not consume a prefix first. */
 internal fun inspectAnimatedMediaHeader(input: InputStream): Boolean = animatedHeader(input)
 
-internal suspend fun isAnimatedMedia(context: Context, media: MediaRecord): Boolean =
-    if (!mayBeAnimated(media)) false else withContext(Dispatchers.IO) {
+/** Header verdicts by uri + size + modified time, so scrolling back re-reads nothing. */
+private val animatedVerdicts = object : LinkedHashMap<String, Boolean>(64, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>) = size > 512
+}
+
+internal suspend fun isAnimatedMedia(context: Context, media: MediaRecord): Boolean {
+    if (!mayBeAnimated(media)) return false
+    val key = "${media.uri}|${media.sizeBytes}|${media.modifiedAtSeconds}"
+    synchronized(animatedVerdicts) { animatedVerdicts[key] }?.let { return it }
+    val verdict = inspectAnimatedMedia(context, media) ?: return false
+    synchronized(animatedVerdicts) { animatedVerdicts[key] = verdict }
+    return verdict
+}
+
+/** null when the stream could not be read: not cached, so a later look retries. */
+private suspend fun inspectAnimatedMedia(context: Context, media: MediaRecord): Boolean? =
+    withContext(Dispatchers.IO) {
         try {
             val input = context.contentResolver.openInputStream(Uri.parse(media.uri))
             if (input == null) {
                 Log.e(TAG, "animated media header inspection returned no input stream")
-                false
+                null
             } else input.use { stream ->
                 inspectAnimatedMediaHeader(stream)
             }
@@ -276,7 +291,7 @@ internal suspend fun isAnimatedMedia(context: Context, media: MediaRecord): Bool
             throw cancelled
         } catch (failure: Exception) {
             Log.e(TAG, "animated media header inspection failed", failure)
-            false
+            null
         }
     }
 
