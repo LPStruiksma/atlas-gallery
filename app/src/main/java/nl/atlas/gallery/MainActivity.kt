@@ -3849,24 +3849,38 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             }
         )
-        val folderRoute = detailsFolderRoute
-        val scopedFolder = remember(CatalogSourceKey(media), folderRoute) {
-            if (folderRoute == null) emptyList() else media.filter { matchesAlbumRoute(it, folderRoute) }
-        }
-        BackHandler(enabled = folderRoute != null) { detailsFolderRoute = null }
-        folderRoute?.let { route ->
-            Column(Modifier.fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)) {
-                TextButton(onClick = { detailsFolderRoute = null }) { Text("Back to photo") }
-                Text(route.relativePath, style = MaterialTheme.typography.titleLarge)
-                Text("Folder contents", style = MaterialTheme.typography.labelLarge)
-                LazyVerticalGrid(columns = GridCells.Adaptive(112.dp), modifier = Modifier.fillMaxSize()) {
-                    items(scopedFolder.size) { index ->
-                        MediaPreview(scopedFolder[index], Modifier.fillMaxWidth().aspectRatio(1f),
-                            ContentScale.Crop, 512)
-                    }
+        // DETAILS-TAPS: reuse the existing indexed album selection and gallery grid.
+        // GalleryViewer remains mounted beneath it to retain its Details state.
+        val route = detailsFolderRoute
+        if (route != null) {
+            val folderSelection = rememberAsyncRoutedAlbumSelection(sorted, route)
+            val folderItems = folderSelection?.selected.orEmpty()
+            val folderGridState = rememberLazyGridState()
+            if (readGalleryMediaGrant(context) == grants &&
+                vm.publishedInventory.value.epoch == viewerAccessEpoch &&
+                vm.publishedInventory.value.showable(grants)) {
+                Column(Modifier.fillMaxSize().background(DeepBg)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .testTag("atlas-details-folder-album")) {
+                    AtlasGalleryHeader(
+                        title = route.relativePath.trimEnd('/').substringAfterLast('/'),
+                        subtitle = if (folderSelection == null) "Loading folder…" else
+                            NumberFormat.getIntegerInstance().format(folderItems.size) +
+                                (if (folderItems.size == 1) " item" else " items"),
+                        onBack = { detailsFolderRoute = null },
+                        backDescription = "Back to photo")
+                    AtlasFeatureGrid(
+                        items = folderItems, state = folderGridState,
+                        busy = folderSelection == null, onOpen = { item ->
+                            // Same source viewer stays mounted; a grid-tile tap
+                            // returns without discarding the expanded Details.
+                            if (item.uri == currentUri) detailsFolderRoute = null
+                        }, viewKey = "photos", catalogueEpoch = viewerAccessEpoch)
                 }
+            } else {
+                LaunchedEffect(route, grants) { detailsFolderRoute = null }
             }
+            BackHandler(enabled = detailsFolderRoute != null) { detailsFolderRoute = null }
         }
         }
         }
