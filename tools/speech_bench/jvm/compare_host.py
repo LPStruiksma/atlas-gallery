@@ -56,9 +56,10 @@ def main():
             for line in process.stdout:
                 try:
                     row = json.loads(line)
-                except json.JSONDecodeError:
-                    # stdout is exclusively a hypothesis transport, not a diagnostic stream.
-                    raise RuntimeError("Invalid host hypothesis protocol") from None
+                except json.JSONDecodeError as error:
+                    # Preserve the specific parse error, while withholding the raw
+                    # hypothesis/transport line (which may contain benchmark text).
+                    raise RuntimeError(f"Invalid host hypothesis protocol: {error}") from error
                 if row["kind"] == "metadata":
                     if metadata is not None:
                         raise ValueError("Duplicate host metadata")
