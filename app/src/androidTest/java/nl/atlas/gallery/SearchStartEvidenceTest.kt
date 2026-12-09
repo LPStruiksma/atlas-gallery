@@ -137,11 +137,10 @@ class SearchStartEvidenceTest {
         }
         compose.waitForNode(hasTestTag("atlas-search-start-people"), 30_000L, useUnmergedTree = true)
         compose.waitForNode(hasTestTag("atlas-search-start-SCREENSHOTS"), 30_000L, useUnmergedTree = true)
-        compose.runOnIdle {
-            assertEquals("p5 (no photos) must be absent", 4,
-                compose.onAllNodes(hasTestTag("atlas-search-start-person"), useUnmergedTree = true)
-                    .fetchSemanticsNodes().size)
-        }
+        // Semantics queries synchronize themselves: never inside runOnIdle (main thread).
+        assertEquals("p5 (no photos) must be absent", 4,
+            compose.onAllNodes(hasTestTag("atlas-search-start-person"), useUnmergedTree = true)
+                .fetchSemanticsNodes().size)
         compose.waitForIdle()
         saveUiEvidence("search-start-1651-dark.png")
         dark = false
