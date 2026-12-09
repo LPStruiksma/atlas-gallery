@@ -30,12 +30,11 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /** VIDEO-E1: synthetic local media only; no personal photos or MediaStore mutation. */
-@RunWith(AndroidJUnit4::class)
-open class ViewerVideoErrorTest(
-    // Constructor-passed (not an open val): the rule chain below is built in
-    // this class's initializer, before a subclass property override is set.
-    private val fontScale: Float = 1f
-) {
+// Constructor-passed (not an open val): the rule chain below is built in this
+// class's initializer, before a subclass property override is set. Abstract with
+// no default so each concrete JUnit class has exactly one public no-arg
+// constructor (a Kotlin default parameter adds a second one: initializationError).
+abstract class ViewerVideoErrorJourney(private val fontScale: Float) {
     private val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val rules: RuleChain = RuleChain.outerRule(KeyboardRule()).around(S24DisplayRule())
         .around(DisplayPrefsRule(dark = true, fontScale = fontScale)).around(compose)
@@ -230,6 +229,9 @@ open class ViewerVideoErrorTest(
     }
 }
 
+@RunWith(AndroidJUnit4::class)
+class ViewerVideoErrorTest : ViewerVideoErrorJourney(fontScale = 1f)
+
 /** Run the same real viewer journey with system font scaling, not a mock label. */
 @RunWith(AndroidJUnit4::class)
-class ViewerVideoErrorLargeTextTest : ViewerVideoErrorTest(fontScale = 2f)
+class ViewerVideoErrorLargeTextTest : ViewerVideoErrorJourney(fontScale = 2f)
