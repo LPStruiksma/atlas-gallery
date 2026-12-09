@@ -1,6 +1,9 @@
 package nl.atlas.gallery.featurecuration
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,6 +18,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.draw.clip
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -64,7 +69,11 @@ internal fun PhotoDnaReviewScreen(
                 modifier = Modifier.testTag("photo-dna-provenance-heading"))
         }
         items(provenance, key = { "ai:" + it.originalUri }) { family ->
-            Card(Modifier.fillMaxWidth().testTag("photo-dna-provenance-group")) {
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("photo-dna-provenance-group"),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Original + AI versions (${family.editedUris.size})",
                         style = MaterialTheme.typography.titleSmall)
@@ -75,8 +84,9 @@ internal fun PhotoDnaReviewScreen(
                             val tileLabel = if (uri == family.originalUri) "Original" else AI_EDITED_LABEL
                             Column(Modifier.width(144.dp)) {
                                 Box(Modifier.fillMaxWidth().height(112.dp)
-                                    .clickable { onOpenProvenancePhoto(uri) }
-                                    .semantics { contentDescription = tileLabel }
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClickLabel = "Open $tileLabel photo") { onOpenProvenancePhoto(uri) }
+                                    .semantics { contentDescription = "Open $tileLabel photo" }
                                     .testTag(if (uri == family.originalUri) {
                                         "photo-dna-provenance-original"
                                     } else {
@@ -89,7 +99,7 @@ internal fun PhotoDnaReviewScreen(
                             }
                         }
                     }
-                    Text("Saved edit history · not a visual similarity match",
+                    Text("Saved edit history. Not a visual similarity match.",
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -107,7 +117,11 @@ internal fun PhotoDnaReviewScreen(
             }
             // The keeper is never staged, including after a refused Keep tap.
             val selected = picked - keeperUri
-            Card(Modifier.fillMaxWidth().testTag("photo-dna-exact-group")) {
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("photo-dna-exact-group"),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(PhotoDnaCopy.groupHeader(group.members.size, group.potentialBytes),
                         style = MaterialTheme.typography.titleMedium)
@@ -120,7 +134,7 @@ internal fun PhotoDnaReviewScreen(
                                     // Exactly one visible check circle on each copy.
                                     // A protected or kept copy cannot be staged.
                                     Box(
-                                        Modifier.align(Alignment.TopEnd).size(44.dp)
+                                        Modifier.align(Alignment.TopEnd).size(48.dp)
                                             .toggleable(
                                                 value = photo.uri in selected,
                                                 enabled = !photo.protected && photo.uri != keeperUri,
@@ -131,6 +145,7 @@ internal fun PhotoDnaReviewScreen(
                                                 }
                                             )
                                             .semantics {
+                                                stateDescription = if (photo.uri in selected) "Selected" else "Not selected"
                                                 contentDescription = when {
                                                     photo.protected -> "${photo.title}, protected"
                                                     photo.uri == keeperUri -> "${photo.title}, kept"
@@ -140,13 +155,21 @@ internal fun PhotoDnaReviewScreen(
                                             .testTag("photo-dna-stage"),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        SelectionCheckCircle(photo.uri in selected, size = 24)
+                                        Box(
+                                            Modifier.size(26.dp)
+                                                .clip(CircleShape)
+                                                .background(if (photo.uri in selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                                                .border(2.dp, MaterialTheme.colorScheme.onPrimaryContainer, CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            SelectionCheckCircle(photo.uri in selected, size = 24)
+                                        }
                                     }
                                     if (keeperUri == photo.uri) {
                                         Surface(
                                             modifier = Modifier.align(Alignment.BottomStart)
                                                 .padding(6.dp),
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = RoundedCornerShape(22.dp),
                                             color = MaterialTheme.colorScheme.primaryContainer
                                         ) {
                                             Text(PhotoDnaCopy.KEEP,
@@ -162,6 +185,7 @@ internal fun PhotoDnaReviewScreen(
                                 // thumbnail still opens the viewer as before.
                                 Text(photo.title, maxLines = 2,
                                     modifier = Modifier.fillMaxWidth()
+                                        .heightIn(min = 48.dp)
                                         .clickable(onClickLabel = "Keep ${photo.title}") {
                                             keeperUri = photo.uri
                                             picked = picked - photo.uri
@@ -179,7 +203,7 @@ internal fun PhotoDnaReviewScreen(
                                 plan.scopeEpoch, group.key, keeperUri, selected.toSet()))
                         },
                         enabled = selected.isNotEmpty() && selected.size <= 200,
-                        modifier = Modifier.testTag("photo-dna-final-review")
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("photo-dna-final-review")
                     ) { Text(PhotoDnaCopy.REVIEW_SELECTED) }
                 }
             }
@@ -189,7 +213,11 @@ internal fun PhotoDnaReviewScreen(
                 style = MaterialTheme.typography.titleMedium)
         }
         items(plan.visualPairs, key = { "pair:" + it.left.uri + ":" + it.right.uri }) { pair ->
-            Card(Modifier.fillMaxWidth().testTag("photo-dna-visual-pair")) {
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("photo-dna-visual-pair"),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            ) {
                 Column(Modifier.padding(12.dp)) {
                     Text(when (pair.kind) {
                         CurationPairKind.GEOMETRIC_CANDIDATE -> PhotoDnaCopy.PAIR_RELATED
@@ -206,7 +234,10 @@ internal fun PhotoDnaReviewScreen(
                             Text(pair.right.title, maxLines = 1)
                         }
                     }
-                    TextButton(onClick = { onComparePair(pair) }) { Text(PhotoDnaCopy.COMPARE) }
+                    TextButton(
+                        onClick = { onComparePair(pair) },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text(PhotoDnaCopy.COMPARE) }
                 }
             }
         }
