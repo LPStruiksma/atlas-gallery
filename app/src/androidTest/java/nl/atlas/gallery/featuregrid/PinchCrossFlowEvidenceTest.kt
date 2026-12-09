@@ -232,6 +232,9 @@ class PinchCrossFlowEvidenceTest {
         assertAnchoredAndStill(tag, focusRoot, "revert")
 
         // 4 → 7 (pinch in), released at three quarters: commits to 7.
+        // #1442: like a person pausing after the revert, the idle grid has
+        // warmed the photos the 7-column level will show (GRID:G7).
+        compose.awaitNeighboursWarmed()
         focusPoint().let { focusRoot = it.first; local = it.second }
         tag = tileNear(focusRoot).first
         val inward = Pinch(local, 260f)
@@ -746,6 +749,12 @@ internal fun CachedThumbnailEvidence(dark: Boolean = true, content: @Composable 
     AtlasEvidenceHarness(dark = dark) {
         CompositionLocalProvider(LocalGalleryPublicationEpoch provides 711L, content = content)
     }
+
+/** #1442: the idle grid has warmed the photos either neighbouring level would show. */
+private fun ComposeTestRule.awaitNeighboursWarmed(timeoutMs: Long = 30_000L) = awaitThat(
+    "both neighbouring pinch levels warmed", timeoutMs) {
+    onAllNodes(SemanticsMatcher.expectValue(CrossNeighboursWarmed, true)).fetchSemanticsNodes().isNotEmpty()
+}
 
 /** Neighbouring levels are planned after a short idle pause, off the main thread. */
 private fun ComposeTestRule.awaitNeighboursPlanned(timeoutMs: Long = 30_000L) = awaitThat(

@@ -8,6 +8,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -17,6 +20,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -24,11 +29,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,11 +47,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -73,6 +80,7 @@ import nl.atlas.gallery.featurealbums.AtlasAlbumsScreen
 import nl.atlas.gallery.featurealbums.buildAlbumSummaries
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
+import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
 import nl.atlas.gallery.featuregrid.TimelineSort
 import nl.atlas.gallery.featuregrid.rememberAtlasGridState
@@ -96,6 +104,9 @@ internal object ExternalPickerTags {
     const val ERROR = "atlas-picker-error"
 }
 
+/** The picker's three ways in: everything, by album, by person (#1477). */
+internal enum class PickerTab { PICTURES, ALBUMS, PEOPLE }
+
 /**
  * The choice survives rotation (a ViewModel, never a saved Bundle), and is
  * dropped with the Activity: a cancelled or finished pick leaves nothing behind.
@@ -103,7 +114,10 @@ internal object ExternalPickerTags {
 internal class ExternalPickViewModel : ViewModel() {
     var chosen by mutableStateOf(emptyList<String>())
     var albumRoute by mutableStateOf<AlbumRoute?>(null)
-    var albumsTab by mutableStateOf(false)
+    var tab by mutableStateOf(PickerTab.PICTURES)
+    /** #1477: the open person (People tab), by key; never saved outside this ViewModel. */
+    var personKey by mutableStateOf<String?>(null)
+    var peopleQuery by mutableStateOf("")
     /** "Some items can't be used": kept across rotation like the choice it explains. */
     var error by mutableStateOf<String?>(null)
 }
@@ -176,6 +190,9 @@ internal fun ExternalPickerHost(
 
     val filter = request.filter
     val source = inventory.items
+    val people = rememberPickerPeople(grants, inventory)
+    // A person who is hidden, renamed away or removed while open closes (#1477).
+    val visiblePerson = pickerVisiblePerson(pick.personKey, people.people)
     val hiddenSnapshot = hidden
     // Also guard the rendered route during initial composition or preference refresh.
     val visibleRoute = pickerVisibleAlbumRoute(pick.albumRoute, hiddenSnapshot)
@@ -243,6 +260,7 @@ internal fun ExternalPickerHost(
     BackHandler {
         when {
             visibleRoute != null -> pick.albumRoute = null
+            visiblePerson != null -> pick.personKey = null
             else -> onFinish(null)
         }
     }
@@ -250,14 +268,15 @@ internal fun ExternalPickerHost(
     ExternalPickerFrame(
         request = request,
         hasAccess = grants.hasAny,
-        albumsTab = pick.albumsTab,
+        tab = pick.tab,
         error = pick.error,
         chosenCount = if (offered == null) 0 else pick.chosen.size,
         resolving = resolving,
         onAllowAccess = { permission.launch(necessaryPermissions()) },
-        onAlbumsTab = {
-            pick.albumsTab = it
+        onTab = {
+            pick.tab = it
             pick.albumRoute = null
+            pick.personKey = null
         },
         onCancel = { onFinish(null) },
         onDone = ::done
@@ -268,14 +287,37 @@ internal fun ExternalPickerHost(
                 items == null || (items.isEmpty() && (busy || inventory.fromCache)) ->
                     AtlasGalleryLoading(bottomInset = 0.dp)
                 items.isEmpty() -> PickerEmpty(filter)
-                pick.albumsTab && visibleRoute == null -> PickerAlbums(items) {
+                pick.tab == PickerTab.PEOPLE && visiblePerson == null -> PickerPeopleList(
+                    people = people.people,
+                    available = people.available,
+                    query = pick.peopleQuery,
+                    onQueryChange = { pick.peopleQuery = it },
+                    onOpen = { pick.personKey = it.key },
+                    avatar = people.avatar
+                )
+                pick.tab == PickerTab.PEOPLE && visiblePerson != null -> PickerPersonGrid(
+                    items = items,
+                    person = visiblePerson,
+                    mediaUris = people.mediaUris,
+                    peopleRevision = people.revision,
+                    epoch = inventory.epoch,
+                    chosen = pick.chosen,
+                    allowMultiple = request.allowMultiple,
+                    onToggle = ::toggle,
+                    onReplace = { newSet, shown ->
+                        pick.error = null
+                        pick.chosen = PickSelection.replaced(pick.chosen, newSet, shown, request.allowMultiple)
+                    },
+                    onBack = { pick.personKey = null }
+                )
+                pick.tab == PickerTab.ALBUMS && visibleRoute == null -> PickerAlbums(items) {
                     // A callback from an old card must not restore a just-hidden route.
                     pick.albumRoute = pickerVisibleAlbumRoute(it, HiddenAlbums.read(hiddenStore))
                 }
                 else -> {
                     PickerGrid(
                         items = items,
-                        route = visibleRoute,
+                        route = visibleRoute.takeIf { pick.tab == PickerTab.ALBUMS },
                         epoch = inventory.epoch,
                         chosen = pick.chosen,
                         allowMultiple = request.allowMultiple,
@@ -329,12 +371,12 @@ internal fun pickerOfferedMedia(
 internal fun ExternalPickerFrame(
     request: ExternalEntry.Pick,
     hasAccess: Boolean,
-    albumsTab: Boolean,
+    tab: PickerTab,
     error: String?,
     chosenCount: Int,
     resolving: Boolean,
     onAllowAccess: () -> Unit,
-    onAlbumsTab: (Boolean) -> Unit,
+    onTab: (PickerTab) -> Unit,
     onCancel: () -> Unit,
     onDone: () -> Unit,
     body: @Composable BoxScope.() -> Unit
@@ -351,13 +393,19 @@ internal fun ExternalPickerFrame(
                 modifier = Modifier.weight(1f).testTag(ExternalPickerTags.PERMISSION)
             )
         } else {
-            PickerTabs(albums = albumsTab, onAlbums = onAlbumsTab)
+            PickerTabs(tab = tab, onTab = onTab)
             Box(Modifier.weight(1f).fillMaxWidth(), content = body)
         }
         error?.let { message ->
-            Text(message, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite }.testTag(ExternalPickerTags.ERROR),
-                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            // BRAND-V14: quiet 22 dp secondary surface, plain ink; never a red banner.
+            Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(PickerLapis.SecondaryRadius),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurface) {
+                Text(message, Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }.testTag(ExternalPickerTags.ERROR),
+                    style = MaterialTheme.typography.bodyLarge)
+            }
         }
         PickerActions(
             doneLabel = PickCopy.done(request, chosenCount),
@@ -408,18 +456,58 @@ private fun PickerTopBar(request: ExternalEntry.Pick, onCancel: () -> Unit) {
         Spacer(Modifier.width(8.dp))
         Text(PickCopy.title(request), Modifier.weight(1f).semantics { heading() }
             .testTag(ExternalPickerTags.TITLE),
-            style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // BRAND-V14: Lapis titles are brand-text (#2639C9 light, #8C9BFF dark).
+            style = MaterialTheme.typography.titleLarge, color = PickerLapis.titleColor(),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * BRAND-V14: the picker's three ways in sit on one quiet 22 dp secondary
+ * surface; the open one is a lapis pill with white text (the held state), the
+ * others plain ink. Each is a 48 dp tab; the change is a cut, never animated.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun PickerTabs(tab: PickerTab, onTab: (PickerTab) -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        contentAlignment = androidx.compose.ui.Alignment.Center) {
+        Surface(shape = RoundedCornerShape(PickerLapis.SecondaryRadius),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.onSurface) {
+            // Like the navigation slab: one line normally; at large text a place
+            // that no longer fits wraps to a second line instead of being clipped.
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.padding(AtlasTokens.Spacing.SlabPadding).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp, androidx.compose.ui.Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                PickerTabPlace("Pictures", tab == PickerTab.PICTURES, ExternalPickerTags.TAB_PICTURES) {
+                    onTab(PickerTab.PICTURES)
+                }
+                PickerTabPlace("Albums", tab == PickerTab.ALBUMS, ExternalPickerTags.TAB_ALBUMS) {
+                    onTab(PickerTab.ALBUMS)
+                }
+                PickerTabPlace("People", tab == PickerTab.PEOPLE, ExternalPickerPeopleTags.TAB) {
+                    onTab(PickerTab.PEOPLE)
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun PickerTabs(albums: Boolean, onAlbums: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = !albums, onClick = { onAlbums(false) }, label = { Text("Pictures") },
-            modifier = Modifier.heightIn(min = 48.dp).testTag(ExternalPickerTags.TAB_PICTURES))
-        FilterChip(selected = albums, onClick = { onAlbums(true) }, label = { Text("Albums") },
-            modifier = Modifier.heightIn(min = 48.dp).testTag(ExternalPickerTags.TAB_ALBUMS))
+private fun PickerTabPlace(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+    Box(Modifier.heightIn(min = AtlasTokens.Spacing.MinimumTarget)
+        .widthIn(min = AtlasTokens.Spacing.MinimumTarget)
+        .clip(RoundedCornerShape(PickerLapis.PillRadius))
+        .background(if (selected) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+        .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+        .padding(horizontal = AtlasTokens.Spacing.SlabPlacePadding)
+        .testTag(tag),
+        contentAlignment = androidx.compose.ui.Alignment.Center) {
+        Text(label, style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1)
     }
 }
 
@@ -467,7 +555,8 @@ private fun PickerGrid(
         if (route != null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                IconButton(onClick = onAlbumBack, modifier = Modifier.testTag(ExternalPickerTags.ALBUM_BACK)) {
+                IconButton(onClick = onAlbumBack, modifier = Modifier.size(AtlasTokens.Spacing.MinimumTarget)
+                    .testTag(ExternalPickerTags.ALBUM_BACK)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to albums")
                 }
                 Text(route.relativePath.trimEnd('/').substringAfterLast('/').ifBlank { "Album" },
@@ -496,14 +585,100 @@ private fun PickerGrid(
     }
 }
 
+/** #1477: one person's photos among what the picker offers; same grid and choosing as Pictures. */
+@Composable
+private fun PickerPersonGrid(
+    items: List<MediaRecord>,
+    person: PickerPerson,
+    mediaUris: (String) -> Set<String>?,
+    peopleRevision: Long,
+    epoch: Long,
+    chosen: List<String>,
+    allowMultiple: Boolean,
+    onToggle: (MediaRecord) -> Unit,
+    onReplace: (Set<String>, List<String>) -> Unit,
+    onBack: () -> Unit
+) {
+    // Keyed by the person, the offer and the People publication: a new grant, catalogue
+    // or newly matched face re-reads the person's media. The old list stays while it reads.
+    val read by produceState<PickerPersonRead?>(null, items, person.key, peopleRevision) {
+        value = withContext(Dispatchers.IO) { readPickerPersonMedia(items, person.key, mediaUris) }
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.size(AtlasTokens.Spacing.MinimumTarget)
+                .testTag(ExternalPickerPeopleTags.PERSON_BACK)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to people")
+            }
+            Text(person.name, Modifier.testTag(ExternalPickerPeopleTags.PERSON_TITLE),
+                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val current = read
+        val list = current?.items
+        when {
+            list == null -> AtlasGalleryLoading(bottomInset = 0.dp)
+            list.isEmpty() -> AtlasEmptyState(
+                title = if (current?.failure != null) "Couldn't read ${person.name}'s photos"
+                    else "Nothing of ${person.name} to choose here",
+                explanation = current?.failure.orEmpty(),
+                bottomInset = 0.dp,
+                modifier = Modifier.testTag(ExternalPickerPeopleTags.PERSON_EMPTY)
+            )
+            else -> {
+                val gridState = rememberAtlasGridState()
+                val listUris = remember(list) { list.map { it.uri } }
+                AtlasTimelineGallery(
+                    items = list,
+                    sort = TimelineSort.NEWEST,
+                    gridState = gridState,
+                    onOpen = onToggle,
+                    viewKey = "picker-person",
+                    catalogueEpoch = epoch,
+                    selectedMediaUris = chosen.toSet(),
+                    onMediaToggle = onToggle,
+                    onSelectionChange = if (allowMultiple) ({ set -> onReplace(set, listUris) }) else null,
+                    mediaSort = nl.atlas.gallery.MediaSort.default
+                )
+            }
+        }
+    }
+}
+
+/**
+ * BRAND-V14: no full-width band. Cancel is quiet text; Done is the wide lapis
+ * action slab (brand-fill, 24 dp radius, white label) in the thumb zone.
+ */
 @Composable
 private fun PickerActions(doneLabel: String, doneEnabled: Boolean, onCancel: () -> Unit, onDone: () -> Unit) {
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-        .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp, androidx.compose.ui.Alignment.End)) {
-        OutlinedButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)
-            .testTag(ExternalPickerTags.CANCEL)) { Text("Cancel") }
-        Button(onClick = onDone, enabled = doneEnabled, modifier = Modifier.heightIn(min = 48.dp)
-            .testTag(ExternalPickerTags.DONE)) { Text(doneLabel) }
+    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = AtlasTokens.Spacing.MinimumTarget)
+            .testTag(ExternalPickerTags.CANCEL)) { Text("Cancel", style = MaterialTheme.typography.labelLarge) }
+        Button(onClick = onDone, enabled = doneEnabled,
+            shape = RoundedCornerShape(AtlasTokens.Radii.Slab),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+            modifier = Modifier.weight(1f).heightIn(min = PickerLapis.ActionHeight)
+                .testTag(ExternalPickerTags.DONE)) {
+            Text(doneLabel, style = MaterialTheme.typography.labelLarge, maxLines = 2,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
     }
+}
+
+/** BRAND-V14 measures for the picker's own chrome (Quiet Frame v3). */
+internal object PickerLapis {
+    /** v3: 22 dp for secondary surfaces. */
+    val SecondaryRadius = 22.dp
+    /** The open tab's pill inside the 22 dp surface. */
+    val PillRadius = 18.dp
+    /** The Done slab: taller than the 48 dp minimum, like the v3 action slab. */
+    val ActionHeight = 56.dp
+
+    /** brand-text: the theme's primary is #8C9BFF in dark; in light brand-fill and brand-text share #2639C9. */
+    @Composable
+    fun titleColor() = MaterialTheme.colorScheme.primary
 }

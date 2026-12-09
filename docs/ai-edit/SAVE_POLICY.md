@@ -24,19 +24,31 @@ The ordinary Samsung/system Edit handoff is not changed.
   final `_AI_n` filename. Insert with `IS_PENDING=1`, record the exact row
   URI, write pixels/allowlisted EXIF and lineage, and atomically rename to
   `<source-stem>_AI_<n>.<ext>` while publishing `IS_PENDING=0`.
-  An exception before publication cleans up only its identified pending row;
-  it never deletes/rewrites an original or an unrelated pending image.
+  An exception before publication retains the unresolved intent and any
+  lineage; recovery never deletes or updates a provider row, including a
+  token-named row or an insert reply not committed to the journal.
 - `AiEditLineageStore` uses an app-private **no-backup** SQLite database. It
   records saved URI, original URI and revision, provider/model/version, prompt,
   settings, timestamp and candidate parent. No credential or endpoint field.
-  Before MediaStore insert, the journal records volume/path and the
-  token-bearing temporary name. If the process dies **after the insert but
-  before `recordInserted`**, recovery may reclaim only the exact token-named
-  app-owned row; a same-folder final-name collision cannot match it. Once
-  `recordInserted` commits, recovery uses the exact URI, including after
-  the final-name rename. Published rows remain with lineage. Legacy journals
-  with only a non-unique final name and no URI fail closed: recovery drops the
-  unbound intent rather than risking deletion of unrelated media.
+  Before insertion, a versioned private acceptance key binds canonical
+  original URI, revision, streaming candidate SHA-256 and output-affecting
+  format/GPS/description settings. This is retry correlation, not source
+  coherence or proof of identity. Additive nullable fields preserve legacy
+  records. Catch and startup may finalize only a uniquely journal-bound,
+  canonical exact URI with one published row, matching owner/folder and
+  durable matching lineage. All other observations retain journal and
+  lineage; zero rows or elapsed time do not prove ownership or deletion.
+- An unresolved matching key or unacknowledged legacy record in the same
+  volume/folder yields a typed uncertainty before insert. Both editors show
+  the previous copy may already exist; Cancel makes no insert, and Save
+  another copy explicitly accepts the duplicate possibility. Under the
+  save mutex, recheck the exact key and journal IDs and consume the
+  acknowledgement once. Persist acknowledgement of precisely the challenged
+  legacy records transactionally before insertion; keyed records are never
+  acknowledged by that field. A failed local acknowledgement writes no new
+  provider row. Other known keys and other folders remain available.
+  Historical evidence remains even if the new attempt succeeds or fails.
+  No automatic retry, expiry inference, or provider mutation from recovery.
 - Identity Studio uses the same saver, pending-row journal and publish
   transaction. Its additive, nullable schema-version-1 lineage block stores
   only `face`/`head`, engine id/version, execution route, opaque profile and
@@ -96,7 +108,7 @@ standard locations (its `TAG_XMP` setter writes TIFF tag 700 inside the EXIF
 block, which most readers of JPEG, PNG and WebP do not look at). So the saver
 writes EXIF first, then `AiEditXmp.embed` adds the packet with plain byte
 operations to the still-pending, app-owned row. A failure there fails the
-save and rolls the pending row back like any other save failure. The original
+save and retains unresolved journal evidence like any other uncertain save. The original
 is never opened for writing.
 
 **Proof and limits.** JVM tests (`AiEditXmpTest`) check the byte layout,
@@ -135,11 +147,13 @@ It does not initiate network transfer, and does not silently upload originals.
 - The delete is the app deleting its own row: no consent prompt and no
   broader permission. A `SecurityException` or a row count other than 1 is
   reported as "Couldn't undo. Copy still saved." A row that is already gone
-  counts as removed; its lineage row is forgotten.
+  counts as removed. Local cleanup finalizes a leftover journal only with
+  exact durable operation binding to the returned result and matching
+  lineage; ambiguous or failed cleanup is retained and diagnosed.
 - Undo is offered only on the Saved slab of the editor session that made the
   copy (the result is kept in memory, never persisted), so it can never act
   after navigation away or after process death. It never reuses pending-save
-  recovery, which only reclaims rows that were never published.
+  recovery as authority for deletion; recovery never mutates provider rows.
 - View sets the pending focus target to exactly the saved Uri; Done exits
   without moving focus.
 
@@ -147,7 +161,7 @@ It does not initiate network transfer, and does not silently upload originals.
 
 Synthetic on-emulator tests exercise untouched original bytes, folder,
 published state, capture metadata, default GPS exclusion, local lineage,
-explicit failed-insert rollback, interrupted journal recovery and stripped
+failed-insert uncertainty, interrupted journal recovery and stripped
 upload copies. JVM tests cover name collisions and record data. An emulator
 job is needed for the real provider/EXIF implementation; JVM-only success is
 not proof.
@@ -155,4 +169,7 @@ not proof.
 The AI Edit UI and permission-gated user consent flow are separate AIE units:
 no AI edit action is added to permanent gallery chrome in AIE-4. Android
 MediaStore + a private SQLite DB cannot form a single cross-provider atomic
-transaction; the durable journal ensures recovery of interrupted pending rows.
+transaction; the durable journal retains uncertain history and permits only
+proven local finalization. The full recovery/Undo/reopen and both-editor
+rendered matrix is required by #1159; do not treat the policy as evidence
+that the matrix has passed.

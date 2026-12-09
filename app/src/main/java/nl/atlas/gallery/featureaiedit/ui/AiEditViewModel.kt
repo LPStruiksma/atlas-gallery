@@ -47,6 +47,7 @@ import nl.atlas.gallery.featureaiedit.save.AiEditCandidate
 import nl.atlas.gallery.featureaiedit.save.AiEditImageFormat
 import nl.atlas.gallery.featureaiedit.save.AiEditSaveResult
 import nl.atlas.gallery.featureaiedit.save.AiEditSaver
+import nl.atlas.gallery.featureaiedit.save.AiEditSaveUncertainException
 import nl.atlas.gallery.featureaiedit.save.AiEditUndoOutcome
 import nl.atlas.gallery.featureaiedit.settings.HostedInputs
 import nl.atlas.gallery.featureaiedit.settings.ProviderCredentialVault
@@ -505,8 +506,9 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
     }
 
     fun accept(context: Context, originalUri: Uri, store: AiEditWorkingStore,
-               onRefresh: () -> Unit, onSaved: (Uri) -> Unit) {
-        val chosen = machine.beginAccept() ?: return
+               onRefresh: () -> Unit, onSaved: (Uri) -> Unit, confirmed: Boolean = false) {
+        val acknowledgement = if (confirmed) machine.state.saveChallenge ?: return else null
+        val chosen = machine.beginAccept(confirmed) ?: return
         val p = usableProfiles().firstOrNull { it.id == chosen.providerId }
         publish()
         viewModelScope.launch {
@@ -533,17 +535,24 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
                     settingsJson = settingsJson,
                     format = format,
                     candidateParentUri = null
-                ), onRefresh = onRefresh)
+                ), onRefresh = onRefresh, acknowledgement = acknowledgement)
                 lastSave = result
                 if (machine.saved()) publish()
                 onSaved(result.uri)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (uncertain: AiEditSaveUncertainException) {
+                if (machine.saveUncertain(uncertain.challenge)) publish()
+            } catch (failure: Exception) {
+                AiEditSaver.reportAdapterFailure("AI_EDIT_SAVE_ADAPTER_FAILED", failure,
+                    listOf(originalUri.toString(), chosen.fileName, chosen.prompt,
+                        context.cacheDir.path, context.filesDir.path))
                 if (machine.saveFailed()) publish()
             }
         }
     }
+
+    fun cancelSaveChallenge() { if (machine.cancelSaveChallenge()) publish() }
 
     /**
      * Session Undo of the copy saved in this screen. Says "Copy removed" only after MediaStore
