@@ -17,19 +17,19 @@ class CoOccurrenceGraph private constructor(
     // Sorted by absolute person ordinal (one-based); sign carries provenance.
     private class Moment(
         val key: CoOccurrenceMomentKey,
-        val revision: Long,
+        val revision: String,
         val date: Long?,
         val members: IntArray
     )
 
     fun pairs(current: CoOccurrenceToken, personKey: String): CoOccurrenceResult<List<CoOccurrencePair>> {
-        if (current != token) return CoOccurrenceResult.Unavailable
+        if (current != token) return CoOccurrenceResult.Unavailable(tokenFailure(token, current))
         return CoOccurrenceResult.Available(personIndex[personKey]?.let { neighbors[it] } ?: emptyList())
     }
 
     /** ALL selected stable keys at the same moment; returns only selected provenance. */
     fun exact(current: CoOccurrenceToken, selected: Set<String>): CoOccurrenceResult<List<CoOccurrenceEvidence>> {
-        if (current != token) return CoOccurrenceResult.Unavailable
+        if (current != token) return CoOccurrenceResult.Unavailable(tokenFailure(token, current))
         if (selected.isEmpty()) return CoOccurrenceResult.Available(emptyList())
         val ids = selected.map { personIndex[it] ?: return CoOccurrenceResult.Available(emptyList()) }.sorted()
         val shortest = ids.minByOrNull { postings[it].size }!!
@@ -81,6 +81,17 @@ class CoOccurrenceGraph private constructor(
         private val rowOrder = compareBy<CoOccurrenceRow> { it.mediaKey }
             .thenBy { it.frameMs }.thenBy { it.personKey }
 
+        private fun tokenFailure(expected: CoOccurrenceToken, actual: CoOccurrenceToken) = when {
+            expected.authorizationEpoch != actual.authorizationEpoch ->
+                CoOccurrenceFailure("AUTHORIZATION_EPOCH", "query-token",
+                    "The current permission epoch does not match the graph snapshot.")
+            expected.modelVersion != actual.modelVersion ->
+                CoOccurrenceFailure("MODEL_VERSION", "query-token",
+                    "The current embedder model version does not match the graph snapshot.")
+            else -> CoOccurrenceFailure("REVIEW_GENERATION", "query-token",
+                "The current People review/publication generation does not match the graph snapshot.")
+        }
+
         private fun effectiveTime(row: CoOccurrenceRow): Long? {
             val capture = row.captureMs ?: return null
             val offset = row.frameMs ?: 0L
@@ -92,12 +103,17 @@ class CoOccurrenceGraph private constructor(
          * Current source revisions and real authorization must be checked by the adapter.
          */
         fun build(snapshot: CoOccurrenceSnapshot): CoOccurrenceGraph {
+            val token = snapshot.token
+            require(listOf(token.authorizationEpoch, token.modelVersion,
+                token.publicationGeneration).all {
+                it.isNotBlank() && it.length <= 256 && '\u0000' !in it
+            }) { "Invalid opaque co-occurrence token" }
             val rows = snapshot.rows
             val keys = HashSet<String>()
             for (row in rows) {
                 require(row.token == snapshot.token) { "Mixed snapshot tokens" }
                 require(row.personKey.isNotEmpty() && row.mediaKey.isNotEmpty()) { "Empty stable key" }
-                require(row.revision >= 0) { "Negative source revision" }
+                require(row.revision.isNotEmpty()) { "Empty source revision" }
                 require(when (row.media) {
                     CoOccurrenceMedia.PHOTO -> row.frameMs == null
                     CoOccurrenceMedia.VIDEO -> row.frameMs != null && row.frameMs >= 0
