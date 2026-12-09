@@ -2,25 +2,46 @@ package nl.atlas.gallery.featureintents
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BrokenImage
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.GalleryViewer
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.ViewerAccess
-import nl.atlas.gallery.featuredesign.AtlasEmptyState
+import nl.atlas.gallery.featuredesign.AtlasQuietState
+import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featuredesign.AtlasSystemBarIcons
@@ -30,8 +51,9 @@ internal object ExternalViewerTags {
     const val ROOT = "atlas-external-viewer"
     const val LOADING = "atlas-external-loading"
     const val ERROR = "atlas-external-error"
-    /** [AtlasEmptyState]'s own action tag: the error state's Back button. */
-    const val ERROR_BACK = "atlas-empty-action"
+    /** The error state's Back slab (BRAND-V14). */
+    const val ERROR_BACK = "atlas-external-error-back"
+    const val ERROR_TITLE = "atlas-external-error-title"
 }
 
 /** Plain copy from the #573 brief; one line, no blame, one way out. */
@@ -113,18 +135,40 @@ private fun ProbedExternalViewer(entry: ExternalEntry.Viewer, onClose: () -> Uni
     }
 }
 
+/**
+ * BRAND-V14: the one-step failure on the viewer's black ground. A 22 dp
+ * outline icon, the plain title and one way out: Back on the lapis action
+ * slab (brand-fill, 24 dp radius, 48 dp+), which returns to the caller.
+ */
 @Composable
-private fun ExternalCantOpen(onClose: () -> Unit) {
+internal fun ExternalCantOpen(onClose: () -> Unit) {
     BackHandler(onBack = onClose)
-    AtlasEmptyState(
-        title = EXTERNAL_CANT_OPEN,
-        icon = Icons.Outlined.BrokenImage,
-        actionLabel = "Back",
-        onAction = onClose,
-        bottomInset = 0.dp,
-        modifier = Modifier.testTag(ExternalViewerTags.ERROR),
-        titleTag = "atlas-external-error-title"
-    )
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding()
+            .padding(horizontal = AtlasQuietState.SideMargin, vertical = 24.dp)
+            .testTag(ExternalViewerTags.ERROR),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(Icons.Outlined.BrokenImage, contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(AtlasQuietState.IconSize))
+        Spacer(Modifier.height(12.dp))
+        Text(EXTERNAL_CANT_OPEN, Modifier.semantics { heading() }.testTag(ExternalViewerTags.ERROR_TITLE),
+            style = AtlasQuietState.titleStyle(), color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center)
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onClose,
+            shape = RoundedCornerShape(AtlasTokens.Radii.Slab),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+            contentPadding = PaddingValues(horizontal = 32.dp),
+            modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 160.dp)
+                .testTag(ExternalViewerTags.ERROR_BACK)) {
+            Text("Back", style = MaterialTheme.typography.labelLarge)
+        }
+    }
 }
 
 /**
