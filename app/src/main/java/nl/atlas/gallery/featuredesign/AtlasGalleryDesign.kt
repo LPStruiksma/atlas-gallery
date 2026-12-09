@@ -598,6 +598,8 @@ data class AtlasHeaderMenuItem(
     val testTag: String,
     val checked: Boolean? = null,
     val enabled: Boolean = true,
+    /** One short line under the label, e.g. what an action leaves untouched (ORG-2 Delete album). */
+    val subtitle: String? = null,
     val onClick: () -> Unit
 )
 
@@ -722,7 +724,14 @@ private fun AtlasHeaderOverflow(items: List<AtlasHeaderMenuItem>) {
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             items.forEach { item ->
                 DropdownMenuItem(
-                    text = { Text(item.label) },
+                    text = {
+                        val sub = item.subtitle
+                        if (sub == null) Text(item.label) else Column {
+                            Text(item.label)
+                            Text(sub, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
                     enabled = item.enabled,
                     onClick = { expanded = false; item.onClick() },
                     trailingIcon = item.checked?.let { checked ->
