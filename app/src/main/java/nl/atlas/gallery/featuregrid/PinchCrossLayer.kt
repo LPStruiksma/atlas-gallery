@@ -9,7 +9,11 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -59,6 +63,8 @@ internal fun PinchCrossLayer(
     selectedMediaUris: Set<String>?,
     selecting: Boolean,
     modifier: Modifier = Modifier,
+    /** The pinch/settle position; read only while a photo cell still lacks its bitmap (#1442). */
+    motion: () -> Float = { 0f },
     /** URI of catalogue item i, for a header's "whole group selected" circle. */
     mediaUriAt: ((mediaIndex: Int) -> String?)? = null
 ) {
@@ -69,12 +75,30 @@ internal fun PinchCrossLayer(
     val headerStyle = MaterialTheme.typography.titleSmall.merge(color = LocalContentColor.current)
     val markStyle = LocalTextStyle.current.merge(color = LocalContentColor.current)
     val measurer = rememberTextMeasurer(cacheSize = 32)
-    val bitmaps: List<ImageBitmap?> = remember(cells, mediaAt, epoch, candidatePixels) {
-        PinchCrossTiming.measure("bitmaps") { cells.map { cell ->
-            if (cell.header) null
-            else mediaAt(cell.slotIndex)
-                ?.let { cachedGridTileBitmap(context, it, epoch, candidatePixels)?.asImageBitmap() }
-        } }
+    val lookup = remember(mediaAt, epoch, candidatePixels) { { cell: CrossCell ->
+        if (cell.header) null
+        else mediaAt(cell.slotIndex)
+            ?.let { cachedGridTileBitmap(context, it, epoch, candidatePixels)?.asImageBitmap() }
+    } }
+    var bitmaps: List<ImageBitmap?> by remember(cells, lookup) {
+        mutableStateOf(PinchCrossTiming.measure("bitmaps") { cells.map(lookup) })
+    }
+    // #1442: the grid underneath decodes its new level while the settle runs.
+    // A tile that reaches the memory cache after the lookup above must reach
+    // this layer too, or the layer draws an empty tile on its last frame and
+    // the real grid opens with the photo (a blink). While a photo cell is
+    // missing, every pinch or settle step ([motion]) re-checks only those
+    // cells, memory cache only. It adds no frames of its own: a held pinch
+    // does no work, and the layer stays idle for Compose tests.
+    val wanted = remember(cells, mediaAt) { { i: Int -> !cells[i].header && mediaAt(cells[i].slotIndex) != null } }
+    val missing = remember(bitmaps, wanted) { missingTileIndices(bitmaps, wanted).isNotEmpty() }
+    if (missing) {
+        motion()
+        SideEffect {
+            PinchCrossTiming.measure("bitmaps") {
+                fillMissingTiles(bitmaps, wanted) { lookup(cells[it]) }
+            }?.let { bitmaps = it }
+        }
     }
     val cornerPx = with(density) { 3.dp.toPx() }
     val headerStartPx = with(density) { (if (selecting) 36.dp else 8.dp).toPx() }
@@ -146,4 +170,23 @@ internal fun PinchCrossLayer(
             }
         }
     }
+}
+
+/** #1442: indices of [current] that [wanted] says should show a photo and have none yet. */
+internal fun <T : Any> missingTileIndices(current: List<T?>, wanted: (Int) -> Boolean): List<Int> =
+    current.indices.filter { current[it] == null && wanted(it) }
+
+/**
+ * #1442: [current] with every missing wanted tile that [lookup] now finds
+ * filled in, or null when none was found (nothing to redraw).
+ */
+internal fun <T : Any> fillMissingTiles(
+    current: List<T?>, wanted: (Int) -> Boolean, lookup: (Int) -> T?
+): List<T?>? {
+    var next: MutableList<T?>? = null
+    for (i in missingTileIndices(current, wanted)) {
+        val found = lookup(i) ?: continue
+        (next ?: current.toMutableList().also { next = it })[i] = found
+    }
+    return next
 }

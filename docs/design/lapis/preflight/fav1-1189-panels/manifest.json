@@ -1,0 +1,1702 @@
+{
+  "unit": "https://github.com/LPStruiksma/atlas-gallery/issues/1315",
+  "parent": "https://github.com/LPStruiksma/atlas-gallery/issues/1189",
+  "source": {
+    "file": "docs/design/lapis/preflight/fav1-1189.png",
+    "commit": "edab7a05bc90fa43cca7624d8e03ce30ecf8477c",
+    "sha256": "fbfabb49b56cb3e411cc0a1d55d905013bcea636cee21948ba57e362e5f5f3fc",
+    "size_px": [
+      3480,
+      18369
+    ],
+    "raw_url": "https://raw.githubusercontent.com/LPStruiksma/atlas-gallery/edab7a05bc90fa43cca7624d8e03ce30ecf8477c/docs/design/lapis/preflight/fav1-1189.png",
+    "generator": "tools/design/fav1_preflight.py (unchanged)",
+    "rerender_byte_identical": true,
+    "font_sha256": {
+      "funnel_display.ttf": "b4151c9c4b7b07eb74320096b4ff4156cca8821f5adfab34af9fd9a2d6c1179d",
+      "funnel_sans.ttf": "652c9834434bc01835c4e75a73d3c7e42ff2e4beb261cc851cb911e889af6a77"
+    },
+    "pillow": "13.0.0"
+  },
+  "how": {
+    "frames": "full 1080x2340 annotated device frames from the byte-identical re-render, saved with the generator's own save() (256-colour MEDIANCUT palette, no dither); no upscale, no redraw",
+    "board": "lossless crops of the pinned sheet (same palette, no resample) at the recorded rectangles",
+    "rect_convention": "[x0, y0, x1, y1] in sheet pixels, x1/y1 exclusive",
+    "reproduce": "python3 docs/design/lapis/preflight/fav1-1189-panels/extract.py --check"
+  },
+  "panel_count": 31,
+  "panels": [
+    {
+      "code": "H1",
+      "title": "Collections · Favourites first · light · 100 %",
+      "caption": "Variant F. Favourites row: name, count, latest date, four latest favourites at real shape (one video with duration). Two taps from the slab.",
+      "variant": "F",
+      "section": "heroes",
+      "sheet_scale": 1.0,
+      "frame_file": "frames/01-H1.png",
+      "board_crop_file": "board/panel-01-H1.png",
+      "sheet_frame_rect_xyxy": [
+        60,
+        576,
+        1140,
+        2916
+      ],
+      "sheet_panel_rect_xyxy": [
+        58,
+        426,
+        1142,
+        2918
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 1.216,
+        "max_abs_diff": 67,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "3ebd4c357bd2c3b1aa5720dc0e7065b43027dba132f2da6c5f25e28d294abeee",
+        "bytes": 100380,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "6d614b78ceef35521f50095a664383ddae7de95b6e5dff0623eb6e7c541fe53c",
+        "bytes": 92827,
+        "size_px": [
+          1084,
+          2492
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "H2",
+      "title": "Favourites page · dark · 200 %",
+      "caption": "Normal album page: Back, Search, View, More; title on its own line so it fits at 200 %; square grid with month header; slab unchanged.",
+      "variant": "F",
+      "section": "heroes",
+      "sheet_scale": 1.0,
+      "frame_file": "frames/02-H2.png",
+      "board_crop_file": "board/panel-02-H2.png",
+      "sheet_frame_rect_xyxy": [
+        1180,
+        576,
+        2260,
+        2916
+      ],
+      "sheet_panel_rect_xyxy": [
+        1178,
+        426,
+        2262,
+        2918
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 2.664,
+        "max_abs_diff": 67,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "04e5c894e7f0ddbd6f55c83c9255dd05c23a874b4edee852386e29e07c29669c",
+        "bytes": 108887,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "a06bdd3b469b59c1d2b049cc133f4862084a5a12f906df3a3e399acad1634f61",
+        "bytes": 101650,
+        "size_px": [
+          1084,
+          2492
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "A1",
+      "title": "Albums with pinned card (T)",
+      "caption": "Transitional: virtual Favourites card first, existing card layout; the folder named Favourites is a separate normal album.",
+      "variant": "T",
+      "section": "grid-A-entry",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/03-A1.png",
+      "board_crop_file": "board/panel-03-A1.png",
+      "sheet_frame_rect_xyxy": [
+        60,
+        3219,
+        600,
+        4389
+      ],
+      "sheet_panel_rect_xyxy": [
+        59,
+        3066,
+        601,
+        4390
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 2.628,
+        "max_abs_diff": 70,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "06157a635caee733c1ac7382c404ed47e6e090e14eff0f5a4fb6a82e8f8bf65e",
+        "bytes": 83816,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "553fef7d0a5c346b8a9517bd8c4b2cc3e1a58048be266a58a729ad3f27332e7a",
+        "bytes": 60470,
+        "size_px": [
+          542,
+          1324
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "A2",
+      "title": "Collections (F) · dark",
+      "caption": "Final: Favourites first row; other rows as L5.",
+      "variant": "F",
+      "section": "grid-A-entry",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/04-A2.png",
+      "board_crop_file": "board/panel-04-A2.png",
+      "sheet_frame_rect_xyxy": [
+        624,
+        3219,
+        1164,
+        4389
+      ],
+      "sheet_panel_rect_xyxy": [
+        623,
+        3066,
+        1165,
+        4390
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 2.66,
+        "max_abs_diff": 203,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "73c171dbb73dec79fb973f1c84e185df8b9ea80d52dd5067e9cef2ed629b9872",
+        "bytes": 99174,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "5324bad5747b271f176c5717e47f3f9b5a9e44322c1bb16921789173002ddd24",
+        "bytes": 57450,
+        "size_px": [
+          542,
+          1324
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "A3",
+      "title": "No favourites (F)",
+      "caption": "Row absent; nothing else moves in.",
+      "variant": "F",
+      "section": "grid-A-entry",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/05-A3.png",
+      "board_crop_file": "board/panel-05-A3.png",
+      "sheet_frame_rect_xyxy": [
+        1188,
+        3219,
+        1728,
+        4389
+      ],
+      "sheet_panel_rect_xyxy": [
+        1187,
+        3066,
+        1729,
+        4390
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 2.127,
+        "max_abs_diff": 188,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "0ef5bb04ff59fce372abf3d08d36f956cf0683fdeca49e758dc98b5468358f74",
+        "bytes": 87704,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "024ea76f11acc00c282b5fde2ad5a8fba1d7a2fb5a9310fca1422b617771ecbf",
+        "bytes": 58596,
+        "size_px": [
+          542,
+          1324
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "A4",
+      "title": "No favourites (T)",
+      "caption": "Pinned card absent; Albums unchanged.",
+      "variant": "T",
+      "section": "grid-A-entry",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/06-A4.png",
+      "board_crop_file": "board/panel-06-A4.png",
+      "sheet_frame_rect_xyxy": [
+        1752,
+        3219,
+        2292,
+        4389
+      ],
+      "sheet_panel_rect_xyxy": [
+        1751,
+        3066,
+        2293,
+        4390
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 2.404,
+        "max_abs_diff": 70,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "6b3a25b1ec27f9a23d60eb4fb6dffcefbf0525c92357edb8110cddc7b8071801",
+        "bytes": 74206,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "44aa5bef492d18447975e39fe3593debe7d7578224baaf3da4242c9b4f80bf83",
+        "bytes": 52706,
+        "size_px": [
+          542,
+          1324
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "A5",
+      "title": "Video only (F)",
+      "caption": "Two video frames at real shape with durations.",
+      "variant": "F",
+      "section": "grid-A-entry",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/07-A5.png",
+      "board_crop_file": "board/panel-07-A5.png",
+      "sheet_frame_rect_xyxy": [
+        2316,
+        3219,
+        2856,
+        4389
+      ],
+      "sheet_panel_rect_xyxy": [
+        2315,
+        3066,
+        2857,
+        4390
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 1.854,
+        "max_abs_diff": 188,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "82df2c75d37e9eb2c6f6cdefa5742f0027b1acf247006bbf2edbb7a2998c8bce",
+        "bytes": 96393,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "cd0e0fbc01e28a8925870ec8030254f4f8584814ca4b4660c97af95dfa405f2e",
+        "bytes": 58434,
+        "size_px": [
+          542,
+          1324
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "A6",
+      "title": "Video only, no frame (F)",
+      "caption": "Text fallback in the strip slot; no fake thumbnail.",
+      "variant": "F",
+      "section": "grid-A-entry",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/08-A6.png",
+      "board_crop_file": "board/panel-08-A6.png",
+      "sheet_frame_rect_xyxy": [
+        2880,
+        3219,
+        3420,
+        4389
+      ],
+      "sheet_panel_rect_xyxy": [
+        2879,
+        3066,
+        3421,
+        4390
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 1.656,
+        "max_abs_diff": 188,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "69307c7050d17f3266b77f4ad531c136b2df80478553096b0b7969e1985cf43b",
+        "bytes": 85193,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "bd903915fdadfb3c8c775ac00ef033a36bdad258c5d8a2162e45f4302b578ab0",
+        "bytes": 55654,
+        "size_px": [
+          542,
+          1324
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "B1",
+      "title": "One photo",
+      "caption": "Single tile, count '1 photo'.",
+      "variant": "F",
+      "section": "grid-B-page",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/09-B1.png",
+      "board_crop_file": "board/panel-09-B1.png",
+      "sheet_frame_rect_xyxy": [
+        60,
+        4624,
+        600,
+        5794
+      ],
+      "sheet_panel_rect_xyxy": [
+        59,
+        4529,
+        601,
+        5795
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 0.703,
+        "max_abs_diff": 141,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "038a2b0a16d8add688886b8b95a468eb16b3361623f92750ec95696a9cee89da",
+        "bytes": 32130,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "08656bfd5765004ef67c939e6eda7e6671f7bef6f13fa9a379d86d81c3ed95ed",
+        "bytes": 22327,
+        "size_px": [
+          542,
+          1266
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "B2",
+      "title": "Many · light",
+      "caption": "Header Back, Search, View, More; 4-column grid.",
+      "variant": "F",
+      "section": "grid-B-page",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/10-B2.png",
+      "board_crop_file": "board/panel-10-B2.png",
+      "sheet_frame_rect_xyxy": [
+        765,
+        4624,
+        1305,
+        5794
+      ],
+      "sheet_panel_rect_xyxy": [
+        764,
+        4529,
+        1306,
+        5795
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 3.871,
+        "max_abs_diff": 166,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "97773c5a70f7ca89e8072def1ce03cff2fa0cce6610b00c3620fb0704dd4cca2",
+        "bytes": 113486,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "ef75fdda75eb20f9ca27ce8f4c3a555402949c973de3b816ff15cb4bacaf850d",
+        "bytes": 59433,
+        "size_px": [
+          542,
+          1266
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "B3",
+      "title": "More menu",
+      "caption": "Select first; nothing else that is a place or Settings.",
+      "variant": "F",
+      "section": "grid-B-page",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/11-B3.png",
+      "board_crop_file": "board/panel-11-B3.png",
+      "sheet_frame_rect_xyxy": [
+        1470,
+        4624,
+        2010,
+        5794
+      ],
+      "sheet_panel_rect_xyxy": [
+        1469,
+        4529,
+        2011,
+        5795
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 3.876,
+        "max_abs_diff": 166,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "61fd15c550e681119ecb785ce908bc8b81cee37c1f9a128348ddf760d9d861cd",
+        "bytes": 112031,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "468609e3692ab13b83de705001378a88d832c0933e6b74f154be682bffd51dd3",
+        "bytes": 59845,
+        "size_px": [
+          542,
+          1266
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "B4",
+      "title": "Many · light · 200 %",
+      "caption": "Title on its own line; icons keep 48 dp.",
+      "variant": "F",
+      "section": "grid-B-page",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/12-B4.png",
+      "board_crop_file": "board/panel-12-B4.png",
+      "sheet_frame_rect_xyxy": [
+        2175,
+        4624,
+        2715,
+        5794
+      ],
+      "sheet_panel_rect_xyxy": [
+        2174,
+        4529,
+        2716,
+        5795
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 3.331,
+        "max_abs_diff": 167,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "7cbad8b29076c7859f8927ca95a4993d0f42600ab5e2d1565ea110356a34cf90",
+        "bytes": 106552,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "d75f4a2b33a250e8256511f8d6101083ced45a4e17287c927371cf83320ea12f",
+        "bytes": 61554,
+        "size_px": [
+          542,
+          1266
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "B5",
+      "title": "View sheet",
+      "caption": "Sort and grid size, as in any album.",
+      "variant": "F",
+      "section": "grid-B-page",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/13-B5.png",
+      "board_crop_file": "board/panel-13-B5.png",
+      "sheet_frame_rect_xyxy": [
+        2880,
+        4624,
+        3420,
+        5794
+      ],
+      "sheet_panel_rect_xyxy": [
+        2879,
+        4529,
+        3421,
+        5795
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 3.258,
+        "max_abs_diff": 188,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "42b287f698e4baa74b4861db18f1e3d7886d547665e90d8e5c2f7e5ae616382b",
+        "bytes": 82122,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "49acfd2e811f19f56888ad30651ba5409ce636e2d35cdefcdd77afd9062f59dd",
+        "bytes": 44176,
+        "size_px": [
+          542,
+          1266
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "C1",
+      "title": "Viewer heart",
+      "caption": "Filled heart = favourite, read as selected.",
+      "variant": "F",
+      "section": "grid-C-mark",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/14-C1.png",
+      "board_crop_file": "board/panel-14-C1.png",
+      "sheet_frame_rect_xyxy": [
+        60,
+        6058,
+        600,
+        7228
+      ],
+      "sheet_panel_rect_xyxy": [
+        59,
+        5934,
+        601,
+        7229
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 3.071,
+        "max_abs_diff": 203,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "47a1548086dfca5c97fe5c3ad6a68a59526ee0495ee3b9eccd843c32b2338778",
+        "bytes": 55206,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "ff250e242675a4688c2f81f4f97a96132c252f6bd7496a08faf69ecbb23ace2f",
+        "bytes": 30407,
+        "size_px": [
+          542,
+          1295
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "C2",
+      "title": "Android consent",
+      "caption": "Platform dialog; nothing changes before Allow.",
+      "variant": "F",
+      "section": "grid-C-mark",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/15-C2.png",
+      "board_crop_file": "board/panel-15-C2.png",
+      "sheet_frame_rect_xyxy": [
+        624,
+        6058,
+        1164,
+        7228
+      ],
+      "sheet_panel_rect_xyxy": [
+        623,
+        5934,
+        1165,
+        7229
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 2.696,
+        "max_abs_diff": 203,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "50ed2ff8dd24ea166dc36030ab59c8ad39823a5b35be2f1a0d1a321f77b1b297",
+        "bytes": 52961,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "473cabadc0ffc3ef42d963c8e003ee4f4e56729fe1e65f75ccea294bddd9c3d0",
+        "bytes": 27226,
+        "size_px": [
+          542,
+          1295
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "C3",
+      "title": "Selection",
+      "caption": "All 3 are favourites, so the action is Unfavourite.",
+      "variant": "F",
+      "section": "grid-C-mark",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/16-C3.png",
+      "board_crop_file": "board/panel-16-C3.png",
+      "sheet_frame_rect_xyxy": [
+        1188,
+        6058,
+        1728,
+        7228
+      ],
+      "sheet_panel_rect_xyxy": [
+        1187,
+        5934,
+        1729,
+        7229
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 4.098,
+        "max_abs_diff": 167,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "343ee8cd85cbc1261efc59213e10b1e2e33a283de30908bb0a47f59a3d570d77",
+        "bytes": 114732,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "2fb2094c34f58410e75bf410868f6b738a39588e2a6604dd9b2255f5f79b8d20",
+        "bytes": 60707,
+        "size_px": [
+          542,
+          1295
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "C4",
+      "title": "Cancelled",
+      "caption": "Deny/Back: unchanged, still selected, no message.",
+      "variant": "F",
+      "section": "grid-C-mark",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/17-C4.png",
+      "board_crop_file": "board/panel-17-C4.png",
+      "sheet_frame_rect_xyxy": [
+        1752,
+        6058,
+        2292,
+        7228
+      ],
+      "sheet_panel_rect_xyxy": [
+        1751,
+        5934,
+        2293,
+        7229
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 3.797,
+        "max_abs_diff": 167,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "c11afaf6a55072864a38326665516e9a3b966c96c3de0005802727de9af41b10",
+        "bytes": 110681,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "3a72cb306b672ce203302805e25946a4de0aaeb6cad5ef2dc38e568f0e5ce6e0",
+        "bytes": 62994,
+        "size_px": [
+          542,
+          1295
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "C5",
+      "title": "Failure",
+      "caption": "One message above the bar; state unchanged; no success claim.",
+      "variant": "F",
+      "section": "grid-C-mark",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/18-C5.png",
+      "board_crop_file": "board/panel-18-C5.png",
+      "sheet_frame_rect_xyxy": [
+        2316,
+        6058,
+        2856,
+        7228
+      ],
+      "sheet_panel_rect_xyxy": [
+        2315,
+        5934,
+        2857,
+        7229
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 3.86,
+        "max_abs_diff": 167,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "f766d00597c2411fe40fb1e247180cd3192d122b64994b86d736824a1d7396d3",
+        "bytes": 112480,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "f9e36049f4e42a567581b247ed8c0b10b3528fd8c0421eff722ec34164bd9250",
+        "bytes": 62476,
+        "size_px": [
+          542,
+          1295
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "C6",
+      "title": "Just unfavourited",
+      "caption": "Item gone after success; offset kept; count 327.",
+      "variant": "F",
+      "section": "grid-C-mark",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/19-C6.png",
+      "board_crop_file": "board/panel-19-C6.png",
+      "sheet_frame_rect_xyxy": [
+        2880,
+        6058,
+        3420,
+        7228
+      ],
+      "sheet_panel_rect_xyxy": [
+        2879,
+        5934,
+        3421,
+        7229
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 3.534,
+        "max_abs_diff": 182,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "7ef90cb8f44d8bef8f23e42e5ed9dd4e4a0489f9bebb7df99ce9f53c5b5ff765",
+        "bytes": 114553,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "9976945939e4f794fc35cb3f161810a1a51204375616fbed0ad6713d82bd2d20",
+        "bytes": 64879,
+        "size_px": [
+          542,
+          1295
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "C7",
+      "title": "Last item removed",
+      "caption": "Page stays with No favourites and Back.",
+      "variant": "F",
+      "section": "grid-C-mark",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/20-C7.png",
+      "board_crop_file": "board/panel-20-C7.png",
+      "sheet_frame_rect_xyxy": [
+        60,
+        7373,
+        600,
+        8543
+      ],
+      "sheet_panel_rect_xyxy": [
+        59,
+        7278,
+        601,
+        8544
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 0.62,
+        "max_abs_diff": 70,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "e35aef80ad3d5e6bb5207efca8722e68261bff52f3077984c2b1a6ca9859bd73",
+        "bytes": 25994,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "3b9e30f3830da79d273f62e2e22e457473eaccea3d7d668caf63a097005e9e10",
+        "bytes": 23269,
+        "size_px": [
+          542,
+          1266
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "C8",
+      "title": "Back from empty page",
+      "caption": "Collections without the row, same offset.",
+      "variant": "F",
+      "section": "grid-C-mark",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/21-C8.png",
+      "board_crop_file": "board/panel-21-C8.png",
+      "sheet_frame_rect_xyxy": [
+        624,
+        7373,
+        1164,
+        8543
+      ],
+      "sheet_panel_rect_xyxy": [
+        623,
+        7278,
+        1165,
+        8544
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 2.159,
+        "max_abs_diff": 188,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "b50b5724bb281a76e6efa46d9d56d5eb7ef9e9002d29904a851a9f723d8cf895",
+        "bytes": 89213,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "ca9d6f5e11a67d29749a02a8892c48d18711d2179ad7f0559f618d052400168b",
+        "bytes": 59838,
+        "size_px": [
+          542,
+          1266
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "D1",
+      "title": "Search · keyboard",
+      "caption": "Favourites chip AND Photos AND 'beach'; IME open.",
+      "variant": "F",
+      "section": "grid-D-search",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/22-D1.png",
+      "board_crop_file": "board/panel-22-D1.png",
+      "sheet_frame_rect_xyxy": [
+        60,
+        8778,
+        600,
+        9948
+      ],
+      "sheet_panel_rect_xyxy": [
+        59,
+        8683,
+        601,
+        9949
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 1.22,
+        "max_abs_diff": 138,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "6bd7f6a5a522327b3609b95d95a8e98837032eb68e57d460205d908a6443c673",
+        "bytes": 59557,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "a41e91a74e61c1de0621d4375e2c106dbdb8701152d288846f251eaeccb19772",
+        "bytes": 40768,
+        "size_px": [
+          542,
+          1266
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "D2",
+      "title": "Search · results",
+      "caption": "IME closed; 7 matches; slab back.",
+      "variant": "F",
+      "section": "grid-D-search",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/23-D2.png",
+      "board_crop_file": "board/panel-23-D2.png",
+      "sheet_frame_rect_xyxy": [
+        765,
+        8778,
+        1305,
+        9948
+      ],
+      "sheet_panel_rect_xyxy": [
+        764,
+        8683,
+        1306,
+        9949
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 1.856,
+        "max_abs_diff": 138,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "86da45836e36973221d92bf72d5cbce6c1f8d7672d5ef04a7b12add36e0dac9b",
+        "bytes": 60470,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "f1a539e97ead690a281fbcd3a0880a8ec74b3f73c843304a5dd962e9aff873fb",
+        "bytes": 41023,
+        "size_px": [
+          542,
+          1266
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "D3",
+      "title": "No matches · dark",
+      "caption": "Clear filters keeps the query.",
+      "variant": "F",
+      "section": "grid-D-search",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/24-D3.png",
+      "board_crop_file": "board/panel-24-D3.png",
+      "sheet_frame_rect_xyxy": [
+        1470,
+        8778,
+        2010,
+        9948
+      ],
+      "sheet_panel_rect_xyxy": [
+        1469,
+        8683,
+        2011,
+        9949
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 1.591,
+        "max_abs_diff": 203,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "5240fc1cb08331b771c0e6f65e356884f706360935c4726aaee01159a04e70ed",
+        "bytes": 40688,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "80e986d0683fea8255d83bf19842cc8e53dd28dd321a151ebfecd0e8a539a8b8",
+        "bytes": 29869,
+        "size_px": [
+          542,
+          1266
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "E1",
+      "title": "Loading",
+      "caption": "Held sphere and plain text.",
+      "variant": "F",
+      "section": "grid-E-states",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/25-E1.png",
+      "board_crop_file": "board/panel-25-E1.png",
+      "sheet_frame_rect_xyxy": [
+        60,
+        10183,
+        600,
+        11353
+      ],
+      "sheet_panel_rect_xyxy": [
+        59,
+        10088,
+        601,
+        11354
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 0.611,
+        "max_abs_diff": 70,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "04131f2e1a2bb2400b6f7191228fb76de72b6a2aaac534c72d1a778944b4b077",
+        "bytes": 23988,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "08ea588c599217e3b05b2e677f4482fae631e5983209bb4d6928ae17291c5ca8",
+        "bytes": 20742,
+        "size_px": [
+          542,
+          1266
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "E2",
+      "title": "Error · dark",
+      "caption": "One 48 dp Try again.",
+      "variant": "F",
+      "section": "grid-E-states",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/26-E2.png",
+      "board_crop_file": "board/panel-26-E2.png",
+      "sheet_frame_rect_xyxy": [
+        765,
+        10183,
+        1305,
+        11353
+      ],
+      "sheet_panel_rect_xyxy": [
+        764,
+        10088,
+        1306,
+        11354
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 1.355,
+        "max_abs_diff": 203,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "a27784688ef144d2d28e00ce82b8372bf1ee7e658b5d494a0c6f170af3cdb6a1",
+        "bytes": 28669,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "a352df5fada66fd886fd8a2edeb231e727d7f590294640711333a438da8069ca",
+        "bytes": 21087,
+        "size_px": [
+          542,
+          1266
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "E3",
+      "title": "Partial grant",
+      "caption": "Only selected-photos favourites.",
+      "variant": "F",
+      "section": "grid-E-states",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/27-E3.png",
+      "board_crop_file": "board/panel-27-E3.png",
+      "sheet_frame_rect_xyxy": [
+        1470,
+        10183,
+        2010,
+        11353
+      ],
+      "sheet_panel_rect_xyxy": [
+        1469,
+        10088,
+        2011,
+        11354
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 1.889,
+        "max_abs_diff": 188,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "97ca4eb15e33e586d4f3d3811e10d3d6b1baad76e61545b6af129a3d163041ec",
+        "bytes": 89614,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "0c218ac1ce11f985af74e3c5380b0e07f4b779f73be6ebaa96b611562967f76b",
+        "bytes": 57404,
+        "size_px": [
+          542,
+          1266
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "E4",
+      "title": "Hidden album change · dark",
+      "caption": "Count and strip drop hidden items.",
+      "variant": "F",
+      "section": "grid-E-states",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/28-E4.png",
+      "board_crop_file": "board/panel-28-E4.png",
+      "sheet_frame_rect_xyxy": [
+        2175,
+        10183,
+        2715,
+        11353
+      ],
+      "sheet_panel_rect_xyxy": [
+        2174,
+        10088,
+        2716,
+        11354
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 2.853,
+        "max_abs_diff": 203,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "4a5f5bfdcc5cc8a969c733f3e2d78a1df5c69cffc3d6fb667ce2ac4aa74d5aae",
+        "bytes": 96651,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "4bd62242b652dee1a8c7f2c3d00ed41abdf64cf730b067116567e5dd4ee41f66",
+        "bytes": 57616,
+        "size_px": [
+          542,
+          1266
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "E5",
+      "title": "Collections · dark · 200 %",
+      "caption": "Row wraps; nothing under the slab.",
+      "variant": "F",
+      "section": "grid-E-states",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/29-E5.png",
+      "board_crop_file": "board/panel-29-E5.png",
+      "sheet_frame_rect_xyxy": [
+        2880,
+        10183,
+        3420,
+        11353
+      ],
+      "sheet_panel_rect_xyxy": [
+        2879,
+        10088,
+        3421,
+        11354
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 2.206,
+        "max_abs_diff": 203,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "730ca691b50a1192111aee073245dbe136e21d3604a835c98031d7eb1463e352",
+        "bytes": 80618,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "df42769d33780398c9e2ae563efb3c6a4a4bf127de4bd2e45d37dc3e85492fca",
+        "bytes": 49719,
+        "size_px": [
+          542,
+          1266
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "F1",
+      "title": "TalkBack and targets",
+      "caption": "Back, Search, View, More, heading with counts, then tiles.",
+      "variant": "F",
+      "section": "grid-F-a11y",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/30-F1.png",
+      "board_crop_file": "board/panel-30-F1.png",
+      "sheet_frame_rect_xyxy": [
+        60,
+        11617,
+        600,
+        12787
+      ],
+      "sheet_panel_rect_xyxy": [
+        59,
+        11493,
+        601,
+        12788
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 3.895,
+        "max_abs_diff": 188,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "36a26ed61ae0baf4b195a1a36a0211bd93817a810164789e87809a08b77ca667",
+        "bytes": 116808,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "3924663f069f06c58d3f843a1934512ef65718c9a177c6771781c35ed52516e6",
+        "bytes": 62987,
+        "size_px": [
+          542,
+          1295
+        ],
+        "mode": "P"
+      }
+    },
+    {
+      "code": "F2",
+      "title": "Albums (T) · dark · 200 %",
+      "caption": "Pinned card wraps its two lines; rows stop above the slab.",
+      "variant": "T",
+      "section": "grid-F-a11y",
+      "sheet_scale": 0.5,
+      "frame_file": "frames/31-F2.png",
+      "board_crop_file": "board/panel-31-F2.png",
+      "sheet_frame_rect_xyxy": [
+        765,
+        11617,
+        1305,
+        12787
+      ],
+      "sheet_panel_rect_xyxy": [
+        764,
+        11493,
+        1306,
+        12788
+      ],
+      "frame_vs_rerender": "identical inside the 1 px sheet outline",
+      "frame_vs_pinned_sheet": {
+        "mean_abs_diff": 2.846,
+        "max_abs_diff": 203,
+        "cause": "sheet-wide 256-colour palette and frame outline"
+      },
+      "frame": {
+        "sha256": "88a804f90c15494a8a771005fed89bad389668ef236374156af931d5656dcacf",
+        "bytes": 74507,
+        "size_px": [
+          1080,
+          2340
+        ],
+        "mode": "P"
+      },
+      "board_crop": {
+        "sha256": "2e7c5b06014d9e22ffc2e023c7631d31e3afe4c5b4387c933aefd590092759ef",
+        "bytes": 52236,
+        "size_px": [
+          542,
+          1295
+        ],
+        "mode": "P"
+      }
+    }
+  ],
+  "sections": [
+    {
+      "name": "header",
+      "file": "board/section-00-header.png",
+      "sheet_rect_xyxy": [
+        0,
+        0,
+        3480,
+        426
+      ],
+      "sha256": "8848cff7cf6ac19e315ecc450e9c3eceddc910c8396e3caa9c9c522f53cdc724",
+      "bytes": 32823,
+      "size_px": [
+        3480,
+        426
+      ],
+      "mode": "P"
+    },
+    {
+      "name": "heroes-legend",
+      "file": "board/section-01-heroes-legend.png",
+      "sheet_rect_xyxy": [
+        2300,
+        426,
+        3420,
+        917
+      ],
+      "sha256": "4280f2be7926f124ff74365c9f3237e00e5a1562c5fc1164829b68ed156359d6",
+      "bytes": 19852,
+      "size_px": [
+        1120,
+        491
+      ],
+      "mode": "P"
+    },
+    {
+      "name": "table-1-navigation",
+      "file": "board/section-08-table-1-navigation.png",
+      "sheet_rect_xyxy": [
+        0,
+        12837,
+        3480,
+        13523
+      ],
+      "sha256": "3d11a64773cf07da2b1d28faa7771cdef1149de25c1857f1d29b4052222576a5",
+      "bytes": 45552,
+      "size_px": [
+        3480,
+        686
+      ],
+      "mode": "P"
+    },
+    {
+      "name": "table-2-state-matrix",
+      "file": "board/section-09-table-2-state-matrix.png",
+      "sheet_rect_xyxy": [
+        0,
+        13523,
+        3480,
+        14829
+      ],
+      "sha256": "4a5400542d264cd14cdad665bebb6b192f5ac7f63934f0a5c20fa9325e23aaa3",
+      "bytes": 69042,
+      "size_px": [
+        3480,
+        1306
+      ],
+      "mode": "P"
+    },
+    {
+      "name": "table-3-source-pointers",
+      "file": "board/section-10-table-3-source-pointers.png",
+      "sheet_rect_xyxy": [
+        0,
+        14829,
+        3480,
+        15693
+      ],
+      "sha256": "476946f4db4c9b962b0f61c0e7948330b3f0f92fbb5acb86ee1c1733988a565b",
+      "bytes": 64255,
+      "size_px": [
+        3480,
+        864
+      ],
+      "mode": "P"
+    },
+    {
+      "name": "table-4-reference",
+      "file": "board/section-11-table-4-reference.png",
+      "sheet_rect_xyxy": [
+        0,
+        15693,
+        3480,
+        16349
+      ],
+      "sha256": "5a6f0059f37a40e033c77e480cec711c9fe6862f9715da1e9ef56301a71bdd4b",
+      "bytes": 49347,
+      "size_px": [
+        3480,
+        656
+      ],
+      "mode": "P"
+    },
+    {
+      "name": "table-5-tokens",
+      "file": "board/section-12-table-5-tokens.png",
+      "sheet_rect_xyxy": [
+        0,
+        16349,
+        3480,
+        17035
+      ],
+      "sha256": "4ef432b23223b50b201d08ea32de92d193522abcbf0f71ce264ab6c003981ff6",
+      "bytes": 38785,
+      "size_px": [
+        3480,
+        686
+      ],
+      "mode": "P"
+    },
+    {
+      "name": "table-6-mock-vs-runtime",
+      "file": "board/section-13-table-6-mock-vs-runtime.png",
+      "sheet_rect_xyxy": [
+        0,
+        17035,
+        3480,
+        17597
+      ],
+      "sha256": "f0dd70f5b29fc94eaffe75811fb6f71f2dd9acb6c969218e01c388564f96d2e0",
+      "bytes": 32236,
+      "size_px": [
+        3480,
+        562
+      ],
+      "mode": "P"
+    },
+    {
+      "name": "notes-1-open-questions",
+      "file": "board/section-14-notes-1-open-questions.png",
+      "sheet_rect_xyxy": [
+        0,
+        17597,
+        3480,
+        17921
+      ],
+      "sha256": "0b61976c32156981c7bde5e788e4d5fb1bd2c34594b2246364d54c6e19c20c6b",
+      "bytes": 29516,
+      "size_px": [
+        3480,
+        324
+      ],
+      "mode": "P"
+    },
+    {
+      "name": "notes-2-obligations",
+      "file": "board/section-15-notes-2-obligations.png",
+      "sheet_rect_xyxy": [
+        0,
+        17921,
+        3480,
+        18259
+      ],
+      "sha256": "06b6f08bef9636bea730a185062729f59f3200fae866a6f2fb3f2c09f4cb250f",
+      "bytes": 23609,
+      "size_px": [
+        3480,
+        338
+      ],
+      "mode": "P"
+    },
+    {
+      "name": "footer",
+      "file": "board/section-16-footer.png",
+      "sheet_rect_xyxy": [
+        0,
+        18259,
+        3480,
+        18369
+      ],
+      "sha256": "4b9ead0a0d073e522ba1814808c9c60b9c7aac37cff98be8f2a3a607eacac5c4",
+      "bytes": 5221,
+      "size_px": [
+        3480,
+        110
+      ],
+      "mode": "P"
+    }
+  ],
+  "grid_title_rects": [
+    {
+      "name": "grid-A-entry",
+      "sheet_rect_xyxy": [
+        0,
+        2976,
+        3480,
+        3066
+      ]
+    },
+    {
+      "name": "grid-B-page",
+      "sheet_rect_xyxy": [
+        0,
+        4439,
+        3480,
+        4529
+      ]
+    },
+    {
+      "name": "grid-C-mark",
+      "sheet_rect_xyxy": [
+        0,
+        5844,
+        3480,
+        5934
+      ]
+    },
+    {
+      "name": "grid-D-search",
+      "sheet_rect_xyxy": [
+        0,
+        8593,
+        3480,
+        8683
+      ]
+    },
+    {
+      "name": "grid-E-states",
+      "sheet_rect_xyxy": [
+        0,
+        9998,
+        3480,
+        10088
+      ]
+    },
+    {
+      "name": "grid-F-a11y",
+      "sheet_rect_xyxy": [
+        0,
+        11403,
+        3480,
+        11493
+      ]
+    }
+  ],
+  "synthetic_only": true
+}

@@ -11,7 +11,8 @@ import kotlin.math.ceil
  */
 class PerformanceAggregates(
     private val capacity: Int = 256,
-    private val store: PerformanceStore? = null
+    private val store: PerformanceStore? = null,
+    private val saveExecutor: java.util.concurrent.Executor? = null
 ) {
     init { require(capacity in 1..4096) }
 
@@ -19,71 +20,156 @@ class PerformanceAggregates(
     interface PerformanceStore {
         fun load(): Map<String, List<Double>>
         fun save(metric: String, values: List<Double>)
+        fun saveBatch(values: Map<String, List<Double>>) {
+            values.forEach { (metric, samples) -> save(metric, samples) }
+        }
     }
 
     data class Summary(
         val count: Int, val p50: Double?, val p90: Double?, val p95: Double?,
         val max: Double? = null
     )
-    private val keys = setOf("cold_start_ms", "viewer_ms", "grid_frame_ms",
+    private val keys = setOf("cold_start_ms", "warm_resume_ms", "viewer_ms", "grid_frame_ms",
         "grid_frame_over_budget",
         "face_photos_min", "visual_photos_min", "heap_fraction") +
-        (1..22).map { "action_a${it}_ms" }
-    private val samples = HashMap<String, ArrayDeque<Double>>()
-    private val unsaved = HashMap<String, Int>()
-    // Nothing is written until restore() has merged the saved history, so an early save
-    // cannot replace the previous run's samples before they are read back.
-    private var restored = false
-
-    /**
-     * Puts samples saved by earlier runs in front of anything recorded since start, keeping
-     * the newest `capacity`. Call off the main thread: the store reads SharedPreferences.
-     */
-    @Synchronized fun restore(saved: Map<String, List<Double>>) {
-        saved.forEach { (metric, values) ->
-            if (metric !in keys) return@forEach
-            val older = values.filter { it.isFinite() && it >= 0.0 }
-            val merged = ArrayDeque(older + samples[metric].orEmpty())
-            while (merged.size > capacity) merged.removeFirst()
-            if (merged.isNotEmpty()) samples[metric] = merged
+        (1..22).map { "action_a${it}_ms" } + SWAP_KEYS
+    private class Ring(capacity: Int) {
+        private val values = DoubleArray(capacity)
+        private var next = 0
+        var size = 0
+            private set
+        var pending = 0
+        fun add(value: Double) {
+            values[next] = value
+            next = (next + 1) % values.size
+            if (size < values.size) size++
         }
-        restored = true
+        fun toList(): List<Double> =
+            List(size) { values[(next - size + it + values.size) % values.size] }
+        fun positiveFraction(): Double {
+            var positive = 0
+            for (i in 0 until size) if (values[i] > 0.0) positive++
+            return positive.toDouble() / size
+        }
     }
 
-    @Synchronized fun record(metric: String, value: Double): Boolean {
+    private val samples = HashMap<String, Ring>()
+    private val queued = HashSet<String>()
+    private val writeLock = Any()
+    private var restored = false
+    private var flushAfterRestore = false
+
+    /** Optional housekeeping must never prevent loading existing history. Called off Main. */
+    internal fun restoreFromStore(prune: () -> Unit, onPruneFailure: (Exception) -> Unit) {
+        val target = store ?: return
+        try {
+            prune()
+        } catch (failure: Exception) {
+            onPruneFailure(failure)
+        }
+        restore(target.load())
+    }
+
+    /** Merge prior history ahead of new samples; called off Main. */
+    fun restore(saved: Map<String, List<Double>>) {
+        val flushRequested = synchronized(this) {
+            saved.forEach { (metric, values) ->
+                if (metric !in keys) return@forEach
+                val current = samples[metric]
+                val merged = Ring(capacity)
+                values.forEach { if (it.isFinite() && it >= 0.0) merged.add(it) }
+                current?.toList()?.forEach { merged.add(it) }
+                merged.pending = current?.pending ?: 0
+                if (merged.size > 0) samples[metric] = merged
+            }
+            restored = true
+            flushAfterRestore.also { flushAfterRestore = false }
+        }
+        if (flushRequested) flush()
+    }
+
+    private fun appendLocked(metric: String, value: Double): Ring {
+        val ring = samples.getOrPut(metric) { Ring(capacity) }
+        ring.add(value)
+        ring.pending++
+        return ring
+    }
+
+    fun record(metric: String, value: Double): Boolean {
         if (metric !in keys || !value.isFinite() || value < 0.0) return false
-        val ring = samples.getOrPut(metric) { ArrayDeque() }
-        ring.addLast(value)
-        if (ring.size > capacity) ring.removeFirst()
-        val pending = (unsaved[metric] ?: 0) + 1
-        if (restored && store != null && pending >= SAVE_EVERY) {
-            store?.save(metric, ring.toList())
-            unsaved[metric] = 0
-        } else {
-            unsaved[metric] = pending
+        val schedule = synchronized(this) {
+            val ring = appendLocked(metric, value)
+            restored && store != null && metric !in FRAME_KEYS &&
+                ring.pending >= SAVE_EVERY && queued.add(metric)
+        }
+        if (schedule) {
+            val task = Runnable { persist(metric) }
+            val executor = saveExecutor
+            if (executor == null) task.run() else executor.execute(task)
         }
         return true
     }
 
-    /** Writes any samples not yet saved, so a normal shutdown loses nothing. */
-    @Synchronized fun flush() {
-        val store = store ?: return
-        if (!restored) return
-        samples.forEach { (metric, ring) ->
-            if ((unsaved[metric] ?: 0) > 0) {
-                store.save(metric, ring.toList())
-                unsaved[metric] = 0
+    /** Hot path: fixed keys, primitive samples, no snapshots or store calls. */
+    @Synchronized fun recordGridFrame(frameMs: Double, budgetMs: Double, person: Boolean = false): Boolean {
+        if (!frameMs.isFinite() || frameMs <= 0.0 ||
+            !budgetMs.isFinite() || budgetMs <= 0.0) return false
+        appendLocked("grid_frame_ms", frameMs)
+        appendLocked("grid_frame_over_budget", if (frameMs > budgetMs) 1.0 else 0.0)
+        appendLocked("action_a2_ms", frameMs)
+        if (person) appendLocked("action_a10_ms", frameMs)
+        return true
+    }
+
+    /** Capture dirty rings under the sample lock, then persist outside it. */
+    private fun persist(metric: String?) {
+        val target = store ?: return
+        synchronized(writeLock) {
+            val batch = synchronized(this) {
+                if (metric != null) queued.remove(metric)
+                if (!restored) {
+                    if (metric == null) flushAfterRestore = true
+                    return
+                }
+                val result = HashMap<String, List<Double>>()
+                samples.forEach { (key, ring) ->
+                    if ((metric == null || metric == key) && ring.pending > 0) {
+                        result[key] = ring.toList()
+                        ring.pending = 0
+                    }
+                }
+                result
+            }
+            if (batch.isEmpty()) return
+            try {
+                target.saveBatch(batch)
+            } catch (failure: Exception) {
+                synchronized(this) {
+                    batch.keys.forEach { key -> samples[key]?.let { it.pending = maxOf(1, it.pending) } }
+                }
+                throw failure
             }
         }
     }
 
+    /** Call on the persistence worker at scroll end or pause. */
+    fun flush() = persist(null)
+
     companion object {
-        /** Up to this many samples per metric may be lost if the process dies without a flush. */
+        /**
+         * SWAP-L1 (#1531): Swap person steps, in flow order: the S1 list ready, tap to the
+         * person's references, references to the face found, to the first version, and each
+         * later version. Milliseconds only; no person, photo or face reaches a sample.
+         */
+        val SWAP_KEYS = listOf("swap_people_ms", "swap_refs_ms", "swap_target_ms",
+            "swap_first_version_ms", "swap_version_ms")
+        private val FRAME_KEYS = setOf("grid_frame_ms", "grid_frame_over_budget", "action_a2_ms", "action_a10_ms")
+        /** Non-frame metrics retain periodic saves; frame metrics flush at scroll end/pause. */
         const val SAVE_EVERY = 16
     }
 
     @Synchronized fun snapshot(metric: String): Summary {
-        val sorted = samples[metric]?.sorted().orEmpty()
+        val sorted = samples[metric]?.toList()?.sorted().orEmpty()
         if (sorted.isEmpty()) return Summary(0, null, null, null)
         fun percentile(fraction: Double) =
             sorted[(ceil(sorted.size * fraction).toInt() - 1).coerceIn(sorted.indices)]
@@ -94,8 +180,8 @@ class PerformanceAggregates(
     @Synchronized fun positiveFraction(metric: String): Double? {
         if (metric != "grid_frame_over_budget") return null
         val ring = samples[metric] ?: return null
-        if (ring.isEmpty()) return null
-        return ring.count { it > 0.0 }.toDouble() / ring.size
+        if (ring.size == 0) return null
+        return ring.positiveFraction()
     }
 
     @Synchronized fun metricNames(): List<String> = samples.keys.sorted()
@@ -126,6 +212,15 @@ internal object PerformanceSession {
         private set
 
     private var store: PerformancePrefsStore? = null
+    private val persistenceWorker = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+        Thread(task, "atlas-perf-persist")
+    }
+    private val persistence = java.util.concurrent.Executor { task ->
+        persistenceWorker.execute {
+            try { task.run() }
+            catch (failure: Exception) { android.util.Log.e("AtlasPerf", "Metric persistence failed", failure) }
+        }
+    }
 
     /**
      * Keeps samples for the installed app version across restarts (#PERF-KEEP). Creates the
@@ -138,7 +233,7 @@ internal object PerformanceSession {
         }.getOrNull() ?: return
         val installed = PerformancePrefsStore(context, version)
         store = installed
-        aggregate = PerformanceAggregates(store = installed)
+        aggregate = PerformanceAggregates(store = installed, saveExecutor = persistence)
     }
 
     /**
@@ -147,18 +242,26 @@ internal object PerformanceSession {
      */
     fun restoreSaved() {
         val installed = store ?: return
-        installed.pruneOldVersions(keepVersions = 10)
-        aggregate.restore(installed.load())
+        aggregate.restoreFromStore(
+            prune = { installed.pruneOldVersions(keepVersions = 10) },
+            onPruneFailure = { failure ->
+                android.util.Log.e("AtlasPerf", "Optional version prune failed", failure)
+            }
+        )
     }
 
-    fun flush() = aggregate.flush()
+    fun flush() {
+        val current = aggregate
+        persistence.execute { current.flush() }
+    }
+
+    fun scrollEnded() {
+        flush()
+        persistence.execute { UsageRecorder.log()?.flush() }
+    }
     private val viewer = ViewerTimingProbe()
     private var lastForwardedViewer: ViewerTimingProbe.Sample? = null
     private var peakHeapFraction = 0.0
-    private val coldStart = ColdStartClock(
-        processStartElapsedMs = { android.os.Process.getStartElapsedRealtime() },
-        nowElapsedMs = { android.os.SystemClock.elapsedRealtime() }
-    )
     private var firstGridReported = false
     // Only the first preview after opening a viewer counts as A3; later
     // filmstrip selections are A4. No selected index or URI is retained here.
@@ -175,6 +278,10 @@ internal object PerformanceSession {
         return accepted
     }
 
+    /** SWAP-L1 (#1531): one Swap person step ([PerformanceAggregates.SWAP_KEYS]). */
+    fun recordSwapMs(metric: String, elapsedMs: Double): Boolean =
+        metric in PerformanceAggregates.SWAP_KEYS && aggregate.record(metric, elapsedMs)
+
     fun recordActionElapsedNs(action: Int, beganNs: Long): Boolean {
         if (action !in 1..11 || beganNs <= 0L) return false
         val elapsed = android.os.SystemClock.elapsedRealtimeNanos() - beganNs
@@ -183,13 +290,9 @@ internal object PerformanceSession {
     }
 
     /** Only while a grid is actively scrolling; consecutive Compose/Choreographer frames. */
-    fun recordGridFrame(frameMs: Double, budgetMs: Double, usageA2: Boolean = true) {
-        if (!frameMs.isFinite() || frameMs <= 0.0 ||
-            !budgetMs.isFinite() || budgetMs <= 0.0) return
-        if (aggregate.record("grid_frame_ms", frameMs)) {
-            aggregate.record("grid_frame_over_budget", if (frameMs > budgetMs) 1.0 else 0.0)
-            recordActionMs(2, frameMs, usage = false)
-            if (usageA2) UsageRecorder.scrollFrame(2, frameMs, frameMs > budgetMs)
+    fun recordGridFrame(frameMs: Double, budgetMs: Double, usageA2: Boolean = true, person: Boolean = false) {
+        if (aggregate.recordGridFrame(frameMs, budgetMs, person) && usageA2) {
+            UsageRecorder.scrollFrame(2, frameMs, frameMs > budgetMs)
         }
     }
 
@@ -212,14 +315,18 @@ internal object PerformanceSession {
 
     fun viewerProbe(): ViewerTimingProbe = viewer
 
-    @Synchronized fun firstGridFrame() {
-        if (firstGridReported) return
-        val elapsed = coldStart.elapsedMs() ?: return
-        if (aggregate.record("cold_start_ms", elapsed)) {
-            recordActionMs(1, elapsed)
-            firstGridReported = true
-        }
+    /** Renderer-completed cached Photos frame, once per process (A1). */
+    @Synchronized fun firstGridFrame(elapsedMs: Double): Boolean {
+        if (firstGridReported || elapsedMs <= 0.0) return false
+        if (!aggregate.record("cold_start_ms", elapsedMs)) return false
+        recordActionMs(1, elapsedMs)
+        firstGridReported = true
+        return true
     }
+
+    /** Separate sample: a same-Activity stopped -> started Photos return. */
+    fun warmGridFrame(elapsedMs: Double): Boolean =
+        elapsedMs > 0.0 && aggregate.record("warm_resume_ms", elapsedMs)
 
     @Synchronized fun updateViewer() {
         val samples = viewer.snapshot()

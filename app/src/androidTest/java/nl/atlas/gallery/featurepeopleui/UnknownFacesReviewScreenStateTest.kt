@@ -7,6 +7,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -179,7 +185,7 @@ class UnknownFacesReviewScreenStateTest {
             }
         }
         compose.onNodeWithText(
-            "0 face observations awaiting review. These are not confirmed identities."
+            "0 faces to review. Their identities aren't confirmed."
         ).assertExists()
         compose.onNodeWithText(
             "No unknown-face observations are awaiting review."
@@ -192,11 +198,61 @@ class UnknownFacesReviewScreenStateTest {
             )
         }
         compose.onNodeWithText(
-            "5 face observations awaiting review. These are not confirmed identities."
+            "5 faces to review. Their identities aren't confirmed."
         ).assertExists()
         compose.onNodeWithText("No more unknown faces on this page.").assertExists()
         compose.onNodeWithText(
             "No unknown-face observations are awaiting review."
         ).assertDoesNotExist()
     }
+
+    @Test fun copyJ1ReadOnlyCountAndUnavailableMoreFaces() {
+        var dark by mutableStateOf(false)
+        var fontScale by mutableStateOf(1f)
+        val seed = page("grant-A", "index-A")
+        val queue = NativeFaceReviewQueue("grant-A", "index-A", seed.candidates,
+            123456, hasMore = true)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+                    Surface(Modifier.fillMaxSize()) {
+                        UnknownFacesReviewScreen(
+                            queue = queue,
+                            currentPermissionEpoch = "grant-A",
+                            currentSourceGeneration = "index-A",
+                            liveReviewStateAtAction = { null },
+                            reviewBackendReady = false,
+                            onDecide = { error("View-only must not allow review") },
+                            onClose = {}
+                        )
+                    }
+                }
+            }
+        }
+        val count = "123456 faces to review. Their identities aren't confirmed."
+        val unavailable = "More faces to review, but you can't view them right now."
+        val list = compose.onNodeWithTag("atlas-unknown-face-review-screen")
+        for (theme in listOf(false, true)) {
+            for (scale in listOf(1f, 2f)) {
+                compose.runOnIdle { dark = theme; fontScale = scale }
+                val suffix = "${if (theme) "dark" else "light"}-${(scale * 100).toInt()}"
+                list.performScrollToNode(hasText("Unknown faces"))
+                compose.onNodeWithTag("atlas-unknown-faces-safety-note").assertExists()
+                list.performScrollToNode(hasText(count))
+                compose.onNodeWithText(count).assertIsDisplayed()
+                compose.onNodeWithTag("atlas-review-read-only").assertIsDisplayed()
+                compose.onNodeWithText("You can look at faces, but can't review them right now.").assertIsDisplayed()
+                compose.waitForIdle()
+                saveUiEvidence("copy-j1-unknown-count-$suffix.png")
+                list.performScrollToNode(hasText(unavailable))
+                compose.onNodeWithText(unavailable).assertIsDisplayed()
+                compose.onNodeWithText("View only").assertIsDisplayed()
+                compose.onNodeWithText("More unknown faces").assertDoesNotExist()
+                compose.waitForIdle()
+                saveUiEvidence("copy-j1-unknown-more-$suffix.png")
+            }
+        }
+    }
+
 }

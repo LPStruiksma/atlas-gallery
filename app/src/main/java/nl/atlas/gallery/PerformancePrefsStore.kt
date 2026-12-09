@@ -19,7 +19,16 @@ internal class PerformancePrefsStore(context: Context, private val versionCode: 
     }.toMap()
 
     override fun save(metric: String, values: List<Double>) {
-        prefs.edit().putString(prefix + metric, values.joinToString(",")).apply()
+        saveBatch(mapOf(metric to values))
+    }
+
+    override fun saveBatch(values: Map<String, List<Double>>) {
+        val edit = prefs.edit()
+        values.forEach { (metric, samples) ->
+            edit.putString(prefix + metric, samples.joinToString(","))
+        }
+        // Commit on the worker; do not queue apply() writes for Main to wait for.
+        check(edit.commit()) { "atlas_perf batch commit failed" }
     }
 
     /** Removes every version except the newest [keepVersions] (including the current one). */
@@ -34,7 +43,7 @@ internal class PerformancePrefsStore(context: Context, private val versionCode: 
             val version = VERSION.find(key)?.groupValues?.get(1)?.toLongOrNull() ?: return@forEach
             if (version !in keep) edit.remove(key)
         }
-        edit.apply()
+        check(edit.commit()) { "atlas_perf version prune failed" }
     }
 
     private companion object {

@@ -75,12 +75,24 @@ test('every brief state is declared as S24+ evidence in both themes', () => {
     assert.match(declared, new RegExp(`^l4-657-fastscroll-recording-${mode}-sheet$`, 'm'));
   }
   assert.match(declared, /^l4-657-pictures-font200-dark$/m);
+  for (const mode of ['light', 'dark', 'font200-dark']) {
+    assert.match(declared, new RegExp(`^l5-658-collections-${mode}$`, 'm'));
+  }
 });
 
 test('the journey uses real pointer taps and waits for a still screen', () => {
   const journey = read('app/src/androidTest/java/nl/atlas/gallery/LapisSlabJourneyTest.kt');
   assert.doesNotMatch(journey, /performClick/);
-  assert.match(journey, /compose\.tap\(hasTestTag\("atlas-collections-stories"\)\)/);
+  // L5 opens the category from the actual unified landing, below the named rows.
+  const waits = read('app/src/androidTest/java/nl/atlas/gallery/UiWaits.kt');
+  const categoryHelper = waits.slice(waits.indexOf('fun ComposeTestRule.openCollectionsCategory('));
+  assert.match(journey, /compose\.openCollectionsCategory\("stories",/);
+  assert.match(journey, /compose\.openCollectionsCategory\("albums", hasTestTag\("atlas-album-grid"\)\)/);
+  assert.match(journey, /compose\.openCollectionsCategory\("people", hasTestTag\("atlas-people-home"\)\)/);
+  assert.match(categoryHelper, /performScrollToNode\(category\)/);
+  assert.match(categoryHelper, /tap\(category, timeoutMs = timeoutMillis\) \{ exists\(destination\) \}/);
+  assert.match(categoryHelper, /waitForNode\(destination, timeoutMillis\)/);
+  assert.doesNotMatch(categoryHelper, /performClick/);
   assert.match(journey, /typeText\(hasTestTag\("atlas-search-field"\), "a", KeyboardAfter\.Shown\)/);
   assert.match(journey, /assertAboveKeyboard\(hasTestTag\("atlas-search-field"\)\)/);
   assert.match(journey, /private fun tapNeighbouringFilmstripItem\(\)/);

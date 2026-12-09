@@ -129,8 +129,9 @@ class PinchRealRatioJourneyTest {
             .fetchSemanticsNode().config[SemanticsActions.CustomActions]
         compose.runOnIdle { actions.first { it.label == SQUARE_GRID_ACTION }.action() }
         waitFor(hasTestTag("atlas-timeline-grid"))
+        // BRAND-L8 (#661): above the real-shape day stops the square grid is 7 columns.
         compose.onNodeWithTag("atlas-timeline-grid")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "3 columns"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "7 columns"))
     }
 
     /**
@@ -148,7 +149,8 @@ class PinchRealRatioJourneyTest {
         }
         waitFor(tile)
         val nodes = compose.onAllNodes(tile).fetchSemanticsNodes()
-        if (nodes.size < 4) {
+        // BRAND-L8: ORIGINAL is one photo per row, so a screen holds only a few.
+        if (nodes.isEmpty()) {
             val shown = compose.onAllNodes(SemanticsMatcher("ratio tile") { node ->
                 node.config.getOrNull(SemanticsProperties.TestTag)
                     ?.startsWith("atlas-ratio-media-") == true

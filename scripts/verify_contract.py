@@ -28,7 +28,10 @@ checks = {
         'android.permission.WRITE_EXTERNAL_STORAGE' not in manifest and
         'MANAGE_EXTERNAL_STORAGE' not in manifest),
     'filmstrip and main pager are independently testable': 'testTag("atlas-filmstrip")' in viewer and 'testTag("atlas-main-pager")' in viewer and 'atlas-photo-counter' in viewer,
-    'filmstrip and zoom do not contest swipes': 'userScrollEnabled = currentZoom <= 1.01f' in viewer,
+    # #1220: observe the Boolean boundary, not the live scale, in composition.
+    'filmstrip and zoom do not contest swipes': (
+        'val zoomAllowsPaging by remember { derivedStateOf { currentZoom.floatValue <= 1.01f } }' in viewer and
+        re.search(r'userScrollEnabled = zoomAllowsPaging && !stripState\.isScrollInProgress &&\s*!detailsShown', viewer) is not None),
     # targetSdk 36 => edge-to-edge on Android 15+; the full-screen viewer is
     # outside the Scaffold and must inset its own chrome.
     'viewer chrome clears system bars': (

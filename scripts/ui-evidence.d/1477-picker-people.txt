@@ -1,0 +1,11 @@
+# Issue #1477 · PICK-PEOPLE: choose by person when another app uses Atlas as picker.
+# Galaxy S24+ 1080x2340; generated media and synthetic people only. Light and dark:
+# People tab, name search, a person's photos with one chosen, and no people yet.
+picker-1477-people-light
+picker-1477-people-dark
+picker-1477-people-search-light
+picker-1477-people-search-dark
+picker-1477-person-chosen-light
+picker-1477-person-chosen-dark
+picker-1477-people-empty-light
+picker-1477-people-empty-dark

@@ -181,8 +181,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
      * theme, through MainActivity with only invented fixture images.
      */
     @Test fun parityAlbumDetailAndHiddenPeopleRoutes() {
-        waitFor(hasTestTag("atlas-nav-albums"))
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         val fixtureAlbum = hasTestTag("atlas-album-card") and
             hasText("ATLAS-Theme-Fixture", substring = true)
         waitFor(fixtureAlbum)
@@ -332,7 +331,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
             compose.onNodeWithTag("atlas-people-import-v4").assertDoesNotExist()
             settle()
             saveUiEvidence("settings-664-$tab-$mode.png")
-            compose.onNodeWithTag("atlas-settings-advanced").performClick()
+            compose.onNodeWithTag("atlas-settings-advanced").performScrollTo().performClick()
             listOf("atlas-people-import-v4", "atlas-people-link-v4",
                 "atlas-settings-diagnostics").forEach {
                 compose.onNodeWithTag(it).assertExists()

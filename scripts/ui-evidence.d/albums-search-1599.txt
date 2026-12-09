@@ -1,0 +1,9 @@
+# ALBUMS-SEARCH (#1599): Albums search as a full-width top bar. Open, typing, after the keyboard's Search key, and no match; light and dark.
+1599-albums-search-open-light
+1599-albums-search-open-dark
+1599-albums-search-typing-light
+1599-albums-search-typing-dark
+1599-albums-search-submitted-light
+1599-albums-search-submitted-dark
+1599-albums-search-no-match-light
+1599-albums-search-no-match-dark

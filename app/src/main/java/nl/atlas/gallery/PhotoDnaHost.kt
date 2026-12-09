@@ -120,7 +120,8 @@ internal fun photoDnaTokensOrNull(
     grant: GalleryMediaGrant,
     publicationEpoch: Long,
     authorized: Boolean,
-    source: List<MediaRecord>
+    source: List<MediaRecord>,
+    catalogRevision: Long? = null
 ): PhotoDnaTokens? {
     if (!authorized || !grant.hasAny || publicationEpoch < 0L) return null
     val scope = buildString {
@@ -129,8 +130,10 @@ internal fun photoDnaTokensOrNull(
         if (grant.selected) append('s')
     }
     // Identity, not List.equals: never compare 150k records on the main thread.
-    return PhotoDnaTokens("dna-$publicationEpoch-$scope-${source.size}-" +
-        System.identityHashCode(source))
+    // The Activity supplies a monotonic identity revision so returning to an
+    // earlier visible subset cannot resurrect an old review plan.
+    val revision = catalogRevision?.let { "r$it" } ?: System.identityHashCode(source).toString()
+    return PhotoDnaTokens("dna-$publicationEpoch-$scope-${source.size}-$revision")
 }
 
 /** Bounds for one planning pass. A class of equal-size files is hashed whole or not at all. */

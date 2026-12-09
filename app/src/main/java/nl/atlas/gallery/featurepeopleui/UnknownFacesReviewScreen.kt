@@ -266,13 +266,13 @@ fun UnknownFacesReviewScreen(
             } else {
                 item {
                     Text(
-                        "${current.totalVisibleObservations} face observations awaiting review. " +
-                            "These are not confirmed identities.",
+                        "${current.totalVisibleObservations} faces to review. " +
+                            "Their identities aren't confirmed.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     if (!reviewBackendReady) {
                         Text(
-                            "Review decisions are unavailable until native storage is connected.",
+                            "You can look at faces, but can't review them right now.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.testTag("atlas-review-read-only")
@@ -317,7 +317,7 @@ fun UnknownFacesReviewScreen(
                         ) {
                             sourcePreview(candidate)
                             Text(candidate.title, style = MaterialTheme.typography.titleMedium)
-                            Text("Read-only · no review action is connected.",
+                            Text("View only",
                                 style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -333,7 +333,7 @@ fun UnknownFacesReviewScreen(
                             }) { Text("More unknown faces") }
                         } else {
                             Text(
-                                "More observations are available once paging is connected.",
+                                "More faces to review, but you can't view them right now.",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }

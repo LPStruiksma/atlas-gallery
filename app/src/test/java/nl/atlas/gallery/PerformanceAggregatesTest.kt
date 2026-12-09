@@ -36,6 +36,18 @@ class PerformanceAggregatesTest {
         assertFalse(samples.snapshot("face_photos_min").p95 != null)
     }
 
+    @Test fun coldAndWarmAreIndependentNumericDistributions() {
+        val samples = PerformanceAggregates()
+        listOf(300.0, 400.0, 500.0).forEach { samples.record("cold_start_ms", it) }
+        listOf(12.0, 20.0, 40.0).forEach { assertTrue(samples.record("warm_resume_ms", it)) }
+        assertFalse(samples.record("warm_resume_ms", Double.NaN))
+        assertEquals(3, samples.snapshot("cold_start_ms").count)
+        assertEquals(400.0, samples.snapshot("cold_start_ms").p50!!, 0.0)
+        assertEquals(3, samples.snapshot("warm_resume_ms").count)
+        assertEquals(20.0, samples.snapshot("warm_resume_ms").p50!!, 0.0)
+        assertEquals(40.0, samples.snapshot("warm_resume_ms").p90!!, 0.0)
+    }
+
     @Test fun capacityAndKeysAreBounded() {
         val samples = PerformanceAggregates(capacity = 2)
         assertFalse(samples.record("", 10.0))
@@ -149,5 +161,100 @@ class PerformanceAggregatesTest {
         samples.restore(store.load())
         samples.flush()
         assertEquals(2 + PerformanceAggregates.SAVE_EVERY * 2, store.saved["viewer_ms"]!!.size)
+    }
+
+    @Test fun failedOptionalPruneStillRestoresAndPersistsSamples() {
+        val store = FakeStore(mapOf("viewer_ms" to listOf(1.0, 2.0)))
+        val samples = PerformanceAggregates(store = store)
+        val pruneFailure = IllegalStateException("atlas_perf version prune failed")
+        val failures = mutableListOf<Exception>()
+        samples.record("viewer_ms", 3.0)
+        samples.flush() // Pause before startup restore: must not overwrite history.
+        assertFalse(store.saved.containsKey("viewer_ms"))
+
+        samples.restoreFromStore(
+            prune = { throw pruneFailure },
+            onPruneFailure = { failures.add(it) }
+        )
+        assertEquals(listOf(pruneFailure), failures)
+        assertEquals(listOf(1.0, 2.0, 3.0), store.saved["viewer_ms"])
+        assertEquals(3, samples.snapshot("viewer_ms").count)
+
+        repeat(PerformanceAggregates.SAVE_EVERY) { samples.record("viewer_ms", 4.0) }
+        assertEquals(3 + PerformanceAggregates.SAVE_EVERY, store.saved["viewer_ms"]!!.size)
+        samples.recordGridFrame(8.0, 16.0)
+        samples.flush()
+        assertEquals(listOf(8.0), store.saved["grid_frame_ms"])
+        assertEquals(listOf(8.0), store.saved["action_a2_ms"])
+    }
+
+    @Test fun gridFramesPersistOnceAtScrollEndWithIdenticalNewestSamples() {
+        var saves = 0
+        var strings = 0
+        var batches = 0
+        val persisted = HashMap<String, List<Double>>()
+        val counting = object : PerformanceAggregates.PerformanceStore {
+            override fun load() = emptyMap<String, List<Double>>()
+            override fun save(metric: String, values: List<Double>) {
+                saves++
+                strings += values.size
+                persisted[metric] = values
+            }
+            override fun saveBatch(values: Map<String, List<Double>>) {
+                batches++
+                super.saveBatch(values)
+            }
+        }
+        val samples = PerformanceAggregates(store = counting)
+        samples.restore(emptyMap())
+        val expected = (0 until 1920).map { if (it % 4 == 0) 20.0 else 8.0 }
+        expected.forEach { samples.recordGridFrame(it, 16.0) }
+        println("fling: saves=$saves formatted_values=$strings batches=$batches")
+        assertEquals(0, saves)
+        assertEquals(0, strings)
+        assertEquals(0, batches)
+        assertEquals(256, samples.snapshot("grid_frame_ms").count)
+        assertEquals(0.25, samples.positiveFraction("grid_frame_over_budget")!!, 0.0)
+        samples.flush()
+        println("scroll end: saves=$saves formatted_values=$strings batches=$batches")
+        assertEquals(1, batches)
+        assertEquals(3, saves)
+        assertEquals(expected.takeLast(256), persisted["grid_frame_ms"])
+        assertEquals(expected.takeLast(256), persisted["action_a2_ms"])
+        assertEquals(expected.takeLast(256).map { if (it > 16.0) 1.0 else 0.0 }, persisted["grid_frame_over_budget"])
+        samples.flush()
+        assertEquals(1, batches)
+    }
+
+    @Test fun usageFramesDoNotReadPreferencesOrSaveDuringFling() {
+        var reads = 0
+        var saves = 0
+        var now = 0L
+        var saved: String? = null
+        val store = object : UsageStore {
+            override fun loadAll() = emptyList<UsageDay>()
+            override fun save(day: UsageDay) { saves++; saved = UsageDayCodec.encode(day) }
+            override fun delete(ymd: Int) = Unit
+            override fun clear() { saved = null }
+            override fun isEnabled(): Boolean { reads++; return true }
+            override fun setEnabled(on: Boolean) = Unit
+        }
+        val log = UsageLog(store, object : UsageClock {
+            override fun todayYmd() = 20261129
+            override fun nowMs() = now
+        })
+        val initialReads = reads
+        repeat(1920) {
+            now += 8
+            log.scrollFrame(UsageAction.A2, 8.0, it % 4 == 0)
+        }
+        assertEquals(initialReads, reads)
+        assertEquals(0, saves)
+        log.flush()
+        assertEquals(1, saves)
+        val day = UsageDayCodec.decode(20261129, saved!!)!!
+        assertEquals(1, day.counts[UsageAction.A2.ordinal])
+        assertEquals(1920, day.frames[UsageAction.A2.ordinal])
+        assertEquals(480, day.framesOver[UsageAction.A2.ordinal])
     }
 }

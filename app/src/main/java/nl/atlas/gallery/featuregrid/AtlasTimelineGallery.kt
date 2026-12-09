@@ -7,6 +7,10 @@ import nl.atlas.gallery.featuredesign.scrolledFromTop
 import nl.atlas.gallery.featuredesign.LocalAtlasHeaderCollapsed
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
+import nl.atlas.gallery.LocalGalleryPublicationEpoch
+import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animate
@@ -237,7 +241,13 @@ fun AtlasTimelineGallery(
     header: (@Composable () -> Unit)? = null,
     /** Tests and screenshots: keep the fast-scroll handle shown and grabbable. */
     fastScrollAlwaysShown: Boolean = false,
-    mediaSort: nl.atlas.gallery.MediaSort? = null
+    mediaSort: nl.atlas.gallery.MediaSort? = null,
+    /**
+     * BRAND-L8 (#661): Pictures shows LARGE and MEDIUM as real-shape day rows,
+     * so a pinch or TalkBack step onto them goes through
+     * [onOriginalProportionsRequested] with that stop as destination.
+     */
+    realShapeDayStops: Boolean = false
 ) {
     val context = LocalContext.current
     // #435: application context reuses the file StartupPreferenceWarmup loaded off Main.
@@ -325,6 +335,9 @@ fun AtlasTimelineGallery(
     val crossJob = remember { arrayOfNulls<Job>(1) }
     // Bumped when a neighbouring level's plan lands in the cache.
     var plansVersion by remember { mutableIntStateOf(0) }
+    // #1442: the displayed plan whose neighbour levels are warmed for the
+    // current idle position (null while scrolling, pinching or warming).
+    var neighboursWarmedFor by remember { mutableStateOf<Any?>(null) }
     // A commit whose level had no plan yet: keep showing the old level meanwhile.
     var densityHandoff by remember { mutableStateOf(false) }
     // Exact scroll for the level a pinch just committed, applied before its first measure.
@@ -342,7 +355,8 @@ fun AtlasTimelineGallery(
      * is changing, the host still receives a null focus and must not guess an
      * index from header-inclusive LazyGrid positions.
      */
-    fun requestOriginal(focusX: Float, focusY: Float, candidate: TimelinePlan?) {
+    fun requestOriginal(focusX: Float, focusY: Float, candidate: TimelinePlan?,
+        destination: GalleryZoomStop = GalleryZoomStop.ORIGINAL) {
         val info = gridState.layoutInfo
         val matching = candidate?.takeIf {
             it.source === items && it.publication == sourceKey &&
@@ -362,7 +376,7 @@ fun AtlasTimelineGallery(
         }.orEmpty()
         originalCurrent?.invoke(GalleryZoomRequest(
             focalGridAnchor(cells, focusX, focusY), focusY, catalogueEpoch,
-            destination = GalleryZoomStop.ORIGINAL
+            destination = destination
         ))
     }
 
@@ -372,6 +386,13 @@ fun AtlasTimelineGallery(
      */
     var crossChoose: ((GridDensity) -> Boolean)? = null
     fun chooseDensity(next: GridDensity) {
+        val dayStop = GalleryZoomStop.forDensity(next)
+        if (realShapeDayStops && originalCurrent != null && dayStop.isDayStop()) {
+            val info = gridState.layoutInfo
+            requestOriginal(info.viewportSize.width / 2f, info.viewportSize.height / 2f,
+                displayedPlan, dayStop)
+            return
+        }
         // FLOW-1: the same animated, anchored commit as a pinch, on the centre photo.
         if (next != density && crossChoose?.invoke(next) == true) return
         // The grid is measured by its own BoxWithConstraints below; choose a
@@ -660,6 +681,31 @@ fun AtlasTimelineGallery(
                         .filter { it in 0..CROSS_MAX_LEVEL }.map(::levelPixels)
                         .filter { it != previewPixels }.distinct().toIntArray()
                 }
+                // #1442 (GRID:G7): once both neighbours are planned and the grid is
+                // idle, warm the photos a pinch to either would show, so the entered
+                // level is drawn from cached tiles. A scroll or pinch cancels it at
+                // once (nothing is decoded mid-gesture); the next idle warms again.
+                val warmContext = LocalContext.current
+                val warmEpoch = LocalGalleryPublicationEpoch.current
+                LaunchedEffect(ready, neighboursPlanned, bounds, warmEpoch) {
+                    neighboursWarmedFor = null
+                    if (!neighboursPlanned || !ThumbnailPipeline.enabled || warmEpoch < 0L) return@LaunchedEffect
+                    val levels = listOf(ready.density.ordinal - 1, ready.density.ordinal + 1)
+                        .filter { it in 0..CROSS_MAX_LEVEL }.map { ordinal ->
+                            val columns = GridDensity.entries[ordinal].columns
+                            NeighbourWarmLevel(columns, bounds.cellSidePx(columns), levelPixels(ordinal))
+                        }
+                    snapshotFlow { gridState.isScrollInProgress || cross != null }.collectLatest { busy ->
+                        neighboursWarmedFor = null
+                        if (busy) return@collectLatest
+                        val slots = ready.geometry.timeline.slots
+                        val shown = gridState.layoutInfo.visibleItemsInfo
+                            .mapNotNull { (slots.getOrNull(it.index) as? TimelineSlot.Media)?.mediaIndex }
+                        if (shown.isNotEmpty()) warmNeighbourLevels(warmContext, items, warmEpoch,
+                            shown.min(), shown.max(), heightPx, previewPixels, levels)
+                        neighboursWarmedFor = ready
+                    }
+                }
                 fun ghostFor(c: CrossPinch, level: Int, focusY: Float = c.focus.y): CrossGhost? {
                     val d = GridDensity.entries.getOrNull(level) ?: return null
                     val plan = recentPlans.peek(d)?.takeIf { matchingPlanFor(it, d) } ?: return null
@@ -864,7 +910,8 @@ fun AtlasTimelineGallery(
                             // Same level: settle back onto it.
                             cross?.let { settleCross(it.baseLevel) }
                         }) { next, focusPoint ->
-                            if (next == GalleryZoomStop.ORIGINAL) {
+                            if (next == GalleryZoomStop.ORIGINAL ||
+                                (realShapeDayStops && next.isDayStop())) {
                                 // Original rows start drawn at the size the fingers left.
                                 val c = cross
                                 if (c != null) {
@@ -877,7 +924,7 @@ fun AtlasTimelineGallery(
                                 crossShift.value = Offset.Zero
                                 // The existing ratio destination owns its own lazy state
                                 // and metadata. No 150k source rescan on the UI thread.
-                                requestOriginal(focusPoint.x, focusPoint.y, ready)
+                                requestOriginal(focusPoint.x, focusPoint.y, ready, next)
                             } else {
                                 val target = checkNotNull(next.squareDensityOrNull())
                                 // No photo to anchor on (empty grid): just change level.
@@ -917,6 +964,7 @@ fun AtlasTimelineGallery(
                         .semantics {
                             stateDescription = "${ready.density.columns} columns"
                             crossNeighboursPlanned = neighboursPlanned
+                            crossNeighboursWarmed = neighboursPlanned && neighboursWarmedFor === ready
                             customActions = buildList {
                                 if (originalCurrent != null) add(
                                     CustomAccessibilityAction(ORIGINAL_PROPORTIONS_ACTION) {
@@ -1050,6 +1098,7 @@ fun AtlasTimelineGallery(
                     PinchCrossLayer(ghost.cells, mediaAt, headerAt, candidates,
                         selectedMediaUris, selectedMediaUris != null && onMediaToggle != null,
                         mediaUriAt = { items.getOrNull(it)?.uri },
+                        motion = { crossPosition.floatValue },
                         modifier = Modifier.zIndex(if (onTop) 1f else 0f).fillMaxSize().graphicsLayer { PinchCrossTiming.measure("pose") {
                             val v = crossPosition.floatValue
                             val pose = poseAt(crossNow, level, v)

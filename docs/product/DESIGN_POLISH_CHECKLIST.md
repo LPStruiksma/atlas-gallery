@@ -1,6 +1,6 @@
 # DESIGN-0 / DESIGN-0R — Lapis v3 polish checklist and screen/action scorecard
 
-**Status:** standing audit template, **not a visual sign-off**. [OWNER_INTENT](../OWNER_INTENT.md) supersedes older Samsung-layout and appearance requirements. [Quiet Frame v3 / Lapis Atlas](../design/QUIET_FRAME.md) governs ATLAS structure, navigation, placement and visual identity; [Samsung parity spec](SAMSUNG_PARITY_SPEC.md) governs Samsung Gallery 15.9 feature coverage and in-feature behavior, plus ATLAS file-size sorting and approved extras. Every feature must have an obvious home; do not remove an action because its placement or styling changes. The removal list still binds. See [goal #120](https://github.com/LPStruiksma/atlas-gallery/issues/120), [DESIGN-0 #130](https://github.com/LPStruiksma/atlas-gallery/issues/130), [R1-B reconciliation](https://github.com/LPStruiksma/atlas-gallery/issues/120#issuecomment-7069338981), [DESIGN-0R #1031](https://github.com/LPStruiksma/atlas-gallery/issues/1031).
+**Status:** standing audit template, **not a visual sign-off**. [OWNER_INTENT](../OWNER_INTENT.md) supersedes older Samsung-layout and appearance requirements. [Quiet Frame v3 / Lapis Atlas](../design/QUIET_FRAME.md) governs ATLAS structure, navigation, placement and visual identity; [One Atlas](../design/ONE_ATLAS.md) governs order inside the homes, menu contents, shared patterns and vocabulary; [Samsung parity spec](SAMSUNG_PARITY_SPEC.md) governs Samsung Gallery 15.9 feature coverage and in-feature behavior, plus ATLAS file-size sorting and approved extras. Every feature must have an obvious home; do not remove an action because its placement or styling changes. The removal list still binds. See [goal #120](https://github.com/LPStruiksma/atlas-gallery/issues/120), [DESIGN-0 #130](https://github.com/LPStruiksma/atlas-gallery/issues/130), [R1-B reconciliation](https://github.com/LPStruiksma/atlas-gallery/issues/120#issuecomment-7069338981), [DESIGN-0R #1031](https://github.com/LPStruiksma/atlas-gallery/issues/1031).
 
 ## Evaluation contract
 
@@ -25,6 +25,22 @@ The S24+ evidence target is **1080 × 2340 px at density 450** via `S24DisplayRu
 | **H** | ≥48 dp interactive targets, discoverable approved feature homes and in-feature gestures, accessible labels, TalkBack alternatives (including atlas places list), keyboard/IME and font-scale checks; preserve long-press, range selection, edge auto-scroll, swipe and action outcomes | Quiet Frame Structure/Spacing; parity §1–5 `GRID:S1-S4`; #130 |
 
 **Scoring denominator:** fully applicable row = 9 × 2 = 18. Score earned/(2 × applicable); do not calculate a percentage while any applicable cell is **?**. Failed items count verified 0/1 cells only, not unknowns; retain a separate unknown count. Do not count multiple observations of the same row/cell as multiple failed cells. Record feature omissions and flow defects against the affected cells and action states; they cannot be hidden by a visually attractive result.
+
+## House rules (One Atlas)
+
+For each applicable question, Review records yes/no with evidence from the candidate PR's renders and diff (see [One Atlas §3](../design/ONE_ATLAS.md#3-house-rules-for-every-dev-brief-and-review-receipt)):
+
+1. Does every new destination have exactly one way in, outside overflow menus, with no existing destination losing its only entry?
+2. Does More contain only actions on what is on screen, with Select first on a grid?
+3. Are sort, order, tile size and filters handled by the shared View sheet?
+4. Are messages shown in the one snackbar above the slab, with Undo when available, rather than a toast or top-of-screen line?
+5. Is an Atlas dialog used only before an action that cannot be undone and is not covered by Android, with a button naming the action and a Cancel button? This adds no confirmation: Delete moves to Trash with Undo, and Android-owned prompts remain without an extra Atlas prompt.
+6. Do empty, error and loading use only the shared AtlasEmptyState and held-sphere line?
+7. Does every hold, pinch or swipe have a visible button or menu twin?
+8. Is every Settings row one of the four kinds (go somewhere, switch, choose, do it now), with status on the second line rather than a tappable value?
+9. Does user-facing copy use the vocabulary table's applicable terms, British spelling and full sentences, with no middle dots?
+
+A verified no is a Review finding: it blocks only when the candidate introduces the problem. Record pre-existing debt against its corresponding ONE unit instead. Mark inapplicable questions with a reason and unknowns with the missing evidence, not as verified no or yes. Existing required evidence and parity obligations still apply. These questions are a separate Review check, not additional weighted audit cells or an automated gate.
 
 ## Flow-first ranking for the daily Strategy turn
 
