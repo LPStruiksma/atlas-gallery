@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.provider.MediaStore
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -26,6 +27,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.captureWhole
 import nl.atlas.gallery.testkit.exists
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -100,6 +102,12 @@ abstract class ViewerDetailsFolderJourney(private val dark: Boolean, private val
         }
         shown("item count", hasText("${a.size} items", substring = true) and inFolder)
         compose.waitForIdle()
+        // An album page follows the phone's theme, not the viewer's dark (review of dc18d3f5).
+        val page = compose.onNodeWithTag("atlas-details-folder-album").captureWhole().asAndroidBitmap()
+        val corner = page.getPixel(page.width - 4, page.height - 4)
+        val luminance = (Color.red(corner) * 299 + Color.green(corner) * 587 + Color.blue(corner) * 114) / 1000
+        assertTrue("folder page ground ${Integer.toHexString(corner)} must be " +
+            (if (dark) "dark" else "light"), if (dark) luminance < 80 else luminance > 175)
         saveUiEvidence("details-taps-1653-$suffix-folder.png")
 
         // 3. A neighbour from the folder opens in a second viewer over it.

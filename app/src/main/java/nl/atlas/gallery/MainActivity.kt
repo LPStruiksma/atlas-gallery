@@ -158,6 +158,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasDarkRoute
+import nl.atlas.gallery.featuredesign.AtlasPhoneThemeLayer
 import nl.atlas.gallery.featuredesign.AtlasPageColor
 import nl.atlas.gallery.featuredesign.AtlasSystemBarIcons
 import nl.atlas.gallery.featuredesign.LocalAtlasDark
@@ -3821,6 +3822,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     val renderViewer: @Composable () -> Unit = {
     if (contextItems != null && currentUri != null) {
+      // DETAILS-TAPS: the phone's theme, for the folder page opened from Details.
+      val phoneDark = LocalAtlasDark.current
       // #662: the viewer stays dark whatever the phone's setting, as on Samsung.
       // Its ground is drawn by SharedPhotoMotionLayer (opaque until a measured
       // return target exists) and GalleryViewer (recedes with the exit pose),
@@ -3997,6 +4000,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 vm.publishedInventory.value.showable(grants)
             if (authorized) {
                 Box(Modifier.fillMaxSize()) {
+                // The folder is an album page: it follows the phone's theme, not the viewer's dark.
+                AtlasPhoneThemeLayer(phoneDark,
+                    darkBars = phoneDark || detailsFolderPhotoUri != null) {
                 Column(Modifier.fillMaxSize().background(DeepBg)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .testTag("atlas-details-folder-album")) {
@@ -4021,6 +4027,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 detailsFolderPhotoUri = item.uri
                             }
                         }, viewKey = "photos", catalogueEpoch = viewerAccessEpoch)
+                }
                 }
 
                 val selectedUri = detailsFolderPhotoUri
