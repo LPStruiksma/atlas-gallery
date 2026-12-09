@@ -3872,8 +3872,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     AtlasFeatureGrid(
                         items = folderItems, state = folderGridState,
                         busy = folderSelection == null, onOpen = { item ->
-                            // Same source viewer stays mounted; a grid-tile tap
-                            // returns without discarding the expanded Details.
+                            // Keep this destination read-only: returning to the
+                            // mounted original viewer is the only supported tap.
                             if (item.uri == currentUri) detailsFolderRoute = null
                         }, viewKey = "photos", catalogueEpoch = viewerAccessEpoch)
                 }
