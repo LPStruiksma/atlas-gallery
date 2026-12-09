@@ -22,3 +22,12 @@ test('each reference gesture has eligible contextual copy', () => {
   }
   assert.equal((catalog.match(/GestureHelpEntry\("/g) || []).length, kinds.length);
 });
+
+// A video-only hint must not be offered while browsing a still photo. The
+// viewer uses the currently selected URI, not a stale media item in the list.
+test('video scrub candidate is only eligible for the current video', () => {
+  const candidates = main.slice(main.indexOf('val tipCandidates:'), main.indexOf('val tipBlocked ='));
+  assert.match(candidates, /viewerUri != null && viewerItems != null/);
+  assert.match(candidates, /GestureTips\.Kind\.VIDEO_SCRUB/);
+  assert.match(candidates, /viewerItems\?\.firstOrNull\s*\{\s*it\.uri == viewerUri\s*\}\?\.isVideo\s*==\s*true/);
+});
