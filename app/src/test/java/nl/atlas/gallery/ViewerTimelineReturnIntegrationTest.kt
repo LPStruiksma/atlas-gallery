@@ -47,7 +47,9 @@ class ViewerTimelineReturnIntegrationTest {
         assertNull(admittedTimelineReturnSlotOrNull(
             pending, list, 0, true, grant, "photos", list[1].uri, 1,
             timeline, timeline.slots.size - 1))
-        assertNull(admittedTimelineReturnSlotOrNull(
+        // VIEW-R1 (#1184): a new publication of the same items is not stale;
+        // the return follows the URI, not the list instance.
+        assertEquals(timeline.entryForMedia(1), admittedTimelineReturnSlotOrNull(
             pending, list.toMutableList(), 0, true, grant, "photos", list[1].uri, 1,
             timeline, timeline.slots.size))
         assertNull(admittedTimelineReturnSlotOrNull(
