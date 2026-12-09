@@ -59,4 +59,16 @@ class SearchStartPlannerTest {
             LocalSearchFacets(quickFacet = SearchQuickFacet.LARGEST_FILES),
             largestFileFloorBytes = plan.largestFileFloorBytes).size)
     }
+    @Test fun peopleRankingUsesCountThenNormalizedNameThenStableKey() {
+        val people = listOf(
+            SearchPerson("e", "Sophie"), SearchPerson("z", "No photos"),
+            SearchPerson("b", "Émile"), SearchPerson("a", "Emile"),
+            SearchPerson("c", "Ada"), SearchPerson("d", "Zoe"))
+        val counts = mapOf("e" to 4, "z" to 0, "b" to 7, "a" to 7,
+            "c" to 3, "d" to 2)
+        assertEquals(listOf("a", "b", "e", "c", "d"),
+            rankSearchStartPeople(people, counts).map { it.key })
+        assertTrue(rankSearchStartPeople(people, emptyMap()).isEmpty())
+    }
+
 }
