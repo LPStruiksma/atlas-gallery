@@ -50,6 +50,20 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
     override fun apply(base: Statement, description: Description): Statement =
         object : Statement() {
             override fun evaluate() {
+                // THROWAWAY #988 proof probe (never merge): one failure that passes on
+                // replay (shard 0) and one that fails again on replay (shard 1).
+                val probeId = "${description.className}#${description.methodName}"
+                val probeContext = InstrumentationRegistry.getInstrumentation().context
+                if (probeId == "nl.atlas.gallery.featureintents.ExternalIntentFiltersTest#theStandardActionsResolveToAtlas") {
+                    val marker = java.io.File(probeContext.filesDir, "atlas-988-probe-first-run")
+                    if (!marker.exists()) {
+                        marker.writeText("1")
+                        throw AssertionError("ATLAS_988_PROBE injected first-run failure (passes on replay)")
+                    }
+                }
+                if (probeId == "nl.atlas.gallery.WhatsNewJourneyTest#parserKeepsOrderSortsGroupsAndDropsInternal") {
+                    throw AssertionError("ATLAS_988_PROBE injected persistent failure (fails on replay)")
+                }
                 val instrumentation = InstrumentationRegistry.getInstrumentation()
                 val application = instrumentation.targetContext.applicationContext as Application
                 val power = application.getSystemService(PowerManager::class.java)
