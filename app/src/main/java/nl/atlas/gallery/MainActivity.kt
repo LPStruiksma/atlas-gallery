@@ -3849,10 +3849,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             }
         )
-        detailsFolderRoute?.let { route ->
-            val scoped = remember(CatalogSourceKey(media), route) {
-                media.filter { matchesAlbumRoute(it, route) }
-            }
+        val folderRoute = detailsFolderRoute
+        val scopedFolder = remember(CatalogSourceKey(media), folderRoute) {
+            if (folderRoute == null) emptyList() else media.filter { matchesAlbumRoute(it, folderRoute) }
+        }
+        folderRoute?.let { route ->
             BackHandler { detailsFolderRoute = null }
             Column(Modifier.fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)) {
@@ -3860,8 +3861,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 Text(route.relativePath, style = MaterialTheme.typography.titleLarge)
                 Text("Folder contents", style = MaterialTheme.typography.labelLarge)
                 LazyVerticalGrid(columns = GridCells.Adaptive(112.dp), modifier = Modifier.fillMaxSize()) {
-                    items(scoped.size) { index ->
-                        MediaPreview(scoped[index], Modifier.fillMaxWidth().aspectRatio(1f),
+                    items(scopedFolder.size) { index ->
+                        MediaPreview(scopedFolder[index], Modifier.fillMaxWidth().aspectRatio(1f),
                             ContentScale.Crop, 512)
                     }
                 }
