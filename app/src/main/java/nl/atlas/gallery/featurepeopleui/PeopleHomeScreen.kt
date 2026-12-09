@@ -81,10 +81,9 @@ import nl.atlas.gallery.featurepeopleui.PeopleSortEntry
 import java.util.Locale
 
 /**
- * People tab in Samsung Gallery style (#516, #643, OWNER_INTENT): the slim
- * shared header, a thin progress line under it while a scan runs, then only
- * a 3-column grid of round face crops with names, or a plain empty state.
- * No banners, status text, free buttons or import blocks. ⋮ holds People
+ * People home: quiet scan status and photo-first named rows from host-owned
+ * current-grant Collections projections, with neutral fallbacks when unavailable.
+ * No invented faces, scans, or import blocks. ⋮ holds People
  * actions only (sort, Hidden, discover and review); pause/resume, the
  * Monochrome Studio import, visual index and People numbers live in Settings
  * (#643, #664).
@@ -318,7 +317,7 @@ private fun PeopleSortSheet(
                             onSelect(option)
                             onDismiss()
                         }.testTag("atlas-people-sort-${key.name}-${if (descending) "desc" else "asc"}")
-                            .padding(horizontal = 24.dp, vertical = 7.dp),
+                            .padding(horizontal = 24.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         RadioButton(selected = selected == option, onClick = null)
@@ -494,7 +493,7 @@ private fun NativeProfileTile(
                 contentDescription = peopleMediaCountContentDescription(tile.name, photoCount, videos, locale)
             }
             .testTag("atlas-native-person-album"),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(tile.name, modifier = Modifier.fillMaxWidth(),
@@ -532,7 +531,7 @@ private fun ProfileTile(
         modifier = modifier.clickable { onOpen(person.personId) }
             .then(semantics)
             .testTag("atlas-people-profile-${person.personId}"),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(person.name.ifBlank { "Add name" }, modifier = Modifier.fillMaxWidth(),
