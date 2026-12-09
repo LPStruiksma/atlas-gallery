@@ -30,10 +30,10 @@
 <path d="M946 998 Q996 946 1046 998" fill="#74839A"/>
 <text x="941" y="1087" font-family="Funnel Sans, Arial, sans-serif" font-size="71.39999999999999" font-weight="600" fill="#0E1030">Leo</text>
 <!-- Long person strip scrolls horizontally; this frame represents a later vertical scroll position, with the first people row shown above and All people in a second horizontal offset. -->
-<rect x="52" y="1120" width="550" height="136" rx="50" fill="#F2F3F8"/>
-<text x="78" y="1210" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#2639C9">All people</text>
-<text x="548" y="1210" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#2639C9">›</text>
-<text x="52" y="1355" font-family="Funnel Sans, Arial, sans-serif" font-size="78" font-weight="600" fill="#0E1030">Shortcuts</text>
+<rect x="52" y="1098" width="550" height="136" rx="50" fill="#F2F3F8"/>
+<text x="78" y="1188" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#2639C9">All people</text>
+<text x="548" y="1188" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#2639C9">›</text>
+<text x="52" y="1340" font-family="Funnel Sans, Arial, sans-serif" font-size="78" font-weight="600" fill="#0E1030">Shortcuts</text>
 <!-- Full-width stacked chips keep 200% labels contained; scroll exposes each row above the fixed bar. -->
 <rect x="52" y="1420" width="940" height="148" rx="62" fill="#F2F3F8"/>
 <text x="85" y="1519" font-family="Funnel Sans, Arial, sans-serif" font-size="66" fill="#0E1030">Videos</text>
