@@ -1949,6 +1949,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
     }
     var viewerUri by remember { mutableStateOf<String?>(null) }
+    var detailsFolderRoute by remember { mutableStateOf<AlbumRoute?>(null) }
     // AIE-3: persist only an explicit single-photo edit route and its private session token.
     // No gallery URI is submitted to a provider from state restoration or background scanning.
     var aiEditSourceUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2874,6 +2875,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }
         viewerUri = null
+        detailsFolderRoute = null
         viewerItems = null
         viewerAccessEpoch = -1L
         sharedPhotoOrigin = null
@@ -3701,6 +3703,24 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     val currentUri = viewerUri?.takeIf { viewerAllowed }
+    if (detailsFolderRoute != null && currentUri != null) {
+        val route = detailsFolderRoute!!
+        val scoped = rememberAsyncRoutedAlbumSelection(sorted, route)?.selected.orEmpty()
+        BackHandler { detailsFolderRoute = null }
+        AtlasDarkRoute {
+            Column(Modifier.fillMaxSize()) {
+                TextButton(onClick = { detailsFolderRoute = null }) { Text("Back to photo") }
+                Text(route.relativePath, style = MaterialTheme.typography.titleLarge)
+                LazyVerticalGrid(columns = GridCells.Adaptive(112.dp), modifier = Modifier.fillMaxSize()) {
+                    items(scoped.size) { index ->
+                        val record = scoped[index]
+                        MediaPreview(record, Modifier.fillMaxWidth().aspectRatio(1f), ContentScale.Crop, 512)
+                    }
+                }
+            }
+        }
+        return
+    }
     if (contextItems != null && currentUri != null) {
       // #662: the viewer stays dark whatever the phone's setting, as on Samsung.
       AtlasDarkRoute {
@@ -3717,6 +3737,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             contextItems, currentUri,
             timingProbe = PerformanceSession.viewerProbe(),
             onViewerTimingUpdated = PerformanceSession::updateViewer,
+            onOpenDetailsFolder = { photo ->
+                val actual = readGalleryMediaGrant(context)
+                val active = vm.publishedInventory.value
+                if (viewerAllowed && actual == grants &&
+                    active.epoch == viewerAccessEpoch && active.showable(actual) &&
+                    media.any { it.uri == photo.uri && it.volumeName == photo.volumeName &&
+                        it.relativePath == photo.relativePath } &&
+                    photo.relativePath.isNotBlank()) {
+                    detailsFolderRoute = AlbumRoute(photo.relativePath, AlbumMediaFilter.ALL, photo.volumeName)
+                }
+            },
             // Trash went through Android's own consent dialog; only RESULT_OK lands here.
             // Drop the photo from this viewer and show its neighbour, like Samsung does.
             onTrashed = { gone ->

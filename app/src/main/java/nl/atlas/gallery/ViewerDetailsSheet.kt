@@ -2,18 +2,32 @@ package nl.atlas.gallery
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 import android.provider.MediaStore
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ChevronRight
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -121,12 +135,26 @@ internal fun ViewerDetailsContent(
     photoPeople: ViewerPhotoPeople? = null,
     loadMetadata: Boolean = true,
     scrollState: ScrollState = rememberScrollState(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    actionsEnabled: Boolean = true,
+    onOpenFolder: ((MediaRecord) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val dimensionsReader = LocalViewerDimensionsReader.current
     val metadataReader = LocalViewerMetadataReader.current
     val facts = remember(media) { viewerDetailsFacts(media) }
+    val haptics = LocalHapticFeedback.current
+    fun copyValue(value: String) {
+        if (!actionsEnabled || value.isBlank()) return
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        try {
+            clipboard.setPrimaryClip(ClipData.newPlainText("Photo detail", value))
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+        } catch (failure: RuntimeException) {
+            android.util.Log.w("AtlasViewerDetails", "Clipboard write failed", failure)
+        }
+    }
     // #458: ordinary Details render at once; the AI marker is added in place
     // once app-private lineage confirms it. Any failure means no marker.
     val aiEditReader = LocalAiEditDetailsReader.current
@@ -189,28 +217,35 @@ internal fun ViewerDetailsContent(
                     },
                     style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.testTag("atlas-details-capture-date")
+                        .then(if (actionsEnabled) Modifier.combinedClickable(
+                            onClick = {}, onLongClick = { copyValue(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))) }) else Modifier)
                 )
                 Spacer(Modifier.height(16.dp))
             }
-            ViewerDetailRow("Name", facts.filename)
+            ViewerDetailRow("Name", facts.filename, actionsEnabled, ::copyValue)
             if (aiEdit?.editedWithAi == true) ViewerAiEditedRow()
             aiEdit?.group?.let { group ->
                 if (group.originalUri == media.uri) {
-                    ViewerDetailRow("AI versions (${group.editedUris.size})", "Saved AI edits")
+                    ViewerDetailRow("AI versions (${group.editedUris.size})", "Saved AI edits", actionsEnabled, ::copyValue)
                 } else {
-                    ViewerDetailRow("Edited from…", "Original photo (AI edit)")
+                    ViewerDetailRow("Edited from…", "Original photo (AI edit)", actionsEnabled, ::copyValue)
                 }
             }
-            facts.relativeFolder?.let { ViewerDetailRow("Path", it) }
-            facts.fileSize?.let { ViewerDetailRow("Size", it) }
+            facts.relativeFolder?.let { folder ->
+                ViewerDetailRow("Path", folder, actionsEnabled, ::copyValue,
+                    onOpen = if (actionsEnabled && onOpenFolder != null) {
+                        { onOpenFolder(media) }
+                    } else null)
+            }
+            facts.fileSize?.let { ViewerDetailRow("Size", it, actionsEnabled, ::copyValue) }
             val resolution = when {
                 displayedDimensions != null ->
                     "${displayedDimensions.width} × ${displayedDimensions.height}"
                 !queryFinished -> "Reading…"
                 else -> "Unavailable"
             }
-            ViewerDetailRow("Resolution", resolution)
-            viewerMegapixels(displayedDimensions)?.let { ViewerDetailRow("Megapixels", it) }
+            ViewerDetailRow("Resolution", resolution, actionsEnabled, ::copyValue)
+            viewerMegapixels(displayedDimensions)?.let { ViewerDetailRow("Megapixels", it, actionsEnabled, ::copyValue) }
 
             // #553 preserved: the same interactive People section and callbacks.
             photoPeople?.let { ViewerPhotoPeopleSection(media, it) }
@@ -219,22 +254,22 @@ internal fun ViewerDetailsContent(
                 Spacer(Modifier.height(12.dp))
                 Text("Camera details", style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.testTag("atlas-details-camera"))
-                cameraRows.forEach { ViewerDetailRow(it.label, it.value) }
+                cameraRows.forEach { ViewerDetailRow(it.label, it.value, actionsEnabled, ::copyValue) }
             }
             if (videoRows.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 Text("Video details", style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.testTag("atlas-details-video"))
-                videoRows.forEach { ViewerDetailRow(it.label, it.value) }
+                videoRows.forEach { ViewerDetailRow(it.label, it.value, actionsEnabled, ::copyValue) }
             }
             Spacer(Modifier.height(12.dp))
-            ViewerDetailRow("Type", facts.kind)
-            ViewerDetailRow("Album", facts.album)
+            ViewerDetailRow("Type", facts.kind, actionsEnabled, ::copyValue)
+            ViewerDetailRow("Album", facts.album, actionsEnabled, ::copyValue)
             facts.modifiedAtMillis?.let {
                 ViewerDetailRow("Date modified", remember(it) {
                     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
                         .format(Date(it))
-                })
+                }, actionsEnabled, ::copyValue)
             }
     }
 }
@@ -254,7 +289,9 @@ internal fun ViewerDetailsSurface(
     modifier: Modifier = Modifier,
     photoPeople: ViewerPhotoPeople? = null,
     loadMetadata: Boolean = true,
-    contentAlpha: () -> Float = { 1f }
+    contentAlpha: () -> Float = { 1f },
+    actionsEnabled: Boolean = true,
+    onOpenFolder: ((MediaRecord) -> Unit)? = null
 ) {
     MaterialTheme(colorScheme = darkGalleryColors, typography = MaterialTheme.typography,
         shapes = MaterialTheme.shapes) {
@@ -263,7 +300,8 @@ internal fun ViewerDetailsSurface(
                 .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
                 ViewerDetailsContent(media, photoPeople, loadMetadata,
                     modifier = Modifier.graphicsLayer { alpha = contentAlpha() }
-                        .testTag("atlas-details-content"))
+                        .testTag("atlas-details-content"),
+                    actionsEnabled = actionsEnabled, onOpenFolder = onOpenFolder)
             }
         }
     }
@@ -273,13 +311,39 @@ internal fun ViewerDetailsSurface(
 internal val VIEWER_DETAILS_GROUND = Color.Black
 
 @Composable
-private fun ViewerDetailRow(label: String, value: String) {
+private fun ViewerDetailRow(
+    label: String, value: String, actionsEnabled: Boolean = false,
+    onCopy: (String) -> Unit = {}, onOpen: (() -> Unit)? = null
+) {
+    val copy = actionsEnabled && value.isNotBlank()
     Column(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(3.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onOpen != null) {
+                Icon(Icons.Outlined.Folder, contentDescription = null,
+                    modifier = Modifier.padding(end = 8.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(value, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f, fill = false)
+                    .then(if (copy) Modifier.combinedClickable(
+                        onClick = {}, onLongClick = { onCopy(value) })
+                        .semantics { onLongClick(label = "Copy") { onCopy(value); true } }
+                    else Modifier)
+                    .testTag("atlas-details-value-$label"))
+            if (onOpen != null) {
+                IconButton(onClick = onOpen, modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .semantics { contentDescription = "Open folder" }
+                    .testTag("atlas-details-open-folder")) {
+                    Icon(Icons.AutoMirrored.Filled.ChevronRight,
+                        contentDescription = null)
+                }
+            }
+        }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
