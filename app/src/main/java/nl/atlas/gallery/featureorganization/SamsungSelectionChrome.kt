@@ -27,6 +27,8 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.LibraryAdd
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -134,6 +136,11 @@ fun SamsungSelectionTopBar(
 /** One entry of the selection bar's More menu, in Samsung's wording. */
 data class SelectionMoreAction(val label: String, val testTag: String, val onClick: () -> Unit)
 
+/** ORG-2 (#1568): list actions that take the pill's direct place and never sit in More. */
+const val SELECTION_ADD_TO_ALBUM_TAG = "atlas-selection-add-to-album"
+const val SELECTION_REMOVE_FROM_ALBUM_TAG = "atlas-selection-remove-from-album"
+private val DIRECT_ONLY_TAGS = setOf(SELECTION_ADD_TO_ALBUM_TAG, SELECTION_REMOVE_FROM_ALBUM_TAG)
+
 /**
  * #17 floating selection action pill, replacing Material's full-width NavigationBar.
  * Match the main gallery pill: centered rounded surface, 12 dp edge minimum,
@@ -169,11 +176,15 @@ fun SamsungSelectionBottomBar(
         // Tablet layouts stay compact; narrow phones divide available width
         // equally among the actual actions rather than overflowing the edge.
         val pillWidth = minOf(maxWidth, 360.dp)
-        val directTransfer = moreActions.firstOrNull { it.testTag == "atlas-selection-copy-to-album" }
+        // ORG-2 (#1568): Add to album (or Remove inside an album) takes the
+        // direct place and stays out of More. Without it, the common Copy path.
+        val listAction = moreActions.firstOrNull { it.testTag in DIRECT_ONLY_TAGS }
+        val directTransfer = listAction
+            ?: moreActions.firstOrNull { it.testTag == "atlas-selection-copy-to-album" }
             ?: moreActions.firstOrNull { it.testTag == "atlas-selection-move-to-album" }
         // Keep both Copy and Move available from More for existing navigation
-        // and accessibility, while the direct action offers the common Copy path.
-        val overflowActions = moreActions
+        // and accessibility, while the direct action offers the common path.
+        val overflowActions = moreActions.filter { it !== listAction }
         Surface(
             modifier = Modifier.width(pillWidth).height(AtlasTabPillHeight)
                 .testTag("atlas-selection-pill"),
@@ -193,8 +204,17 @@ fun SamsungSelectionBottomBar(
                     "Delete", Icons.Outlined.Delete, active, "atlas-selection-trash",
                     onTrash, Modifier.weight(1f))
                 if (directTransfer != null) SelectionPillAction(
-                    if (directTransfer.testTag == "atlas-selection-move-to-album") "Move" else "Copy",
-                    Icons.Outlined.ContentCopy,
+                    when (directTransfer.testTag) {
+                        SELECTION_ADD_TO_ALBUM_TAG -> "Add to album"
+                        SELECTION_REMOVE_FROM_ALBUM_TAG -> "Remove"
+                        "atlas-selection-move-to-album" -> "Move"
+                        else -> "Copy"
+                    },
+                    when (directTransfer.testTag) {
+                        SELECTION_ADD_TO_ALBUM_TAG -> Icons.Outlined.LibraryAdd
+                        SELECTION_REMOVE_FROM_ALBUM_TAG -> Icons.Outlined.RemoveCircleOutline
+                        else -> Icons.Outlined.ContentCopy
+                    },
                     active, "atlas-selection-transfer",
                     directTransfer.onClick, Modifier.weight(1f))
                 if (onFavourite != null && directTransfer == null) SelectionPillFavourite(
