@@ -47,6 +47,7 @@ import nl.atlas.gallery.featureorganization.toggleGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -244,6 +245,8 @@ fun AtlasTimelineGallery(
     /** Tests and screenshots: keep the fast-scroll handle shown and grabbable. */
     fastScrollAlwaysShown: Boolean = false,
     mediaSort: nl.atlas.gallery.MediaSort? = null,
+    /** Launch the exact source-ordered range behind a displayed month header. */
+    onDeclutterMonth: ((TimelineSlot.Header, List<MediaRecord>) -> Unit)? = null,
     /**
      * BRAND-L8 (#661): Pictures shows LARGE and MEDIUM as real-shape day rows,
      * so a pinch or TalkBack step onto them goes through
@@ -1055,22 +1058,27 @@ fun AtlasTimelineGallery(
                         when (slot) {
                             is TimelineSlot.Header -> {
                                 val selectingNow = selectedMediaUris != null && onSelectionChange != null
+                                val reviewableMonth = !selectingNow && onDeclutterMonth != null &&
+                                    slot.stableKey.startsWith("header:MONTH:")
                                 // T6: the circle fills by itself once every item is selected.
                                 val groupChecked = selectingNow && groupFullySelected(
                                     slot.firstMediaIndex, slot.mediaCount,
                                     selectedMediaUris.orEmpty()) { items.getOrNull(it)?.uri }
                                 Row(
                                     Modifier.fillMaxWidth().height(with(localDensity) { headerHeightPx.toDp() })
-                                        .then(if (selectingNow) Modifier.clickable(
-                                            role = Role.Checkbox,
-                                            onClickLabel = if (groupChecked) "Deselect ${slot.label}"
-                                                else "Select ${slot.label}"
-                                        ) {
-                                            val current = selectionCurrent ?: return@clickable
-                                            selectionChangeCurrent?.invoke(toggleGroup(
-                                                slot.firstMediaIndex, slot.mediaCount, current
-                                            ) { items.getOrNull(it)?.uri })
-                                        }.semantics { selected = groupChecked } else Modifier)
+                                        .then(when {
+                                            selectingNow -> Modifier.clickable(
+                                                role = Role.Checkbox,
+                                                onClickLabel = if (groupChecked) "Deselect ${slot.label}"
+                                                    else "Select ${slot.label}"
+                                            ) {
+                                                val current = selectionCurrent ?: return@clickable
+                                                selectionChangeCurrent?.invoke(toggleGroup(
+                                                    slot.firstMediaIndex, slot.mediaCount, current
+                                                ) { items.getOrNull(it)?.uri })
+                                            }.semantics { selected = groupChecked }
+                                            else -> Modifier
+                                        })
                                         .padding(start = 8.dp)
                                         .testTag("atlas-timeline-header-${slot.stableKey}"),
                                     verticalAlignment = Alignment.CenterVertically
@@ -1079,7 +1087,35 @@ fun AtlasTimelineGallery(
                                         SelectionCheckCircle(groupChecked, size = 20, onPage = true)
                                         Spacer(Modifier.width(8.dp))
                                     }
-                                    Text(slot.label, style = MaterialTheme.typography.titleSmall)
+                                    Text(slot.label, modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.titleSmall)
+                                    if (reviewableMonth) {
+                                        // Only this label opens Declutter, so a stray tap on the
+                                        // month row never starts a review. The row keeps its 42 dp
+                                        // planned height (timeline geometry is unchanged); Compose
+                                        // extends this target's touch bounds to 48 dp.
+                                        Box(
+                                            Modifier.fillMaxHeight()
+                                                .clickable(
+                                                    role = Role.Button,
+                                                    onClickLabel = "Review ${slot.label} with Declutter"
+                                                ) {
+                                                    val end = slot.firstMediaIndex + slot.mediaCount
+                                                    if (slot.firstMediaIndex >= 0 && slot.mediaCount > 0 &&
+                                                        end <= items.size) {
+                                                        onDeclutterMonth?.invoke(
+                                                            slot, items.subList(slot.firstMediaIndex, end))
+                                                    }
+                                                }
+                                                .padding(horizontal = 16.dp)
+                                                .testTag("atlas-timeline-declutter-${slot.stableKey}"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("Review",
+                                                color = MaterialTheme.colorScheme.primary,
+                                                style = MaterialTheme.typography.labelLarge)
+                                        }
+                                    }
                                 }
                             }
                             is TimelineSlot.Media -> {
