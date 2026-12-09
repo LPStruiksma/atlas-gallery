@@ -902,6 +902,7 @@ PY
         echo "===== selected frame will be recorded below ====="
       } >> "$diag_file"
       selected=
+      note=
       frame_notes=
       if [[ "$launch_failed" == 0 ]]; then
         for frame in $(seq 1 16); do
