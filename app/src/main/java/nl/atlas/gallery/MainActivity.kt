@@ -1533,6 +1533,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var gesturesOpen by rememberSaveable { mutableStateOf(false) }
     val gestureTips = remember(context) { GestureTips.from(context) }
     var gestureTipTick by remember { mutableLongStateOf(0L) }
+    var foregroundTipStartMs by remember { mutableLongStateOf(0L) }
     var displayedGestureTip by remember { mutableStateOf<GestureTips.Kind?>(null) }
     var galleryEntries by remember { mutableIntStateOf(0) }
     fun completeGesture(kind: GestureTips.Kind) {
@@ -1544,7 +1545,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
-                    gestureTips.foreground(SystemClock.elapsedRealtime())
+                    foregroundTipStartMs = SystemClock.elapsedRealtime()
+                    gestureTips.foreground(foregroundTipStartMs)
                     galleryEntries = 0
                     displayedGestureTip = null
                     gestureTipTick++
@@ -4099,7 +4101,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (tipScreen == null || tipBlocked || selectionResults.current != null) return@LaunchedEffect
         val now = SystemClock.elapsedRealtime()
         if (gestureTips.choose(listOf(tipScreen), now, true, tipBlocked) == null) {
-            delay(60_000L)
+            delay((60_000L - (now - foregroundTipStartMs)).coerceAtLeast(0L))
         }
         displayedGestureTip = gestureTips.choose(
             listOf(tipScreen), SystemClock.elapsedRealtime(), true, tipBlocked)
