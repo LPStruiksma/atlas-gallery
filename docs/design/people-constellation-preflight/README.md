@@ -2,7 +2,7 @@
 
 **Unit:** [#1773](https://github.com/LPStruiksma/atlas-gallery/issues/1773) · **Stage:** pre-build only · **Viewport:** 1080 × 2340 SVG frames (portrait S24+ target) · **Latitude:** open.
 
-**Source:** [signature-idea target](https://github.com/LPStruiksma/atlas-gallery/pull/1778), `02-people-constellation.jpg`. The embedded image comes entirely from its Lorem Picsum/Unsplash stock-photo design target; the names and counts are fictional. Portraits in these preflight compositions are crops of that already-licensed source. No private images, face embeddings or real records. SVGs are self-contained and use one embedded sample image per frame.
+**Source:** [signature-idea target](https://github.com/LPStruiksma/atlas-gallery/pull/1778), `02-people-constellation.jpg`. The embedded image comes entirely from its Lorem Picsum/Unsplash stock-photo design target; the names and counts are fictional. The first frame set used crops of that board, which contain baked-in rings and backgrounds; replacement frames must use independent clean stock images and not reuse board crops. No private images, face embeddings or real records. SVGs must be self-contained with appropriately clipped independent images; pair photos must depict both named people, not a collage of other portrait nodes.
 
 ## Review evidence
 
@@ -38,9 +38,11 @@ These are **drawn visual specifications, not Android screenshots**. Real device/
 ## Design choices requiring independent Review
 
 - Constellation is exploratory, not a substitute for the ordinary grid or an unexplained relationship ranking.
-- Initial design board used a visible explanatory tagline; inspect whether that conflicts with Quiet Frame's no-explanatory-banner intent.
-- Selection needs the **held sphere with white halo**, not an arbitrary blue ring; the prototype shows the position but does not prove final component compliance.
-- The 200% frame illustrates dense typography but is **not evidence of overflow correctness**; require re-layout after preflight verdict.
+- Do not use the explanatory tagline: Quiet Frame excludes new explanatory banners. Let the pair count and accessible order communicate proximity.
+- Selection must use an **ordered lapis held sphere with a 2 dp white halo**, without lapis outlines around unselected portraits.
+- The 200% frame must enlarge all textual content, keep all seven identities available via an ordered scrollable-list fallback, and demonstrate the pair sheet with reachable actions.
 - The dark source board assumes a black canvas; light frame is a proposed adaptation to approved light tokens and needs explicit contrast scrutiny.
+
+**Review correction contract:** Each frame keeps the Collections white active pill, search sphere and grid/constellation switch; the pair result grid uses actual photo-shaped tiles; index loading uses sphere-on-arc. Independent Review must visually render and compare all frames, not infer compliance from this written contract. Six design findings remain recorded in [the review receipt](https://github.com/LPStruiksma/atlas-gallery/pull/1780#issuecomment-7567566804) until new frames are independently accepted.
 
 **Verification:** no Android implementation, local tests or emulator job were run in this design-only turn. The later implementation must supply synthetic JVM co-occurrence/stability tests and exact-head `emulator:run` evidence with the full state matrix. 
