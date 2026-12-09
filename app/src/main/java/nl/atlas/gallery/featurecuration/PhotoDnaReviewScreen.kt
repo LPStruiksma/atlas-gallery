@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -57,11 +59,12 @@ internal fun PhotoDnaReviewScreen(
     /** Provenance is display-only and never enters duplicate/Trash review. */
     provenance: List<AiEditProvenanceGroup> = emptyList(),
     provenanceThumbnail: @Composable (String, Modifier) -> Unit = { _, _ -> },
-    onOpenProvenancePhoto: (String) -> Unit = {}
+    onOpenProvenancePhoto: (String) -> Unit = {},
+    listState: LazyListState = rememberLazyListState()
 ) {
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("photo-dna-list"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
+        state = listState, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (provenance.isNotEmpty()) item(key = "ai-heading") {
             Text("AI edits (${provenance.size})", style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.testTag("photo-dna-provenance-heading"))
         }

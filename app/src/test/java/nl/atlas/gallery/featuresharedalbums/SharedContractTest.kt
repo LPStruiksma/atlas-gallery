@@ -231,4 +231,86 @@ class SharedContractTest {
         assertEquals("10", diagnostic.entries.toMap()["revision"])
         assertFalse(diagnostic.toString().contains("secret-value"))
     }
+
+    @Test fun terminalFailureBindsCurrentRequestWithoutGrantingAuthority() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        val cmd = session.command(null, Kind.CREATE, "terminal", null, Payload(title = "Trips"))!!
+        val first = session.reserveTerminal(cmd)!!
+        assertFalse(session.admitOutcome(cmd))
+        val changed = cmd.copy(payload = Payload(title = "Other"))
+        assertNull(session.reserveTerminal(changed))
+        val second = session.reserveTerminal(cmd)!!
+        val denied = CommandOutcome(cmd, CommandStatus.DENIED, null)
+        assertFalse(session.admitTerminal(first, denied))
+        assertFalse(session.admitTerminal(second, denied.copy(command = changed)))
+        assertFalse(session.admitTerminal(second, denied.copy(status = CommandStatus.SUCCEEDED)))
+        assertTrue(session.admitTerminal(second, denied))
+        assertFalse(session.admitTerminal(second, denied))
+        assertFalse(session.admitOutcome(cmd))
+    }
+
+    @Test fun terminalFailureCannotSurviveScopeOrAccountInvalidation() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        assertTrue(session.publish(session.beginRead(album)!!, snapshot()))
+        val cmd = session.command(album, Kind.CLOSE, "close", "10", Payload())!!
+        val request = session.reserveTerminal(cmd)!!
+        val error = CommandOutcome(cmd, CommandStatus.ERROR, null)
+        session.invalidate(album, Availability.OFFLINE)
+        assertFalse(session.admitTerminal(request, error))
+        val create = session.command(null, Kind.CREATE, "new", null, Payload(title = "New"))!!
+        val pending = session.reserveTerminal(create)!!
+        session.switchAccount(null)
+        session.switchAccount(alice)
+        assertFalse(session.admitTerminal(pending, CommandOutcome(create, CommandStatus.OFFLINE, null)))
+        assertNull(session.reserveTerminal(create))
+    }
+
+    @Test fun terminalFailureAndOrdinaryAuthorityRemainSeparate() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        val cmd = session.command(null, Kind.CREATE, "create-fenced", null, Payload(title = "Trips"))!!
+        val request = session.reserveTerminal(cmd)!!
+        val authority = Authority(alice, null, null, Role.NONMEMBER, null,
+            providerAllows = true, authorizedPayload = cmd.payload)
+        assertFalse(session.admitOutcome(cmd))
+        assertEquals(Decision.ALLOW, session.authorize(cmd, authority))
+        assertTrue(session.admitOutcome(cmd))
+        assertFalse(session.admitTerminal(request, CommandOutcome(cmd, CommandStatus.SUCCEEDED, "11")))
+    }
+
+    @Test fun authorizedTerminalSuccessConsumesExactRequest() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        val cmd = session.command(null, Kind.CREATE, "success-once", null, Payload(title = "Trips"))!!
+        val first = session.reserveTerminal(cmd)!!
+        val second = session.reserveTerminal(cmd)!!
+        val authority = Authority(alice, null, null, Role.NONMEMBER, null,
+            providerAllows = true, authorizedPayload = cmd.payload)
+        val result = CommandOutcome(cmd, CommandStatus.SUCCEEDED, "11")
+        assertFalse(session.admitAuthorized(second, result))
+        assertEquals(Decision.ALLOW, session.authorize(cmd, authority))
+        assertFalse(session.admitAuthorized(first, result))
+        assertTrue(session.admitAuthorized(second, result))
+        assertFalse(session.admitAuthorized(second, result))
+    }
+
+    @Test fun recoveredReceiptRequiresFreshPublishedScopeAndNeverSetsAllow() {
+        val session = SharedSession()
+        session.switchAccount(alice)
+        val create = session.command(null, Kind.CREATE, "recover-create", null, Payload(title = "Trips"))!!
+        val request = session.reserveTerminal(create)!!
+        val recovered = CommandOutcome(create, CommandStatus.SUCCEEDED, "original")
+        assertFalse(session.admitRecovered(request, recovered, album, "current"))
+        assertTrue(session.publish(session.beginRead(album)!!, snapshot(revision = "current")))
+        assertFalse(session.admitRecovered(request, recovered, album, "old"))
+        assertFalse(session.admitRecovered(request, recovered, other, "current"))
+        assertTrue(session.admitRecovered(request, recovered, album, "current"))
+        assertFalse(session.admitOutcome(create))
+        assertFalse(session.admitRecovered(request, recovered, album, "current"))
+        val next = session.reserveTerminal(create)!!
+        session.beginRead(album)
+        assertFalse(session.admitRecovered(next, recovered, album, "current"))
+    }
 }
