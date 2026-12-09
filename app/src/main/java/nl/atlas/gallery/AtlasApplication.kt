@@ -28,7 +28,7 @@ class AtlasApplication : Application() {
                 runCatching { PerformanceSession.restoreSaved() }
             }
             registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-                override fun onActivityPaused(activity: android.app.Activity) = PerformanceSession.flush()
+                override fun onActivityPaused(activity: android.app.Activity) = PerformanceSession.flushOnPause()
                 override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) = Unit
                 override fun onActivityStarted(activity: android.app.Activity) = Unit
                 override fun onActivityResumed(activity: android.app.Activity) = Unit
