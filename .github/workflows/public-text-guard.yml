@@ -142,8 +142,13 @@ jobs:
           # replacing a pending event therefore cannot hide an older comment.
           gh api "repos/$REPO/issues/$NUMBER" > "$RUNNER_TEMP/item.json"
           gh api --paginate --slurp "repos/$REPO/issues/$NUMBER/comments?per_page=100" > "$RUNNER_TEMP/comments.json"
-          gh api --paginate --slurp "repos/$REPO/pulls/$NUMBER/reviews?per_page=100" > "$RUNNER_TEMP/reviews.json" || echo '[]' > "$RUNNER_TEMP/reviews.json"
-          gh api --paginate --slurp "repos/$REPO/pulls/$NUMBER/comments?per_page=100" > "$RUNNER_TEMP/review-comments.json" || echo '[]' > "$RUNNER_TEMP/review-comments.json"
+          if python3 -c 'import json,sys; sys.exit(0 if "pull_request" in json.load(open(sys.argv[1])) else 1)' "$RUNNER_TEMP/item.json"; then
+            gh api --paginate --slurp "repos/$REPO/pulls/$NUMBER/reviews?per_page=100" > "$RUNNER_TEMP/reviews.json"
+            gh api --paginate --slurp "repos/$REPO/pulls/$NUMBER/comments?per_page=100" > "$RUNNER_TEMP/review-comments.json"
+          else
+            printf '[]\\n' > "$RUNNER_TEMP/reviews.json"
+            printf '[]\\n' > "$RUNNER_TEMP/review-comments.json"
+          fi
           python3 - "$RUNNER_TEMP" <<'PY'
           import json, pathlib, sys
           base = pathlib.Path(sys.argv[1])
