@@ -55,7 +55,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: atlas-android-${{ github.workflow }}-${{ github.ref }}
+  group: atlas-android-${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   build:
