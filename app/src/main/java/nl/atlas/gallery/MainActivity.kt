@@ -1779,6 +1779,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var ratioLayout by remember { mutableStateOf<RatioLayout?>(null, referentialEqualityPolicy()) }
     var ratioEpoch by remember { mutableLongStateOf(-1L) }
+    // The catalogue epoch the current Pictures ratio plan was made for (#1641).
+    var ratioCatalogueEpoch by remember { mutableLongStateOf(-1L) }
     var pendingRatioAnchor by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var pendingRatioReturn by remember {
         mutableStateOf<PendingViewerReturn?>(null, referentialEqualityPolicy())
@@ -2705,10 +2707,21 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     LaunchedEffect(CatalogSourceKey(visible), publishedGallery.epoch) {
-        if (ratioCatalog !== visible || ratioEpoch != publishedGallery.epoch) {
+        if (albumRoute == null && ratioLayout != null && ratioCatalog === visible &&
+            ratioEpoch != publishedGallery.epoch && ratioCatalogueEpoch >= 0L &&
+            ratioCatalogueEpoch == publishedGallery.catalogueEpoch) {
+            // #1641: an unchanged, grant-identical scan bumps the publication
+            // epoch but keeps catalogueEpoch (same items, same grant), and the
+            // Pictures ratio plan is keyed on catalogueEpoch, so it never calls
+            // onLayoutReady again. Re-stamp the still-valid plan instead of
+            // clearing it; clearing left ratioEpoch at -1 and silently refused
+            // every Square grid / pinch request after a rescan.
+            ratioEpoch = publishedGallery.epoch
+        } else if (ratioCatalog !== visible || ratioEpoch != publishedGallery.epoch) {
             ratioLayout = null
             ratioCatalog = null
             ratioEpoch = -1L
+            ratioCatalogueEpoch = -1L
             pendingRatioAnchor = null
         }
     }
@@ -4826,6 +4839,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         ratioLayout = ready
                                         ratioCatalog = visible
                                         ratioEpoch = publishedGallery.epoch
+                                        ratioCatalogueEpoch = publishedGallery.catalogueEpoch
                                     }
                                 )
                             }

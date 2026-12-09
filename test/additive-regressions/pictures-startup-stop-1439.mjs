@@ -501,3 +501,16 @@ test('always-on #1045 probe keeps tile draws cheap and startup logs debug-only',
   assert.match(host, /if \(debugWitness\) Log\.i\("ATLAS_PERF_A1",\s*"event=cached_draw pid=\$\{android\.os\.Process\.myPid\(\)\} confirmed_by_ticket=/);
   assert.match(rows, /if \(epoch == publicationEpoch && planDrawLogged\.compareAndSet/);
 });
+
+test('an unchanged rescan re-stamps the Pictures ratio plan instead of clearing it', () => {
+  // ui-choice MEDIUM -> SMALL timed out on cdee71a7 (run 48301407228 attempt 2):
+  // the plan is keyed on catalogueEpoch, so after an unchanged scan nothing
+  // called onLayoutReady and ratioEpoch stayed -1, refusing the Square grid request.
+  const host = main();
+  const effect = host.slice(host.indexOf('LaunchedEffect(CatalogSourceKey(visible), publishedGallery.epoch) {'),
+    host.indexOf('val albumCards = rememberAsyncAlbumCards('));
+  assert.match(effect, /albumRoute == null && ratioLayout != null && ratioCatalog === visible &&/);
+  assert.match(effect, /ratioCatalogueEpoch == publishedGallery\.catalogueEpoch\)\s*\{[\s\S]*?ratioEpoch = publishedGallery\.epoch\s*\} else if/);
+  assert.match(effect, /ratioCatalogueEpoch = -1L/);
+  assert.match(host, /ratioEpoch = publishedGallery\.epoch\s+ratioCatalogueEpoch = publishedGallery\.catalogueEpoch/);
+});
