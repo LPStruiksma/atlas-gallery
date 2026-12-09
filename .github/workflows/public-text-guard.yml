@@ -146,8 +146,8 @@ jobs:
             gh api --paginate --slurp "repos/$REPO/pulls/$NUMBER/reviews?per_page=100" > "$RUNNER_TEMP/reviews.json"
             gh api --paginate --slurp "repos/$REPO/pulls/$NUMBER/comments?per_page=100" > "$RUNNER_TEMP/review-comments.json"
           else
-            printf '[]\\n' > "$RUNNER_TEMP/reviews.json"
-            printf '[]\\n' > "$RUNNER_TEMP/review-comments.json"
+            echo '[]' > "$RUNNER_TEMP/reviews.json"
+            echo '[]' > "$RUNNER_TEMP/review-comments.json"
           fi
           python3 - "$RUNNER_TEMP" <<'PY'
           import json, pathlib, sys
@@ -203,3 +203,4 @@ jobs:
           PY
           gh api "repos/$REPO/issues/$NUMBER/comments" -F "body=@$RUNNER_TEMP/comment.md" > /dev/null
           gh api "repos/$REPO/issues/$NUMBER/labels" -f "labels[]=leak-check" > /dev/null
+          exit 1
