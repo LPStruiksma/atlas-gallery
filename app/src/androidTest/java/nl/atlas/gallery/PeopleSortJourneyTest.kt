@@ -109,10 +109,9 @@ class PeopleSortJourneyTest {
                 }
             }
         }
-        compose.runOnIdle {
-            assertEquals(48, people.size)
-            listState!!.requestScrollToItem(9)
-        }
+        compose.runOnIdle { assertEquals(48, people.size) }
+        compose.onNodeWithTag("atlas-people-home").assertExists()
+        compose.runOnIdle { listState!!.requestScrollToItem(9) }
         compose.waitForIdle()
         var before = -1
         var offset = -1
