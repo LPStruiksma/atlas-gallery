@@ -1,0 +1,317 @@
+package nl.atlas.gallery.featurecollections
+
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
+import nl.atlas.gallery.MediaRecord
+import kotlin.coroutines.coroutineContext
+
+/**
+ * One catalogue the runtime may resolve against. [source] is the exact
+ * published object; a snapshot is only ever shown for that same object, so a
+ * stale result never appears for a newer catalogue or a narrower grant.
+ */
+class CollectionsCatalogue(
+    val source: Any,
+    val epoch: Long,
+    val records: List<MediaRecord>,
+    val scope: MediaCatalogueScope
+)
+
+/** What albums show for one catalogue. Immutable. */
+class CollectionsSnapshot(
+    val source: Any,
+    val epoch: Long,
+    val collections: List<AtlasCollection>,
+    val views: Map<Long, CollectionView>,
+    val counts: LedgerCounts,
+    val resolveMillis: Long,
+    val catalogueSize: Int
+) {
+    /** The snapshot for exactly [current], or null while a newer one is being computed. */
+    fun takeIfFor(current: Any?): CollectionsSnapshot? = takeIf { current != null && source === current }
+}
+
+/** Aggregate counts only: no names, paths, rows or uids. */
+data class CollectionsDiagnostics(
+    val collections: Int = 0,
+    val refs: Int = 0,
+    val memberships: Int = 0,
+    val unresolved: Map<String, Int> = emptyMap(),
+    val withoutFingerprint: Int = 0,
+    val fingerprintsTaken: Int = 0,
+    val fingerprintFailures: Int = 0,
+    val replacedFound: Int = 0,
+    val lastResolveMillis: Long? = null,
+    val lastCatalogueSize: Int? = null,
+    val resolves: Int = 0
+)
+
+/** Platform edges, so the runtime itself runs on the JVM in tests. */
+interface CollectionsEnvironment {
+    /** True when a ledger file exists. No album ever made: nothing to do, nothing opened. */
+    fun ledgerExists(): Boolean
+    fun openLedger(): CollectionLedger
+    /** Byte view this process reads in right now. */
+    fun currentView(): MediaByteView
+    /** Bounded sample read; null when unreadable now (reason logged by the implementation). */
+    fun fingerprint(record: MediaRecord, view: MediaByteView, checkActive: () -> Unit): MediaFingerprint?
+    /** Background byte reads are allowed: app in the foreground, or charging. */
+    fun mayReadInBackground(): Boolean
+    fun elapsedMillis(): Long
+}
+
+/**
+ * ORG-1 (#1567): keeps albums following their photos while Atlas runs.
+ *
+ * - Does nothing, and opens nothing, until an album exists.
+ * - On each published catalogue: resolve every reference off the main
+ *   thread, store what was proven, publish an immutable snapshot tied to that
+ *   catalogue. A newer catalogue cancels the work for an older one.
+ * - Afterwards, in small batches: take the bounded fingerprint of references
+ *   that have none, and check once the bytes of references that were accepted
+ *   only by folder, name and signature after a provider change. A mismatch
+ *   turns the reference into a choice, never a silent keep.
+ * No whole-library hashing: only album members are ever read.
+ */
+class CollectionsRuntime(
+    private val environment: CollectionsEnvironment,
+    /** Owner lifetime (the gallery view model). Cancelling it stops all work. */
+    private val scope: CoroutineScope,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val batchSize: Int = FINGERPRINT_BATCH,
+    private val pauseMillis: Long = FINGERPRINT_PAUSE_MS
+) {
+    private val _snapshot = MutableStateFlow<CollectionsSnapshot?>(null)
+    val snapshot: StateFlow<CollectionsSnapshot?> = _snapshot.asStateFlow()
+
+    @Volatile private var diagnostics = CollectionsDiagnostics()
+    fun diagnostics(): CollectionsDiagnostics = diagnostics
+
+    private val lock = Any()
+    private var ledger: CollectionLedger? = null
+    @Volatile private var latest: CollectionsCatalogue? = null
+    @Volatile private var background: Job? = null
+    @Volatile private var following: Job? = null
+    @Volatile private var closed = false
+    /** One refresh at a time: a resolution from an older catalogue is never applied after a newer one. */
+    private val refreshing = Mutex()
+
+    /** Follows [catalogues]; null items (nothing showable) are skipped. A newer item cancels older work. */
+    fun follow(catalogues: Flow<CollectionsCatalogue?>): Job = scope.launch(dispatcher) {
+        catalogues.collectLatest { catalogue -> if (catalogue != null) refresh(catalogue) }
+    }.also { following = it }
+
+    /** Resolves against [catalogue] and publishes its snapshot. Also the entry point after an album change. */
+    suspend fun refresh(catalogue: CollectionsCatalogue) = withContext(dispatcher) {
+        latest = catalogue
+        refreshing.withLock { refreshLocked(catalogue) }
+    }
+
+    private suspend fun refreshLocked(catalogue: CollectionsCatalogue) {
+        // A newer catalogue arrived while this one waited for the lock.
+        if (latest !== catalogue || closed) return
+        background?.cancelAndJoinQuietly()
+        val ledger = ledgerOrNull() ?: return
+        val context = coroutineContext
+        val started = environment.elapsedMillis()
+        val stored = ledger.refs()
+        val checked = stored.indices.filterTo(HashSet()) { stored[it].isSetAsideAsReplaced }
+        val view = environment.currentView()
+        val resolutions = MediaRefResolver.resolve(
+            refs = stored.map { it.ref },
+            catalogue = catalogue.records,
+            scope = catalogue.scope,
+            fingerprintOf = { record, wanted ->
+                if (wanted != view) null else environment.fingerprint(record, wanted) { context.ensureActive() }
+            },
+            checkActive = { context.ensureActive() },
+            byteChecked = checked
+        )
+        context.ensureActive()
+        ledger.applyResolutions(stored, resolutions)
+        val byRef = HashMap<Long, MediaRefResolution>(stored.size * 2)
+        val rowChecks = ArrayList<Long>()
+        for (index in stored.indices) {
+            val resolution = resolutions[index]
+            byRef[stored[index].id] = resolution
+            val acceptedWithoutBytes = resolution.evidence == MediaRefEvidence.ROW_CONFIRMED ||
+                resolution.evidence == MediaRefEvidence.PATH_AND_SIGNATURE
+            if (acceptedWithoutBytes && stored[index].ref.fingerprint != null && index !in checked)
+                rowChecks.add(stored[index].id)
+        }
+        val resolveMillis = environment.elapsedMillis() - started
+        diagnostics = diagnostics.copy(resolves = diagnostics.resolves + 1,
+            lastResolveMillis = resolveMillis, lastCatalogueSize = catalogue.records.size)
+        publish(ledger, catalogue, byRef, resolveMillis)
+        background = scope.launch(dispatcher) { backgroundPass(ledger, catalogue, rowChecks, byRef) }
+    }
+
+    /**
+     * ORG-2 (#1568): one album change. Opens the ledger (creating it on the
+     * first album), runs [change], then republishes against the latest
+     * catalogue so every screen sees the change. Writes rows only: no file is
+     * read, copied, moved or deleted. Null when the runtime is closed.
+     */
+    suspend fun <T> edit(change: (CollectionLedger) -> T): T? = withContext(dispatcher) {
+        refreshing.withLock {
+            val ledger = ledgerForWrite() ?: return@withLock null
+            val result = change(ledger)
+            latest?.let { refreshLocked(it) }
+            result
+        }
+    }
+
+    private fun ledgerForWrite(): CollectionLedger? = synchronized(lock) {
+        if (closed) return null
+        ledger ?: environment.openLedger().also { ledger = it }
+    }
+
+    private suspend fun Job.cancelAndJoinQuietly() { cancel(); join() }
+
+    private fun ledgerOrNull(): CollectionLedger? = synchronized(lock) {
+        if (closed) return null
+        ledger ?: if (environment.ledgerExists()) environment.openLedger().also { ledger = it } else null
+    }
+
+    /**
+     * Builds every album's view from the one resolve pass in [byRef]. A
+     * reference added after that pass is resolved on its row only (no reads).
+     */
+    private suspend fun publish(
+        ledger: CollectionLedger,
+        catalogue: CollectionsCatalogue,
+        byRef: Map<Long, MediaRefResolution>,
+        resolveMillis: Long
+    ) {
+        val context = coroutineContext
+        val collections = ledger.collections()
+        val views = HashMap<Long, CollectionView>(collections.size * 2)
+        for (collection in collections) {
+            context.ensureActive()
+            val members = ledger.members(collection.id)
+            val unknown = members.filter { it.stored.id !in byRef }
+            val late = if (unknown.isEmpty()) emptyMap() else {
+                val found = MediaRefResolver.resolve(unknown.map { it.stored.ref }, catalogue.records, catalogue.scope)
+                unknown.indices.associate { unknown[it].stored.id to found[it] }
+            }
+            val resolutions = members.map { member ->
+                if (member.stored.isSetAsideAsReplaced)
+                    MediaRefResolution(member.stored.ref, MediaRefState.AMBIGUOUS, reason = MediaRefReason.REPLACED_AT_PATH)
+                else byRef[member.stored.id] ?: late.getValue(member.stored.id)
+            }
+            views[collection.id] = CollectionView.of(members, resolutions)
+        }
+        val counts = ledger.counts()
+        val refs = ledger.refs()
+        context.ensureActive()
+        _snapshot.value = CollectionsSnapshot(catalogue.source, catalogue.epoch, collections, views, counts,
+            resolveMillis, catalogue.records.size)
+        diagnostics = diagnostics.copy(
+            collections = counts.collections, refs = counts.refs, memberships = counts.memberships,
+            unresolved = refs.filter { it.state != MediaRefState.LIVE }
+                .groupingBy { it.state.name + "/" + (it.reason?.name ?: "NONE") }.eachCount(),
+            withoutFingerprint = refs.count { it.ref.fingerprint == null && it.state == MediaRefState.LIVE }
+        )
+    }
+
+    /**
+     * Byte checks, then missing fingerprints, a small batch at a time. Stops
+     * when reads are not allowed (background on battery) or a newer catalogue
+     * arrives; the next publication starts it again.
+     */
+    internal suspend fun backgroundPass(
+        ledger: CollectionLedger,
+        catalogue: CollectionsCatalogue,
+        rowChecks: List<Long>,
+        byRef: Map<Long, MediaRefResolution>
+    ) {
+        val context = coroutineContext
+        val view = environment.currentView()
+        var replaced = 0
+        for ((position, refId) in rowChecks.withIndex()) {
+            if (position % batchSize == 0 && position > 0) pause()
+            if (!stillCurrent(catalogue)) return
+            context.ensureActive()
+            val stored = ledger.ref(refId) ?: continue
+            val fingerprint = stored.ref.fingerprint ?: continue
+            if (fingerprint.view != view) continue
+            val record = byRef[refId]?.record ?: continue
+            val now = environment.fingerprint(record, view) { context.ensureActive() }
+            if (now == null) { countFailure(); continue }
+            if (fingerprint.sameContentAs(now) == false && ledger.markReplaced(refId)) replaced++
+        }
+        if (replaced > 0) {
+            diagnostics = diagnostics.copy(replacedFound = diagnostics.replacedFound + replaced)
+            publish(ledger, catalogue, byRef, diagnostics.lastResolveMillis ?: 0L)
+        }
+        val tried = HashSet<Long>()
+        while (true) {
+            if (!stillCurrent(catalogue)) return
+            val batch = ledger.refsWithoutFingerprint(batchSize + tried.size)
+                .filter { it.id !in tried }.take(batchSize)
+            if (batch.isEmpty()) break
+            for (stored in batch) {
+                context.ensureActive()
+                tried.add(stored.id)
+                // Only a photo this pass proved is read: never a guess.
+                val record = byRef[stored.id]?.record ?: continue
+                val taken = environment.fingerprint(record, view) { context.ensureActive() }
+                if (taken != null && ledger.setFingerprint(stored.id, taken))
+                    diagnostics = diagnostics.copy(fingerprintsTaken = diagnostics.fingerprintsTaken + 1)
+                else countFailure()
+            }
+            pause()
+        }
+        diagnostics = diagnostics.copy(
+            withoutFingerprint = ledger.refs().count { it.ref.fingerprint == null && it.state == MediaRefState.LIVE })
+    }
+
+    private fun countFailure() {
+        diagnostics = diagnostics.copy(fingerprintFailures = diagnostics.fingerprintFailures + 1)
+    }
+
+    private fun stillCurrent(catalogue: CollectionsCatalogue): Boolean =
+        latest === catalogue && environment.mayReadInBackground()
+
+    private suspend fun pause() { if (pauseMillis > 0) delay(pauseMillis) else yield() }
+
+    /** Waits for the current background pass (tests and diagnostics export). */
+    suspend fun awaitBackground() { background?.join() }
+
+    /**
+     * Stops all work. The ledger is closed only once the running refresh and
+     * background pass have finished, so no query meets a closed database.
+     */
+    fun close() {
+        closed = true
+        val jobs = listOfNotNull(following, background).filter { !it.isCompleted }
+        jobs.forEach { it.cancel() }
+        if (jobs.isEmpty()) { closeLedger(); return }
+        val remaining = java.util.concurrent.atomic.AtomicInteger(jobs.size)
+        jobs.forEach { job -> job.invokeOnCompletion { if (remaining.decrementAndGet() == 0) closeLedger() } }
+    }
+
+    private fun closeLedger() = synchronized(lock) { ledger?.close(); ledger = null }
+
+    companion object {
+        const val FINGERPRINT_BATCH = 16
+        const val FINGERPRINT_PAUSE_MS = 250L
+    }
+}
+
+private val StoredMediaRef.isSetAsideAsReplaced: Boolean
+    get() = state == MediaRefState.AMBIGUOUS && reason == MediaRefReason.REPLACED_AT_PATH

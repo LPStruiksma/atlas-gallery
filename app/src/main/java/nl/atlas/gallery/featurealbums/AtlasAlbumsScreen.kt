@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
@@ -56,6 +57,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
@@ -408,7 +410,17 @@ fun AtlasAlbumsScreen(
      * Receives the whole new display order after a drag (or a TalkBack move).
      * Pinned albums never move; the caller switches the sort to Custom.
      */
-    onReorderAlbums: ((List<AlbumSummary>) -> Unit)? = null
+    onReorderAlbums: ((List<AlbumSummary>) -> Unit)? = null,
+    /**
+     * ORG-2 (#1568): grid items drawn before the folder cards (the Albums
+     * section and the Folders heading). [leadingCount] must equal the number
+     * of items [leadingItems] emits, so drag-to-reorder keeps folder indices.
+     */
+    leadingCount: Int = 0,
+    leadingItems: (LazyGridScope.() -> Unit)? = null,
+    /** ORG-2: "New album" as an action in the header More (ONE-3: actions only). */
+    onNewAlbum: (() -> Unit)? = null,
+    columnsMinSize: Dp = 96.dp
 ) {
     var searchText by remember { mutableStateOf("") }
     val displayedAlbums = remember(AlbumPresentationListKey(albums), searchText) {
@@ -421,6 +433,8 @@ fun AtlasAlbumsScreen(
             modifier = Modifier.background(MaterialTheme.colorScheme.background),
             onOpenLibraryStatus = onOpenLibraryStatus,
             menuItems = buildList {
+                if (onNewAlbum != null) add(AtlasHeaderMenuItem(
+                    "New album", "atlas-albums-menu-new-album", onClick = onNewAlbum))
                 if (onOpenStories != null) add(AtlasHeaderMenuItem(
                     "Stories", "atlas-albums-menu-stories", onClick = onOpenStories))
                 if (onOpenPhotoDna != null) add(AtlasHeaderMenuItem(
@@ -431,6 +445,7 @@ fun AtlasAlbumsScreen(
             actions = {
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                     historyScope = SearchHistoryScope.ALBUMS,
+                    noMatchText = if (displayedAlbums.isEmpty()) "No albums match “${searchText.trim()}”" else null,
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                     })
@@ -486,7 +501,10 @@ fun AtlasAlbumsScreen(
             coverIllustration = coverIllustration,
             coverRenderer = coverRenderer,
             onChooseCover = onChooseCover,
-            onReorderAlbums = onReorderAlbums
+            onReorderAlbums = onReorderAlbums,
+            leadingCount = if (leadingItems == null) 0 else leadingCount,
+            leadingItems = leadingItems,
+            columnsMinSize = columnsMinSize
         )
     }
 }
@@ -508,7 +526,10 @@ private fun AlbumGrid(
     coverIllustration: (@Composable (AlbumSummary) -> Unit)?,
     coverRenderer: (@Composable (MediaRecord, Modifier) -> Unit)?,
     onChooseCover: ((AlbumRoute) -> Unit)?,
-    onReorderAlbums: ((List<AlbumSummary>) -> Unit)?
+    onReorderAlbums: ((List<AlbumSummary>) -> Unit)?,
+    leadingCount: Int = 0,
+    leadingItems: (LazyGridScope.() -> Unit)? = null,
+    columnsMinSize: Dp = 96.dp
 ) {
     // Scroll position survives a reorder (a new list) but holds no album data.
     val gridState = rememberLazyGridState()
@@ -538,7 +559,7 @@ private fun AlbumGrid(
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val start = gridState.layoutInfo.visibleItemsInfo
                     .firstOrNull { it.containsPoint(down.position) } ?: return@awaitEachGesture
-                val album = currentAlbums.getOrNull(start.index) ?: return@awaitEachGesture
+                val album = currentAlbums.getOrNull(start.index - leadingCount) ?: return@awaitEachGesture
                 if (!awaitHold(down)) return@awaitEachGesture
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 val movable = albumPinRank(album.title) == UNPINNED_RANK
@@ -562,7 +583,9 @@ private fun AlbumGrid(
                     val over = gridState.layoutInfo.visibleItemsInfo
                         .firstOrNull { it.containsPoint(change.position) } ?: continue
                     val from = order.indexOfFirst { it === album }
-                    val next = moveUnpinnedAlbum(order, from, over.index)
+                    val overIndex = over.index - leadingCount
+                    if (overIndex < 0) continue
+                    val next = moveUnpinnedAlbum(order, from, overIndex)
                     if (next !== order) {
                         dragOrder = next
                         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -591,7 +614,7 @@ private fun AlbumGrid(
     LazyVerticalGrid(
         // 360dp S24 width minus two 18dp gutters leaves 324dp: three
         // 96dp covers plus two 12dp gaps fit (112dp silently fell to two).
-        columns = GridCells.Adaptive(minSize = 96.dp),
+        columns = GridCells.Adaptive(minSize = columnsMinSize),
         state = gridState,
         contentPadding = PaddingValues(
             start = AtlasSpace.Gutter,
@@ -603,6 +626,7 @@ private fun AlbumGrid(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxSize().then(reorderGesture).testTag("atlas-album-grid")
     ) {
+        leadingItems?.invoke(this)
         itemsIndexed(shown, key = { index, album -> originalIndex[album] ?: (-1 - index) }) {
                 index, album ->
             val lifted = album === dragged
@@ -637,7 +661,7 @@ private fun AlbumGrid(
                         if (lifted) {
                             // Read per frame only here (draw phase), never in composition.
                             val slot = gridState.layoutInfo.visibleItemsInfo
-                                .firstOrNull { it.index == index }?.offset?.toOffset() ?: Offset.Zero
+                                .firstOrNull { it.index == index + leadingCount }?.offset?.toOffset() ?: Offset.Zero
                             val at = pointer - grab - slot
                             translationX = at.x
                             translationY = at.y

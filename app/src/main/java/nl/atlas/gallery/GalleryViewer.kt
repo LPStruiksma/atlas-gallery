@@ -106,6 +106,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.PlayerView
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
@@ -276,6 +277,34 @@ private fun GalleryViewerSnapshot(
     val videoTimingProbe = LocalViewerVideoTimingProbe.current
     // PERF-VIDEO-1 (#1223): one lazy ExoPlayer for the viewer's lifetime, built
     // off composition on first settled video landing and released on close or ON_STOP.
+    // VIDEO-V2 (#961): links the bound player to the filmstrip scrubber.
+    val videoScrubBridge = remember(CatalogSourceKey(items)) { ViewerVideoScrubBridge() }
+    val frameSaveScope = rememberCoroutineScope()
+    var frameSaveBusy by remember { mutableStateOf(false) }
+    // VIDEO-V3 (#961): Save frame. Off main; the full reason on failure.
+    fun saveVideoFrame(media: MediaRecord, positionMs: Long) {
+        if (frameSaveBusy) return
+        frameSaveBusy = true
+        frameSaveScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    saveViewerVideoFrame(context.applicationContext, media, positionMs)
+                }
+            } finally {
+                frameSaveBusy = false
+            }
+            val text = when (result) {
+                is ViewerSavedFrame.Saved ->
+                    "Frame saved · ${result.width} × ${result.height}"
+                is ViewerSavedFrame.Failed -> {
+                    android.util.Log.w("AtlasVideoFrameSave",
+                        "save frame at $positionMs ms failed: ${result.reason()}", result.error)
+                    "Couldn't save the frame: ${result.reason()}"
+                }
+            }
+            Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+        }
+    }
     val videoPlayerHost = remember(CatalogSourceKey(items)) {
         createAndroidViewerVideoPlayerHost(context.applicationContext, videoTimingProbe)
     }
@@ -716,9 +745,10 @@ private fun GalleryViewerSnapshot(
         }
     }
 
-    // #509 layout: the photo is full-bleed on black and the chrome floats
-    // over it (back pill top-left, action pill top-right, thin filmstrip and
-    // an action pill at the bottom). No title, counter text, labels or rails.
+    // #509 layout, BRAND-V01 (#785) look: the photo is full-bleed on black and
+    // the chrome floats over it (plain white glyphs top-left and top-right,
+    // the filmstrip, and the one lapis action slab at the bottom). No title,
+    // counter text, labels or rails.
     Box(Modifier.fillMaxSize().background(Color.Black)
         .onSizeChanged { viewerHeightPx.intValue = it.height }
         .testTag("atlas-viewer")) {
@@ -910,7 +940,9 @@ private fun GalleryViewerSnapshot(
                         if (detailsShownMedia != null) settleDetails(false)
                         else chromeVisible = !chromeVisible
                     },
-                    playerHost = videoPlayerHost
+                    playerHost = videoPlayerHost,
+                    scrubBridge = videoScrubBridge,
+                    onSaveFrame = { positionMs -> saveVideoFrame(media, positionMs) }
                 )
             } else {
                 PhotoPage(media, page, items.size, focused, focused && !rapidlyChanging,
@@ -969,11 +1001,11 @@ private fun GalleryViewerSnapshot(
                 .testTag("atlas-viewer-top-chrome"),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ViewerPill {
-                IconButton(onClick = ::returnToGallery, modifier = Modifier.testTag("atlas-back")) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBackIos, access.backDescription,
-                        tint = Color.White, modifier = Modifier.padding(start = 6.dp))
-                }
+            // BRAND-V01 (#785): top chrome is plain white glyphs on the black
+            // ground; the lapis slab is reserved for the bottom actions.
+            IconButton(onClick = ::returnToGallery, modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-back")) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBackIos, access.backDescription,
+                    tint = Color.White, modifier = Modifier.padding(start = 6.dp))
             }
             Spacer(Modifier.weight(1f))
             val showFindPerson = faceSearch != null && !current.isVideo && run {
@@ -987,10 +1019,11 @@ private fun GalleryViewerSnapshot(
                 }
                 hasFaces
             }
-            ViewerPill {
+            Row(horizontalArrangement = Arrangement.spacedBy(VIEWER_TARGET_GAP),
+                verticalAlignment = Alignment.CenterVertically) {
                 if (showFindPerson) IconButton(
                     onClick = { latestFaceSearch?.onFindPerson?.invoke(current) },
-                    modifier = Modifier.testTag("atlas-viewer-find-person")
+                    modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-find-person")
                 ) {
                     Icon(Icons.Outlined.Face, "Find this person", tint = Color.White)
                 }
@@ -1004,7 +1037,7 @@ private fun GalleryViewerSnapshot(
                                 ?: videoStartPositions[current.uri] ?: 0L
                         latestFindSimilar?.onFindSimilar?.invoke(current, frameMs?.coerceAtLeast(0L))
                     },
-                    modifier = Modifier.testTag("atlas-viewer-find-similar")
+                    modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-find-similar")
                 ) {
                     Icon(Icons.Outlined.ImageSearch, "Find similar", tint = Color.White)
                 }
@@ -1012,14 +1045,20 @@ private fun GalleryViewerSnapshot(
                 if (onAiEdit != null && !current.isVideo &&
                     PhotoEditorHandoff.eligible(current)) Box {
                     IconButton(onClick = { aiEditMenuOpen = true },
-                        modifier = Modifier.testTag("atlas-viewer-more")) {
+                        modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-more")) {
                         Icon(Icons.Filled.MoreVert, "More photo actions", tint = Color.White)
                     }
+                    // BRAND-V01 (#785): the theme's mist secondary surface with
+                    // 22 dp corners and 56 dp rows; at 200% text rows grow.
                     DropdownMenu(expanded = aiEditMenuOpen,
-                        onDismissRequest = { aiEditMenuOpen = false }) {
+                        onDismissRequest = { aiEditMenuOpen = false },
+                        shape = RoundedCornerShape(VIEWER_MENU_RADIUS),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.testTag("atlas-viewer-more-menu")) {
                         DropdownMenuItem(
                             text = { Text("AI Edit") },
-                            modifier = Modifier.testTag("atlas-viewer-ai-edit"),
+                            modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
+                                .testTag("atlas-viewer-ai-edit"),
                             onClick = { aiEditMenuOpen = false; onAiEdit(current) })
                         // IDS-11 (#478): directly under AI Edit, only for a supported
                         // still image (hidden, never greyed out, until that is known).
@@ -1030,13 +1069,14 @@ private fun GalleryViewerSnapshot(
                         }
                         if (swapPort != null && swapOk) DropdownMenuItem(
                             text = { Text("Swap person") },
-                            modifier = Modifier.testTag("atlas-viewer-swap-person"),
+                            modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
+                                .testTag("atlas-viewer-swap-person"),
                             onClick = { aiEditMenuOpen = false; swapPort.open(current) })
                     }
                 }
                 if (access.details) IconButton(
                     onClick = ::openDetails,
-                    modifier = Modifier.testTag("atlas-viewer-details-open")
+                    modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-details-open")
                 ) {
                     Icon(Icons.Outlined.Info, "Photo or video details", tint = Color.White)
                 }
@@ -1052,15 +1092,27 @@ private fun GalleryViewerSnapshot(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // #573: one caller-granted item has no strip (never a lone filmstrip tile).
-            if (access == ViewerAccess.LIBRARY || items.size > 1)
+            // VIDEO-V2 (#961): a lone video still gets its frame strip (no tiles).
+            val loneVideoStrip = !(access == ViewerAccess.LIBRARY || items.size > 1) && current.isVideo
+            if (access == ViewerAccess.LIBRARY || items.size > 1 || loneVideoStrip)
             BoxWithConstraints(Modifier.fillMaxWidth().height(STRIP_HEIGHT)) {
                 val contentPad = (maxWidth - STRIP_ITEM_WIDTH) / 2
+                // VIDEO-V2 (#961): once a video is current and everything is at
+                // rest, its slot expands into the frame strip (Samsung VIEW:V16).
+                val videoStripShown = current.isVideo &&
+                    videoScrubBridge.uri == current.uri &&
+                    videoScrubBridge.durationMs > 0L &&
+                    !stripState.isScrollInProgress && !pagerState.isScrollInProgress &&
+                    selectionRequest == null
+                if (!loneVideoStrip) {
                 LazyRow(
                     state = stripState,
                     flingBehavior = snapFling,
                     contentPadding = PaddingValues(horizontal = contentPad),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxSize().testTag("atlas-filmstrip")
+                    modifier = Modifier.fillMaxSize()
+                        .alpha(if (videoStripShown) 0f else 1f)
+                        .testTag("atlas-filmstrip")
                         // Cancel even during the held pre-touch-slop phase.
                         // The down isn't consumed: LazyRow drag/fling and tile
                         // click still own their normal gesture handlers.
@@ -1122,6 +1174,17 @@ private fun GalleryViewerSnapshot(
                         }
                     }
                 }
+                } // #573: a lone caller-granted video shows only its frame strip
+                if (videoStripShown) {
+                    ViewerVideoFrameStrip(
+                        items = items,
+                        currentIndex = pagerState.currentPage.coerceIn(items.indices),
+                        bridge = videoScrubBridge,
+                        onSelect = { index -> requestViewerSelection(index, ViewerJumpOrigin.THUMBNAIL) },
+                        modifier = Modifier.fillMaxSize(),
+                        thumbnailPixels = STRIP_THUMB_PIXELS
+                    )
+                }
             }
             Spacer(Modifier.height(10.dp))
             val showEdit = onEdit != null && PhotoEditorHandoff.eligible(current)
@@ -1130,9 +1193,10 @@ private fun GalleryViewerSnapshot(
             val showFavourite = access == ViewerAccess.LIBRARY &&
                 viewerCanChangeInMediaStore(current.uri, Build.VERSION.SDK_INT)
             val showTrash = showFavourite && onTrashed != null
-            // Samsung order: favourite · edit · share · delete.
+            // Samsung order: favourite · edit · share · delete. BRAND-V01 (#785):
+            // 48 dp targets 4 dp apart on the one #3448E0 slab (24 dp radius).
             if (showFavourite || showEdit || showShare || showTrash)
-                ViewerPill(Modifier.padding(bottom = 10.dp)) {
+                ViewerPill(Modifier.padding(bottom = 10.dp).testTag("atlas-viewer-action-slab")) {
                 if (showFavourite) {
                     val favourite = favouriteOverrides[current.uri] ?: current.isFavorite
                     IconButton(
@@ -1151,12 +1215,14 @@ private fun GalleryViewerSnapshot(
                                     Toast.LENGTH_SHORT).show()
                             }
                         },
-                        modifier = Modifier.padding(horizontal = 10.dp).testTag("atlas-viewer-favourite")
+                        modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-viewer-favourite")
                             .semantics { selected = favourite }
                     ) {
                         Icon(if (favourite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                             if (favourite) "Remove from favourites" else "Add to favourites",
-                            tint = if (favourite) AtlasTokens.Colors.Viewer.Favourite else Color.White)
+                            // On the lapis slab the filled shape carries the state;
+                            // #8C9BFF on #3448E0 would fall below 3:1.
+                            tint = AtlasTokens.Colors.Viewer.FilmstripRing)
                     }
                 }
                 if (showEdit) IconButton(
@@ -1164,7 +1230,7 @@ private fun GalleryViewerSnapshot(
                         val launched = onEdit!!(current)
                         editorReturn = editorReturn.launched(current.uri, launched)
                     },
-                    modifier = Modifier.padding(horizontal = 10.dp).testTag("atlas-edit-photo")
+                    modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-edit-photo")
                 ) {
                     Icon(Icons.Outlined.Edit, "Edit in Samsung Gallery", tint = Color.White)
                 }
@@ -1179,7 +1245,7 @@ private fun GalleryViewerSnapshot(
                                 Toast.LENGTH_SHORT).show()
                         }
                     },
-                    modifier = Modifier.padding(horizontal = 10.dp).testTag("atlas-share-media")
+                    modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-share-media")
                 ) {
                     Icon(Icons.Outlined.Share, "Share selected photo or video",
                         tint = Color.White)
@@ -1200,7 +1266,7 @@ private fun GalleryViewerSnapshot(
                                 Toast.LENGTH_SHORT).show()
                         }
                     },
-                    modifier = Modifier.padding(horizontal = 10.dp).testTag("atlas-viewer-trash")
+                    modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-viewer-trash")
                 ) {
                     Icon(Icons.Outlined.Delete, "Move to Trash", tint = Color.White)
                 }
@@ -1239,10 +1305,20 @@ private fun GalleryViewerSnapshot(
 private val STRIP_ITEM_WIDTH = 48.dp
 private val STRIP_TILE_WIDTH = 40.dp
 private val STRIP_TILE_HEIGHT = 48.dp
-private val STRIP_TILE_RADIUS = 4.dp
+// BRAND-V01 (#785): Quiet Frame v3 photo strips use 8 dp corners.
+private val STRIP_TILE_RADIUS = 8.dp
+// BRAND-V01 (#785): 48 dp targets sit 4 dp apart; the More menu is the 22 dp
+// secondary surface with 56 dp rows.
+// Material 3 draws icon buttons at 40 dp and only pads the touch area; the
+// viewer pins the button itself to the full 48 dp target the brief measures.
+private val VIEWER_TARGET = 48.dp
+private val VIEWER_TARGET_GAP = 4.dp
+private val VIEWER_MENU_RADIUS = 22.dp
+private val VIEWER_MENU_ROW = 56.dp
 private val STRIP_SPHERE_TOP = 2.dp
 private val STRIP_HEIGHT = 64.dp
 private const val STRIP_THUMB_PIXELS = 144
+private const val VIDEO_PLAYER_RECOVERIES = 2
 // Chrome fades instead of popping (spec §0 Motion).
 private val CHROME_ENTER = fadeIn(tween(200))
 private val CHROME_EXIT = fadeOut(tween(200))
@@ -1476,7 +1552,9 @@ private fun ViewerVideoPage(
     chromeVisible: Boolean, resumePositionMs: Long,
     onSavePosition: (Long) -> Unit, onLivePosition: ((() -> Long)?) -> Unit,
     onToggleChrome: () -> Unit,
-    playerHost: ViewerVideoPlayerHost<ExoPlayer>? = null
+    playerHost: ViewerVideoPlayerHost<ExoPlayer>? = null,
+    scrubBridge: ViewerVideoScrubBridge? = null,
+    onSaveFrame: ((Long) -> Unit)? = null
 ) {
     var videoSettled by remember(media.uri, focused, rapidlyChanging) {
         mutableStateOf(false)
@@ -1514,7 +1592,9 @@ private fun ViewerVideoPage(
                         MediaPreview(media, Modifier.fillMaxSize().clearAndSetSemantics {},
                             ContentScale.Fit, 700)
                     },
-                    playerHost = playerHost)
+                    playerHost = playerHost,
+                    scrubBridge = scrubBridge,
+                    onSaveFrame = onSaveFrame)
             }
         } else {
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-poster"),
@@ -2730,7 +2810,15 @@ internal fun VideoPage(
     /** Drawn over the video surface until Media3 renders its first frame. */
     poster: (@Composable () -> Unit)? = null,
     /** Viewer-lifetime player host; null falls back to a page-scoped lazy host. */
-    playerHost: ViewerVideoPlayerHost<ExoPlayer>? = null
+    playerHost: ViewerVideoPlayerHost<ExoPlayer>? = null,
+    /**
+     * VIDEO-V2 (#961): the viewer's frame-strip link. When set, the filmstrip
+     * is the scrubber and the row shows Save frame + a compact play pill;
+     * standalone callers (null) keep the seek bar.
+     */
+    scrubBridge: ViewerVideoScrubBridge? = null,
+    /** VIDEO-V3 (#961): save the frame at this position as a new photo. */
+    onSaveFrame: ((Long) -> Unit)? = null
 ) {
     val timingProbe = LocalViewerVideoTimingProbe.current
     val composeStartNanos = if (timingProbe != null) System.nanoTime() else 0L
@@ -2795,7 +2883,13 @@ internal fun VideoPage(
     var firstFrameRendered by remember(uri) { mutableStateOf(false) }
     var actuallyPlaying by remember(uri) { mutableStateOf(false) }
 
+    var bridgeToken by remember(uri, activeHost) { mutableLongStateOf(0L) }
+    var resumeAfterStripScrub by remember(uri) { mutableStateOf(false) }
+
     fun detachPageState(player: ExoPlayer) {
+        scrubBridge?.detach(bridgeToken)
+        bridgeToken = 0L
+        player.setSeekParameters(SeekParameters.EXACT)
         latestLivePosition(null)
         val checkpoint = viewerPlaybackCheckpoint(
             player.currentPosition, player.duration,
@@ -2851,6 +2945,24 @@ internal fun VideoPage(
                             actuallyPlaying = isPlaying
                         }
                     }
+                    // #961: a decoder taken back by the system (another app, or
+                    // thumbnail and frame-strip decodes, can need it) left the
+                    // page black until the next video. Prepare again, twice at
+                    // most per landing, and keep the full error in the log.
+                    private var recoveries = 0
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        val owner = activeHost.isOwner(token)
+                        val retry = owner && recoveries < VIDEO_PLAYER_RECOVERIES
+                        android.util.Log.w(
+                            "AtlasVideoPlayer",
+                            "player error ${error.errorCodeName} (${error.errorCode}) owner=$owner " +
+                                "recovery=${recoveries + 1}/$VIDEO_PLAYER_RECOVERIES retry=$retry",
+                            error
+                        )
+                        if (!retry) return
+                        recoveries++
+                        player.prepare()
+                    }
                 }
                 activeListener = listener
                 player.addListener(listener)
@@ -2874,20 +2986,79 @@ internal fun VideoPage(
             if (token != 0L) {
                 activeHost.detach(token) { player -> detachPageState(player) }
             } else {
+                scrubBridge?.detach(bridgeToken)
                 latestLivePosition(null)
                 videoView?.player = null
             }
         }
     }
 
+    // VIDEO-V2 (#961): the bound player drives the viewer's frame strip.
+    LaunchedEffect(boundPlayer, activeOwnerToken, scrubBridge) {
+        val player = boundPlayer ?: return@LaunchedEffect
+        val bridge = scrubBridge ?: return@LaunchedEffect
+        val token = activeOwnerToken
+        if (!activeHost.isOwner(token)) return@LaunchedEffect
+        bridgeToken = bridge.attach(uri, object : ViewerVideoScrubBridge.Controller {
+            override fun currentPositionMs(): Long =
+                if (activeHost.isOwner(token)) player.currentPosition.coerceAtLeast(0L)
+                else playbackPositionMs
+            override fun beginScrub() {
+                if (!activeHost.isOwner(token)) return
+                resumeAfterStripScrub = player.playWhenReady &&
+                    player.playbackState != androidx.media3.common.Player.STATE_ENDED
+                player.pause()
+                // Fast visual seeks while the finger moves; exact on release.
+                player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            }
+            // A scrub to the very end stops just short of it, so the player
+            // does not end playback and jump its reported position.
+            fun target(positionMs: Long): Long {
+                val d = player.duration
+                return if (d > 0) positionMs.coerceIn(0L, d - 1) else positionMs.coerceAtLeast(0L)
+            }
+            override fun scrubTo(positionMs: Long) {
+                if (!activeHost.isOwner(token)) return
+                val t = target(positionMs)
+                player.seekTo(t)
+                playbackPositionMs = t
+            }
+            override fun endScrub(positionMs: Long) {
+                if (!activeHost.isOwner(token)) return
+                player.setSeekParameters(SeekParameters.EXACT)
+                val t = target(positionMs)
+                player.seekTo(t)
+                playbackPositionMs = t
+                if (resumeAfterStripScrub) player.play()
+                resumeAfterStripScrub = false
+            }
+            override fun togglePlay() {
+                if (!activeHost.isOwner(token)) return
+                if (player.playWhenReady) player.pause()
+                else {
+                    if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) player.seekTo(0L)
+                    player.play()
+                }
+            }
+        })
+    }
+
     LaunchedEffect(boundPlayer, activeOwnerToken) {
         val player = boundPlayer ?: return@LaunchedEffect
         val token = activeOwnerToken
         while (activeHost.isOwner(token)) {
-            playbackPositionMs = player.currentPosition.coerceAtLeast(0L)
+            if (scrubBridge?.scrubbing != true) {
+                playbackPositionMs = player.currentPosition.coerceAtLeast(0L)
+            }
             durationMs = player.duration.takeIf { it > 0L } ?: 0L
             playing = player.playWhenReady &&
                 player.playbackState != androidx.media3.common.Player.STATE_ENDED
+            scrubBridge?.let { bridge ->
+                if (bridge.isAttached(bridgeToken)) {
+                    bridge.durationMs = durationMs
+                    bridge.playing = playing
+                }
+            }
             delay(180)
         }
     }
@@ -3040,6 +3211,21 @@ internal fun VideoPage(
             enter = CHROME_ENTER, exit = CHROME_EXIT
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (scrubBridge != null) {
+                    // VIDEO-V2/V3 (#961): the filmstrip is the scrubber, so no
+                    // seek bar. Save frame on the left, a compact play pill in
+                    // the centre, both on the viewer scrim.
+                    ViewerVideoCompactRow(
+                        playing = playing,
+                        positionMs = playbackPositionMs,
+                        durationMs = durationMs,
+                        enabled = boundPlayer != null,
+                        onTogglePlay = { scrubBridge.togglePlay() },
+                        onSaveFrame = onSaveFrame?.let { save ->
+                            { save(boundPlayer?.currentPosition?.coerceAtLeast(0L) ?: playbackPositionMs) }
+                        }
+                    )
+                } else {
                 if (seeking) {
                     Box(Modifier.size(176.dp, 110.dp)
                         .clip(RoundedCornerShape(10.dp))
@@ -3060,8 +3246,15 @@ internal fun VideoPage(
                     }
                     Spacer(Modifier.height(8.dp))
                 }
-                ViewerPill(Modifier.fillMaxWidth().height(54.dp)
-                    .testTag("atlas-video-controls")) {
+                // BRAND-V01 (#785): the seek row is not an action slab. It sits
+                // on a transparent black scrim so the white time and track stay
+                // readable over bright video, with 22 dp secondary corners.
+                Row(Modifier.fillMaxWidth().heightIn(min = 54.dp)
+                    .clip(RoundedCornerShape(VIEWER_MENU_RADIUS))
+                    .background(AtlasTokens.Colors.Viewer.Scrim)
+                    .padding(horizontal = 4.dp)
+                    .testTag("atlas-video-controls"),
+                    verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = {
                             val player = boundPlayer ?: return@IconButton
@@ -3072,7 +3265,7 @@ internal fun VideoPage(
                                 player.play()
                             }
                         },
-                        modifier = Modifier.testTag("atlas-video-play-pause")
+                        modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-video-play-pause")
                     ) {
                         Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             if (playing) "Pause video" else "Play video", tint = Color.White)
@@ -3114,6 +3307,7 @@ internal fun VideoPage(
                     Text(viewerVideoTimecode(durationMs),
                         color = Color.White, fontSize = 12.sp,
                         modifier = Modifier.padding(end = 8.dp))
+                }
                 }
             }
         }
