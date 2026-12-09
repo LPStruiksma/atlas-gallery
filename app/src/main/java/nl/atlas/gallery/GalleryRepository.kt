@@ -342,6 +342,12 @@ class GalleryRepository(private val context: Context) {
         return changed
     }
 
+    /** O(mounted volumes) provider IPCs; no full MediaStore cursor. */
+    internal fun currentCheckpoint(): GalleryMediaCheckpoint {
+        val versions = mediaProviderVersions()
+        return GalleryMediaCheckpoint(versions, mediaProviderGenerations(versions.keys))
+    }
+
     private fun mediaProviderVersions(): Map<String, String?> =
         // Failure to enumerate volumes must fail the whole scan. Returning an
         // empty map on provider IPC failure used to silently publish an empty
@@ -628,7 +634,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
      */
     private var runningScanFollowsUp = false
 
-    private fun launchIncremental(delayMillis: Long) {
+    private fun launchIncremental(delayMillis: Long, resumeCheck: Boolean = false) {
         incrementalJob?.cancel()
         incrementalJob = viewModelScope.launch {
             if (delayMillis > 0) delay(delayMillis)
@@ -642,7 +648,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 refresh()
                 return@launch
             }
-            if (pendingUnknownChange) {
+            if (pendingUnknownChange && !resumeCheck) {
                 refresh() // no safely identifiable delta: authoritative scan
                 return@launch
             }
@@ -652,13 +658,23 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
             // Selected-media access can change without an observer notification.
             // Only full image+video grants are eligible for background deltas.
             if (!grant.images || !grant.videos ||
-                snapshot.fromCache || snapshot.observedGrant != grant) return@launch
+                snapshot.fromCache || snapshot.observedGrant != grant) {
+                // A resume check has no callback to wait for: without a usable
+                // delta, the moved generation still needs the full scan.
+                if (resumeCheck) { inventoryDirty = true; refresh() }
+                return@launch
+            }
             val hints = pendingChangedItems.values.toList()
             val observerRevision = mediaChangeVersion.get()
             val result = try {
                 withContext(Dispatchers.IO) {
                     val context = currentCoroutineContext()
-                    repo.loadIncremental(snapshot.items, checkpoint, hints) {
+                    // #1552 resume check: a generation moved while no callback was
+                    // seen (process asleep). The checkpoint delta finds deleted rows
+                    // too, without the full rescan a plain resume must not cost.
+                    if (resumeCheck) repo.loadSinceCheckpoint(snapshot.items, checkpoint) {
+                        context.ensureActive()
+                    } else repo.loadIncremental(snapshot.items, checkpoint, hints) {
                         context.ensureActive()
                     }
                 }
@@ -677,7 +693,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 inventoryDirty = true
                 return@launch
             }
-            if (result.items === snapshot.items) {
+            if (result.items === snapshot.items ||
+                (resumeCheck && sameGalleryRows(result.items, snapshot.items))) {
                 publishedCheckpoint = result.checkpoint
                 pendingChangedItems.clear()
                 pendingUnknownChange = false
@@ -788,9 +805,67 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     }
 
     fun refreshIfChanged() {
+        if (clearing || mediaAccessRevoked) return
         // #676: a running delta-following scan picks the change up itself.
         if (_busy.value && runningScanFollowsUp) return
-        if (!mediaAccessRevoked && inventoryDirty) refresh()
+        if (inventoryDirty) {
+            refresh()
+            return
+        }
+        // Resume can miss a provider notification (including changes while the
+        // process was dead). Reading generations per mounted volume is cheap;
+        // never infer freshness from the in-process observer's dirty bit alone.
+        // Without a published baseline (cache still shown, or no scan has
+        // published yet) there is nothing to compare: the pending scan owns
+        // freshness. A plain resume, e.g. a rotation, must not force a rescan.
+        val publication = _publishedInventory.value
+        val checkpoint = publishedCheckpoint
+        if (_busy.value || checkpoint == null || publication.fromCache) return
+        viewModelScope.launch {
+            val atStart = publication
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    repo.currentCheckpoint()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                android.util.Log.w("ATLAS_SCAN", "event=resume_freshness_failed", e)
+                inventoryDirty = true
+                if (!_busy.value && !clearing && !mediaAccessRevoked) refresh()
+                return@launch
+            }
+            if (clearing || mediaAccessRevoked || _publishedInventory.value !== atStart ||
+                publishedCheckpoint != checkpoint) return@launch
+            if (result != checkpoint && !_busy.value) {
+                // A missed callback might be an insert, edit or deletion. The
+                // checkpoint delta reads presence per collection (deletions
+                // included) and publishes only a real change; it falls back to
+                // the full scan itself on any doubt. Unrelated files bumping the
+                // volume generation no longer cost a full rescan per resume.
+                launchIncremental(0, resumeCheck = true)
+            }
+        }
+    }
+
+    /**
+     * Same rows by identity and provider change stamps, in any order. A cold
+     * delta with no changed and no deleted row can still assemble the list in
+     * a different order than the hint delta that published it; republishing
+     * that bumps the epoch, and a selection saved across a rotation restores
+     * only onto its own epoch, so it was dropped (#1552 CI, SelectionMove
+     * RepublicationLightJourneyTest after rotateTo(landscape = false)).
+     */
+    private fun sameGalleryRows(a: List<MediaRecord>, b: List<MediaRecord>): Boolean {
+        if (a.size != b.size) return false
+        val byKey = HashMap<Triple<String?, Boolean, Long>, MediaRecord>(b.size * 2)
+        for (y in b) byKey[Triple(y.volumeName, y.isVideo, y.id)] = y
+        if (byKey.size != b.size) return false
+        return a.all { x ->
+            val y = byKey[Triple(x.volumeName, x.isVideo, x.id)]
+            y != null && x.uri == y.uri && x.generationModified == y.generationModified &&
+                x.modifiedAtSeconds == y.modifiedAtSeconds && x.sizeBytes == y.sizeBytes
+        }
     }
 
     override fun onCleared() {
