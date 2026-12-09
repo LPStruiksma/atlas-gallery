@@ -20,5 +20,5 @@ test('each reference gesture has eligible contextual copy', () => {
     assert.match(hints, new RegExp(`GestureTips\\.Kind\\.${kind}\\s*->\\s*"`), `missing hint for ${kind}`);
     assert.match(candidates, new RegExp(`GestureTips\\.Kind\\.${kind}\\b`), `missing screen eligibility for ${kind}`);
   }
-  assert.equal((catalog.match(/GestureHelpEntry\(/g) || []).length - 1, kinds.length);
+  assert.equal((catalog.match(/GestureHelpEntry\("/g) || []).length, kinds.length);
 });
