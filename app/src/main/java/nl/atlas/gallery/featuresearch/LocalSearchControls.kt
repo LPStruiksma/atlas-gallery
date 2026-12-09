@@ -292,10 +292,7 @@ fun LocalSearchControls(
         // SEARCH-START: at-rest destinations appear even when history is disabled.
         if (filters == LocalSearchFacets()) {
             val eligiblePeople = remember(namedPeople, personPhotoCounts) {
-                namedPeople.filter { (personPhotoCounts[it.key] ?: 0) > 0 }
-                    .sortedWith(compareByDescending<SearchPerson> { personPhotoCounts[it.key] ?: 0 }
-                        .thenBy { plainSearchText(it.name) }.thenBy { it.key })
-                    .take(5)
+                rankSearchStartPeople(namedPeople, personPhotoCounts)
             }
             if (eligiblePeople.isNotEmpty()) {
                 SearchSectionHeader("People")
@@ -315,7 +312,7 @@ fun LocalSearchControls(
                         }
                     }
                     if (onAllPeople != null) item {
-                        TextButton(onClick = { onAllPeople() },
+                        TextButton(onClick = { onAllPeople?.invoke() },
                             modifier = Modifier.testTag("atlas-search-start-all-people")) {
                             Text("All people")
                         }
