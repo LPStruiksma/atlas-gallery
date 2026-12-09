@@ -206,6 +206,10 @@ abstract class PersonPageSelectionJourney(
         }
 
         // 6. Back ends a selection before it leaves the page; ⋮ keeps Remove.
+        // The favourite republished the library: wait for the page's new grid.
+        compose.waitForNode(hasTestTag("atlas-timeline-media-$first"), WAIT_MS, useUnmergedTree = true)
+        compose.onNodeWithTag("atlas-timeline-grid")
+            .performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
         compose.onNodeWithTag("atlas-timeline-media-$first").performTouchInput { longClick() }
         compose.waitForNode(hasTestTag("atlas-selection-count") and hasText("1 selected"), WAIT_MS)
         dismissWithBack(compose, hasTestTag("atlas-selection-bottom-bar"))
