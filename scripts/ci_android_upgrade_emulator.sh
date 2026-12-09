@@ -751,7 +751,8 @@ run_perf_a1_cached_frame() (
       night=no; [[ "$theme" == dark ]] && night=yes
       adb shell cmd uimode night "$night"
       for font in 1.0 2.0; do
-        stem="ui-evidence/pictures-startup-s24-$theme-$font"
+        # UI-evidence names allow no dots: font 1.0 -> font100, 2.0 -> font200.
+        stem="ui-evidence/pictures-startup-s24-$theme-font${font/./}0"
         adb shell settings put system font_scale "$font"
         a1_phase matrix-seed seedPicturesStartupCase legacy-missing
         { adb shell wm size; adb shell wm density; adb shell cmd uimode night;
