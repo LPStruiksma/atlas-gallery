@@ -81,11 +81,10 @@ object FaceMediaSourceKey {
             modified != UNKNOWN && editor != UNKNOWN && widthPixels >= 0 &&
             heightPixels >= 0 && (orientationDegrees == Int.MIN_VALUE ||
                 orientationDegrees % 90 == 0)
-        val revision = digest(if (fullyValid) CONTENT_REV_VERSION else WEAK_REV_VERSION,
-            version, if (fullyValid) "" else generation, size, modified,
-            if (fullyValid) widthPixels.toString() else width,
-            if (fullyValid) heightPixels.toString() else height,
-            rotation, editor)
+        val revision = if (fullyValid) digest(CONTENT_REV_VERSION, version, size, modified,
+            widthPixels.toString(), heightPixels.toString(), rotation, editor)
+        else digest(WEAK_REV_VERSION, version, generation, size, modified,
+            width, height, rotation, editor)
         return FaceMediaKey("atlas-face-media-v1:$canonical", "atlas-face-rev-v2:$revision")
     }
 
