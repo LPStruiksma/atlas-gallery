@@ -2,11 +2,11 @@
 
 **Status:** design evidence for independent preflight of [#1596](https://github.com/LPStruiksma/atlas-gallery/issues/1596). Proposal, not a render of app code. Synthetic placeholder photos only. No product code here.
 
-- 30 annotated sheets. Left: the S24+ portrait viewport, 1080 × 2340 px = 360 × 780 dp at 3×. Right: tap path and numbered notes.
+- 31 annotated sheets (rev 2, after design preflight issuecomment-7560108060: F1–F5 redrawn, richer synthetic photos, Android 14 non-linear font scaling at 200 %). Left: the S24+ portrait viewport, 1080 × 2340 px = 360 × 780 dp at 3×. Right: tap path and numbered notes.
 - Magenta dashed boxes are the real 48 dp hit areas. Hatched bands are the system insets as drawn (status 36 dp, gesture navigation 24 dp); the build reads `WindowInsets`, these numbers are not hard-coded.
 - Tokens from `QUIET_FRAME.md` and `ONE_ATLAS.md` on main fbeb4d4; the selection pill and More menu are drawn from `featureorganization/SamsungSelectionChrome.kt` as it is on main.
 - Samsung Gallery Create was not inspected for this package. Every Samsung-specific behaviour stays **unverified**; the sheet follows the Android modal bottom sheet convention.
-- Regenerate: `python3 make_frames.py OUT` then `node render.js OUT <path to app/src/main/res/font> 1` (Playwright, bundled Funnel fonts).
+- Regenerate: `python3 make_frames.py OUT` (needs `scenes.py` beside it) then `node render.js OUT <path to app/src/main/res/font> 1` (Playwright, bundled Funnel fonts).
 
 Overview: [00-overview.png](create1-preflight/00-overview.png)
 
@@ -32,6 +32,7 @@ Overview: [00-overview.png](create1-preflight/00-overview.png)
 | [08-gif-preview](create1-preflight/08-gif-preview.png) | GIF page, 12 photos, preview with Speed |
 | [08-gif-preview-dark](create1-preflight/08-gif-preview-dark.png) | GIF page, 12 photos, preview with Speed |
 | [08-gif-preview-font200](create1-preflight/08-gif-preview-font200.png) | GIF page, 12 photos, preview with Speed |
+| [08-gif-preview-landscape](create1-preflight/08-gif-preview-landscape.png) | GIF page, photo 1 is landscape |
 | [09-saving-collage](create1-preflight/09-saving-collage.png) | Saving collage, progress and Cancel |
 | [09-saving-collage-dark](create1-preflight/09-saving-collage-dark.png) | Saving collage, progress and Cancel |
 | [09-saving-collage-font200](create1-preflight/09-saving-collage-font200.png) | Saving collage, progress and Cancel |

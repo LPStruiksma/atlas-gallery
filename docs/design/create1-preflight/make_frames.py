@@ -30,46 +30,16 @@ THEMES = {
 
 # ---------------------------------------------------------------- photos
 # Synthetic scenes: (aspect w/h, sky top, sky bottom, sun, hill1, hill2, water)
-SCENES = [
-    (4/3, "#7FB3E8", "#E8F1FA", "#FFD36B", "#4F8A5B", "#2F5D3A", None),
-    (3/4, "#F2A365", "#FBE3C4", "#FFF1B8", "#8C5A7A", "#4D3352", None),
-    (16/9, "#5C7CBF", "#BFD4F2", None, "#6E8B9A", "#3E5664", "#4A79A8"),
-    (1.0, "#2E2A5C", "#8A6FB0", "#F6E7A1", "#1F1D3D", "#121027", None),
-    (4/3, "#9ED2C6", "#E9F6F2", "#FFFFFF", "#C9A86A", "#8D6E3F", "#3E8E9E"),
-    (3/4, "#F5C6CB", "#FFF0F2", "#FF9AA2", "#7FA36B", "#4E6E45", None),
-    (4/3, "#B8C6DB", "#F5F7FA", None, "#8A9BB0", "#5C6B80", "#6C8EAD"),
-    (3/4, "#FFB347", "#FFE5B4", "#FFF5D6", "#A0522D", "#5E2F17", None),
-    (1.0, "#87CEEB", "#E0F6FF", "#FFE066", "#3CB371", "#2E8B57", None),
-    (16/9, "#41295A", "#2F0743", "#FFC371", "#1B1B2F", "#0B0B16", "#2A2A5A"),
-    (4/3, "#C2E9FB", "#E8F8FF", "#FFFFFF", "#9BC1BC", "#5D8A85", "#4C9BB8"),
-    (3/4, "#D4A5A5", "#F7E1D7", "#FFF8E7", "#6B705C", "#3F4238", None),
-    (4/3, "#A1C4FD", "#C2E9FB", "#FFF3B0", "#6A994E", "#386641", None),
-    (1.0, "#FBC2EB", "#A6C1EE", None, "#7D5BA6", "#4B3B6E", None),
-    (3/4, "#84FAB0", "#D8FFE8", "#FFFFFF", "#2D6A4F", "#1B4332", None),
-    (4/3, "#FFDEE9", "#B5FFFC", "#FFD6A5", "#9A8C98", "#4A4E69", "#5FA8D3"),
-    (16/9, "#F6D365", "#FDA085", "#FFFFFF", "#B5651D", "#6F3B10", None),
-    (1.0, "#89F7FE", "#66A6FF", "#FFFFFF", "#3A6EA5", "#1C3D63", "#264D73"),
-]
+from scenes import scene, COMMON
+SCENES = [(1.3333333333333333, 'alpine'), (0.75, 'dusk'), (1.7777777777777777, 'lake'), (0.75, 'city'), (1.3333333333333333, 'beach'), (0.75, 'forest'), (1.3333333333333333, 'field'), (0.75, 'dunes'), (1.0, 'snow'), (1.7777777777777777, 'city'), (1.3333333333333333, 'lake'), (0.75, 'alpine'), (1.3333333333333333, 'dusk'), (1.0, 'field'), (0.75, 'beach'), (1.3333333333333333, 'forest'), (1.7777777777777777, 'dunes'), (0.75, 'snow')]
 
 
 def scene_defs():
-    out = []
-    for i, (a, s1, s2, sun, h1, h2, water) in enumerate(SCENES):
-        vw, vh = 100 * a, 100
-        g = [f'<linearGradient id="sky{i}" x1="0" y1="0" x2="0" y2="1">'
-             f'<stop offset="0" stop-color="{s1}"/><stop offset="1" stop-color="{s2}"/></linearGradient>']
-        body = [f'<rect width="{vw:.1f}" height="{vh}" fill="url(#sky{i})"/>']
-        if sun:
-            body.append(f'<circle cx="{vw*(0.25+0.5*((i*37)%10)/10):.1f}" cy="{28+(i%3)*6}" r="{9+(i%4)*2}" fill="{sun}"/>')
-        y1 = 58 + (i % 5) * 3
-        body.append(f'<path d="M0 {y1} Q{vw*0.3:.1f} {y1-22} {vw*0.55:.1f} {y1-4} T{vw:.1f} {y1-12} V{vh} H0Z" fill="{h1}"/>')
-        y2 = 74 + (i % 4) * 2
-        if water:
-            body.append(f'<rect y="{y2}" width="{vw:.1f}" height="{vh-y2}" fill="{water}"/>')
-            body.append(f'<rect y="{y2+4}" x="{vw*0.2:.1f}" width="{vw*0.3:.1f}" height="1.2" fill="#FFFFFF" opacity="0.5"/>')
-        else:
-            body.append(f'<path d="M0 {y2} Q{vw*0.4:.1f} {y2-14} {vw:.1f} {y2-2} V{vh} H0Z" fill="{h2}"/>')
-        out.append("".join(g) + f'<symbol id="ph{i}" viewBox="0 0 {vw:.1f} {vh}">' + "".join(body) + '</symbol>')
+    out = [COMMON]
+    for i, (a, kind) in enumerate(SCENES):
+        vw = 100 * a
+        g, body = scene(i, kind, vw)
+        out.append(g + f'<symbol id="ph{i}" viewBox="0 0 {vw:.1f} 100">' + body + '</symbol>')
     return "".join(out)
 
 
@@ -90,6 +60,15 @@ def photo(i, x, y, w, h, r=0, extra=""):
 
 
 # ---------------------------------------------------------------- text
+def sz(s, fs):
+    """Android 14+ non-linear font scaling, approximated: small sizes scale fully,
+    large ones less (22 sp at 200 % lands near 37 sp, not 44)."""
+    if fs == 1:
+        return s
+    k = min(1.0, max(0.0, (s - 14) / 16))
+    return s * (fs - (fs - 1) * 0.6 * k)
+
+
 def esc(s):
     return html.escape(s, quote=True)
 
@@ -235,14 +214,14 @@ def justified(ids, top, row_h, width=W, gap=2):
 def selection_screen(t, fs, n_sel, marks, dim=False):
     o = [f'<rect width="{W}" height="{H}" fill="{t["ground"]}"/>']
     # top selection bar
-    bar_h = max(60, 26 * fs + 20)
+    bar_h = max(60, sz(26, fs) + 20)
     o.append(f'<circle cx="29" cy="{STATUS+bar_h/2-6}" r="11" fill="{t["fill"]}" opacity="0"/>')
     o.append(f'<circle cx="29" cy="{STATUS+bar_h/2-6}" r="11" fill="none" stroke="{t["ink2"]}" stroke-width="2"/>')
-    o.append(text(29, STATUS + bar_h / 2 - 6 + 11 + 11 * fs, "All", 11 * fs, t["ink2"], 400, anchor="middle"))
-    o.append(text(60, STATUS + bar_h / 2 + 8 * fs, f"{n_sel} selected", 22 * fs, t["ink"], 600))
+    o.append(text(29, STATUS + bar_h / 2 - 6 + 11 + sz(11, fs), "All", sz(11, fs), t["ink2"], 400, anchor="middle"))
+    o.append(text(60, STATUS + bar_h / 2 + sz(8, fs), f"{n_sel} selected", sz(22, fs), t["ink"], 600))
     top = STATUS + bar_h
-    o.append(text(16, top + 22 * fs, "Today", 16 * fs, t["ink"], 600))
-    top += 32 * fs
+    o.append(text(16, top + sz(22, fs), "Today", sz(16, fs), t["ink"], 600))
+    top += sz(32, fs)
     ids = list(range(24))
     row_h = 112 if n_sel <= 6 else 84
     tiles = justified(ids, top, row_h)
@@ -260,7 +239,7 @@ def selection_screen(t, fs, n_sel, marks, dim=False):
 
 
 def pill(t, fs, marks, more_n=None):
-    ph = max(60, 11 * fs + 44)
+    ph = max(60, sz(11, fs) + 44)
     y = H - NAV - 8 - ph
     o = []
     if t["shadow"]:
@@ -271,8 +250,8 @@ def pill(t, fs, marks, more_n=None):
     for k, (lab, ic) in enumerate(acts):
         cx = 16 + cw * k + cw / 2
         o.append(icon(ic, cx - 12, y + ph / 2 - 18, t["ink"]))
-        lab_s = lab if tw(lab, 11 * fs) < cw - 4 else lab.split(" ")[0] + "…"
-        o.append(text(cx, y + ph / 2 + 10 + 11 * fs * 0.8, lab_s, 11 * fs, t["ink"], 400, anchor="middle"))
+        lab_s = lab if tw(lab, sz(11, fs)) < cw - 4 else lab.split(" ")[0] + "…"
+        o.append(text(cx, y + ph / 2 + 10 + sz(11, fs) * 0.8, lab_s, sz(11, fs), t["ink"], 400, anchor="middle"))
         if lab == "More":
             marks.target(16 + cw * k, y + (ph - 48) / 2 if ph > 48 else y, cw, max(48, ph - 8), more_n)
     return "".join(o), y
@@ -294,14 +273,14 @@ def more_menu(t, fs, n_sel, marks):
     p, pill_y = pill(t, fs, marks, 1)
     items = ["Favourite", "Create", "Copy to folder", "Move to folder"]
     mw = 200 if fs == 1 else 280
-    ih = max(48, 22 * fs + 20)
+    ih = max(48, sz(22, fs) + 20)
     mh = ih * len(items) + 16
     mx, my = 348 - mw, pill_y - 8 - mh
     sh = '<rect x="{0}" y="{1}" width="{2}" height="{3}" rx="8" fill="rgba(14,16,48,0.16)"/>'.format(mx, my + 3, mw, mh) if t["shadow"] else ""
     o += p + sh + f'<rect x="{mx}" y="{my}" width="{mw}" height="{mh}" rx="8" fill="{t["menu"]}"/>'
     for k, it in enumerate(items):
         iy = my + 8 + ih * k
-        o += text(mx + 16, iy + ih / 2 + 5 * fs, it, 15 * fs, t["ink"], 600 if it == "Create" else 400)
+        o += text(mx + 16, iy + ih / 2 + sz(5, fs), it, sz(15, fs), t["ink"], 600 if it == "Create" else 400)
         if it == "Create":
             marks.target(mx, iy, mw, ih, 2, side="l")
     marks.call(3, tiles[0][1] + 40, tiles[0][2] + 8)
@@ -311,13 +290,13 @@ def more_menu(t, fs, n_sel, marks):
 def create_sheet(t, fs, n_sel, marks):
     o, tiles = selection_screen(t, fs, n_sel, marks, dim=True)
     rows = [("Collage", "collage"), ("GIF", "gif")] if n_sel <= 6 else [("GIF", "gif")]
-    rh = max(72, 22 * fs + 32)
-    title_h = 24 * fs
+    rh = max(72, sz(22, fs) + 32)
+    title_h = sz(24, fs)
     sh = 16 + 4 + 16 + title_h + 8 + rh * len(rows) + 16 + NAV
     sy = H - sh
     o += (f'<path d="M0 {sy+22} Q0 {sy} 22 {sy} H{W-22} Q{W} {sy} {W} {sy+22} V{H} H0Z" fill="{t["mist"]}"/>'
           f'<rect x="{W/2-16}" y="{sy+16}" width="32" height="4" rx="2" fill="{t["ink2"]}" opacity="0.5"/>')
-    o += text(24, sy + 36 + title_h * 0.76, "Create", 18 * fs, t["ink"], 600)
+    o += text(24, sy + 36 + title_h * 0.76, "Create", sz(18, fs), t["ink"], 600)
     ry = sy + 36 + title_h + 8
     sel = [tl for tl in tiles[:n_sel]]
     for k, (lab, kind) in enumerate(rows):
@@ -331,10 +310,10 @@ def create_sheet(t, fs, n_sel, marks):
             for d in range(2, -1, -1):
                 o += f'<rect x="{tx+d*4-0.5}" y="{ty-d*4+4-0.5}" width="41" height="41" rx="8" fill="{t["mist"]}"/>'
                 o += photo(sel[d][0], tx + d * 4, ty - d * 4 + 4, 40, 40, 8)
-        o += text(88, y + rh / 2 + 5 * fs, lab, 16 * fs, t["ink"], 600)
+        o += text(88, y + rh / 2 + sz(5, fs), lab, sz(16, fs), t["ink"], 600)
         marks.target(0, y, W, rh, 3 + k if n_sel <= 6 else 3, side="r")
     marks.call(1, W - 20, STATUS + 30)
-    marks.call(2, 24 + tw("Create", 18 * fs) + 18, sy + 36 + title_h * 0.5)
+    marks.call(2, 24 + tw("Create", sz(18, fs)) + 18, sy + 36 + title_h * 0.5)
     return o
 
 
@@ -359,28 +338,28 @@ LAYOUTS = {
 
 
 def topbar(t, fs, title, marks, n_back=None, dark=False):
-    bh = max(56, 28 * fs + 20)
+    bh = max(56, sz(28, fs) + 20)
     c = t["ink"]
     o = icon("back", 16, STATUS + bh / 2 - 12, c)
     marks.target(4, STATUS + (bh - 48) / 2, 48, 48, n_back, side="r")
-    o += text(64, STATUS + bh / 2 + 8 * fs, title, 22 * fs, t["text"] if not dark else "#FFFFFF", 700, "Funnel Display")
+    o += text(64, STATUS + bh / 2 + sz(8, fs), title, sz(22, fs), t["text"] if not dark else "#FFFFFF", 700, "Funnel Display")
     return o, STATUS + bh
 
 
 def save_button(t, fs, label, marks, n=None, disabled=False):
-    bh = max(52, 22 * fs + 26)
+    bh = max(52, sz(22, fs) + 26)
     y = H - NAV - 16 - bh
     op = ' opacity="0.38"' if disabled else ""
     o = (f'<g{op}><rect x="16" y="{y}" width="328" height="{bh}" rx="{bh/2}" fill="{t["fill"]}"/>'
-         + text(180, y + bh / 2 + 5.5 * fs, label, 15 * fs, t["onb"], 600, anchor="middle") + '</g>')
+         + text(180, y + bh / 2 + sz(5.5, fs), label, sz(15, fs), t["onb"], 600, anchor="middle") + '</g>')
     marks.target(16, y, 328, bh, n, side="l")
     return o, y
 
 
 def progress_row(t, fs, label, marks, n_cancel, frac):
-    cancel_w = max(88, tw("Cancel", 15 * fs) + 32)
-    nl = len(wrap(label, 15 * fs, 328 - 64 - cancel_w))
-    bh = max(64, 22 * fs * nl + 28)
+    cancel_w = max(88, tw("Cancel", sz(15, fs)) + 32)
+    nl = len(wrap(label, sz(15, fs), 328 - 64 - cancel_w))
+    bh = max(64, sz(22, fs) * nl + 28)
     y = H - NAV - 16 - bh
     o = [f'<rect x="16" y="{y}" width="328" height="{bh}" rx="22" fill="{t["mist"]}"/>']
     # loading arc 48 dp: half circle, sphere at progress point
@@ -388,30 +367,41 @@ def progress_row(t, fs, label, marks, n_cancel, frac):
     o.append(f'<path d="M{cx-r} {cy} A{r} {r} 0 0 1 {cx+r} {cy}" fill="none" stroke="{t["track"]}" stroke-width="2" stroke-linecap="round"/>')
     a = math.radians(180 + 180 * frac)
     o.append(f'<circle cx="{cx + r*math.cos(a):.2f}" cy="{cy + r*math.sin(a):.2f}" r="6" fill="{t["fill"]}"/>')
-    cancel_w = max(88, tw("Cancel", 15 * fs) + 32)
-    blk, hh = textblock(16 + 64, y + (bh - 22 * fs * len(wrap(label, 15 * fs, 328 - 64 - cancel_w))) / 2,
-                        label, 15 * fs, 22 * fs, t["ink"], 328 - 64 - cancel_w)
+    cancel_w = max(88, tw("Cancel", sz(15, fs)) + 32)
+    blk, hh = textblock(16 + 64, y + (bh - sz(22, fs) * len(wrap(label, sz(15, fs), 328 - 64 - cancel_w))) / 2,
+                        label, sz(15, fs), sz(22, fs), t["ink"], 328 - 64 - cancel_w)
     o.append(blk)
-    o.append(text(344 - cancel_w / 2, y + bh / 2 + 5.5 * fs, "Cancel", 15 * fs, t["text"], 600, anchor="middle"))
+    o.append(text(344 - cancel_w / 2, y + bh / 2 + sz(5.5, fs), "Cancel", sz(15, fs), t["text"], 600, anchor="middle"))
     marks.target(344 - cancel_w, y + (bh - 48) / 2, cancel_w, 48, n_cancel, side="l")
     return "".join(o), y
 
 
-def message_line(t, fs, msg, bottom, marks, n=None):
-    maxw = 328 - 32
-    lines = wrap(msg, 15 * fs, maxw)
-    mh = 22 * fs * len(lines) + 28
-    y = bottom - 12 - mh
-    blk, _ = textblock(32, y + 14, msg, 15 * fs, 22 * fs, t["ink"], maxw)
+G = 16          # one spacing value between preview, caption/strip, picker and Save
+RADIUS = 12     # one corner radius for both previews (collage and GIF)
+
+
+def message_line(t, fs, msg, bottom, marks, n=None, action=None, n_action=None):
+    act_w = (tw(action, sz(15, fs)) + 32) if action else 0
+    stacked = bool(action) and len(wrap(msg, sz(15, fs), 328 - 32 - act_w)) > 2
+    maxw = 328 - 32 - (0 if stacked else act_w)
+    lines = wrap(msg, sz(15, fs), maxw)
+    th = sz(22, fs) * len(lines)
+    mh = (th + 28 + 48) if stacked else max(th + 28, 56 if action else 0)
+    y = bottom - G - mh
+    ty = y + 14 if stacked else y + (mh - th) / 2
+    blk, _ = textblock(32, ty, msg, sz(15, fs), sz(22, fs), t["ink"], maxw)
     o = f'<rect x="16" y="{y}" width="328" height="{mh}" rx="22" fill="{t["mist"]}"/>' + blk
+    if action:
+        ay = (y + mh - 48) if stacked else y + (mh - 48) / 2
+        o += text(344 - act_w / 2, ay + 24 + sz(5.5, fs), action, sz(15, fs), t["text"], 600, anchor="middle")
+        marks.target(344 - act_w, ay, act_w, 48, n_action, side="l")
     if n:
-        marks.call(n, 16, y + mh / 2)
+        marks.call(n, 16, y + 10)
     return o, y
 
 
-def collage_cells(n, li, x, y, w, h):
+def collage_cells(n, li, x, y, w, h, g=3):
     cells = LAYOUTS[n][li][1]
-    g = 3
     out = []
     for (cx, cy, cw, ch) in cells:
         out.append((x + cx * w + (g / 2 if cx > 0 else 0), y + cy * h + (g / 2 if cy > 0 else 0),
@@ -420,93 +410,114 @@ def collage_cells(n, li, x, y, w, h):
     return out
 
 
-def picker(t, fs, n, sel, y, marks, n_mark):
+def rounded_group(x, y, w, h, r, inner):
+    _clip[0] += 1
+    cid = f"c{_clip[0]}"
+    return (f'<clipPath id="{cid}"><rect x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="{h:.2f}" rx="{r}"/></clipPath>'
+            f'<g clip-path="url(#{cid})">{inner}</g>')
+
+
+def mini_collage(n, li, order, x, y, w, h, r):
+    inner = f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#FFFFFF"/>'
+    for k, (cx, cy, cw, ch) in enumerate(collage_cells(n, li, x, y, w, h, g=1.5)):
+        inner += photo(order[k], cx, cy, cw, ch)
+    return rounded_group(x, y, w, h, r, inner)
+
+
+def picker(t, fs, n, sel, y, marks, n_mark, order):
+    """F1: every tile is the user's photos in that layout. Selected = 2 dp ink ring + held sphere."""
+    k = len(LAYOUTS[n])
+    tile, gap = 56, 14
+    total = k * tile + (k - 1) * gap
+    x = (W - total) / 2 if total <= 328 else 16
     o = []
-    x = 16
-    for k, (name, cells) in enumerate(LAYOUTS[n]):
-        o.append(f'<rect x="{x}" y="{y}" width="56" height="56" rx="8" fill="{t["fill"] if k == sel else t["mist"]}"/>')
-        for (cx, cy, cw, ch) in cells:
-            fill = "rgba(255,255,255,0.92)" if k == sel else t["ink2"]
-            op = "1" if k == sel else "0.45"
-            o.append(f'<rect x="{x+8+cx*40+1:.2f}" y="{y+8+cy*40+1:.2f}" width="{cw*40-2:.2f}" height="{ch*40-2:.2f}" rx="1.5" fill="{fill}" opacity="{op}"/>')
-        if k == sel:
-            o.append(sphere(x + 52, y + 4, 12, t["fill"]))
-        marks.target(x + 4, y + 4, 48, 48, n_mark if k == (1 if sel == 0 else 0) else None)
-        x += 64
+    for j in range(k):
+        o.append(mini_collage(n, j, order, x, y, tile, tile, 8))
+        if j == sel:
+            o.append(f'<rect x="{x-4}" y="{y-4}" width="{tile+8}" height="{tile+8}" rx="11" fill="none" stroke="{t["ink"]}" stroke-width="2"/>')
+            o.append(sphere(x + tile + 1, y - 1, 12, t["fill"]))
+        marks.target(x + 4, y + 4, 48, 48, n_mark if j == (1 if sel == 0 else 0) else None)
+        x += tile + gap
     return "".join(o)
 
 
 def collage_page(t, fs, n, li=0, state=None, marks=None, order=None):
+    order = order or list(range(n))
     o = [f'<rect width="{W}" height="{H}" fill="{t["ground"]}"/>']
     tb, top = topbar(t, fs, "Collage", marks, 1)
     o.append(tb)
     if state == "saving":
         bot, by = progress_row(t, fs, f"Saving collage, {min(3,n)} of {n}", marks, 4, min(3, n) / n)
     else:
-        bot, by = save_button(t, fs, "Retry" if state == "error" else "Save", marks, 4 if state != "error" else 5,
-                              disabled=state in ("drag-over",))
+        bot, by = save_button(t, fs, "Free up space" if state == "error" else "Save", marks,
+                              4 if state != "error" else 5, disabled=state == "drag-over")
     o.append(bot)
-    pk_y = by - 16 - 56
+    floor = by
     msg = ""
     if state == "error":
-        msg, my = message_line(t, fs, "Not saved: 3 MB free, 9 MB needed.", by, marks, 4)
-        pk_y = my - 12 - 56
+        msg, floor = message_line(t, fs, "Not saved: 3 MB free, 9 MB needed.", by, marks, 4, "Retry", 6)
     if state == "cancelled":
-        msg, my = message_line(t, fs, "Cancelled. Nothing was saved.", by, marks, 4)
-        pk_y = my - 12 - 56
-    pv_top, pv_bot = top + 8, pk_y - 16
-    avail_h = pv_bot - pv_top
-    cw = 328
-    ch = cw * 4 / 3
-    if ch > avail_h:
-        ch = avail_h
-        cw = ch * 3 / 4
-    cx0, cy0 = (W - cw) / 2, pv_top + (avail_h - ch) / 2
+        msg, floor = message_line(t, fs, "Cancelled. Nothing was saved.", by, marks, 4)
+    pk_y = floor - G - 56
+    hint = state in (None, "drag-before")
+    hint_h = sz(20, fs) if hint else 0
+    area_top = top + G
+    area_bot = pk_y - G - (hint_h + G / 2 if hint else 0)
+    ah = area_bot - area_top
+    cw, ch = 328, 328 * 4 / 3
+    if ch > ah:
+        ch, cw = ah, ah * 3 / 4
+    cx0, cy0 = (W - cw) / 2, area_top + (ah - ch) / 2
     dis = ' opacity="0.5"' if state == "saving" else ""
-    o.append(f'<g{dis}>')
-    o.append(f'<rect x="{cx0-0.5}" y="{cy0-0.5}" width="{cw+1}" height="{ch+1}" fill="#FFFFFF"/>')
     cells = collage_cells(n, li, cx0, cy0, cw, ch)
-    order = order or list(range(n))
+    inner = f'<rect x="{cx0}" y="{cy0}" width="{cw}" height="{ch}" fill="#FFFFFF"/>'
     lifted = None
     for k, (x, y, w, h) in enumerate(cells):
         pid = order[k]
         if state == "drag-over" and k == 1:
-            o.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{t["mist"]}"/>')
+            inner += f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{t["mist"]}"/>'
             lifted = (pid, x, y, w, h)
             continue
-        o.append(photo(pid, x, y, w, h))
+        inner += photo(pid, x, y, w, h)
         if state == "drag-over" and k == 3:
-            o.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{t["fill"]}" opacity="0.42"/>')
-            o.append(sphere(x + w / 2, y + h / 2, 40, t["fill"]))
-            o.append(icon("swap", x + w / 2 - 12, y + h / 2 - 12, "#FFFFFF"))
-            marks.call(3, x + w - 10, y + 10)
-    o.append('</g>')
+            inner += f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{t["fill"]}" opacity="0.42"/>'
+            inner += sphere(x + w / 2, y + h / 2, 40, t["fill"]) + icon("swap", x + w / 2 - 12, y + h / 2 - 12, "#FFFFFF")
+            marks.call(3, x + w - 12, y + h - 12)
+    o.append(f'<g{dis}>' + rounded_group(cx0, cy0, cw, ch, RADIUS, inner) + '</g>')
     if lifted:
         pid, x, y, w, h = lifted
         dx, dy = (cells[3][0] - x) * 0.3, (cells[3][1] - y) * 0.3
         s = 1.06
         nx, ny = x + dx - w * (s - 1) / 2, y + dy - h * (s - 1) / 2
-        o.append(f'<rect x="{nx+2}" y="{ny+6}" width="{w*s}" height="{h*s}" rx="8" fill="rgba(0,0,0,0.28)"/>')
-        o.append(photo(pid, nx, ny, w * s, h * s, 8))
+        o.append(f'<rect x="{nx+2}" y="{ny+6}" width="{w*s}" height="{h*s}" rx="{RADIUS}" fill="rgba(0,0,0,0.28)"/>')
+        o.append(photo(pid, nx, ny, w * s, h * s, RADIUS))
         o.append(f'<circle cx="{nx+w*s*0.55}" cy="{ny+h*s*0.55}" r="20" fill="rgba(90,95,122,0.35)" stroke="#FFFFFF" stroke-width="1.5"/>')
-        marks.call(2, nx + 8, ny + 8)
+        marks.call(2, nx + 10, ny + 10)
     if state == "drag-before":
         x, y, w, h = cells[1]
         o.append(f'<circle cx="{x+w*0.5}" cy="{y+h*0.5}" r="20" fill="rgba(90,95,122,0.35)" stroke="#FFFFFF" stroke-width="1.5"/>')
         marks.call(2, x + w * 0.5 + 24, y + h * 0.5 - 18)
     if state == "after":
-        x, y, w, h = cells[1]
-        marks.call(2, x + 10, y + 10)
-        x, y, w, h = cells[3]
-        marks.call(3, x + 10, y + 10)
+        marks.call(2, cells[1][0] + 12, cells[1][1] + 12)
+        marks.call(3, cells[3][0] + 12, cells[3][1] + 12)
     if state not in ("drag-before", "drag-over", "after", "saving"):
-        marks.call(2, cx0 + 10, cy0 + 10)
-    o.append(f'<g{dis}>' + picker(t, fs, n, li, pk_y, marks, 3 if state in (None, "cancelled") else None) + '</g>')
+        marks.call(2, cx0 + 12, cy0 + 12)
+    if hint:
+        hy = cy0 + ch + G / 2
+        o.append(text(W / 2, hy + hint_h * 0.75, "Hold a photo to move it", sz(14, fs), t["ink2"], 400, anchor="middle"))
+        if state is None:
+            marks.call(5 if n else 5, W / 2 + tw("Hold a photo to move it", sz(14, fs)) / 2 + 14, hy + hint_h * 0.45)
+    o.append(f'<g{dis}>' + picker(t, fs, n, li, pk_y, marks, 3 if state in (None, "cancelled") else None, order) + '</g>')
     o.append(msg)
     return "".join(o)
 
 
-def gif_page(t, fs, n, state=None, marks=None, speed=0.5):
+GIF_PORTRAIT = [1, 3, 17, 7, 11, 14, 5, 9, 0, 2, 12, 6]
+GIF_LANDSCAPE = [0, 4, 2, 6, 10, 12, 15, 1, 3, 5, 7, 9]
+
+
+def gif_page(t, fs, n, state=None, marks=None, speed=0.5, frames=None):
+    frames = frames or GIF_PORTRAIT
     o = [f'<rect width="{W}" height="{H}" fill="{t["ground"]}"/>']
     tb, top = topbar(t, fs, "GIF", marks, 1)
     o.append(tb)
@@ -515,68 +526,65 @@ def gif_page(t, fs, n, state=None, marks=None, speed=0.5):
     else:
         bot, by = save_button(t, fs, "Save", marks, 5)
     o.append(bot)
-    # speed block
-    lab_h = 22 * fs
-    end_h = 20 * fs
+    lab_h, end_h = sz(22, fs), sz(20, fs)
     sb_h = lab_h + 48 + end_h
-    sy = by - 16 - sb_h
+    sy = by - G - sb_h
     dis = ' opacity="0.5"' if state == "saving" else ""
     o.append(f'<g{dis}>')
-    o.append(text(16, sy + lab_h * 0.76, "Speed", 15 * fs, t["ink"], 600))
-    val = f"{speed:g} s per photo"
-    o.append(text(344, sy + lab_h * 0.76, val, 15 * fs, t["ink2"], 400, anchor="end"))
+    o.append(text(16, sy + lab_h * 0.76, "Speed", sz(15, fs), t["ink"], 600))
+    o.append(text(344, sy + lab_h * 0.76, f"{speed:g} s per photo", sz(15, fs), t["ink2"], 400, anchor="end"))
     ty = sy + lab_h + 24
-    frac = (1.0 - speed) / (1.0 - 0.1)  # 1.0 s (slow, left) .. 0.1 s (fast, right)
+    frac = (1.0 - speed) / 0.9
     tx0, tx1 = 28, 332
     kx = tx0 + (tx1 - tx0) * frac
     o.append(f'<rect x="{tx0}" y="{ty-2}" width="{tx1-tx0}" height="4" rx="2" fill="{t["track"]}"/>')
     o.append(f'<rect x="{tx0}" y="{ty-2}" width="{kx-tx0}" height="4" rx="2" fill="{t["fill"]}"/>')
     o.append(sphere(kx, ty, 22, t["fill"]))
     marks.target(kx - 24, ty - 24, 48, 48, 4)
-    o.append(text(16, sy + lab_h + 48 + end_h * 0.76, "Slower", 14 * fs, t["ink2"]))
-    o.append(text(344, sy + lab_h + 48 + end_h * 0.76, "Faster", 14 * fs, t["ink2"], anchor="end"))
-    # filmstrip
-    fy = sy - 16 - 48
+    o.append(text(16, sy + lab_h + 48 + end_h * 0.76, "Slower", sz(14, fs), t["ink2"]))
+    o.append(text(344, sy + lab_h + 48 + end_h * 0.76, "Faster", sz(14, fs), t["ink2"], anchor="end"))
+    # F2: preview + strip are one group that takes the height between header and Speed, centred in it
+    strip_h, strip_gap = 48, 20        # 20 = 12 dp gap + 8 dp for the sphere above the current frame
+    area_top, area_bot = top + G, sy - G
+    a = SCENES[frames[0]][0]
+    pw = 328
+    ph = pw / a
+    maxph = area_bot - area_top - strip_gap - strip_h
+    if ph > maxph:
+        ph, pw = maxph, maxph * a
+    gh = ph + strip_gap + strip_h
+    py = area_top + (area_bot - area_top - gh) / 2
+    px = (W - pw) / 2
     cur = 6
+    o.append(photo(frames[cur], px, py, pw, ph, RADIUS))
+    marks.call(2, px + 12, py + 12)
+    fy = py + ph + strip_gap
     fw = 36
-    start = 16
     for k in range(n):
-        x = start + (fw + 2) * k
+        x = 16 + (fw + 2) * k
         if x > 344:
             break
         op = "1" if k == cur else "0.55"
-        o.append(f'<g opacity="{op}">' + photo(k, x, fy, fw, 48, 4) + '</g>')
-    cx = start + (fw + 2) * cur + fw / 2
-    o.append(sphere(cx, fy - 8, 8, t["fill"], halo=True))
-    marks.call(3, start + (fw + 2) * cur + fw + 4, fy + 24)
+        o.append(f'<g opacity="{op}">' + photo(frames[k % len(frames)], x, fy, fw, 48, 4) + '</g>')
+    cx = 16 + (fw + 2) * cur + fw / 2
+    o.append(sphere(cx, fy - 9, 8, t["fill"]))
+    marks.call(3, 16 + (fw + 2) * cur + fw + 4, fy + 24)
     if (fw + 2) * n > 328:
         o.append(f'<linearGradient id="fade" x1="0" x2="1"><stop offset="0" stop-color="{t["ground"]}" stop-opacity="0"/>'
                  f'<stop offset="1" stop-color="{t["ground"]}"/></linearGradient><rect x="312" y="{fy}" width="48" height="48" fill="url(#fade)"/>')
-    # preview: frame shape follows photo 1 (aspect 4/3); others centre-cropped
-    pv_top, pv_bot = top + 8, fy - 24
-    ah = pv_bot - pv_top
-    a = SCENES[0][0]
-    pw = 328
-    phh = pw / a
-    if phh > ah:
-        phh = ah
-        pw = phh * a
-    px, py = (W - pw) / 2, pv_top + (ah - phh) / 2
-    o.append(photo(cur, px, py, pw, phh, 8))
-    marks.call(2, px + 10, py + 10)
     o.append('</g>')
     return "".join(o)
 
 
 def viewer(fs, kind, marks):
-    t = THEMES["dark"]
     o = [f'<rect width="{W}" height="{H}" fill="#000000"/>']
     o.append(icon("back", 16, STATUS + 16, "#FFFFFF"))
     marks.target(4, STATUS + 4, 48, 48, 1)
-    slab_h = max(64, 11 * fs + 48)
+    slab_h = max(64, sz(11, fs) + 48)
     sy = H - NAV - 12 - slab_h
     fy = sy - 12 - 44
     pv_top, pv_bot = STATUS + 64, fy - 20
+    order = [0, 3, 2, 1]
     if kind == "collage":
         ch = pv_bot - pv_top
         cw = ch * 3 / 4
@@ -584,43 +592,43 @@ def viewer(fs, kind, marks):
             cw = 360
             ch = cw * 4 / 3
         x0, y0 = (W - cw) / 2, pv_top + (pv_bot - pv_top - ch) / 2
-        o.append(f'<rect x="{x0}" y="{y0}" width="{cw}" height="{ch}" fill="#FFFFFF"/>')
+        inner = f'<rect x="{x0}" y="{y0}" width="{cw}" height="{ch}" fill="#FFFFFF"/>'
         for k, (x, y, w, h) in enumerate(collage_cells(4, 0, x0, y0, cw, ch)):
-            o.append(photo([0, 3, 2, 1][k], x, y, w, h))
+            inner += photo(order[k], x, y, w, h)
+        o.append(inner)
     else:
-        a = SCENES[0][0]
-        pw, ph = 360, 360 / a
-        o.append(photo(6, 0, pv_top + (pv_bot - pv_top - ph) / 2, pw, ph))
+        a = SCENES[GIF_PORTRAIT[0]][0]
+        ph = pv_bot - pv_top
+        pw = ph * a
+        o.append(photo(GIF_PORTRAIT[6], (W - pw) / 2, pv_top, pw, ph))
     marks.call(2, 30, pv_top + 20)
-    # filmstrip: new item first (today, newest), sphere above, 2 dp white ring
-    for k in range(9):
-        x = 16 + 38 * k
+    # filmstrip scrolled so the new item is centred; older items follow to the right
+    cx0 = W / 2 - 18
+    for k in range(6):
+        x = cx0 + 38 * k
         if k == 0:
             o.append(f'<rect x="{x-2}" y="{fy-2}" width="40" height="48" rx="6" fill="#FFFFFF"/>')
             if kind == "collage":
-                o.append(f'<rect x="{x}" y="{fy}" width="36" height="44" rx="4" fill="#FFFFFF"/>')
-                for j, (cx, cy, cw, ch) in enumerate(collage_cells(4, 0, x, fy, 36, 44)):
-                    o.append(photo([0, 3, 2, 1][j], cx, cy, cw, ch))
+                o.append(mini_collage(4, 0, order, x, fy, 36, 44, 4))
             else:
-                o.append(photo(6, x, fy, 36, 44, 4))
+                o.append(photo(GIF_PORTRAIT[0], x, fy, 36, 44, 4))
             o.append(sphere(x + 18, fy - 10, 8, "#8C9BFF", halo=False))
         else:
-            o.append(photo(k + 3, x, fy, 36, 44, 4))
-    # lapis-lit slab
+            o.append(photo(k + 6, x, fy, 36, 44, 4))
     o.append(f'<rect x="12" y="{sy}" width="336" height="{slab_h}" rx="24" fill="#3448E0"/>')
     acts = [("Edit", "edit"), ("Favourite", "heart"), ("Share", "share"), ("Delete", "delete"), ("More", "more")]
     cw = 328 / len(acts)
     for k, (lab, ic) in enumerate(acts):
         cx = 16 + cw * k + cw / 2
         o.append(icon(ic, cx - 12, sy + slab_h / 2 - 18, "#FFFFFF"))
-        lab_s = lab if tw(lab, 11 * fs) < cw - 2 else lab[:4] + "…"
-        o.append(text(cx, sy + slab_h / 2 + 10 + 11 * fs * 0.8, lab_s, 11 * fs, "#FFFFFF", 400, anchor="middle"))
-    marks.call(3, 30, sy - 10)
+        o.append(text(cx, sy + slab_h / 2 + 10 + sz(11, fs) * 0.8, lab, sz(11, fs), "#FFFFFF", 400, anchor="middle"))
+    marks.call(3, W / 2 + 40, fy - 12)
     return "".join(o)
 
 
+
 # ---------------------------------------------------------------- frame catalogue
-COMMON_FS = "200 % font: every sp size doubles; the page grows only where text is (top bar, Save, progress, messages); the preview flexes smaller so Save stays fixed above the navigation inset."
+COMMON_FS = "200 % font, drawn with Android 14+ non-linear scaling (small text doubles, large text less: the 22 sp title lands near 37 sp). The page grows only where text is (top bar, Save, progress, messages); the preview flexes smaller so Save stays fixed above the navigation inset."
 
 TAPS_COLLAGE = "Long-press a photo (enter selection) · tap 3 more photos · More (1) · Create (2) · Collage (3) · Save (4) = four taps after selecting."
 TAPS_GIF = "More (1) · Create (2) · GIF (3) · Save (4)."
@@ -665,8 +673,9 @@ def build_catalogue():
         for theme, fs, suffix in ([("light", 1, ""), ("dark", 1, "-dark"), ("light", 2, "-font200")] if n == 4 else [("light", 1, "")]):
             add(f"04-collage-{n}{suffix}", f"Collage page, {n} photos, default layout", theme, fs, TAPS_COLLAGE, [
                 "1 Back arrow (48 dp): returns to the Create sheet over the same selection; nothing is written, so no Discard dialog (One Atlas: no dialog for an undoable step).",
-                "2 Photo-first preview: exactly what Save writes. 3:4 portrait canvas, 3 dp white gaps (saved JPEG 2160 x 2880 px, gaps 1 % of width, white in both themes). Each cell centre-crops its photo; photo k goes into cell k in pick order.",
-                "3 Layout picker: only layouts with exactly " + str(n) + " cells. " + col_notes[n] + " Order: by family, then least crop loss for these photos. Selected layout = lapis field + held sphere. 56 dp tiles, 48 dp targets; scrolls sideways if it does not fit.",
+                "2 Photo-first preview: exactly what Save writes. It takes all the height between the header and the controls, centred, with one 16 dp spacing between preview, caption, picker and Save. On screen it has the same 12 dp corners as the GIF preview and no outer line; the saved JPEG stays square-cornered, 2160 x 2880 px, with white inner gaps (1 % of width). Each cell centre-crops its photo; photo k goes into cell k in pick order.",
+                "5 First open only: one quiet caption under the canvas, \"Hold a photo to move it\" (Funnel Sans 14 sp, ink-secondary). It goes away after the first swap and does not come back. No banner, no dialog.",
+                "3 Layout picker: each tile is the user's own photos in that layout, in the current order. Only layouts with exactly " + str(n) + " cells. " + col_notes[n] + " Order: by family, then least crop loss for these photos. Selected = 2 dp ring in ink plus the held sphere (Quiet Frame forbids lapis as a thin outline, so the ring is ink and the sphere carries the lapis). 56 dp tiles, 48 dp targets, row centred when it fits, scrolls sideways when it does not.",
                 "4 Save (primary, lapis fill) fixed 16 dp above the navigation inset at every font size.",
                 "Title \"Collage\": compact page header, Funnel Display 700 22/28 sp brand-text. Deviation from the 38/44 screen title, so the preview keeps the space (a task page, not a home screen).",
             ] + ([COMMON_FS] if fs == 2 else []),
@@ -688,11 +697,16 @@ def build_catalogue():
     for theme, fs, suffix in [("light", 1, ""), ("dark", 1, "-dark"), ("light", 2, "-font200")]:
         add(f"08-gif-preview{suffix}", "GIF page, 12 photos, preview with Speed", theme, fs, TAPS_GIF, [
             "1 Back arrow: returns to the Create sheet over the same selection.",
-            "2 Preview loops the frames as content (frame 7 of 12 shown). Frame shape follows photo 1; other photos are centre-cropped to it; this is exactly what Save writes. With Remove animations on, the preview shows frame 1 still and a Play control (48 dp) instead of looping.",
-            "3 Frame strip in pick order: the current frame carries the held sphere above it, the others are at 55 %. Scrolls sideways for up to 50 frames; tapping a frame shows it.",
+            "2 Preview loops the frames as content (frame 7 of 12 shown), 12 dp corners. Frame shape follows photo 1 (here portrait 3:4); other photos are centre-cropped to it; this is exactly what Save writes. Preview and strip are one group that takes all the height between the header and Speed, centred in it. With Remove animations on, the preview shows frame 1 still and a Play control (48 dp) instead of looping.",
+            "3 Frame strip sits directly under the preview, in pick order: the current frame carries the held sphere above it, the others are at 55 %. Scrolls sideways for up to 50 frames; tapping a frame shows it.",
             "4 Speed: one slider, value shown as \"0.5 s per photo\", ends \"Slower\" (1 s) and \"Faster\" (0.1 s), steps of 0.1 s. The thumb is the held sphere; 48 dp target. TalkBack: \"Speed, 0.5 seconds per photo, slider\".",
             "5 Save fixed 16 dp above the navigation inset. Writes a .gif, longest side 720 px by default.",
         ] + ([COMMON_FS] if fs == 2 else []), lambda t, fs, m: gif_page(t, fs, 12, None, m))
+    add("08-gif-preview-landscape", "GIF page, photo 1 is landscape", "light", 1, TAPS_GIF, [
+        "2 When photo 1 is landscape the frame is 4:3. Preview and strip stay one group, centred in the height between the header and Speed, so the strip sits directly under the preview and the space is shared above and below the group, not left as one void.",
+        "3 Frame strip directly under the preview; held sphere above the current frame.",
+        "4 5 Speed and Save do not move.",
+    ], lambda t, fs, m: gif_page(t, fs, 12, None, m, frames=GIF_LANDSCAPE))
     for theme, fs, suffix in [("light", 1, ""), ("dark", 1, "-dark"), ("light", 2, "-font200")]:
         add(f"09-saving-collage{suffix}", "Saving collage, progress and Cancel", theme, fs, "After Save (tap 4).", [
             "1 Back arrow stays live and means Cancel.",
@@ -712,9 +726,10 @@ def build_catalogue():
         ] + (["The .gif animates here once ANIM-1 #1590 (PR #1723) lands; before that it shows its first frame."] if kind == "gif" else []),
             lambda t, fs, m, kind=kind: viewer(fs, kind, m))
     for theme, fs, suffix in [("light", 1, ""), ("dark", 1, "-dark"), ("light", 2, "-font200")]:
-        add(f"12-error-low-storage{suffix}", "Error: not enough space", theme, fs, "Retry (1 tap) or Back.", [
-            "4 One message line (shared message host, mist, 22 dp radius) with the real reason and numbers: \"Not saved: 3 MB free, 9 MB needed.\" Other failures show their own original reason the same way.",
-            "5 The primary button reads \"Retry\" and runs Save again with the same layout and order. Back keeps its meaning.",
+        add(f"12-error-low-storage{suffix}", "Error: not enough space", theme, fs, "Free up space (1 tap), Retry, or Back.", [
+            "4 One message line (shared message host, mist, 22 dp radius) with the real reason and numbers: \"Not saved: 3 MB free, 9 MB needed.\" Other failures show their own original reason the same way, with Retry only.",
+            "5 Primary becomes \"Free up space\": it opens Atlas Clean up > Storage (ONE_ATLAS.md). Coming back with Back returns to this page with layout and order intact.",
+            "6 \"Retry\" stays available as a text button in the message line (48 dp) and runs Save again with the same layout and order.",
             "Nothing was written (pending row deleted). The configuration and the selection behind are intact.",
         ] + ([COMMON_FS] if fs == 2 else []), lambda t, fs, m: collage_page(t, fs, 4, 0, "error", m))
     add("13-cancelled", "Cancelled", "light", 1, "After Cancel during saving.", [
