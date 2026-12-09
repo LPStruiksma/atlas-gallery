@@ -1,0 +1,4 @@
+# throwaway (#1632): never open a PR from this branch
+6 nl.atlas.gallery.Repro1632StripScrollTest#oldPerformScrollToNode
+6 nl.atlas.gallery.Repro1632StripScrollTest#newStripTap
+6 nl.atlas.gallery.BrandV01ViewerDark200EvidenceTest
