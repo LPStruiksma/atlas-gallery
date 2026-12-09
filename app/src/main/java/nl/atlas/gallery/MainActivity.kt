@@ -2632,9 +2632,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val albums = remember(allAlbums, hiddenAlbums) {
         HiddenAlbums.visibleAlbums(allAlbums.orEmpty(), hiddenAlbums)
     }
+    // Shortcut identity must not depend on the user's current Albums media filter.
+    // Rebuild using ALL media from the same grant-bound publication.
+    val shortcutAlbumCards = rememberAsyncAlbumCards(media, albumSort, AlbumMediaFilter.ALL,
+        accessEpoch = publishedGallery.epoch, enabled = requestedShortcut != null)
+    val shortcutAlbums = remember(shortcutAlbumCards?.albums, hiddenAlbums) {
+        HiddenAlbums.visibleAlbums(shortcutAlbumCards?.albums.orEmpty(), hiddenAlbums)
+    }
     // Resolve only against the current permission-scoped album publication.
     // A missing or no-longer-accessible folder falls back to Collections.
-    LaunchedEffect(requestedShortcut, shortcutGeneration, albumCards, grants,
+    LaunchedEffect(requestedShortcut, shortcutGeneration, shortcutAlbumCards, grants,
         hiddenAlbums, busy, awaitingScopedRefresh, publishedGallery.epoch) {
         val key = requestedShortcut ?: return@LaunchedEffect
         // Never consume the deep link against a stale/cached publication, an
@@ -2642,13 +2649,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // In particular an empty interim catalogue is not a deleted album.
         if (!AlbumShortcuts.publicationIsFreshForShortcut(
                 publishedGallery.epoch, awaitingScopedRefresh) ||
-            busy || albumCards == null || publishedGallery.fromCache ||
+            busy || shortcutAlbumCards == null || publishedGallery.fromCache ||
             !grants.hasAny || !publishedGallery.showable(grants) ||
             readGalleryMediaGrant(context) != grants ||
             vm.publishedInventory.value.epoch != publishedGallery.epoch ||
             !vm.publishedInventory.value.matchesGrantedScope(grants))
             return@LaunchedEffect
-        val found = albums.firstOrNull {
+        val found = shortcutAlbums.firstOrNull {
             it.volumeName == key.volumeName && it.relativePath == key.relativePath
         }
         if (found != null) {
