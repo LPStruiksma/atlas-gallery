@@ -21,7 +21,7 @@ JOIN_STEP = "Require every emulator shard to pass"
 EXPECTED_JOBS = {
     "build", "emulator-ui shard 0", "emulator-ui shard 1", "emulator-ui"
 }
-SPLIT_JOBS = EXPECTED_JOBS | {"emulator-upgrade", "emulator-ui shard 2"}
+SPLIT_JOBS = EXPECTED_JOBS | {"emulator-upgrade", "emulator-ui shard 2", "emulator-ui shard 3"}
 SCOPED_JOBS = SPLIT_JOBS | {"emulator-scope"}
 KVM_MESSAGES = (
     "KVM unavailable; /dev/kvm does not exist on this runner, "
@@ -115,10 +115,10 @@ def assess(event, current, workflow, jobs, logs):
     if (not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha)
             or current.get("head_sha") != sha):
         return False, "head mismatch"
-    if not isinstance(jobs, list) or len(jobs) not in (4, 6, 7):
+    if not isinstance(jobs, list) or len(jobs) not in (4, 7, 8):
         return False, "unknown or incomplete job set"
 
-    expected = {4: EXPECTED_JOBS, 6: SPLIT_JOBS, 7: SCOPED_JOBS}[len(jobs)]
+    expected = {4: EXPECTED_JOBS, 7: SPLIT_JOBS, 8: SCOPED_JOBS}[len(jobs)]
     if expected == SPLIT_JOBS and run.get("event") != "workflow_dispatch":
         return False, "split job set requires dispatch"
     by_name = {}

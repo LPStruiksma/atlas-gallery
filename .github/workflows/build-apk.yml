@@ -30,6 +30,7 @@ on:
       - 'scripts/ci_emulator_scope.py'
       - 'scripts/test_ci_emulator_scope.py'
       - 'scripts/ci_suite_partition.py'
+      - 'scripts/ci_suite_weights.json'
       - 'scripts/test_ci_suite_partition.py'
       - '.github/workflows/review-emulator-trigger.yml'
   pull_request:
@@ -54,6 +55,7 @@ on:
       - 'scripts/ci_emulator_scope.py'
       - 'scripts/test_ci_emulator_scope.py'
       - 'scripts/ci_suite_partition.py'
+      - 'scripts/ci_suite_weights.json'
       - 'scripts/test_ci_suite_partition.py'
       - '.github/workflows/review-emulator-trigger.yml'
 permissions:
@@ -260,7 +262,7 @@ jobs:
     # The cheap PR scope job does not wait for the Android build.
     # Job names stay static: a run cancelled before it starts must not leave checks under an
     # unevaluated expression name, which would block the merge join for that head.
-    # Three independent suite shards; upgrade and build run in parallel.
+    # Four independent suite shards; upgrade and build run in parallel.
     needs: emulator-scope
     if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false')) }}
     name: emulator-ui shard ${{ matrix.shard }}
@@ -269,7 +271,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -307,7 +309,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           # Run one shell command; the runner would otherwise execute each line separately.
-          script: env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=3 bash scripts/ci_android_upgrade_emulator.sh
+          script: env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=4 bash scripts/ci_android_upgrade_emulator.sh
       - name: Upload this shard's screenshots and instrumented test results
         if: always()
         uses: actions/upload-artifact@v4

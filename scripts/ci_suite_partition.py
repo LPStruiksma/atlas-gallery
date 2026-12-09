@@ -2,14 +2,16 @@
 """Discover the unfiltered AndroidJUnitRunner inventory and verify class shards."""
 import argparse
 from collections import Counter, defaultdict
+import json
 from pathlib import Path
 import re
 import sys
 import xml.etree.ElementTree as ET
 
 CLASS = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+")
-SHARD_COUNT = 3
+SHARD_COUNT = 4
 PREFIX = "ATLAS-android-UI-evidence-shard-"
+WEIGHTS = Path(__file__).with_name("ci_suite_weights.json")
 
 
 def require(condition, message):
@@ -65,22 +67,58 @@ def inventory(raw):
     return tests
 
 
-def partition(tests):
+def load_weights(path=WEIGHTS):
+    """Measured seconds per class from full-suite XML; see `weights` below."""
+    data = json.loads(path.read_text())
+    per_method = data["default_method_ms"]
+    classes = data["class_ms"]
+    require(isinstance(per_method, int) and per_method > 0, "Bad default_method_ms")
+    require(isinstance(classes, dict) and all(
+        CLASS.fullmatch(c) and isinstance(ms, int) and ms >= 0 for c, ms in classes.items()),
+        "Bad class_ms")
+    return per_method, classes
+
+
+def partition(tests, weights=None):
     classes = defaultdict(set)
     for cls, method in tests:
         classes[cls].add(method)
     require(len(classes) >= SHARD_COUNT, "Too few runnable classes")
+    per_method, measured = weights if weights is not None else load_weights()
+
+    def cost(cls):
+        # Measured class time when known; a class without a measurement (new or
+        # renamed) costs its method count times the suite's mean method time.
+        known = measured.get(cls)
+        return known if known is not None else len(classes[cls]) * per_method
+
     bins = [set() for _ in range(SHARD_COUNT)]
     loads = [0] * SHARD_COUNT
-    # Greedy largest class first; class name and shard index break ties.
-    # Method count is a reproducible proxy for work, not a timing guarantee.
-    for cls in sorted(classes, key=lambda c: (-len(classes[c]), c)):
+    # Greedy longest class first onto the least-loaded shard; class name and
+    # shard index break ties. Integer milliseconds keep it reproducible.
+    for cls in sorted(classes, key=lambda c: (-cost(c), c)):
         index = min(range(SHARD_COUNT), key=lambda i: (loads[i], i))
         bins[index].add(cls)
-        loads[index] += len(classes[cls])
+        loads[index] += cost(cls)
     require(all(bins) and set.union(*bins) == set(classes) and
             sum(map(len, bins)) == len(classes), "Invalid class partition")
     return bins
+
+
+def measure(roots):
+    """Per-class milliseconds from complete suite XML (every shard of one run)."""
+    class_ms = Counter()
+    methods = 0
+    for root in roots:
+        for path in sorted(Path(root).rglob("*.xml")):
+            doc = ET.parse(path).getroot()
+            for test in doc.iter("testcase"):
+                cls, _ = identity(test.attrib.get("classname", ""), test.attrib.get("name", ""))
+                class_ms[cls] += round(float(test.attrib.get("time") or 0) * 1000)
+                methods += 1
+    require(methods > 0, "No testcase XML to measure")
+    return {"default_method_ms": max(1, round(sum(class_ms.values()) / methods)),
+            "class_ms": dict(sorted(class_ms.items()))}
 
 
 def xml_identities(root):
@@ -134,13 +172,17 @@ def main():
     select.add_argument("index", type=int, choices=range(SHARD_COUNT))
     check = sub.add_parser("verify")
     check.add_argument("root", type=Path)
+    refresh = sub.add_parser("weights", help="print class weights JSON from suite XML dirs")
+    refresh.add_argument("roots", type=Path, nargs="+")
     args = parser.parse_args()
     try:
         if args.command == "select":
             print(",".join(sorted(partition(inventory(args.raw.read_text()))[args.index])))
+        elif args.command == "weights":
+            print(json.dumps(measure(args.roots), indent=1, sort_keys=True))
         else:
             verify(args.root)
-    except (ValueError, OSError, ET.ParseError) as error:
+    except (ValueError, KeyError, OSError, ET.ParseError, json.JSONDecodeError) as error:
         print(f"::error::Suite partition: {error}", file=sys.stderr)
         return 1
     return 0

@@ -68,7 +68,8 @@ def split_example(failed="emulator-upgrade"):
     event["workflow_run"]["event"] = current["event"] = "workflow_dispatch"
     jobs[1] = job(2, "emulator-ui shard 0", "success")
     jobs.extend([job(5, "emulator-ui shard 2", "success"),
-                 job(6, "emulator-upgrade", "success")])
+                 job(6, "emulator-upgrade", "success"),
+                 job(8, "emulator-ui shard 3", "success")])
     target = next(item for item in jobs if item["name"] == failed)
     target["conclusion"] = "failure"
     target["steps"].append({"name": "Enable KVM hardware acceleration (fail fast if unavailable)",
@@ -96,7 +97,8 @@ class RetryPolicyTests(unittest.TestCase):
 
     def test_split_workflow_exact_kvm_failures_only(self):
         for name in ("emulator-upgrade", "emulator-ui shard 0",
-                     "emulator-ui shard 1", "emulator-ui shard 2"):
+                     "emulator-ui shard 1", "emulator-ui shard 2",
+                     "emulator-ui shard 3"):
             with self.subTest(name=name):
                 self.check(split_example(name), True)
         case = split_example()
@@ -106,14 +108,16 @@ class RetryPolicyTests(unittest.TestCase):
         case[4][4] = JOIN_FAILURE
         self.check(case, False)
         case = split_example()
-        case[3][-1]["steps"][-1]["name"] = "Instrumented tests"
+        upgrade = next(item for item in case[3] if item["name"] == "emulator-upgrade")
+        upgrade["steps"][-1]["name"] = "Instrumented tests"
         self.check(case, False)
 
     def test_scoped_split_requires_event_specific_scope_result(self):
         for event, conclusion in (("workflow_dispatch", "skipped"),
                                   ("pull_request", "success")):
             for name in ("emulator-upgrade", "emulator-ui shard 0",
-                         "emulator-ui shard 1", "emulator-ui shard 2"):
+                         "emulator-ui shard 1", "emulator-ui shard 2",
+                     "emulator-ui shard 3"):
                 with self.subTest(event=event, name=name):
                     case = split_example(name)
                     case[0]["workflow_run"]["event"] = case[1]["event"] = event

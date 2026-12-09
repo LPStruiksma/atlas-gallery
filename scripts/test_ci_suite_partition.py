@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from ci_suite_partition import PREFIX, inventory, partition, verify
+from ci_suite_partition import PREFIX, SHARD_COUNT, inventory, load_weights, measure, partition, verify
 
 
 def raw(items):
@@ -30,7 +30,36 @@ class SuitePartitionTest(unittest.TestCase):
         self.assertEqual(bins, partition(inventory(raw(list(reversed(ITEMS))))))
         self.assertEqual(set.union(*bins), {cls for cls, _ in ITEMS})
         self.assertEqual(sum(map(len, bins)), 4)
+        self.assertEqual(len(bins), SHARD_COUNT)
         self.assertTrue(all(bins))
+
+    def test_measured_time_outweighs_method_count(self):
+        many = {(f"nl.test.Many", f"m{i}") for i in range(30)}
+        slow = {("nl.test.Slow", "one")}
+        rest = {(f"nl.test.R{i}", "t") for i in range(SHARD_COUNT * 2)}
+        # Slow is one 20-minute method; Many is 30 one-second methods.
+        weights = (1000, {"nl.test.Slow": 1_200_000, "nl.test.Many": 30_000})
+        bins = partition(many | slow | rest, weights)
+        alone = next(b for b in bins if "nl.test.Slow" in b)
+        self.assertEqual(alone, {"nl.test.Slow"})
+        # Unmeasured classes fall back to method count x default; still deterministic.
+        self.assertEqual(bins, partition(set(reversed(sorted(many | slow | rest))), weights))
+
+    def test_committed_weights_and_measure(self):
+        per_method, classes = load_weights()
+        self.assertGreater(per_method, 0)
+        self.assertTrue(classes)
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = ET.Element("testsuite")
+            ET.SubElement(suite, "testcase", classname="nl.test.A", name="a", time="1.5")
+            ET.SubElement(suite, "testcase", classname="nl.test.A", name="b", time="0.5")
+            ET.SubElement(suite, "testcase", classname="nl.test.B", name="c", time="4")
+            ET.ElementTree(suite).write(Path(tmp) / "TEST-x.xml")
+            self.assertEqual(measure([Path(tmp)]),
+                             {"default_method_ms": 2000,
+                              "class_ms": {"nl.test.A": 2000, "nl.test.B": 4000}})
+            with self.assertRaises(ValueError):
+                measure([Path(tmp) / "none"])
 
     def test_discovery_errors(self):
         valid = raw(ITEMS)

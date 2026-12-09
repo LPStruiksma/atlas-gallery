@@ -539,8 +539,8 @@ adb logcat -G 16M || true
 adb logcat -c || true
 shard_args=()
 if [[ "$PHASES" == "suite" ]]; then
-  [[ "$SHARD_COUNT" == "3" && "${GITHUB_ACTIONS:-}" == "true" ]] || {
-    echo "::error::Class partition requires the three hosted suite shards"; exit 1;
+  [[ "$SHARD_COUNT" == "4" && "${GITHUB_ACTIONS:-}" == "true" ]] || {
+    echo "::error::Class partition requires the four hosted suite shards"; exit 1;
   }
   [[ "$(adb devices | awk '$2 == "device" {n++} END {print n+0}')" == "1" &&
      "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] || {
