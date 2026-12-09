@@ -466,3 +466,20 @@ test('cold PERF-A1A accepts a validated sorted projection of the cached catalogu
   assert.ok(host.indexOf('val stableCachedPlan = epoch == publishedGallery.epoch') >= 0);
   assert.match(host, /LocalGalleryPublicationEpoch provides inventory\.epoch/);
 });
+
+test('day-row zoom requests carry the publication epoch the host checks them against', () => {
+  // The Pictures ratio plan is keyed on catalogueEpoch (kept across an unchanged
+  // scan), but the host fences "Square grid" / pinch requests with
+  // publishedGallery.epoch. Sending catalogueEpoch silently dropped every
+  // request after a rescan (PERF-A1A ui-choice SMALL, #1641).
+  const ratio = readFileSync(join(root, 'app/src/main/java/nl/atlas/gallery/featuregrid/AtlasRatioGallery.kt'), 'utf8');
+  assert.match(ratio, /publicationEpoch: Long = catalogueEpoch/);
+  assert.match(ratio, /anchor, focusY, publicationEpoch, destination = destination/);
+  assert.match(ratio, /ZoomEntryHandoff\.offer\(false, publicationEpoch,/);
+  assert.match(ratio, /rememberZoomEntry\(true, publicationEpoch,/);
+  const host = main();
+  const call = host.slice(host.indexOf('catalogueEpoch = if (albumRoute == null) publishedGallery.catalogueEpoch'),
+    host.indexOf('onCompactGridRequested = { request ->'));
+  assert.match(call, /publicationEpoch = publishedGallery\.epoch,/);
+  assert.match(host, /request\.isCurrentFor\(publishedGallery\.epoch,/);
+});

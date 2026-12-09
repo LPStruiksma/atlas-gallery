@@ -101,6 +101,11 @@ fun AtlasRatioGallery(
     onLayoutReady: (RatioLayout) -> Unit = {},
     /** The host publication epoch, including grant changes on a reused list. */
     catalogueEpoch: Long = 0L,
+    /** The host publication epoch that zoom requests and zoom-entry handoffs are
+     * fenced with. Pictures keys the plan on its catalogue epoch (kept across an
+     * unchanged scan) while the host and the square timeline check requests
+     * against the publication epoch, which every scan bumps (#1641). */
+    publicationEpoch: Long = catalogueEpoch,
     /** Pinch inward from original rows to the adjacent large square grid stop. */
     onCompactGridRequested: ((GalleryZoomRequest) -> Unit)? = null,
     /** Live batch selection (null outside selection mode), as on the square grid. */
@@ -288,7 +293,7 @@ fun AtlasRatioGallery(
         val ready = plan
         // #507: arriving from the square grid, start at the photo size the
         // fingers left there; while pinching here, the rows follow the fingers.
-        val entryZoom = rememberZoomEntry(true, catalogueEpoch, ready != null)
+        val entryZoom = rememberZoomEntry(true, publicationEpoch, ready != null)
         if (ready == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Arranging original proportions…", style = MaterialTheme.typography.bodyMedium)
@@ -305,7 +310,7 @@ fun AtlasRatioGallery(
                     ready, visible, focusX, focusY + state.layoutInfo.viewportStartOffset
                 ) { index -> items.getOrNull(index)?.uri }
                 compactCurrent?.invoke(GalleryZoomRequest(
-                    anchor, focusY, catalogueEpoch, destination = destination
+                    anchor, focusY, publicationEpoch, destination = destination
                 ))
             }
             fun springBack() {
@@ -349,7 +354,7 @@ fun AtlasRatioGallery(
                         changeDayStop(next, focus.x, focus.y)
                     } else if (next != GalleryZoomStop.ORIGINAL) {
                         // The square grid starts drawn at the size left here.
-                        ZoomEntryHandoff.offer(false, catalogueEpoch,
+                        ZoomEntryHandoff.offer(false, publicationEpoch,
                             options.targetRowHeightPx * pinchZoom, focus)
                         requestCompact(next, focus.x, focus.y)
                     }

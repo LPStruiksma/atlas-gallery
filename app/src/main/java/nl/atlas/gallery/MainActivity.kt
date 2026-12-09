@@ -4699,6 +4699,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     onOpen = { openViewer(visible, it.uri) },
                                     state = ratioListState,
                                     catalogueEpoch = if (albumRoute == null) publishedGallery.catalogueEpoch else publishedGallery.epoch,
+                                    publicationEpoch = publishedGallery.epoch,
                                     // BRAND-L8: from the timeline, the 1 / ~3 / ~4 real-shape day stops.
                                     dayStop = if (ratioReturnToTimeline) ratioDayStop else null,
                                     allowFirstViewportPrefix = albumRoute == null,
