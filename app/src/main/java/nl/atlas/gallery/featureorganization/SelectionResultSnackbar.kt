@@ -3,6 +3,7 @@ package nl.atlas.gallery.featureorganization
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +28,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.featuredesign.AtlasTokens
 import kotlinx.coroutines.delay
 
 /** How long a selection result stays up before the accessibility adjustment. */
@@ -113,6 +115,8 @@ class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() 
  */
 val SelectionResultBarClearance = 6.dp
 val SelectionResultMaxWidth = 352.dp
+/** Quiet Frame v3: 22 dp for secondary surfaces. */
+val SelectionResultCornerRadius = 22.dp
 private val SelectionResultSideMargin = 16.dp
 
 /** Goes in the app Scaffold's `snackbarHost` slot; draws nothing while there is no result. */
@@ -138,11 +142,14 @@ fun SelectionResultSnackbarHost(messages: SelectionResultMessages, modifier: Mod
             modifier = Modifier.widthIn(max = SelectionResultMaxWidth)
                 .testTag("atlas-selection-result")
                 .semantics { liveRegion = LiveRegionMode.Polite },
-            // One UI: a fully rounded, compact inverse-surface message.
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.inverseSurface,
-            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-            shadowElevation = 6.dp
+            // BRAND-V10 (#794, Quiet Frame v3): a quiet 22 dp mist secondary surface with ink
+            // text and the one lapis text action, replacing the off-palette inverse surface.
+            // A low shadow keeps it apart from photos and the white ground; it never blocks.
+            shape = RoundedCornerShape(SelectionResultCornerRadius),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = 0.dp,
+            shadowElevation = 3.dp
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Wraps instead of ellipsizing: a cut-off partial result could read as a full success.
@@ -152,15 +159,19 @@ fun SelectionResultSnackbarHost(messages: SelectionResultMessages, modifier: Mod
                         .padding(start = 20.dp, end = if (message.action == null) 20.dp else 4.dp, top = 14.dp,
                             bottom = 14.dp)
                         .testTag("atlas-selection-result-text"),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     textAlign = if (message.action == null) TextAlign.Center else TextAlign.Start
                 )
                 message.action?.let { action ->
                     TextButton(
                         onClick = { messages.dismiss(message.generation); action.onClick() },
                         colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.inversePrimary),
-                        modifier = Modifier.padding(end = 8.dp).testTag(action.testTag)
+                            contentColor = MaterialTheme.colorScheme.primary),
+                        // The node itself is 48 dp; Material's TextButton node is only 40 dp tall.
+                        modifier = Modifier.padding(end = 4.dp)
+                            .heightIn(min = AtlasTokens.Spacing.MinimumTarget)
+                            .widthIn(min = AtlasTokens.Spacing.MinimumTarget)
+                            .testTag(action.testTag)
                     ) { Text(action.label) }
                 }
             }
