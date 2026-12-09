@@ -56,6 +56,7 @@ import nl.atlas.gallery.featuredesign.AtlasSystemBarIcons
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
+import nl.atlas.gallery.testkit.assertAboveKeyboard
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -87,12 +88,16 @@ class AiEditSettingsEvidenceTest {
         val queued = ArrayDeque<KeyCheckOutcome>()
         @Volatile var gate: CountDownLatch? = null
         val calls = AtomicInteger()
+        val falNoCheckCalls = AtomicInteger()
         val returned = AtomicInteger()
         // #1472: what the last check received, compared in memory only (never printed).
         @Volatile var lastSecret: String? = null
         @Volatile var lastRule: KeyCheckRule? = null
         override fun check(profile: ProviderProfile, secret: String?, rule: KeyCheckRule?): KeyCheckOutcome {
-            if (rule == null) return KeyCheckOutcome.NO_CHECK
+            if (rule == null) {
+                if (profile.kind == ProviderKind.FAL) falNoCheckCalls.incrementAndGet()
+                return KeyCheckOutcome.NO_CHECK
+            }
             calls.incrementAndGet()
             lastSecret = secret
             lastRule = rule
@@ -466,9 +471,25 @@ class AiEditSettingsEvidenceTest {
                     .put("kind", "SOME_LATER_KIND")).toString()).commit()
             compose.onNodeWithTag("aie-add-service").performScrollTo().performClick()
             compose.onNodeWithTag("aie-preset-FAL").performClick()
-            compose.typeText(hasTestTag("aie-key-field"), "synthetic-fal-key")
-            compose.tap(hasTestTag("aie-save"))
-            waitFor("aie-services")
+            // The fixed IME still opens on real time. Do not tap a moving/clipped Save
+            // while the dialog resizes; require the named keyboard state and whole bounds.
+            compose.typeText(hasTestTag("aie-key-field"), "synthetic-fal-key", KeyboardAfter.Shown)
+            compose.assertAboveKeyboard(hasTestTag("aie-save"))
+            try {
+                compose.tap(hasTestTag("aie-save")) {
+                    compose.exists(hasTestTag("aie-services"), useUnmergedTree = true)
+                }
+            } catch (failure: AssertionError) {
+                // Only synthetic milestones, not field or vault contents. A call without
+                // storage distinguishes delivery from a later persistence/navigation failure.
+                val falStored = store.profiles().any { it.kind == ProviderKind.FAL }
+                throw AssertionError("fal Save: fake no-check calls=${fake.falNoCheckCalls.get()}, " +
+                    "profile stored=$falStored; ${failure.message}", failure)
+            }
+            assertEquals(1, fake.falNoCheckCalls.get())
+            val falProfile = store.profiles().single { it.kind == ProviderKind.FAL }
+            assertEquals("synthetic-fal-key", vault.get(falProfile.id))
+            assertEquals(gemini.id, store.defaultProviderId())
             waitFor("aie-unavailable-later-1")
             compose.onNodeWithText("Saved. Checked on your first edit.").assertExists()
             compose.onNodeWithText("Key works").assertExists()

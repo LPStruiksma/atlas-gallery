@@ -14,6 +14,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -40,6 +42,12 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
+import nl.atlas.gallery.testkit.assertFullyVisible
+import nl.atlas.gallery.testkit.awaitScreenStill
+import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.awaitWindowSettled
+import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.keyboardInsetPx
 import nl.atlas.gallery.testkit.hideKeyboard
 import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.typeText
@@ -269,9 +277,24 @@ class AiEditUiEvidenceTest {
         }
 
         // Keyboard open (font 1.3): Generate sits above the keyboard and the photo keeps 220 dp.
+        val prompt = hasTestTag("atlas-ai-edit-prompt")
+        // The last font-scale case is the dark rate-limit card. The composing
+        // slab replaces it and is anchored to safeDrawing/IME insets, which
+        // can still change after Compose reports idle.
         compose.runOnIdle { dark = false; fontScale = 1.3f; state = composing.copy(prompt = "Brighten"); extras = base }
-        compose.waitForIdle()
-        compose.tap(hasTestTag("atlas-ai-edit-prompt"))
+        compose.awaitThat("light composing prompt and Generate replacing the rate-limit card") {
+            compose.exists(prompt and hasText("Brighten")) &&
+                compose.exists(hasTestTag("atlas-ai-edit-generate")) &&
+                !compose.exists(hasTestTag("atlas-ai-edit-issue-RATE_LIMITED"))
+        }
+        compose.hideKeyboard()
+        compose.awaitWindowSettled()
+        compose.awaitScreenStill("light composing prompt before pointer tap")
+        compose.onNode(prompt).assertFullyVisible()
+        Log.i("ATLAS_TESTKIT", "AI Edit before prompt tap: " +
+            "prompt=${compose.onNode(prompt).fetchSemanticsNode().boundsInWindow}, " +
+            "IME=${compose.keyboardInsetPx()} px")
+        compose.tap(prompt) { compose.exists(prompt and isFocused()) }
         compose.typeText(hasTestTag("atlas-ai-edit-prompt"), " the sky", KeyboardAfter.Shown)
         compose.waitForIdle()
         assertWithinBars("atlas-ai-edit-generate")
