@@ -122,4 +122,26 @@ class Sys1AlbumPinJourneyTest {
             nl.atlas.gallery.featurealbums.AlbumShortcuts.publicationIsFreshForShortcut(8L, 7L)
         )
     }
+    /** Device-level launch delivery, not proof of launcher pin approval. */
+    @Test fun shortcutIntentDeliversColdAndWarmActivityRequests() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val key = nl.atlas.gallery.featurealbums.AlbumBucketKey("external_primary", "Pictures/Synthetic/")
+        val launch = nl.atlas.gallery.featurealbums.AlbumShortcuts.launchIntent(context, key)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        val scenario = androidx.test.core.app.ActivityScenario.launch<MainActivity>(launch)
+        try {
+            scenario.onActivity { activity ->
+                assertEquals(key, activity.pendingShortcut)
+            }
+            scenario.onActivity { activity ->
+                val warm = nl.atlas.gallery.featurealbums.AlbumShortcuts.launchIntent(activity, key)
+                activity.onNewIntent(warm)
+                assertEquals(key, activity.pendingShortcut)
+                org.junit.Assert.assertTrue(activity.shortcutGeneration > 0)
+            }
+        } finally {
+            scenario.close()
+        }
+    }
+
 }
