@@ -91,6 +91,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.ExperimentalTextApi
 import nl.atlas.gallery.R
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -199,12 +200,14 @@ internal val lightGalleryColors = lightColorScheme(
 // The two bundled variable TTFs each carry several weights. Bind the variable
 // wght axis explicitly to each declared weight rather than depending on the
 // platform resolver to choose an instance from a shared resource file.
+@OptIn(ExperimentalTextApi::class)
 private val funnelDisplay = FontFamily(
     Font(R.font.funnel_display, weight = FontWeight.Bold,
         variationSettings = FontVariation.Settings(FontVariation.weight(700))),
     Font(R.font.funnel_display, weight = FontWeight.ExtraBold,
         variationSettings = FontVariation.Settings(FontVariation.weight(800)))
 )
+@OptIn(ExperimentalTextApi::class)
 private val funnelSans = FontFamily(
     Font(R.font.funnel_sans, weight = FontWeight.Normal,
         variationSettings = FontVariation.Settings(FontVariation.weight(400))),
