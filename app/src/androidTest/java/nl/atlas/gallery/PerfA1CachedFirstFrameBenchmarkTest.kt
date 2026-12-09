@@ -152,10 +152,21 @@ class PerfA1CachedFirstFrameBenchmarkTest {
                 requireNotNull(target.contentResolver.openOutputStream(uri)).use {
                     it.write(pngs[(index - 1) % pngs.size])
                 }
+                scaleTakenMillis(index)?.let { millis ->
+                    // DATE_TAKEN alone does not survive the publish scan of an
+                    // EXIF-less PNG (run 48246448286: every row read back as the
+                    // file time). Set the pending file's mtime too, as
+                    // MediaStoreAlbumTransfer does, so DATE_MODIFIED carries it.
+                    val path = target.contentResolver.query(uri,
+                        arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
+                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                    assertNotNull("Pending fixture has no DATA path: $uri", path)
+                    assertTrue("Cannot set fixture mtime $millis on $path",
+                        java.io.File(requireNotNull(path)).setLastModified(millis))
+                }
                 // The publish-time scan replaces an insert-time DATE_TAKEN with its
                 // own fallback for these EXIF-less PNGs (run 48226523224: all 150k
-                // rows landed on one day), so supply it again in the publish update,
-                // as MediaStoreAlbumTransfer does.
+                // rows landed on one day); supply it again here as well as the mtime.
                 assertEquals(1, target.contentResolver.update(uri, ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
                     scaleTakenMillis(index)?.let { put(MediaStore.Images.Media.DATE_TAKEN, it) }
