@@ -1,4 +1,4 @@
-# Atlas signature ideas (design round 1)
+# Atlas signature ideas (design rounds 1 and 3)
 
 Owner words (Lukas, 2026-12-09 21:15Z, Claude project thread): "honestly these are all exceptional ... lots more of this please, in every way, shape or form. and id like to have all current ideas incorporated into atlas!"
 
@@ -19,5 +19,11 @@ Photos are licence-clean stock from Lorem Picsum (Unsplash licence). Names and c
 | 8 | Remove strangers: AI edit lifts out people who are not in your People | `08-remove-strangers.jpg` | see record issue |
 | 9 | Growing up: one face lined up across years, played as a short film | `09-growing-up.jpg` | #586 |
 | 10 | Your world appears: first launch shows your places lighting up on the Atlas sphere while photos are read | `10-your-world-appears.jpg` | see record issue |
+| 11 | Zoom out to the world: pinch out past day, month and year onto your places on the Atlas sphere | `11-zoom-out-to-the-world.jpg` | see record issue |
+| 12 | Living albums: rule-based albums (person + scene + place) that fill themselves, no copies | `12-living-albums.jpg` | see record issue |
+| 13 | The route: a trip drawn as the path you travelled, a stop per day, playable | `13-the-route.jpg` | see record issue |
+| 14 | Chapters: where you lived, read from where your evenings were, as renameable life chapters | `14-chapters.jpg` | see record issue |
 
 Craft notes that apply to all of them: photos carry the screen; lapis only where something is active; glass controls over photos; Funnel Display 600 titles at 30 sp in white, not 38 sp lapis; no storage paths or annotation chrome in the UI; counts in plain words.
+
+Round 3 owner words (2026-12-09 23:18Z): "Yes, all of these are also amazing, and I would love to include them. This perfectly fits the whole North Star of Atlas ... the personal storyline or repository or memory of your photos as a story."
