@@ -7,5 +7,3 @@ v17-803-shade-downloading-light-200
 v17-803-shade-checking-light-200
 v17-803-shade-downloading-dark-200
 v17-803-shade-checking-dark-200
-v17-803-statusbar-light
-v17-803-statusbar-dark

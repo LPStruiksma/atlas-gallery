@@ -3,18 +3,12 @@ package nl.atlas.gallery
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Rect
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkManager
-import java.io.ByteArrayOutputStream
 import java.util.UUID
 import nl.atlas.gallery.featureidentity.install.IdentityModelInstallWorker
 import nl.atlas.gallery.featureidentity.install.InstallState
@@ -35,7 +29,8 @@ import org.junit.runner.RunWith
  * WorkManager's cancel intent for a random id that matches no work.
  *
  * Evidence (scripts/ui-evidence.d/803-model-notification.txt): shade with the downloading and
- * checking states in light and dark at 100% and 200% font, and the status bar icon zoomed 4x.
+ * checking states in light and dark at 100% and 200% font. The channel is IMPORTANCE_LOW (unchanged),
+ * so Android files it under Silent and shows no status-bar icon; the mark is seen in the shade header.
  */
 abstract class InstallNotificationJourney(private val dark: Boolean, private val fontScale: Float) {
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(DisplayPrefsRule(dark, fontScale))
@@ -77,36 +72,6 @@ abstract class InstallNotificationJourney(private val dark: Boolean, private val
         shade("checking", "Downloading Swap person", "Checking files", "Cancel")
     }
 
-    protected fun statusBarZoom() {
-        post(InstallState.Downloading(12_400_000, 40_200_000))
-        testShell("cmd statusbar collapse")
-        // The shade is gone once its Cancel button is no longer on screen.
-        awaitSystem("shade collapsed") { seen -> seen.none { it == "Cancel" } }
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val screen = requireNotNull(automation.takeScreenshot()) { "Screenshot acquisition failed" }
-        val sheet = Bitmap.createBitmap(UI_EVIDENCE_WIDTH, UI_EVIDENCE_HEIGHT, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(sheet)
-        canvas.drawColor(if (dark) Color.rgb(24, 24, 28) else Color.rgb(236, 236, 240))
-        val band = (screen.height * 0.06f).toInt().coerceAtLeast(1)
-        // Real status bar, left half (clock and notification icons), scaled 2x, then 4x of its first quarter.
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-        canvas.drawBitmap(screen, Rect(0, 0, screen.width / 2, band), Rect(0, 200, UI_EVIDENCE_WIDTH, 200 + band * 2), paint)
-        canvas.drawBitmap(screen, Rect(0, 0, screen.width / 4, band), Rect(0, 400 + band * 2, UI_EVIDENCE_WIDTH, 400 + band * 6), paint)
-        val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (dark) Color.WHITE else Color.BLACK
-            textSize = 40f
-        }
-        canvas.drawText("BRAND-V17 status bar, real capture, 2x", 40f, 160f, label)
-        canvas.drawText("Same, 4x (first quarter)", 40f, 360f + band * 2, label)
-        canvas.drawText("Synthetic notification, no download", 40f, 520f + band * 6, label)
-        screen.recycle()
-        val png = ByteArrayOutputStream().also {
-            check(sheet.compress(Bitmap.CompressFormat.PNG, 100, it)) { "PNG encoding failed" }
-        }.toByteArray()
-        sheet.recycle()
-        writeUiEvidenceFile(uiEvidenceDisplayName("v17-803-statusbar-${if (dark) "dark" else "light"}.png"), png)
-    }
-
     private companion object {
         const val EVIDENCE_ID = 80317
 
@@ -143,14 +108,10 @@ abstract class InstallNotificationJourney(private val dark: Boolean, private val
 }
 
 @RunWith(AndroidJUnit4::class)
-class InstallNotificationLight100EvidenceTest : InstallNotificationJourney(dark = false, fontScale = 1f) {
-    @Test fun statusBar() = statusBarZoom()
-}
+class InstallNotificationLight100EvidenceTest : InstallNotificationJourney(dark = false, fontScale = 1f)
 
 @RunWith(AndroidJUnit4::class)
-class InstallNotificationDark100EvidenceTest : InstallNotificationJourney(dark = true, fontScale = 1f) {
-    @Test fun statusBar() = statusBarZoom()
-}
+class InstallNotificationDark100EvidenceTest : InstallNotificationJourney(dark = true, fontScale = 1f)
 
 @RunWith(AndroidJUnit4::class)
 class InstallNotificationLight200EvidenceTest : InstallNotificationJourney(dark = false, fontScale = 2f)
