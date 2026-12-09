@@ -48,8 +48,12 @@ test("the Hidden screen has the specified empty copy, direct Unhide and no auth 
 
 test("Stories, Photo DNA, search, People covers, albums and Declutter all read the filtered catalogue", () => {
   for (const call of [
-    /rememberStoryDeck\(media,/,
-    /rememberPhotoDna\(media,/,
+    // Main's hidden-album projection (#1186) sits on top of the HIDE-1 filtered
+    // catalogue; Stories and Photo DNA read that projection.
+    /rememberAsyncHiddenAlbumProjection\(media, hiddenAlbums\)/,
+    /val curationSource = hiddenProjection\?\.currentOrNull\(media, hiddenAlbums\)/,
+    /rememberStoryDeck\(curationRecords,/,
+    /rememberPhotoDna\(curationRecords,/,
     /rememberAsyncSortedCatalog\(media,/,
     /rememberAsyncAlbumCards\(media,/,
     /declutterSource = /,
