@@ -4884,6 +4884,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             }
                                         }
                                     },
+                                    onDayGroupSelection = {
+                                        completeGesture(GestureTips.Kind.DAY_SELECT)
+                                    },
                                     onMediaToggle = { media ->
                                         val selection = batchSelection
                                         if (selection != null && !batchOperating &&
