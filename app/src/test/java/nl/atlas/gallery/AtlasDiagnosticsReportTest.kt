@@ -154,4 +154,13 @@ class AtlasDiagnosticsReportTest {
             "provider revision changed", stepFailure(PeopleStepRecord.failureOf(
                 IllegalStateException("Face catalogue permission or provider revision changed"))))
     }
+
+    @Test fun swapPersonTimingsAreNumbersOnly() {
+        // SWAP-L1 (#1531): every Swap step has a line; numbers and sample counts only.
+        val report = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(swapTimings = mapOf(
+            "swap_refs_ms" to PerformanceAggregates.Summary(3, 1200.0, 2400.0, 2500.0, 2600.0))))
+        assertTrue(report, report.contains("Swap person swap_refs_ms: p50 1200 · p90 2400 · max 2600 · 3 samples\n"))
+        assertTrue(report, report.contains("Swap person swap_target_ms: no samples\n"))
+        PerformanceAggregates.SWAP_KEYS.forEach { assertTrue(it, report.contains("Swap person $it: ")) }
+    }
 }

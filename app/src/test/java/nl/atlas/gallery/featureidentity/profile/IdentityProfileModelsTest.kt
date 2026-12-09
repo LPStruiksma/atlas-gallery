@@ -224,6 +224,28 @@ class IdentityProfileModelsTest {
         assertEquals(ReferenceCheck.Unknown, revoked[uid(104)])
     }
 
+    @Test fun sourceReadsOnlyTheChosenPersonNeverTheWholeLibrary() {
+        // SWAP-L1 (#1531): faces() must not read the whole-library facts (peopleReview /
+        // buildClusterState in production); it asks People for the one person only.
+        val asked = ArrayList<String>()
+        val base = FakeReads(facts = facts, locations = mutableMapOf(uid(1) to location(1)))
+        val reads = object : PeopleFaceReads by base {
+            override fun facts(epoch: String): PeopleFaceFacts? = error("whole-library read")
+            override fun personFacts(epoch: String, person: String): PeopleFaceFacts? {
+                asked += person
+                return base.facts
+            }
+        }
+        val read = PeopleReferenceSource(reads).faces("ada") as PeopleFacesRead.Faces
+        assertEquals(listOf(uid(1)), read.faces.map { it.faceUid })
+        assertEquals(listOf("ada"), asked)
+        val unpublished = object : PeopleFaceReads by base {
+            override fun facts(epoch: String): PeopleFaceFacts? = error("whole-library read")
+            override fun personFacts(epoch: String, person: String): PeopleFaceFacts? = null
+        }
+        assertEquals(PeopleFacesRead.Unavailable, PeopleReferenceSource(unpublished).faces("ada"))
+    }
+
     @Test fun sourceHasNoWritePath() {
         // PeopleReferenceSource only ever holds the read interface.
         val fields = PeopleReferenceSource::class.java.declaredFields.filter { !it.isSynthetic && !java.lang.reflect.Modifier.isStatic(it.modifiers) }.map { it.type }
