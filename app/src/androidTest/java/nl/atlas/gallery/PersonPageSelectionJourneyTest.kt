@@ -13,7 +13,6 @@ import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
-import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
@@ -45,6 +44,7 @@ import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
+import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -95,25 +95,6 @@ abstract class PersonPageSelectionJourney(
         else -> "light"
     }
 
-    /** System night mode and font scale, restored even when an assertion fails. */
-    private val display = object : TestRule {
-        override fun apply(base: Statement, description: Description) = object : Statement() {
-            override fun evaluate() {
-                val night = shell("cmd uimode night").substringAfter(":").trim()
-                val scale = shell("settings get system font_scale").trim()
-                shell("cmd uimode night " + if (dark) "yes" else "no")
-                shell("settings put system font_scale $fontScale")
-                try {
-                    base.evaluate()
-                } finally {
-                    if (night in setOf("yes", "no", "auto")) shell("cmd uimode night $night")
-                    if (scale.toFloatOrNull() != null) shell("settings put system font_scale $scale")
-                    else shell("settings put system font_scale 1.0")
-                }
-            }
-        }
-    }
-
     private val setup = object : TestRule {
         override fun apply(base: Statement, description: Description) = object : Statement() {
             override fun evaluate() {
@@ -138,7 +119,7 @@ abstract class PersonPageSelectionJourney(
     private val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(display).around(setup).around(compose)
+        .around(DisplayPrefsRule(dark, fontScale)).around(setup).around(compose)
 
     @Test fun personPageSelectsLikePhotos() {
         val ids = openNamedPersonPage()
@@ -273,8 +254,8 @@ abstract class PersonPageSelectionJourney(
     /** Presses Allow in MediaProvider's consent window, unless [done] already holds. */
     private fun allowMediaConsentUnless(done: () -> Boolean) {
         val automation = interactiveUiAutomation()
-        val deadline = SystemClock.elapsedRealtime() + WAIT_MS
-        while (!done()) {
+        compose.awaitThat("MediaProvider's Favourite consent (or the favourite itself)", WAIT_MS) {
+            if (done()) return@awaitThat true
             clearSystemAnrDialogs()
             val roots = automation.windows.mapNotNull { it.root } +
                 listOfNotNull(automation.rootInActiveWindow)
@@ -282,16 +263,7 @@ abstract class PersonPageSelectionJourney(
                 it.packageName?.toString()?.startsWith("com.android.providers.media") == true
             }.firstNotNullOfOrNull { button(it) { label ->
                 label.equals("Allow", true) || label.startsWith("Allow ", true) } }
-            if (allow != null) {
-                check(allow.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "Allow click refused" }
-                return
-            }
-            check(SystemClock.elapsedRealtime() < deadline) {
-                "No MediaProvider Favourite consent and no favourite; windows=" +
-                    automation.windows.joinToString { "${it.type}:${it.title}" }
-            }
-            compose.waitForIdle()
-            Thread.sleep(300L)
+            allow != null && allow.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
     }
 
@@ -426,11 +398,6 @@ abstract class PersonPageSelectionJourney(
             }
             check(++batches <= 600) { "scan did not finish: ${result.stop}" }
         }
-    }
-
-    private fun shell(command: String): String {
-        val pfd = instrumentation.uiAutomation.executeShellCommand(command)
-        return ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes().decodeToString() }
     }
 
     private companion object {
