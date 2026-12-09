@@ -819,14 +819,25 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         }
     }
 
-    /** Same rows in the same order, by identity and provider change stamps. */
-    private fun sameGalleryRows(a: List<MediaRecord>, b: List<MediaRecord>): Boolean =
-        a.size == b.size && a.indices.all { i ->
-            val x = a[i]; val y = b[i]
-            x.id == y.id && x.isVideo == y.isVideo && x.volumeName == y.volumeName &&
-                x.uri == y.uri && x.generationModified == y.generationModified &&
+    /**
+     * Same rows by identity and provider change stamps, in any order. A cold
+     * delta with no changed and no deleted row can still assemble the list in
+     * a different order than the hint delta that published it; republishing
+     * that bumps the epoch, and a selection saved across a rotation restores
+     * only onto its own epoch, so it was dropped (#1552 CI, SelectionMove
+     * RepublicationLightJourneyTest after rotateTo(landscape = false)).
+     */
+    private fun sameGalleryRows(a: List<MediaRecord>, b: List<MediaRecord>): Boolean {
+        if (a.size != b.size) return false
+        val byKey = HashMap<Triple<String?, Boolean, Long>, MediaRecord>(b.size * 2)
+        for (y in b) byKey[Triple(y.volumeName, y.isVideo, y.id)] = y
+        if (byKey.size != b.size) return false
+        return a.all { x ->
+            val y = byKey[Triple(x.volumeName, x.isVideo, x.id)]
+            y != null && x.uri == y.uri && x.generationModified == y.generationModified &&
                 x.modifiedAtSeconds == y.modifiedAtSeconds && x.sizeBytes == y.sizeBytes
         }
+    }
 
     override fun onCleared() {
         clearing = true
