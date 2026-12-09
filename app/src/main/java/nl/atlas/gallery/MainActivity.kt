@@ -4084,15 +4084,23 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             galleryEntries++
         }
     }
-    val tipScreen: GestureTips.Kind? = when {
-        settingsOpen || statusOpen || !access || busy || error != null -> null
-        viewerUri != null && viewerItems != null -> GestureTips.Kind.VIEWER_DETAILS
-        declutterFolder != null -> GestureTips.Kind.CLEAN_UP
-        tab == 1 && albums.isNotEmpty() -> GestureTips.Kind.ALBUM_REORDER
-        tab == 0 && batchSelection != null -> GestureTips.Kind.RANGE_SELECT
-        tab == 0 && visible.isNotEmpty() && galleryEntries >= 3 ->
-            GestureTips.Kind.GRID_SIZE
-        else -> null
+    // Rotate eligible candidates rather than permanently hiding other documented
+    // gestures behind the first one. The local store still enforces one per session
+    // and excludes both completed and previously shown gestures.
+    val tipCandidates: List<GestureTips.Kind> = when {
+        settingsOpen || statusOpen || !access || busy || error != null -> emptyList()
+        viewerUri != null && viewerItems != null -> listOf(
+            GestureTips.Kind.VIEWER_DETAILS,
+            GestureTips.Kind.VIEWER_CLOSE,
+            GestureTips.Kind.VIEWER_ZOOM,
+            GestureTips.Kind.VIDEO_SCRUB)
+        declutterFolder != null -> listOf(GestureTips.Kind.CLEAN_UP)
+        tab == 1 && albums.isNotEmpty() -> listOf(GestureTips.Kind.ALBUM_REORDER)
+        tab == 0 && batchSelection != null -> listOf(
+            GestureTips.Kind.RANGE_SELECT, GestureTips.Kind.DAY_SELECT)
+        tab == 0 && visible.isNotEmpty() && galleryEntries >= 3 -> listOf(
+            GestureTips.Kind.GRID_SIZE, GestureTips.Kind.ORIGINAL_PROPORTIONS)
+        else -> emptyList()
     }
     val tipBlocked = confirmNamesExport || pendingNamesImport != null ||
         addToAlbumOpen || newAlbumOpen || renameAlbumOpen || batchOperating ||
@@ -4105,21 +4113,26 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true) ||
         ((context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager)
             ?.isTouchExplorationEnabled == true)
-    LaunchedEffect(tipScreen, tipBlocked, gestureTipTick, selectionResults.current) {
+    LaunchedEffect(tipCandidates, tipBlocked, gestureTipTick, selectionResults.current) {
         displayedGestureTip = null
-        if (tipScreen == null || tipBlocked || selectionResults.current != null) return@LaunchedEffect
+        if (tipCandidates.isEmpty() || tipBlocked || selectionResults.current != null) return@LaunchedEffect
         val now = SystemClock.elapsedRealtime()
-        if (gestureTips.choose(listOf(tipScreen), now, true, tipBlocked) == null) {
+        if (gestureTips.choose(tipCandidates, now, true, tipBlocked) == null) {
             delay((60_000L - (now - foregroundTipStartMs)).coerceAtLeast(0L))
         }
         displayedGestureTip = gestureTips.choose(
-            listOf(tipScreen), SystemClock.elapsedRealtime(), true, tipBlocked)
+            tipCandidates, SystemClock.elapsedRealtime(), true, tipBlocked)
     }
     // No contextual hint is an access-grant banner: it lives only in the shared snackbar host.
-    val tipCopy = when (displayedGestureTip?.takeIf { it == tipScreen && !tipBlocked }) {
+    val tipCopy = when (displayedGestureTip?.takeIf { it in tipCandidates && !tipBlocked }) {
         GestureTips.Kind.GRID_SIZE -> "Pinch to change the size"
+        GestureTips.Kind.ORIGINAL_PROPORTIONS -> "Pinch out again for original shapes"
         GestureTips.Kind.RANGE_SELECT -> "Drag to select more"
-        GestureTips.Kind.VIEWER_DETAILS -> "Swipe up for details"
+        GestureTips.Kind.DAY_SELECT -> "Tap a day's circle to select the day"
+        GestureTips.Kind.VIEWER_DETAILS -> "Swipe up for details, or use More"
+        GestureTips.Kind.VIEWER_CLOSE -> "Swipe down to close, or use Back"
+        GestureTips.Kind.VIEWER_ZOOM -> "Double-tap to zoom"
+        GestureTips.Kind.VIDEO_SCRUB -> "Hold to scrub video, or use the seek bar"
         GestureTips.Kind.ALBUM_REORDER -> "Hold and drag to reorder albums"
         GestureTips.Kind.CLEAN_UP -> "Swipe to keep or delete"
         else -> null
