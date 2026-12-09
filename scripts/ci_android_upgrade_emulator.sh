@@ -506,6 +506,17 @@ fi
 adb logcat -G 16M || true
 adb logcat -c || true
 connected_status=0
+# #1040: heavy native tests run in their own app process, after the main suite.
+# The whole shard shares one instrumentation process, which already holds about
+# 2 GB (RSS + swap) when LocalEraseInstrumentedTest starts; lmkd then killed it
+# 21-26 s into the 50 MP erase await (4 of 6 shard-1 first attempts on 12-09,
+# #1040 comment 7557434644). Both shards' main runs exclude these classes; the
+# last shard (or an unsharded run) runs all of them once, unsharded, in a fresh
+# process, so each test still runs exactly once per workflow run. (A shard filter
+# here could leave a shard with zero tests.) Tests, fixtures, assertions and
+# timeouts are unchanged.
+isolated_1040_classes="nl.atlas.gallery.featureaiedit.provider.local.LocalEraseInstrumentedTest,nl.atlas.gallery.benchmark.ExecutionProviderBenchmarkTest,nl.atlas.gallery.benchmark.VisualSearchModelBenchmarkTest"
+isolated_1040_status=0
 shard_args=()
 if [[ "$SHARD_COUNT" -gt 1 ]]; then
   shard_args=(-Pandroid.testInstrumentationRunnerArguments.numShards="$SHARD_COUNT"
@@ -662,10 +673,42 @@ display_startup_1354 before-set
 s24_display_968 set
 wm_cutout_1635
 display_startup_1354 after-set
-gradle :app:connectedDebugAndroidTest "${shard_args[@]}" --no-daemon --stacktrace || connected_status=$?
+gradle :app:connectedDebugAndroidTest "${shard_args[@]}" \
+  -Pandroid.testInstrumentationRunnerArguments.notClass="$isolated_1040_classes" \
+  --no-daemon --stacktrace || connected_status=$?
 launcher_anr_report_1110 "after the suite"
 display_boundary_1354_stop
 s24_display_968 reset
+fresh_process_1040() {
+  # Runs on the emulator's own display (these tests have no UI or display rule).
+  # A second connectedDebugAndroidTest replaces the first run's results, so park
+  # them, run the isolated set, file its results under connected-isolated-1040/
+  # (same artifact paths), and put the main results back. Its failure fails the
+  # shard like any other test (exit status checked at the end of this script).
+  local results=app/build/outputs/androidTest-results reports=app/build/reports/androidTests
+  local park=/tmp/atlas-1040-main moved=0 status=0
+  if [[ "$SHARD_INDEX" != "$((SHARD_COUNT - 1))" ]]; then
+    echo "#1040 isolated heavy native tests run on shard $((SHARD_COUNT - 1)), not here"
+    return 0
+  fi
+  rm -rf "$park" && mkdir -p "$park"
+  [[ -d "$results/connected" ]] && mv "$results/connected" "$park/results" && moved=1
+  [[ -d "$reports/connected" ]] && mv "$reports/connected" "$park/reports"
+  echo "::group::#1040 isolated heavy native tests (fresh app process, shard $SHARD_INDEX)"
+  gradle :app:connectedDebugAndroidTest \
+    -Pandroid.testInstrumentationRunnerArguments.class="$isolated_1040_classes" \
+    --no-daemon --stacktrace || status=$?
+  echo "#1040 isolated run exit=$status"
+  echo "::endgroup::"
+  rm -rf "$results/connected-isolated-1040" "$reports/connected-isolated-1040"
+  [[ -d "$results/connected" ]] && mv "$results/connected" "$results/connected-isolated-1040"
+  [[ -d "$reports/connected" ]] && mv "$reports/connected" "$reports/connected-isolated-1040"
+  if [[ "$moved" == 1 ]]; then mv "$park/results" "$results/connected"; fi
+  [[ -d "$park/reports" ]] && mkdir -p "$reports" && mv "$park/reports" "$reports/connected"
+  echo "#1040 isolated results: $results/connected-isolated-1040 (ATLAS_MEM v1 lines in its per-test logcat)"
+  return "$status"
+}
+fresh_process_1040 || isolated_1040_status=$?
 echo "::group::ATLAS_PERF10 synthetic MediaStore observer acceptance"
 # Synthetic-only metrics/flag categories from GalleryMediaStoreObserverJourneyTest.
 # Keep the bounded query even on a failed test so review can read the p50.
@@ -961,6 +1004,7 @@ if [[ "$connected_status" != "0" ]]; then
 fi
 # Retain the first Gradle result regardless of the diagnostic retry.
 if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi
+if [[ "$isolated_1040_status" != "0" ]]; then echo "::error::#1040 isolated heavy native tests failed (exit $isolated_1040_status); results in app/build/outputs/androidTest-results/connected-isolated-1040"; exit "$isolated_1040_status"; fi
 # #1051: positive evidence that the platform frame reporter stalled, from the
 # app's own four diagnostic snapshots for one PID. Everything else (no
 # snapshots, metrics still arriving, an evicted or dropped frame, an invalid
@@ -1298,6 +1342,29 @@ if [[ "$SHARD_INDEX" == "0" ]]; then
   # synthetic screenshot PNGs stay available for the evidence pull.
   adb shell pm clear nl.atlas.gallery
   echo "PASS: #31 separate-process People, visual, Settings, Photos and Albums relaunch"
+
+  # #1021: lifecycle pause must durably commit pending frame samples before
+  # force-stop; the verify phase runs in a newly launched target process.
+  run_perf_persistence_phase() {
+    local phase="$1" method="$2"
+    local capture="/tmp/atlas-perf-persistence-$phase.txt"
+    adb shell am instrument -w -r -e atlasPerfPersistencePhase "$phase" \
+      -e class "nl.atlas.gallery.PerformanceProcessRelaunchTest#$method" "$RUNNER" \
+      > "$capture" 2>&1 || true
+    cat "$capture"
+    if ! grep -Fq 'OK (1 test)' "$capture"; then
+      echo "::error::#1021 $phase performance process persistence failed"
+      timeout 30 adb logcat -d -b crash -t 500 || true
+      return 1
+    fi
+  }
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_VIDEO
+  run_perf_persistence_phase seed seedBeforeForceStop
+  adb shell am force-stop nl.atlas.gallery
+  run_perf_persistence_phase verify verifyAfterForceStop
+  adb shell pm clear nl.atlas.gallery
+  echo "PASS: #1021 real pause and separate-process performance restoration"
 
   # #620: a true Android photo-grant loss. Revoking a runtime permission kills
   # the app process, so seed and verify are separate instrumentation runs with
