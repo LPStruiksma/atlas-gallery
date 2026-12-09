@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -433,4 +434,38 @@ private class V01Fixtures : TestRule {
     }
 
     private companion object { const val SIDE = 240 }
+}
+
+/** THROWAWAY (#1632 repro): an item exactly half off the strip edge. */
+@RunWith(AndroidJUnit4::class)
+class Repro1632StripScrollTest {
+    private val fixtures = V01Fixtures()
+    private val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(HangWatchdogRule(60_000L)).around(S24DisplayRule())
+        .around(DisplayPrefsRule(dark = true)).around(fixtures).around(compose)
+
+    private fun halfOffTarget(v: V01Viewer): String {
+        compose.awaitScreenStill("repro-open")
+        val c = v.currentIndex()
+        val t = if (c + 4 < fixtures.count) c + 4 else c - 4
+        org.junit.Assume.assumeTrue("current $c leaves no item 4 away", t in 0 until fixtures.count)
+        android.util.Log.i("ATLAS_HANG", "repro current=$c target=$t")
+        return "atlas-thumbnail-$t"
+    }
+
+    @Test fun oldPerformScrollToNode() {
+        val v = V01Viewer(compose, fixtures)
+        v.open(fixtures.photos[0])
+        val tag = halfOffTarget(v)
+        compose.onNodeWithTag("atlas-filmstrip").performScrollToNode(hasTestTag(tag))
+        android.util.Log.i("ATLAS_HANG", "repro performScrollToNode returned")
+    }
+
+    @Test fun newStripTap() {
+        val v = V01Viewer(compose, fixtures)
+        v.open(fixtures.photos[0])
+        val tag = halfOffTarget(v)
+        val to = tag.removePrefix("atlas-thumbnail-").toInt()
+        v.stripTap(tag) { v.counter() == "${to + 1} of ${fixtures.count}" }
+    }
 }
