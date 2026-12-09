@@ -79,7 +79,8 @@ class AnimatedImageReducedMotionEvidenceTest {
         compose.tap(toggle) {
             compose.exists(toggle and hasAnyDescendantText("Pause animation"), useUnmergedTree = true)
         }
-        compose.awaitScreenStill("anim-1590-reduced-pause")
+        // Playing now: frames keep changing, so the screen never holds still (as for viewer-playing).
+        compose.waitForIdle()
         saveUiEvidence("anim-1590-reduced-motion-pause-dark.png") {
             check(compose.exists(toggle and hasAnyDescendantText("Pause animation"), useUnmergedTree = true)) {
                 "Pause animation label not shown at capture"
