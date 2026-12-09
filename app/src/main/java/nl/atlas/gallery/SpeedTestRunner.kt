@@ -56,7 +56,8 @@ internal class SpeedTestRunner(
         val total = (SystemClock.elapsedRealtimeNanos() - started) / 1e6
         val passive = runCatching {
             val p = PerformanceSession.aggregate
-            PerformanceReport.overview(p) + PerformanceReport.actions(p).filter { it.hasData }
+            PerformanceReport.overview(p) + PerformanceReport.actions(p).filter { it.hasData } +
+                PerformanceReport.swap(p).filter { it.hasData }
         }.getOrDefault(emptyList())
         SpeedTestReport.format(contextLines(photos.size, media.size - photos.size, results), results,
             cancelled, total, passive)
