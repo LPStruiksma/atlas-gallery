@@ -989,6 +989,8 @@ private fun GalleryViewerSnapshot(
         // lookup or rebuild the pills on every frame. Details resolves the
         // photo the held scrub overlay shows at tap time instead.
         val current = items[pagerState.currentPage.coerceIn(items.indices)]
+        val landscapeChrome = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
         // While Details is on screen the photo and its facts own the screen,
         // as in Samsung Gallery; the chrome fades out with the same 200 ms.
         AnimatedVisibility(chromeVisible && !detailsShown, Modifier.align(Alignment.TopCenter),
@@ -1083,19 +1085,30 @@ private fun GalleryViewerSnapshot(
             }
         } }
         AnimatedVisibility(chromeVisible && !detailsShown, Modifier.align(Alignment.BottomCenter),
-            enter = CHROME_ENTER, exit = CHROME_EXIT) { Column(
+            enter = CHROME_ENTER, exit = CHROME_EXIT) { BoxWithConstraints(
             Modifier.fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Transparent, AtlasTokens.Colors.Viewer.ChromeScrimBottom)))
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(
                     WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .testTag("atlas-viewer-bottom-chrome"),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .testTag("atlas-viewer-bottom-chrome")
         ) {
+            val showEdit = onEdit != null && PhotoEditorHandoff.eligible(current)
+            val showShare = access == ViewerAccess.LIBRARY && ViewerShareHandoff.eligible(current)
+            val showFavourite = access == ViewerAccess.LIBRARY &&
+                viewerCanChangeInMediaStore(current.uri, Build.VERSION.SDK_INT)
+            val showTrash = showFavourite && onTrashed != null
+            val actionCount = listOf(showFavourite, showEdit, showShare, showTrash).count { it }
+            val slabWidth = if (actionCount > 0) 8.dp + actionCount * (VIEWER_TARGET + VIEWER_TARGET_GAP) else 0.dp
+            val stripWidth = if (landscapeChrome) (maxWidth - 24.dp - slabWidth).coerceAtLeast(0.dp)
+                else maxWidth
+            ViewerChromeBand(landscapeChrome, Modifier.fillMaxWidth().then(
+                if (landscapeChrome) Modifier.padding(horizontal = 8.dp, vertical = 8.dp) else Modifier)) {
             // #573: one caller-granted item has no strip (never a lone filmstrip tile).
             // VIDEO-V2 (#961): a lone video still gets its frame strip (no tiles).
             val loneVideoStrip = !(access == ViewerAccess.LIBRARY || items.size > 1) && current.isVideo
-            if (access == ViewerAccess.LIBRARY || items.size > 1 || loneVideoStrip)
-            BoxWithConstraints(Modifier.fillMaxWidth().height(STRIP_HEIGHT)) {
+            if ((access == ViewerAccess.LIBRARY || items.size > 1 || loneVideoStrip) &&
+                (!landscapeChrome || stripWidth >= STRIP_ITEM_WIDTH * 3))
+            BoxWithConstraints(Modifier.width(stripWidth).height(STRIP_HEIGHT)) {
                 val contentPad = (maxWidth - STRIP_ITEM_WIDTH) / 2
                 // VIDEO-V2 (#961): once a video is current and everything is at
                 // rest, its slot expands into the frame strip (Samsung VIEW:V16).
@@ -1186,17 +1199,13 @@ private fun GalleryViewerSnapshot(
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            val showEdit = onEdit != null && PhotoEditorHandoff.eligible(current)
-            // #573: a caller's grant is read-only and not ours to pass on.
-            val showShare = access == ViewerAccess.LIBRARY && ViewerShareHandoff.eligible(current)
-            val showFavourite = access == ViewerAccess.LIBRARY &&
-                viewerCanChangeInMediaStore(current.uri, Build.VERSION.SDK_INT)
-            val showTrash = showFavourite && onTrashed != null
+            if (landscapeChrome) Spacer(Modifier.width(8.dp))
+            else Spacer(Modifier.height(10.dp))
             // Samsung order: favourite · edit · share · delete. BRAND-V01 (#785):
             // 48 dp targets 4 dp apart on the one #3448E0 slab (24 dp radius).
             if (showFavourite || showEdit || showShare || showTrash)
-                ViewerPill(Modifier.padding(bottom = 10.dp).testTag("atlas-viewer-action-slab")) {
+                ViewerPill(Modifier.padding(bottom = if (landscapeChrome) 0.dp else 10.dp)
+                    .testTag("atlas-viewer-action-slab")) {
                 if (showFavourite) {
                     val favourite = favouriteOverrides[current.uri] ?: current.isFavorite
                     IconButton(
@@ -1270,7 +1279,8 @@ private fun GalleryViewerSnapshot(
                 ) {
                     Icon(Icons.Outlined.Delete, "Move to Trash", tint = Color.White)
                 }
-            } else Spacer(Modifier.height(10.dp))
+            } else if (!landscapeChrome) Spacer(Modifier.height(10.dp))
+            }
         } }
         // #details-motion: the ONE details surface, present from the first
         // pixel of a swipe-up (or the Info tap) until it has fully closed.
@@ -1443,6 +1453,13 @@ private fun ViewerScrubPreview(
         if (media.isVideo) Icon(Icons.Filled.PlayArrow, null, Modifier.size(72.dp),
             tint = Color.White)
     }
+}
+
+/** One responsive control band in landscape, preserving the existing portrait stack. */
+@Composable
+private fun ViewerChromeBand(landscape: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    if (landscape) Row(modifier, verticalAlignment = Alignment.CenterVertically) { content() }
+    else Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) { content() }
 }
 
 /** Samsung waits ~50 ms before loading a cell during a quick scroll (parity research S1). */
@@ -3207,7 +3224,9 @@ internal fun VideoPage(
             modifier = Modifier.align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(
                     WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .padding(start = 14.dp, end = 14.dp, bottom = 164.dp),
+                .padding(start = 14.dp, end = 14.dp,
+                    bottom = if (androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+                        android.content.res.Configuration.ORIENTATION_LANDSCAPE) 82.dp else 164.dp),
             enter = CHROME_ENTER, exit = CHROME_EXIT
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
