@@ -51,7 +51,7 @@ fun planAlbumRename(
     val refusal = scopeRefusal(scope)
     if (refusal != null) return AlbumManageDecision.Refused(refusal)
     if (members.isEmpty()) return AlbumManageDecision.Refused(AlbumManageRefusal.NO_MEMBERS)
-    if (members.size > maxConsentItems.coerceAtMost(2_000)) {
+    if (maxConsentItems <= 0 || members.size > maxConsentItems.coerceAtMost(2_000)) {
         return AlbumManageDecision.Refused(AlbumManageRefusal.TOO_MANY_ITEMS)
     }
     val canonicalPath = scope.bucket.relativePath
@@ -111,7 +111,7 @@ fun planAlbumTrash(
 ): AlbumManageDecision {
     scopeRefusal(scope)?.let { return AlbumManageDecision.Refused(it) }
     if (members.isEmpty()) return AlbumManageDecision.Refused(AlbumManageRefusal.NO_MEMBERS)
-    if (members.size > maxConsentItems.coerceAtMost(2_000)) {
+    if (maxConsentItems <= 0 || members.size > maxConsentItems.coerceAtMost(2_000)) {
         return AlbumManageDecision.Refused(AlbumManageRefusal.TOO_MANY_ITEMS)
     }
     if (members.any {
