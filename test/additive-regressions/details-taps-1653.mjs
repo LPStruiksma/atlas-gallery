@@ -18,10 +18,10 @@ test('Path navigation is a dedicated accessible 48dp target with no external act
     assert.match(viewer, /onOpenFolder = if \(access == ViewerAccess\.LIBRARY\)/);
     assert.match(host, /active\.epoch == viewerAccessEpoch && active\.showable\(actual\)/);
     assert.match(host, /it\.relativePath == photo\.relativePath/);
-    assert.match(host, /BackHandler\\(enabled = detailsFolderRoute != null\\)/);
-    assert.match(host, /rememberAsyncRoutedAlbumSelection\\(sorted, route\\)/);
-    assert.match(host, /testTag\\("atlas-details-folder-album"\\)/);
-    assert.match(host, /AtlasFeatureGrid\\(/);
+    assert.match(host, /BackHandler\(enabled = detailsFolderRoute != null\)/);
+    assert.match(host, /rememberAsyncRoutedAlbumSelection\(sorted, route\)/);
+    assert.match(host, /testTag\("atlas-details-folder-album"\)/);
+    assert.match(host, /AtlasFeatureGrid\(/);
     assert.match(instrumented, /fun folderActionIsAccessibleAndPassesExactMediaRecord/);
     assert.match(instrumented, /fun restrictedDetailsHaveNoFolderOrCopySemantics/);
 });
