@@ -3849,14 +3849,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             }
         )
-        if (detailsFolderRoute != null) {
-            val route = detailsFolderRoute!!
-            val scoped = rememberAsyncRoutedAlbumSelection(sorted, route)?.selected.orEmpty()
+        detailsFolderRoute?.let { route ->
             BackHandler { detailsFolderRoute = null }
             Column(Modifier.fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)) {
                 TextButton(onClick = { detailsFolderRoute = null }) { Text("Back to photo") }
                 Text(route.relativePath, style = MaterialTheme.typography.titleLarge)
+                Text("Folder contents", style = MaterialTheme.typography.labelLarge)
+                val scoped = media.filter { matchesAlbumRoute(it, route) }
                 LazyVerticalGrid(columns = GridCells.Adaptive(112.dp), modifier = Modifier.fillMaxSize()) {
                     items(scoped.size) { index ->
                         MediaPreview(scoped[index], Modifier.fillMaxWidth().aspectRatio(1f),
