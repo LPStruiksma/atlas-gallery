@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -96,9 +97,15 @@ class SplitPreviewScreenTest {
         }
         compose.onNodeWithTag("split-preview-face-1-1").performScrollTo().performClick()
         compose.onNodeWithTag("split-preview-move-to-2").performScrollTo().performClick()
+        // The list draws under the decision rail (Scaffold content padding), so "in the
+        // viewport" can still mean "behind the rail". Scroll to the last item (header, two
+        // groups, Unsure = index 3): the list end rests above the rail's bottom padding.
         compose.onNodeWithTag("split-preview-screen")
             .performScrollToNode(hasTestTag("split-preview-unsure-face-1"))
+            .performScrollToIndex(3)
         compose.onNodeWithTag("split-preview-unsure-face-1").performClick()
+        // Selecting grew the Unsure card downward; re-pin the list end above the rail.
+        compose.onNodeWithTag("split-preview-screen").performScrollToIndex(3)
         compose.onNodeWithTag("split-preview-move-to-unsure").performScrollTo().performClick()
         // The decision rail is deliberately outside the scrolling review.
         compose.onNodeWithTag("split-preview-adjust").performClick()
