@@ -22,7 +22,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -189,13 +189,30 @@ private class V01Viewer(
     fun stripTap(tag: String, outcome: () -> Boolean) {
         compose.waitForNode(hasTestTag(tag))
         // Run 47938066074 (Dark 200%): the video sat four items away, half off the left
-        // edge. Scroll the strip until the item is whole; a strip scroll may already make
-        // it current, which the outcome accepts.
-        compose.onNodeWithTag("atlas-filmstrip").performScrollToNode(hasTestTag(tag))
-        compose.awaitScreenStill("strip item $tag in view")
+        // edge, so bring the item to the strip centre first. Never performScrollToNode
+        // here (#1632): it repeats ScrollBy with no time limit until the node is whole,
+        // but the viewer answers every finished strip scroll by selecting the centre item
+        // and re-centring on it. A step shorter than half an item is undone, so the loop
+        // never ends: shards hung 70 min drawing ~15 fps. ScrollToIndex is one request.
+        // A strip scroll may already make the item current, which the outcome accepts.
+        if (!wholeInStrip(tag)) {
+            compose.onNodeWithTag("atlas-filmstrip")
+                .performScrollToIndex(tag.removePrefix("atlas-thumbnail-").toInt())
+            compose.awaitScreenStill("strip item $tag in view")
+            if (outcome()) return
+        }
         compose.onNodeWithTag(tag).assertFullyVisible()
         compose.onNodeWithTag(tag).performTouchInput { click(center) }
         compose.awaitThat("$tag to become the current item", 10_000L, outcome)
+    }
+
+    /** Whether the strip item [tag] lies whole inside the filmstrip's visible width. */
+    private fun wholeInStrip(tag: String): Boolean {
+        val strip = compose.onNodeWithTag("atlas-filmstrip").fetchSemanticsNode()
+        val item = compose.onNodeWithTag(tag).fetchSemanticsNode()
+        val left = item.positionOnScreen.x
+        return left >= strip.positionOnScreen.x - 1f &&
+            left + item.size.width <= strip.positionOnScreen.x + strip.size.width + 1f
     }
 
     /** The strip item whose label says it is a video (labels read "Video N of M: name"). */
