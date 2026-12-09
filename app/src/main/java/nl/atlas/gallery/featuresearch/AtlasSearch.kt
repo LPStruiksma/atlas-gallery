@@ -1,6 +1,28 @@
 package nl.atlas.gallery.featuresearch
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import nl.atlas.gallery.featuredesign.AtlasHeaderHeight
+import nl.atlas.gallery.featuredesign.AtlasHeaderSearchSlot
+import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.LocalAtlasHeaderSearchSlot
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -171,7 +193,18 @@ fun AtlasSearch(
      * FIND-3a (#182): this bar's own recent searches (never per album or
      * person id). Null, or no [LocalSearchHistory], shows no history.
      */
-    historyScope: SearchHistoryScope? = null
+    historyScope: SearchHistoryScope? = null,
+    /**
+     * #1599: inside an [AtlasGalleryHeader] the open search replaces the
+     * header with a full-width bar (default). False keeps the anchored popup
+     * (Declutter's landscape single row, #341/#1318).
+     */
+    headerBar: Boolean = true,
+    /**
+     * #1599: shown under the open bar when the caller's results are empty for
+     * a non-blank query, e.g. "No albums match “x”". Null shows nothing.
+     */
+    noMatchText: String? = null
 ) {
     val history = LocalSearchHistory.current.takeIf { historyScope != null }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -188,6 +221,19 @@ fun AtlasSearch(
         if (scope != initialScope) {
             selectScope(initialScope)
         }
+    }
+    val headerSlot = LocalAtlasHeaderSearchSlot.current
+        ?.takeIf { headerBar && !persistentInline && !initialExpanded }
+    // #1599: the keyboard's Search key commits the query: it is remembered,
+    // the keyboard goes away and the results stay on screen. Only Close
+    // (or Back) ends the search; a tap on the page never clears it.
+    val focusManager = LocalFocusManager.current
+    val submit = {
+        if (history != null && historyScope != null && query.isNotBlank()) {
+            history.remember(historyScope, SearchHistoryEntry(query.trim()))
+        }
+        keyboard?.hide()
+        if (headerSlot != null) focusManager.clearFocus()
     }
     // #1318: measure the host window here (the DropdownMenu popup below is
     // a separate window whose own inset does not describe the host). The
@@ -225,10 +271,9 @@ fun AtlasSearch(
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = {
-                if (history != null && historyScope != null && query.isNotBlank()) {
-                    history.remember(historyScope, SearchHistoryEntry(query.trim()))
-                }
-                keyboard?.hide()
+                submit()
+                // Popup form: Search shows the results, which the popup covers.
+                expanded = persistentInline
             }),
             modifier = fieldModifier.testTag("atlas-scoped-search-field")
         )
@@ -303,6 +348,62 @@ fun AtlasSearch(
             suggestionsTool?.invoke()
         }
     }
+    if (headerSlot != null) {
+        HeaderSearch(
+            slot = headerSlot,
+            expanded = expanded,
+            onExpand = { expanded = true },
+            onClose = close,
+            modifier = modifier,
+            bar = {
+                AtlasHeaderSearchBar(
+                    query = query,
+                    onQueryChange = { onQueryChange(boundSearchQueryInput(it)) },
+                    onSubmit = submit,
+                    onClose = close,
+                    trailingChips = if (singleRow) scopeChips else null
+                )
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = AtlasSpace.Gutter)
+                        .padding(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (showScopeChips && !singleRow) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { scopeChips() }
+                    }
+                    if (noMatchText != null && query.isNotBlank()) {
+                        Text(
+                            noMatchText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("atlas-search-no-match")
+                        )
+                    }
+                    textTool?.invoke()
+                    faceTool?.invoke()
+                    imageTool?.invoke()
+                    filtersTool?.invoke()
+                    historyTool?.invoke()
+                    if (history != null && historyScope != null && query.isBlank()) {
+                        RecentSearchPills(
+                            entries = history.visible(historyScope),
+                            labelOf = { it.text },
+                            onPick = { entry ->
+                                onQueryChange(boundSearchQueryInput(entry.text))
+                                history.remember(historyScope, entry)
+                                keyboard?.hide()
+                                focusManager.clearFocus()
+                            },
+                            onRemove = { history.remove(historyScope, it) },
+                            onClear = { history.clear(historyScope) }
+                        )
+                    }
+                    suggestionsTool?.invoke()
+                }
+            }
+        )
+        return
+    }
     Column(modifier.testTag("atlas-search-shared").onGloballyPositioned {
         anchorBottomInWindowPx = kotlin.math.round(it.boundsInWindow().bottom).toInt()
     }) {
@@ -314,15 +415,127 @@ fun AtlasSearch(
                 modifier = Modifier.testTag("atlas-search-expand")
             ) { Icon(Icons.Filled.Search, "Search") }
         } else {
+            val active = query.isNotBlank()
             IconButton(
                 onClick = { expanded = true },
                 modifier = Modifier.testTag("atlas-search-expand")
-            ) { Icon(Icons.Filled.Search, "Search this screen") }
+            ) {
+                Icon(
+                    Icons.Filled.Search,
+                    if (active) "Search this screen, showing results for $query" else "Search this screen",
+                    tint = if (active) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                )
+            }
             DropdownMenu(
                 expanded = expanded,
-                onDismissRequest = close,
+                // #1599: a tap outside only folds the popup away; the query
+                // and its results stay until Close clears them.
+                onDismissRequest = { expanded = false },
                 offset = menuOffset
             ) { contents() }
         }
+    }
+}
+
+/**
+ * #1599: the header form. Closed, it is the header's search icon; open, it
+ * hands [bar] to the enclosing header, which draws it in place of its title
+ * row, and Back closes it.
+ */
+@Composable
+private fun HeaderSearch(
+    slot: AtlasHeaderSearchSlot,
+    expanded: Boolean,
+    onExpand: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier,
+    bar: @Composable () -> Unit
+) {
+    val latestBar = rememberUpdatedState(bar)
+    val stableBar: @Composable () -> Unit = remember {
+        { Column(Modifier.fillMaxWidth().testTag("atlas-search-expanded")) { latestBar.value() } }
+    }
+    DisposableEffect(slot, expanded) {
+        if (expanded) slot.bar = stableBar
+        onDispose { if (slot.bar === stableBar) slot.bar = null }
+    }
+    BackHandler(enabled = expanded, onBack = onClose)
+    if (!expanded) {
+        IconButton(
+            onClick = onExpand,
+            modifier = modifier.testTag("atlas-search-expand")
+        ) { Icon(Icons.Filled.Search, "Search this screen") }
+    }
+}
+
+/**
+ * #1599: one rounded full-width search field: Close (back arrow) on the
+ * left, the query, and Clear on the right once something is typed. It opens
+ * with the keyboard up.
+ */
+@Composable
+internal fun AtlasHeaderSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onClose: () -> Unit,
+    trailingChips: (@Composable () -> Unit)? = null
+) {
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        keyboard?.show()
+    }
+    val colors = MaterialTheme.colorScheme
+    // The header may sit on a bare background (no Surface): set the icon colour here.
+    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = AtlasHeaderHeight)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("atlas-search-bar"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            Modifier.weight(1f).heightIn(min = 52.dp).clip(CircleShape)
+                .background(colors.surfaceContainerHigh),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onClose, modifier = Modifier.testTag("atlas-search-close")) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close search")
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                cursorBrush = SolidColor(colors.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                modifier = Modifier.weight(1f).focusRequester(focus)
+                    .testTag("atlas-scoped-search-field"),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) Text(
+                            "Search",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.onSurfaceVariant
+                        )
+                        inner()
+                    }
+                }
+            )
+            if (query.isNotEmpty()) {
+                IconButton(
+                    onClick = { onQueryChange(""); focus.requestFocus(); keyboard?.show() },
+                    modifier = Modifier.testTag("atlas-search-clear")
+                ) { Icon(Icons.Filled.Close, contentDescription = "Clear search") }
+            } else {
+                Spacer(Modifier.width(12.dp))
+            }
+        }
+        trailingChips?.invoke()
+    }
     }
 }

@@ -10,13 +10,14 @@ The process-local `PerformanceAggregates` store retains at most 256 numeric samp
 
 Grid frame intervals come from consecutive `Choreographer.FrameCallback` timestamps while a Photos, Search or person grid is actively scrolling. The frame callback is registered only during active scroll and is removed when scrolling ends or the route changes. Sampling uses Android's display frame clock without keeping Compose's animation clock continuously pending (which can prevent UI tests from reaching idle). `grid_frame_over_budget` records a 0/1 sample using the current display refresh rate (`1000 / Hz` milliseconds); Settings reports the fraction over budget with its own count. These are sampled frame-clock intervals, **not** a Perfetto/JankStats end-to-end GPU presentation trace, and sampling only active scrolls does not establish a whole-app jank rate.
 
-The viewer probe reports selection/pager entry → first Coil preview. This is neither finger-down-to-display latency nor full-resolution image decode. The cold-start proxy ends at the next Compose frame following a mounted non-empty Photos grid, not a hardware presentation fence. Scanner throughput measures **successful positive** face or visual stage completions per measured stage duration; empty, held or zero-duration work is omitted. Peak heap fraction is `(totalMemory - freeMemory) / maxMemory`, sampled on demand.
+The viewer probe reports selection/pager entry → first Coil preview. This is neither finger-down-to-display latency nor full-resolution image decode. Cold start and warm resume (#1045) end at a renderer-completed, grant-correct Photos grid draw matched to the exact Window FrameMetrics vsync, not a hardware presentation fence. Cold requires a cached grid and begins at OS process start; warm requires a real stopped-to-started Activity return with Photos active and starts at onStart. Missing or invalid draws are omitted, never stored as zero. Scanner throughput measures **successful positive** face or visual stage completions per measured stage duration; empty, held or zero-duration work is omitted. Peak heap fraction is `(totalMemory - freeMemory) / maxMemory`, sampled on demand.
 
 ## A1–A22 coverage
 
 | Action | Live timing boundary in PERF-0 | Status |
 |---|---|---|
-| A1 App open → cached grid | OS process start (`Process.getStartElapsedRealtime`) → first Compose Photos grid frame | Proxy wired |
+| A1 App open → cached grid | OS process start (`Process.getStartElapsedRealtime`) → completed cached Photos grid frame | Wired |
+| Resume to Photos | Same-Activity stop/start → completed Photos grid frame | Wired, separate `warm_resume_ms` |
 | A2 Grid scroll / fling | Consecutive active-scroll Compose frame intervals | Wired |
 | A3 Open photo | Initial viewer page entry → preview-ready | Preview proxy wired |
 | A4 Viewer swipe | Subsequent page entry or filmstrip selection → preview-ready | Preview proxy wired |
@@ -59,3 +60,7 @@ Multicore emulators and physical devices are not measured; no general or device 
 Deterministic JVM tests cover percentile/ring-buffer bounds, unknown keys, frame over-budget ratios, and initial-viewer/swipe preview samples. `PerformanceReportTest` pins the Settings copy. `PerformanceSettingsJourneyTest` renders the Settings screen with fixed synthetic aggregates at 1080×2340 and declares nine screenshots (`scripts/ui-evidence.d/63-perf-0.txt`): overview and action details in light and dark, populated and empty, plus the overview at 200% font.
 
 The code and tests on this PR are **not automatically evidence of a green run**. The exact-head Android build/JVM checks must pass, followed by the API35 emulator shards, screenshot artifact validation, an independent CLEAN Review and a checked merge join. The PR's current draft/dev state must not be called accepted until the required CI and rendered images actually exist. No owner-phone measurements are claimed.
+
+## Automatic cold / warm timing (#1045)
+
+Settings → Advanced options → Performance retains current-main's five overview rows and eighteen catalog action rows, and adds a separately keyed **Resume to photos** detail row. Cold and warm samples use the existing bounded numeric store; old cold proxy samples are not directly comparable. The existing Review-triggered `emulator:run` shard 0 emits five cold force-stop samples and five same-PID HOME/return samples, with p50/p90/p95, emulator model/API and head. A missing completed warm frame fails the synthetic proof. The #31 relaunch test emits `ATLAS_READINESS1045` for People first named state and Settings readable-state separately. Hosted emulator timings are not S24+ device observations.
