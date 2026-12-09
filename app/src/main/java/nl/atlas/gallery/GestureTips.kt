@@ -46,6 +46,12 @@ internal class GestureTips(private val preferences: android.content.SharedPrefer
         preferences.edit().putBoolean("done_${kind.name}", true).apply()
     }
 
+    /** The shared host can defer a tip until it has space; no state is consumed here. */
+    fun choose(
+        candidates: List<Kind>, nowElapsedMs: Long, screenReady: Boolean,
+        obstructed: Boolean = false
+    ): Kind? = candidates.firstOrNull { eligible(it, nowElapsedMs, screenReady, obstructed) }
+
     fun resetShown() {
         val edit = preferences.edit()
         Kind.entries.forEach { edit.remove("shown_${it.name}") }
