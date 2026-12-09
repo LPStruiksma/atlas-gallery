@@ -52,14 +52,14 @@ data class SceneObservedCounts(val faceCount: Int? = null, val personCount: Int?
  */
 class VisualQueryEngine(
     private val source: VisualVectorSource,
-    private val stillGranted: () -> Boolean = { true },
     /**
      * HIDE-1 (#585): canonical keys of the current persisted Hidden set, read per
      * scene search. Null means the set is not read yet, so scene ranking publishes
      * nothing. No production host calls [searchScene] yet; the host that wires it
      * must pass its live Hidden set here (the default only serves host-less tests).
      */
-    private val excludedMediaKeys: () -> Set<String>? = { emptySet() }
+    private val excludedMediaKeys: () -> Set<String>? = { emptySet() },
+    private val stillGranted: () -> Boolean = { true }
 ) {
     /**
      * NLS-1F: offline cross-modal top-K over the same grant/epoch-fenced index.
