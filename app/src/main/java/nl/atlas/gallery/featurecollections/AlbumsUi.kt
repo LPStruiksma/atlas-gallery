@@ -306,6 +306,12 @@ fun AlbumNameField(
         androidx.compose.ui.text.input.TextFieldValue(value,
             selection = androidx.compose.ui.text.TextRange(0, value.length))
     ) }
+    // Parent-side reset is distinct from a local edit acknowledgement.
+    // Keep an IME/touch selection when the parent echoes our new text.
+    if (field.text != value) {
+        field = androidx.compose.ui.text.input.TextFieldValue(value,
+            selection = androidx.compose.ui.text.TextRange(0, value.length))
+    }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val ok = check == AlbumNameCheck.Ok
