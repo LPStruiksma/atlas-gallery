@@ -462,7 +462,7 @@ private fun MediaCountSubtitle(photos: Int, videos: Int, locale: Locale) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1, overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Center
+        textAlign = TextAlign.Start
     )
 }
 
@@ -474,6 +474,8 @@ private fun NativeProfileTile(
     livePeopleAtAction: (() -> PeopleHomeSummary?)?,
     nativePortrait: @Composable (NativeFaceObservationId) -> Unit,
     locale: Locale,
+    photos: List<MediaRecord>,
+    photoPreview: @Composable (MediaRecord, Modifier) -> Unit,
     modifier: Modifier
 ) {
     val canOpen = renderedReview != null && onOpenAlbum != null &&
@@ -495,20 +497,18 @@ private fun NativeProfileTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // The named tile speaks the person's name and media counts; portrait alt text
-        // must not be appended to its merged TalkBack description.
-        PortraitCircle(decorative = true) {
-            val face = tile.face
-            if (face != null) nativePortrait(face) else DefaultPortrait()
+        Text(tile.name, modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.titleMedium, maxLines = 2,
+            overflow = TextOverflow.Ellipsis)
+        MediaCountSubtitle(photos = counts?.photoCount ?: 0,
+            videos = counts?.videoCount ?: 0, locale = locale)
+        counts?.mostRecentAppearanceMs?.takeIf { it > 0L }?.let { latest ->
+            Text(java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+                .format(java.util.Date(latest)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(tile.name, modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
-            MediaCountSubtitle(photos, videos, locale)
-        }
+        RecentPersonStrip(photos, photoPreview)
     }
 }
 
@@ -518,6 +518,8 @@ private fun ProfileTile(
     onOpen: (Long) -> Unit,
     portrait: @Composable (PeopleProfileUi) -> Unit,
     locale: Locale,
+    photos: List<MediaRecord>,
+    photoPreview: @Composable (MediaRecord, Modifier) -> Unit,
     modifier: Modifier
 ) {
     val semantics = if (person.name.isNotBlank()) {
@@ -533,18 +535,29 @@ private fun ProfileTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        PortraitCircle(decorative = true) { portrait(person) }
-        Column(horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(person.name.ifBlank { "Add name" }, modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = if (person.name.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant
-                else MaterialTheme.colorScheme.onSurface)
-            if (person.name.isNotBlank()) MediaCountSubtitle(person.accessiblePhotos, 0, locale)
+        Text(person.name.ifBlank { "Add name" }, modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.titleMedium, maxLines = 2,
+            overflow = TextOverflow.Ellipsis)
+        if (person.name.isNotBlank()) {
+            MediaCountSubtitle(person.accessiblePhotos, 0, locale)
+            person.mostRecentAppearanceMs?.takeIf { it > 0L }?.let { latest ->
+                Text(java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+                    .format(java.util.Date(latest)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
+        RecentPersonStrip(photos, photoPreview)
     }
+}
+
+/** Existing current-grant Collection projection supplies real-shape photos. */
+@Composable
+private fun RecentPersonStrip(
+    photos: List<MediaRecord>,
+    preview: @Composable (MediaRecord, Modifier) -> Unit
+) {
+    CollectionPhotoStrip(photos, preview = preview)
 }
 
 @Composable
