@@ -60,9 +60,14 @@ class Sys1AlbumPinJourneyTest {
      * The suite checks interaction/accessibility, not a platform screenshot or
      * ShortcutManager's launcher approval dialog.
      */
-    @Test fun pinActionRemainsAccessibleAtTwoHundredPercentFontInBothThemes() {
+    @Test fun pinActionRemainsAccessibleAtTwoHundredPercentFontLight() = pinAtTwoHundredPercentFont(dark = false)
+
+    @Test fun pinActionRemainsAccessibleAtTwoHundredPercentFontDark() = pinAtTwoHundredPercentFont(dark = true)
+
+    /** One theme per test: a ComposeTestRule allows a single setContent call. */
+    private fun pinAtTwoHundredPercentFont(dark: Boolean) {
         val album = album()
-        for (dark in listOf(false, true)) {
+        run {
             val requests = mutableListOf<AlbumSummary>()
             var opens = 0
             rule.setContent {
