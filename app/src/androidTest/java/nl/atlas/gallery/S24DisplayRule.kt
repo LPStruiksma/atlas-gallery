@@ -53,13 +53,12 @@ internal class S24DisplayRule(private val landscape: Boolean = false) : TestRule
                 // THROWAWAY #988 proof probe (never merge): one failure that passes on
                 // replay (shard 0) and one that fails again on replay (shard 1).
                 val probeId = "${description.className}#${description.methodName}"
-                val probeContext = InstrumentationRegistry.getInstrumentation().context
-                if (probeId == "nl.atlas.gallery.featureintents.ExternalIntentFiltersTest#theStandardActionsResolveToAtlas") {
-                    val marker = java.io.File(probeContext.filesDir, "atlas-988-probe-first-run")
-                    if (!marker.exists()) {
-                        marker.writeText("1")
-                        throw AssertionError("ATLAS_988_PROBE injected first-run failure (passes on replay)")
-                    }
+                // Gradle uninstalls the APKs after the suite, so no on-device marker survives;
+                // the replay is the only run started with an explicit `-e class` selector.
+                val probeReplay = InstrumentationRegistry.getArguments().getString("class") != null
+                if (probeId == "nl.atlas.gallery.featureintents.ExternalIntentFiltersTest#theStandardActionsResolveToAtlas" &&
+                    !probeReplay) {
+                    throw AssertionError("ATLAS_988_PROBE injected first-run failure (passes on replay)")
                 }
                 if (probeId == "nl.atlas.gallery.WhatsNewJourneyTest#parserKeepsOrderSortsGroupsAndDropsInternal") {
                     throw AssertionError("ATLAS_988_PROBE injected persistent failure (fails on replay)")
