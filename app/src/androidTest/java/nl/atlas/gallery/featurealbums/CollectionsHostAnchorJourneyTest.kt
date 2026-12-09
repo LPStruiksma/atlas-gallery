@@ -64,15 +64,32 @@ class CollectionsHostAnchorJourneyTest {
             compose.exists(hasTestTag("atlas-collections-landing"))
         }
         compose.waitForNode(hasText("ATLAS-L5F-A"))
-        val row = hasText("ATLAS-L5F-B")
+        compose.waitForNode(hasText("ATLAS-L5F-B"))
+        compose.awaitScreenStill("l5f-host-landing-loaded")
+        // #1622: both synthetic albums carry the same date, so their order on the landing is
+        // not fixed. When B sorted first, scrolling to it brought the list back to the top
+        // (anchor 0.0, axis max 100). Open whichever album row sits lower, so reaching it
+        // always leaves the list scrolled.
+        val name = listOf("ATLAS-L5F-A", "ATLAS-L5F-B")
+            .maxBy { compose.onNode(hasText(it)).fetchSemanticsNode().boundsInRoot.top }
+        val row = hasText(name)
         val list = compose.onNodeWithTag("atlas-collections-list")
         list.performScrollToIndex(1)
         list.performScrollToNode(row)
         compose.onNode(row).assertHasClickAction()
+        val settled = runCatching {
+            compose.awaitThat("nonzero direct album anchor after scrolling to $name", 10_000L) {
+                scrollValue() > 0f
+            }
+        }
         val before = scrollValue()
-        assertTrue("Expected a nonzero direct album anchor, got $before", before > 0f)
+        assertTrue(
+            "Expected a nonzero direct album anchor for $name, got $before (axis max ${scrollMax()}, " +
+                "wait: ${settled.exceptionOrNull()?.message ?: "held"})",
+            before > 0f,
+        )
         compose.tap(row) {
-            compose.exists(hasTestTag("atlas-header-title") and hasText("ATLAS-L5F-B"))
+            compose.exists(hasTestTag("atlas-header-title") and hasText(name))
         }
         compose.awaitScreenStill("l5f-host-direct-album")
         saveUiEvidence("l5f-host-direct-album.png")
@@ -86,6 +103,9 @@ class CollectionsHostAnchorJourneyTest {
 
     private fun scrollValue(): Float = compose.onNodeWithTag("atlas-collections-list")
         .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+
+    private fun scrollMax(): Float = compose.onNodeWithTag("atlas-collections-list")
+        .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
 
     private fun awaitAnchor(expected: Float, stage: String) {
         compose.awaitThat("Collections anchor $expected after $stage") {
