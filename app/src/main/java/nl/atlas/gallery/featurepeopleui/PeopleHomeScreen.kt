@@ -472,7 +472,7 @@ private fun NativeProfileTile(
     renderedReview: PeopleHomeSummary?,
     onOpenAlbum: ((PersonKey) -> Unit)?,
     livePeopleAtAction: (() -> PeopleHomeSummary?)?,
-    nativePortrait: @Composable (NativeFaceObservationId) -> Unit,
+    @Suppress("UNUSED_PARAMETER") nativePortrait: @Composable (NativeFaceObservationId) -> Unit,
     locale: Locale,
     photos: List<MediaRecord>,
     photoPreview: @Composable (MediaRecord, Modifier) -> Unit,
@@ -481,7 +481,7 @@ private fun NativeProfileTile(
     val canOpen = renderedReview != null && onOpenAlbum != null &&
         livePeopleAtAction != null
     val counts = renderedReview?.people?.get(tile.person)
-    val photos = counts?.photoCount ?: 0
+    val photoCount = counts?.photoCount ?: 0
     val videos = counts?.videoCount ?: 0
     Column(
         modifier = modifier
@@ -491,7 +491,7 @@ private fun NativeProfileTile(
                 }
             } else Modifier)
             .semantics(mergeDescendants = true) {
-                contentDescription = peopleMediaCountContentDescription(tile.name, photos, videos, locale)
+                contentDescription = peopleMediaCountContentDescription(tile.name, photoCount, videos, locale)
             }
             .testTag("atlas-native-person-album"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -502,7 +502,7 @@ private fun NativeProfileTile(
             overflow = TextOverflow.Ellipsis)
         MediaCountSubtitle(photos = counts?.photoCount ?: 0,
             videos = counts?.videoCount ?: 0, locale = locale)
-        counts?.mostRecentAppearanceMs?.takeIf { it > 0L }?.let { latest ->
+        photos.maxOfOrNull { it.takenAtMillis }?.takeIf { it > 0L }?.let { latest ->
             Text(java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
                 .format(java.util.Date(latest)),
                 style = MaterialTheme.typography.bodySmall,
@@ -516,7 +516,7 @@ private fun NativeProfileTile(
 private fun ProfileTile(
     person: PeopleProfileUi,
     onOpen: (Long) -> Unit,
-    portrait: @Composable (PeopleProfileUi) -> Unit,
+    @Suppress("UNUSED_PARAMETER") portrait: @Composable (PeopleProfileUi) -> Unit,
     locale: Locale,
     photos: List<MediaRecord>,
     photoPreview: @Composable (MediaRecord, Modifier) -> Unit,
