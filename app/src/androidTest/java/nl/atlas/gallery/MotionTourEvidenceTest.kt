@@ -164,7 +164,9 @@ class MotionTourEvidenceTest {
             compose.openAlbumsSection()
             val album = hasTestTag("atlas-album-card") and
                 hasText("ATLAS-Motion-Tour-1593", substring = true) and
-                hasContentDescription("_FLOW_EV_12.png", substring = true)
+                // The card's own description names the folder ("…, Pictures, 12 photos").
+                // The cover thumbnail's description is absent until its bitmap loads.
+                hasContentDescription("Pictures, 12 photos", substring = true)
             compose.waitForNode(album)
             compose.onNode(album).performClick()
         }) {
