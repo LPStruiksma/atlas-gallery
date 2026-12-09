@@ -98,8 +98,11 @@ object AutoStraighten {
         val baseline = sampledCount.toDouble() * sampledCount / accumulator.size + sampledCount
         val concentration = ((scores[best] - baseline) / (sampledCount.toDouble() * sampledCount) * 12.0).coerceIn(0.0, 1.0)
         val dominance = ((scores[best] - runner) / scores[best]).coerceIn(0.0, 1.0)
-        val confidence = (concentration * (dominance * 4.0).coerceAtMost(1.0)).coerceIn(0.0, 1.0)
-        if (concentration < 0.08 || dominance < 0.015 || confidence < 0.08) return null
+        // Parallel dense lines dilute absolute concentration even when one angle has a sharp,
+        // dominant peak. Reward that dominance instead of rejecting an otherwise clear tilt.
+        // Diffuse random texture retains a near-zero confidence via its weak dominance.
+        val confidence = (concentration * (1.0 + dominance) * (dominance * 4.0).coerceAtMost(1.0)).coerceIn(0.0, 1.0)
+        if (dominance < 0.015 || confidence < 0.08) return null
         val lineAngle = -MAX_EVIDENCE_ANGLE + best * ANGLE_STEP
         // A clockwise source tilt needs the opposite (counter-clockwise) recipe correction.
         val correction = (-lineAngle).coerceIn(-45.0, 45.0)
