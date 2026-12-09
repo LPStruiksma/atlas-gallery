@@ -239,13 +239,19 @@ internal fun rememberGalleryPinchLadder(): GalleryPinchLadder = remember { Galle
  */
 internal fun Modifier.galleryPinchLadder(ladder: GalleryPinchLadder): Modifier = pointerInput(ladder) {
     awaitEachGesture {
+        // The tracker starts from the level shown when the fingers go down, not
+        // when the previous gesture ended: a pinch commit changes the level only
+        // after its last finger lifts (settle animation and recomposition), and
+        // this block restarts straight after that lift. Built any earlier, the
+        // next pinch would start from the old level (CI: 4 -> 7 then a spread
+        // landed on 3 columns instead of 4, PR #1720).
+        var event = awaitPointerEvent(PointerEventPass.Initial)
         val first = ladder.callbacks ?: return@awaitEachGesture
         val tracker = first.newTracker(viewConfiguration.touchSlop)
         val sample = PinchEventMeasurement()
         val pointers = PointerChangePointers()
         try {
-        do {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
+        while (true) {
             pointers.changes = event.changes
             sample.read(pointers)
             val consume = tracker.onSample(sample.pressedCount, sample.spanPx,
@@ -254,7 +260,9 @@ internal fun Modifier.galleryPinchLadder(ladder: GalleryPinchLadder): Modifier =
             val now = ladder.callbacks ?: first
             if (consume) now.onZoom?.invoke(tracker.zoom, Offset(tracker.focusX, tracker.focusY))
             if (consume) now.onProgress?.invoke(tracker.progress, Offset(tracker.focusX, tracker.focusY))
-        } while (event.changes.any { it.pressed })
+            if (event.changes.none { it.pressed }) break
+            event = awaitPointerEvent(PointerEventPass.Initial)
+        }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             if (tracker.started) (ladder.callbacks ?: first).onCancelled?.invoke(tracker.zoom)
             throw cancelled

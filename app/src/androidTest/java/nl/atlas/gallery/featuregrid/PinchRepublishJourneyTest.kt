@@ -147,6 +147,37 @@ class PinchRepublishJourneyTest {
         Log.i(TAG, "timeline: one ladder step after $republishes mid-pinch republish")
     }
 
+    /**
+     * The detector now outlives each commit, so the next pinch must start from
+     * the level the commit set, not the one shown when the last finger lifted
+     * (first CI run of PR #1720: 4 -> 7, then a one-stop spread landed on 3).
+     */
+    @Test fun timelineBackToBackPinchesStepOneLevelEach() {
+        clearDensity()
+        publication = Publication(fixtures(900), 11L)
+        compose.setContent {
+            CachedThumbnailEvidence(dark = true) {
+                val p = publication
+                AtlasTimelineGallery(
+                    items = p.items,
+                    sort = TimelineSort.NEWEST,
+                    gridState = rememberLazyGridState(),
+                    onOpen = {},
+                    modifier = Modifier.fillMaxSize(),
+                    viewKey = "pinch-back-to-back-timeline",
+                    catalogueEpoch = p.epoch
+                )
+            }
+        }
+        awaitColumns(4, "back-to-back start")
+        val centre = gridCentre("atlas-timeline-grid")
+        Pinch(centre, 260f).apply { to(1f); release() }
+        compose.onNodeWithTag("atlas-timeline-grid").assert(columns(7))
+        Pinch(centre, 200f).apply { to(-1f); release() }
+        awaitColumns(4, "back-to-back after the spread")
+        compose.onNodeWithTag("atlas-timeline-grid").assert(columns(4))
+    }
+
     @Test fun plainGridPinchSurvivesRepublish() {
         clearDensity()
         publication = Publication(fixtures(600), 21L)
