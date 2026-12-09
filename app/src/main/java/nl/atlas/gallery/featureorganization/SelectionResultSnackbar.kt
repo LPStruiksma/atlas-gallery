@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featureorganization
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -163,16 +164,36 @@ fun SelectionResultSnackbarHost(messages: SelectionResultMessages, modifier: Mod
             tonalElevation = 0.dp,
             shadowElevation = 3.dp
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (message.retryMediaLocation) {
+                // #1460: the retry label is long. Its action goes on its own line, so
+                // neither the result nor the action is squeezed at 200 % font.
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        message.text,
+                        Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp)
+                            .testTag("atlas-selection-result-text"),
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Start
+                    )
+                    TextButton(
+                        onClick = { if (messages.takeLocationRetry(message.generation)) onRetryLocation() },
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.padding(start = 12.dp, end = 8.dp, bottom = 4.dp)
+                            .heightIn(min = AtlasTokens.Spacing.MinimumTarget)
+                            .testTag("atlas-selection-location-retry")
+                    ) { Text("Retry location access") }
+                }
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
                 // Wraps instead of ellipsizing: a cut-off partial result could read as a full success.
                 Text(
                     message.text,
                     Modifier.weight(1f, fill = false)
-                        .padding(start = 20.dp, end = if (message.action == null && !message.retryMediaLocation) 20.dp else 4.dp, top = 14.dp,
+                        .padding(start = 20.dp, end = if (message.action == null) 20.dp else 4.dp, top = 14.dp,
                             bottom = 14.dp)
                         .testTag("atlas-selection-result-text"),
                     style = MaterialTheme.typography.bodyLarge,
-                    textAlign = if (message.action == null && !message.retryMediaLocation) TextAlign.Center else TextAlign.Start
+                    textAlign = if (message.action == null) TextAlign.Center else TextAlign.Start
                 )
                 message.action?.let { action ->
                     TextButton(
@@ -185,16 +206,6 @@ fun SelectionResultSnackbarHost(messages: SelectionResultMessages, modifier: Mod
                             .widthIn(min = AtlasTokens.Spacing.MinimumTarget)
                             .testTag(action.testTag)
                     ) { Text(action.label) }
-                }
-                if (message.retryMediaLocation) {
-                    TextButton(
-                        onClick = { if (messages.takeLocationRetry(message.generation)) onRetryLocation() },
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.padding(end = 4.dp)
-                            .heightIn(min = AtlasTokens.Spacing.MinimumTarget)
-                            .testTag("atlas-selection-location-retry")
-                    ) { Text("Retry location access") }
                 }
             }
         }

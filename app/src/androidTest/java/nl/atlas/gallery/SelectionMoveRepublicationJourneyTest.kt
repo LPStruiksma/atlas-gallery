@@ -81,22 +81,50 @@ abstract class SelectionMoveRepublicationJourney(private val dark: Boolean) {
         // 1. Copy two originals into the target album (optional location consent; new rows).
         step("select(ids[0], ids[1])")
         select(ids[0], ids[1])
-        step("compose.tap(hasTestTag('atlas-selection-more'))")
-        compose.tap(hasTestTag("atlas-selection-more"))
-        shown(hasTestTag("atlas-selection-copy-to-album"))
-        step("compose.tap(hasTestTag('atlas-selection-copy-to-album'))")
-        compose.tap(hasTestTag("atlas-selection-copy-to-album"))
-        shown(hasText(fixtures.targetAlbum))
-        step("compose.tap(hasText(fixtures.targetAlbum))")
-        nl.atlas.gallery.featurealbums.HiddenAlbums.preferences(
-            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
-        ).edit().remove("mediaLocationAsked").commit()
-        compose.tap(hasText(fixtures.targetAlbum))
+        openCopyPickerAndTapTarget()
         shown(hasTestTag("atlas-copy-location-not-now"))
         assertEquals(1, fixtures.namesIn(fixtures.targetPath).size)
         saveUiEvidence("media-location-1460-$theme-consent.png")
+
+        // #1460: recreation while the consent dialog is up. The plan (media URIs)
+        // is never saved, so the recreated app answers "Not now" for the lost plan:
+        // it copies nothing, says so, and never replays a copy.
+        step("rotateTo(landscape = true) with the consent dialog up")
+        rotateTo(landscape = true)
+        shown(hasText("Selection changed · select again"))
+        assertTrue("Consent dialog must not survive without its plan",
+            !compose.exists(hasTestTag("atlas-copy-location-not-now")))
+        assertEquals("Recreation must copy nothing", 1, fixtures.namesIn(fixtures.targetPath).size)
+        rotateTo(landscape = false)
+        shown(hasTestTag("atlas-selection-count") and hasText("2 selected"))
+        assertTrue("Lost plan stays absent after rotating back",
+            !compose.exists(hasTestTag("atlas-copy-location-not-now")))
+        assertEquals("Rotating back must copy nothing", 1, fixtures.namesIn(fixtures.targetPath).size)
+
+        // The same selection copies exactly once after a fresh consent answer.
+        openCopyPickerAndTapTarget()
+        shown(hasTestTag("atlas-copy-location-not-now"))
         compose.tap(hasTestTag("atlas-copy-location-not-now"))
         compose.awaitThat("two copies in the target", timeoutMs = 60_000L) { fixtures.namesIn(fixtures.targetPath).size == 3 }
+
+        // Denied continuation: the result names the missing location and offers a retry
+        // for future copies only; its dialog is captured, then declined (no system dialog).
+        shown(hasTestTag("atlas-selection-location-retry"))
+        shown(hasText("Location may be missing from 2 copied items", substring = true))
+        saveUiEvidence("media-location-1460-$theme-denied.png") {
+            check(compose.exists(hasTestTag("atlas-selection-location-retry"))) { "retry action gone" }
+        }
+        compose.tap(hasTestTag("atlas-selection-location-retry"))
+        shown(hasTestTag("atlas-copy-location-retry-not-now"))
+        shown(hasTestTag("atlas-copy-location-retry-allow"))
+        saveUiEvidence("media-location-1460-$theme-retry.png")
+        compose.tap(hasTestTag("atlas-copy-location-retry-not-now"))
+        compose.awaitThat("retry dialog closed", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-copy-location-retry-not-now"))
+        }
+        // Two rotations, a snackbar and a dialog later: still exactly one copy of each item.
+        assertEquals("Exactly one copy each; retry never replays a copy", 3,
+            fixtures.namesIn(fixtures.targetPath).size)
         assertEquals(fixtures.fixturePath, fixtures.relativePathOf(ids[0]))
         assertEquals(fixtures.fixturePath, fixtures.relativePathOf(ids[1]))
         // The library reload the copy causes publishes on its own schedule.
@@ -352,6 +380,21 @@ abstract class SelectionMoveRepublicationJourney(private val dark: Boolean) {
         var identity = 0
         compose.activityRule.scenario.onActivity { identity = System.identityHashCode(it) }
         return identity
+    }
+
+    /** More → Copy to album → target, with the one-time location question reset. */
+    private fun openCopyPickerAndTapTarget() {
+        step("compose.tap(hasTestTag('atlas-selection-more'))")
+        compose.tap(hasTestTag("atlas-selection-more"))
+        shown(hasTestTag("atlas-selection-copy-to-album"))
+        step("compose.tap(hasTestTag('atlas-selection-copy-to-album'))")
+        compose.tap(hasTestTag("atlas-selection-copy-to-album"))
+        shown(hasText(fixtures.targetAlbum))
+        nl.atlas.gallery.featurealbums.HiddenAlbums.preferences(
+            InstrumentationRegistry.getInstrumentation().targetContext
+        ).edit().remove("mediaLocationAsked").commit()
+        step("compose.tap(hasText(fixtures.targetAlbum))")
+        compose.tap(hasText(fixtures.targetAlbum))
     }
 
     /** Real rotation: MainActivity has no configChanges, so Android recreates it. */
