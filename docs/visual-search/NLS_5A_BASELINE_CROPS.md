@@ -1,6 +1,6 @@
 # NLS-5A: shared retrieval baseline and per-person clothing crops
 
-Unit [#1310](https://github.com/LPStruiksma/atlas-gallery/issues/1310), parent [#1264](https://github.com/LPStruiksma/atlas-gallery/issues/1264), goal [#94](https://github.com/LPStruiksma/atlas-gallery/issues/94). Measured on a 4 vCPU, 15 GB cloud host (Python 3.13, ONNX Runtime 1.31.1), 2026-11-30. One host run by one seat: an independent rerun of the commands below should reproduce every hash and metric (the shuffled-query control also depends on the seeded permutation, so it reproduces too).
+Unit [#1310](https://github.com/LPStruiksma/atlas-gallery/issues/1310), parent [#1264](https://github.com/LPStruiksma/atlas-gallery/issues/1264), goal [#94](https://github.com/LPStruiksma/atlas-gallery/issues/94). Measured on a 4 vCPU, 15 GB cloud host (Python 3.13, ONNX Runtime 1.31.1), 2026-11-30. An independent rerun on a second host (below, #1367) reproduced every ranking and metric byte for byte (the shuffled-query control also depends on the seeded permutation, so it reproduces too).
 
 **Verdict: drop the crop lever.** Neither pre-registered crop fusion improved P@10, nDCG@10 or hard-negative error on either language, every interval includes zero, and the cost is large. The baseline and NLS-2A scoring below are frozen for NLS-5B and the caption follow-up.
 
@@ -68,7 +68,26 @@ Cost, for a lever with no measured gain: 1.51 crops per image measured (5,484 cr
 
 ## Limitations
 
-One host run by one seat; Dutch queries are Dev-written (native check welcome); Open Images annotations are incomplete, so judged lists are condensed lists (unjudged images neither help nor hurt); the host is a cloud VM, not the phone; the NLS-0 detection step is deterministic but was run once.
+Dutch queries are Dev-written (native check welcome); Open Images annotations are incomplete, so judged lists are condensed lists (unjudged images neither help nor hurt); the host is a cloud VM, not the phone; the NLS-0 detection step is deterministic but was run once.
+
+## Independent rerun (NLS-5A-R, #1367)
+
+Host: Claude cloud container (not the Codex "autodev-all" host that produced #1352), 4 vCPU, 15 GB RAM, Python 3.13.18, 2026-12-09. Main at `e396f0ac`. Cache started empty: images fetched from the pinned Open Images metadata (fetch repeated until 0 skips), then image vectors, detections and crop vectors computed on this host. The container restarts long jobs, so the pipeline ran in several foreground passes that reuse the same cache; the last pass ran end to end from cache (`rc=0`, 8 min 53 s).
+
+```bash
+VS_CACHE=/tmp/nls5-cache bash tools/visual_search_bench/nls5/baseline/run_nls5a.sh
+```
+
+| File under `results/nls5/` | Committed SHA-256 | Rerun |
+|---|---|---|
+| `baseline/nls0_rankings.json` | `1dd3676a…` | **match** |
+| `baseline/outfit_rankings.json` | `430661fa…` | **match** |
+| `crops/outfit_crops_plain_top100.json` | `0b710d21…` | **match** |
+| `baseline/nls0.json` | `ec99ebd7…` | differs in one timing line only (`image_embedding_seconds_incl_cache`) |
+| `baseline/outfit.json` | `e96f5ed9…` | differs in one timing line only (`image_embedding_seconds_incl_cache`) |
+| `crops/outfit_crops.json` | `cd4b7fd9…` | differs in one timing line only (`host_seconds_per_crop`) |
+
+Every ranking, metric, interval and `pins` digest (including the image-vector and detection digests computed independently here) is byte-identical; only the three wall-clock fields above differ, which the unit allows. The baseline stands for NLS-5B #1311.
 
 ## Reproduce
 
