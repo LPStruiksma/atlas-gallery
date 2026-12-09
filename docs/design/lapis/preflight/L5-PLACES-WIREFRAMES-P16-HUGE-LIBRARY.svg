@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 1080 2340" role="img" aria-labelledby="title description"><title id="title">P16-HUGE-LIBRARY proposed Places UI</title><desc id="description">Synthetic scenic fixtures only, not Android proof</desc>
+<rect x="0" y="0" width="1080" height="2340" rx="0" fill="#FFFFFF"/>
+<rect x="0" y="0" width="1080" height="85" rx="0" fill="#F2F3F8"/>
+<text x="60" y="61" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="33">09:41</text>
+<text x="810" y="61" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="32">●  ▰  ▰</text>
+<text x="55" y="210" fill="#2639C9" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="84">‹</text>
+<text x="170" y="210" fill="#2639C9" font-family="Funnel Sans, Arial, sans-serif" font-weight="700" font-size="83">Places</text>
+<text x="70" y="298" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="27">PROPOSED • PRE-BUILD • SYNTHETIC FIXTURES</text>
+<rect x="70" y="365" width="830" height="94" rx="47" fill="#F2F3F8"/>
+<text x="102" y="425" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="39">12,305 synthetic library entries</text>
+<rect x="70" y="505" width="940" height="230" rx="30" fill="#F2F3F8"/>
+<text x="110" y="585" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="47">Fixture member 1</text>
+<text x="110" y="661" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="37">12 currently eligible fixture photos</text>
+<rect x="70" y="760" width="940" height="230" rx="30" fill="#F2F3F8"/>
+<text x="110" y="840" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="47">Fixture member 2</text>
+<text x="110" y="916" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="37">11 currently eligible fixture photos</text>
+<rect x="70" y="1015" width="940" height="230" rx="30" fill="#F2F3F8"/>
+<text x="110" y="1095" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="47">Fixture member 3</text>
+<text x="110" y="1171" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="37">10 currently eligible fixture photos</text>
+<rect x="70" y="1270" width="940" height="230" rx="30" fill="#F2F3F8"/>
+<text x="110" y="1350" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="47">Fixture member 4</text>
+<text x="110" y="1426" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="37">9 currently eligible fixture photos</text>
+<rect x="70" y="1525" width="940" height="230" rx="30" fill="#F2F3F8"/>
+<text x="110" y="1605" fill="#0E1030" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="47">Fixture member 5</text>
+<text x="110" y="1681" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="37">8 currently eligible fixture photos</text>
+<text x="75" y="1850" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="37">Scroll / stable ID tie-break, not invented rank.</text>
+<rect x="118" y="2110" width="844" height="150" rx="75" fill="#2639C9"/>
+<rect x="423" y="2127" width="351" height="116" rx="58" fill="#FFFFFF"/>
+<text x="180" y="2206" fill="#FFFFFF" font-family="Funnel Sans, Arial, sans-serif" font-weight="600" font-size="45">Pictures</text>
+<text x="460" y="2206" fill="#2639C9" font-family="Funnel Sans, Arial, sans-serif" font-weight="700" font-size="43">Collections</text>
+<circle cx="880" cy="2185" r="56" fill="#FFFFFF"/>
+<text x="859" y="2205" fill="#2639C9" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="54">⌕</text>
+<rect x="365" y="2316" width="350" height="10" rx="5" fill="#5A5F7A"/>
+<text x="67" y="2025" fill="#5A5F7A" font-family="Funnel Sans, Arial, sans-serif" font-weight="400" font-size="27">State huge • 1080×2340px</text>
+</svg>

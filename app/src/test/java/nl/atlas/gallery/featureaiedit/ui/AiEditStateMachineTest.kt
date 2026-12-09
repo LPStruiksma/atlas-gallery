@@ -188,6 +188,31 @@ class AiEditStateMachineTest {
         assertTrue(machine.saved())
     }
 
+    @Test fun uncertainSaveRequiresExplicitConfirmationAndPreservesSelection() {
+        val (machine, token) = generating()
+        assertTrue(machine.onResult(token, listOf(candidate("c1"), candidate("c2"))))
+        assertNotNull(machine.beginAccept())
+        val challenge = nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge("v1:synthetic", setOf("journal"), emptySet())
+        assertTrue(machine.saveUncertain(challenge))
+        assertSame(challenge, machine.state.saveChallenge)
+        assertNull(machine.beginAccept())
+        assertEquals("c1", machine.state.selectedId)
+        assertTrue(machine.cancelSaveChallenge())
+        assertNull(machine.beginAccept(confirmed = true))
+        assertNotNull(machine.beginAccept())
+        assertTrue(machine.saveUncertain(challenge))
+        assertTrue(machine.selectCandidate("c2"))
+        assertNull(machine.state.saveChallenge)
+        assertNull(machine.beginAccept(confirmed = true))
+        assertNotNull(machine.beginAccept())
+        assertTrue(machine.saveUncertain(challenge))
+        val restored = AiEditStateMachine.restore(machine.state, setOf("c1.png", "c2.png"))
+        assertNull(restored.state.saveChallenge)
+        assertNull(restored.beginAccept(confirmed = true))
+        assertNotNull(machine.beginAccept(confirmed = true))
+        assertNull(machine.beginAccept(confirmed = true))
+    }
+
     @Test fun serviceChoiceCarriesItsNameAndIsLockedWhileWorking() {
         val machine = AiEditStateMachine()
         assertTrue(machine.chooseProvider("p-fal", setOf("p-fal"), "fal.ai", "Qwen Image Edit"))

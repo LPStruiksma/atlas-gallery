@@ -1,0 +1,206 @@
+[
+ {
+  "state": "01-page-before-automatic-cover",
+  "theme": "light",
+  "svg": "01-page-before-automatic-cover-light.svg",
+  "summary": "Supersedes v04 a. The person page keeps its visible portrait: here the automatic cover (no custom choice yet)."
+ },
+ {
+  "state": "02-chooser-pick-lift",
+  "theme": "light",
+  "svg": "02-chooser-pick-lift-light.svg",
+  "summary": "Automatic cover, so nothing is selected and \"Use automatic\" is hidden (Chooser L71-L77)."
+ },
+ {
+  "state": "03-page-after-choose",
+  "theme": "light",
+  "svg": "03-page-after-choose-light.svg",
+  "summary": "Back on the page after a successful save: the portrait now shows face 3 (custom cover)."
+ },
+ {
+  "state": "04-chooser-custom-selected",
+  "theme": "light",
+  "svg": "04-chooser-custom-selected-light.svg",
+  "summary": "Supersedes v04 d. Custom cover face 3 is selected: lapis sphere with 2 dp white halo on the corner. The 3 dp lapis tile outline is removed (v3: lapis never a thin outline)."
+ },
+ {
+  "state": "05-page-after-reset",
+  "theme": "light",
+  "svg": "05-page-after-reset-light.svg",
+  "summary": "After \"Use automatic\" saves (host.choosePersonCover with null returns true, Route L482-L489) the chooser closes and the portrait returns to the automatic face, as in 01."
+ },
+ {
+  "state": "06-chooser-save-failed",
+  "theme": "light",
+  "svg": "06-chooser-save-failed-light.svg",
+  "summary": "User tapped face 2 but the save returned false. Actual behaviour: the chooser stays open, the selection stays on the stored cover (face 3) and the list keeps its scroll (Route L479; selectedUid comes from the store)."
+ },
+ {
+  "state": "07-chooser-crop-fallback",
+  "theme": "light",
+  "svg": "07-chooser-crop-fallback-light.svg",
+  "summary": "Supersedes v04 f. While a crop decodes, or if it is unavailable, the tile shows the neutral person glyph on mist (PersonFaceImage fallback, Route L502-L515)."
+ },
+ {
+  "state": "08-page-loading",
+  "theme": "light",
+  "svg": "08-page-loading-light.svg",
+  "summary": "items == null (Screen L179-L186): header and portrait show, the count is not known yet so it is not shown."
+ },
+ {
+  "state": "09-page-zero-photos",
+  "theme": "light",
+  "svg": "09-page-zero-photos-light.svg",
+  "summary": "Reachable result: when host.personPageFaces returns null the route resolves PersonPageMedia(emptyList(), emptyMap()) (Route L176-L186), so items is an empty list, not null."
+ },
+ {
+  "state": "10-page-200-long-name",
+  "theme": "light",
+  "svg": "10-page-200-long-name-light.svg",
+  "summary": "200% font, long name. Proposal: the name wraps in full instead of the current 1-line ellipsis (Screen L326), because the header scrolls away with the grid (it is the grid header, Screen L163-L177)."
+ },
+ {
+  "state": "11-chooser-200",
+  "theme": "light",
+  "svg": "11-chooser-200-light.svg",
+  "summary": "200% font. The chooser has no person name (title is \"Change profile picture\", Chooser L68), so the long name only affects 10."
+ },
+ {
+  "state": "12-remove-selection",
+  "theme": "light",
+  "svg": "12-remove-selection-light.svg",
+  "summary": "Compact removal selection from the menu: Cancel + \"2 selected\" replace the top row; the identity stays (portrait phones never use the compact header, Screen L142)."
+ },
+ {
+  "state": "13-menu",
+  "theme": "light",
+  "svg": "13-menu-light.svg",
+  "summary": "Supersedes v04 b, now over the page with its portrait. Existing items in existing order (Screen L144-L157): Edit name (Add name when unnamed), Change profile picture (only a named person with current faces, Route L442-L443), Merge with…, Remove from this person (disabled at 1 item or less), Hide/Show this person."
+ },
+ {
+  "state": "14-no-name-same-person",
+  "theme": "light",
+  "svg": "14-no-name-same-person-light.svg",
+  "summary": "Supersedes v04 c, now with the portrait. Unnamed person: the title reads \"Add name\" and opens naming (Screen L143, L327-L329). The open \"Same person?\" question sits under the header (#580, Screen L176)."
+ },
+ {
+  "state": "15-chooser-one-automatic",
+  "theme": "light",
+  "svg": "15-chooser-one-automatic-light.svg",
+  "summary": "Supersedes v04 e. One face crop, cover automatic: no \"Use automatic\" (Chooser L71-L77) and nothing selected."
+ },
+ {
+  "state": "16-name-dialog-ime",
+  "theme": "light",
+  "svg": "16-name-dialog-ime-light.svg",
+  "summary": "Supersedes v04 g; copy and behaviour unchanged: single-line field, 80-character limit, Save disabled while blank, Done saves, Back or Cancel keeps the old name (Screen L398-L450)."
+ },
+ {
+  "state": "17-name-dialog-200-long",
+  "theme": "light",
+  "svg": "17-name-dialog-200-long-light.svg",
+  "summary": "Supersedes v04 h. 200% font, long name: the single-line field scrolls to the caret; TalkBack reads the whole name. Buttons stack full width, Save first, above the assumed IME."
+ },
+ {
+  "state": "01-page-before-automatic-cover",
+  "theme": "dark",
+  "svg": "01-page-before-automatic-cover-dark.svg",
+  "summary": "Supersedes v04 a. The person page keeps its visible portrait: here the automatic cover (no custom choice yet)."
+ },
+ {
+  "state": "02-chooser-pick-lift",
+  "theme": "dark",
+  "svg": "02-chooser-pick-lift-dark.svg",
+  "summary": "Automatic cover, so nothing is selected and \"Use automatic\" is hidden (Chooser L71-L77)."
+ },
+ {
+  "state": "03-page-after-choose",
+  "theme": "dark",
+  "svg": "03-page-after-choose-dark.svg",
+  "summary": "Back on the page after a successful save: the portrait now shows face 3 (custom cover)."
+ },
+ {
+  "state": "04-chooser-custom-selected",
+  "theme": "dark",
+  "svg": "04-chooser-custom-selected-dark.svg",
+  "summary": "Supersedes v04 d. Custom cover face 3 is selected: lapis sphere with 2 dp white halo on the corner. The 3 dp lapis tile outline is removed (v3: lapis never a thin outline)."
+ },
+ {
+  "state": "05-page-after-reset",
+  "theme": "dark",
+  "svg": "05-page-after-reset-dark.svg",
+  "summary": "After \"Use automatic\" saves (host.choosePersonCover with null returns true, Route L482-L489) the chooser closes and the portrait returns to the automatic face, as in 01."
+ },
+ {
+  "state": "06-chooser-save-failed",
+  "theme": "dark",
+  "svg": "06-chooser-save-failed-dark.svg",
+  "summary": "User tapped face 2 but the save returned false. Actual behaviour: the chooser stays open, the selection stays on the stored cover (face 3) and the list keeps its scroll (Route L479; selectedUid comes from the store)."
+ },
+ {
+  "state": "07-chooser-crop-fallback",
+  "theme": "dark",
+  "svg": "07-chooser-crop-fallback-dark.svg",
+  "summary": "Supersedes v04 f. While a crop decodes, or if it is unavailable, the tile shows the neutral person glyph on mist (PersonFaceImage fallback, Route L502-L515)."
+ },
+ {
+  "state": "08-page-loading",
+  "theme": "dark",
+  "svg": "08-page-loading-dark.svg",
+  "summary": "items == null (Screen L179-L186): header and portrait show, the count is not known yet so it is not shown."
+ },
+ {
+  "state": "09-page-zero-photos",
+  "theme": "dark",
+  "svg": "09-page-zero-photos-dark.svg",
+  "summary": "Reachable result: when host.personPageFaces returns null the route resolves PersonPageMedia(emptyList(), emptyMap()) (Route L176-L186), so items is an empty list, not null."
+ },
+ {
+  "state": "10-page-200-long-name",
+  "theme": "dark",
+  "svg": "10-page-200-long-name-dark.svg",
+  "summary": "200% font, long name. Proposal: the name wraps in full instead of the current 1-line ellipsis (Screen L326), because the header scrolls away with the grid (it is the grid header, Screen L163-L177)."
+ },
+ {
+  "state": "11-chooser-200",
+  "theme": "dark",
+  "svg": "11-chooser-200-dark.svg",
+  "summary": "200% font. The chooser has no person name (title is \"Change profile picture\", Chooser L68), so the long name only affects 10."
+ },
+ {
+  "state": "12-remove-selection",
+  "theme": "dark",
+  "svg": "12-remove-selection-dark.svg",
+  "summary": "Compact removal selection from the menu: Cancel + \"2 selected\" replace the top row; the identity stays (portrait phones never use the compact header, Screen L142)."
+ },
+ {
+  "state": "13-menu",
+  "theme": "dark",
+  "svg": "13-menu-dark.svg",
+  "summary": "Supersedes v04 b, now over the page with its portrait. Existing items in existing order (Screen L144-L157): Edit name (Add name when unnamed), Change profile picture (only a named person with current faces, Route L442-L443), Merge with…, Remove from this person (disabled at 1 item or less), Hide/Show this person."
+ },
+ {
+  "state": "14-no-name-same-person",
+  "theme": "dark",
+  "svg": "14-no-name-same-person-dark.svg",
+  "summary": "Supersedes v04 c, now with the portrait. Unnamed person: the title reads \"Add name\" and opens naming (Screen L143, L327-L329). The open \"Same person?\" question sits under the header (#580, Screen L176)."
+ },
+ {
+  "state": "15-chooser-one-automatic",
+  "theme": "dark",
+  "svg": "15-chooser-one-automatic-dark.svg",
+  "summary": "Supersedes v04 e. One face crop, cover automatic: no \"Use automatic\" (Chooser L71-L77) and nothing selected."
+ },
+ {
+  "state": "16-name-dialog-ime",
+  "theme": "dark",
+  "svg": "16-name-dialog-ime-dark.svg",
+  "summary": "Supersedes v04 g; copy and behaviour unchanged: single-line field, 80-character limit, Save disabled while blank, Done saves, Back or Cancel keeps the old name (Screen L398-L450)."
+ },
+ {
+  "state": "17-name-dialog-200-long",
+  "theme": "dark",
+  "svg": "17-name-dialog-200-long-dark.svg",
+  "summary": "Supersedes v04 h. 200% font, long name: the single-line field scrolls to the caret; TalkBack reads the whole name. Buttons stack full width, Save first, above the assumed IME."
+ }
+]
