@@ -47,6 +47,7 @@ import nl.atlas.gallery.featureorganization.toggleGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -275,8 +276,7 @@ fun AtlasTimelineGallery(
     val zone = ZoneId.systemDefault()
     val localDensity = LocalDensity.current
     val gapPx = with(localDensity) { 3.dp.roundToPx() }
-    // Month actions need a full 48 dp target; planning and painted rows share this height.
-    val headerHeightPx = with(localDensity) { 48.dp.roundToPx() }
+    val headerHeightPx = with(localDensity) { 42.dp.roundToPx() }
     val openCurrent by rememberUpdatedState(onOpen)
     val displayedSlotsSink by rememberUpdatedState(onDisplayedSlots)
     val originalCurrent by rememberUpdatedState(onOriginalProportionsRequested)
@@ -1029,17 +1029,6 @@ fun AtlasTimelineGallery(
                                                     slot.firstMediaIndex, slot.mediaCount, current
                                                 ) { items.getOrNull(it)?.uri })
                                             }.semantics { selected = groupChecked }
-                                            reviewableMonth -> Modifier.clickable(
-                                                role = Role.Button,
-                                                onClickLabel = "Review ${slot.label} with Declutter"
-                                            ) {
-                                                val end = slot.firstMediaIndex + slot.mediaCount
-                                                if (slot.firstMediaIndex >= 0 && slot.mediaCount > 0 &&
-                                                    end <= items.size) {
-                                                    onDeclutterMonth?.invoke(
-                                                        slot, items.subList(slot.firstMediaIndex, end))
-                                                }
-                                            }
                                             else -> Modifier
                                         })
                                         .padding(start = 8.dp)
@@ -1053,9 +1042,31 @@ fun AtlasTimelineGallery(
                                     Text(slot.label, modifier = Modifier.weight(1f),
                                         style = MaterialTheme.typography.titleSmall)
                                     if (reviewableMonth) {
-                                        Text("Review", modifier = Modifier.padding(horizontal = 12.dp),
-                                            color = MaterialTheme.colorScheme.primary,
-                                            style = MaterialTheme.typography.labelLarge)
+                                        // Only this label opens Declutter, so a stray tap on the
+                                        // month row never starts a review. The row keeps its 42 dp
+                                        // planned height (timeline geometry is unchanged); Compose
+                                        // extends this target's touch bounds to 48 dp.
+                                        Box(
+                                            Modifier.fillMaxHeight()
+                                                .clickable(
+                                                    role = Role.Button,
+                                                    onClickLabel = "Review ${slot.label} with Declutter"
+                                                ) {
+                                                    val end = slot.firstMediaIndex + slot.mediaCount
+                                                    if (slot.firstMediaIndex >= 0 && slot.mediaCount > 0 &&
+                                                        end <= items.size) {
+                                                        onDeclutterMonth?.invoke(
+                                                            slot, items.subList(slot.firstMediaIndex, end))
+                                                    }
+                                                }
+                                                .padding(horizontal = 16.dp)
+                                                .testTag("atlas-timeline-declutter-${slot.stableKey}"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("Review",
+                                                color = MaterialTheme.colorScheme.primary,
+                                                style = MaterialTheme.typography.labelLarge)
+                                        }
                                     }
                                 }
                             }

@@ -17,6 +17,10 @@ assert.match(host, /onDeclutterMonth = if \(albumRoute == null\)[\s\S]*?kind = "
   'Pictures month entry is supplied from the timeline header range');
 assert.match(timeline, /slot\.stableKey\.startsWith\("header:MONTH:"\)/,
   'only a displayed month header exposes the month action');
+assert.match(timeline, /val headerHeightPx = with\(localDensity\) \{ 42\.dp\.roundToPx\(\) \}/,
+  'month rows keep their 42 dp planned height (timeline geometry unchanged)');
+assert.match(timeline, /onClickLabel = "Review \$\{slot\.label\} with Declutter"[\s\S]*?atlas-timeline-declutter-/,
+  'only the Review label opens Declutter, not the whole month row');
 assert.match(host, /source = visible[\s\S]*?atlas-search-declutter/,
   'Search launches the exact visible results and retains its query on Back');
 assert.match(photo, /group\.members\.map \{ it\.uri \}[\s\S]*?photo-dna-declutter-group/,
