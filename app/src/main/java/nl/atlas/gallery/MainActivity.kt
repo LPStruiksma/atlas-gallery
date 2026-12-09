@@ -4075,6 +4075,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         hiddenNeedsSplittingOpen = false
     }
 
+    // Entering Pictures is a user-visible navigation, not a composition pass.
+    LaunchedEffect(tab, settingsOpen, viewerUri, albumRoute) {
+        if (tab == 0 && !settingsOpen && viewerUri == null &&
+            albumRoute == null && access && media.isNotEmpty()) {
+            galleryEntries++
+        }
+    }
     val tipScreen: GestureTips.Kind? = when {
         settingsOpen || statusOpen || !access || busy || error != null -> null
         viewerUri != null && viewerItems != null -> GestureTips.Kind.VIEWER_DETAILS
