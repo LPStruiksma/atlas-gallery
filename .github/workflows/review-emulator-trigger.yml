@@ -56,7 +56,7 @@ jobs:
             exit 1
           fi
           # workflow_run.head_sha may be the PR test-merge SHA. Match the
-          # PR association plus its live branch, whose tip was checked above.
+          # PR association and exact source head SHA instead.
           live_run=$(gh api --paginate --slurp "repos/$GH_REPO/actions/workflows/build-apk.yml/runs?event=pull_request&per_page=100" \
             --jq '[.[][] | select(.status == "queued" or .status == "in_progress") | select(.head_branch == env.HEAD_REF) | select(any(.pull_requests[]?; .number == (env.PR_NUMBER | tonumber) and .head.sha == env.HEAD_SHA)) | .id] | first // empty')
           if [[ -n "$live_run" ]]; then
