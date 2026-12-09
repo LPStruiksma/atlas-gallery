@@ -99,6 +99,10 @@ Anything less is reported, never attached: several look-alikes, a weak match on 
 
 Limits stated plainly. The fingerprint samples the file, so it tells photos apart but is not proof against a crafted file, and it never authorizes Trash: Photo DNA's full SHA-256 keeps that job. Android blanks location tags in the bytes of photos Atlas does not own until the media-location permission is held, so each fingerprint records which view it saw and views are never compared. A cloud app that removes a local file and later restores a recompressed one yields a different file; Atlas reports it for a choice.
 
+### List import (`ReferenceListMatcher`)
+
+Name-only list import (`name`, `name<TAB>size`, or `name,size`) matches entries against the catalogue without reading file bytes. Distinct catalogue rows with the same case-insensitive name, byte size, and media kind—including identical-byte copies in different folders—are never coalesced by row order. When more than one distinct row matches without byte proof, `ReferenceListMatcher` reports `ListedMatch.Several` with all matching candidates in deterministic `(volumeName, id)` order so a person can choose or a later byte-proof step can resolve them. Malformed or unknown list entries keep their original diagnostics (`ListedMatch.NotFound`).
+
 ## 5. What shares what
 
 | Kind of group | Source of truth | Shares the reference | Shares the ledger |
@@ -129,7 +133,7 @@ So: one reference for anything a person decides about a photo, one ledger for li
 | **ORG-4** | One read shape for every kind of group in the host; Favourites (#1189), Saved search (#578) and types (#576) plug into it | ORG-2 | no |
 | **ORG-5** | Hidden items adopt the reference, so a provider reset cannot hide the wrong photo (#585) | ORG-1, #1177 merged | no |
 | **ORG-6** | People's confirmed assignments adopt the reference, so naming work survives a new phone | ORG-1, #1546 settled | no |
-| **ORG-7** | Export and restore in Settings, through the existing choose-a-file path; optional automatic copy to a chosen folder | ORG-2 | yes |
+| **ORG-7** | Export and restore in Settings, through the existing choose-a-file path; optional automatic copy to a chosen folder. The export must stream: at 250k memberships the file is about 46 MiB and building it as one JSON tree ran a 512 MiB test JVM out of memory (#1604) | ORG-2 | yes |
 | **ORG-8** | Turn a folder of copies into an album and free the space; collect from a list of names | ORG-2, Trash #1188 | yes |
 | **ORG-9** | Make a folder copy for other apps, with the storage cost shown first | ORG-2, #1185 | yes |
 | **ORG-10** | Albums in Android's device-to-device transfer (manifest, owner merge, with PRIV-4 #1239) | ORG-1 | no |
@@ -144,6 +148,15 @@ ORG-1 as built (`CollectionsRuntime`):
 Earliest safe vertical slice: ORG-0, then ORG-1 and ORG-2. After ORG-2 the first journey works on the phone: one photo in three albums, no copies, folders untouched.
 
 Rollback: every unit is a plain revert. The ledger file is private and additive; reverting the code leaves it unread, and no photo is ever written.
+
+ORG-2 as built (first part, `featurecollections/AlbumsModel.kt`, `AlbumsUi.kt`, `AlbumActions.kt`):
+
+- Albums home: an Albums section (lists; a New album card when there are none) above a Folders heading over the unchanged folder cards. Albums More starts with New album. Large type (font scale 1.5 and up) drops the home to two columns.
+- Selection: Add to album is the pill's direct action and stays out of More. It opens one sheet: New album, albums most recently used first (Find an album past eight), then Move to folder ("Moves the file") and Copy to folder ("Makes a second file"), which open the existing folder picker.
+- Album page: the normal grid, scoped by membership, with the count in words and "N photos are not on this phone" in the subtitle. More: Select, Rename album, Delete album ("Photos stay on your phone"). Inside an album the pill's direct action is Remove.
+- Every change writes ledger rows only and says so in the one message line, with an exact Undo (Add undoes only what it added; Remove restores the original times; Delete restores the album and its members). No dialog.
+- Proof: the emulator journey asserts the MediaStore row count and total bytes are unchanged after Add, Remove, Undo, Delete and Undo.
+- Still to come in ORG-2b: Add to album in the viewer's More, and "In albums" in Details (both in the viewer, which other open work is changing now).
 
 ## 7. Open owner choices
 
