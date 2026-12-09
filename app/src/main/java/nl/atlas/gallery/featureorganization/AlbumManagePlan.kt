@@ -51,13 +51,16 @@ fun planAlbumRename(
     val refusal = scopeRefusal(scope)
     if (refusal != null) return AlbumManageDecision.Refused(refusal)
     if (members.isEmpty()) return AlbumManageDecision.Refused(AlbumManageRefusal.NO_MEMBERS)
+    if (!validPhysicalAlbumPath(scope.bucket.relativePath)) {
+        return AlbumManageDecision.Refused(AlbumManageRefusal.NOT_PHYSICAL)
+    }
     if (maxConsentItems <= 0 || members.size > maxConsentItems.coerceAtMost(2_000)) {
         return AlbumManageDecision.Refused(AlbumManageRefusal.TOO_MANY_ITEMS)
     }
-    val canonicalPath = scope.bucket.relativePath
-    if (!canonicalPath.endsWith('/') || canonicalPath.trim('/').isEmpty()) {
+    if (!validPhysicalAlbumPath(scope.bucket.relativePath)) {
         return AlbumManageDecision.Refused(AlbumManageRefusal.NOT_PHYSICAL)
     }
+    val canonicalPath = scope.bucket.relativePath
     if (members.any {
             !sameStorageVolume(it.volumeName, scope.bucket.volumeName) ||
                 it.relativePath != canonicalPath
@@ -126,6 +129,13 @@ fun planAlbumTrash(
         AlbumManagePlan(scope.bucket, null, uris, members.associate { it.uri to it.name })
     )
 }
+
+/** A physical folder key must denote one canonical, non-root relative directory. */
+private fun validPhysicalAlbumPath(path: String): Boolean =
+    path.endsWith('/') && path.split('/').dropLast(1).all { segment ->
+        segment.isNotEmpty() && segment != "." && segment != ".." &&
+            !segment.contains('\\\\') && !segment.contains(':')
+    }
 
 private fun scopeRefusal(scope: AlbumManageScope): AlbumManageRefusal? = when {
     !scope.physical -> AlbumManageRefusal.NOT_PHYSICAL
