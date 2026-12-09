@@ -37,7 +37,13 @@ data class StoredMediaRef(val id: Long, val ref: MediaRef, val state: MediaRefSt
 
 data class CollectionMember(val stored: StoredMediaRef, val addedAtMillis: Long)
 
-data class AddToCollectionResult(val added: Int, val alreadyThere: Int, val refIds: List<Long>)
+data class AddToCollectionResult(
+    val added: Int,
+    val alreadyThere: Int,
+    val refIds: List<Long>,
+    /** Only the references this call made members, for an exact Undo. */
+    val newMembers: List<Long> = emptyList()
+)
 
 /** Everything needed to put a deleted collection back exactly (Undo). */
 data class DeletedCollection(val collection: AtlasCollection, val members: List<Pair<Long, Long>>)
@@ -171,14 +177,16 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
         var added = 0
         var already = 0
         val ids = ArrayList<Long>(records.size)
+        val fresh = ArrayList<Long>(records.size)
         for (record in records) {
             val refId = refIdForRow(db, record.volumeName, record.id)
                 ?: insertRef(db, MediaRef.of(record, newUid()), MediaRefState.LIVE, null)
             ids.add(refId)
-            if (insertMember(db, collectionId, refId, nowMillis)) added++ else already++
+            if (insertMember(db, collectionId, refId, nowMillis)) { added++; fresh.add(refId) } else already++
         }
-        if (added > 0) touch(db, collectionId, nowMillis)
-        AddToCollectionResult(added, already, ids)
+        // Adding also counts as using the album, so it moves up in the Add sheet.
+        touch(db, collectionId, nowMillis)
+        AddToCollectionResult(added, already, ids, fresh)
     }
 
     /** Removes memberships only. Returns how many were removed. */
@@ -188,6 +196,15 @@ class CollectionLedger(context: Context, name: String? = DATABASE_NAME) :
             arrayOf(collectionId.toString(), refId.toString()))
         if (removed > 0) touch(db, collectionId, nowMillis)
         removed
+    }
+
+    /** The memberships of [refIds] with their times, read before a Remove so Undo restores them exactly. */
+    fun membershipsOf(collectionId: Long, refIds: Collection<Long>): List<Pair<Long, Long>> {
+        val wanted = refIds.toHashSet()
+        return readableDatabase.rawQuery("SELECT ref_id, added_at FROM members WHERE collection_id=?",
+            arrayOf(collectionId.toString())).use { c ->
+            buildList { while (c.moveToNext()) if (c.getLong(0) in wanted) add(c.getLong(0) to c.getLong(1)) }
+        }
     }
 
     /** Undo of [remove]: the same memberships with their original times. */
