@@ -4739,6 +4739,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                     ?: if (ratioReturnToTimeline) GridDensity.SMALL
                                                     else GridDensity.LARGE
                                             timelineEnabled = ratioReturnToTimeline
+                                            completeGesture(GestureTips.Kind.GRID_SIZE)
                                             originalProportions = false
                                         }
                                     },
@@ -4844,6 +4845,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                 it.itemIndex to it.mediaKey
                                             }
                                             ratioReturnToTimeline = true
+                                            completeGesture(GestureTips.Kind.ORIGINAL_PROPORTIONS)
                                             ratioDayStop = dayStop
                                             originalProportions = true
                                         }
@@ -4899,6 +4901,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                 it.itemIndex to it.mediaKey
                                             }
                                             ratioReturnToTimeline = false
+                                            completeGesture(GestureTips.Kind.ORIGINAL_PROPORTIONS)
                                             originalProportions = true
                                         }
                                     },
