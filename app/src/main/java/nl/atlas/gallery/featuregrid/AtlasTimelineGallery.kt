@@ -230,6 +230,8 @@ fun AtlasTimelineGallery(
      * The host starts or replaces its selection holder. Null: no selection.
      */
     onSelectionChange: ((Set<String>) -> Unit)? = null,
+    /** Fired only after the user activates a dated selection header. */
+    onDayGroupSelection: (() -> Unit)? = null,
     onMediaToggle: ((MediaRecord) -> Unit)? = null,
     /** Selection mode keeps the host header (the selection top bar) on screen. */
     pinHeader: Boolean = false,
@@ -279,6 +281,7 @@ fun AtlasTimelineGallery(
     val originalCurrent by rememberUpdatedState(onOriginalProportionsRequested)
     val selectionCurrent by rememberUpdatedState(selectedMediaUris)
     val selectionChangeCurrent by rememberUpdatedState(onSelectionChange)
+    val dayGroupSelectionCurrent by rememberUpdatedState(onDayGroupSelection)
     val haptics = LocalHapticFeedback.current
     val frameScope = rememberCoroutineScope()
     // One drag at a time; plain holder, the drag itself is not UI state.
@@ -1022,6 +1025,7 @@ fun AtlasTimelineGallery(
                                             selectionChangeCurrent?.invoke(toggleGroup(
                                                 slot.firstMediaIndex, slot.mediaCount, current
                                             ) { items.getOrNull(it)?.uri })
+                                            dayGroupSelectionCurrent?.invoke()
                                         }.semantics { selected = groupChecked } else Modifier)
                                         .padding(start = 8.dp)
                                         .testTag("atlas-timeline-header-${slot.stableKey}"),
