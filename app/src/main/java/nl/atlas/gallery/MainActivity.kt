@@ -48,6 +48,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.Color
 import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featuredesign.AtlasTabPillHeight
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -354,6 +355,7 @@ internal fun PeopleCsvApprovalDialog(
                 onCancel()
             }
         },
+        shape = LapisDialogShape,
         title = { Text("Replace ATLAS People assignments?") },
         text = {
             Text(
@@ -370,7 +372,7 @@ internal fun PeopleCsvApprovalDialog(
             )
         },
         confirmButton = {
-            TextButton(
+            LapisDialogAction(
                 enabled = !consumed,
                 onClick = {
                     if (!consumed) {
@@ -391,8 +393,40 @@ internal fun PeopleCsvApprovalDialog(
                     }
                 },
                 modifier = Modifier.testTag("atlas-people-csv-cancel")
-            ) { Text("Cancel · keep People") }
+            ) { Text("Cancel, keep People") }
         }
+    )
+}
+
+/**
+ * BRAND-V16 (#802, Quiet Frame v3): app-level dialogs sit on the 22 dp mist
+ * secondary surface (the theme's surfaceContainerHigh is mist in both modes),
+ * not Material's 28 dp default.
+ */
+internal val LapisDialogShape = RoundedCornerShape(22.dp)
+
+/**
+ * BRAND-V16 (#802): a dialog's one next step on the lapis action slab (brand
+ * fill, white label, 24 dp radius, 48 dp tall), like the shared quiet-state
+ * action; Cancel stays a quiet text button beside it.
+ */
+@Composable
+internal fun LapisDialogAction(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = AtlasSpace.MinimumTarget),
+        shape = RoundedCornerShape(AtlasTokens.Radii.Slab),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        content = content
     )
 }
 
@@ -2183,10 +2217,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     if (confirmNamesExport) {
         AlertDialog(
             onDismissRequest = { confirmNamesExport = false },
+            shape = LapisDialogShape,
             title = { Text("Export People names?") },
             text = { Text(PeopleSafBackupIO.NAMES_EXPORT_WARNING) },
             confirmButton = {
-                TextButton(onClick = {
+                LapisDialogAction(onClick = {
                     confirmNamesExport = false
                     exportNamesLauncher.launch(PeopleSafBackupIO.NAMES_SUGGESTED_NAME)
                 }) { Text("Choose file") }
@@ -2199,6 +2234,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     pendingNamesImport?.let { selected ->
         AlertDialog(
             onDismissRequest = { pendingNamesImport = null },
+            shape = LapisDialogShape,
             title = { Text("Import People names?") },
             text = {
                 Text("${selected.second.names} names and " +
@@ -2207,7 +2243,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     PeopleSafBackupIO.NAMES_IMPORT_WARNING)
             },
             confirmButton = {
-                TextButton(onClick = {
+                LapisDialogAction(onClick = {
                     // Consume the selection before launching IO: no replay.
                     pendingNamesImport = null
                     atlasScope.launch {
@@ -4239,6 +4275,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 !sortPending && !albumSelectionPending
             // Albums supplies its own photographic heading; other routes share one shell.
             val albumDetailOpen = photosControls && album != null && albumReturnToAlbums
+            // BRAND-V16 (#802): one pass over the album per published list, not two
+            // full scans of a 150k folder on every header recomposition.
+            val albumCountSource = visible.takeIf { album != null || openListUid != null }
+            val albumDetailCount = remember(albumCountSource?.let { CatalogSourceKey(it) }) {
+                albumCountSource?.let { items ->
+                    val videos = items.count { it.isVideo }
+                    albumCountWords(items.size - videos, videos)
+                }
+            }
             val galleryHeader: @Composable () -> Unit = {
                 AtlasGalleryHeader(
                     title = when {
@@ -4260,11 +4305,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     subtitle = if (photosControls && !settingsOpen && !statusOpen) {
                         if (openListAlbum != null && !sortPending && !albumSelectionPending)
                             // C1/C5: count in words, then one quiet note for members not on this phone.
-                            listOfNotNull(albumCountWords(visible.count { !it.isVideo }, visible.count { it.isVideo }),
+                            listOfNotNull(albumDetailCount,
                                 albumNotHereLine(openListAlbum.notHere)).joinToString(". ")
                         else if (albumDetailOpen && !sortPending && !albumSelectionPending)
-                            NumberFormat.getIntegerInstance().format(visible.size) +
-                                (if (visible.size == 1) " item" else " items")
+                            // BRAND-V16 (#802, Quiet Frame v3 Type): folder albums say the
+                            // same plain count as list albums, "12,305 photos and 45 videos".
+                            albumDetailCount
                         else photosHeaderStatus(sortPending, albumSelectionPending, visible.size)
                     } else null,
                     onBack = when {
