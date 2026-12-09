@@ -539,6 +539,37 @@ s24_display_968() {
   fi
   return 0
 }
+# #1635: DisplayManager can report the profile cutout while WindowManager still
+# holds an empty one (run 48227386441: `dumpsys display` cutoutSpec={M 507,64 ...},
+# `dumpsys window displays` mDisplayCutout insets Rect(0, 0 - 0, 0) after the
+# override; apps saw displayCutout=null until a landscape test's `wm size`
+# change at 04:44). WindowManager rereads the cutout on a display change, so
+# while it is empty, cycle the size override and read again. Raw reads kept; a
+# cutout that never arrives warns and writes the full dumps, it never stops.
+wm_cutout_1635() {
+  local attempt status=0 read_status=0 out insets windows=""
+  for attempt in $(seq 1 "${ATLAS_WM_CUTOUT_ATTEMPTS:-10}"); do
+    read_status=0
+    windows="$(timeout 30 adb shell dumpsys window displays 2>&1 | tr -d '\r')" || read_status=$?
+    insets="$(grep -oE 'mDisplayCutout=DisplayCutout\{insets=Rect\([^)]*\)' <<< "$windows" | head -1 || true)"
+    if [[ -n "$insets" && "$insets" != *"Rect(0, 0 - 0, 0)"* ]]; then
+      echo "#1635 window cutout present (read $attempt): $insets"
+      return 0
+    fi
+    echo "#1635 window cutout empty (read $attempt, dumpsys window displays exit=$read_status): ${insets:-<no mDisplayCutout line>}; cycling the size override"
+    status=0
+    out="$( { adb shell wm size reset && adb shell wm size 1080x2340; } 2>&1)" || status=$?
+    echo "#1635 wm size reset + 1080x2340: exit=$status${out:+ output: $out}"
+    sleep "${ATLAS_WM_CUTOUT_SETTLE_S:-3}"
+  done
+  local raw="ui-evidence/diag-1635-window-shard${SHARD_INDEX}.txt"
+  mkdir -p ui-evidence || true
+  { echo "===== dumpsys window displays exit=$read_status ====="; echo "$windows"
+    echo "===== dumpsys display ====="; timeout 30 adb shell dumpsys display 2>&1 || echo "exit=$?"
+    echo "===== cmd overlay list ====="; timeout 30 adb shell cmd overlay list 2>&1 || echo "exit=$?"; } > "$raw" || true
+  echo "::warning::#1635 WindowManager still has no display cutout after ${ATLAS_WM_CUTOUT_ATTEMPTS:-10} size cycles; cutout-dependent tests (Design6QuietStates, ViewerLightSystemBars) may fail. Full dumps: $raw"
+  return 0
+}
 # #1354: observe the exact JUnit order on shard 1 (or an unsharded run).
 # Stream the dedicated tag before the suite, not a late ring-buffer excerpt.
 # No diagnostic read changes a test verdict or resets the display.
@@ -633,6 +664,7 @@ emulator_profile_1635
 display_boundary_1354_start
 display_startup_1354 before-set
 s24_display_968 set
+wm_cutout_1635
 display_startup_1354 after-set
 gradle :app:connectedDebugAndroidTest "${shard_args[@]}" --no-daemon --stacktrace || connected_status=$?
 launcher_anr_report_1110 "after the suite"

@@ -79,3 +79,71 @@ test('a cutout that never arrives warns, keeps the full raw state and does not s
   assert.match(r.stdout, /::warning::#1635 no display cutout .*exit=5.*diag-1635-profile-shard1\.txt/);
   assert.match(r.rawText, /dumpsys display exit=5[\s\S]*synthetic display without cutout spec[\s\S]*synthetic overlay list without profile/);
 });
+
+// Run 48227386441: DisplayManager had the cutout, WindowManager kept an empty
+// one through the size override, and every app window saw none.
+const wmStart = shell.indexOf('wm_cutout_1635() {');
+const wmFn = shell.slice(wmStart, shell.indexOf('\n}\n', wmStart) + 2);
+
+function runWm(adbBody, env = '') {
+  const dir = mkdtempSync(join(tmpdir(), 'atlas-1635-wm-'));
+  const r = spawnSync('bash', ['-euo', 'pipefail', '-c', wmFn + `
+SHARD_INDEX=1
+${env}
+timeout() { shift; "$@"; }
+sleep() { :; }
+calls=calls.txt
+adb() { echo "$*" >> "$calls"; ${adbBody} }
+wm_cutout_1635
+echo "status=$?"
+`], { cwd: dir, encoding: 'utf8' });
+  const calls = existsSync(join(dir, 'calls.txt')) ? readFileSync(join(dir, 'calls.txt'), 'utf8') : '';
+  const raw = join(dir, 'ui-evidence/diag-1635-window-shard1.txt');
+  const rawText = existsSync(raw) ? readFileSync(raw, 'utf8') : null;
+  rmSync(dir, { recursive: true, force: true });
+  return { ...r, calls, rawText };
+}
+
+test('the suite display override then checks the WindowManager cutout', () => {
+  assert.ok(wmStart > 0);
+  assert.ok(shell.includes('s24_display_968 set\nwm_cutout_1635\ndisplay_startup_1354 after-set\ngradle :app:connectedDebugAndroidTest'));
+});
+
+test('an empty WindowManager cutout is refreshed by cycling the size override', () => {
+  const r = runWm(`
+    case "$*" in
+      "shell dumpsys window displays")
+        if grep -q 'wm size 1080x2340' "$calls"; then echo '  mDisplayCutout=DisplayCutout{insets=Rect(0, 125 - 0, 0) waterfall=x}';
+        else echo '  mDisplayCutout=DisplayCutout{insets=Rect(0, 0 - 0, 0) waterfall=x}'; fi ;;
+    esac`);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /window cutout empty \(read 1, dumpsys window displays exit=0\): mDisplayCutout=DisplayCutout\{insets=Rect\(0, 0 - 0, 0\)/);
+  assert.match(r.calls, /shell wm size reset\nshell wm size 1080x2340/);
+  assert.match(r.stdout, /window cutout present \(read 2\): .*Rect\(0, 125 - 0, 0\)/);
+  assert.equal(r.rawText, null);
+});
+
+test('a present WindowManager cutout changes nothing', () => {
+  const r = runWm(`
+    case "$*" in
+      "shell dumpsys window displays") echo '  mDisplayCutout=DisplayCutout{insets=Rect(0, 125 - 0, 0)}' ;;
+    esac`);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.calls, /wm size/);
+});
+
+test('a WindowManager cutout that never arrives warns with full dumps and continues', () => {
+  const r = runWm(`
+    case "$*" in
+      "shell dumpsys window displays") echo 'synthetic windows without cutout'; return 4 ;;
+      "shell wm size reset") echo 'synthetic wm failure' >&2; return 2 ;;
+      "shell dumpsys display") echo 'synthetic display dump' ;;
+      "shell cmd overlay list") echo 'synthetic overlay list' ;;
+    esac`, 'ATLAS_WM_CUTOUT_ATTEMPTS=2');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /status=0/);
+  assert.match(r.stdout, /<no mDisplayCutout line>/);
+  assert.match(r.stdout, /wm size reset \+ 1080x2340: exit=2 output: synthetic wm failure/);
+  assert.match(r.stdout, /::warning::#1635 WindowManager still has no display cutout after 2 size cycles.*diag-1635-window-shard1\.txt/);
+  assert.match(r.rawText, /dumpsys window displays exit=4[\s\S]*synthetic windows without cutout[\s\S]*synthetic display dump[\s\S]*synthetic overlay list/);
+});
