@@ -249,6 +249,8 @@ import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.SearchMediaKind
 import nl.atlas.gallery.featuresearch.SearchQuickFacet
+import nl.atlas.gallery.featuresearch.SearchStartSummary
+import nl.atlas.gallery.featuresearch.planSearchStart
 import nl.atlas.gallery.featuresearch.EphemeralSearchHistory
 import nl.atlas.gallery.featuresearch.LocalSearchHistory
 import nl.atlas.gallery.featuresearch.SearchHistoryController
@@ -1168,6 +1170,30 @@ internal fun rememberAsyncGallerySearch(
         }
     }
     return snapshot
+}
+
+/** A complete current grant, not Compose's UI thread, drives suggestions. */
+@Composable
+private fun rememberSearchStartSummary(
+    media: List<MediaRecord>, permissionEpoch: String, allowed: Boolean
+): SearchStartSummary? {
+    var result by remember {
+        mutableStateOf<Pair<List<MediaRecord>, SearchStartSummary>?>(null,
+            referentialEqualityPolicy())
+    }
+    LaunchedEffect(CatalogSourceKey(media), permissionEpoch, allowed) {
+        result = null
+        if (allowed) {
+            val worker = currentCoroutineContext()
+            val summary = withContext(Dispatchers.Default) {
+                planSearchStart(media, System.currentTimeMillis(),
+                    checkpoint = { worker.ensureActive() })
+            }
+            worker.ensureActive()
+            result = media to summary
+        }
+    }
+    return if (allowed && result?.first === media) result?.second else null
 }
 
 /** Searches never publish results from an older Android grant or People list. */
