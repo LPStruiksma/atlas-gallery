@@ -4097,10 +4097,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     LaunchedEffect(tipScreen, tipBlocked, gestureTipTick, selectionResults.current) {
         displayedGestureTip = null
         if (tipScreen == null || tipBlocked || selectionResults.current != null) return@LaunchedEffect
-        delay(60_000L)
         val now = SystemClock.elapsedRealtime()
+        if (gestureTips.choose(listOf(tipScreen), now, true, tipBlocked) == null) {
+            delay(60_000L)
+        }
         displayedGestureTip = gestureTips.choose(
-            listOf(tipScreen), now, screenReady = true, obstructed = tipBlocked)
+            listOf(tipScreen), SystemClock.elapsedRealtime(), true, tipBlocked)
     }
     val tipCopy = when (displayedGestureTip?.takeIf { it == tipScreen && !tipBlocked }) {
         GestureTips.Kind.GRID_SIZE -> "Pinch to change the size"
