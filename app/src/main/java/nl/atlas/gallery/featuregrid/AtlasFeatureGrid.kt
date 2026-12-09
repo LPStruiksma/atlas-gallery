@@ -287,6 +287,7 @@ fun AtlasFeatureGrid(
         chooseDensity(next, Offset(size.width / 2f, size.height / 2f))
     }
 
+    val pinch = rememberGalleryPinchLadder()
     Column(modifier) {
         if (showViewAs) GridViewAsControl(density, onChoose = ::chooseAtCentre)
         if (items.isEmpty()) {
@@ -468,19 +469,13 @@ fun AtlasFeatureGrid(
                 }
             }
             CompositionLocalProvider(LocalGridTileFallbackPixels provides tileFallback) {
-            Box(Modifier.fillMaxSize().clipToBounds()) {
+            // #1681: the pinch detector lives on this box, outside the keyed grid,
+            // so a republish (new sourceEpoch) never drops a pinch in flight.
+            Box(Modifier.fillMaxSize().clipToBounds().galleryPinchLadder(pinch)) {
             // Position-only lazy keys may be saved by Compose. Remount the grid
             // on any new source/grant or density, never by a private URI.
-            key(sourceEpoch, density, viewKey) {
-            LazyVerticalGrid(
-            columns = GridCells.Fixed(density.columns),
-            state = state,
-            contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
-                bottom = LocalAtlasBottomChrome.current),
-            horizontalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
-            verticalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
-            modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f).fillMaxSize()
-                .galleryPinchLadder(sourceEpoch, density, state, newTracker = { slop ->
+            // #1681: the detector sits above the keyed grid; it calls these.
+            pinch.Bind(GalleryPinchCallbacks(newTracker = { slop ->
                 GalleryPinchTracker(GalleryZoomStop.forDensity(density), slop,
                     allowOriginal = originalCurrent != null, allowOverview = false)
             }, onProgress = { progress, focusPoint ->
@@ -517,7 +512,16 @@ fun AtlasFeatureGrid(
                 } else next.squareDensityOrNull()?.let {
                     if (cross != null) settleCross(it.ordinal) else chooseDensity(it, focus)
                 }
-            }
+            })
+            key(sourceEpoch, density, viewKey) {
+            LazyVerticalGrid(
+            columns = GridCells.Fixed(density.columns),
+            state = state,
+            contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
+                bottom = LocalAtlasBottomChrome.current),
+            horizontalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
+            verticalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
+            modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f).fillMaxSize()
             // Samsung long-press drag selection, as on the timeline and original rows.
             // Every slot of the plain grid is a media item at the same index.
             .gridDragSelect(
