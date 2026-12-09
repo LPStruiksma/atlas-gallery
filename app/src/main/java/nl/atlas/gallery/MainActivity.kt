@@ -392,7 +392,8 @@ internal fun PeopleCsvApprovalDialog(
                         onCancel()
                     }
                 },
-                modifier = Modifier.testTag("atlas-people-csv-cancel")
+                modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)
+                    .testTag("atlas-people-csv-cancel")
             ) { Text("Cancel, keep People") }
         }
     )
@@ -2227,7 +2228,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }) { Text("Choose file") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmNamesExport = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmNamesExport = false },
+                    modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)) { Text("Cancel") }
             }
         )
     }
@@ -2267,7 +2269,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }) { Text("Import") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingNamesImport = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingNamesImport = null },
+                    modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)) { Text("Cancel") }
             }
         )
     }

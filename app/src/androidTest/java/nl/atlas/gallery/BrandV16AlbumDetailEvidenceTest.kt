@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -130,7 +132,12 @@ abstract class BrandV16AlbumDetailEvidence(private val dark: Boolean) {
         val fixtureAlbum = hasTestTag("atlas-album-card") and
             hasText("ATLAS-Theme-Fixture", substring = true)
         compose.waitForNode(fixtureAlbum)
-        compose.onAllNodes(fixtureAlbum).onFirst().performClick()
+        // At 200% font, the floating navigation pill can cover the centre of
+        // the full card (cover + multi-line label). Tap the visible cover,
+        // as a person would, rather than the obscured card midpoint.
+        compose.onAllNodes(fixtureAlbum).onFirst().performTouchInput {
+            click(Offset(size.width / 2f, size.width / 2f))
+        }
         compose.waitForNode(hasTestTag("atlas-header-title") and
             hasText("ATLAS-Theme-Fixture", substring = true))
         compose.waitForNode(hasTestTag("atlas-header-subtitle") and hasText(" photo", substring = true))
