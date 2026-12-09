@@ -1,0 +1,20 @@
+{
+  "note": "Extended synthetic query set near public landmarks for NL + BE public-data experiment (towns, small towns, coast, international borders/exclaves, and independent EN/NL labels). No real user coordinates.",
+  "cases": [
+    {"id": "town-utrecht", "kind": "nl-town", "lat": 52.0930, "lon": 5.1190, "expect_any": ["Utrecht"], "expect_country": "NL"},
+    {"id": "town-groningen", "kind": "nl-town", "lat": 53.2210, "lon": 6.5630, "expect_any": ["Groningen"], "expect_country": "NL"},
+    {"id": "town-maastricht", "kind": "nl-town", "lat": 50.8500, "lon": 5.6890, "expect_any": ["Maastricht"], "expect_country": "NL"},
+    {"id": "town-small-vlieland", "kind": "nl-town", "lat": 53.2960, "lon": 5.0560, "expect_any": ["Oost-Vlieland", "Vlieland"], "expect_country": "NL"},
+    {"id": "town-vaals-nl", "kind": "nl-town", "lat": 50.7700, "lon": 6.0180, "expect_any": ["Vaals"], "expect_country": "NL"},
+    {"id": "coast-den-helder", "kind": "coast", "lat": 52.9590, "lon": 4.7500, "expect_any": ["Den Helder"], "expect_country": "NL"},
+    {"id": "sea-north-sea-offshore", "kind": "coast", "lat": 52.9, "lon": 3.9, "expect_any": []},
+    {"id": "border-germany-inland", "kind": "border", "lat": 52.6, "lon": 9.0, "expect_any": []},
+    {"id": "border-kanne-be", "kind": "border", "lat": 50.8150, "lon": 5.6600, "expect_any": ["Kanne", "Neerkanne"], "expect_country": "BE"},
+    {"id": "border-baarle-hertog-exclave", "kind": "border", "lat": 51.4385, "lon": 4.9295, "expect_any": ["Baarle-Hertog"], "expect_country": "BE"},
+    {"id": "be-brussels", "kind": "be-city", "lat": 50.8467, "lon": 4.3525, "expect_any": ["Brussels", "Brussel"], "expect_labels": {"en": ["Brussels"], "nl": ["Brussel"]}, "expect_country": "BE"},
+    {"id": "be-antwerp", "kind": "be-city", "lat": 51.2194, "lon": 4.4025, "expect_any": ["Antwerp", "Antwerpen"], "expect_labels": {"en": ["Antwerp"], "nl": ["Antwerpen"]}, "expect_country": "BE"},
+    {"id": "be-bruges", "kind": "be-city", "lat": 51.2093, "lon": 3.2247, "expect_any": ["Bruges", "Brugge"], "expect_labels": {"en": ["Bruges"], "nl": ["Brugge"]}, "expect_country": "BE"},
+    {"id": "be-liege", "kind": "be-city", "lat": 50.6326, "lon": 5.5797, "expect_any": ["Liège", "Luik"], "expect_labels": {"en": ["Liège"], "nl": ["Luik"]}, "expect_country": "BE"},
+    {"id": "label-en-nl-den-haag", "kind": "label", "lat": 52.0780, "lon": 4.3100, "expect_any": ["The Hague", "Den Haag", "'s-Gravenhage"], "expect_labels": {"en": ["The Hague"], "nl": ["Den Haag", "'s-Gravenhage"]}, "expect_country": "NL"}
+  ]
+}

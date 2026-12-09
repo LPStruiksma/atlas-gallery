@@ -139,7 +139,7 @@ test('PERF-A1A: the retry is bounded, recorded in full, and never a latency', ()
   const loop = shell.slice(shell.indexOf('run_perf_a1_cached_frame() ('));
   assert.doesNotMatch(loop.slice(loop.indexOf('attempt_file=')), /logcat -b events[^\n]*2>\/dev\/null/, 'no silent events read in the decision');
   // Still five exact-match samples, each in its own process, and a third miss is red.
-  assert.match(shell, /"\$\{#times\[@\]\}" == "5" && "\$\{#pids\[@\]\}" == "\$\(\( 5 \+ invalid_attempts \+ unreported_frames \)\)"/);
+  assert.match(shell, /"\$\{#times\[@\]\}" == "5" && "\$\{#warm_times\[@\]\}" == "5" && "\$\{#pids\[@\]\}" == "\$\(\( 5 \+ invalid_attempts \+ unreported_frames \)\)"/);
   assert.match(shell, /::error::PERF-A1A has no attributable completed cached grid frame/);
   assert.match(shell, /frame=completed\$ \]\]/, 'the exact completed-frame line is still the only accepted sample');
 });
@@ -216,7 +216,11 @@ test('#968: one display for the suite; the rule changes it only when it must, an
   assert.ok(set > 0 && set < suite && suite < reset);
   assert.match(script, /adb shell wm size 1080x2340 && adb shell wm density 450/);
   // A display that did not take is said out loud, with the commands' own output.
-  const fn = script.slice(script.indexOf('s24_display_968() {'), set);
+  // Extract only the definition, not later host setup or executable commands.
+  const fnStart = script.indexOf('s24_display_968() {');
+  const fnEnd = script.indexOf('\n}\n', fnStart);
+  assert.ok(fnStart >= 0 && fnEnd > fnStart && fnEnd < set);
+  const fn = script.slice(fnStart, fnEnd + 2);
   const dir = mkdtempSync(join(tmpdir(), 'atlas-968-display-'));
   mkdirSync(join(dir, 'bin'));
   const stub = (body) => writeFileSync(join(dir, 'bin', 'adb'), '#!/bin/bash\n' + body + '\n', { mode: 0o755 });

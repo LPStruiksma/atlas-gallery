@@ -214,6 +214,155 @@ class GalleryInventoryCacheTest {
         }
     }
 
+    @Test fun identicalSuccessfullyPersistedSnapshotSkipsRewriteButChangesPersist() {
+        val dir = Files.createTempDirectory("atlas-cache-dedup-").toFile()
+        try {
+            val destination = java.io.File(dir, "inventory.bin")
+            val cache = GalleryInventoryCacheFile(destination)
+            val items = listOf(record(1), record(2))
+            val checkpoint = GalleryMediaCheckpoint(
+                mapOf("external_primary" to "version-1"), mapOf("external_primary" to 3L))
+            val newerCheckpoint = GalleryMediaCheckpoint(
+                mapOf("external_primary" to "version-1"), mapOf("external_primary" to 4L))
+            cache.write(full, items, checkpoint)
+            val bytes = destination.readBytes()
+            assertEquals(1L, cache.successfulWritesForTest())
+            cache.write(full, items.toList(), checkpoint)
+            assertEquals(1L, cache.successfulWritesForTest())
+            assertTrue(bytes.contentEquals(destination.readBytes()))
+            cache.write(full, items, newerCheckpoint)
+            assertEquals(2L, cache.successfulWritesForTest())
+            assertEquals(newerCheckpoint, cache.read()!!.checkpoint)
+            cache.write(full, items + record(3), newerCheckpoint)
+            assertEquals(3L, cache.successfulWritesForTest())
+            assertEquals(3, cache.read()!!.items.size)
+            cache.write(GalleryMediaGrant(true, false, false), items, newerCheckpoint)
+            assertEquals(4L, cache.successfulWritesForTest())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun failedOrClearedPersistenceNeverSuppressesRetry() {
+        val dir = Files.createTempDirectory("atlas-cache-retry-").toFile()
+        try {
+            val destination = java.io.File(dir, "inventory.bin")
+            val cache = GalleryInventoryCacheFile(destination)
+            val items = listOf(record(1))
+            cache.write(full, items) { throw IllegalStateException("synthetic write failure") }
+            assertEquals(0L, cache.successfulWritesForTest())
+            cache.write(full, items)
+            assertEquals(1L, cache.successfulWritesForTest())
+            cache.write(full, items) { throw AssertionError("equal snapshot must skip encoding") }
+            assertEquals(1L, cache.successfulWritesForTest())
+            cache.invalidate()
+            cache.restore(full)
+            cache.write(full, items)
+            assertEquals(2L, cache.successfulWritesForTest())
+            cache.restore(selected)
+            cache.write(full, items)
+            assertEquals(3L, cache.successfulWritesForTest())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+
+    /**
+     * #1233 spec rev 2. CI prints real elapsed write times and bytes for a
+     * synthetic 250,000-row list. The legacy baseline repeats exactly the old
+     * encode + atomic rename on every publication. The optimized path uses the
+     * production file wrapper; neither path uses real media or provider data.
+     *
+     * Nine publications: seed, unchanged cold scan, five successive one-row
+     * deltas, and two checkpoint-only updates. Each persisted publication is
+     * read back in order, and bytes are compared across both implementations.
+     * Disk read assertions are outside the measured write duration.
+     */
+    @Test fun synthetic250kBeforeAfterWritesBytesTimingsAndPublicationOrdering() {
+        val dir = Files.createTempDirectory("atlas-cache-250k-").toFile()
+        try {
+            val rows = (1L..250_000L).map { record(it) }
+            val checkpoint10 = GalleryMediaCheckpoint(
+                mapOf("external_primary" to "version-1"),
+                mapOf("external_primary" to 10L))
+            val checkpoint11 = GalleryMediaCheckpoint(
+                mapOf("external_primary" to "version-1"),
+                mapOf("external_primary" to 11L))
+            val checkpoint12 = GalleryMediaCheckpoint(
+                mapOf("external_primary" to "version-1"),
+                mapOf("external_primary" to 12L))
+            val publications = ArrayList<Pair<List<MediaRecord>, GalleryMediaCheckpoint>>()
+            publications.add(rows to checkpoint10)
+            publications.add(rows to checkpoint10) // unchanged cold scan
+            var latest = rows
+            for (delta in 1..5) {
+                val changed = ArrayList(latest)
+                val index = 249_995 + delta - 1
+                changed[index] = changed[index].copy(
+                    generationModified = 500_000L + delta)
+                latest = changed
+                publications.add(latest to checkpoint10)
+            }
+            publications.add(latest to checkpoint11)
+            publications.add(latest to checkpoint12)
+
+            data class Sample(val writes: Long, val bytes: Long, val nanos: Long)
+            fun run(mode: String, optimized: Boolean): List<Sample> {
+                val destination = java.io.File(dir, "$mode.bin")
+                val cache = GalleryInventoryCacheFile(destination)
+                val samples = ArrayList<Sample>()
+                for ((step, publication) in publications.withIndex()) {
+                    val (items, checkpoint) = publication
+                    val before = cache.successfulWritesForTest()
+                    val started = System.nanoTime()
+                    if (optimized) {
+                        cache.write(full, items, checkpoint)
+                    } else {
+                        // This is the pre-optimization unconditional write path,
+                        // including the same codec, flush and rename semantics.
+                        val temp = java.io.File(dir, "$mode.tmp")
+                        temp.outputStream().use {
+                            GalleryInventoryCacheCodec.encode(it, full, items,
+                                checkpoint = checkpoint)
+                        }
+                        assertTrue("baseline atomic rename", temp.renameTo(destination))
+                    }
+                    val nanos = System.nanoTime() - started
+                    val writes = if (optimized)
+                        cache.successfulWritesForTest() - before else 1L
+                    val bytes = if (writes > 0) destination.length() else 0L
+                    val persisted = destination.inputStream().use {
+                        GalleryInventoryCacheCodec.decode(it)!!
+                    }
+                    // Every publication must leave exactly its contents and
+                    // checkpoint on disk, including the last changed row.
+                    assertEquals("row count step $step", items.size, persisted.items.size)
+                    assertEquals("last row step $step", items.last(), persisted.items.last())
+                    assertEquals("checkpoint step $step", checkpoint, persisted.checkpoint)
+                    assertEquals("first row step $step", items.first(), persisted.items.first())
+                    println("PERF_CACHE_250K mode=$mode step=$step rows=250000 " +
+                        "writes=$writes bytes=$bytes write_nanos=$nanos")
+                    samples.add(Sample(writes, bytes, nanos))
+                }
+                return samples
+            }
+            val before = run("before", false)
+            val after = run("after", true)
+            assertEquals(9L, before.sumOf { it.writes })
+            assertEquals(8L, after.sumOf { it.writes })
+            assertEquals(0L, after[1].writes)
+            assertEquals(0L, after[1].bytes)
+            for (step in 2 until publications.size) {
+                assertEquals("delta/checkpoint must persist at step $step",
+                    1L, after[step].writes)
+            }
+            assertTrue(after.sumOf { it.bytes } < before.sumOf { it.bytes })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun everyFieldSurvivesRoundTrip() {
         val items = (1L..40L).map { record(it, video = it % 7 == 0L) } +
             record(41).copy(uri = "content://odd/uri/without-id")

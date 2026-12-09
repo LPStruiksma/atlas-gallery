@@ -14,6 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -27,6 +29,7 @@ import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.featureaiedit.provider.EditImage
+import nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge
 import nl.atlas.gallery.featureaiedit.provider.ImageFormat
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featureidentity.engine.FaceBox
@@ -43,6 +46,8 @@ import nl.atlas.gallery.saveUiEvidence
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.advanceVirtualTime
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.awaitWindowSettled
+import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
@@ -53,6 +58,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -69,7 +75,9 @@ import java.util.concurrent.TimeUnit
 class SwapPersonEvidenceTest {
     private val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val rules = RuleChain.outerRule(KeyboardRule(TestKeyboard.Fixed))
-        .around(S24DisplayRule()).around(compose)
+        .around(TestRule { base, description ->
+            S24DisplayRule(landscape = description.methodName == "uncertainCopyLandscape130").apply(base, description)
+        }).around(compose)
 
     // ---- synthetic pictures ----
 
@@ -159,6 +167,7 @@ class SwapPersonEvidenceTest {
         val selection: TargetFaceSelection = TargetFaceSelection.Auto(faceA),
         val setup: SwapSetupStatus = SwapSetupStatus.Ready,
         val tooFew: Set<String> = emptySet(),
+        val notReady: Set<String> = emptySet(),
         val downloadGate: CountDownLatch? = null,
         val downloadOk: Boolean = true
     ) : SwapPersonHost {
@@ -170,6 +179,7 @@ class SwapPersonEvidenceTest {
         override fun people() = people
         override fun references(profileId: String, lookId: String?) =
             if (people.firstOrNull { it.profileId == profileId }?.name in tooFew) SwapReferences.TooFew(2)
+            else if (people.firstOrNull { it.profileId == profileId }?.name in notReady) SwapReferences.PeopleNotReady
             else SwapReferences.Ready(IdentityReferenceSet(profileId, lookId,
                 List(4) { EditImage("synthetic://ids8/$profileId/$lookId/$it", 64, 64, ImageFormat.PNG) }))
         override fun findFaces() = selection
@@ -193,7 +203,9 @@ class SwapPersonEvidenceTest {
 
     private class Saver(val outcome: SwapSaveOutcome?) : SwapPersonSaver {
         override fun save(candidate: IdentityCandidate, profileId: String, variantId: String?,
-                          refinementParent: String?, done: (SwapSaveOutcome) -> Unit) { outcome?.let(done) }
+                          refinementParent: String?,
+                          acknowledgement: nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge?,
+                          done: (SwapSaveOutcome) -> Unit) { outcome?.let(done) }
     }
 
     /** One flow: its machine, its live state and a hand-driven worker queue. */
@@ -288,6 +300,33 @@ class SwapPersonEvidenceTest {
         }
         compose.onNodeWithTag("swap-too-few").assertExists()
         shot("s1-too-few")
+
+        // SWAP-L1 (#1531): progress right after a tap, a second tap, and People not ready.
+        show(Harness()) {
+            machine.start(); drain(); machine.pickPerson(state.listedPeople.first { it.name == "Ada" })
+        }
+        compose.onNodeWithTag("swap-person-busy-text").assertTextEquals("Getting Ada's photos…")
+        compose.onNodeWithTag("atlas-selection-sphere", useUnmergedTree = true).assertExists()
+        shot("s1-busy-references")
+        act { current!!.drain(steps = 2) }
+        assertEquals(SwapBusyStep.TARGET, current!!.state.busy?.step)
+        compose.onNodeWithTag("swap-person-busy-text").assertTextEquals("Finding the face…")
+        shot("s1-busy-target")
+        act { current!!.machine.pickPerson(current!!.state.listedPeople.first { it.name == "Bo" }) }
+        compose.onNodeWithTag("swap-person-busy-text").assertTextEquals("Getting Bo's photos…")
+        assertEquals(1, compose.onAllNodesWithTag("atlas-selection-sphere", useUnmergedTree = true)
+            .fetchSemanticsNodes().size)
+        shot("s1-switch-person")
+        act { current!!.drain() }
+        assertEquals(names[1], current!!.state.person?.name)
+        show(Harness(Host(notReady = setOf("Ada")))) {
+            machine.start(); drain(); machine.pickPerson(state.listedPeople.first { it.name == "Ada" }); drain()
+        }
+        compose.onNodeWithTag("swap-people-not-ready").assertExists()
+        compose.onNodeWithTag("swap-people-not-ready-retry").assertExists()
+        compose.onNodeWithTag("swap-people-not-ready-choose").assertExists()
+        assertTrue(!compose.exists(hasTestTag("swap-too-few")))
+        shot("s1-people-not-ready")
 
         // S6 one-time setup.
         show(Harness(Host(setup = SwapSetupStatus.Needed(120)))) {
@@ -456,6 +495,53 @@ class SwapPersonEvidenceTest {
         compose.awaitThat("version 2 after the zoomed hand-off") { current!!.state.selected == keys[1] }
         assertTrue("a zoomed drag pans before it hands off", swipes >= 1)
     }
+
+    private fun uncertainCopyJourney(landscape: Boolean) {
+        fontScale = 1.3f
+        val challenge = AiEditSaveChallenge("v1:synthetic", setOf("prior"), emptySet())
+        val calls = mutableListOf<AiEditSaveChallenge?>()
+        val saver = object : SwapPersonSaver {
+            override fun save(candidate: IdentityCandidate, profileId: String, variantId: String?,
+                              refinementParent: String?, acknowledgement: AiEditSaveChallenge?,
+                              done: (SwapSaveOutcome) -> Unit) {
+                calls += acknowledgement
+                done(if (acknowledgement == null) SwapSaveOutcome.Uncertain(challenge)
+                    else SwapSaveOutcome.Saved("content://synthetic/confirmed-copy"))
+            }
+        }
+        setFlow()
+        show(Harness(saver = saver)) { studio() }
+        compose.awaitWindowSettled()
+        val selected = current!!.state.selected
+        val suffix = if (landscape) "landscape" else "portrait"
+        fun warning() {
+            compose.awaitThat("uncertain copy warning") { compose.exists(hasTestTag("swap-save-uncertain")) }
+            compose.onNodeWithTag("swap-save-uncertain").assertIsDisplayed()
+            compose.onNodeWithTag("swap-save-uncertain-primary").assertIsDisplayed()
+            compose.onNodeWithTag("swap-save-uncertain-secondary").assertIsDisplayed()
+        }
+        compose.tap(hasTestTag("swap-save")) { current!!.state.save is SwapSave.Uncertain }
+        warning()
+        assertEquals(listOf<AiEditSaveChallenge?>(null), calls)
+        shot("edit3c1-uncertain-$suffix")
+        compose.tap(hasTestTag("swap-save-uncertain-secondary")) { current!!.state.save == SwapSave.Idle }
+        assertEquals(SwapSave.Idle, current!!.state.save)
+        assertEquals(selected, current!!.state.selected)
+        assertEquals(1, calls.size)
+        shot("edit3c1-cancel-$suffix")
+        compose.tap(hasTestTag("swap-save")) { current!!.state.save is SwapSave.Uncertain }
+        warning()
+        assertEquals(listOf<AiEditSaveChallenge?>(null, null), calls)
+        compose.tap(hasTestTag("swap-save-uncertain-primary")) { current!!.state.save is SwapSave.Saved }
+        compose.onNodeWithTag("swap-saved").assertIsDisplayed()
+        assertEquals(listOf(null, null, challenge), calls)
+        assertEquals(selected, current!!.state.selected)
+        shot("edit3c1-confirm-$suffix")
+    }
+
+    @Test fun uncertainCopyLight130() { dark = false; uncertainCopyJourney(false) }
+    @Test fun uncertainCopyDark130() { dark = true; uncertainCopyJourney(false) }
+    @Test fun uncertainCopyLandscape130() { dark = true; uncertainCopyJourney(true) }
 
     @Test fun light100() { dark = false; fontScale = 1f; renderAll() }
     @Test fun dark100() { dark = true; fontScale = 1f; renderAll() }
