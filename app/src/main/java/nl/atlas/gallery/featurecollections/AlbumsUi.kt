@@ -355,7 +355,7 @@ fun AlbumNameSheet(
     onDismiss: () -> Unit
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var typed by rememberSaveable { mutableStateOf(initial) }
+    var typed by rememberSaveable(initial) { mutableStateOf(initial) }
     var submitted by remember(initial) { mutableStateOf(false) }
     fun submit() {
         if (submitted || checkAlbumName(typed, existing, renaming) != AlbumNameCheck.Ok) return
