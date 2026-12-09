@@ -69,4 +69,22 @@ class PerformanceReportTest {
         assertEquals(PerformanceReport.NO_DATA, rows.getValue("atlas-perf-visual_photos_min").value)
         assertTrue(rows.getValue("atlas-perf-cold_start_ms").hasData)
     }
+
+    @Test fun swapPersonRowsAreHumanInFlowOrderAndShowTheirSamples() {
+        // SWAP-L1 (#1531).
+        val p = PerformanceAggregates()
+        val empty = PerformanceReport.swap(p)
+        assertEquals(listOf("Swap person: list people", "Swap person: get the person's photos",
+            "Swap person: find the face", "Swap person: first version",
+            "Swap person: each later version"), empty.map { it.label })
+        assertEquals(PerformanceAggregates.SWAP_KEYS.map { "atlas-perf-$it" }, empty.map { it.tag })
+        empty.forEach { assertEquals(PerformanceReport.NO_DATA, it.value); assertFalse(it.hasData) }
+        empty.forEach { assertFalse("snake_case in label: ${it.label}", it.label.contains('_')) }
+        assertTrue(p.record("swap_refs_ms", 1_250.0))
+        val refs = PerformanceReport.swap(p)[1]
+        assertTrue(refs.hasData)
+        assertTrue(refs.value, refs.value.contains("1250 ms") && refs.value.contains("1 sample"))
+        // Only the fixed keys are accepted.
+        assertFalse(p.record("swap_person_name_ms", 1.0))
+    }
 }
