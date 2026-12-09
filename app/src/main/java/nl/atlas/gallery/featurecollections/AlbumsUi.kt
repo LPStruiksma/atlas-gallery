@@ -352,9 +352,10 @@ fun AlbumNameSheet(
     var typed by rememberSaveable { mutableStateOf(initial) }
     var submitted by remember(initial) { mutableStateOf(false) }
     fun submit() {
-        if (submitted) return
+        if (submitted || checkAlbumName(typed, existing, renaming) != AlbumNameCheck.Ok) return
         submitted = true
-        if (typed.trim() == initial.trim()) onDismiss() else onConfirm(typed.trim())
+        if (renaming != null && typed.trim() == initial.trim()) onDismiss()
+        else onConfirm(typed.trim())
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state,
         modifier = Modifier.testTag("atlas-album-name-sheet")) {
