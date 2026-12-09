@@ -1098,7 +1098,7 @@ private fun GalleryViewerSnapshot(
                 viewerCanChangeInMediaStore(current.uri, Build.VERSION.SDK_INT)
             val showTrash = showFavourite && onTrashed != null
             val actionCount = listOf(showFavourite, showEdit, showShare, showTrash).count { it }
-            val slabWidth = if (actionCount > 0) 8.dp + actionCount * (VIEWER_TARGET + VIEWER_TARGET_GAP) else 0.dp
+            val slabWidth = if (actionCount > 0) 8.dp + (VIEWER_TARGET + VIEWER_TARGET_GAP) * actionCount else 0.dp
             val stripWidth = if (landscapeChrome) (maxWidth - 24.dp - slabWidth).coerceAtLeast(0.dp)
                 else maxWidth
             ViewerChromeBand(landscapeChrome, Modifier.fillMaxWidth().then(
