@@ -17,11 +17,12 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.testTag
@@ -186,8 +187,12 @@ fun GestureTipInSelectionSlot(
         return
     }
     if (tip == null) return
-    // Only the attached visible slot consumes persistent tip eligibility.
-    androidx.compose.runtime.SideEffect(onActuallyShown)
+    // A composition pass alone is not proof that the shared slot was painted.
+    // Draw only updates the draw acknowledgement; the state callback runs from an effect.
+    var paintedGeneration by remember(tip) { mutableLongStateOf(0L) }
+    LaunchedEffect(paintedGeneration) {
+        if (paintedGeneration > 0L) onActuallyShown()
+    }
     LaunchedEffect(tip) {
         delay(4_000L)
         onDismiss()
@@ -200,6 +205,10 @@ fun GestureTipInSelectionSlot(
     ) {
         Surface(
             modifier = Modifier.widthIn(max = SelectionResultMaxWidth)
+                .drawWithContent {
+                    drawContent()
+                    if (paintedGeneration == 0L) paintedGeneration = 1L
+                }
                 .testTag("atlas-gesture-tip")
                 .clickable(onClick = onDismiss)
                 .semantics { liveRegion = LiveRegionMode.Polite },
