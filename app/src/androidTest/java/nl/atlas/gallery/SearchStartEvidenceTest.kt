@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.tap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -26,8 +27,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.Calendar
@@ -136,8 +135,8 @@ class SearchStartEvidenceTest {
                 }
             }
         }
-        waitFor("atlas-search-start-people")
-        waitFor("atlas-search-start-SCREENSHOTS")
+        compose.waitForNode(hasTestTag("atlas-search-start-people"), 30_000L, useUnmergedTree = true)
+        compose.waitForNode(hasTestTag("atlas-search-start-SCREENSHOTS"), 30_000L, useUnmergedTree = true)
         compose.runOnIdle {
             assertEquals("p5 (no photos) must be absent", 4,
                 compose.onAllNodes(hasTestTag("atlas-search-start-person"), useUnmergedTree = true)
@@ -152,7 +151,7 @@ class SearchStartEvidenceTest {
         compose.waitForIdle()
 
         compose.tap(hasTestTag("atlas-search-start-SCREENSHOTS"))
-        waitFor("atlas-search-quick-facet-remove")
+        compose.waitForNode(hasTestTag("atlas-search-quick-facet-remove"), 30_000L, useUnmergedTree = true)
         compose.runOnIdle {
             assertEquals(SearchQuickFacet.SCREENSHOTS, current.quickFacet)
             assertEquals(4, shown)
@@ -161,20 +160,8 @@ class SearchStartEvidenceTest {
         saveUiEvidence("search-start-1651-facet.png")
 
         compose.tap(hasTestTag("atlas-search-quick-facet-remove"))
-        compose.waitUntil(10_000L) { current == LocalSearchFacets() }
-        waitFor("atlas-search-start-people")
-    }
-
-    private fun waitFor(tag: String) {
-        try {
-            compose.waitUntil(30_000L) {
-                compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty()
-            }
-        } catch (e: Throwable) {
-            val tree = runCatching { compose.onRoot().printToString() }.getOrDefault("?")
-            throw AssertionError("Timed out waiting for $tag. Screen:\n$tree", e)
-        }
+        compose.awaitThat("the quick facet to clear", 10_000L) { current == LocalSearchFacets() }
+        compose.waitForNode(hasTestTag("atlas-search-start-people"), 30_000L, useUnmergedTree = true)
     }
 }
 
