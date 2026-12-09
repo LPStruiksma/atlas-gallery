@@ -1299,6 +1299,29 @@ if [[ "$SHARD_INDEX" == "0" ]]; then
   adb shell pm clear nl.atlas.gallery
   echo "PASS: #31 separate-process People, visual, Settings, Photos and Albums relaunch"
 
+  # #1021: lifecycle pause must durably commit pending frame samples before
+  # force-stop; the verify phase runs in a newly launched target process.
+  run_perf_persistence_phase() {
+    local phase="$1" method="$2"
+    local capture="/tmp/atlas-perf-persistence-$phase.txt"
+    adb shell am instrument -w -r -e atlasPerfPersistencePhase "$phase" \
+      -e class "nl.atlas.gallery.PerformanceProcessRelaunchTest#$method" "$RUNNER" \
+      > "$capture" 2>&1 || true
+    cat "$capture"
+    if ! grep -Fq 'OK (1 test)' "$capture"; then
+      echo "::error::#1021 $phase performance process persistence failed"
+      timeout 30 adb logcat -d -b crash -t 500 || true
+      return 1
+    fi
+  }
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_VIDEO
+  run_perf_persistence_phase seed seedBeforeForceStop
+  adb shell am force-stop nl.atlas.gallery
+  run_perf_persistence_phase verify verifyAfterForceStop
+  adb shell pm clear nl.atlas.gallery
+  echo "PASS: #1021 real pause and separate-process performance restoration"
+
   # #620: a true Android photo-grant loss. Revoking a runtime permission kills
   # the app process, so seed and verify are separate instrumentation runs with
   # a real `pm revoke` between them. Invented PNGs and app-private data only.
