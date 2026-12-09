@@ -18,6 +18,7 @@ import androidx.activity.result.IntentSenderRequest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -201,6 +202,7 @@ import nl.atlas.gallery.featurecollections.collectionRoutePath
 import nl.atlas.gallery.featurecollections.collectionUidOfRoute
 import nl.atlas.gallery.featureorganization.SelectionResultDuration
 import nl.atlas.gallery.featureorganization.SelectionResultMessages
+import nl.atlas.gallery.featureorganization.GestureTipInSelectionSlot
 import nl.atlas.gallery.featureorganization.SelectionResultSnackbarHost
 import nl.atlas.gallery.featureorganization.albumNameProblem
 import nl.atlas.gallery.featureorganization.albumNameProblemText
@@ -1530,6 +1532,38 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var gesturesOpen by rememberSaveable { mutableStateOf(false) }
     val gestureTips = remember(context) { GestureTips.from(context) }
+    var gestureTipTick by remember { mutableLongStateOf(0L) }
+    var displayedGestureTip by remember { mutableStateOf<GestureTips.Kind?>(null) }
+    var galleryEntries by remember { mutableIntStateOf(0) }
+    fun completeGesture(kind: GestureTips.Kind) {
+        gestureTips.performed(kind)
+        if (displayedGestureTip == kind) displayedGestureTip = null
+    }
+    val tipLifecycle = LocalLifecycleOwner.current
+    DisposableEffect(tipLifecycle, gestureTips) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    gestureTips.foreground(SystemClock.elapsedRealtime())
+                    galleryEntries = 0
+                    displayedGestureTip = null
+                    gestureTipTick++
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    gestureTips.background()
+                    displayedGestureTip = null
+                    gestureTipTick++
+                }
+                else -> Unit
+            }
+        }
+        tipLifecycle.lifecycle.addObserver(observer)
+        if (tipLifecycle.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            gestureTips.foreground(SystemClock.elapsedRealtime())
+            gestureTipTick++
+        }
+        onDispose { tipLifecycle.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(settingsOpen) { if (!settingsOpen) gesturesOpen = false }
     BackHandler(enabled = statusOpen) { statusOpen = false }
     // INSIGHT-1 (#587): Library insights opens over Settings; Back returns to Settings.
