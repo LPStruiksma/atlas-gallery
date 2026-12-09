@@ -61,7 +61,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featuredesign.AtlasSpace
-import nl.atlas.gallery.featuredesign.rememberSelectedNameText
 
 /** Large type (font scale 1.5 and up) drops the Albums home to two columns (preflight A4). */
 @Composable
@@ -301,7 +300,12 @@ fun AlbumNameField(
     confirmLabel: String,
     onConfirm: () -> Unit
 ) {
-    val (field, updateField) = rememberSelectedNameText(value)
+    // The parent String changes on typing; keep this selection state for the
+    // field's lifetime so an edit never reselects the whole new value.
+    var field by remember { mutableStateOf(
+        androidx.compose.ui.text.input.TextFieldValue(value,
+            selection = androidx.compose.ui.text.TextRange(0, value.length))
+    ) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val ok = check == AlbumNameCheck.Ok
@@ -309,7 +313,7 @@ fun AlbumNameField(
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = field, onValueChange = { next ->
-                    updateField(next)
+                    field = next
                     onValueChange(next.text)
                 }, singleLine = true,
                 placeholder = { Text("New album") },
