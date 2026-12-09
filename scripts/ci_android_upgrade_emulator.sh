@@ -266,7 +266,7 @@ perf_a1_reporter_stall() {
   # A failed or empty events read proves nothing about crashes: no exception.
   [[ "$events_read" == "ok" ]] || { echo "reason=crash_anr_read_failed status=$events_read"; return 1; }
   [[ -z "$fatal_events" ]] || { echo "reason=crash_or_anr_recorded"; return 1; }
-  grep -Fxq "event=cached_draw pid=$pid" <<<"$capture" || { echo "reason=no_cached_draw"; return 1; }
+  grep -Eq "^event=cached_draw pid=$pid( |$)" <<<"$capture" || { echo "reason=no_cached_draw"; return 1; }
   ! grep -Fxq "event=vsync_match pid=$pid" <<<"$capture" || { echo "reason=frame_was_matched"; return 1; }
   local diags n first_metric="" first_choreo="" last_choreo="" line
   diags="$(grep "^event=frame_diag pid=$pid mode=cold " <<<"$capture" || true)"
@@ -430,7 +430,7 @@ run_perf_a1_cached_frame() (
       # never a fast latency. These debug-only app events distinguish an
       # absent cached draw from an unmatched completed frame.
       local draw_seen=0 match_seen=0
-      if printf '%s\n' "$capture" | grep -Fxq "event=cached_draw pid=$pid"; then
+      if printf '%s\n' "$capture" | grep -Eq "^event=cached_draw pid=$pid( |$)"; then
         draw_seen=1
       fi
       if printf '%s\n' "$capture" | grep -Fxq "event=vsync_match pid=$pid"; then

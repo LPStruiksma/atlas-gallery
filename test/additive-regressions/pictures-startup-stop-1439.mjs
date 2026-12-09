@@ -452,7 +452,7 @@ test('scale index distinguishes initial scrub from recreation and keeps the raw 
 
 test('cold PERF-A1A accepts a validated sorted projection of the cached catalogue without requiring list object identity', () => {
   const host = main();
-  const witness = host.slice(host.indexOf('val stableCachedPlan = epoch == publishedGallery.catalogueEpoch'),
+  const witness = host.slice(host.indexOf('val stableCachedPlan = epoch == publishedGallery.epoch'),
     host.indexOf('CompositionLocalProvider(LocalPerfA1PhotoDraw provides photoDraw)'));
   assert.match(witness, /matchingSort === photosShown/);
   assert.match(witness, /albumRoute == null && !scopedActive && hiddenAlbums\.isEmpty\(\)/);
@@ -461,4 +461,8 @@ test('cold PERF-A1A accepts a validated sorted projection of the cached catalogu
   assert.doesNotMatch(witness, /visible === publishedGallery\.items/);
   assert.match(witness, /publishedGallery\.fromCache \|\|\s*publishedGallery\.catalogueEpoch != publishedGallery\.epoch/);
   assert.match(witness, /perfA1Probe\.noteDraw\(cached/);
+  // Tiles report the publication epoch; an unchanged scan keeps catalogueEpoch,
+  // so comparing a tile draw with catalogueEpoch can never attribute it (#1641).
+  assert.ok(host.indexOf('val stableCachedPlan = epoch == publishedGallery.epoch') >= 0);
+  assert.match(host, /LocalGalleryPublicationEpoch provides inventory\.epoch/);
 });

@@ -4955,7 +4955,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 // equality between the rendered list and inventory.
                                 // Hidden/scoped projections require independent source
                                 // proof and must not qualify this cold-start witness.
-                                val stableCachedPlan = epoch == publishedGallery.catalogueEpoch &&
+                                // Tiles report the grant-fenced publication epoch
+                                // (LocalGalleryPublicationEpoch), not the layout's
+                                // catalogue epoch: after an unchanged, grant-identical
+                                // scan the publication is newer while catalogueEpoch
+                                // stays the cached one, so compare with the publication.
+                                val stableCachedPlan = epoch == publishedGallery.epoch &&
                                     epoch >= 0L && visible.isNotEmpty() &&
                                     publishedGallery.showable(grants) &&
                                     publishedGallery.items === media &&
