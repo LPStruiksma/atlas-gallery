@@ -1,0 +1,47 @@
+package nl.atlas.gallery.featurepeople.groups
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class PersonGroupsTest {
+    @Test fun editUndoAndDeletion() {
+        val initial = PersonGroupState()
+        val change = initial.edit("native-1", PersonGroups("Partner", setOf("University of Amsterdam")))
+        assertEquals(setOf("native-1"), change.after.peopleIn("Partner", setOf("native-1")))
+        assertEquals(initial, change.undo(change.after))
+        assertTrue(change.after.delete("native-1").members.isEmpty())
+    }
+
+    @Test fun mergeUnionsAndPreservesBothDifferentRelationshipLabels() {
+        val initial = PersonGroupState(mapOf(
+            "from" to PersonGroups("Family", setOf("Alumni")),
+            "to" to PersonGroups("Partner", setOf("Alumni", "Amsterdam"))
+        ))
+        val after = initial.merge("from", "to")
+        assertFalse("from" in after.members)
+        assertEquals("Partner", after.members["to"]?.relationship)
+        assertEquals(setOf("Alumni", "Amsterdam", "Family"), after.members["to"]?.groups)
+        assertEquals(setOf("to"), after.peopleIn("Family", setOf("to")))
+    }
+
+    @Test fun searchNeverIncludesUnauthorizedKeys() {
+        val state = PersonGroupState(mapOf(
+            "a" to PersonGroups(groups = setOf("University of Amsterdam")),
+            "b" to PersonGroups(groups = setOf("University of Amsterdam"))
+        ))
+        assertEquals(setOf("a"), state.peopleIn("University of Amsterdam", setOf("a")))
+        assertEquals(listOf("University of Amsterdam"), state.groupSuggestions("univ", setOf("a")))
+        assertTrue(state.groupSuggestions("univ", emptySet()).isEmpty())
+    }
+
+    @Test fun renameDoesNotChangeIdentityMembershipAndInvalidLabelsReject() {
+        val state = PersonGroupState().edit("opaque-person-key", PersonGroups("Friend")).after
+        assertEquals(setOf("opaque-person-key"), state.peopleIn("friend", state.members.keys))
+        try {
+            PersonGroups(groups = setOf("bad\nlabel"))
+            fail("control characters must be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
+    }
+}
