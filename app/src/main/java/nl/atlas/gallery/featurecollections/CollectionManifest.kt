@@ -23,6 +23,12 @@ data class CollectionManifest(
 
 data class ManifestImportResult(val newCollections: Int, val newRefs: Int, val newMemberships: Int)
 
+/** A future collection kind that was deliberately ignored, with its source index. */
+data class SkippedManifestKind(val index: Int, val kind: String)
+
+/** Parsed content and information about optional kinds absent from this reader. */
+data class ManifestDecodeResult(val manifest: CollectionManifest, val skippedKinds: List<SkippedManifestKind>)
+
 class CollectionManifestException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
@@ -104,7 +110,9 @@ object CollectionManifestCodec {
      * Whole file or nothing: one malformed entry refuses the import with the
      * reason and the entry's position, so a damaged file is never half applied.
      */
-    fun decode(text: String): CollectionManifest {
+    fun decode(text: String): CollectionManifest = decodeWithReport(text).manifest
+
+    fun decodeWithReport(text: String): ManifestDecodeResult {
         if (text.length > MAX_BYTES) throw CollectionManifestException("Manifest is larger than $MAX_BYTES characters")
         try {
             val root = JSONObject(text)
@@ -128,31 +136,48 @@ object CollectionManifestCodec {
             if (collectionsJson.length() > MAX_COLLECTIONS)
                 throw CollectionManifestException("Too many collections: ${collectionsJson.length()}")
             val collections = ArrayList<ManifestCollection>(collectionsJson.length())
+            val skipped = ArrayList<SkippedManifestKind>()
+            val collectionUids = HashSet<String>()
             for (index in 0 until collectionsJson.length()) {
-                val json = collectionsJson.getJSONObject(index)
-                val kindText = json.getString("kind")
-                // A kind from a newer Atlas is skipped whole; its references stay harmlessly unused.
-                val kind = kindOf(kindText) ?: continue
+                val json = try { collectionsJson.getJSONObject(index) } catch (failure: Exception) {
+                    throw CollectionManifestException("Collection ${index + 1} is not valid: ${failure.message}", failure)
+                }
+                val kindText = try { json.getString("kind") } catch (failure: Exception) {
+                    throw CollectionManifestException("Collection ${index + 1} has invalid kind: ${failure.message}", failure)
+                }
+                // Unknown kinds are ignored as a whole; their original name is reported.
+                val kind = kindOf(kindText)
+                if (kind == null) {
+                    skipped.add(SkippedManifestKind(index + 1, kindText))
+                    continue
+                }
+                val uid = json.getString("uid")
+                if (!collectionUids.add(uid)) throw CollectionManifestException("Collection ${index + 1} repeats uid $uid")
                 val itemsJson = json.getJSONArray("items")
+                val itemUids = HashSet<String>()
                 val items = ArrayList<ManifestItem>(itemsJson.length())
                 for (position in 0 until itemsJson.length()) {
                     val item = itemsJson.getJSONObject(position)
                     val refUid = item.getString("ref")
                     if (refUid !in known) throw CollectionManifestException(
                         "Collection ${index + 1} item ${position + 1} names unknown reference $refUid")
+                    if (!itemUids.add(refUid)) throw CollectionManifestException(
+                        "Collection ${index + 1} repeats membership ref $refUid")
                     items.add(ManifestItem(refUid, item.getLong("addedAtMillis")))
                 }
-                collections.add(ManifestCollection(json.getString("uid"), kind, json.getString("title"),
+                collections.add(ManifestCollection(uid, kind, json.getString("title"),
                     json.getLong("createdAtMillis"), json.getLong("updatedAtMillis"), items))
             }
-            return CollectionManifest(root.optLong("exportedAtMillis", 0L), collections, refs)
-        } catch (failure: JSONException) {
-            throw CollectionManifestException("Collections file is not valid JSON: ${failure.message}", failure)
+            return ManifestDecodeResult(CollectionManifest(root.optLong("exportedAtMillis", 0L), collections, refs), skipped)
+        } catch (failure: CollectionManifestException) {
+            throw failure
+        } catch (failure: Exception) {
+            throw CollectionManifestException("Collections file is not valid: ${failure.message}", failure)
         }
     }
 
     private fun decodeRef(json: JSONObject): MediaRef {
-        val fingerprint = json.optJSONObject("fingerprint")?.let {
+        val fingerprint = if (json.isNull("fingerprint")) null else json.getJSONObject("fingerprint").let {
             MediaFingerprint(it.getString("algorithm"), MediaByteView.valueOf(it.getString("view")),
                 it.getLong("sizeBytes"), it.getString("sha256"))
         }
@@ -160,7 +185,7 @@ object CollectionManifestCodec {
             uid = json.getString("uid"),
             isVideo = json.getBoolean("video"),
             row = MediaRowLocator(json.getString("volume"), json.getLong("mediaId"),
-                if (json.has("providerVersion")) json.getString("providerVersion") else null),
+                if (json.isNull("providerVersion")) null else json.getString("providerVersion")),
             path = MediaPathHint(json.getString("relativePath"), json.getString("name")),
             signature = MediaSignature(json.getLong("sizeBytes"), json.getLong("takenAtMillis"),
                 json.getBoolean("takenIsCapture"), json.getInt("width"), json.getInt("height"),
