@@ -185,7 +185,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NamingStep(pick: Swap
     }
     Spacer(Modifier.height(16.dp))
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        var field by remember(pick) { mutableStateOf(TextFieldValue(pick.name,
+        var field by remember(pick.forProfile, pick.naming) { mutableStateOf(TextFieldValue(pick.name,
             selection = TextRange(0, pick.name.length))) }
         OutlinedTextField(value = field, onValueChange = { next ->
             field = next
