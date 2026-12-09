@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import nl.atlas.gallery.testkit.tap
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -135,4 +136,61 @@ class NameFieldSelectionTest {
             assertEquals(0, saved)
         }
     }
+    @Test fun personDoneSavesEditedNameOnlyOnce() {
+        var saved = 0
+        var savedName: String? = null
+        compose.setContent {
+            nl.atlas.gallery.PersonNameDialog(
+                initial = "Ada",
+                suggestions = { emptyList() },
+                suggestionPortrait = {},
+                onDismiss = {},
+                onSave = { saved++; savedName = it }
+            )
+        }
+        compose.typeText(hasTestTag("atlas-person-name-field"), "Bea")
+        compose.onNodeWithTag("atlas-person-name-field").performImeAction()
+        compose.runOnIdle {
+            assertEquals(1, saved)
+            assertEquals("Bea", savedName)
+        }
+    }
+
+    @Test fun headerSearchDoneSubmitsExistingQueryWithoutChangingText() {
+        var query by androidx.compose.runtime.mutableStateOf("Ada")
+        var submitted = 0
+        compose.setContent {
+            nl.atlas.gallery.featuresearch.AtlasHeaderSearchBar(
+                query = query,
+                onQueryChange = { query = it },
+                onSubmit = { submitted++ },
+                onClose = {}
+            )
+        }
+        compose.onNodeWithTag("atlas-scoped-search-field").performImeAction()
+        compose.runOnIdle {
+            assertEquals(1, submitted)
+            assertEquals("Ada", query)
+        }
+    }
+
+    @Test fun albumDoneConfirmsOnce() {
+        var parent by androidx.compose.runtime.mutableStateOf("Old album")
+        var confirmed = 0
+        compose.setContent {
+            nl.atlas.gallery.featurecollections.AlbumNameField(
+                value = parent,
+                onValueChange = { parent = it },
+                check = nl.atlas.gallery.featurecollections.AlbumNameCheck.Ok,
+                confirmLabel = "Save",
+                onConfirm = { confirmed++ }
+            )
+        }
+        compose.onNodeWithTag("atlas-album-name-field").performImeAction()
+        compose.runOnIdle {
+            assertEquals(1, confirmed)
+            assertEquals("Old album", parent)
+        }
+    }
+
 }
