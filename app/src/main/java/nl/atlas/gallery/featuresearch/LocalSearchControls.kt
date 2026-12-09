@@ -109,7 +109,8 @@ fun LocalSearchControls(
     /** Count of accessible photos in the current named People publication. */
     personPhotoCounts: Map<String, Int> = emptyMap(),
     /** Grant-bound, previously computed quick choices; never scan media in Compose. */
-    quickMedia: Set<SearchStartChoice> = emptySet()
+    quickMedia: Set<SearchStartChoice> = emptySet(),
+    onAllPeople: (() -> Unit)? = null
 ) {
     val submitted: (LocalSearchFacets) -> Unit = { next ->
         onSubmittedQuery(personSearchLabel(namedPeople, next))
@@ -313,8 +314,8 @@ fun LocalSearchControls(
                             Text(person.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    item {
-                        TextButton(onClick = { /* Full People navigation supplied by the parent. */ },
+                    if (onAllPeople != null) item {
+                        TextButton(onClick = onAllPeople,
                             modifier = Modifier.testTag("atlas-search-start-all-people")) {
                             Text("All people")
                         }
