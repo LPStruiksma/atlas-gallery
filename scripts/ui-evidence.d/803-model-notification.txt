@@ -1,0 +1,11 @@
+# BRAND-V17 (#803): Swap person model-download notification in the real System UI shade (InstallNotificationEvidenceTest).
+v17-803-shade-downloading-light-100
+v17-803-shade-checking-light-100
+v17-803-shade-downloading-dark-100
+v17-803-shade-checking-dark-100
+v17-803-shade-downloading-light-200
+v17-803-shade-checking-light-200
+v17-803-shade-downloading-dark-200
+v17-803-shade-checking-dark-200
+v17-803-statusbar-light
+v17-803-statusbar-dark
