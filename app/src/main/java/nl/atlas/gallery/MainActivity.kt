@@ -5206,6 +5206,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             namedPeople = namedSearchPeople,
                             personPhotoCounts = searchPeopleCounts,
                             quickMedia = searchQuickSummary?.available.orEmpty(),
+                            onAllPeople = {
+                                tab = 2
+                                personFilter = null
+                                nativePersonAlbum = null
+                            },
                             personAvatar = { person ->
                                 val face = nativeSearchPeople
                                     .firstOrNull { it.first.key == person.key }?.second
