@@ -197,9 +197,10 @@ jobs:
           found = json.load(open(sys.argv[2]))
           first = found["findings"][0]
           lines = sorted({(f["source"], f["label"], f["line"]) for f in found["findings"]}, key=lambda x: (x[0], x[2], x[1]))
-          print("Public text guard found possible personal data in this item:\\n")
-          print("\\n".join(f"- {source}: {label}, line {line}" for source, label, line in lines))
-          print("\\nPlease edit the source text (including older comments where applicable). Edit history remains visible. Synthetic values may use `guard: allow-public` on their line; matched content is not reproduced.")
+          print("Public text guard found possible personal data in this item:")
+          for source, label, line in lines:
+              print(f"- {source}: {label}, line {line}")
+          print("Please edit the source text, including older comments. Synthetic values may use `guard: allow-public`; matched content is not reproduced.")
           PY
           gh api "repos/$REPO/issues/$NUMBER/comments" -F "body=@$RUNNER_TEMP/comment.md" > /dev/null
           gh api "repos/$REPO/issues/$NUMBER/labels" -f "labels[]=leak-check" > /dev/null
