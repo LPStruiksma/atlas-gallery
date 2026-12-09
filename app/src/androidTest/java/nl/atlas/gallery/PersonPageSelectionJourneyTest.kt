@@ -123,6 +123,7 @@ abstract class PersonPageSelectionJourney(
 
     @Test fun personPageSelectsLikePhotos() {
         val ids = openNamedPersonPage()
+        assertTrue("the page shows at least 3 fixture photos (${ids.size})", ids.size >= 3)
         val first = ids[0]
         val second = ids[1]
 
@@ -206,11 +207,12 @@ abstract class PersonPageSelectionJourney(
         }
 
         // 6. Back ends a selection before it leaves the page; ⋮ keeps Remove.
-        // The favourite republished the library: wait for the page's new grid.
-        compose.waitForNode(hasTestTag("atlas-timeline-media-$first"), WAIT_MS, useUnmergedTree = true)
+        // The favourite rewrote the two chosen rows; long-press a photo it left alone.
+        val third = ids[2]
+        compose.waitForNode(hasTestTag("atlas-timeline-media-$third"), WAIT_MS, useUnmergedTree = true)
         compose.onNodeWithTag("atlas-timeline-grid")
-            .performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
-        compose.onNodeWithTag("atlas-timeline-media-$first").performTouchInput { longClick() }
+            .performScrollToNode(hasTestTag("atlas-timeline-media-$third"))
+        compose.onNodeWithTag("atlas-timeline-media-$third").performTouchInput { longClick() }
         compose.waitForNode(hasTestTag("atlas-selection-count") and hasText("1 selected"), WAIT_MS)
         dismissWithBack(compose, hasTestTag("atlas-selection-bottom-bar"))
         compose.waitForNode(hasTestTag("atlas-person-page"), WAIT_MS, useUnmergedTree = true)
