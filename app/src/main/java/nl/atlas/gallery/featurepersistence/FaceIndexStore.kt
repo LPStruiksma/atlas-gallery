@@ -123,6 +123,247 @@ data class IndexedFaceReviewCounts(
     val later: Int,
     val notAFace: Int
 )
+
+/** Combined active-epoch scan progress and review counts from one snapshot. */
+data class IndexedFaceStatusCounts(
+    val progress: IndexedFaceProgress,
+    val reviewCounts: IndexedFaceReviewCounts
+)
+
+/** SQL queries for status counts; shared between production and parity tests. */
+internal object FaceStatusSql {
+    /** Original full-scan progress query (kept for differential parity checks). */
+    const val FULL_SCAN_PROGRESS = """SELECT
+        (SELECT COUNT(*) FROM catalog WHERE state='queued'),
+        (SELECT COUNT(*) FROM catalog WHERE state='running'),
+        (SELECT COUNT(*) FROM catalog WHERE state='processed'),
+        (SELECT COUNT(*) FROM catalog WHERE state='failed'),
+        (SELECT COUNT(*) FROM faces)
+        FROM control WHERE singleton=1 AND active_epoch=?"""
+
+    /** Original full-scan review-counts query (kept for differential parity checks). */
+    const val FULL_SCAN_REVIEW_COUNTS = """SELECT COUNT(f.face_uid),
+        COUNT(CASE WHEN r.decision IS NULL THEN f.face_uid END),
+        COUNT(CASE WHEN r.decision='LATER' THEN f.face_uid END),
+        COUNT(CASE WHEN r.decision='NOT_A_FACE' THEN f.face_uid END)
+        FROM control c
+        LEFT JOIN catalog m ON m.state='processed'
+        LEFT JOIN faces f ON f.media_key=m.media_key
+        LEFT JOIN face_reviews r ON r.media_key=f.media_key AND r.ordinal=f.ordinal
+        WHERE c.singleton=1 AND c.active_epoch=?
+        GROUP BY c.singleton"""
+
+    /**
+     * Single-statement cold seed for both progress and review counts under the
+     * active epoch. Review buckets drive from `face_reviews` rather than joining
+     * every row of `faces`, and awaitingReview = totalDetections - later - notAFace.
+     */
+    const val SEED_STATUS_COUNTS = """SELECT
+        (SELECT COUNT(*) FROM catalog WHERE state='queued'),
+        (SELECT COUNT(*) FROM catalog WHERE state='running'),
+        (SELECT COUNT(*) FROM catalog WHERE state='processed'),
+        (SELECT COUNT(*) FROM catalog WHERE state='failed'),
+        (SELECT COUNT(*) FROM faces),
+        (SELECT COUNT(*) FROM faces f JOIN catalog m ON m.media_key=f.media_key AND m.state='processed'),
+        (SELECT COUNT(*) FROM face_reviews r JOIN faces f ON f.media_key=r.media_key AND f.ordinal=r.ordinal JOIN catalog m ON m.media_key=f.media_key AND m.state='processed' WHERE r.decision='LATER'),
+        (SELECT COUNT(*) FROM face_reviews r JOIN faces f ON f.media_key=r.media_key AND f.ordinal=r.ordinal JOIN catalog m ON m.media_key=f.media_key AND m.state='processed' WHERE r.decision='NOT_A_FACE')
+        FROM control WHERE singleton=1 AND active_epoch=?"""
+}
+
+/** Exact per-write counter deltas applied to [FaceStatusCountCache] after SQLite commit. */
+internal data class FaceStatusDelta(
+    val epoch: String? = null,
+    val dPending: Int = 0,
+    val dRunning: Int = 0,
+    val dProcessed: Int = 0,
+    val dFailed: Int = 0,
+    val dObservations: Int = 0,
+    val dTotalDetections: Int = 0,
+    val dAwaitingReview: Int = 0,
+    val dLater: Int = 0,
+    val dNotAFace: Int = 0
+) {
+    val isZero: Boolean
+        get() = dPending == 0 && dRunning == 0 && dProcessed == 0 && dFailed == 0 &&
+            dObservations == 0 && dTotalDetections == 0 && dAwaitingReview == 0 &&
+            dLater == 0 && dNotAFace == 0
+
+    fun applyTo(current: IndexedFaceStatusCounts): IndexedFaceStatusCounts? {
+        val p = current.progress
+        val r = current.reviewCounts
+        val nextPending = p.pending + dPending
+        val nextRunning = p.running + dRunning
+        val nextProcessed = p.processed + dProcessed
+        val nextFailed = p.failed + dFailed
+        val nextObs = p.observations + dObservations
+        val nextTotal = r.totalDetections + dTotalDetections
+        val nextAwaiting = r.awaitingReview + dAwaitingReview
+        val nextLater = r.later + dLater
+        val nextNotAFace = r.notAFace + dNotAFace
+        if (nextPending < 0 || nextRunning < 0 || nextProcessed < 0 || nextFailed < 0 ||
+            nextObs < 0 || nextTotal < 0 || nextAwaiting < 0 || nextLater < 0 || nextNotAFace < 0) {
+            return null
+        }
+        return IndexedFaceStatusCounts(
+            IndexedFaceProgress(nextPending, nextRunning, nextProcessed, nextFailed, nextObs),
+            IndexedFaceReviewCounts(nextTotal, nextAwaiting, nextLater, nextNotAFace)
+        )
+    }
+
+    companion object {
+        fun claim(epoch: String, expiredFailed: Int, fromQueued: Boolean): FaceStatusDelta =
+            FaceStatusDelta(
+                epoch = epoch,
+                dPending = if (fromQueued) -1 else 0,
+                dRunning = (if (fromQueued) 1 else 0) - expiredFailed,
+                dFailed = expiredFailed
+            )
+
+        fun release(epoch: String?): FaceStatusDelta =
+            FaceStatusDelta(epoch = epoch, dPending = 1, dRunning = -1)
+
+        fun fail(epoch: String, exhausted: Boolean): FaceStatusDelta =
+            FaceStatusDelta(
+                epoch = epoch,
+                dPending = if (exhausted) 0 else 1,
+                dRunning = -1,
+                dFailed = if (exhausted) 1 else 0
+            )
+
+        fun skip(epoch: String): FaceStatusDelta =
+            FaceStatusDelta(epoch = epoch, dRunning = -1, dFailed = 1)
+
+        fun complete(epoch: String, deletedFaces: Int, addedFaces: Int): FaceStatusDelta =
+            FaceStatusDelta(
+                epoch = epoch,
+                dRunning = -1,
+                dProcessed = 1,
+                dObservations = addedFaces - deletedFaces,
+                dTotalDetections = addedFaces,
+                dAwaitingReview = addedFaces
+            )
+
+        fun review(epoch: String, oldDecision: String?, newDecision: String?): FaceStatusDelta {
+            if (oldDecision == newDecision) return FaceStatusDelta(epoch = epoch)
+            var dAwaiting = 0
+            var dLater = 0
+            var dNotAFace = 0
+            when (oldDecision) {
+                null -> dAwaiting--
+                "LATER" -> dLater--
+                "NOT_A_FACE" -> dNotAFace--
+            }
+            when (newDecision) {
+                null -> dAwaiting++
+                "LATER" -> dLater++
+                "NOT_A_FACE" -> dNotAFace++
+            }
+            return FaceStatusDelta(
+                epoch = epoch,
+                dAwaitingReview = dAwaiting,
+                dLater = dLater,
+                dNotAFace = dNotAFace
+            )
+        }
+    }
+}
+
+/**
+ * Generation-fenced in-memory cache of active-epoch progress and review counts.
+ *
+ * A warm hit runs zero SQLite statements. Per-row scan/review mutations apply
+ * exact deltas after SQLite commits; epoch swaps, revocations and bulk writes
+ * invalidate before and after committing so cross-epoch or stale counts can
+ * never be served.
+ */
+internal class FaceStatusCountCache {
+    private data class Entry(val epoch: String, val counts: IndexedFaceStatusCounts)
+
+    private val lock = Any()
+    private var entry: Entry? = null
+    private var writeGeneration: Long = 0L
+    private var invalidationGeneration: Long = 0L
+    private var activeWriters: Int = 0
+    @Volatile var sqlReads: Long = 0L
+        private set
+
+    fun generation(): Long = synchronized(lock) { writeGeneration }
+
+    fun resetMeter() { sqlReads = 0L }
+
+    fun invalidate() {
+        synchronized(lock) {
+            entry = null
+            writeGeneration++
+            invalidationGeneration++
+        }
+    }
+
+    fun beginInvalidatingWrite() {
+        synchronized(lock) {
+            activeWriters++
+            entry = null
+            writeGeneration++
+            invalidationGeneration++
+        }
+    }
+
+    fun endInvalidatingWrite() {
+        synchronized(lock) {
+            entry = null
+            writeGeneration++
+            invalidationGeneration++
+            activeWriters--
+        }
+    }
+
+    fun beginDeltaWrite(): Long = synchronized(lock) {
+        activeWriters++
+        invalidationGeneration
+    }
+
+    fun endDeltaWrite(startInvalidationGen: Long, committed: Boolean, delta: FaceStatusDelta?) {
+        synchronized(lock) {
+            if (committed && delta != null && !delta.isZero) {
+                writeGeneration++
+                val current = entry
+                if (current != null) {
+                    if (invalidationGeneration == startInvalidationGen &&
+                        delta.epoch != null && current.epoch == delta.epoch) {
+                        val updated = delta.applyTo(current.counts)
+                        entry = if (updated != null) Entry(current.epoch, updated) else null
+                    } else {
+                        entry = null
+                    }
+                }
+            }
+            activeWriters--
+        }
+    }
+
+    fun read(epoch: String, query: () -> IndexedFaceStatusCounts?): IndexedFaceStatusCounts? {
+        val genBefore: Long
+        val writersBefore: Int
+        synchronized(lock) {
+            val current = entry
+            if (current != null) {
+                return if (current.epoch == epoch) current.counts else null
+            }
+            genBefore = writeGeneration
+            writersBefore = activeWriters
+        }
+        sqlReads++
+        val fresh = query()
+        if (fresh != null) {
+            synchronized(lock) {
+                if (writersBefore == 0 && activeWriters == 0 && writeGeneration == genBefore) {
+                    entry = Entry(epoch, fresh)
+                }
+            }
+        }
+        return fresh
+    }
+}
 /**
  * Keyset cursor for the unknown-face inbox. [ordinal] is only a page position:
  * UI actions MUST address [IndexedFaceObservation.nativeFaceUid], never ordinal.
@@ -303,11 +544,22 @@ class FaceIndexStore(
         private set
     @Volatile var lastPublicationWork: Work? = null
         private set
+    internal val statusCache = FaceStatusCountCache()
+    internal val statusReadSqlCount: Long get() = statusCache.sqlReads
+    internal fun resetStatusReadSqlCount() = statusCache.resetMeter()
     private var meteredStatements = 0
     private var meteredRowsRead = 0L
     private fun totalChanges(db: SQLiteDatabase): Long =
         db.rawQuery("SELECT total_changes()", null).use { c ->
             check(c.moveToFirst()); c.getLong(0)
+        }
+    private fun changes(db: SQLiteDatabase): Int =
+        db.rawQuery("SELECT changes()", null).use { c ->
+            check(c.moveToFirst()); c.getInt(0)
+        }
+    private fun faceCountForMedia(db: SQLiteDatabase, mediaKey: String): Int =
+        db.rawQuery("SELECT COUNT(*) FROM faces WHERE media_key=?", arrayOf(mediaKey)).use { c ->
+            if (c.moveToFirst()) c.getInt(0) else 0
         }
     private inline fun <T> metered(db: SQLiteDatabase, record: (Work) -> Unit, block: () -> T): T {
         val statements = meteredStatements
@@ -317,6 +569,10 @@ class FaceIndexStore(
         record(Work(meteredStatements - statements, meteredRowsRead - read,
             totalChanges(db) - changes))
         return result
+    }
+    override fun close() {
+        statusCache.invalidate()
+        super.close()
     }
     override fun onConfigure(db: SQLiteDatabase) { db.setForeignKeyConstraintsEnabled(true) }
 
@@ -332,6 +588,7 @@ class FaceIndexStore(
      * read-only/corrupted DB must fail to open, not expose stale observations.
      */
     override fun onOpen(db: SQLiteDatabase) {
+        statusCache.invalidate()
         super.onOpen(db)
         createClusterGeneration(db)
         createPeopleHidden(db)
@@ -365,6 +622,7 @@ class FaceIndexStore(
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+            statusCache.invalidate()
         }
     }
 
@@ -1077,6 +1335,34 @@ class FaceIndexStore(
         } finally { db.endTransaction() }
     }
 
+    private inline fun <T> writeInvalidatingStatus(block: (SQLiteDatabase) -> T): T {
+        statusCache.beginInvalidatingWrite()
+        return try {
+            write(block)
+        } finally {
+            statusCache.endInvalidatingWrite()
+        }
+    }
+
+    private inline fun <T> writeStatusDelta(
+        block: (SQLiteDatabase) -> Pair<T, FaceStatusDelta?>
+    ): T {
+        val invGen = statusCache.beginDeltaWrite()
+        var committed = false
+        var delta: FaceStatusDelta? = null
+        return try {
+            val result = write { db ->
+                val pair = block(db)
+                delta = pair.second
+                pair.first
+            }
+            committed = true
+            result
+        } finally {
+            statusCache.endDeltaWrite(invGen, committed, delta)
+        }
+    }
+
     private fun validEpoch(epoch: String) =
         require(epoch.isNotBlank() && epoch.length <= 256 && '\u0000' !in epoch)
     private fun validVersion(version: String) =
@@ -1104,7 +1390,7 @@ class FaceIndexStore(
      * The caller still must cancel its worker and recheck actual Android grants.
      */
     fun invalidatePermissionScope() {
-        write { db ->
+        writeInvalidatingStatus { db ->
             db.delete("stage", null, null)
             db.execSQL("""UPDATE control SET active_epoch=NULL,
                 staging_epoch=NULL, dormant_epoch=NULL, staged_count=0 WHERE singleton=1""")
@@ -1121,13 +1407,13 @@ class FaceIndexStore(
     /** #31: the readable epoch now, if any. */
     fun activeEpoch(): String? = currentEpoch(readableDatabase)
 
-    fun reviveDormantEpoch(): String? = write { db ->
+    fun reviveDormantEpoch(): String? = writeInvalidatingStatus { db ->
         val (active, staging, dormant) = db.rawQuery(
             "SELECT active_epoch, staging_epoch, dormant_epoch FROM control WHERE singleton=1",
             null).use { c ->
             check(c.moveToFirst()); Triple(c.getString(0), c.getString(1), c.getString(2))
         }
-        if (active != null || staging != null || dormant == null) return@write null
+        if (active != null || staging != null || dormant == null) return@writeInvalidatingStatus null
         db.execSQL("UPDATE control SET active_epoch=?, dormant_epoch=NULL WHERE singleton=1",
             arrayOf(dormant))
         dormant
@@ -1144,11 +1430,11 @@ class FaceIndexStore(
      */
     fun invalidateSnapshotIfCurrent(epoch: String): Boolean {
         validEpoch(epoch)
-        return write { db ->
+        return writeInvalidatingStatus { db ->
             val owned = db.rawQuery("""SELECT 1 FROM control WHERE singleton=1
                 AND (active_epoch=? OR staging_epoch=?)""", arrayOf(epoch,epoch))
                 .use { it.moveToFirst() }
-            if (!owned) return@write false
+            if (!owned) return@writeInvalidatingStatus false
             db.delete("stage", null, null)
             db.execSQL("""UPDATE control SET active_epoch=NULL,
                 staging_epoch=NULL, dormant_epoch=NULL, staged_count=0 WHERE singleton=1""")
@@ -1162,7 +1448,9 @@ class FaceIndexStore(
      */
     fun beginSnapshot(epoch: String, keepActiveReadable: Boolean = false) {
         validEpoch(epoch)
-        val accepted = write { db ->
+        val run: ((SQLiteDatabase) -> Boolean) -> Boolean =
+            if (keepActiveReadable) ({ write(it) }) else ({ writeInvalidatingStatus(it) })
+        val accepted = run { db ->
             // A delayed worker may outlive a newer permission epoch. Replaying
             // its already-used token must NOT revoke a newer active/staged
             // snapshot. Only an ABA replay of the currently active/staging
@@ -1171,12 +1459,13 @@ class FaceIndexStore(
                 arrayOf(epoch)).use { it.moveToFirst() }
             if (used) {
                 if (currentEpoch(db) == epoch || stagedEpoch(db) == epoch) {
+                    statusCache.invalidate()
                     db.delete("stage", null, null)
                     db.execSQL("""UPDATE control SET active_epoch=NULL,
                         staging_epoch=NULL, dormant_epoch=NULL, staged_count=0
                         WHERE singleton=1""")
                 }
-                return@write false
+                return@run false
             }
             // A genuinely new token invalidates all earlier grant visibility
             // in the same SQLite transaction that starts the new snapshot.
@@ -1198,6 +1487,7 @@ class FaceIndexStore(
                 arrayOf(epoch))
             true
         }
+        if (!accepted && keepActiveReadable) statusCache.invalidate()
         require(accepted) { "Permission epoch already used; new epoch required" }
     }
 
@@ -1255,7 +1545,7 @@ class FaceIndexStore(
     fun commitSnapshot(epoch: String, detectorVersion: String,
                        embedderVersion: String = SFaceModel.EMBEDDER_VERSION) {
         validEpoch(epoch); validVersion(detectorVersion); validVersion(embedderVersion)
-        write { db ->
+        writeInvalidatingStatus { db ->
             require(stagedEpoch(db) == epoch) { "Staged permission snapshot is stale" }
             val priorModel = db.rawQuery(
                 "SELECT embedder_version FROM control WHERE singleton=1", null
@@ -1379,7 +1669,7 @@ class FaceIndexStore(
 
     /** Call once after taking exclusive worker ownership on process restart. */
     fun recoverInterrupted() {
-        write { db ->
+        writeInvalidatingStatus { db ->
             db.execSQL("""UPDATE catalog SET
                 state=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END,
                 lease=NULL, lease_epoch=NULL, lease_deadline=NULL WHERE state='running'""")
@@ -1391,11 +1681,15 @@ class FaceIndexStore(
               leaseMillis: Long = 30_000): IndexedFaceLease? {
         validEpoch(epoch)
         require(nowMillis in 0..(Long.MAX_VALUE - 300_000) && leaseMillis in 1..300_000) { "Invalid lease deadline" }
-        return write { db ->
-            if (currentEpoch(db) != epoch) return@write null
-            db.execSQL("""UPDATE catalog SET state='failed', lease=NULL,
-                lease_epoch=NULL, lease_deadline=NULL WHERE state='running'
-                AND attempts>=3 AND lease_deadline<?""", arrayOf(nowMillis))
+        return writeStatusDelta { db ->
+            if (currentEpoch(db) != epoch) return@writeStatusDelta null to null
+            val expiredFailed = db.update("catalog", ContentValues().apply {
+                put("state", "failed")
+                putNull("lease")
+                putNull("lease_epoch")
+                putNull("lease_deadline")
+            }, "state='running' AND attempts>=3 AND lease_deadline<?",
+                arrayOf(nowMillis.toString()))
             // Separate index-friendly probes; don't sort the entire 400k-item
             // catalog by an expression on every new photo claim. #508: newest
             // photo first (catalog_newest), so People is useful early.
@@ -1405,13 +1699,17 @@ class FaceIndexStore(
                         Triple(c.getString(0), c.getString(1), c.getString(2))
                     else null
                 }
-            val row = first("""SELECT media_key,revision,detector_version FROM catalog
+            val queuedRow = first("""SELECT media_key,revision,detector_version FROM catalog
                 WHERE state='queued' ORDER BY taken_ms DESC, media_key LIMIT 1""")
+            val fromQueued = queuedRow != null
+            val row = queuedRow
                 ?: first("""SELECT media_key,revision,detector_version FROM catalog
                     WHERE state='running' AND attempts<3 AND lease_deadline<?
                     ORDER BY lease_deadline,media_key LIMIT 1""",
                     arrayOf(nowMillis.toString()))
-                ?: return@write null
+                ?: return@writeStatusDelta null to if (expiredFailed > 0) {
+                    FaceStatusDelta.claim(epoch, expiredFailed, fromQueued = false)
+                } else null
             val token = UUID.randomUUID().toString()
             db.execSQL("""UPDATE catalog SET state='running', attempts=attempts+1,
                 lease=?,lease_epoch=?,lease_deadline=? WHERE media_key=?""",
@@ -1423,16 +1721,21 @@ class FaceIndexStore(
             // A silently ignored UPDATE must not hand P a fake reservation
             // for which no durable matching token actually exists.
             check(matches(db,claimed)) { "Face scan lease was not persisted" }
-            claimed
+            claimed to FaceStatusDelta.claim(epoch, expiredFailed, fromQueued = fromQueued)
         }
     }
 
-    private fun matches(db: SQLiteDatabase, lease: IndexedFaceLease): Boolean =
-        db.also { meteredStatements++ }.rawQuery("""SELECT 1 FROM catalog WHERE media_key=? AND revision=?
+    private fun matchedAttempts(db: SQLiteDatabase, lease: IndexedFaceLease): Int? =
+        db.also { meteredStatements++ }.rawQuery("""SELECT attempts FROM catalog WHERE media_key=? AND revision=?
             AND detector_version=? AND state='running'
             AND lease=? AND lease_epoch=?""",
             arrayOf(lease.media.key,lease.media.revision,lease.detectorVersion,
-                lease.token,lease.permissionEpoch)).use { it.moveToFirst() }
+                lease.token,lease.permissionEpoch)).use {
+            if (it.moveToFirst()) it.getInt(0) else null
+        }
+
+    private fun matches(db: SQLiteDatabase, lease: IndexedFaceLease): Boolean =
+        matchedAttempts(db, lease) != null
 
     /**
      * All-or-nothing face observation replacement, only for exact current
@@ -1446,12 +1749,18 @@ class FaceIndexStore(
         requireQuality(boxes.size, qualityScores)
         validEpoch(lease.permissionEpoch); validVersion(lease.detectorVersion)
         validMedia(lease.media)
-        return write { db ->
+        return writeStatusDelta { db ->
             if (currentEpoch(db) != lease.permissionEpoch || !matches(db, lease))
-                return@write false
+                return@writeStatusDelta false to null
+            val priorFaces = faceCountForMedia(db, lease.media.key)
             // #39: a removed face retires the review snapshots that held it.
             if (db.delete("faces","media_key=?",arrayOf(lease.media.key)) > 0)
                 retirePublishedRevision(db)
+            val deletedFaces = if (priorFaces == 0) 0 else {
+                val remaining = faceCountForMedia(db, lease.media.key)
+                if (remaining > 0) statusCache.invalidate()
+                priorFaces - remaining
+            }
             // Box-only completion may cascade an earlier embedding or cluster.
             db.execSQL("UPDATE cluster_generation SET dirty=1 WHERE singleton=1")
             boxes.forEachIndexed { index, b ->
@@ -1477,7 +1786,7 @@ class FaceIndexStore(
             // If the state update was ignored, roll back the new rectangles
             // as well. An uncommitted detector result is never "processed".
             check(recorded) { "Face completion state was not persisted" }
-            true
+            true to FaceStatusDelta.complete(lease.permissionEpoch, deletedFaces, boxes.size)
         }
     }
 
@@ -1498,13 +1807,19 @@ class FaceIndexStore(
         validEpoch(lease.permissionEpoch); validVersion(lease.detectorVersion)
         validVersion(embedderVersion); validMedia(lease.media)
         val encoded = vectors.map(FaceEmbeddingVectorCodec::encode)
-        return write { db -> metered(db, { lastCompletionWork = it }) {
+        return writeStatusDelta { db -> metered(db, { lastCompletionWork = it }) {
             if (currentEpoch(db) != lease.permissionEpoch || !matches(db, lease) ||
-                storedEmbedderVersion(db) != embedderVersion) return@metered false
+                storedEmbedderVersion(db) != embedderVersion) return@metered false to null
+            val priorFaces = faceCountForMedia(db, lease.media.key)
             meteredStatements++
             // #39: a removed face retires the review snapshots that held it.
             if (db.delete("faces", "media_key=?", arrayOf(lease.media.key)) > 0)
                 retirePublishedRevision(db)
+            val deletedFaces = if (priorFaces == 0) 0 else {
+                val remaining = faceCountForMedia(db, lease.media.key)
+                if (remaining > 0) statusCache.invalidate()
+                priorFaces - remaining
+            }
             boxes.forEachIndexed { ordinal, box ->
                 val uid = UUID.randomUUID().toString().replace("-", "")
                 meteredStatements += 2
@@ -1546,7 +1861,7 @@ class FaceIndexStore(
                 arrayOf(lease.media.key, lease.media.revision, lease.detectorVersion)
             ).use { it.moveToFirst() }
             check(recorded) { "Embedded scan completion was not persisted" }
-            true
+            true to FaceStatusDelta.complete(lease.permissionEpoch, deletedFaces, boxes.size)
         } }
     }
 
@@ -2191,7 +2506,7 @@ class FaceIndexStore(
         validEpoch(epoch)
         // Revalidate before touching SQLite, including type/size/key bounds.
         NativePeopleNamesBackupCodec.encode(incoming)
-        return write { db ->
+        return writeInvalidatingStatus { db ->
             val version = storedEmbedderVersion(db) ?: error("People model unavailable")
             require(currentEpoch(db) == epoch &&
                 clusterGenerationClean(db)) { "People index changed; reopen the backup" }
@@ -2965,23 +3280,27 @@ class FaceIndexStore(
         }
 
     /** Revoked/stale worker may release only its OWN token without spending retry. */
-    fun release(lease: IndexedFaceLease): Boolean = write { db ->
-        if (!matches(db,lease)) return@write false
+    fun release(lease: IndexedFaceLease): Boolean = writeStatusDelta { db ->
+        if (!matches(db, lease)) return@writeStatusDelta false to null
         db.execSQL("""UPDATE catalog SET state='queued', attempts=MAX(0,attempts-1),
             lease=NULL,lease_epoch=NULL,lease_deadline=NULL WHERE media_key=?""",
             arrayOf(lease.media.key))
-        true
+        val delta = if (changes(db) == 1) FaceStatusDelta.release(currentEpoch(db)) else null
+        true to delta
     }
 
     /** A bad decoder/detector consumes up to three retries, never marks processed. */
-    fun fail(lease: IndexedFaceLease): Boolean = write { db ->
-        if (currentEpoch(db)!=lease.permissionEpoch || !matches(db,lease))
-            return@write false
+    fun fail(lease: IndexedFaceLease): Boolean = writeStatusDelta { db ->
+        if (currentEpoch(db) != lease.permissionEpoch) return@writeStatusDelta false to null
+        val attempts = matchedAttempts(db, lease) ?: return@writeStatusDelta false to null
         db.execSQL("""UPDATE catalog SET state=
             CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END,
             lease=NULL,lease_epoch=NULL,lease_deadline=NULL WHERE media_key=?""",
             arrayOf(lease.media.key))
-        true
+        val delta = if (changes(db) == 1) {
+            FaceStatusDelta.fail(lease.permissionEpoch, exhausted = attempts >= 3)
+        } else null
+        true to delta
     }
 
     /**
@@ -2992,9 +3311,9 @@ class FaceIndexStore(
      */
     fun skip(lease: IndexedFaceLease, reason: String): Boolean {
         require(reason.matches(SKIP_REASON)) { "Invalid skip reason" }
-        return write { db ->
+        return writeStatusDelta { db ->
             if (currentEpoch(db) != lease.permissionEpoch || !matches(db, lease))
-                return@write false
+                return@writeStatusDelta false to null
             db.execSQL("""UPDATE catalog SET state='failed', attempts=MAX(attempts,3),
                 skip_reason=?, lease=NULL, lease_epoch=NULL, lease_deadline=NULL
                 WHERE media_key=?""", arrayOf(reason, lease.media.key))
@@ -3002,7 +3321,7 @@ class FaceIndexStore(
                 AND revision=? AND state='failed' AND skip_reason=? AND lease IS NULL""",
                 arrayOf(lease.media.key, lease.media.revision, reason)).use { it.moveToFirst() }
             check(recorded) { "Face source skip was not persisted" }
-            true
+            true to FaceStatusDelta.skip(lease.permissionEpoch)
         }
     }
 
@@ -3016,49 +3335,59 @@ class FaceIndexStore(
             }
     }
 
-    /** Scope gate and aggregate counts execute as ONE SQLite read statement. */
-    fun progress(epoch: String): IndexedFaceProgress? {
+    /**
+     * Active-epoch progress and review counts from one snapshot, cached per
+     * write generation and updated incrementally by per-row writes. A warm
+     * read issues zero SQL statements; a cold seed runs one atomic query.
+     */
+    fun statusCounts(epoch: String): IndexedFaceStatusCounts? {
         validEpoch(epoch)
-        return readableDatabase.rawQuery("""SELECT
-            (SELECT COUNT(*) FROM catalog WHERE state='queued'),
-            (SELECT COUNT(*) FROM catalog WHERE state='running'),
-            (SELECT COUNT(*) FROM catalog WHERE state='processed'),
-            (SELECT COUNT(*) FROM catalog WHERE state='failed'),
-            (SELECT COUNT(*) FROM faces)
-            FROM control WHERE singleton=1 AND active_epoch=?""", arrayOf(epoch)).use { c ->
-                if (!c.moveToFirst()) null else IndexedFaceProgress(
-                    c.getInt(0),c.getInt(1),c.getInt(2),c.getInt(3),c.getInt(4))
+        return statusCache.read(epoch) {
+            readableDatabase.rawQuery(FaceStatusSql.SEED_STATUS_COUNTS, arrayOf(epoch)).use { c ->
+                if (!c.moveToFirst()) null else {
+                    val progress = IndexedFaceProgress(
+                        c.getInt(0), c.getInt(1), c.getInt(2), c.getInt(3), c.getInt(4))
+                    val totalDetections = c.getInt(5)
+                    val later = c.getInt(6)
+                    val notAFace = c.getInt(7)
+                    val awaitingReview = totalDetections - later - notAFace
+                    IndexedFaceStatusCounts(
+                        progress,
+                        IndexedFaceReviewCounts(totalDetections, awaitingReview, later, notAFace)
+                    )
+                }
+            }
         }
     }
+
+    /** Uncached full-scan recomputation for differential parity tests. */
+    internal fun fullScanStatusCounts(epoch: String): IndexedFaceStatusCounts? {
+        validEpoch(epoch)
+        val db = readableDatabase
+        val progress = db.rawQuery(FaceStatusSql.FULL_SCAN_PROGRESS, arrayOf(epoch)).use { c ->
+            if (!c.moveToFirst()) null else IndexedFaceProgress(
+                c.getInt(0), c.getInt(1), c.getInt(2), c.getInt(3), c.getInt(4))
+        } ?: return null
+        val reviewCounts = db.rawQuery(FaceStatusSql.FULL_SCAN_REVIEW_COUNTS, arrayOf(epoch)).use { c ->
+            if (!c.moveToFirst()) null else IndexedFaceReviewCounts(
+                c.getInt(0), c.getInt(1), c.getInt(2), c.getInt(3))
+        } ?: return null
+        return IndexedFaceStatusCounts(progress, reviewCounts)
+    }
+
+    /** Scope gate and aggregate counts; served from the generation-fenced status cache. */
+    fun progress(epoch: String): IndexedFaceProgress? = statusCounts(epoch)?.progress
 
     /**
      * Accurate current Unknown inbox count without conflating observations
      * with already-dismissed reviews. All counters derive from the SAME
-     * SQLite read statement and the SAME active permission epoch. An old
-     * epoch returns null, never a cached or stale person's count.
+     * active permission epoch. An old epoch returns null, never a cached or
+     * stale person's count.
      *
      * Run on I's IO worker, not the UI thread, especially for 150k media.
      * The existing IndexedFaceProgress.observations remains the raw total.
      */
-    fun reviewCounts(epoch: String): IndexedFaceReviewCounts? {
-        validEpoch(epoch)
-        return readableDatabase.rawQuery(
-            """SELECT COUNT(f.face_uid),
-                COUNT(CASE WHEN r.decision IS NULL THEN f.face_uid END),
-                COUNT(CASE WHEN r.decision='LATER' THEN f.face_uid END),
-                COUNT(CASE WHEN r.decision='NOT_A_FACE' THEN f.face_uid END)
-                FROM control c
-                LEFT JOIN catalog m ON m.state='processed'
-                LEFT JOIN faces f ON f.media_key=m.media_key
-                LEFT JOIN face_reviews r ON r.media_key=f.media_key AND r.ordinal=f.ordinal
-                WHERE c.singleton=1 AND c.active_epoch=?
-                GROUP BY c.singleton""",
-            arrayOf(epoch)
-        ).use { c ->
-            if (!c.moveToFirst()) null else IndexedFaceReviewCounts(
-                c.getInt(0), c.getInt(1), c.getInt(2), c.getInt(3))
-        }
-    }
+    fun reviewCounts(epoch: String): IndexedFaceReviewCounts? = statusCounts(epoch)?.reviewCounts
 
     /**
      * Read a bounded, deterministic page of *unreviewed* native detections.
@@ -3188,24 +3517,28 @@ class FaceIndexStore(
         validEpoch(epoch)
         require(nativeFaceUid.matches(Regex("[0-9a-f]{32}")))
         require(decision in listOf("UNREVIEWED", "LATER", "NOT_A_FACE"))
-        return write { db ->
-            val target = db.rawQuery("""SELECT f.media_key,f.ordinal FROM faces f
+        return writeStatusDelta { db ->
+            val target = db.rawQuery("""SELECT f.media_key,f.ordinal,r.decision FROM faces f
                 JOIN catalog m ON m.media_key=f.media_key AND m.state='processed'
                 JOIN control c ON c.singleton=1 AND c.active_epoch=?
+                LEFT JOIN face_reviews r ON r.media_key=f.media_key AND r.ordinal=f.ordinal
                 WHERE f.face_uid=?""", arrayOf(epoch, nativeFaceUid)).use { c ->
-                    if (c.moveToFirst()) c.getString(0) to c.getInt(1) else null
-                } ?: return@write false
+                    if (c.moveToFirst()) {
+                        Triple(c.getString(0), c.getInt(1), if (c.isNull(2)) null else c.getString(2))
+                    } else null
+                } ?: return@writeStatusDelta false to null
             if (decision == "UNREVIEWED") {
-                if (!clearReview(db,target.first,target.second)) return@write false
+                if (!clearReview(db, target.first, target.second)) return@writeStatusDelta false to null
             } else {
                 val inserted = db.insertWithOnConflict("face_reviews", null, ContentValues().apply {
                     put("media_key", target.first)
                     put("ordinal", target.second)
                     put("decision", decision)
                 }, SQLiteDatabase.CONFLICT_REPLACE)
-                if (inserted == -1L) return@write false
+                if (inserted == -1L) return@writeStatusDelta false to null
             }
-            true
+            val nextDecision = if (decision == "UNREVIEWED") null else decision
+            true to FaceStatusDelta.review(epoch, target.third, nextDecision)
         }
     }
 
@@ -3227,22 +3560,31 @@ class FaceIndexStore(
     fun review(epoch: String, key: String, ordinal: Int, decision: String): Boolean {
         validEpoch(epoch)
         require(decision in listOf("UNREVIEWED","LATER","NOT_A_FACE"))
-        return write { db ->
-            if (currentEpoch(db)!=epoch) return@write false
-            val isPresent = db.rawQuery("""SELECT 1 FROM faces f
+        return writeStatusDelta { db ->
+            if (currentEpoch(db) != epoch) return@writeStatusDelta false to null
+            var found = false
+            var oldDecision: String? = null
+            db.rawQuery("""SELECT r.decision FROM faces f
                 JOIN catalog m ON m.media_key=f.media_key AND m.state='processed'
+                LEFT JOIN face_reviews r ON r.media_key=f.media_key AND r.ordinal=f.ordinal
                 WHERE f.media_key=? AND f.ordinal=?""",
-                arrayOf(key,ordinal.toString())).use { it.moveToFirst() }
-            if (!isPresent) return@write false
-            if (decision=="UNREVIEWED") {
-                if (!clearReview(db,key,ordinal)) return@write false
+                arrayOf(key, ordinal.toString())).use { c ->
+                    if (c.moveToFirst()) {
+                        found = true
+                        oldDecision = if (c.isNull(0)) null else c.getString(0)
+                    }
+                }
+            if (!found) return@writeStatusDelta false to null
+            if (decision == "UNREVIEWED") {
+                if (!clearReview(db, key, ordinal)) return@writeStatusDelta false to null
             } else {
-                val inserted = db.insertWithOnConflict("face_reviews",null,ContentValues().apply {
-                    put("media_key",key);put("ordinal",ordinal);put("decision",decision)
-                },SQLiteDatabase.CONFLICT_REPLACE)
-                if (inserted == -1L) return@write false
+                val inserted = db.insertWithOnConflict("face_reviews", null, ContentValues().apply {
+                    put("media_key", key); put("ordinal", ordinal); put("decision", decision)
+                }, SQLiteDatabase.CONFLICT_REPLACE)
+                if (inserted == -1L) return@writeStatusDelta false to null
             }
-            true
+            val nextDecision = if (decision == "UNREVIEWED") null else decision
+            true to FaceStatusDelta.review(epoch, oldDecision, nextDecision)
         }
     }
 

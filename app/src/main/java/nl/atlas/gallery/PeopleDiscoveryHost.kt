@@ -1822,19 +1822,15 @@ internal class PeopleDiscoveryHost(
             "missingIdentity=${publication.ignoredPhotoRows}; fields=[$histogram]")
     }
 
-    private fun conditions(epoch: String): FaceScanConditions {
-        val p = power()
+    private fun conditions(epoch: String, powerState: PeoplePowerState = power()): FaceScanConditions {
         val (opted, paused) = synchronized(lock) { optedIn to pausedByUser }
-        return FaceScanConditions(
+        return buildScanConditions(
             optedIn = opted,
-            photosPermissionGranted = photoGrantCurrent(),
-            permissionSnapshotCurrent = liveEpoch == epoch,
-            batteryNotLow = p.batteryNotLow &&
-                (!manualForegroundActive || p.batteryPercent?.let { it >= 30 } == true),
-            storageNotLow = p.storageNotLow,
-            charging = p.charging,
             pausedByUser = paused,
-            backgroundMaintenance = !manualForegroundActive
+            photoGrantCurrent = photoGrantCurrent(),
+            permissionSnapshotCurrent = liveEpoch == epoch,
+            manualForegroundActive = manualForegroundActive,
+            powerState = powerState
         )
     }
 
@@ -2213,12 +2209,11 @@ internal class PeopleDiscoveryHost(
                 visual = visualStatus(scoped.epoch, mayEnableHere = false),
                 peoplePending = keptCatalogueRestoring(snap))
         }
-        val progress = store.progress(scoped.epoch)
-        val counts = store.reviewCounts(scoped.epoch)
+        val statusCounts = store.statusCounts(scoped.epoch)
         // An epoch swap invalidates counters but not the Android photo grant.
         // Hide stale counts and show Starting while the worker remains held.
         val grantCurrent = photoGrantCurrent()
-        if (progress == null || counts == null) {
+        if (statusCounts == null) {
             val ui = FaceDiscoveryUiState(publicationStatusPhase(grantCurrent,
                 scopedEpochReadable = false, workerHold = null),
                 observedPermissionEpoch = display)
@@ -2226,7 +2221,23 @@ internal class PeopleDiscoveryHost(
                 visual = visualStatus(scoped.epoch, mayEnableHere = false),
                 peoplePending = keptCatalogueRestoring(snap))
         }
-        val hold = conditions(scoped.epoch).holdReason()
+        val progress = statusCounts.progress
+        val counts = statusCounts.reviewCounts
+        val pending = progress.pending + progress.running > 0
+        val guards = evaluateStatusGuards(
+            epoch = scoped.epoch,
+            liveEpoch = liveEpoch,
+            optedIn = snap.optedIn,
+            paused = snap.paused,
+            photoGrantCurrent = photoGrantCurrent(),
+            manualForegroundActive = manualForegroundActive,
+            foregroundVisible = foregroundVisible,
+            rememberedWait = lastManualWait,
+            pending = pending,
+            readPower = power
+        )
+        if (guards.clearRememberedWait) lastManualWait = null
+        val hold = guards.hold
         if (hold == FaceScanPhase.PERMISSION_REQUIRED) {
             val ui = FaceDiscoveryUiState(publicationStatusPhase(grantCurrent,
                 scopedEpochReadable = true, workerHold = hold),
@@ -2234,26 +2245,8 @@ internal class PeopleDiscoveryHost(
             return PeopleDiscoveryStatus(ui, display, PeopleActionAvailability(),
                 visual = visualStatus(null))
         }
-        val manualWait = if (manualForegroundActive) {
-            val p = power()
-            ManualFaceScanGuard(p.batteryPercent, p.thermalStatus,
-                foregroundVisible).holdReason()
-        } else null
-        // A wait remembered from an earlier Scan now is re-checked against live
-        // sensors, so a cleared hold (e.g. the phone cooled) stops showing.
-        val remembered = lastManualWait
-        val rememberedWait = if (manualForegroundActive || remembered == null) null else {
-            val p = power()
-            currentManualWait(remembered, ManualFaceScanGuard(p.batteryPercent,
-                p.thermalStatus, foregroundVisible)).also { if (it == null) lastManualWait = null }
-        }
-        val pending = progress.pending + progress.running > 0
-        val note = if (!pending || snap.paused) null else when {
-            manualWait != null -> manualWait
-            manualForegroundActive -> null
-            !power().charging -> rememberedWait ?: "Waiting for charging · use Scan now while unplugged"
-            else -> rememberedWait
-        }
+        val manualWait = guards.manualWait
+        val note = guards.note
         val active = manualForegroundActive || scanBatchEpoch == scoped.epoch
         val phase = startedScanPhase(snap.paused, progress.pending, progress.running,
             counts.awaitingReview, if (manualWait != null) FaceScanPhase.BATTERY_LOW else
@@ -2983,6 +2976,92 @@ internal fun rememberPeopleDiscovery(
     MediaRecordFaceView(list)
 }
 
+internal fun buildScanConditions(
+    optedIn: Boolean,
+    pausedByUser: Boolean,
+    photoGrantCurrent: Boolean,
+    permissionSnapshotCurrent: Boolean,
+    manualForegroundActive: Boolean,
+    powerState: PeoplePowerState
+): FaceScanConditions = FaceScanConditions(
+    optedIn = optedIn,
+    photosPermissionGranted = photoGrantCurrent,
+    permissionSnapshotCurrent = permissionSnapshotCurrent,
+    batteryNotLow = powerState.batteryNotLow &&
+        (!manualForegroundActive || powerState.batteryPercent?.let { it >= 30 } == true),
+    storageNotLow = powerState.storageNotLow,
+    charging = powerState.charging,
+    pausedByUser = pausedByUser,
+    backgroundMaintenance = !manualForegroundActive
+)
+
+internal data class StatusGuardSnapshot(
+    val hold: FaceScanPhase?,
+    val manualWait: String?,
+    val note: String?,
+    val clearRememberedWait: Boolean
+)
+
+/** Evaluates scan conditions and manual-wait notices from a single [readPower] call. */
+internal fun evaluateStatusGuards(
+    epoch: String,
+    liveEpoch: String?,
+    optedIn: Boolean,
+    paused: Boolean,
+    photoGrantCurrent: Boolean,
+    manualForegroundActive: Boolean,
+    foregroundVisible: Boolean,
+    rememberedWait: String?,
+    pending: Boolean,
+    readPower: () -> PeoplePowerState
+): StatusGuardSnapshot {
+    val powerState = readPower()
+    val hold = buildScanConditions(
+        optedIn = optedIn,
+        pausedByUser = paused,
+        photoGrantCurrent = photoGrantCurrent,
+        permissionSnapshotCurrent = liveEpoch == epoch,
+        manualForegroundActive = manualForegroundActive,
+        powerState = powerState
+    ).holdReason()
+    if (hold == FaceScanPhase.PERMISSION_REQUIRED) {
+        return StatusGuardSnapshot(hold, null, null, clearRememberedWait = false)
+    }
+    val manualWait = if (manualForegroundActive) {
+        ManualFaceScanGuard(powerState.batteryPercent, powerState.thermalStatus,
+            foregroundVisible).holdReason()
+    } else null
+    // A wait remembered from an earlier Scan now is re-checked against live
+    // sensors, so a cleared hold (e.g. the phone cooled) stops showing.
+    var clearRemembered = false
+    val activeRememberedWait = if (manualForegroundActive || rememberedWait == null) null else {
+        currentManualWait(rememberedWait, ManualFaceScanGuard(powerState.batteryPercent,
+            powerState.thermalStatus, foregroundVisible)).also {
+            if (it == null) clearRemembered = true
+        }
+    }
+    val note = if (!pending || paused) null else when {
+        manualWait != null -> manualWait
+        manualForegroundActive -> null
+        !powerState.charging -> activeRememberedWait ?: "Waiting for charging · use Scan now while unplugged"
+        else -> activeRememberedWait
+    }
+    return StatusGuardSnapshot(hold, manualWait, note, clearRememberedWait = clearRemembered)
+}
+
+/**
+ * One binding refresh: ensures the gallery publication is current (an O(1)
+ * no-op once [galleryGrant] is already served or not opted in) and reads
+ * status once per host change.
+ */
+internal inline fun <S> refreshPeopleDiscoveryStatus(
+    publish: () -> Unit,
+    readStatus: () -> S
+): S {
+    publish()
+    return readStatus()
+}
+
 @Composable
 internal fun <T> rememberPeopleDiscoveryOf(
     host: PeopleDiscoveryHost,
@@ -2993,16 +3072,15 @@ internal fun <T> rememberPeopleDiscoveryOf(
     val version by host.changes.collectAsState()
     val source = CatalogSourceKey(inventory)
     val status by produceState<PeopleDiscoveryStatus?>(null, galleryGrant, version, source) {
-        // #31: show what the host can serve now first. A publication can take
-        // a full restage; its result arrives as a later change.
-        // While an opted-in catalogue is still being restored, keep the last
-        // value (or "Restoring…") instead of flashing a not-started state.
-        withContext(Dispatchers.IO) {
-            host.status(galleryGrant).takeIf { host.serves(galleryGrant) || !host.discoveryOptedIn() }
-        }?.let { value = shownPeopleStatus(host, value, it) }
+        // #31: an already-served grant returns immediately from onGalleryPublication,
+        // so each host change reads status once instead of twice. A pending opted-in
+        // carry-over/restage emits its own change as soon as it can be served, keeping
+        // the previous value (or "Restoring…") until then.
         val published = withContext(Dispatchers.IO) {
-            host.onGalleryPublication(galleryGrant) { project(inventory) }
-            host.status(galleryGrant)
+            refreshPeopleDiscoveryStatus(
+                publish = { host.onGalleryPublication(galleryGrant) { project(inventory) } },
+                readStatus = { host.status(galleryGrant) }
+            )
         }
         value = shownPeopleStatus(host, value, published)
     }
