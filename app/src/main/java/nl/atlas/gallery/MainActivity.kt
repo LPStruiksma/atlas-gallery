@@ -1950,6 +1950,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var viewerUri by remember { mutableStateOf<String?>(null) }
     var detailsFolderRoute by remember { mutableStateOf<AlbumRoute?>(null) }
+    // Opening a different tile suspends the folder layer, not the originating viewer.
+    // Back from that tile restores the same indexed folder and its grid scroll.
+    var detailsFolderPhotoUri by remember { mutableStateOf<String?>(null) }
     // AIE-3: persist only an explicit single-photo edit route and its private session token.
     // No gallery URI is submitted to a provider from state restoration or background scanning.
     var aiEditSourceUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2280,6 +2283,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     // especially when Android 14+ selective photos are re-picked.
                     viewerUri = null
                     viewerItems = null
+                    detailsFolderRoute = null
+                    detailsFolderPhotoUri = null
                     closeDeclutter()
                 }
                 if (!currentGrants.hasAny) {
@@ -2876,6 +2881,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         viewerUri = null
         detailsFolderRoute = null
+        detailsFolderPhotoUri = null
         viewerItems = null
         viewerAccessEpoch = -1L
         sharedPhotoOrigin = null
@@ -3856,9 +3862,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             val folderSelection = rememberAsyncRoutedAlbumSelection(sorted, route)
             val folderItems = folderSelection?.selected.orEmpty()
             val folderGridState = rememberLazyGridState()
-            if (readGalleryMediaGrant(context) == grants &&
+            val authorized = readGalleryMediaGrant(context) == grants &&
                 vm.publishedInventory.value.epoch == viewerAccessEpoch &&
-                vm.publishedInventory.value.showable(grants)) {
+                vm.publishedInventory.value.showable(grants)
+            if (authorized) {
+                if (detailsFolderPhotoUri == null) {
                 Column(Modifier.fillMaxSize().background(DeepBg)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .testTag("atlas-details-folder-album")) {
@@ -3872,15 +3880,45 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     AtlasFeatureGrid(
                         items = folderItems, state = folderGridState,
                         busy = folderSelection == null, onOpen = { item ->
-                            // Keep this destination read-only: returning to the
-                            // mounted original viewer is the only supported tap.
-                            if (item.uri == currentUri) detailsFolderRoute = null
+                            val active = vm.publishedInventory.value
+                            if (readGalleryMediaGrant(context) == grants &&
+                                active.epoch == viewerAccessEpoch && active.showable(grants) &&
+                                folderSelection?.source === sorted &&
+                                folderSelection.route == route &&
+                                folderItems.any { it.uri == item.uri &&
+                                    it.volumeName == item.volumeName &&
+                                    it.relativePath == item.relativePath }) {
+                                detailsFolderPhotoUri = item.uri
+                            }
                         }, viewKey = "photos", catalogueEpoch = viewerAccessEpoch)
                 }
+                } else {
+                    // A distinct detail-viewer instance is mounted over the album.
+                    // The original GalleryViewer remains mounted underneath unchanged.
+                    val selectedUri = detailsFolderPhotoUri
+                    val selectedItems = folderItems.takeIf { entries ->
+                        selectedUri != null && entries.any { it.uri == selectedUri }
+                    }
+                    if (selectedItems != null && selectedUri != null) {
+                        GalleryViewer(
+                            selectedItems, selectedUri,
+                            onBack = { detailsFolderPhotoUri = null })
+                    } else {
+                        LaunchedEffect(selectedUri, folderSelection) {
+                            detailsFolderPhotoUri = null
+                        }
+                    }
+                }
             } else {
-                LaunchedEffect(route, grants) { detailsFolderRoute = null }
+                LaunchedEffect(route, grants) {
+                    detailsFolderPhotoUri = null
+                    detailsFolderRoute = null
+                }
             }
-            BackHandler(enabled = detailsFolderRoute != null) { detailsFolderRoute = null }
+            BackHandler(enabled = detailsFolderRoute != null) {
+                if (detailsFolderPhotoUri != null) detailsFolderPhotoUri = null
+                else detailsFolderRoute = null
+            }
         }
         }
         }
