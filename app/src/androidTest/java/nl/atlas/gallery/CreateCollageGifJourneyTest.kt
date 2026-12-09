@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -76,7 +77,9 @@ class CreateCollageGifJourneyTest {
             down(from)
             advanceEventTime(viewConfiguration.longPressTimeoutMillis + 200L)
             moveTo(from + Offset(12f, 12f))
-            repeat(8) { step -> moveTo(from + (to - from) * ((step + 1) / 8f)) }
+            // Stop three quarters of the way: the finger is over photo 2, so its lapis
+            // destination shows beside the lifted photo.
+            repeat(6) { step -> moveTo(from + (to - from) * (0.75f * (step + 1) / 6f)) }
         }
         compose.waitForIdle()
         saveUiEvidence("create-1596-collage-drag.png")
@@ -105,10 +108,15 @@ class CreateCollageGifJourneyTest {
         CreateTestHooks.freeBytesOverride = null
         back(); back()
         compose.awaitThat("atlas-create-collage-page", LONG) { compose.exists(hasTestTag("atlas-create-collage-page")) }
+        // Back from Free up space keeps the chosen layout (and the swapped order) and offers Save again.
+        compose.awaitThat("chosen layout kept after the detour", LONG) {
+            compose.exists(hasTestTag("atlas-create-layout-4-one-over-three") and isSelected())
+        }
+        compose.awaitThat("Save offered again", LONG) { compose.exists(hasTestTag("atlas-create-save")) }
 
         // Cancel while saving leaves no file, pending or published.
         CreateTestHooks.holdAfterInsertMillis = 20_000L
-        compose.onNodeWithTag("atlas-create-retry").performClick()
+        compose.onNodeWithTag("atlas-create-save").performClick()
         compose.awaitThat("atlas-create-progress", LONG) { compose.exists(hasTestTag("atlas-create-progress")) }
         compose.awaitThat("pending collage row exists", LONG) { fixtures.created("Collage_").isNotEmpty() }
         compose.waitForIdle()

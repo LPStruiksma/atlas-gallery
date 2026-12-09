@@ -492,7 +492,10 @@ fun GifPage(photos: List<MediaRecord>, onBack: () -> Unit, onSaved: (Uri) -> Uni
     var current by rememberSaveable { mutableIntStateOf(0) }
     var playing by remember { mutableStateOf(!still) }
     val bitmaps = rememberBitmaps(photos, 480)
-    val aspect = aspects(photos).firstOrNull()?.takeIf { it > 0f } ?: 1f
+    // The GIF's frame size comes from the decoded first photo (EXIF applied), so the preview
+    // takes its shape from that bitmap too; catalogue width/height is only the first guess.
+    val aspect = photos.firstOrNull()?.let { bitmaps[it.uri] }?.let { it.width.toFloat() / it.height }
+        ?: aspects(photos).firstOrNull()?.takeIf { it > 0f } ?: 1f
     val strip = rememberLazyListState()
 
     LaunchedEffect(playing, seconds, photos.size) {

@@ -1971,6 +1971,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var createUris by rememberSaveable { mutableStateOf<String?>(null) }
     // "Free up space" opens Storage over the page; Back from Settings returns to it.
     var createStorageDetour by rememberSaveable { mutableStateOf(false) }
+    // Keeps the Create page's own state (photo order, layout, speed) while it is left
+    // for the Free up space detour, so returning shows the same arrangement.
+    val createPageState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var viewerReturnStartNs by remember { mutableLongStateOf(0L) }
     // USAGE-0 (#173): which screen ID is showing. Dwell seconds per ID only; the tracker
     // stops while the app is in the background. Nothing here is recorded unless the opt-in is on.
@@ -3647,7 +3650,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 createRequestUris.mapNotNull { found[it] }.takeIf { it.size == createRequestUris.size }
             }
         }
-        val closeCreate = { createKind = null; createUris = null }
+        val createStateKey = createRequestKind + "\n" + createUris
+        val closeCreate = { createPageState.removeState(createStateKey); createKind = null; createUris = null }
         if (createRecords != null) {
             val back: () -> Unit = {
                 closeCreate()
@@ -3668,8 +3672,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 settingsOpen = true
                 insightsOpen = true
             }
-            if (createRequestKind == "gif") GifPage(createRecords, back, saved, freeUpSpace)
-            else CollagePage(createRecords, back, saved, freeUpSpace)
+            createPageState.SaveableStateProvider(createStateKey) {
+                if (createRequestKind == "gif") GifPage(createRecords, back, saved, freeUpSpace)
+                else CollagePage(createRecords, back, saved, freeUpSpace)
+            }
         } else {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(24.dp), verticalArrangement = Arrangement.Center) {
