@@ -1,8 +1,7 @@
 package nl.atlas.gallery.featurealbums
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasTestTag
@@ -49,29 +48,24 @@ abstract class CollectionsRosterEvidenceJourney(
     @get:Rule val chain: RuleChain = RuleChain.outerRule(KeyboardRule())
         .around(S24DisplayRule()).around(DisplayPrefsRule(dark, fontScale)).around(compose)
 
-    @Test fun countRecentAndScopedSearchKeepPortraitCompositionLazy() {
+    @Test fun countRecentAndScopedSearchKeepPhotoFirstRowsLazy() {
         val profiles = (1L..500L).map { id ->
             PeopleProfileUi(id, "Synthetic member $id", id.toInt(), id.toInt(),
                 firstAppearanceMs = 1L, mostRecentAppearanceMs = 501L - id)
         }
         val sort = mutableStateOf(PeopleSortChoice(PeopleSortKey.MEDIA_COUNT, true))
-        val drawn = mutableSetOf<Long>()
         val opened = mutableListOf<Long>()
         compose.setContent {
             AtlasEvidenceHarness(dark = dark) {
                 PeopleHomeScreen(
                     state = PeopleHomeUiState(profiles = profiles),
                     onOpenProfile = { opened += it },
-                    sortChoice = sort.value, onSortChoice = { sort.value = it },
-                    portrait = { person ->
-                        SideEffect { drawn += person.personId }
-                        Box(Modifier.fillMaxSize())
-                    }
+                    sortChoice = sort.value, onSortChoice = { sort.value = it }
                 )
             }
         }
         compose.onNodeWithTag("atlas-people-profile-500").assertExists()
-        compose.runOnIdle { assertTrue(drawn.size in 1 until 500) }
+        assertLazyPeopleRows()
         capture("l5f-roster-count-$mode.png")
 
         compose.tap(hasTestTag("atlas-people-sort-open"))
@@ -95,14 +89,25 @@ abstract class CollectionsRosterEvidenceJourney(
         compose.tap(hasTestTag("atlas-people-profile-487"))
         compose.runOnIdle {
             assertEquals(listOf(487L), opened)
-            assertTrue("The entire roster was composed", drawn.size < 500)
         }
+        assertLazyPeopleRows()
         compose.tap(hasTestTag("atlas-search-close"))
         compose.tap(hasTestTag("atlas-search-expand"))
         compose.typeText(hasTestTag("atlas-scoped-search-field"),
             "nonexistent synthetic member", KeyboardAfter.Hidden)
         compose.onNodeWithTag("atlas-people-no-match").assertExists()
         capture("l5f-roster-empty-$mode.png")
+    }
+
+    // The host no longer invokes a round-portrait painter for named People;
+    // assert that the actual lazy photo-first row semantics never compose all
+    // 500 profile entries at once, even during scoped search.
+    private fun assertLazyPeopleRows() {
+        val visible = compose.onAllNodes(SemanticsMatcher("visible People rows") { node ->
+            node.config.getOrNull(SemanticsProperties.TestTag)
+                ?.startsWith("atlas-people-profile-") == true
+        }).fetchSemanticsNodes().size
+        assertTrue("All 500 People rows were composed", visible in 1 until 500)
     }
 
     private fun capture(name: String) {
