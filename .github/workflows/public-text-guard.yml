@@ -157,7 +157,7 @@ jobs:
           for name, kind in (("comments", "comment"), ("reviews", "review"), ("review-comments", "comment")):
               for page in json.loads((base / (name + ".json")).read_text()):
                   records.extend((kind, record) for record in page)
-          # Preserve the title/body and the newest 100 discussion entries.
+          # Preserve the title/body and newest discussion entries.
           # Report a precise item URL, kind and source line, never the matched data.
           records = [records[0]] + sorted(records[1:], key=lambda pair: pair[1].get("updated_at") or pair[1].get("created_at") or "", reverse=True)[:100]
           with (base / "discussion.jsonl").open("w") as out:
