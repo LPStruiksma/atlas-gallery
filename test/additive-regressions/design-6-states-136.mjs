@@ -27,15 +27,19 @@ test('one shared quiet state: centred above the nav pill, Quiet Frame look', () 
   assert.match(quietState, /verticalArrangement = Arrangement\.Center/);
   assert.match(quietState, /if \(explanation\.isNotBlank\(\)\)/);
   assert.match(quietState, /if \(actionLabel != null && onAction != null\)/);
-  // Accent text action, 44 dp+ target; no filled button, illustration box or primary-tinted icon.
-  assert.match(quietState, /TextButton\(/);
-  assert.match(quietState, /contentColor = MaterialTheme\.colorScheme\.primary/);
+  // BRAND-V15 (#801, Quiet Frame v3): the one next step is the lapis action
+  // slab (brand fill, white label, 24 dp radius, 48 dp+ target); still no
+  // illustration box or primary-tinted icon.
+  assert.match(quietState, /AtlasQuietAction\(actionLabel, onAction\)/);
+  assert.match(quietState, /containerColor = MaterialTheme\.colorScheme\.primaryContainer/);
+  assert.match(quietState, /contentColor = MaterialTheme\.colorScheme\.onPrimaryContainer/);
+  assert.match(quietState, /shape = RoundedCornerShape\(AtlasTokens\.Radii\.Slab\)/);
   assert.match(quietState, /heightIn\(min = AtlasSpace\.MinimumTarget\)/);
-  assert.doesNotMatch(quietState, /\bButton\(\s*\n?\s*onClick/);
+  assert.doesNotMatch(quietState, /TextButton\(/);
   assert.doesNotMatch(quietState, /EmptyVisual|visual:/);
   assert.match(quietState, /tint = MaterialTheme\.colorScheme\.onSurfaceVariant/);
   assert.match(design, /val IconSize = 22\.dp/);
-  assert.match(design, /fontSize = 20\.sp, lineHeight = 26\.sp, fontWeight = FontWeight\.Medium/);
+  assert.match(design, /fontSize = 18\.sp, lineHeight = 24\.sp, fontWeight = FontWeight\.SemiBold/);
 });
 
 test('state 7: loading is quiet for 300 ms, then one small centred line', () => {
