@@ -13,7 +13,8 @@ test('PEOPLE-FAV: photo revision excludes metadata-only MediaStore generation', 
   assert.match(source, /CONTENT_REV_VERSION/);
   const photo = source.split('private fun photoKey(')[1].split('private fun rotationStamp')[0];
   const digest = photo.split('val revision = digest(')[1].split('return FaceMediaKey')[0];
-  assert.doesNotMatch(digest, /\bgeneration\b|generationModified/);
+  assert.match(digest, /if \(fullyValid\) "" else generation/);
+  assert.doesNotMatch(digest, /generationModified/);
   assert.match(digest, /size, modified/);
   assert.match(digest, /rotation, editor/);
 });
