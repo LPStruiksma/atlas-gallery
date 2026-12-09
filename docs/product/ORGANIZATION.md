@@ -158,6 +158,15 @@ Earliest safe vertical slice: ORG-0, then ORG-1 and ORG-2. After ORG-2 the first
 
 Rollback: every unit is a plain revert. The ledger file is private and additive; reverting the code leaves it unread, and no photo is ever written.
 
+ORG-2 as built (first part, `featurecollections/AlbumsModel.kt`, `AlbumsUi.kt`, `AlbumActions.kt`):
+
+- Albums home: an Albums section (lists; a New album card when there are none) above a Folders heading over the unchanged folder cards. Albums More starts with New album. Large type (font scale 1.5 and up) drops the home to two columns.
+- Selection: Add to album is the pill's direct action and stays out of More. It opens one sheet: New album, albums most recently used first (Find an album past eight), then Move to folder ("Moves the file") and Copy to folder ("Makes a second file"), which open the existing folder picker.
+- Album page: the normal grid, scoped by membership, with the count in words and "N photos are not on this phone" in the subtitle. More: Select, Rename album, Delete album ("Photos stay on your phone"). Inside an album the pill's direct action is Remove.
+- Every change writes ledger rows only and says so in the one message line, with an exact Undo (Add undoes only what it added; Remove restores the original times; Delete restores the album and its members). No dialog.
+- Proof: the emulator journey asserts the MediaStore row count and total bytes are unchanged after Add, Remove, Undo, Delete and Undo.
+- Still to come in ORG-2b: Add to album in the viewer's More, and "In albums" in Details (both in the viewer, which other open work is changing now).
+
 ## 7. Open owner choices
 
 1. Albums travel with Android's phone-to-phone transfer (ORG-10). Recommended: yes. It is a manifest change, so it needs "merge N".
