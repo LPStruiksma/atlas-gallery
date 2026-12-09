@@ -5,6 +5,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -98,6 +99,22 @@ class NameFieldSelectionTest {
             assertEquals("New album", parent)
             assertEquals(1, parentEchoCount)
         }
+    }
+
+    @Test fun headerSearchClearResetsVisibleFieldAndQuery() {
+        var query by androidx.compose.runtime.mutableStateOf("Ada")
+        compose.setContent {
+            nl.atlas.gallery.featuresearch.AtlasHeaderSearchBar(
+                query = query,
+                onQueryChange = { query = it },
+                onSubmit = {},
+                onClose = {}
+            )
+        }
+        compose.onNodeWithTag("atlas-search-clear").performClick()
+        compose.runOnIdle { assertEquals("", query) }
+        compose.onNodeWithTag("atlas-scoped-search-field")
+            .assertTextEquals("")
     }
 
     @Test fun personUnchangedSaveDismissesWithoutWrite() {
