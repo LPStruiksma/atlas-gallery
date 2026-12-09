@@ -76,9 +76,6 @@ jobs:
 
   posted-pr:
     name: posted PR text
-    concurrency:
-      group: text-guard-${{ github.event.pull_request.number }}
-      cancel-in-progress: false
     if: >-
       (github.event_name == 'pull_request' && (github.event.action == 'opened' || github.event.action == 'edited'))
       || github.event_name == 'pull_request_review' || github.event_name == 'pull_request_review_comment'
@@ -128,21 +125,60 @@ jobs:
           persist-credentials: false
           sparse-checkout: scripts/public_text_guard.py
           sparse-checkout-cone-mode: false
-      - name: Scan the posted text
+      - name: Scan latest discussion text
         id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
         run: |
+          set -euo pipefail
           if [ ! -f scripts/public_text_guard.py ]; then
             echo '::notice::No guard on the default branch yet; nothing to run.'
             echo "hit=0" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          set +e
-          python3 scripts/public_text_guard.py --event "$GITHUB_EVENT_PATH" --json > "$RUNNER_TEMP/findings.json"
-          code=$?
-          set -e
-          if [ "$code" -gt 1 ]; then exit "$code"; fi
-          echo "hit=$code" >> "$GITHUB_OUTPUT"
-          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("hits:", d["count"], d["kinds"])' "$RUNNER_TEMP/findings.json"
+          # Each surviving run scans the current item, not just its trigger:
+          # replacing a pending event therefore cannot hide an older comment.
+          gh api "repos/$REPO/issues/$NUMBER" > "$RUNNER_TEMP/item.json"
+          gh api --paginate --slurp "repos/$REPO/issues/$NUMBER/comments?per_page=100" > "$RUNNER_TEMP/comments.json"
+          gh api --paginate --slurp "repos/$REPO/pulls/$NUMBER/reviews?per_page=100" > "$RUNNER_TEMP/reviews.json" || echo '[]' > "$RUNNER_TEMP/reviews.json"
+          gh api --paginate --slurp "repos/$REPO/pulls/$NUMBER/comments?per_page=100" > "$RUNNER_TEMP/review-comments.json" || echo '[]' > "$RUNNER_TEMP/review-comments.json"
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import json, pathlib, sys
+          base = pathlib.Path(sys.argv[1])
+          item = json.loads((base / "item.json").read_text())
+          records = [("issue", item)]
+          for name, kind in (("comments", "comment"), ("reviews", "review"), ("review-comments", "comment")):
+              for page in json.loads((base / (name + ".json")).read_text()):
+                  for record in page:
+                      records.append((kind, record))
+          # Read newest 100 across all text-bearing records; report a precise
+          # item URL, kind and source line without ever echoing the matched data.
+          records = sorted(records, key=lambda pair: pair[1].get("updated_at") or pair[1].get("created_at") or "", reverse=True)[:100]
+          with (base / "discussion.jsonl").open("w") as out:
+              for kind, record in records:
+                  text = (record.get("title", "") + "\\n" if kind == "issue" else "") + (record.get("body") or "")
+                  out.write(json.dumps({"text": text, "source": kind + " " + record.get("html_url", "")}) + "\\n")
+          PY
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import json, pathlib, sys
+          sys.path.insert(0, "scripts")
+          from public_text_guard import scan_text, report
+          base = pathlib.Path(sys.argv[1])
+          findings = []
+          for line in (base / "discussion.jsonl").read_text().splitlines():
+              item = json.loads(line)
+              findings.extend(scan_text(item["text"], item["source"]))
+          (base / "findings.json").write_text(report(findings, True))
+          print("hits:", len(findings), sorted({finding.kind for finding in findings}))
+          PY
+          count=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["count"])' "$RUNNER_TEMP/findings.json")
+          if [ "$count" -gt 0 ]; then
+            echo "hit=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "hit=0" >> "$GITHUB_OUTPUT"
+          fi
       - name: Ask the author to edit and label the item
         if: steps.scan.outputs.hit == '1'
         env:
