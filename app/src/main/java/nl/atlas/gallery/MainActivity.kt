@@ -2891,6 +2891,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // A click can be delivered while a scoped-grant refresh is pending.
         // Do not animate its decoded thumbnail across an access boundary.
         val actual = readGalleryMediaGrant(context)
+        displayedGestureTip = null
         sharedPhotoOrigin = SharedPhotoOrigins.take(uri, publishedGallery.epoch)
             ?.takeIf {
                 actual == grants && grants.hasAny &&
@@ -2912,6 +2913,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         viewerUri = null
         viewerItems = null
+        displayedGestureTip = null
         viewerAccessEpoch = -1L
         sharedPhotoOrigin = null
         lastSettledViewerUri = null
@@ -4724,6 +4726,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             galleryAccessCurrent())
                                     }?.uris,
                                     onSelectionChange = { uris ->
+                                        if (uris.isNotEmpty()) completeGesture(GestureTips.Kind.RANGE_SELECT)
                                         val selection = batchSelection
                                         if (!batchOperating && galleryAccessCurrent()) {
                                             if (selection == null) {
@@ -4831,6 +4834,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             galleryAccessCurrent())
                                     }?.uris,
                                     onSelectionChange = { uris ->
+                                        if (uris.isNotEmpty()) completeGesture(GestureTips.Kind.RANGE_SELECT)
                                         val selection = batchSelection
                                         if (!batchOperating && galleryAccessCurrent()) {
                                             if (selection == null) {
@@ -4886,6 +4890,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             galleryAccessCurrent())
                                     }?.uris,
                                     onSelectionChange = { uris ->
+                                        if (uris.isNotEmpty()) completeGesture(GestureTips.Kind.RANGE_SELECT)
                                         val selection = batchSelection
                                         if (!batchOperating && galleryAccessCurrent()) {
                                             if (selection == null) {
@@ -5124,6 +5129,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 persistAlbumSort(choice)
                             },
                             onReorderAlbums = { reordered ->
+                                completeGesture(GestureTips.Kind.ALBUM_REORDER)
                                 // A drag in any sort switches to Custom, like Samsung.
                                 albumCustomOrder = customAlbumOrder(reordered)
                                 persistAlbumCustomOrder(albumCustomOrder)
