@@ -47,4 +47,27 @@ class NameFieldSelectionTest {
         compose.setContent { seen = rememberSelectedNameText("").first }
         compose.runOnIdle { assertEquals(TextRange.Zero, seen!!.selection) }
     }
+
+    @Test fun changingEditorTargetSelectsTheNewName() {
+        var initial by androidx.compose.runtime.mutableStateOf("First")
+        var seen: TextFieldValue? = null
+        var edit: ((TextFieldValue) -> Unit)? = null
+        compose.setContent {
+            val (field, update) = rememberSelectedNameText(initial)
+            seen = field
+            edit = update
+        }
+        compose.runOnIdle { edit!!(TextFieldValue("Edited", selection = TextRange(2))) }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals("Edited", seen!!.text)
+            assertEquals(TextRange(2), seen!!.selection)
+            initial = "Second"
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals("Second", seen!!.text)
+            assertEquals(TextRange(0, "Second".length), seen!!.selection)
+        }
+    }
 }
