@@ -3853,8 +3853,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val scopedFolder = remember(CatalogSourceKey(media), folderRoute) {
             if (folderRoute == null) emptyList() else media.filter { matchesAlbumRoute(it, folderRoute) }
         }
+        BackHandler(enabled = folderRoute != null) { detailsFolderRoute = null }
         folderRoute?.let { route ->
-            BackHandler { detailsFolderRoute = null }
             Column(Modifier.fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)) {
                 TextButton(onClick = { detailsFolderRoute = null }) { Text("Back to photo") }
