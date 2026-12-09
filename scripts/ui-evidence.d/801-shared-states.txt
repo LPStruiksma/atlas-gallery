@@ -1,0 +1,10 @@
+# BRAND-V15 #801 shared empty, failed-retrieval and loading states, S24+ 1080x2340,
+# synthetic copy and counts only. BrandV15SharedStates{Light,Dark}{100,200}EvidenceTest.
+v15-801-empty-error-light-100
+v15-801-empty-error-dark-100
+v15-801-empty-error-light-200
+v15-801-empty-error-dark-200
+v15-801-loading-light-100
+v15-801-loading-dark-100
+v15-801-loading-light-200
+v15-801-loading-dark-200
