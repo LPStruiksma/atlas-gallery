@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
@@ -40,8 +41,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.material3.Button
+import nl.atlas.gallery.featuredesign.AtlasLoadingArc
+import nl.atlas.gallery.featuredesign.AtlasSelectionSphere
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -84,9 +91,25 @@ internal fun PersonPickerSheet(state: SwapPersonUiState, machine: SwapPersonMach
         LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().weight(1f).testTag("swap-person-grid"),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // SWAP-L1 (#1531): progress and the People-not-ready recovery sit above the faces
+            // and scroll with them, so 200% font never clips the actions.
+            val busy = state.busy
+            val busyPerson = busy?.let { b -> state.person?.takeIf { it.profileId == b.profileId } }
+            if (busy != null) item(key = "busy", span = { GridItemSpan(maxLineSpan) }) {
+                BusyLine(when (busy.step) {
+                    SwapBusyStep.REFERENCES -> "Getting ${busyPerson?.displayName ?: "this person"}'s photos…"
+                    SwapBusyStep.TARGET -> "Finding the face…"
+                })
+            }
+            (state.notice as? SwapNotice.PeopleNotReady)?.let {
+                item(key = "people-not-ready", span = { GridItemSpan(maxLineSpan) }) {
+                    PeopleNotReadyCard(onTryAgain = machine::retryPerson, onChoose = { machine.choosePhotos() })
+                }
+            }
             if (state.peopleLoading) items(8) { SkeletonTile() }
             else items(people, key = { it.profileId }) { person ->
-                PersonTile(person, onTap = { machine.pickPerson(person) }, onLongPress = { machine.openPhotosUsed(person) })
+                PersonTile(person, busy = busy?.profileId == person.profileId,
+                    onTap = { machine.pickPerson(person) }, onLongPress = { machine.openPhotosUsed(person) })
             }
             if (!state.peopleLoading) item(key = "choose") { ChoosePhotosTile { machine.choosePhotos() } }
         }
@@ -111,17 +134,57 @@ private fun SearchField(text: String, onChange: (String) -> Unit, onFocus: (Bool
     }
 }
 
+/** SWAP-L1 (#1531): the stage line under the title while a tapped person is read. */
+@Composable
+private fun BusyLine(text: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("swap-person-busy")
+        .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically) {
+        AtlasLoadingArc(progress = null, tag = "swap-person-busy-arc")
+        Spacer(Modifier.width(12.dp))
+        Text(text, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).testTag("swap-person-busy-text"))
+    }
+}
+
+/** SWAP-L1 (#1531): People cannot answer now; never the "Add a few more photos" shortage copy. */
+@Composable
+private fun PeopleNotReadyCard(onTryAgain: () -> Unit, onChoose: () -> Unit) {
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp).testTag("swap-people-not-ready")
+        .semantics { liveRegion = LiveRegionMode.Polite },
+        shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+        Column(Modifier.padding(16.dp)) {
+            Text("People is still sorting faces. Try again in a moment, or choose photos yourself.",
+                fontSize = 14.sp)
+            Spacer(Modifier.height(12.dp))
+            // Same button pair as the S6 setup sheet: filled primary, then a text button.
+            Button(onTryAgain, Modifier.fillMaxWidth().height(48.dp).testTag("swap-people-not-ready-retry")) {
+                Text("Try again")
+            }
+            Spacer(Modifier.height(8.dp))
+            TextButton(onChoose, Modifier.fillMaxWidth().height(48.dp).testTag("swap-people-not-ready-choose")) {
+                Text("Choose photos")
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PersonTile(person: SwapPersonChoice, onTap: () -> Unit, onLongPress: () -> Unit) {
+private fun PersonTile(person: SwapPersonChoice, busy: Boolean, onTap: () -> Unit, onLongPress: () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
         .combinedClickable(onClick = onTap, onLongClick = onLongPress)
         .padding(vertical = 4.dp).testTag("swap-person-tile")
-        .semantics { contentDescription = person.displayName },
+        .semantics {
+            contentDescription = person.displayName
+            if (busy) stateDescription = "Getting photos"
+        },
         horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(64.dp)) {
             PersonAvatar(person, Modifier.size(64.dp))
             if (person.looks.size > 1) LooksBadge(Modifier.align(Alignment.BottomEnd))
+            // The held sphere marks the chosen person while its photos are read.
+            if (busy) AtlasSelectionSphere(Modifier.align(Alignment.TopEnd))
         }
         Spacer(Modifier.height(6.dp))
         Text(person.displayName, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2,

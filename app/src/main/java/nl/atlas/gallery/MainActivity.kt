@@ -125,6 +125,10 @@ import nl.atlas.gallery.featurealbums.AlbumSummary
 import nl.atlas.gallery.featurealbums.customAlbumOrder
 import nl.atlas.gallery.featurealbums.albumDisplayName
 import nl.atlas.gallery.featurealbums.currentAlbumProjectionOrNull
+import nl.atlas.gallery.featurealbums.rememberCollectionsScrollStates
+import nl.atlas.gallery.featurealbums.currentCollectionsGrant
+import nl.atlas.gallery.featurealbums.collectionsActionCurrent
+import nl.atlas.gallery.featurealbums.collectionsActionCheck
 import nl.atlas.gallery.featurealbums.AtlasAlbumsScreen
 import nl.atlas.gallery.featurealbums.AlbumPickerScreen
 import nl.atlas.gallery.featurealbums.HiddenAlbums
@@ -178,6 +182,23 @@ import nl.atlas.gallery.featureorganization.AlbumTransferResult
 import nl.atlas.gallery.featureorganization.AlbumTransferTarget
 import nl.atlas.gallery.featureorganization.MediaStoreAlbumTransfer
 import nl.atlas.gallery.featureorganization.SelectionMoreAction
+import nl.atlas.gallery.featureorganization.SELECTION_ADD_TO_ALBUM_TAG
+import nl.atlas.gallery.featureorganization.SELECTION_REMOVE_FROM_ALBUM_TAG
+import nl.atlas.gallery.featurecollections.AddToAlbumSheet
+import nl.atlas.gallery.featurecollections.AlbumActions
+import nl.atlas.gallery.featurecollections.AlbumEntry
+import nl.atlas.gallery.featurecollections.AlbumNameSheet
+import nl.atlas.gallery.featurecollections.COLLECTION_ROUTE_PREFIX
+import nl.atlas.gallery.featurecollections.COLLECTION_ROUTE_VOLUME
+import nl.atlas.gallery.featurecollections.MediaKey
+import nl.atlas.gallery.featurecollections.albumCountWords
+import nl.atlas.gallery.featurecollections.albumEntries
+import nl.atlas.gallery.featurecollections.albumNotHereLine
+import nl.atlas.gallery.featurecollections.albumsHomeColumnsMinSize
+import nl.atlas.gallery.featurecollections.albumsHomeLeadingCount
+import nl.atlas.gallery.featurecollections.albumsHomeLeadingItems
+import nl.atlas.gallery.featurecollections.collectionRoutePath
+import nl.atlas.gallery.featurecollections.collectionUidOfRoute
 import nl.atlas.gallery.featureorganization.SelectionResultDuration
 import nl.atlas.gallery.featureorganization.SelectionResultMessages
 import nl.atlas.gallery.featureorganization.SelectionResultSnackbarHost
@@ -405,7 +426,16 @@ internal fun android.content.res.Configuration.isNightMode(): Boolean =
  * completion into elapsedRealtime at callback time for the process origin.
  * No media identifiers or filenames are observed or logged.
  */
-internal class PerfA1FrameProbe(private val window: android.view.Window) {
+internal class PerfA1FrameProbe(
+    private val window: android.view.Window,
+    private val debugWitness: Boolean
+) {
+    // Snapshot state invalidates a retained Photos draw layer on actual return.
+    var drawGeneration by mutableIntStateOf(0)
+        private set
+    private var photosActive = false
+    fun photosActive(active: Boolean) { photosActive = active }
+    private var registered = false
     private var mode = "cold"
     private var reported = false
     private var stopped = false
@@ -439,7 +469,7 @@ internal class PerfA1FrameProbe(private val window: android.view.Window) {
     // no completed-frame proof. Retain evidence even when FrameMetrics arrives
     // late; never print an image name, URI or path, or emit per-frame spam.
     private fun scheduleDiagnostics() {
-        if (diagnosticsScheduled) return
+        if (!debugWitness || diagnosticsScheduled) return
         diagnosticsScheduled = true
         val generation = diagnosticGeneration
         for (delayMs in listOf(1_500L, 6_000L, 20_000L, 65_000L)) {
@@ -478,7 +508,7 @@ internal class PerfA1FrameProbe(private val window: android.view.Window) {
                 exactMatches++
                 if (cached && !cachedMatchLogged) {
                     cachedMatchLogged = true
-                    Log.i("ATLAS_PERF_A1",
+                    if (debugWitness) Log.i("ATLAS_PERF_A1",
                         "event=vsync_match pid=${android.os.Process.myPid()}")
                 }
             } else {
@@ -510,9 +540,13 @@ internal class PerfA1FrameProbe(private val window: android.view.Window) {
                     witnessedFrames.clear()
                     choreographer.removeFrameCallback(frameCallback)
                     diagnosticHandler.removeCallbacksAndMessages(null)
-                    Log.i("ATLAS_PERF_A1",
+                    unregister()
+                    val elapsedMs = elapsedNs / 1_000_000.0
+                    val accepted = if (mode == "cold") PerformanceSession.firstGridFrame(elapsedMs)
+                        else PerformanceSession.warmGridFrame(elapsedMs)
+                    if (debugWitness && accepted) Log.i("ATLAS_PERF_A1",
                         "mode=$mode pid=${android.os.Process.myPid()} " +
-                        "elapsed_ms=${String.format(Locale.US, "%.3f", elapsedNs / 1_000_000.0)} " +
+                        "elapsed_ms=${String.format(Locale.US, "%.3f", elapsedMs)} " +
                         "cached=${if (cached) 1 else 0} draw=grid frame=completed")
                 } else {
                     invalidCompletions++
@@ -520,22 +554,40 @@ internal class PerfA1FrameProbe(private val window: android.view.Window) {
             }
         }
     }
-    init {
+    init { register() }
+
+    private fun register() {
+        if (registered) return
+        registered = true
         choreographer.postFrameCallback(frameCallback)
         window.addOnFrameMetricsAvailableListener(
             listener, android.os.Handler(android.os.Looper.getMainLooper()))
+        // Bound ordinary app sampling when there is no eligible grid.
+        if (!debugWitness) diagnosticHandler.postDelayed({
+            reported = true
+            witnessedFrames.clear()
+            unregister()
+        }, 15_000L)
+    }
+
+    private fun unregister() {
+        choreographer.removeFrameCallback(frameCallback)
+        if (registered) {
+            window.removeOnFrameMetricsAvailableListener(listener)
+            registered = false
+        }
     }
 
     val isWarm: Boolean get() = mode == "warm"
     fun noteDraw(cached: Boolean) {
-        if (reported || stopped || closed || (mode == "cold" && !cached)) return
+        if (reported || stopped || closed || !photosActive || (mode == "cold" && !cached)) return
         eligibleDraws++
         if (cached) cachedDraws++
         val vsync = currentFrameVsyncNs
         if (vsync > 0L && !witnessedFrames.containsKey(vsync)) {
             if (cached && !cachedDrawLogged) {
                 cachedDrawLogged = true
-                Log.i("ATLAS_PERF_A1",
+                if (debugWitness) Log.i("ATLAS_PERF_A1",
                     "event=cached_draw pid=${android.os.Process.myPid()}")
             }
             scheduleDiagnostics()
@@ -554,7 +606,7 @@ internal class PerfA1FrameProbe(private val window: android.view.Window) {
         }
     }
     fun refreshed() {
-        if (!refreshReported) {
+        if (debugWitness && !refreshReported) {
             refreshReported = true
             Log.i("ATLAS_PERF_A1", "event=refreshed pid=${android.os.Process.myPid()} grant=1")
         }
@@ -565,11 +617,16 @@ internal class PerfA1FrameProbe(private val window: android.view.Window) {
         diagnosticHandler.removeCallbacksAndMessages(null)
         diagnosticsScheduled = false
         witnessedFrames.clear()
-        choreographer.removeFrameCallback(frameCallback)
+        unregister()
+        if (debugWitness) Log.i("ATLAS_PERF_A1", "event=stopped pid=${android.os.Process.myPid()}")
     }
     fun onStarted() {
         if (!stopped) return
         stopped = false
+        if (!photosActive) {
+            reported = true
+            return
+        }
         mode = "warm"
         originElapsedNs = android.os.SystemClock.elapsedRealtimeNanos()
         witnessedFrames.clear()
@@ -589,15 +646,15 @@ internal class PerfA1FrameProbe(private val window: android.view.Window) {
         nearestMismatchAbsNs = Long.MAX_VALUE
         nearestMismatchSignedNs = 0L
         diagnosticsScheduled = false
-        choreographer.postFrameCallback(frameCallback)
+        register()
+        drawGeneration++
     }
     fun close() {
         closed = true
         diagnosticGeneration++
         diagnosticHandler.removeCallbacksAndMessages(null)
         witnessedFrames.clear()
-        choreographer.removeFrameCallback(frameCallback)
-        window.removeOnFrameMetricsAvailableListener(listener)
+        unregister()
     }
 }
 class MainActivity : ComponentActivity() {
@@ -638,14 +695,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         pickSession = savedInstanceState?.getInt(PICK_SESSION_KEY, 0) ?: 0
         if (!acceptExternalIntent(intent)) return
-        // Opt-in marker is created only by the synthetic hosted benchmark.
+        // Local numeric measurements in all builds; logs only for synthetic CI.
         // Release builds and normal debug sessions never install a listener.
-        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+        val debugWitness = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
             (android.os.Build.HARDWARE in setOf("ranchu", "goldfish") ||
                 android.os.Build.FINGERPRINT.contains("emulator")) &&
-            File(noBackupFilesDir, "atlas-perf-a1-enabled").isFile) {
-            perfA1Probe = PerfA1FrameProbe(window)
-        }
+            File(noBackupFilesDir, "atlas-perf-a1-enabled").isFile
+        perfA1Probe = PerfA1FrameProbe(window, debugWitness)
         applyAtlasSystemBars(window, resources.configuration.isNightMode())
         android.os.Trace.beginSection("atlas_activity_content")
         try {
@@ -1175,6 +1231,8 @@ private fun rememberNativePersonUris(
 
 /** Exact, testable route matching; never substitute a filename or folder display name. */
 internal fun matchesAlbumRoute(record: MediaRecord, route: AlbumRoute): Boolean {
+    // ORG-2 (#1568): a list album is matched by membership, never by path.
+    if (route.volumeName == COLLECTION_ROUTE_VOLUME) return false
     // INSIGHT-1 (#587): a Library insights type/year row reuses this route with a
     // scope in the path. One definition of the scope counts and filters.
     if (route.relativePath.startsWith(INSIGHTS_ROUTE_PREFIX)) {
@@ -1200,19 +1258,24 @@ private class RoutedAlbumSnapshot(
 
 @Composable
 private fun rememberAsyncRoutedAlbumSelection(
-    source: List<MediaRecord>, route: AlbumRoute?
+    source: List<MediaRecord>, route: AlbumRoute?,
+    /** ORG-2: members of the open list album (null while it resolves or for a folder). */
+    listMembers: Set<MediaKey>? = null
 ): RoutedAlbumSnapshot? {
     var completed by remember {
         mutableStateOf<RoutedAlbumSnapshot?>(null, referentialEqualityPolicy())
     }
-    LaunchedEffect(CatalogSourceKey(source), route) {
+    LaunchedEffect(CatalogSourceKey(source), route, listMembers) {
         completed = null
-        if (route != null) {
+        val isList = route?.volumeName == COLLECTION_ROUTE_VOLUME
+        if (route != null && (!isList || listMembers != null)) {
             val job = currentCoroutineContext()
             val selected = withContext(Dispatchers.Default) {
                 source.filterIndexed { index, item ->
                     if ((index and 511) == 0) job.ensureActive()
-                    matchesAlbumRoute(item, route)
+                    if (isList) MediaKey(item.volumeName, item.id) in listMembers!! &&
+                        route.mediaFilter.accepts(item)
+                    else matchesAlbumRoute(item, route)
                 }.also { job.ensureActive() }
             }
             job.ensureActive()
@@ -1459,7 +1522,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // Host-owned scroll state survives category and member detail navigation.
     var collectionsLandingOpen by rememberSaveable { mutableStateOf(false) }
-    val collectionsListState = rememberLazyListState()
+    val collectionsScrollStates = rememberCollectionsScrollStates()
     // Only monotonic start ticks are retained, never query text or identities.
     var peopleTabStartNs by remember { mutableLongStateOf(0L) }
     var searchTabStartNs by remember { mutableLongStateOf(0L) }
@@ -1741,9 +1804,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     SideEffect {
         if (collectionsLandingOpen && !collectionsVisited) collectionsVisited = true
     }
-    val collectionProjectionActive = (collectionsLandingOpen || collectionsVisited) && searchGrant != null
+    // Pictures may retain an old display snapshot during a grant refresh (#505).
+    // Collections names and strips must wait for the fresh grant-bound publication.
+    val collectionsGrant = currentCollectionsGrant(publishedGallery, grants, awaitingScopedRefresh)
+    val collectionProjectionActive = (collectionsLandingOpen || collectionsVisited) && collectionsGrant != null
     val collectionCards = rememberAsyncReviewedPeopleCards(
-        media, people, searchGrant.orEmpty(),
+        media, people, collectionsGrant.orEmpty(),
         active = collectionProjectionActive,
         collectionHiddenAlbums = hiddenAlbums)
     val roster = discovery.status?.people
@@ -1753,11 +1819,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var nativeFailed by remember { mutableStateOf(false) }
     LaunchedEffect(CatalogSourceKey(media), roster?.let(::CatalogSourceKey),
-        searchGrant, hiddenAlbums, albumRetryEpoch, collectionProjectionActive) {
+        collectionsGrant, hiddenAlbums, albumRetryEpoch, collectionProjectionActive) {
         nativeProjection = null
         nativeFailed = false
         if (!collectionProjectionActive) return@LaunchedEffect
-        val grant = searchGrant ?: return@LaunchedEffect
+        val grant = collectionsGrant ?: return@LaunchedEffect
         val currentRoster = roster ?: return@LaunchedEffect
         val worker = currentCoroutineContext()
         try {
@@ -1986,6 +2052,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var trashPreflightPending by remember { mutableStateOf(false) }
     val atlasScope = rememberCoroutineScope()
+    // ORG-2 (#1568): albums are lists in the ledger; folders stay files. The
+    // snapshot is fenced to the publication on screen before any record is shown.
+    val collectionsSnapshot by vm.collections.snapshot.collectAsState()
+    val listAlbums = remember(collectionsSnapshot) { albumEntries(collectionsSnapshot) }
+    val currentListAlbums = remember(collectionsSnapshot, publishedGallery) {
+        albumEntries(collectionsSnapshot?.takeIfFor(publishedGallery))
+    }
+    val albumActions = remember(vm, selectionResults) { AlbumActions(vm.collections, atlasScope, selectionResults) }
+    var addToAlbumOpen by rememberSaveable { mutableStateOf(false) }
+    var newAlbumOpen by rememberSaveable { mutableStateOf(false) }
+    var renameAlbumOpen by rememberSaveable { mutableStateOf(false) }
     fun closeDeclutter() {
         declutterFolder = null
         declutterItems = null
@@ -2276,7 +2353,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
 
-    val albumSelection = rememberAsyncRoutedAlbumSelection(sorted, albumRoute)
+    val openListUid = collectionUidOfRoute(album, albumVolume)
+    val openListAlbum: AlbumEntry? = openListUid?.let { uid -> currentListAlbums.firstOrNull { it.uid == uid } }
+    val albumSelection = rememberAsyncRoutedAlbumSelection(sorted, albumRoute, openListAlbum?.memberKeys)
     // Legacy saved folder without a volume is intentionally not selected:
     // guessing a primary volume can expose a different removable volume.
     val selectedAlbum = albumSelection?.selected
@@ -3850,10 +3929,67 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         return
     }
 
+    // ORG-2 (#1568): the album sheets. Each writes list rows only; the files stay put.
+    fun selectedRecordsOrNull(): (() -> List<MediaRecord>?) {
+        val selection = batchSelection
+        return { selection?.let { resolveBatchSelection(it, it.source) } }
+    }
+    fun endSelection() {
+        batchSelection = null
+        pendingSelectionRestore = null
+    }
+    if (addToAlbumOpen) {
+        AddToAlbumSheet(
+            albums = currentListAlbums,
+            existing = currentListAlbums.map { it.collection },
+            onAdd = { entry ->
+                addToAlbumOpen = false
+                albumActions.add(entry, selectedRecordsOrNull()) { endSelection() }
+            },
+            onCreate = { name ->
+                addToAlbumOpen = false
+                albumActions.create(name, selectedRecordsOrNull()) { endSelection() }
+            },
+            onMoveToFolder = if (Build.VERSION.SDK_INT >= 30) ({
+                addToAlbumOpen = false
+                albumPicker = AlbumTransferMode.MOVE
+            }) else null,
+            onCopyToFolder = if (Build.VERSION.SDK_INT >= 30) ({
+                addToAlbumOpen = false
+                albumPicker = AlbumTransferMode.COPY
+            }) else null,
+            onDismiss = { addToAlbumOpen = false }
+        )
+    }
+    LaunchedEffect(batchSelection == null) { if (batchSelection == null) addToAlbumOpen = false }
+    if (newAlbumOpen) {
+        AlbumNameSheet(
+            title = "New album", initial = "", confirmLabel = "Create",
+            existing = listAlbums.map { it.collection }, renaming = null,
+            onConfirm = { name ->
+                newAlbumOpen = false
+                albumActions.create(name, { emptyList() })
+            },
+            onDismiss = { newAlbumOpen = false }
+        )
+    }
+    val renaming = openListAlbum
+    if (renameAlbumOpen && renaming != null) {
+        AlbumNameSheet(
+            title = "Rename album", initial = renaming.title, confirmLabel = "Save",
+            existing = listAlbums.map { it.collection }, renaming = renaming.collection,
+            onConfirm = { name ->
+                renameAlbumOpen = false
+                if (name != renaming.title) albumActions.rename(renaming, name)
+            },
+            onDismiss = { renameAlbumOpen = false }
+        )
+    }
+
     val pickerMode = albumPicker
     if (pickerMode != null) {
         AlbumPickerScreen(
-            title = if (pickerMode == AlbumTransferMode.COPY) "Copy to album" else "Move to album",
+            title = if (pickerMode == AlbumTransferMode.COPY) "Copy to folder" else "Move to folder",
             albums = pickerAlbumCards?.albums,
             onPick = { picked ->
                 albumPicker = null
@@ -3955,11 +4091,23 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     pendingSelectionRestore = null
                                 }) else emptyList())
                         } ?: emptyList()
+                    ) + listOf(
+                        // ORG-2 (#1568): the pill's direct list action, never in More.
+                        if (openListAlbum != null) SelectionMoreAction("Remove from album",
+                            SELECTION_REMOVE_FROM_ALBUM_TAG) {
+                            val selection = batchSelection
+                            if (selection != null) albumActions.remove(openListAlbum, selection.uris) {
+                                batchSelection = null
+                                pendingSelectionRestore = null
+                            }
+                        } else SelectionMoreAction("Add to album", SELECTION_ADD_TO_ALBUM_TAG) {
+                            addToAlbumOpen = true
+                        }
                     ) + (if (Build.VERSION.SDK_INT >= 30) listOf(
-                        SelectionMoreAction("Copy to album", "atlas-selection-copy-to-album") {
+                        SelectionMoreAction("Copy to folder", "atlas-selection-copy-to-album") {
                             albumPicker = AlbumTransferMode.COPY
                         },
-                        SelectionMoreAction("Move to album", "atlas-selection-move-to-album") {
+                        SelectionMoreAction("Move to folder", "atlas-selection-move-to-album") {
                             albumPicker = AlbumTransferMode.MOVE
                         }
                     ) else emptyList())
@@ -4098,6 +4246,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         insightsOpen -> "Library insights"
                         settingsOpen -> "Settings"
                         personFilter != null -> people.firstOrNull { it.id == personFilter }?.name ?: "Person"
+                        tab == 0 && openListUid != null ->
+                            (openListAlbum ?: listAlbums.firstOrNull { it.uid == openListUid })?.title ?: "Album"
                         tab == 0 && album != null && album!!.startsWith(INSIGHTS_ROUTE_PREFIX) ->
                             insightsScopeTitle(album!!.removePrefix(INSIGHTS_ROUTE_PREFIX))
                         tab == 0 && album != null -> album!!.trimEnd('/').substringAfterLast('/')
@@ -4108,7 +4258,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     // Album detail swaps only the final count wording: Settings still
                     // hides the subtitle and pending sort/filter still say so.
                     subtitle = if (photosControls && !settingsOpen && !statusOpen) {
-                        if (albumDetailOpen && !sortPending && !albumSelectionPending)
+                        if (openListAlbum != null && !sortPending && !albumSelectionPending)
+                            // C1/C5: count in words, then one quiet note for members not on this phone.
+                            listOfNotNull(albumCountWords(visible.count { !it.isVideo }, visible.count { it.isVideo }),
+                                albumNotHereLine(openListAlbum.notHere)).joinToString(". ")
+                        else if (albumDetailOpen && !sortPending && !albumSelectionPending)
                             NumberFormat.getIntegerInstance().format(visible.size) +
                                 (if (visible.size == 1) " item" else " items")
                         else photosHeaderStatus(sortPending, albumSelectionPending, visible.size)
@@ -4128,7 +4282,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         else -> "All albums"
                     },
                     onOpenLibraryStatus = if (statusOpen || settingsOpen) null else ({ settingsOpen = true }),
-                    menuItems = if (photosControls && !settingsOpen && !statusOpen) photosHeaderMenu(
+                    menuItems = if (photosControls && !settingsOpen && !statusOpen && openListAlbum != null) listOf(
+                        // C2: Select, Rename album, Delete album (photos stay on the phone; Undo, no dialog).
+                        AtlasHeaderMenuItem("Select", "atlas-list-album-select", onClick = {
+                            if (visible.isNotEmpty() && !batchOperating)
+                                batchSelection = GalleryBatchSelection.empty(visible, publishedGallery.epoch)
+                        }),
+                        AtlasHeaderMenuItem("Rename album", "atlas-list-album-rename",
+                            onClick = { renameAlbumOpen = true }),
+                        AtlasHeaderMenuItem("Delete album", "atlas-list-album-delete",
+                            subtitle = "Photos stay on your phone",
+                            onClick = { albumActions.delete(openListAlbum) { closeAlbumRoute() } })
+                    ) else if (photosControls && !settingsOpen && !statusOpen) photosHeaderMenu(
                         timelineSelected = timelineEnabled && !originalProportions,
                         canDeclutter = canDeclutter,
                         onToggleTimeline = toggleTimeline,
@@ -4409,11 +4574,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         )
                     }
                     tab == 0 -> {
-                        LaunchedEffect(publishedGallery.epoch, CatalogSourceKey(visible)) {
-                            if (visible.isNotEmpty()) {
-                                withFrameNanos { }
-                                PerformanceSession.firstGridFrame()
-                            }
+                        DisposableEffect(perfA1Probe, albumRoute == null) {
+                            perfA1Probe?.photosActive(albumRoute == null)
+                            onDispose { perfA1Probe?.photosActive(false) }
                         }
                         // Observe the *drawn* Photos subtree, not its Compose
                         // publication. FrameMetrics must later match this vsync.
@@ -4665,7 +4828,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         if (perfA1Probe != null) {
                             Box(Modifier.fillMaxSize().drawWithContent {
                                 drawContent()
-                                if (albumRoute == null && visible.isNotEmpty() &&
+                                if (perfA1Probe.drawGeneration >= 0 &&
+                                    albumRoute == null && visible.isNotEmpty() &&
                                     publishedGallery.epoch >= 0L &&
                                     publishedGallery.showable(grants) &&
                                     (publishedGallery.fromCache || perfA1Probe.isWarm)) {
@@ -4673,7 +4837,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 }
                             }) { perfA1PhotosContent() }
                         } else {
-                            perfA1PhotosContent() // no extra layout in normal/release builds
+                            perfA1PhotosContent() // Hosts without an Activity witness
                         }
                     }
                     tab == 1 && hideAlbumsOpen -> {
@@ -4744,14 +4908,19 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val renderedAlbumFilter = albumMediaFilter
                         val reviewedRows = currentReviewedPeopleCollectionRowsOrNull(
                             collectionCards?.projection, media, renderedPeople,
-                            searchGrant, renderedHidden)
+                            collectionsGrant, renderedHidden)
                         val nativeRows = discoveryHost.currentNativeCollectionsRows(
-                            nativeProjection, media, roster, searchGrant, renderedHidden)
-                        fun actionCurrent(): Boolean =
-                            searchGrant != null && readGalleryMediaGrant(context) == renderedGrant &&
-                                vm.publishedInventory.value === renderedPublication &&
-                                renderedPublication.showable(renderedGrant) &&
-                                latestHiddenAlbums.value == renderedHidden
+                            nativeProjection, media, roster, collectionsGrant, renderedHidden)
+                        val refuse: (String) -> Unit = { reason ->
+                            Log.w("AtlasCollections", "Collections member open refused: $reason")
+                        }
+                        fun actionCurrent(): Boolean {
+                            val actual = readGalleryMediaGrant(context)
+                            val currentPublication = vm.publishedInventory.value
+                            return collectionsActionCurrent(collectionsGrant, renderedGrant, actual,
+                                renderedPublication, currentPublication, awaitingScopedRefresh,
+                                latestHiddenAlbums.value == renderedHidden, refuse)
+                        }
                         fun dateLabel(millis: Long?): String? =
                             millis?.takeIf { it > 0L }?.let {
                                 java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
@@ -4762,42 +4931,21 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 (if (count == 1) singular else plural)
                         // Select recent members by real dates, independent of category sort.
                         // Bound the combined People preview across both membership sources.
-                        val albumMembers = if (searchGrant == null) emptyList() else
+                        val albumMembers = if (collectionsGrant == null) emptyList() else
                             recentCollectionMembers(albums, 2) { it.latestAtMillis }.map { row ->
                                 CollectionLandingMember(
                                     row.locationLabel?.let { "${row.title} · $it" } ?: row.title, "Album", countLabel(row.mediaCount, "item", "items"),
                                     dateLabel(row.latestAtMillis), row.recentPhotos,
                                     onOpen = {
-                                        val liveGrant = readGalleryMediaGrant(context)
-                                        val livePublication = vm.publishedInventory.value
-                                        val liveHidden = latestHiddenAlbums.value
-                                        val grantReady = searchGrant != null
-                                        val grantUnchanged = liveGrant == renderedGrant
-                                        val publicationUnchanged = livePublication === renderedPublication
-                                        val publicationShowable = renderedPublication.showable(renderedGrant)
-                                        val hiddenUnchanged = liveHidden == renderedHidden
-                                        val albumVisible = AlbumBucketKey(
-                                            row.volumeName, row.relativePath) !in liveHidden
-                                        if (grantReady && grantUnchanged && publicationUnchanged &&
-                                            publicationShowable && hiddenUnchanged && albumVisible) {
+                                        if (actionCurrent() &&
+                                            collectionsActionCheck("albumVisible",
+                                                AlbumBucketKey(row.volumeName, row.relativePath) !in
+                                                    latestHiddenAlbums.value, refuse)) {
                                             album = row.relativePath
                                             albumVolume = row.volumeName
                                             albumSelectedFilter = renderedAlbumFilter
                                             albumReturnToAlbums = true
                                             tab = 0
-                                        } else {
-                                            // A valid physical pointer can still be refused by a
-                                            // refreshed publication or permission snapshot. Keep
-                                            // every decision predicate, not a generic no-op.
-                                            Log.w("AtlasCollections",
-                                                "album open refused: grantReady=$grantReady " +
-                                                "grantUnchanged=$grantUnchanged " +
-                                                "publicationUnchanged=$publicationUnchanged " +
-                                                "publicationShowable=$publicationShowable " +
-                                                "hiddenUnchanged=$hiddenUnchanged " +
-                                                "albumVisible=$albumVisible " +
-                                                "renderedEpoch=${renderedPublication.epoch} " +
-                                                "liveEpoch=${livePublication.epoch}")
                                         }
                                     })
                             }
@@ -4806,12 +4954,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 row.name, "Person", countLabel(row.accessiblePhotos, "photo", "photos"),
                                 dateLabel(row.latestAtMillis), row.photos,
                                 onOpen = {
-                                    if (actionCurrent() && vm.people.value === renderedPeople &&
-                                        currentReviewedPeopleCollectionRowsOrNull(
-                                            collectionCards?.projection, media, renderedPeople,
-                                            searchGrant, latestHiddenAlbums.value)?.any {
-                                                it.personId == row.personId
-                                            } == true) {
+                                    if (actionCurrent() &&
+                                        collectionsActionCheck("peopleIdentical",
+                                            vm.people.value === renderedPeople, refuse) &&
+                                        collectionsActionCheck("reviewedMemberPresent",
+                                            currentReviewedPeopleCollectionRowsOrNull(
+                                                collectionCards?.projection, media, renderedPeople,
+                                                collectionsGrant, latestHiddenAlbums.value)?.any {
+                                                    it.personId == row.personId
+                                                } == true, refuse)) {
                                         personBwFolderOnly = false
                                         personEntryStartNs = android.os.SystemClock.elapsedRealtimeNanos()
                                         personFilter = row.personId
@@ -4824,35 +4975,47 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 dateLabel(row.latestAtMillis), row.photos,
                                 onOpen = {
                                     if (actionCurrent() &&
-                                        discoveryHost.currentNativeCollectionsRows(
-                                            nativeProjection, media, roster, searchGrant,
-                                            latestHiddenAlbums.value)?.any { it.person == row.person } == true) {
+                                        collectionsActionCheck("nativeMemberPresent",
+                                            discoveryHost.currentNativeCollectionsRows(
+                                                nativeProjection, media, roster, collectionsGrant,
+                                                latestHiddenAlbums.value)?.any { it.person == row.person } == true,
+                                            refuse)) {
                                         nativePersonAlbum = NativePersonAlbumRequest(row.person, row.name)
                                         tab = 2
                                     }
                                 })
                         }
+                        val collectionAccess = when {
+                            !grants.hasAny -> CollectionAccess.OFF
+                            grants.selected && !grants.images -> CollectionAccess.PARTIAL
+                            else -> CollectionAccess.FULL
+                        }
+                        val collectionLoad = when {
+                            collectionsGrant == null && failedInventoryEpoch >= awaitingScopedRefresh &&
+                                failedInventoryEpoch >= renderedPublication.epoch -> CollectionLoad.FAILED
+                            collectionsGrant == null -> CollectionLoad.LOADING
+                            albumFailed.value || (nativeFailed && nativeRows == null) ->
+                                CollectionLoad.FAILED
+                            albumsLoading || (renderedPeople.isNotEmpty() && reviewedRows == null) ||
+                                (roster != null && nativeRows == null) -> CollectionLoad.LOADING
+                            else -> CollectionLoad.READY
+                        }
                         CollectionsLanding(
                             members = recentCollectionMembers(importedMembers + nativeMembers, 4) { it.first }
                                 .map { it.second } + albumMembers,
-                            access = when {
-                                searchGrant == null -> CollectionAccess.OFF
-                                grants.selected && !grants.images -> CollectionAccess.PARTIAL
-                                else -> CollectionAccess.FULL
-                            },
-                            load = when {
-                                albumFailed.value || (nativeFailed && nativeRows == null) ->
-                                    CollectionLoad.FAILED
-                                albumsLoading || (renderedPeople.isNotEmpty() && reviewedRows == null) ||
-                                    (roster != null && nativeRows == null) -> CollectionLoad.LOADING
-                                else -> CollectionLoad.READY
-                            },
-                            listState = collectionsListState,
+                            access = collectionAccess,
+                            load = collectionLoad,
+                            listState = collectionsScrollStates.forContent(
+                                collectionAccess != CollectionAccess.OFF &&
+                                    collectionLoad == CollectionLoad.READY),
                             onCategory = onSelectCollectionsSection,
                             onSettings = { settingsOpen = true },
                             onPhotoDna = { photoDnaOpen = true },
                             onHideAlbums = { hideAlbumsOpen = true },
-                            onRetry = { albumRetryEpoch++ },
+                            onRetry = {
+                                if (collectionsGrant == null) requestScopedRefresh(grants)
+                                else albumRetryEpoch++
+                            },
                             onRequestAccess = { permissionLauncher.launch(necessaryPermissions()) }
                         ) { record, modifier ->
                             Box(modifier.clearAndSetSemantics {}) {
@@ -4912,7 +5075,28 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     coverSession = AlbumCoverPageSession.start(
                                         media, publishedGallery.epoch, route)
                                 }
-                            }
+                            },
+                            // ORG-2 (#1568): Albums (lists) first, then the Folders heading.
+                            leadingCount = albumsHomeLeadingCount(listAlbums),
+                            leadingItems = {
+                                albumsHomeLeadingItems(
+                                    albums = listAlbums,
+                                    onOpen = { entry ->
+                                        album = collectionRoutePath(entry.uid)
+                                        albumVolume = COLLECTION_ROUTE_VOLUME
+                                        albumSelectedFilter = AlbumMediaFilter.ALL
+                                        albumReturnToAlbums = true
+                                        tab = 0
+                                    },
+                                    onNewAlbum = { newAlbumOpen = true },
+                                    // Covers only from the snapshot fenced to this publication.
+                                    coverRenderer = { record, modifier ->
+                                        if (currentListAlbums.isNotEmpty()) MediaPreview(record, modifier, ContentScale.Crop, 512)
+                                    }
+                                )
+                            },
+                            onNewAlbum = { newAlbumOpen = true },
+                            columnsMinSize = albumsHomeColumnsMinSize()
                         )
                     }
                     tab == 3 -> {

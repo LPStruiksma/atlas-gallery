@@ -13,7 +13,10 @@ const declared = readFileSync('scripts/ui-evidence.d/515-albums.txt', 'utf8');
 assert.match(albums, /coverRenderer\(album\.coverMedia, Modifier\.fillMaxSize\(\)\)/);
 assert.match(albums, /albumPinRank\(album\.title\)/);
 assert.match(albums, /onReorderAlbums\?\.invoke\(moveUnpinnedAlbum/);
-assert.match(albums, /GridCells\.Adaptive\(minSize = 96\.dp\)/);
+// ORG-2 (#1568): the minimum stays 96 dp (three across on an S24+) and only
+// drops to two columns at large font scales (albumsHomeColumnsMinSize).
+assert.match(albums, /GridCells\.Adaptive\(minSize = columnsMinSize\)/);
+assert.match(albums, /columnsMinSize: Dp = 96\.dp/);
 assert.match(albums, /horizontalArrangement = Arrangement\.spacedBy\(12\.dp\)/);
 assert.match(albums, /val coverCorner = RoundedCornerShape\(AtlasSpace\.CoverCorner\)/);
 assert.match(albums, /style = MaterialTheme\.typography\.titleSmall/);
