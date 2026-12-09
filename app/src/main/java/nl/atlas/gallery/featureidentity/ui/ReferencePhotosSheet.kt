@@ -193,7 +193,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.NamingStep(pick: Swap
         }, modifier = Modifier.weight(1f).testTag("swap-name-field"),
             placeholder = { Text("Name this person") }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = machine::pickDone))
+            keyboardActions = KeyboardActions(onDone = { machine.pickDone() }))
         Spacer(Modifier.width(8.dp))
         Button(machine::pickDone, Modifier.heightIn(min = 48.dp).testTag("swap-name-done")) { Text("Done") }
     }
