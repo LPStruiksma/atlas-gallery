@@ -2815,6 +2815,44 @@ class FaceIndexStore(
     }
 
     /**
+     * SWAP-L1 (#1531): the published faces of [person] under [epoch], gated
+     * like [peopleReview] (null while revoked, superseded or not servable),
+     * without building the whole-library cluster state. Swap person needs at
+     * most a few faces of one person; [peopleReview] reads every face of a
+     * 263k-face library for that (132 s on the API 35 emulator, #1546
+     * witness). Confirmed and auto-added faces follow the same model and
+     * processed-source fences as [personMedia]. Under [servable] the
+     * `people_matched` rows are current (see [servable]). Call from IO.
+     */
+    fun personFaces(epoch: String, person: PersonKey): StoredPersonFaces? =
+        authorizedEmbeddingRead(epoch, null) { db, version ->
+            if (!servable(db)) return@authorizedEmbeddingRead null
+            fun uids(sql: String, args: Array<String>): List<String> {
+                meteredStatements++
+                return db.rawQuery(sql, args).use { c ->
+                    buildList { while (c.moveToNext()) { meteredRowsRead++; add(c.getString(0)) } }
+                }
+            }
+            val confirmed = uids("""SELECT p.face_uid FROM people_confirmed p
+                JOIN embeddings e ON e.face_uid=p.face_uid AND e.model_version=?1
+                JOIN faces f ON f.face_uid=p.face_uid
+                JOIN catalog c ON c.media_key=f.media_key AND c.state='processed'
+                    AND c.revision=e.source_revision
+                WHERE p.person_key=?2 ORDER BY p.face_uid""", arrayOf(version, person.value))
+            val auto = uids("""SELECT pm.face_uid FROM people_matched pm
+                JOIN embeddings e ON e.face_uid=pm.face_uid AND e.model_version=?1
+                JOIN faces f ON f.face_uid=pm.face_uid
+                JOIN catalog c ON c.media_key=f.media_key AND c.state='processed'
+                    AND c.revision=e.source_revision
+                WHERE pm.person_key=?2
+                    AND NOT EXISTS (SELECT 1 FROM people_confirmed p WHERE p.face_uid=pm.face_uid)
+                ORDER BY pm.face_uid""", arrayOf(version, person.value))
+            val rejected = uids("SELECT face_uid FROM people_rejected WHERE person_key=?1",
+                arrayOf(person.value)).toHashSet()
+            StoredPersonFaces(confirmed, auto, rejected)
+        }
+
+    /**
      * #551 person page: the processed photo or video that holds each of
      * [faces] (native face UIDs) under the active epoch and model, keyed by
      * face UID. A face whose media is not processed at the embedding's source
