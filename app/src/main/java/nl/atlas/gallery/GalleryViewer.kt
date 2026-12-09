@@ -1099,7 +1099,11 @@ private fun GalleryViewerSnapshot(
             val showTrash = showFavourite && onTrashed != null
             val actionCount = listOf(showFavourite, showEdit, showShare, showTrash).count { it }
             val slabWidth = if (actionCount > 0) 8.dp + (VIEWER_TARGET + VIEWER_TARGET_GAP) * actionCount else 0.dp
-            val stripWidth = if (landscapeChrome) (maxWidth - 24.dp - slabWidth).coerceAtLeast(0.dp)
+            val transportWidth = if (landscapeChrome && current.isVideo) 156.dp else 0.dp
+            // BoxWithConstraints is already inside safeDrawing horizontal insets.
+            // Reserve the measured available width for every control before the strip.
+            val stripWidth = if (landscapeChrome)
+                (maxWidth - 24.dp - slabWidth - transportWidth).coerceAtLeast(0.dp)
                 else maxWidth
             ViewerChromeBand(landscapeChrome, Modifier.fillMaxWidth().then(
                 if (landscapeChrome) Modifier.padding(horizontal = 8.dp, vertical = 8.dp) else Modifier)) {
@@ -1198,6 +1202,20 @@ private fun GalleryViewerSnapshot(
                         thumbnailPixels = STRIP_THUMB_PIXELS
                     )
                 }
+            }
+            if (landscapeChrome && current.isVideo) {
+                // The same bottom band owns transport and the frame scrubber;
+                // no second 82 dp elevated row obscures the playing video.
+                ViewerVideoCompactRow(
+                    playing = videoScrubBridge.playing,
+                    positionMs = videoScrubBridge.positionMs,
+                    durationMs = videoScrubBridge.durationMs,
+                    enabled = videoScrubBridge.uri == current.uri,
+                    onTogglePlay = { videoScrubBridge.togglePlay() },
+                    onSaveFrame = { saveVideoFrame(current,
+                        videoScrubBridge.livePositionMs().coerceAtLeast(0L)) },
+                    modifier = Modifier.width(transportWidth)
+                )
             }
             if (landscapeChrome) Spacer(Modifier.width(8.dp))
             else Spacer(Modifier.height(10.dp))
@@ -3220,13 +3238,14 @@ internal fun VideoPage(
         Box(Modifier.fillMaxSize().pointerInput(uri) {
             detectTapGestures(onTap = { onToggleChrome() })
         })
-        AnimatedVisibility(chromeVisible,
+        val separateVideoControls = scrubBridge == null ||
+            androidx.compose.ui.platform.LocalConfiguration.current.orientation !=
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        AnimatedVisibility(chromeVisible && separateVideoControls,
             modifier = Modifier.align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(
                     WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .padding(start = 14.dp, end = 14.dp,
-                    bottom = if (androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
-                        android.content.res.Configuration.ORIENTATION_LANDSCAPE) 82.dp else 164.dp),
+                .padding(start = 14.dp, end = 14.dp, bottom = 164.dp),
             enter = CHROME_ENTER, exit = CHROME_EXIT
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
