@@ -1,0 +1,84 @@
+name: Disposable MediaStore probe
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/media-probe-ci.yml'
+      - 'scripts/media-probe-ci/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: media-probe-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  media-probe:
+    name: MediaStore probe API ${{ matrix.api }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 33, 35]
+    env:
+      PROBE_API: ${{ matrix.api }}
+      PROBE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Record source identity
+        run: |
+          mkdir -p media-probe-evidence
+          git rev-parse HEAD | tee media-probe-evidence/source.txt
+          test "$(git rev-parse HEAD)" = "$PROBE_HEAD"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - name: Install SDK and exact image package
+        run: |
+          set -euxo pipefail
+          sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' "system-images;android-${PROBE_API};default;x86_64" 2>&1 | tee media-probe-evidence/sdk-install.txt
+          cp "$ANDROID_HOME/system-images/android-${PROBE_API}/default/x86_64/source.properties" media-probe-evidence/image.properties
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Ensure fixture encoder is available
+        run: |
+          set -euxo pipefail
+          {
+            if ! command -v ffmpeg >/dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends ffmpeg
+            fi
+            ffmpeg -version
+          } 2>&1 | tee media-probe-evidence/fixture-encoder.txt
+      - name: Build temporary comparison APK and probe APKs
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee media-probe-evidence/atlas-build.txt
+          bash scripts/media-probe-ci/build.sh 2>&1 | tee media-probe-evidence/probe-build.txt
+      - name: Enable KVM
+        run: bash scripts/ci_enable_kvm.sh
+      - name: Run bounded synthetic probe
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash scripts/media-probe-ci/run.sh
+      - name: Upload evidence only (never APKs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: media-probe-api-${{ matrix.api }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: media-probe-evidence/
+          if-no-files-found: error
+          retention-days: 7

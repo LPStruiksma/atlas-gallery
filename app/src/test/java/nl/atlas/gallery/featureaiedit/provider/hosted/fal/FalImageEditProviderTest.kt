@@ -29,6 +29,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 import java.util.Base64
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -77,10 +78,11 @@ private class FalHarness(val queue: FakeFalQueue = FakeFalQueue()) : AutoCloseab
         key: String? = FAKE_KEY,
         model: FalModel = FalModel.forEndpoint(queue.app),
         timing: FalTiming = FalTiming(pollWaitMs = 50, statusIntervalMs = 10, connectTimeoutMs = 1_000,
-            readTimeoutMs = 2_000, callTimeoutMs = 5_000, jobTimeoutMs = 10_000)
+            readTimeoutMs = 2_000, callTimeoutMs = 5_000, jobTimeoutMs = 10_000),
+        executor: Executor? = null
     ) = FalImageEditProvider(
         model = model, apiKey = { key }, images = loader, outputDirectory = output,
-        exchange = TransportFalExchange(server.transport()), timing = timing
+        exchange = TransportFalExchange(server.transport()), timing = timing, executor = executor
     )
 
     fun calls(method: String) = server.requests.filter { it.method == method }
@@ -107,8 +109,79 @@ private fun request(
 
 class FalImageEditProviderContractTest : ImageEditProviderContract() {
     private val harnesses = mutableListOf<FalHarness>()
+    private var streamingHarness: FalHarness? = null
+    private var streamingBudget = 0
+    private var streamingStartAfter = 0
+    private var streamingPending = 0
+    private var streamingStarted = false
 
     @After fun closeAll() = harnesses.forEach { it.close() }
+
+    // Match the existing fal-specific streaming test's 200 x 50 ms bounded wait.
+    // Starting the real worker only after an observed Pending makes that observation
+    // independent of whether the caller or worker is scheduled first.
+    override fun streamCancellableFixture(onEvent: (JobSnapshot) -> Unit): EditOutcome =
+        streamWithDeferredWorker(maxPolls = 200, startAfterPending = 1, onEvent = onEvent)
+
+    private fun streamWithDeferredWorker(
+        maxPolls: Int,
+        startAfterPending: Int,
+        onEvent: (JobSnapshot) -> Unit
+    ): EditOutcome {
+        val h = FalHarness(cancellableQueue()).also { harnesses.add(it) }
+        streamingHarness = h
+        streamingBudget = maxPolls
+        streamingStartAfter = startAfterPending
+        streamingPending = 0
+        streamingStarted = false
+        var task: Runnable? = null
+        val job = h.provider(executor = Executor { task = it }).submit(request())
+        return job.stream(maxPolls = maxPolls) { event ->
+            onEvent(event)
+            if (event is JobSnapshot.Pending && ++streamingPending == startAfterPending) {
+                val worker = checkNotNull(task)
+                task = null
+                streamingStarted = true
+                Thread(worker, "fal-contract-deferred-worker").apply { isDaemon = true; start() }
+            }
+        }
+    }
+
+    override fun streamingFixtureTrace(): String {
+        val h = checkNotNull(streamingHarness)
+        val requests = synchronized(h.server.requests) {
+            h.server.requests.map { "${it.method} ${it.host}${it.path}" }
+        }
+        return "maxPolls=$streamingBudget startAfterPending=$streamingStartAfter " +
+            "pending=$streamingPending workerStarted=$streamingStarted requests=$requests"
+    }
+
+    @Test fun streamingBudgetSurvivesControlledWorkerSchedulingDelay() {
+        // Withhold the worker until seven Pending observations. Six polls must time out
+        // before any provider I/O; no sleep or host scheduling assumption decides this case.
+        val shortEvents = mutableListOf<JobSnapshot>()
+        val short = streamWithDeferredWorker(maxPolls = 6, startAfterPending = 7) { shortEvents.add(it) }
+        val shortTrace = "outcome=$short events=$shortEvents ${streamingFixtureTrace()}"
+        assertEquals(shortTrace, EditOutcome.Failed(FailureKind.TIMEOUT, retryable = true), short)
+        assertEquals(shortTrace, List(6) { JobSnapshot.Pending() } + JobSnapshot.Completed(short), shortEvents)
+        assertFalse(shortTrace, streamingStarted)
+        assertTrue(shortTrace, checkNotNull(streamingHarness).server.requests.isEmpty())
+
+        // Same actual fal queue and delayed worker, but a success budget that can reach it.
+        val events = mutableListOf<JobSnapshot>()
+        val result = streamWithDeferredWorker(maxPolls = 200, startAfterPending = 7) { events.add(it) }
+        val trace = "outcome=$result events=$events ${streamingFixtureTrace()}"
+        assertTrue(trace, result is EditOutcome.Success)
+        assertTrue(trace, events.take(7).size == 7 && events.take(7).all { it is JobSnapshot.Pending })
+        assertEquals(trace, 1, events.count { it is JobSnapshot.Completed })
+        assertEquals(trace, JobSnapshot.Completed(result), events.last())
+        val h = checkNotNull(streamingHarness)
+        assertTrue(trace, h.calls("GET").count { it.path.endsWith("/status") } >= 3)
+        assertTrue(trace, h.calls("PUT").isEmpty())
+    }
+
+    private fun cancellableQueue() =
+        FakeFalQueue(statuses = listOf("IN_QUEUE", "IN_PROGRESS", "COMPLETED"), statusDelayMs = 60)
 
     override fun providerFor(fixture: Fixture): ImageEditProvider {
         val queue = when (fixture) {
@@ -118,7 +191,7 @@ class FalImageEditProviderContractTest : ImageEditProviderContract() {
             })
             Fixture.FAILURE -> FakeFalQueue(submit = { FakeResponse(200, dropConnection = true) })
             Fixture.SLOW_ASYNC -> FakeFalQueue(statuses = listOf("IN_QUEUE"))
-            Fixture.CANCELLABLE_ASYNC -> FakeFalQueue(statuses = listOf("IN_QUEUE", "IN_PROGRESS", "COMPLETED"), statusDelayMs = 60)
+            Fixture.CANCELLABLE_ASYNC -> cancellableQueue()
         }
         return FalHarness(queue).also { harnesses.add(it) }.provider()
     }

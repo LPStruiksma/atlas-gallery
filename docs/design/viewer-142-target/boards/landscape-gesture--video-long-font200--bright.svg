@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="832" height="384" viewBox="0 0 832 384" font-family="Inter, Arial, sans-serif">
+<title>Composed landscape-gesture bright media, chrome shown</title>
+<g transform="translate(0.0,0.0) scale(1.0)">
+<rect width="832.0" height="384.0" fill="#000"/>
+<rect width="832.0" height="384.0" fill="#F5F7FF"/>
+<path d="M0 207.36 L149.76 107.52 L282.88 199.68 L465.92 76.8 L648.96 192.0 L832.0 119.04 V384.0 H0 Z" fill="#6D86B5"/>
+<rect y="222.72" width="832.0" height="161.28" fill="#8CC8E8"/>
+<circle cx="648.96" cy="84.48" r="26.88" fill="#FFD35A"/>
+<rect x="391.04" y="115.2" width="29.12" height="122.88" fill="#F6F0E8"/>
+<path d="M378.56 119.04 L420.16 119.04 L399.36 92.16 Z" fill="#C43A47"/>
+<path d="M183.04 261.12 l0 -61.44 l58.24 61.44 Z" fill="#FFF" opacity=".92"/>
+<path d="M565.76 261.12 l0 -61.44 l58.24 61.44 Z" fill="#FFF" opacity=".92"/>
+<rect x="16.64" y="184.32" width="183.04" height="18" rx="9" fill="#000" opacity=".65"/>
+<text x="108.16" y="196.32" text-anchor="middle" font-size="10" fill="#FFF">SYNTHETIC VIDEO · 00:42</text>
+<rect width="832.0" height="92.18" fill="#000" opacity="0.35"/>
+<rect x="56.44" y="32.18" width="40.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="654.13" y="32.18" width="136.0" height="40.0" rx="20.0" fill="#14152A" opacity="0.8"/>
+<rect x="734.13" y="116.0" width="56.0" height="224.0" rx="24.0" fill="#3448E0"/>
+<rect x="181.87" y="26.18" width="468.26" height="52.0" rx="6" fill="#000" opacity="0.6"/>
+<text x="416.0" y="60.18" text-anchor="middle" fill="#F2F3F8" font-size="30.0">20 November 2026 at 14:3…</text>
+<rect x="363.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+<rect x="360.78" y="277.5" width="49.0" height="61.0" rx="10.5" fill="none" stroke="#000" stroke-width="1.0"/>
+<rect x="362.28" y="279.0" width="46.0" height="58.0" rx="9.0" fill="none" stroke="#FFF" stroke-width="2.0"/>
+<circle cx="385.28" cy="272.0" r="5.0" fill="#000"/>
+<circle cx="385.28" cy="272.0" r="4.0" fill="#8C9BFF"/>
+<rect x="411.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="459.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+<rect x="507.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="555.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+<rect x="603.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="651.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+<rect x="315.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="267.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+<rect x="219.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="171.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+<rect x="123.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#000000"/>
+<rect x="75.28" y="280.0" width="44.0" height="56.0" rx="8.0" fill="#FFFFFF"/>
+<rect x="234.12" y="226.0" width="350.33" height="4" fill="#ECEDF0" opacity="0.6"/>
+<circle cx="374.25" cy="228.0" r="8" fill="#ECEDF0"/>
+<rect x="100.44" y="208.0" width="121.68" height="40.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="161.28" y="237.8" text-anchor="middle" fill="#F2F3F8" font-size="28.0">0:33:30</text>
+<rect x="596.45" y="208.0" width="121.68" height="40.0" rx="4" fill="#000" opacity="0.6"/>
+<text x="657.29" y="237.8" text-anchor="middle" fill="#F2F3F8" font-size="28.0">1:23:45</text>
+<circle cx="76.44" cy="228.0" r="20" fill="#14152A" opacity="0.8"/>
+</g>
+</svg>

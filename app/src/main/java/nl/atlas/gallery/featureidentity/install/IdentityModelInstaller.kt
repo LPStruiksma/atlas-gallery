@@ -2,6 +2,7 @@ package nl.atlas.gallery.featureidentity.install
 
 import android.content.Context
 import android.os.StatFs
+import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -9,6 +10,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,9 +19,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.featureaiedit.network.HttpsModelFetcher
 import nl.atlas.gallery.featureidentity.local.IdentityModelManifest
 import nl.atlas.gallery.featureidentity.local.IdentityModelStore
@@ -44,6 +50,7 @@ class IdentityModelInstaller private constructor(
         const val OUTPUT_FAILURE = "failure"
         private const val PREFS = "identity_model_installer"
         private const val DISMISSED = "dismissed_work"
+        private const val LOG_TAG = "AtlasModelInstall"
 
         @Volatile private var instance: IdentityModelInstaller? = null
 
@@ -114,19 +121,60 @@ class IdentityModelInstaller private constructor(
         scope.launch(Dispatchers.IO) { startNow() }
     }
 
-    private fun startNow() {
+    /**
+     * #1203: the setup sheet's Download / Try again. Starts (or joins) the unique install work
+     * after the user's tap and blocks until that run settles ([InstallProgress.settled]),
+     * passing each state on. Follows the exact work id it enqueued, so an earlier failed or
+     * dismissed run cannot end the wait at once. The work itself is WorkManager's: leaving the
+     * sheet (or interrupting this thread) does not stop the download. Run off the main thread.
+     */
+    fun startAndAwait(onState: (InstallState) -> Unit): InstallState = try {
+        awaitRun(onState).also {
+            // The sheet shows one generic line; keep the exact outcome where seats can read it.
+            if (it != InstallState.Installed) Log.w(LOG_TAG, "setup run settled as $it")
+        }
+    } catch (e: Exception) {
+        Log.w(LOG_TAG, "setup run threw", e)
+        throw e
+    }
+
+    private fun awaitRun(onState: (InstallState) -> Unit): InstallState {
+        val id = startNow() ?: return install(context, entries).let { set ->
+            when {
+                set.blocked() -> InstallState.Blocked
+                set.installed() -> InstallState.Installed
+                else -> refused.value?.let { InstallState.Failed(it) } ?: InstallState.NotInstalled
+            }
+        }
+        return runBlocking {
+            workManager.getWorkInfoByIdFlow(id)
+                .map { info ->
+                    val set = install(context, entries)
+                    InstallStateMapper.map(info?.let(::snapshot), set.blocked(), set.installed(), set.doneBytes(), set.totalBytes)
+                }
+                .onEach { onState(it) }
+                .first { InstallProgress.settled(it) }
+                .also { diskTick.value++ }
+        }
+    }
+
+    /** The id of the unique work now queued or running for this set, or null when nothing was started. */
+    private fun startNow(): UUID? {
         val set = install(context, entries)
-        if (set.blocked() || set.installed()) { refused.value = null; diskTick.value++; return }
-        if (!set.enoughSpace()) { refused.value = InstallFailure.NOT_ENOUGH_SPACE; return }
+        if (set.blocked() || set.installed()) { refused.value = null; diskTick.value++; return null }
+        if (!set.enoughSpace()) { refused.value = InstallFailure.NOT_ENOUGH_SPACE; return null }
         refused.value = null
         prefs.edit().remove(DISMISSED).apply()
-        val request = OneTimeWorkRequestBuilder<IdentityModelInstallWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-            .addTag(workName)
-            .build()
-        workManager.enqueueUniqueWork(workName, ExistingWorkPolicy.KEEP, request)
+        // KEEP joins a queued or running install; a finished one is replaced by a new run.
+        workManager.enqueueUniqueWork(workName, ExistingWorkPolicy.KEEP, request()).result.get()
+        return latestInfo()?.id
     }
+
+    private fun request() = OneTimeWorkRequestBuilder<IdentityModelInstallWorker>()
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+        .addTag(workName)
+        .build()
 
     /**
      * The user's Cancel, whether the work is queued (waiting for a connection or a retry), running

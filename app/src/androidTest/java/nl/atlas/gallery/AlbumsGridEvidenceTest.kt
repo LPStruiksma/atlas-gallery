@@ -57,7 +57,7 @@ class AlbumsGridEvidenceTest {
         waitForAlbumsStage("Albums navigation") {
             compose.onAllNodes(hasTestTag("atlas-nav-albums")).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         // LazyVerticalGrid exposes only composed cards. The old two-column
         // baseline may expose three or four, while the candidate must expose
         // six; that viewport assertion remains strict for the proposed UI.

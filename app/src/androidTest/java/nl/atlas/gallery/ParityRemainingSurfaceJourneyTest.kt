@@ -62,12 +62,15 @@ abstract class ParityRemainingSurfaceJourney(private val dark: Boolean) {
                 durationMillis = 400L
             )
         }
+        // BRAND-L8 (#661): the LARGE stop is real-shape day rows, not 3 square columns.
         compose.waitUntil(30_000L) {
-            compose.onAllNodesWithTag("atlas-timeline-grid").fetchSemanticsNodes().any {
-                it.config.getOrNull(SemanticsProperties.StateDescription) == "3 columns"
+            compose.onAllNodesWithTag("atlas-ratio-gallery").fetchSemanticsNodes().any {
+                it.config.getOrNull(SemanticsProperties.StateDescription) == "Large rows, real shape"
             }
         }
-        grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "3 columns"))
+        compose.waitForNode(SemanticsMatcher("ratio tile") { node ->
+            node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("atlas-ratio-media-") == true
+        })
         compose.waitForIdle()
         saveUiEvidence("parity-24-pinch-large-$mode.png")
     }

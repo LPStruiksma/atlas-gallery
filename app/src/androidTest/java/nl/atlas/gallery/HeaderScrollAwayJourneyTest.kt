@@ -46,7 +46,7 @@ class HeaderScrollAwayJourneyTest {
         waitFor(hasTestTag("atlas-timeline-grid"))
         hideThenReveal("atlas-timeline-grid", "photos", "atlas-photos-sort", hasCountLine = true)
 
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         waitFor(hasTestTag("atlas-album-card") and
             hasText("ATLAS-Scroll-Fixture", substring = true))
         hideThenReveal("atlas-album-grid", "albums", "atlas-album-sort", hasCountLine = false)

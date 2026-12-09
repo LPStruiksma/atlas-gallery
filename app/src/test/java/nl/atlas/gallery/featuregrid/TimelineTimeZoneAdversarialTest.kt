@@ -2,8 +2,10 @@ package nl.atlas.gallery.featuregrid
 
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.junit.Assert.*
 import org.junit.Test
@@ -89,14 +91,21 @@ class TimelineTimeZoneAdversarialTest {
         val utc = index(source, TimelineSort.NEWEST, GridDensity.MEDIUM,
             ZoneOffset.UTC, Locale.UK,
             Clock.fixed(Instant.parse("2027-01-04T00:00:00Z"), ZoneOffset.UTC))
+        val dutchLocale = Locale.forLanguageTag("nl-NL")
         val dutch = index(source, TimelineSort.NEWEST, GridDensity.MEDIUM,
-            ZoneId.of("Europe/Amsterdam"), Locale.forLanguageTag("nl-NL"),
+            ZoneId.of("Europe/Amsterdam"), dutchLocale,
             Clock.fixed(Instant.parse("2027-01-04T00:00:00Z"), ZoneOffset.UTC))
         assertEquals(listOf("header:DAY:2027-01-01", "header:DAY:2026-12-31"),
             amsterdam.headers.map { it.header.stableKey })
         assertEquals(listOf("1 Jan", "31 Dec 2026"), amsterdam.headers.map { it.header.label })
         assertEquals(listOf("header:DAY:2026-12-31"), utc.headers.map { it.header.stableKey })
-        assertEquals(listOf("1 jan.", "31 dec. 2026"), dutch.headers.map { it.header.label })
+        // JDK locale data may differ in month abbreviation punctuation. Use fixed
+        // calendar dates, explicit locale and patterns as an independent oracle.
+        val expectedDutch = listOf(
+            LocalDate.of(2027, 1, 1).format(DateTimeFormatter.ofPattern("d MMM", dutchLocale)),
+            LocalDate.of(2026, 12, 31).format(DateTimeFormatter.ofPattern("d MMM yyyy", dutchLocale))
+        )
+        assertEquals(expectedDutch, dutch.headers.map { it.header.label })
         assertEquals(listOf(1, 3), source.indices.map(amsterdam::entryForMedia))
     }
 

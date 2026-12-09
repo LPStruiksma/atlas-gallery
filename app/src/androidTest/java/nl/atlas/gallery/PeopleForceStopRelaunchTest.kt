@@ -229,7 +229,7 @@ class PeopleForceStopRelaunchTest {
         waitFor("six synthetic photos in gallery") {
             vm.publishedInventory.value.items.count { it.id in specs } == PHOTOS
         }
-        compose.onNodeWithTag("atlas-nav-people").performClick()
+        compose.openPeopleSection()
         waitFor("People tab") { has("atlas-people-home") }
         waitFor("Discover faces") {
             compose.onAllNodesWithText("Discover faces").fetchSemanticsNodes().isNotEmpty()
@@ -265,8 +265,8 @@ class PeopleForceStopRelaunchTest {
         // check until the named person shows. A restored library must never
         // pass through "No people" / "Discover faces", and must not take long.
         val launched = SystemClock.elapsedRealtime()
-        waitFor("navigation bar") { has("atlas-nav-people") }
-        compose.onNodeWithTag("atlas-nav-people").performClick()
+        waitFor("navigation bar") { has("atlas-nav-albums") }
+        compose.openPeopleSection()
         val seen = linkedSetOf<String>()
         try {
             compose.waitUntil(FIRST_PEOPLE_MS) {
@@ -283,6 +283,7 @@ class PeopleForceStopRelaunchTest {
         android.util.Log.i("ATLAS_RELAUNCH31", "people_first_named_ms=$shownMs seen=$seen")
         assertTrue("People showed a not-started state after relaunch: $seen", seen.isEmpty())
         // Settings straight after: the restored scan state, never "Restoring…".
+        val settingsStarted = SystemClock.elapsedRealtime()
         compose.onNodeWithTag("atlas-header-more").performClick()
         waitFor("Settings action") { has("atlas-library-status") }
         compose.onNodeWithTag("atlas-library-status").performClick()
@@ -290,11 +291,13 @@ class PeopleForceStopRelaunchTest {
         assertTrue("Settings still restoring once People showed",
             compose.onAllNodesWithText("Restoring…").fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithText("Unavailable").fetchSemanticsNodes().isEmpty())
+        android.util.Log.i("ATLAS_READINESS1045",
+            "people_ms=$shownMs settings_ms=${SystemClock.elapsedRealtime() - settingsStarted}")
         compose.onNodeWithTag("atlas-header-back").performClick()
         // Back lands on People: captureLibrary opens Photos itself and checks the
         // grid is not replaced by the first-time inventory spinner.
         captureLibrary("after")
-        compose.onNodeWithTag("atlas-nav-people").performClick()
+        compose.openPeopleSection()
         waitFor("named People after a new process") { has("atlas-native-person-album") }
         val epoch = drainFaceScan()
         val scanner = requireNotNull(host)
@@ -382,7 +385,7 @@ class PeopleForceStopRelaunchTest {
         compose.onNodeWithTag("atlas-first-scan").assertDoesNotExist()
         compose.waitForIdle()
         saveUiEvidence("relaunch31-$phase-photos.png")
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         waitFor("Albums first frame") { has("atlas-album-card") }
         compose.waitForIdle()
         saveUiEvidence("relaunch31-$phase-albums.png")

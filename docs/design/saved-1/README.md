@@ -33,10 +33,10 @@ Render labelled **light/dark pairs** for all A–G, with at least **two 1080 × 
 |---|---|
 | A | Existing photo grid, bottom slab/sphere, expanded search with typed positive chips, **Not: Screenshots**, scope This screen/Whole library and reachable Save as album in keyboard-open overflow. Back once dismisses IME but keeps query. |
 | B | Save sheet shows readable current query summary, editable name, Cancel/Save and duplicate-name plus failed-save states. No lost query; Back not trapped. |
-| C | Collections → Albums latest-photo real-shape strips, **Saved searches** named row/count and persistent **Unsorted** row. Illustrate 0 and 1–2 assets without made-up photos or empty placeholders. |
-| D | Saved-album row opens standard photo grid with Sort/shared Search; edit query, rename and remove-saved-album confirmation **without deleting media**. |
+| C | Collections → Albums latest-photo real-shape strips, **Saved searches** named row/count and persistent **Unsorted** row. Illustrate 0 and 1–2 assets without made-up photos or empty placeholders. Counts use plain words (“38 photos in this album”, “Saved search with 184 photos”, “1,204 photos not in any album you manage”), never dot-separated metadata. Unsorted stays listed at zero (C3). |
+| D | Saved-album row opens the standard photo view at **day zoom** (justified real-aspect-ratio rows grouped by day, Sort and Zoom chips, shared Search); edit query, rename and remove-saved-album confirmation **without deleting media**. Square tiles appear only in the explicitly labelled optional month zoom (D3). A saved search with no matches stays named and says “No photos match yet.” (D4). |
 | E | Facet menu Include/Exclude; selecting Exclude makes a visible **Not:** chip. Contradictory filters show zero matches with **Clear exclusion**. Semantics: OR within positive family, AND across positive families, subtract union of excluded sets. |
-| F | Unsorted = media in **no user-managed album**, regardless of camera folder. Adding to a manual album removes the result from virtual Unsorted without moving the file. |
+| F | Unsorted = media in **no user-managed album**, regardless of camera folder. Its detail uses the same day-zoom rows. Adding to a manual album removes the result from virtual Unsorted without moving the file. At zero it reads “All your available photos are in albums.” with Back and Browse Pictures at ≥48 dp (F3); this is distinct from an empty saved search (D4). |
 | G | Concrete state strips: indexing with held sphere/count, permission or index unavailable with Retry, 10k+ count, 200% text/long name, TalkBack reading order, RTL, reduced-motion. |
 
 ## Observed references versus Atlas proposals (decision record, 2026-11-21)
@@ -51,7 +51,7 @@ Render labelled **light/dark pairs** for all A–G, with at least **two 1080 × 
 
 ## Deliverable and validation ledger
 
-- [`saved-1-search-albums.png`](saved-1-search-albums.png): the board, 3480 × 10976 px, 256-colour PNG. Two full-scale 1080 × 2340 frames (A light at 100%, B1 dark at 200%) and 30 half-size frames: every panel A–G in light and dark (A, B1 duplicate name, B2 failed save, C1 Albums then Saved searches, C2 scrolled to Unsorted, D1 saved album with menu, D2 remove confirmation, E1 Include/Exclude/Remove, E2 zero matches, F1 add to album, F2 after add, G1 indexing, G2 Retry, G3 200% long name with 10k+, G4 RTL with TalkBack order and reduced motion).
+- [`saved-1-search-albums.png`](saved-1-search-albums.png): the board, 3480 × 13817 px, 256-colour PNG. Two full-scale 1080 × 2340 frames (A light at 100%, B1 dark at 200%) and 40 half-size frames: every panel A–G in light and dark (A, B1 duplicate name, B2 failed save, C1 Albums then Saved searches, C2 scrolled to Unsorted, C3 Unsorted at zero, D1 saved album at day zoom, D5 overflow menu, D2 remove confirmation, D3 optional month zoom, D4 saved search with no matches, E1 Include/Exclude/Remove, E2 zero matches, F1 add to album, F2 after add, F3 Unsorted empty, G1 indexing, G2 Retry, G3 200% long name with 10k+, G4 RTL with TalkBack order and reduced motion). The board is 3480 × 13817 px.
 - [`manifest.json`](manifest.json): dimensions, SHA-256, per-frame theme, type scale and every touch target with its dp size, Funnel font hashes, Pillow version, reference decisions.
 - `tools/design/saved1_board.py` (generator, reuses the Lapis kit read-only), `tools/design/saved1_check.py`, `tools/design/tests/test_saved1_board.py`.
 

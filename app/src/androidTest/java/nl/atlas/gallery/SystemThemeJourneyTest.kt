@@ -70,6 +70,41 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
     private val mode = if (dark) "dark" else "light"
 
     /**
+     * #655: candidate test APK runs the same synthetic journey against the
+     * old installed APK and the new installed APK, in both Android themes at
+     * both font scales. The normal test suite skips this opt-in capture.
+     */
+    @Test fun brandL2PairedEvidence() {
+        val args = InstrumentationRegistry.getArguments()
+        val revision = args.getString("atlasBrandRevision") ?: return
+        val scale = args.getString("atlasBrandScale") ?: return
+        require(revision in setOf("before", "after"))
+        require(scale in setOf("100", "200"))
+        compose.activityRule.scenario.onActivity {
+            val expected = if (scale == "200") 2f else 1f
+            assertTrue("System font scale must be $scale%, got ${it.resources.configuration.fontScale}",
+                abs(it.resources.configuration.fontScale - expected) < 0.05f)
+        }
+        waitFor(hasTestTag("atlas-nav-photos"))
+        settle()
+        saveUiEvidence("brand-l2-$revision-photos-$mode-$scale.png")
+
+        compose.openPeopleSection()
+        waitFor(hasTestTag("atlas-people-home"))
+        settle()
+        saveUiEvidence("brand-l2-$revision-people-$mode-$scale.png")
+
+        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        waitFor(hasTestTag("atlas-nav-albums"))
+        openMenuItem("atlas-header-more", "atlas-albums-menu-photo-dna")
+        waitFor(hasTestTag("photo-dna-exact-group"))
+        compose.onAllNodes(hasTestTag("atlas-photo-dna-thumb")).onFirst().performClick()
+        waitFor(hasTestTag("atlas-photo-counter"))
+        settle()
+        saveUiEvidence("brand-l2-$revision-viewer-$mode-$scale.png")
+    }
+
+    /**
      * DESIGN-12: check the actual Activity window, not a Compose-only theme
      * override. The same journey saves full-device light/dark captures on the
      * Photos and Search tabs, which include Android's system bars.
@@ -99,7 +134,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
                 dark, it.resources.configuration.isNightMode())
         }
         listOf("photos", "albums", "people", "search").forEach { tab ->
-            compose.onNodeWithTag("atlas-nav-$tab").performClick()
+            openPlace(tab)
             settle()
             saveUiEvidence("theme-662-$tab-$mode.png")
             // #685: capture the real selected and inactive pill icons on
@@ -146,8 +181,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
      * theme, through MainActivity with only invented fixture images.
      */
     @Test fun parityAlbumDetailAndHiddenPeopleRoutes() {
-        waitFor(hasTestTag("atlas-nav-albums"))
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         val fixtureAlbum = hasTestTag("atlas-album-card") and
             hasText("ATLAS-Theme-Fixture", substring = true)
         waitFor(fixtureAlbum)
@@ -161,8 +195,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
         compose.onNodeWithTag("atlas-header-title").assertIsDisplayed()
         compose.onNodeWithTag("atlas-header-back").performClick()
-        waitFor(hasTestTag("atlas-nav-people"))
-        compose.onNodeWithTag("atlas-nav-people").performClick()
+        compose.openPeopleSection()
         waitFor(hasTestTag("atlas-people-home"))
         openMenuItem("atlas-header-more", "atlas-people-hidden-open")
         waitFor(hasTestTag("atlas-people-hidden"))
@@ -267,7 +300,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
     @Test fun settingsFromPhotosAlbumsPeopleFollowSystemTheme() {
         waitFor(hasTestTag("atlas-nav-photos"))
         listOf("photos", "albums", "people").forEach { tab ->
-            compose.onNodeWithTag("atlas-nav-$tab").performClick()
+            openPlace(tab)
             waitFor(hasTestTag("atlas-header-more"))
             if (tab == "photos") {
                 // The Photos sort icon remains available on the Photos route.
@@ -298,7 +331,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
             compose.onNodeWithTag("atlas-people-import-v4").assertDoesNotExist()
             settle()
             saveUiEvidence("settings-664-$tab-$mode.png")
-            compose.onNodeWithTag("atlas-settings-advanced").performClick()
+            compose.onNodeWithTag("atlas-settings-advanced").performScrollTo().performClick()
             listOf("atlas-people-import-v4", "atlas-people-link-v4",
                 "atlas-settings-diagnostics").forEach {
                 compose.onNodeWithTag(it).assertExists()
@@ -317,7 +350,17 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
                 waitFor(hasTestTag("atlas-settings-screen"))
             }
             compose.onNodeWithTag("atlas-header-back").performClick()
-            waitFor(hasTestTag("atlas-nav-$tab"))
+            waitFor(hasTestTag(if (tab == "people") "atlas-people-home" else "atlas-nav-$tab"))
+        }
+    }
+
+    /** BRAND-L4 (#657): People is a Collections section; the rest are slab places. */
+    private fun openPlace(tab: String) {
+        if (tab == "people") {
+            compose.openPeopleSection()
+            waitFor(hasTestTag("atlas-people-home"))
+        } else {
+            compose.onNodeWithTag("atlas-nav-$tab").performClick()
         }
     }
 

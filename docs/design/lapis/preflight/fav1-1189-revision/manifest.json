@@ -1,0 +1,996 @@
+{
+  "unit": "https://github.com/LPStruiksma/atlas-gallery/issues/1324",
+  "parent": "https://github.com/LPStruiksma/atlas-gallery/issues/1189",
+  "review": "https://github.com/LPStruiksma/atlas-gallery/issues/1189#issuecomment-7275458661",
+  "generator": "tools/design/fav1_preflight_revision.py",
+  "reuses_unchanged": [
+    "tools/design/fav1_preflight.py",
+    "tools/design/lapis_screens.py",
+    "tools/design/lapis_kit.py"
+  ],
+  "pinned_sheet": {
+    "file": "docs/design/lapis/preflight/fav1-1189.png",
+    "sha256": "fbfabb49b56cb3e411cc0a1d55d905013bcea636cee21948ba57e362e5f5f3fc",
+    "unchanged": true
+  },
+  "font_sha256": {
+    "funnel_display.ttf": "b4151c9c4b7b07eb74320096b4ff4156cca8821f5adfab34af9fd9a2d6c1179d",
+    "funnel_sans.ttf": "652c9834434bc01835c4e75a73d3c7e42ff2e4beb261cc851cb911e889af6a77"
+  },
+  "pillow": "13.0.0",
+  "device_frame_px": [
+    1080,
+    2340
+  ],
+  "encoding": "256-colour MEDIANCUT palette, no dither (same as fav1_preflight.save)",
+  "reproduce": "python3 tools/design/fav1_preflight_revision.py --check",
+  "superseded_by": {
+    "H1": [
+      "H1r"
+    ],
+    "H2": [
+      "H2r"
+    ],
+    "A1": [
+      "A1r"
+    ],
+    "A2": [
+      "A2r"
+    ],
+    "A4": [
+      "A4r"
+    ],
+    "B2": [
+      "B2r"
+    ],
+    "B3": [
+      "B3r"
+    ],
+    "B4": [
+      "B4r"
+    ],
+    "B5": [
+      "B5r"
+    ],
+    "C1": [
+      "C1a",
+      "C1b",
+      "C1c",
+      "C1d"
+    ],
+    "C2": [
+      "C2r"
+    ],
+    "C6": [
+      "C6r"
+    ],
+    "E2": [
+      "E2r"
+    ],
+    "E5": [
+      "E5r"
+    ],
+    "F1": [
+      "F1r"
+    ],
+    "F2": [
+      "F2r"
+    ]
+  },
+  "retained_unchanged": [
+    {
+      "code": "A3",
+      "frame": "docs/design/lapis/preflight/fav1-1189-panels/frames/05-A3.png",
+      "board_crop": "docs/design/lapis/preflight/fav1-1189-panels/board/panel-05-A3.png"
+    },
+    {
+      "code": "A5",
+      "frame": "docs/design/lapis/preflight/fav1-1189-panels/frames/07-A5.png",
+      "board_crop": "docs/design/lapis/preflight/fav1-1189-panels/board/panel-07-A5.png"
+    },
+    {
+      "code": "A6",
+      "frame": "docs/design/lapis/preflight/fav1-1189-panels/frames/08-A6.png",
+      "board_crop": "docs/design/lapis/preflight/fav1-1189-panels/board/panel-08-A6.png"
+    },
+    {
+      "code": "B1",
+      "frame": "docs/design/lapis/preflight/fav1-1189-panels/frames/09-B1.png",
+      "board_crop": "docs/design/lapis/preflight/fav1-1189-panels/board/panel-09-B1.png"
+    },
+    {
+      "code": "C3",
+      "frame": "docs/design/lapis/preflight/fav1-1189-panels/frames/16-C3.png",
+      "board_crop": "docs/design/lapis/preflight/fav1-1189-panels/board/panel-16-C3.png"
+    },
+    {
+      "code": "C4",
+      "frame": "docs/design/lapis/preflight/fav1-1189-panels/frames/17-C4.png",
+      "board_crop": "docs/design/lapis/preflight/fav1-1189-panels/board/panel-17-C4.png"
+    },
+    {
+      "code": "C5",
+      "frame": "docs/design/lapis/preflight/fav1-1189-panels/frames/18-C5.png",
+      "board_crop": "docs/design/lapis/preflight/fav1-1189-panels/board/panel-18-C5.png"
+    },
+    {
+      "code": "C7",
+      "frame": "docs/design/lapis/preflight/fav1-1189-panels/frames/20-C7.png",
+      "board_crop": "docs/design/lapis/preflight/fav1-1189-panels/board/panel-20-C7.png"
+    },
+    {
+      "code": "C8",
+      "frame": "docs/design/lapis/preflight/fav1-1189-panels/frames/21-C8.png",
+      "board_crop": "docs/design/lapis/preflight/fav1-1189-panels/board/panel-21-C8.png"
+    },
+    {
+      "code": "D1",
+      "frame": "docs/design/lapis/preflight/fav1-1189-panels/frames/22-D1.png",
+      "board_crop": "docs/design/lapis/preflight/fav1-1189-panels/board/panel-22-D1.png"
+    },
+    {
+      "code": "D2",
+      "frame": "docs/design/lapis/preflight/fav1-1189-panels/frames/23-D2.png",
+      "board_crop": "docs/design/lapis/preflight/fav1-1189-panels/board/panel-23-D2.png"
+    },
+    {
+      "code": "D3",
+      "frame": "docs/design/lapis/preflight/fav1-1189-panels/frames/24-D3.png",
+      "board_crop": "docs/design/lapis/preflight/fav1-1189-panels/board/panel-24-D3.png"
+    },
+    {
+      "code": "E1",
+      "frame": "docs/design/lapis/preflight/fav1-1189-panels/frames/25-E1.png",
+      "board_crop": "docs/design/lapis/preflight/fav1-1189-panels/board/panel-25-E1.png"
+    },
+    {
+      "code": "E3",
+      "frame": "docs/design/lapis/preflight/fav1-1189-panels/frames/27-E3.png",
+      "board_crop": "docs/design/lapis/preflight/fav1-1189-panels/board/panel-27-E3.png"
+    },
+    {
+      "code": "E4",
+      "frame": "docs/design/lapis/preflight/fav1-1189-panels/frames/28-E4.png",
+      "board_crop": "docs/design/lapis/preflight/fav1-1189-panels/board/panel-28-E4.png"
+    }
+  ],
+  "frames": [
+    {
+      "code": "H1r",
+      "supersedes": "H1",
+      "title": "Collections · Favourites first · light · 100 %",
+      "caption": "Favourites row unchanged; header shows the Settings gear inherited from the Collections host (#658/#1219).",
+      "variant": "F",
+      "theme": "light",
+      "font_scale": 1.0,
+      "file": "frames/01-H1r.png",
+      "sha256": "85b1ff381d433d163c6f24f67911c8a376c878ec3b71e358cfa46654c19b869e",
+      "bytes": 103688,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": []
+    },
+    {
+      "code": "H2r",
+      "supersedes": "H2",
+      "title": "Favourites page · dark · 200 %",
+      "caption": "Count reads '328 photos and 14 videos' and wraps; title on its own line.",
+      "variant": "F",
+      "theme": "dark",
+      "font_scale": 2.0,
+      "file": "frames/02-H2r.png",
+      "sha256": "dcf9f53326ceff771fa08520dcfadd3275913458d9bafdf8ee248c96f02b69ad",
+      "bytes": 109329,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": [
+        {
+          "key": "count:detail",
+          "text": "328 photos and 14 videos",
+          "lines": [
+            "328 photos and 14 videos"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "A1r",
+      "supersedes": "A1",
+      "title": "Albums with pinned card (T) · light · 100 %",
+      "caption": "Full-width virtual Favourites card with heart, named 'Favourites collection'; the folder named Favourites is an ordinary album card. Full names and counts, no ellipsis.",
+      "variant": "T",
+      "theme": "light",
+      "font_scale": 1.0,
+      "file": "frames/03-A1r.png",
+      "sha256": "18737aad70aa8f51954b3e423b5e8387e84c4811634a8901dc0575223d5c9beb",
+      "bytes": 80195,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": [
+        {
+          "key": "name:virtual",
+          "text": "Favourites",
+          "lines": [
+            "Favourites"
+          ]
+        },
+        {
+          "key": "count:virtual",
+          "text": "328 photos and 14 videos",
+          "lines": [
+            "328 photos and 14 videos"
+          ]
+        },
+        {
+          "key": "name:Camera",
+          "text": "Camera",
+          "lines": [
+            "Camera"
+          ]
+        },
+        {
+          "key": "count:Camera",
+          "text": "2.140 photos and 96 videos",
+          "lines": [
+            "2.140 photos and",
+            "96 videos"
+          ]
+        },
+        {
+          "key": "name:Screenshots",
+          "text": "Screenshots",
+          "lines": [
+            "Screenshots"
+          ]
+        },
+        {
+          "key": "count:Screenshots",
+          "text": "412 photos",
+          "lines": [
+            "412 photos"
+          ]
+        },
+        {
+          "key": "name:Favourites",
+          "text": "Favourites",
+          "lines": [
+            "Favourites"
+          ]
+        },
+        {
+          "key": "count:Favourites",
+          "text": "6 photos",
+          "lines": [
+            "6 photos"
+          ]
+        },
+        {
+          "key": "name:Coastal weekend",
+          "text": "Coastal weekend",
+          "lines": [
+            "Coastal weekend"
+          ]
+        },
+        {
+          "key": "count:Coastal weekend",
+          "text": "84 photos",
+          "lines": [
+            "84 photos"
+          ]
+        },
+        {
+          "key": "name:Dunes",
+          "text": "Dunes",
+          "lines": [
+            "Dunes"
+          ]
+        },
+        {
+          "key": "count:Dunes",
+          "text": "38 photos and 2 videos",
+          "lines": [
+            "38 photos and 2",
+            "videos"
+          ]
+        },
+        {
+          "key": "name:Family",
+          "text": "Family",
+          "lines": [
+            "Family"
+          ]
+        },
+        {
+          "key": "count:Family",
+          "text": "220 photos",
+          "lines": [
+            "220 photos"
+          ]
+        }
+      ],
+      "talkback_entries": [
+        "Favourites collection, 328 photos and 14 videos",
+        "Camera, 2.140 photos and 96 videos",
+        "Screenshots, 412 photos",
+        "Favourites, album, 6 photos",
+        "Coastal weekend, 84 photos",
+        "Dunes, 38 photos and 2 videos",
+        "Family, 220 photos"
+      ]
+    },
+    {
+      "code": "A2r",
+      "supersedes": "A2",
+      "title": "Collections (F) · dark",
+      "caption": "Final: Favourites first row; inherited Settings gear in the header.",
+      "variant": "F",
+      "theme": "dark",
+      "font_scale": 1.0,
+      "file": "frames/04-A2r.png",
+      "sha256": "99547fc6cba6aa989bd7a9339f682cfa97ade92b02c28b083ce0f88a82755cb4",
+      "bytes": 102340,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": []
+    },
+    {
+      "code": "A4r",
+      "supersedes": "A4",
+      "title": "No favourites (T)",
+      "caption": "Pinned card absent; same corrected album cards (plain 'and' counts, wrapping).",
+      "variant": "T",
+      "theme": "light",
+      "font_scale": 1.0,
+      "file": "frames/05-A4r.png",
+      "sha256": "56dff8d04b02be7ce561551b771f8807ee491982ea158a7f00b30bd5c322f621",
+      "bytes": 78153,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": [
+        {
+          "key": "name:Camera",
+          "text": "Camera",
+          "lines": [
+            "Camera"
+          ]
+        },
+        {
+          "key": "count:Camera",
+          "text": "2.140 photos and 96 videos",
+          "lines": [
+            "2.140 photos and",
+            "96 videos"
+          ]
+        },
+        {
+          "key": "name:Screenshots",
+          "text": "Screenshots",
+          "lines": [
+            "Screenshots"
+          ]
+        },
+        {
+          "key": "count:Screenshots",
+          "text": "412 photos",
+          "lines": [
+            "412 photos"
+          ]
+        },
+        {
+          "key": "name:Favourites",
+          "text": "Favourites",
+          "lines": [
+            "Favourites"
+          ]
+        },
+        {
+          "key": "count:Favourites",
+          "text": "6 photos",
+          "lines": [
+            "6 photos"
+          ]
+        },
+        {
+          "key": "name:Coastal weekend",
+          "text": "Coastal weekend",
+          "lines": [
+            "Coastal weekend"
+          ]
+        },
+        {
+          "key": "count:Coastal weekend",
+          "text": "84 photos",
+          "lines": [
+            "84 photos"
+          ]
+        },
+        {
+          "key": "name:Dunes",
+          "text": "Dunes",
+          "lines": [
+            "Dunes"
+          ]
+        },
+        {
+          "key": "count:Dunes",
+          "text": "38 photos and 2 videos",
+          "lines": [
+            "38 photos and 2",
+            "videos"
+          ]
+        },
+        {
+          "key": "name:Family",
+          "text": "Family",
+          "lines": [
+            "Family"
+          ]
+        },
+        {
+          "key": "count:Family",
+          "text": "220 photos",
+          "lines": [
+            "220 photos"
+          ]
+        },
+        {
+          "key": "name:Bikes",
+          "text": "Bikes",
+          "lines": [
+            "Bikes"
+          ]
+        },
+        {
+          "key": "count:Bikes",
+          "text": "17 photos",
+          "lines": [
+            "17 photos"
+          ]
+        },
+        {
+          "key": "name:Garden",
+          "text": "Garden",
+          "lines": [
+            "Garden"
+          ]
+        },
+        {
+          "key": "count:Garden",
+          "text": "64 photos",
+          "lines": [
+            "64 photos"
+          ]
+        }
+      ],
+      "talkback_entries": [
+        "Camera, 2.140 photos and 96 videos",
+        "Screenshots, 412 photos",
+        "Favourites, album, 6 photos",
+        "Coastal weekend, 84 photos",
+        "Dunes, 38 photos and 2 videos",
+        "Family, 220 photos",
+        "Bikes, 17 photos",
+        "Garden, 64 photos"
+      ]
+    },
+    {
+      "code": "B2r",
+      "supersedes": "B2",
+      "title": "Many · light",
+      "caption": "Header Back, Search, View, More; count '328 photos and 14 videos'.",
+      "variant": "F",
+      "theme": "light",
+      "font_scale": 1.0,
+      "file": "frames/06-B2r.png",
+      "sha256": "b665df23f25caafbd18ea9ff139d9489994d6b249a61d694cc72a49bfb4a75bd",
+      "bytes": 113612,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": [
+        {
+          "key": "count:detail",
+          "text": "328 photos and 14 videos",
+          "lines": [
+            "328 photos and 14 videos"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "B3r",
+      "supersedes": "B3",
+      "title": "More menu",
+      "caption": "Select first; count line as B2r.",
+      "variant": "F",
+      "theme": "light",
+      "font_scale": 1.0,
+      "file": "frames/07-B3r.png",
+      "sha256": "9542901af6b3db5c9bdb1b4cf8c6eb8fde35ffc7eb49f4a1cbc3227d1a7a02f4",
+      "bytes": 112008,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": [
+        {
+          "key": "count:detail",
+          "text": "328 photos and 14 videos",
+          "lines": [
+            "328 photos and 14 videos"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "B4r",
+      "supersedes": "B4",
+      "title": "Many · light · 200 %",
+      "caption": "Title on its own line; count wraps; icons keep 48 dp.",
+      "variant": "F",
+      "theme": "light",
+      "font_scale": 2.0,
+      "file": "frames/08-B4r.png",
+      "sha256": "cde9b537792ea57459aa7335420e6e2cd0650fda55633eb66e02b4dd380c3c16",
+      "bytes": 106763,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": [
+        {
+          "key": "count:detail",
+          "text": "328 photos and 14 videos",
+          "lines": [
+            "328 photos and 14 videos"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "B5r",
+      "supersedes": "B5",
+      "title": "View sheet",
+      "caption": "Sort and grid size, as in any album; count line as B2r.",
+      "variant": "F",
+      "theme": "light",
+      "font_scale": 1.0,
+      "file": "frames/09-B5r.png",
+      "sha256": "32fae97ad3f04bee33563092ee509f2228bf3ffd51e8d9740f331332c6b554f6",
+      "bytes": 82636,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": [
+        {
+          "key": "count:detail",
+          "text": "328 photos and 14 videos",
+          "lines": [
+            "328 photos and 14 videos"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "C1a",
+      "supersedes": "C1",
+      "title": "Viewer heart · selected · light app theme",
+      "caption": "White filled heart on the #3448E0 slab; 'Remove from favourites', selected.",
+      "variant": "F",
+      "theme": "light",
+      "font_scale": 1.0,
+      "file": "frames/10-C1a.png",
+      "sha256": "9a81cd43b88589bef68c5200f2f4e2231f65965e706f18cd5314b82f42dfe47f",
+      "bytes": 65227,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": [],
+      "heart": {
+        "state": "on",
+        "selected": true,
+        "filled": true,
+        "label": "Remove from favourites, selected",
+        "ink_rgb": [
+          255,
+          255,
+          255
+        ],
+        "slab_rgb": [
+          52,
+          72,
+          224
+        ],
+        "contrast": 6.67,
+        "centre_rgb": [
+          255,
+          255,
+          255
+        ],
+        "theme": "light"
+      }
+    },
+    {
+      "code": "C1b",
+      "supersedes": "C1",
+      "title": "Viewer heart · not selected · light app theme",
+      "caption": "White outline heart on the #3448E0 slab; 'Add to favourites', not selected.",
+      "variant": "F",
+      "theme": "light",
+      "font_scale": 1.0,
+      "file": "frames/11-C1b.png",
+      "sha256": "99f3e559f173a6cfab21ba57cbfef17e49b933aa8b52ee604abe99f742446de1",
+      "bytes": 65259,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": [],
+      "heart": {
+        "state": "off",
+        "selected": false,
+        "filled": false,
+        "label": "Add to favourites, not selected",
+        "ink_rgb": [
+          255,
+          255,
+          255
+        ],
+        "slab_rgb": [
+          52,
+          72,
+          224
+        ],
+        "contrast": 6.67,
+        "centre_rgb": [
+          52,
+          72,
+          224
+        ],
+        "theme": "light"
+      }
+    },
+    {
+      "code": "C1c",
+      "supersedes": "C1",
+      "title": "Viewer heart · selected · dark app theme",
+      "caption": "White filled heart on the #3448E0 slab; 'Remove from favourites', selected.",
+      "variant": "F",
+      "theme": "dark",
+      "font_scale": 1.0,
+      "file": "frames/12-C1c.png",
+      "sha256": "76d170d56dfbb6d358966747fbcab6abbe18cff2a64eeba48fc5db6cb23ac908",
+      "bytes": 65206,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": [],
+      "heart": {
+        "state": "on",
+        "selected": true,
+        "filled": true,
+        "label": "Remove from favourites, selected",
+        "ink_rgb": [
+          255,
+          255,
+          255
+        ],
+        "slab_rgb": [
+          52,
+          72,
+          224
+        ],
+        "contrast": 6.67,
+        "centre_rgb": [
+          255,
+          255,
+          255
+        ],
+        "theme": "dark"
+      }
+    },
+    {
+      "code": "C1d",
+      "supersedes": "C1",
+      "title": "Viewer heart · not selected · dark app theme",
+      "caption": "White outline heart on the #3448E0 slab; 'Add to favourites', not selected.",
+      "variant": "F",
+      "theme": "dark",
+      "font_scale": 1.0,
+      "file": "frames/13-C1d.png",
+      "sha256": "9c6eed11767af71fecd0fd3d915785207cb982002e8663e6882f9c1d699688ac",
+      "bytes": 65296,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": [],
+      "heart": {
+        "state": "off",
+        "selected": false,
+        "filled": false,
+        "label": "Add to favourites, not selected",
+        "ink_rgb": [
+          255,
+          255,
+          255
+        ],
+        "slab_rgb": [
+          52,
+          72,
+          224
+        ],
+        "contrast": 6.67,
+        "centre_rgb": [
+          52,
+          72,
+          224
+        ],
+        "theme": "dark"
+      }
+    },
+    {
+      "code": "C2r",
+      "supersedes": "C2",
+      "title": "Android consent",
+      "caption": "Platform dialog over the corrected selected heart; nothing changes before Allow.",
+      "variant": "F",
+      "theme": "dark",
+      "font_scale": 1.0,
+      "file": "frames/14-C2r.png",
+      "sha256": "cac763ebf3da9a831e8a0e6bfc6221f056024f69cf8c3829847e7f7e83db40a7",
+      "bytes": 47002,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": [],
+      "heart": {
+        "state": "on",
+        "selected": true,
+        "filled": true,
+        "label": "Remove from favourites, selected",
+        "ink_rgb": [
+          255,
+          255,
+          255
+        ],
+        "slab_rgb": [
+          52,
+          72,
+          224
+        ],
+        "contrast": 6.67,
+        "centre_rgb": [
+          255,
+          255,
+          255
+        ],
+        "theme": "dark"
+      }
+    },
+    {
+      "code": "C6r",
+      "supersedes": "C6",
+      "title": "Just unfavourited",
+      "caption": "Item gone after success; offset kept; count '327 photos and 14 videos'.",
+      "variant": "F",
+      "theme": "light",
+      "font_scale": 1.0,
+      "file": "frames/15-C6r.png",
+      "sha256": "f0a6ec9a607f5dab5fabd1a6d38bb45640f41666d80283236a465b3731fc1940",
+      "bytes": 114752,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": [
+        {
+          "key": "count:detail",
+          "text": "327 photos and 14 videos",
+          "lines": [
+            "327 photos and 14 videos"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "E2r",
+      "supersedes": "E2",
+      "title": "Error · dark",
+      "caption": "One message and one 48 dp Try again; no reassurance line.",
+      "variant": "F",
+      "theme": "dark",
+      "font_scale": 1.0,
+      "file": "frames/16-E2r.png",
+      "sha256": "5c6d7c42b88668840c36e3881fc02f7f7791997dd159f6d0a0212eb534721439",
+      "bytes": 26231,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": [
+        {
+          "key": "error",
+          "text": "Couldn't load your favourites",
+          "lines": [
+            "Couldn't load your favourites"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "E5r",
+      "supersedes": "E5",
+      "title": "Collections · dark · 200 %",
+      "caption": "Row wraps; inherited Settings gear; nothing under the slab.",
+      "variant": "F",
+      "theme": "dark",
+      "font_scale": 2.0,
+      "file": "frames/17-E5r.png",
+      "sha256": "ccccf21ab750d328dae580c617347e65d54fb3a313221629e0e04f7f002624c2",
+      "bytes": 84605,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": []
+    },
+    {
+      "code": "F1r",
+      "supersedes": "F1",
+      "title": "TalkBack and targets",
+      "caption": "Back, Search, View, More, heading with '328 photos and 14 videos', then tiles.",
+      "variant": "F",
+      "theme": "light",
+      "font_scale": 1.0,
+      "file": "frames/18-F1r.png",
+      "sha256": "bd913a89074014d03096a4e172daf18229c7fddf37e9c0b1f21272fd15023051",
+      "bytes": 116682,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": [
+        {
+          "key": "count:detail",
+          "text": "328 photos and 14 videos",
+          "lines": [
+            "328 photos and 14 videos"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "F2r",
+      "supersedes": "F2",
+      "title": "Albums (T) · dark · 200 %",
+      "caption": "One full-width row per album: virtual 'Favourites collection' and the folder named Favourites both read in full; rows stop above the slab.",
+      "variant": "T",
+      "theme": "dark",
+      "font_scale": 2.0,
+      "file": "frames/19-F2r.png",
+      "sha256": "9582d4e40f68383ea2e1fa3be025414ec43fc5f9959da3634b56ea9f48d1232a",
+      "bytes": 88710,
+      "size_px": [
+        1080,
+        2340
+      ],
+      "mode": "P",
+      "texts_checked": [
+        {
+          "key": "name:virtual",
+          "text": "Favourites",
+          "lines": [
+            "Favourites"
+          ]
+        },
+        {
+          "key": "count:virtual",
+          "text": "328 photos and 14 videos",
+          "lines": [
+            "328 photos",
+            "and 14 videos"
+          ]
+        },
+        {
+          "key": "name:Camera",
+          "text": "Camera",
+          "lines": [
+            "Camera"
+          ]
+        },
+        {
+          "key": "count:Camera",
+          "text": "2.140 photos and 96 videos",
+          "lines": [
+            "2.140 photos and 96",
+            "videos"
+          ]
+        },
+        {
+          "key": "name:Screenshots",
+          "text": "Screenshots",
+          "lines": [
+            "Screenshots"
+          ]
+        },
+        {
+          "key": "count:Screenshots",
+          "text": "412 photos",
+          "lines": [
+            "412 photos"
+          ]
+        },
+        {
+          "key": "name:Favourites",
+          "text": "Favourites",
+          "lines": [
+            "Favourites"
+          ]
+        },
+        {
+          "key": "count:Favourites",
+          "text": "6 photos",
+          "lines": [
+            "6 photos"
+          ]
+        },
+        {
+          "key": "name:Coastal weekend",
+          "text": "Coastal weekend",
+          "lines": [
+            "Coastal weekend"
+          ]
+        },
+        {
+          "key": "count:Coastal weekend",
+          "text": "84 photos",
+          "lines": [
+            "84 photos"
+          ]
+        }
+      ],
+      "talkback_entries": [
+        "Favourites collection, 328 photos and 14 videos",
+        "Camera, 2.140 photos and 96 videos",
+        "Screenshots, 412 photos",
+        "Favourites, album, 6 photos",
+        "Coastal weekend, 84 photos"
+      ]
+    }
+  ],
+  "synthetic_only": true
+}

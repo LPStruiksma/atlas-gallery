@@ -7,7 +7,20 @@ import nl.atlas.gallery.testkit.typeText
 import android.accessibilityservice.AccessibilityService
 import android.util.Log
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Surface
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasText
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -84,8 +97,7 @@ class PeopleSearchAppEvidenceTest {
             assertTrue("Previous instrumentation leaked confirmed People into the screenshot",
                 it.people().isEmpty())
         }
-        waitFor(compose, hasTestTag("atlas-nav-people"))
-        compose.onNodeWithTag("atlas-nav-people").performClick()
+        compose.openPeopleSection()
         waitFor(compose, hasTestTag("atlas-people-home"))
         // None of the owner-flagged chrome (#526 owner evidence) is on People.
         listOf("atlas-visual-index", "atlas-people-details").forEach {
@@ -137,7 +149,7 @@ class PeopleSearchAppEvidenceTest {
         waitFor(compose, hasTestTag("atlas-settings-screen"))
         compose.onNodeWithTag("atlas-people-numbers-open").assertExists()
         compose.onNodeWithTag("atlas-people-import-v4").assertDoesNotExist()
-        compose.onNodeWithTag("atlas-settings-advanced").performClick()
+        compose.onNodeWithTag("atlas-settings-advanced").performScrollTo().performClick()
         listOf("atlas-people-import-v4", "atlas-people-link-v4",
             "atlas-settings-diagnostics").forEach {
             compose.onNodeWithTag(it).assertExists()
@@ -350,6 +362,65 @@ class PeopleSearchStateEvidenceTest {
         saveUiEvidence("people-unnamed.png")
         compose.onAllNodes(hasTestTag("atlas-people-unnamed"))[0].performClick()
         compose.runOnIdle { assertEquals(1, reviews) }
+    }
+
+    @Test fun copyJ1DetectedFaceFilterAvailableAndUnavailable() {
+        var dark by mutableStateOf(false)
+        var fontScale by mutableStateOf(1f)
+        var available by mutableStateOf(true)
+        var filters by mutableStateOf(LocalSearchFacets(confirmedPersonIds = setOf(1L)))
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+                    Surface(Modifier.fillMaxSize()) {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            LocalSearchControls(
+                                filters = filters,
+                                people = listOf(PersonEntry(1L, "Synthetic Ada", emptySet())),
+                                history = EphemeralSearchHistory(permissionEpoch = "synthetic-grant"),
+                                onlyTheseFacesAvailable = available,
+                                onFiltersChange = { filters = it },
+                                onSubmittedQuery = {},
+                                onClearHistory = {},
+                                currentPermissionEpoch = "synthetic-grant"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val chip = compose.onNodeWithTag("atlas-search-indexed-faces")
+        val caveat = "Uses the number of faces found in each photo. Some faces may have been missed."
+        val unavailable = "Available when face counts for your photos are ready."
+        for (theme in listOf(false, true)) {
+            for (scale in listOf(1f, 2f)) {
+                compose.runOnIdle {
+                    dark = theme
+                    fontScale = scale
+                    available = true
+                    filters = filters.copy(onlyTheseIndexedFaces = false)
+                }
+                val suffix = "${if (theme) "dark" else "light"}-${(scale * 100).toInt()}"
+                compose.onNodeWithText(caveat).performScrollTo().assertIsDisplayed()
+                chip.assertIsEnabled().assertIsDisplayed()
+                compose.onNodeWithText("Only these detected faces").assertExists()
+                compose.waitForIdle()
+                saveUiEvidence("copy-j1-filter-available-$suffix.png")
+                compose.tap(hasTestTag("atlas-search-indexed-faces")) { filters.onlyTheseIndexedFaces }
+                compose.runOnIdle { available = false }
+                compose.onNodeWithText(unavailable).performScrollTo().assertIsDisplayed()
+                chip.assertIsNotEnabled()
+                compose.onNodeWithTag("atlas-search-stale-face-filter").assertExists()
+                compose.waitForIdle()
+                saveUiEvidence("copy-j1-filter-unavailable-$suffix.png")
+                compose.onNodeWithText("Remove unavailable filter").performScrollTo().assertIsDisplayed()
+                compose.waitForIdle()
+                saveUiEvidence("copy-j1-filter-remove-$suffix.png")
+                compose.tap(hasText("Remove unavailable filter")) { !filters.onlyTheseIndexedFaces }
+                compose.onNodeWithTag("atlas-search-stale-face-filter").assertDoesNotExist()
+            }
+        }
     }
 
     @Test fun searchWithRecentsAndChips() {
