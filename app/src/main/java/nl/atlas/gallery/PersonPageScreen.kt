@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -533,15 +534,20 @@ internal fun HiddenPeopleScreen(
     onOpen: (NativePersonAlbum) -> Unit,
     onSearchWholeLibrary: (() -> Unit)? = null,
     onOpenNeedsSplitting: (() -> Unit)? = null,
-    needsSplittingCount: Int = 0
+    needsSplittingCount: Int = 0,
+    searchQuery: String? = null,
+    onSearchQueryChange: ((String) -> Unit)? = null,
+    listState: LazyListState? = null
 ) {
-    var searchText by remember { mutableStateOf("") }
+    var localSearchText by remember { mutableStateOf("") }
+    val searchText = searchQuery ?: localSearchText
+    val updateSearch: (String) -> Unit = onSearchQueryChange ?: { localSearchText = it }
     val visiblePeople = scopedNamedMatches(people, searchText) { it.name }
     // AtlasGalleryHeader already clears the status bar here (People's own inset).
     Column(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-people-hidden")) {
         AtlasGalleryHeader(title = "Hidden", onBack = onBack,
             actions = {
-            AtlasSearch(query = searchText, onQueryChange = { searchText = it },
+            AtlasSearch(query = searchText, onQueryChange = updateSearch,
                 historyScope = SearchHistoryScope.PEOPLE,
                 onScopeChange = { scope ->
                     if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
@@ -562,7 +568,8 @@ internal fun HiddenPeopleScreen(
             }
             return@Column
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(),
+            state = listState ?: androidx.compose.foundation.lazy.rememberLazyListState()) {
             items(visiblePeople, key = { it.person.value }) { person ->
                 Row(
                     Modifier.fillMaxWidth().clickable { onOpen(person) }
