@@ -4738,7 +4738,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             galleryAccessCurrent())
                                     }?.uris,
                                     onSelectionChange = { uris ->
-                                        if (uris.isNotEmpty()) completeGesture(GestureTips.Kind.RANGE_SELECT)
                                         val selection = batchSelection
                                         if (!batchOperating && galleryAccessCurrent()) {
                                             if (selection == null) {
@@ -4846,7 +4845,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             galleryAccessCurrent())
                                     }?.uris,
                                     onSelectionChange = { uris ->
-                                        if (uris.isNotEmpty()) completeGesture(GestureTips.Kind.RANGE_SELECT)
                                         val selection = batchSelection
                                         if (!batchOperating && galleryAccessCurrent()) {
                                             if (selection == null) {
@@ -4902,7 +4900,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             galleryAccessCurrent())
                                     }?.uris,
                                     onSelectionChange = { uris ->
-                                        if (uris.isNotEmpty()) completeGesture(GestureTips.Kind.RANGE_SELECT)
                                         val selection = batchSelection
                                         if (!batchOperating && galleryAccessCurrent()) {
                                             if (selection == null) {
