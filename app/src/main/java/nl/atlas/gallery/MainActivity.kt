@@ -5236,7 +5236,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         } else if (nativeAlbum != null) {
                             fun closeNativeAlbum() {
                                 nativePersonAlbum = null
-                                if (collectionsLandingOpen) tab = 1
+                                // Return to the originating People or Hidden list, not
+                                // Collections. Its query and viewport are retained.
                             }
                             BackHandler { closeNativeAlbum() }
                             NativePersonAlbumRoute(
