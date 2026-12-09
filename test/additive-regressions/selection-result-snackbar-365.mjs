@@ -63,7 +63,10 @@ test('the host replaces instead of stacking, auto-dismisses and offers Undo only
   assert.match(host, /generation/);
   assert.match(host, /calculateRecommendedTimeoutMillis/);
   assert.match(host, /LiveRegionMode\.Polite/);
-  assert.match(host, /inverseSurface/);
+  // BRAND-V10 (#794): Quiet Frame v3 mist message, 22 dp, ink text; no off-palette inverse surface.
+  assert.match(host, /colorScheme\.surfaceContainerHigh/);
+  assert.match(host, /SelectionResultCornerRadius = 22\.dp/);
+  assert.doesNotMatch(host, /inverseSurface|inversePrimary/);
   assert.doesNotMatch(host, /\bSnackbarHostState\b|\bactionLabel\b|onAction/);
   // ORG-2 (#1568): a button is drawn only from a message's own action, and the
   // only actions are the exact Undo of album list changes (no file is touched).
