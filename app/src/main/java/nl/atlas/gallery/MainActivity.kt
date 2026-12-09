@@ -4104,6 +4104,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         displayedGestureTip = gestureTips.choose(
             listOf(tipScreen), SystemClock.elapsedRealtime(), true, tipBlocked)
     }
+    // No contextual hint is an access-grant banner: it lives only in the shared snackbar host.
     val tipCopy = when (displayedGestureTip?.takeIf { it == tipScreen && !tipBlocked }) {
         GestureTips.Kind.GRID_SIZE -> "Pinch to change the size"
         GestureTips.Kind.RANGE_SELECT -> "Drag to select more"
