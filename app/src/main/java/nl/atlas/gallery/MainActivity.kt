@@ -1530,7 +1530,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var gesturesOpen by rememberSaveable { mutableStateOf(false) }
     val gestureTips = remember(context) { GestureTips.from(context) }
-    BackHandler(enabled = gesturesOpen) { gesturesOpen = false }
     LaunchedEffect(settingsOpen) { if (!settingsOpen) gesturesOpen = false }
     BackHandler(enabled = statusOpen) { statusOpen = false }
     // INSIGHT-1 (#587): Library insights opens over Settings; Back returns to Settings.
