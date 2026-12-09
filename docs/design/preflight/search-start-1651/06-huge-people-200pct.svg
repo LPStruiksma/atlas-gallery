@@ -6,7 +6,7 @@
 <text x="52" y="204" font-family="Funnel Sans, Arial, sans-serif" font-size="114" font-weight="700" fill="#2639C9">Search</text>
 <text x="52" y="259" font-family="Funnel Sans, Arial, sans-serif" font-size="36" font-weight="400" fill="#5A5F7A">Search photos, people and places</text>
 <g clip-path="url(#scroll)">
-<!-- At vertical scroll position 0, oversized recent and people controls appear; an independent horizontal offset in People exposes All people. -->
+<!-- At vertical scroll position 0, oversized recent and people controls appear; the All people example represents the independent horizontal strip offset after swiping past the five previews. -->
 <text x="52" y="400" font-family="Funnel Sans, Arial, sans-serif" font-size="78" font-weight="600" fill="#0E1030">Recent searches</text>
 <text x="52" y="548" font-family="Funnel Sans, Arial, sans-serif" font-size="70" fill="#5A5F7A">Lake Como</text>
 <text x="52" y="680" font-family="Funnel Sans, Arial, sans-serif" font-size="78" font-weight="600" fill="#0E1030">People</text>
