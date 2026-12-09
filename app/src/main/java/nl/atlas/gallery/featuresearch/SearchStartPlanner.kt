@@ -56,3 +56,14 @@ fun planSearchStart(
     if (threshold != null) choices.add(SearchStartChoice.LARGEST_FILES)
     return SearchStartSummary(choices, threshold)
 }
+
+/** Stable ranking based on the already grant-bound People publication. */
+fun rankSearchStartPeople(
+    people: List<SearchPerson>,
+    accessiblePhotoCounts: Map<String, Int>
+): List<SearchPerson> = people.asSequence()
+    .filter { (accessiblePhotoCounts[it.key] ?: 0) > 0 }
+    .distinctBy { it.key }
+    .sortedWith(compareByDescending<SearchPerson> { accessiblePhotoCounts[it.key] ?: 0 }
+        .thenBy { plainSearchText(it.name) }.thenBy { it.key })
+    .take(5).toList()
