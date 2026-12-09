@@ -27,3 +27,17 @@ test('dense Sobel scan and angle vote avoid per-edge boxing and repeated coordin
   assert.match(straighten, /sampledX\[i\] \* nx \+ sampledY\[i\] \* ny/);
   assert.doesNotMatch(straighten, /ArrayList<Int>|filterIndexed|hypot\(gx|point % width|point \/ width/);
 });
+
+
+test('dense coherent edge confidence uses angular dominance, not a rigid concentration cutoff', () => {
+  const straighten = read('app/src/main/java/nl/atlas/gallery/featureeditor/auto/AutoStraighten.kt');
+  assert.match(straighten, /val confidence = \(concentration \* \(1\.0 \+ dominance\) \* \(dominance \* 4\.0\)\.coerceAtMost\(1\.0\)\)\.coerceIn\(0\.0, 1\.0\)/);
+  assert.match(straighten, /if \(dominance < 0\.015 \|\| confidence < 0\.08\) return null/);
+
+  // Source-equivalent 512×384 probes: vertical 16px grid at -5° and deterministic noise.
+  const confidence = (concentration, dominance) =>
+    Math.min(1, Math.max(0, concentration * (1 + dominance) * Math.min(1, dominance * 4)));
+  assert.ok(confidence(0.07530932559, 0.54962238645) > 0.08);
+  assert.ok(confidence(0.07126323921, 0.51806851518) > 0.08);
+  assert.ok(confidence(0.04328704326, 0.00883695500) < 0.08);
+});

@@ -74,10 +74,7 @@ class AutoStraightenTest {
                     "Dense rotated grid returned no confident angle: horizontal=$horizontal angle=$angle suggestion=$suggestion",
                     suggestion != null,
                 )
-                assertEquals(
-                    "Dense rotated grid selected wrong angle: horizontal=$horizontal angle=$angle suggestion=$suggestion",
-                    -angle, requireNotNull(suggestion).degrees, 0.5,
-                )
+                assertEquals(-angle, requireNotNull(suggestion).degrees, 0.5)
             }
         }
     }

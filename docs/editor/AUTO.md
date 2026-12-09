@@ -60,8 +60,28 @@ Eclipse Temurin JDK 17.0.21.1+2, Kotlin 2.4.10, Gradle 8.13; 512×384, 20 warmup
 | tone | 0.022677 | 0.034032 | 0.061951 | pass |
 
 The dense miss is retained, not attributed to a particular cause without measurement.
-The primitive-loop repair requires a fresh hosted run on matching repaired blobs before
-claiming the target is met. These measurements are not phone timings.
+The primitive-loop and confidence-selection repairs require a fresh hosted run on matching
+repaired blobs before claiming the target is met. These measurements are not phone timings.
+
+### Dense vertical grid confidence diagnosis (synthetic, not hosted acceptance)
+
+A source-equivalent, independent numeric readout of the 512×384 spacing-16 vertical grid
+tilted -5° showed 4,243 horizontal and 48,486 vertical gradient pixels. The selected
+vertical family uses stride 7 and 6,927 sampled points. Its strongest accumulator vote
+was correctly at -5° (score 345,459; best distant runner 155,587), giving concentration
+0.075309 and angular dominance 0.549622. The former rule rejected the correct angle
+because it required concentration >=0.08 even with a strongly dominant winner. A
+second vertical grid at +4° similarly had concentration 0.071263, dominance 0.518069.
+
+The repair weights concentration by the dominance of the winning angle, while retaining
+the 0.08 combined confidence target and the 0.015 minimum dominance safeguard. On the
+source-equivalent probes, revised confidence is about 0.1167 (-5° vertical) and 0.1082
+(+4° vertical); deterministic pseudo-random texture has concentration 0.043287,
+dominance 0.008837 and revised confidence about 0.00154, so remains rejected.
+The dense horizontal and vertical angle assertions and random/flat rejection tests
+remain in place. These independently computed diagnostics do not verify Kotlin execution
+or a successful benchmark. Only new exact-head hosted JVM CI followed by the disposable
+matched-source carrier can establish acceptance.
 
 ## Parity
 
