@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
@@ -439,7 +440,10 @@ class PicturesScaleIndexJourneyTest {
         assertTrue("Expected a nonempty oldest fixture day", tailIds.isNotEmpty())
         val title = dayHeadingLabel(tailDay, java.time.LocalDate.now(zone), java.util.Locale.getDefault())
         fun tile(id: Long) = hasTestTag("atlas-ratio-media-$id-photo")
-        val heading = hasTestTag("atlas-day-heading") and hasText(title)
+        // Outside selection the heading row is not clickable, so its text stays on
+        // a child node in the merged tree; while selecting it merges (#1641).
+        val heading = hasTestTag("atlas-day-heading") and
+            (hasText(title) or hasAnyDescendant(hasText(title)))
         val scrub = hasTestTag("atlas-timeline-date-scrub")
         fun waitForTail(stage: String) {
             android.util.Log.i("ATLAS_PERF_A1_FIXTURE", "scale_index stage=$stage expected_ids=$tailIds expected_heading=$title")
