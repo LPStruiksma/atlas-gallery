@@ -1,5 +1,7 @@
 package nl.atlas.gallery.featurepeopleui
 
+import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuredesign.CollectionPhotoStrip
 import nl.atlas.gallery.featuredesign.AtlasLoadingArc
 
 import androidx.compose.material.icons.outlined.People
@@ -136,7 +138,10 @@ fun PeopleHomeScreen(
      * A confirmed face of a native person, drawn by the host from the live
      * grant (round crop). The default is the neutral icon.
      */
-    nativePortrait: @Composable (NativeFaceObservationId) -> Unit = { DefaultPortrait() }
+    nativePortrait: @Composable (NativeFaceObservationId) -> Unit = { DefaultPortrait() },
+    importedPhotoRows: Map<Long, List<MediaRecord>> = emptyMap(),
+    nativePhotoRows: Map<PersonKey, List<MediaRecord>> = emptyMap(),
+    photoPreview: @Composable (MediaRecord, Modifier) -> Unit = { _, _ -> }
 ) {
     val discovery = state.discovery.restrictedToGrant(currentPermissionEpoch)
     val locale = LocalConfiguration.current.locales[0]
@@ -257,29 +262,25 @@ fun PeopleHomeScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            items(filteredTiles.chunked(3), key = { row ->
-                row.joinToString(":") { tile -> when (tile) {
-                    is PeopleGridTile.Imported -> "v4-${tile.profile.personId}"
-                    is PeopleGridTile.Native -> "native-${tile.tile.person.value}"
-                    // An opaque face id is not a saved UI key; use the source row index.
-                    is PeopleGridTile.Unnamed -> "unnamed-${unnamedTiles.indexOf(tile)}"
-                } }
-            }) { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    row.forEach { tile ->
-                        when (tile) {
-                            is PeopleGridTile.Imported ->
-                                ProfileTile(tile.profile, onOpenProfile, portrait, locale, Modifier.weight(1f))
-                            is PeopleGridTile.Native ->
-                                NativeProfileTile(tile.tile, currentNative,
-                                    onOpenNativePersonAlbum, liveNativePeopleAtAction,
-                                    nativePortrait, locale, Modifier.weight(1f))
-                            is PeopleGridTile.Unnamed ->
-                                UnnamedGroupTile(tile, onOpenReview, nativePortrait,
-                                    Modifier.weight(1f))
-                        }
-                    }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            items(filteredTiles, key = { tile -> when (tile) {
+                is PeopleGridTile.Imported -> "v4-${tile.profile.personId}"
+                is PeopleGridTile.Native -> "native-${tile.tile.person.value}"
+                is PeopleGridTile.Unnamed -> "unnamed-${unnamedTiles.indexOf(tile)}"
+            } }) { tile ->
+                when (tile) {
+                    is PeopleGridTile.Imported ->
+                        ProfileTile(tile.profile, onOpenProfile, portrait, locale,
+                            importedPhotoRows[tile.profile.personId].orEmpty(), photoPreview,
+                            Modifier.fillMaxWidth())
+                    is PeopleGridTile.Native ->
+                        NativeProfileTile(tile.tile, currentNative,
+                            onOpenNativePersonAlbum, liveNativePeopleAtAction,
+                            nativePortrait, locale,
+                            nativePhotoRows[tile.tile.person].orEmpty(), photoPreview,
+                            Modifier.fillMaxWidth())
+                    is PeopleGridTile.Unnamed ->
+                        UnnamedGroupTile(tile, onOpenReview, nativePortrait,
+                            Modifier.fillMaxWidth())
                 }
             }
         }
@@ -304,13 +305,13 @@ private fun PeopleSortSheet(
                     val option = PeopleSortChoice(key, descending)
                     val label = when (key) {
                         PeopleSortKey.MEDIA_COUNT -> if (descending)
-                            "Media count · most first" else "Media count · fewest first"
-                        PeopleSortKey.NAME -> if (descending) "Name · Z–A" else "Name · A–Z"
+                            "Media count, most first" else "Media count, fewest first"
+                        PeopleSortKey.NAME -> if (descending) "Name, Z–A" else "Name, A–Z"
                         PeopleSortKey.MOST_RECENT -> if (descending)
-                            "Most recent · newest first" else "Most recent · oldest first"
+                            "Most recent, newest first" else "Most recent, oldest first"
                         PeopleSortKey.FIRST_APPEARANCE -> if (descending)
-                            "First appearance · newest first" else "First appearance · oldest first"
-                        PeopleSortKey.RANDOM -> if (descending) "Random · reverse" else "Random"
+                            "First appearance, newest first" else "First appearance, oldest first"
+                        PeopleSortKey.RANDOM -> if (descending) "Random, reverse" else "Random"
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth().clickable {
