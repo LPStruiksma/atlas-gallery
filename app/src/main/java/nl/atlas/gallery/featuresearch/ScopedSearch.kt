@@ -18,14 +18,19 @@ fun scopedMediaMatches(
     people: List<PersonEntry>,
     query: String,
     scope: AtlasSearchScope = AtlasSearchScope.THIS_SCREEN,
-    cancellationCheckpoint: () -> Unit = {}
+    cancellationCheckpoint: () -> Unit = {},
+    /** Optional shared facet selection, owned by this screen's grant epoch. */
+    facets: LocalSearchFacets = LocalSearchFacets(text = query),
+    /** Caller-resolved only from current authorized native People membership. */
+    nativePersonUris: Map<String, Set<String>> = emptyMap()
 ): List<MediaRecord> {
     val source = if (scope == AtlasSearchScope.LIBRARY) libraryMedia else screenMedia
-    if (query.isBlank()) return source
+    if (facets.text.isBlank() && !facets.hasActiveFilterFacets()) return source
     return searchWithFacets(
         media = source,
         people = people,
-        filters = LocalSearchFacets(text = query),
+        filters = facets,
+        nativePersonUris = nativePersonUris,
         mediaVolumeOf = { it.volumeName },
         cancellationCheckpoint = cancellationCheckpoint
     )
