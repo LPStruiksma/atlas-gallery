@@ -3917,6 +3917,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     detailsFolderRoute = null
                 }
             }
+            // Registered after both viewers so system Back closes only the topmost route.
             BackHandler(enabled = detailsFolderRoute != null) {
                 if (detailsFolderPhotoUri != null) detailsFolderPhotoUri = null
                 else detailsFolderRoute = null
