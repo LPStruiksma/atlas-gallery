@@ -85,7 +85,8 @@ object FaceMediaSourceKey {
             widthPixels.toString(), heightPixels.toString(), rotation, editor)
         else digest(WEAK_REV_VERSION, version, generation, size, modified,
             width, height, rotation, editor)
-        return FaceMediaKey("atlas-face-media-v1:$canonical", "atlas-face-rev-v2:$revision")
+        return FaceMediaKey("atlas-face-media-v1:$canonical",
+            "${if (fullyValid) "atlas-face-rev-v2" else "atlas-face-rev-v1"}:$revision")
     }
 
     private fun rotationStamp(orientationDegrees: Int): String =
