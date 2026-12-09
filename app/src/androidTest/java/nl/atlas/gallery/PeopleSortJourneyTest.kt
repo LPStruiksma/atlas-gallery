@@ -24,7 +24,6 @@ import nl.atlas.gallery.featurepeopleui.PeopleHomePerson
 import java.io.ByteArrayOutputStream
 import java.text.NumberFormat
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
