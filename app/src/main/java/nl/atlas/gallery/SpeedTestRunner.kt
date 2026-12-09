@@ -25,11 +25,14 @@ import kotlin.math.max
  * and it does not drive the UI: those numbers come from the passive
  * Performance rows, which the report appends.
  */
+private class PeopleScopeUnavailable : IllegalStateException("People photo lookup returned no current scope")
+
 internal class SpeedTestRunner(
     private val context: Context,
     private val media: List<MediaRecord>,
     private val galleryGrant: String?,
     private val people: PeopleDiscoveryHost,
+    private val peopleWorkAttempts: Int? = null,
     private val rounds: Int = DEFAULT_ROUNDS
 ) {
     /** Progress: step number (1-based), step count, step label. */
@@ -53,9 +56,10 @@ internal class SpeedTestRunner(
         val total = (SystemClock.elapsedRealtimeNanos() - started) / 1e6
         val passive = runCatching {
             val p = PerformanceSession.aggregate
-            PerformanceReport.overview(p) + PerformanceReport.actions(p).filter { it.hasData }
+            PerformanceReport.overview(p) + PerformanceReport.actions(p).filter { it.hasData } +
+                PerformanceReport.swap(p).filter { it.hasData }
         }.getOrDefault(emptyList())
-        SpeedTestReport.format(contextLines(photos.size, media.size - photos.size), results,
+        SpeedTestReport.format(contextLines(photos.size, media.size - photos.size, results), results,
             cancelled, total, passive)
     }
 
@@ -101,8 +105,12 @@ internal class SpeedTestRunner(
             SpeedTestSteps.PERSON_OPEN -> topPerson()?.let { person ->
                 { people.personAlbumUris(galleryGrant, person)?.size ?: error("People not readable") }
             }
-            SpeedTestSteps.PHOTO_PEOPLE -> if (sample.isEmpty()) null else ({
-                sample.take(20).count { r -> !people.photoPeople(galleryGrant, r).isNullOrEmpty() }
+            SpeedTestSteps.PHOTO_PEOPLE -> if (sample.isEmpty() || !people.serves(galleryGrant)) null else ({
+                sample.take(20).count { r ->
+                    val found = people.photoPeople(galleryGrant, r)
+                        ?: throw PeopleScopeUnavailable()
+                    found.isNotEmpty()
+                }
             })
             SpeedTestSteps.SWAP_REFS -> {
                 val reads = galleryGrant?.let { people.identityPeopleReads(it) }
@@ -159,7 +167,11 @@ internal class SpeedTestRunner(
             }
             times += (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
         }
-        return SpeedTestReport.Result(id, label, times, items, failed = failed,
+        val skipped = if (id == SpeedTestSteps.PHOTO_PEOPLE &&
+            failed?.lineSequence()?.firstOrNull()?.contains(PeopleScopeUnavailable::class.java.simpleName) == true)
+            skipReason(id, media.filter { !it.isVideo }) else null
+        return SpeedTestReport.Result(id, label, if (skipped == null) times else emptyList(),
+            if (skipped == null) items else null, skipped = skipped, failed = failed,
             missed = missed, firstMiss = firstMiss?.stackTraceToString())
     }
 
@@ -185,14 +197,23 @@ internal class SpeedTestRunner(
 
     private fun skipReason(id: String, photos: List<MediaRecord>): String = when {
         photos.isEmpty() && id !in setOf(SpeedTestSteps.LIBRARY, SpeedTestSteps.INCREMENTAL_RELOAD, SpeedTestSteps.PEOPLE_STATUS) -> "no photos available"
+        id in SpeedTestSteps.peopleSteps -> SpeedTestReport.peopleSkipReason(
+            reason = if (galleryGrant == null) "photo access not ready" else when (id) {
+                SpeedTestSteps.PERSON_OPEN, SpeedTestSteps.SWAP_REFS -> "no named people or unreadable People scope"
+                else -> "People scope unavailable"
+            },
+            phase = people.status(galleryGrant).ui.phase.name,
+            optedIn = people.hasSavedScanOptIn(),
+            scopePresent = people.serves(galleryGrant),
+            backgroundAttempts = peopleWorkAttempts
+        )
         galleryGrant == null -> "photo access not ready"
         id == SpeedTestSteps.SEARCH -> "no dated photos"
-        id == SpeedTestSteps.PERSON_OPEN || id == SpeedTestSteps.SWAP_REFS ->
-            "People not ready or no named people (open the People tab once)"
-        else -> "People not ready (scan off, running or restoring)"
+        else -> "operation unavailable"
     }
 
-    private fun contextLines(photos: Int, videos: Int): List<Pair<String, String>> {
+    private fun contextLines(photos: Int, videos: Int,
+                             results: List<SpeedTestReport.Result>): List<Pair<String, String>> {
         val version = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull() ?: "unknown"
@@ -200,6 +221,8 @@ internal class SpeedTestRunner(
             "App" to version,
             "Device" to "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}",
             "Library" to "$photos photos, $videos videos",
+            "Published vs full scan" to SpeedTestReport.inventoryComparison(
+                photos + videos, results.firstOrNull { it.id == SpeedTestSteps.LIBRARY }?.items),
             "Rounds" to rounds.toString()
         )
     }

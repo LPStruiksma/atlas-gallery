@@ -35,6 +35,17 @@ internal object SpeedTestReport {
         return Stats(sorted.first(), median, sorted.last())
     }
 
+    /** A zero scan result is never substituted for a failed or skipped library read. */
+    fun inventoryComparison(published: Int, scanned: Int?): String =
+        "$published published / ${scanned?.toString() ?: "unavailable"} scanned" +
+            (scanned?.let { " (difference ${it - published})" } ?: "")
+
+    /** Snapshot values only: no People identifiers, grant epochs or media paths. */
+    fun peopleSkipReason(reason: String, phase: String, optedIn: Boolean,
+                         scopePresent: Boolean, backgroundAttempts: Int?): String =
+        "$reason; phase=$phase; opted_in=$optedIn; scope_present=$scopePresent; " +
+            "background_attempts=${backgroundAttempts?.toString() ?: "unavailable"}"
+
     fun ms(value: Double): String = when {
         value >= 10_000.0 -> String.format(Locale.US, "%.1f s", value / 1000.0)
         value >= 10.0 -> String.format(Locale.US, "%.0f ms", value)
@@ -107,8 +118,10 @@ internal object SpeedTestSteps {
     const val SWAP_REFS = "swap_person_photos"
     const val FACE_FIND = "face_find"
 
+    val peopleSteps = setOf(PEOPLE_STATUS, PEOPLE_REBUILD, PERSON_OPEN, PHOTO_PEOPLE, SWAP_REFS)
+
     val labels = linkedMapOf(
-        LIBRARY to "Read photo library (full MediaStore scan)",
+        LIBRARY to "Read photo library (cold full scan)",
         INCREMENTAL_RELOAD to "Reload photo library (previous inventory reuse)",
         SEARCH to "Search a year over all photos",
         THUMBS to "Make 30 thumbnails",

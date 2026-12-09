@@ -319,27 +319,25 @@ abstract class LapisRealLauncherEvidence(private val dark: Boolean) {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
     /**
-     * Saves the very frame in which the installed icon was seen, twice in a row at the same
-     * place (run 44858363133: the light test found the icon, then the launcher, recreated for
-     * the night-mode change, closed its app list before a second screenshot was taken).
+     * The launcher redraws after a night-mode or density transition. Check that Android's
+     * LauncherApps service exposes our installed launch activity, open All Apps once, then
+     * observe a real visible ATLAS launcher item before testing the actual screen pixels.
+     * A missing entry or drawer is a failure, not permission to restart the launcher.
      */
     @Test
     fun installedIconInEmulatorLauncherAppList() {
-        quietFor(10_000L)
-        var frame: Bitmap? = null
-        var tries = 0
-        while (frame == null && tries < 4) {
-            tries++
-            nl.atlas.gallery.testkit.testShell("input keyevent KEYCODE_HOME")
-            quietFor(5_000L)
-            // Open the app list: a swipe up on the workspace, or the all-apps key on alternate tries.
-            if (tries % 2 == 1) nl.atlas.gallery.testkit.testShell("input swipe 540 1900 540 500 300")
-            else nl.atlas.gallery.testkit.testShell("input keyevent KEYCODE_ALL_APPS")
-            quietFor(5_000L)
-            frame = awaitStableIcon(8_000L)
+        val launcherApps = instrumentation.targetContext.getSystemService(android.content.Context.LAUNCHER_APPS_SERVICE)
+            as android.content.pm.LauncherApps
+        val installed = launcherApps.getActivityList("nl.atlas.gallery", android.os.Process.myUserHandle())
+        check(installed.isNotEmpty()) {
+            "ATLAS launcher activity absent from LauncherApps after install; ${describeFocus()}"
         }
-        val shot = requireNotNull(frame) {
-            "ATLAS icon not seen in the emulator launcher after $tries tries ($lastScan); ${describeFocus()}"
+        nl.atlas.gallery.testkit.testShell("input keyevent KEYCODE_HOME")
+        // Wait for Home after changing theme, then open its app list from the actual
+        // launcher screen. The first swipe can be swallowed while Launcher3 rebuilds.
+        // Only swipe again when accessibility still reports a closed drawer.
+        val shot = requireNotNull(awaitStableIcon(20_000L)) {
+            "ATLAS icon not seen in the emulator launcher ($lastScan); ${describeFocus()}"
         }
         uiEvidenceProblem(shot)?.let { problem ->
             shot.recycle()
@@ -349,31 +347,80 @@ abstract class LapisRealLauncherEvidence(private val dark: Boolean) {
         nl.atlas.gallery.testkit.testShell("input keyevent KEYCODE_HOME")
     }
 
-    private fun quietFor(timeoutMs: Long) {
-        runCatching { instrumentation.uiAutomation.waitForIdle(500L, timeoutMs) }
-    }
-
     private var lastScan = "no scan"
 
-    /** A frame with the icon at the same place as in the frame before it, or null. */
+    /** Real launcher All Apps is not guaranteed to expose its item labels on every image. */
+    private fun launcherEntryVisible(): Boolean {
+        val launcher = interactiveUiAutomation().windows.firstOrNull { window ->
+            window.root?.packageName?.toString() == "com.android.launcher3"
+        }
+        if (launcher == null) {
+            lastScan = "Launcher3 window not exposed; ${describeFocus()}"
+            return false
+        }
+        val entries = launcher.root?.findAccessibilityNodeInfosByText("ATLAS").orEmpty()
+        val visible = entries.any { node ->
+            (node.text?.toString() == "ATLAS" || node.contentDescription?.toString() == "ATLAS") &&
+                node.isVisibleToUser
+        }
+        if (!visible) lastScan = "Launcher3 has no visible ATLAS entry; ${describeFocus()}"
+        return visible
+    }
+
+    /** Inspect actual screenshot pixels even when Launcher3 hides the item from accessibility. */
     private fun awaitStableIcon(timeoutMs: Long): Bitmap? {
         val deadline = SystemClock.uptimeMillis() + timeoutMs
+        val automation = interactiveUiAutomation()
         var previous: android.graphics.Rect? = null
+        var lastSwipeAt = 0L
+        var launcherEntryObserved = false
         while (SystemClock.uptimeMillis() < deadline) {
-            val frame = screenshot() ?: continue
-            val box = lapisIcon(frame)
-            if (box != null && previous != null && near(box, previous)) {
-                android.util.Log.i("ATLAS_LAPIS", "launcher icon at $box (dark=$dark)")
-                return frame
+            val home = automation.windows.any { window ->
+                window.root?.packageName?.toString() == "com.android.launcher3" &&
+                    window.isActive
             }
-            frame.recycle()
-            previous = box
-            quietFor(1_000L)
+            if (!home) {
+                previous = null
+                lastScan = "waiting for active Launcher3 Home; ${describeFocus()}"
+            } else {
+                // A failed Home->All Apps transition can be retried after Launcher3 settles.
+                // Pixel evidence remains mandatory whether accessibility exposes the label.
+                val entryVisible = launcherEntryVisible()
+                if (entryVisible) launcherEntryObserved = true
+                val now = SystemClock.uptimeMillis()
+                if (!entryVisible && !launcherEntryObserved && (lastSwipeAt == 0L || now - lastSwipeAt >= 4_000L)) {
+                    nl.atlas.gallery.testkit.testShell("input swipe 540 1900 540 500 300")
+                    lastSwipeAt = SystemClock.uptimeMillis()
+                }
+                val frame = screenshot()
+                if (frame == null) {
+                    lastScan = "UiAutomation returned no screenshot; ${describeFocus()}"
+                    previous = null
+                } else {
+                    val box = lapisIcon(frame)
+                    if (box != null && previous != null && near(box, previous)) {
+                        android.util.Log.i("ATLAS_LAPIS", "launcher icon at $box (dark=$dark; entryVisible=$entryVisible)")
+                        return frame
+                    }
+                    frame.recycle()
+                    previous = box
+                }
+            }
+            val remaining = deadline - SystemClock.uptimeMillis()
+            if (remaining > 0) {
+                try {
+                    automation.executeAndWaitForEvent(
+                        {}, { event -> event.packageName?.toString() == "com.android.launcher3" },
+                        minOf(remaining, 250L)
+                    )
+                } catch (_: java.util.concurrent.TimeoutException) {
+                    // No launcher event: keep inspecting the real state until the deadline.
+                }
+            }
         }
         android.util.Log.i("ATLAS_LAPIS", "no stable launcher icon: $lastScan")
         return null
     }
-
     private fun near(a: android.graphics.Rect, b: android.graphics.Rect) =
         abs(a.left - b.left) <= 6 && abs(a.top - b.top) <= 6 && abs(a.right - b.right) <= 6 && abs(a.bottom - b.bottom) <= 6
 
