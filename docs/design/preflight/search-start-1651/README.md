@@ -9,7 +9,7 @@ Eight authored SVG frames, each **1080 × 2340 pixels**; **not** screenshots of 
 | [03-no-people-ime](03-no-people-ime.svg) | People unavailable and keyboard |
 | [04-person-results](04-person-results.svg) | Person facet selected and keyboard dismissed |
 | [05-video-results](05-video-results.svg) | Videos selected and keyboard dismissed |
-| [06-huge-people-200pct](06-huge-people-200pct.svg) | 68+ people and 200% font stress |
+| [06-huge-people-200pct](06-huge-people-200pct.svg) | 68+ people and 200% font stress: proposed wide stacked controls in a scrolled keyboard-open view |
 | [07-dark-populated](07-dark-populated.svg) | Dark theme and keyboard |
 | [08-no-eligible](08-no-eligible.svg) | No eligible suggestions and keyboard |
 
@@ -19,6 +19,11 @@ Eight authored SVG frames, each **1080 × 2340 pixels**; **not** screenshots of 
 * Face portraits: **168px diameter = 56dp assumed**; actionable All people target **438×150px = 50dp tall**, shortcut controls **148px = 49.3dp tall**; 48dp minimum for all tap regions.
 * Insets at y=0…80 (illustrative status region) and y=2320…2340 (gesture line concept) require platform validation. Horizontal People overflow depicts top five eligible named groups, navigable via scroll and TalkBack, with All people at end.
 * 200%-font and dark variants are **design stress sketches**, not actual accessibility/theme settings or captured screen responses. Content is clipped to the scroll viewport so it must scroll to expose overflow rather than place touch targets under keyboard.
+
+### 200%-font correction after independent preflight
+The 2026-12-09 [preflight finding](https://github.com/LPStruiksma/atlas-gallery/issues/1651#issuecomment-7542181677) identified overflowing fixed-width controls in frame 06. Frame 06 now replaces three narrow side-by-side shortcuts with **940px-wide stacked rows** (minimum 148px/49.3dp tall under the 3px/dp assumption) and breaks “This month in earlier years” into two lines within a 212px-high row. At 66px type, the longest unwrapped row labels have ample 874px interior width. **All people** is now a 550×136px button at x52–602, y1098–1234; this is 45.3dp high, so its target needs an invisible >=144px hit region in product code, or a taller visible rectangle in the next evidence update. The horizontal strip remains independently scrollable, with full names announced by TalkBack; clipping is the vertical scroll viewport at y300–1260, not text clipping inside chips. The keyboard-open screenshot displays the first portion of a scrollable list; lower rows are intentionally out of frame, not absent or placed behind the keyboard. Scroll to expose each full control before interacting, with the fixed search bar/slab unchanged.
+
+Still unverified: the synthetic geometry does not establish Android dynamic type layout, touch bounds, scroll mechanics or actual IME occlusion. Those are mandatory post-build emulator checks.
 
 ### Data/behavior contract
 People: only named person groups with at least one accessible searchable media item; sorted by accessible photo count descending, normalized display name ascending, stable person ID ascending. Top five in horizontal preview, full accessible names and All people route. No similarity-confidence claims. Tap reuses existing person search with removable chip; Back dismisses IME first.
