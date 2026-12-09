@@ -1545,6 +1545,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var storiesOpen by rememberSaveable { mutableStateOf(false) }
     // E2b (#442): Photo DNA also opens over the Albums tab.
     var photoDnaOpen by rememberSaveable { mutableStateOf(false) }
+    // Keep the list position while the full-screen viewer temporarily replaces it.
+    val photoDnaListState = key(photoDnaOpen) { rememberLazyListState() }
     var photoDnaVerifying by remember { mutableStateOf(false) }
     // Exact local folder paths remain in app-private preferences; never put them
     // in a saved-instance Bundle (which Android can hand to other components).
@@ -5070,6 +5072,19 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     "This photo is no longer available",
                                     Toast.LENGTH_SHORT).show()
                             },
+                            onComparePhotos = { left, right ->
+                                val live = currentPhotoDna(photoDna, photoDnaLiveTokensOrNull())
+                                val pair = if (live != null && left != right &&
+                                    left in live.records && right in live.records) {
+                                    listOfNotNull(curationRecords.firstOrNull { it.uri == left },
+                                        curationRecords.firstOrNull { it.uri == right })
+                                } else emptyList()
+                                if (pair.size == 2) openViewer(pair, left)
+                                else Toast.makeText(context,
+                                    "These photos are no longer available",
+                                    Toast.LENGTH_SHORT).show()
+                            },
+                            listState = photoDnaListState,
                             onReviewRequested = ::requestPhotoDnaTrash,
                             // No tokens: a no-access message, never an endless spinner (#445).
                             accessible = photoDnaTokens != null,
