@@ -98,6 +98,24 @@ The shell Back action never silently commits or discards a pending Adjust transa
 
 Entry → a horizontal row of synthetic filter *photo thumbnails* showing “Original” first, chosen Atlas LUT options afterward, and a held-sphere current indicator; no proprietary Samsung art. A chosen look opens Strength and a reset affordance. “From photo” launches a scoped system photo picker (user-selected reference only) and offers “Name filter” before adding to user filters. Copy/Paste recipes live in panel overflow; unavailable paste states explain why. Filter strength numeric units are unknown until engine/canary. A failure to decode a reference leaves the working edit unchanged and exposes Retry / Choose another photo.
 
+
+**EDIT-15D (#943) — planning-evidence supplement.** The accompanying [Filters SVG](filters.svg) contains paired light/dark 360 × 780 dp source frames at ×3 and consistently scaled picker/recipe state cards. All art is invented vector scenery, not a licence-sourced photograph, actual Atlas LUT output, an Android screenshot, or measured S24+ behavior. The selection and recovery contracts below are proposed until visual/render verification.
+
+| Filters state | Planning evidence | Required behavior for eventual implementation |
+|---|---|---|
+| Base (light/dark) | Original first, three illustrative look treatments on one repeated scenery composition, selected corner held sphere and Strength/Reset | Replace illustrative thumbnails with **same real photo crop** passed through each **actual shipped Atlas LUT asset** with known hash and strength; keep Original untouched. The current SVG does **not** prove this. |
+| Selection and strength | Quiet Frame light brand-fill `#2639C9`, dark `#3448E0`, 2 dp white halo on selected sphere; strength thumb uses the same vocabulary | No 3 dp rectangular selection stroke. Preserve visible selected look when strength changes; neutral/reset is reversible and does not create a second Save route. |
+| Reference picker open | Compact retained working-photo anchor, ordered Back → photo → reference grid → Cancel | Use only a user-selected scoped reference. Keep logical targets ≥48 dp and safe top/bottom system insets. |
+| Empty picker | "No photos available for a reference filter" with Back to Filters | Return to From photo without changing filter, strength, recipe or Undo. |
+| Large / scrolling picker | Scrollable grid and held-sphere selected-reference marker | Scroll independently; announce index/count and keep keyboard/TalkBack focus reachable. |
+| Cancelled picker | Retained working-photo anchor and unchanged-state annotation | Preserve pixels and history cursor; no recipe or Undo entry; return focus to From photo. |
+| Corrupt reference | "Choose another photo" recovery and unchanged-state annotation | Do not decode into a partial LUT or modify the working edit. Retry/rechoose is ≥48 dp and no Undo step occurs. |
+| Recipe overflow | Copy recipe plus disabled Paste unavailable | Compatibility reason must be announced. Copy only changes clipboard; compatible Paste is preview-only until Apply creates one reversible recipe step. |
+
+**Keyboard, insets and focus:** shell Back → Undo → Redo → Compare → Save → photo → From photo → film → Strength/Reset → overflow → category slab; overflow opens Copy → Paste → dismiss. At 200% font, reflow rather than shrink below legibility. IME first dismisses on Back; the photo stage refits above it and no action sits under gesture/navigation or cutout insets. These are geometry intentions, not verified Compose hit rectangles or device traversal.
+
+**Asset/proof gap:** this deliberately retains schematic scenery rather than falsely labelling color treatments "actual LUT previews." Independent design preflight must not issue PASS on acceptance item 1 until a source-attributed licence-clean photo and actual Atlas LUT-filtered thumbnail exports have replaced the scenery (or equivalent renderer-backed raster evidence is linked). PNG/S24+ renders and actual accessibility/IME tests are not included in this branch.
+
 ### Decorate — M4
 
 Entry → tool row Pen, Highlighter, Eraser, Shape, Text, Emoji, Sticker, Layers (scroll); selection opens its focused options in the deck. Pen/Highlighter: width and color picker; Eraser affects **only decoration strokes**; Shape: line, arrow, rectangle, ellipse (snap if supported); Text: source-aligned editable box with font/size/alignment/color/background and IME; Emoji: system emoji picker; Sticker: user-made or open-license assets only. Selected objects expose rotate/resize handles **and** larger logical target hit areas, plus layer order (Forward/Back) and Delete; keep handles accessible against both dark and light photos. Re-edit is by tapping a stored layer, even after a previous Save, provided recipe data is preserved.
