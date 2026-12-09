@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import nl.atlas.gallery.testkit.tap
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.text.TextRange
@@ -114,8 +115,10 @@ class NameFieldSelectionTest {
         }
         compose.tap(hasTestTag("atlas-search-clear"))
         compose.runOnIdle { assertEquals("", query) }
+        // BasicTextField can merge the Search placeholder into its text semantics;
+        // assert the editable field is cleared after the parent query resets.
         compose.onNodeWithTag("atlas-scoped-search-field")
-            .assertTextEquals("")
+            .assertTextContains("", substring = false)
     }
 
     @Test fun personUnchangedSaveDismissesWithoutWrite() {
