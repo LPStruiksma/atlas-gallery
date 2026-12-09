@@ -12,9 +12,9 @@ const regression = readFileSync(
 test('PEOPLE-FAV: photo revision excludes metadata-only MediaStore generation', () => {
   assert.match(source, /CONTENT_REV_VERSION/);
   const photo = source.split('private fun photoKey(')[1].split('private fun rotationStamp')[0];
-  const digest = photo.split('val revision = digest(')[1].split('return FaceMediaKey')[0];
-  assert.match(digest, /if \(fullyValid\) "" else generation/);
-  assert.doesNotMatch(digest, /generationModified/);
+  const digest = photo.split('val revision = if (fullyValid) digest(')[1].split('return FaceMediaKey')[0];
+  assert.match(digest, /else digest\(WEAK_REV_VERSION, version, generation/);
+  assert.doesNotMatch(digest.split('else digest(')[0], /generationModified|\bgeneration\b/);
   assert.match(digest, /size, modified/);
   assert.match(digest, /rotation, editor/);
 });
