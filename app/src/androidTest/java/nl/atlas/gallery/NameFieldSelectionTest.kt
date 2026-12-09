@@ -1,0 +1,54 @@
+package nl.atlas.gallery
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import nl.atlas.gallery.featuredesign.rememberSelectedNameText
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class NameFieldSelectionTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun populatedNameInitiallySelectsEntireValue() {
+        var seen: TextFieldValue? = null
+        compose.setContent {
+            val (field, _) = rememberSelectedNameText("Åda 🐱")
+            seen = field
+        }
+        compose.runOnIdle {
+            assertEquals("Åda 🐱", seen!!.text)
+            assertEquals(TextRange(0, "Åda 🐱".length), seen!!.selection)
+        }
+    }
+
+    @Test fun userSelectionRemainsAfterRecomposition() {
+        var current: TextFieldValue? = null
+        var edit: ((TextFieldValue) -> Unit)? = null
+        compose.setContent {
+            val (field, change) = rememberSelectedNameText("Existing")
+            current = field
+            edit = change
+        }
+        compose.runOnIdle { edit!!(TextFieldValue("Existing", selection = TextRange(3))) }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(TextRange(3), current!!.selection)
+            assertEquals("Existing", current!!.text)
+        }
+    }
+
+    @Test fun emptyNameHasCollapsedZeroSelection() {
+        var seen: TextFieldValue? = null
+        compose.setContent { seen = rememberSelectedNameText("").first }
+        compose.runOnIdle { assertEquals(TextRange.Zero, seen!!.selection) }
+    }
+}
