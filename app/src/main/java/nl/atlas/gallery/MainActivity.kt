@@ -3866,7 +3866,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 vm.publishedInventory.value.epoch == viewerAccessEpoch &&
                 vm.publishedInventory.value.showable(grants)
             if (authorized) {
-                if (detailsFolderPhotoUri == null) {
                 Column(Modifier.fillMaxSize().background(DeepBg)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .testTag("atlas-details-folder-album")) {
@@ -3892,21 +3891,21 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                         }, viewKey = "photos", catalogueEpoch = viewerAccessEpoch)
                 }
-                } else {
-                    // A distinct detail-viewer instance is mounted over the album.
-                    // The original GalleryViewer remains mounted underneath unchanged.
-                    val selectedUri = detailsFolderPhotoUri
-                    val selectedItems = folderItems.takeIf { entries ->
-                        selectedUri != null && entries.any { it.uri == selectedUri }
-                    }
-                    if (selectedItems != null && selectedUri != null) {
+                val selectedUri = detailsFolderPhotoUri
+                val selectedItems = folderItems.takeIf { entries ->
+                    selectedUri != null && entries.any { it.uri == selectedUri }
+                }
+                if (selectedItems != null && selectedUri != null) {
+                    // Keep the folder grid mounted with its scroll position.
+                    // A second viewer sits above it; the original viewer stays below both.
+                    Box(Modifier.fillMaxSize().testTag("atlas-details-folder-photo")) {
                         GalleryViewer(
                             selectedItems, selectedUri,
                             onBack = { detailsFolderPhotoUri = null })
-                    } else {
-                        LaunchedEffect(selectedUri, folderSelection) {
-                            detailsFolderPhotoUri = null
-                        }
+                    }
+                } else if (selectedUri != null) {
+                    LaunchedEffect(selectedUri, folderSelection) {
+                        detailsFolderPhotoUri = null
                     }
                 }
             } else {
