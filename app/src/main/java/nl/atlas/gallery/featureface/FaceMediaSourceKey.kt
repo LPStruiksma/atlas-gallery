@@ -13,12 +13,11 @@ import java.security.MessageDigest
  * Permission/catalogue epochs are intentionally NOT a component of the
  * sourceRevision: unchanged photos stay processed after a renewed grant.
  * Photos with partial provider metadata use explicit unknown revision markers,
- * while existing v1 records are migrated only by an explicit trusted proof. A missing canonical
- * volume/ID cannot produce an authorized identity.
+ * while existing v1 records remain distinct until independently verified.
+ * A missing canonical volume/ID cannot produce an authorized identity.
  */
 object FaceMediaSourceKey {
     private const val KEY_VERSION = "atlas-face-source-key-v1"
-    private const val REV_VERSION = "atlas-face-revision-v1"
     private const val VIDEO_REV_VERSION = "atlas-face-revision-video-v1"
     private const val UNKNOWN = "unknown"
     private const val WEAK_REV_VERSION = "atlas-face-revision-weak-v1"
