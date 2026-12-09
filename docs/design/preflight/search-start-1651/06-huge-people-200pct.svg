@@ -29,7 +29,7 @@
 <circle cx="996" cy="930" r="37" fill="#E7CBB7"/>
 <path d="M946 998 Q996 946 1046 998" fill="#74839A"/>
 <text x="941" y="1087" font-family="Funnel Sans, Arial, sans-serif" font-size="71.39999999999999" font-weight="600" fill="#0E1030">Leo</text>
-<!-- Long person strip scrolls horizontally; this frame represents a later vertical scroll position, with the first people row shown above and All people in a second horizontal offset. -->
+<!-- Long person strip scrolls horizontally; this frame depicts the first vertical scroll position and a horizontal offset sufficient to expose the All people control; shortcut rows below are reachable by vertical scrolling. -->
 <rect x="52" y="1090" width="620" height="150" rx="50" fill="#F2F3F8"/>
 <text x="78" y="1188" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#2639C9">All people</text>
 <text x="620" y="1188" font-family="Funnel Sans, Arial, sans-serif" font-size="66" font-weight="600" fill="#2639C9">›</text>
