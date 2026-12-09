@@ -578,7 +578,7 @@ private fun DeclutterReviewScreen(
         } else if (current == null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Review complete", style = MaterialTheme.typography.headlineSmall,
+                    Text("Folder review complete", style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onBackground)
                     Text("${pendingCount} staged for review",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
