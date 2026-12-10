@@ -203,6 +203,21 @@ class ScopedSearchTest {
             facets = base.clearDateFilter()))
     }
 
+    @Test fun liveSearchBoxTextIsNotLostWhenChipSnapshotHasOlderText() {
+        val first = photo(901, "Pictures/Holiday/", "first.jpg")
+        val second = photo(902, "Pictures/Holiday/", "second.jpg")
+        val outside = photo(903, "Pictures/Other/", "second-outside.jpg")
+        val screen = listOf(first, second, outside)
+        val chips = LocalSearchFacets(text = "first",
+            albumPaths = setOf("Pictures/Holiday/"))
+        assertEquals(listOf(second), scopedMediaMatches(
+            screen, screen, emptyList(), "second", facets = chips))
+        assertEquals(listOf(first, second), scopedMediaMatches(
+            screen, screen, emptyList(), "", facets = chips))
+        assertEquals(emptyList<MediaRecord>(), scopedMediaMatches(
+            screen, screen, emptyList(), "not-present", facets = chips))
+    }
+
     @Test fun unknownNativeSelectionDoesNotExpandIntoLibraryResults() {
         val screenItem = photo(601, "Pictures/Shared/", "screen.jpg")
         val libraryItem = photo(602, "Pictures/Shared/", "library.jpg")
