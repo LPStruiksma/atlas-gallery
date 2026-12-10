@@ -105,7 +105,12 @@ fun LocalSearchControls(
     /** FIND-3a: the pill's ✕ (the caller offers Undo). */
     onRemoveRecent: (SearchHistoryEntry) -> Unit = {},
     /** FIND-3a: a submitted search as words plus picked people, for history. */
-    onSubmittedSearch: ((SearchHistoryEntry) -> Unit)? = null
+    onSubmittedSearch: ((SearchHistoryEntry) -> Unit)? = null,
+    /** Count of accessible photos in the current named People publication. */
+    personPhotoCounts: Map<String, Int> = emptyMap(),
+    /** Grant-bound, previously computed quick choices; never scan media in Compose. */
+    quickMedia: Set<SearchStartChoice> = emptySet(),
+    onAllPeople: (() -> Unit)? = null
 ) {
     val submitted: (LocalSearchFacets) -> Unit = { next ->
         onSubmittedQuery(personSearchLabel(namedPeople, next))
@@ -283,6 +288,65 @@ fun LocalSearchControls(
                         modifier = Modifier.testTag("atlas-search-recent"))
                 }
             }
+        }
+        // SEARCH-START: at-rest destinations appear even when history is disabled.
+        if (filters == LocalSearchFacets()) {
+            val eligiblePeople = remember(namedPeople, personPhotoCounts) {
+                rankSearchStartPeople(namedPeople, personPhotoCounts)
+            }
+            if (eligiblePeople.isNotEmpty()) {
+                SearchSectionHeader("People")
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.testTag("atlas-search-start-people")) {
+                    items(eligiblePeople) { person ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.clickable {
+                                val next = filters.copy(nativePersonKeys = setOf(person.key))
+                                onFiltersChange(next); submitted(next)
+                            }.testTag("atlas-search-start-person")) {
+                            Box(Modifier.size(56.dp).clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                contentAlignment = Alignment.Center) { personAvatar(person) }
+                            Text(person.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (onAllPeople != null) item {
+                        TextButton(onClick = { onAllPeople?.invoke() },
+                            modifier = Modifier.testTag("atlas-search-start-all-people")) {
+                            Text("All people")
+                        }
+                    }
+                }
+            }
+            if (quickMedia.isNotEmpty()) {
+                SearchSectionHeader("Shortcuts")
+                SearchChipFlow {
+                    SearchStartChoice.entries.filter { it in quickMedia }.forEach { choice ->
+                        AssistChip(onClick = {
+                            val next = when (choice) {
+                                SearchStartChoice.VIDEOS -> filters.copy(kind = SearchMediaKind.VIDEOS)
+                                SearchStartChoice.FAVOURITES -> filters.copy(quickFacet = SearchQuickFacet.FAVOURITES)
+                                SearchStartChoice.SCREENSHOTS -> filters.copy(quickFacet = SearchQuickFacet.SCREENSHOTS)
+                                SearchStartChoice.THIS_MONTH_EARLIER_YEARS -> filters.copy(quickFacet = SearchQuickFacet.THIS_MONTH_EARLIER_YEARS)
+                                SearchStartChoice.LARGEST_FILES -> filters.copy(quickFacet = SearchQuickFacet.LARGEST_FILES)
+                            }
+                            onFiltersChange(next); submitted(next)
+                        }, label = { Text(choice.label) },
+                            shape = SearchChipShape,
+                            modifier = Modifier.testTag("atlas-search-start-${choice.name}"))
+                    }
+                }
+            }
+        }
+        if (filters.quickFacet != null) {
+            FilterChip(selected = true,
+                onClick = { onFiltersChange(filters.copy(quickFacet = null)) },
+                label = { Text(filters.quickFacet.name.replace('_', ' ').lowercase()
+                    .replaceFirstChar { it.titlecase() } + " ×") },
+                shape = SearchChipShape,
+                modifier = Modifier.padding(horizontal = 16.dp)
+                    .testTag("atlas-search-quick-facet-remove"))
         }
         if (filters.text.length > MAX_SEARCH_QUERY_CHARS ||
             filters.text.trim().split(Regex("\\s+"))
