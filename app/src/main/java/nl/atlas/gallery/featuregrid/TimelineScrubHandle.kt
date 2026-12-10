@@ -53,6 +53,8 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -105,12 +107,14 @@ internal fun TimelineFastScroller(
     onRelease: () -> Unit,
     modifier: Modifier = Modifier,
     topInset: Dp = 0.dp,
-    sphereLabel: String? = null
+    sphereLabel: String? = null,
+    onThumbTap: (() -> Unit)? = null
 ) {
     var dragging by remember { mutableStateOf(false) }
     var flinging by remember { mutableStateOf(false) }
+    var pointerHeld by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(false) }
-    val held = dragging || flinging
+    val held = dragging || flinging || pointerHeld
     LaunchedEffect(gridScrolling, held) {
         if (gridScrolling || held) shown = true
         else if (shown) { delay(HIDE_DELAY_MS); shown = false }
@@ -121,6 +125,7 @@ internal fun TimelineFastScroller(
         tween(if (visible) 200 else 300, easing = FastOutSlowInEasing), label = "fast-scroll-alpha")
     val dragCurrent by rememberUpdatedState(onDrag)
     val releaseCurrent by rememberUpdatedState(onRelease)
+    val tapCurrent by rememberUpdatedState(onThumbTap)
     val density = LocalDensity.current
     val thumbPx = with(density) { ThumbHeight.toPx() }
     val decay = remember(density) { splineBasedDecay<Float>(density) }
@@ -143,6 +148,7 @@ internal fun TimelineFastScroller(
         val trackPx = constraints.maxHeight.toFloat()
         val travelPx = (trackPx - thumbPx).coerceAtLeast(0f)
         val thumbY = (fraction.coerceIn(0f, 1f) * travelPx).roundToInt()
+        val thumbYCurrent by rememberUpdatedState(thumbY)
         AnimatedVisibility(
             visible = held && label != null,
             enter = fadeIn(tween(200, easing = FastOutSlowInEasing)),
@@ -176,23 +182,35 @@ internal fun TimelineFastScroller(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 onDown()
+                pointerHeld = true
                 down.consume()
-                // A new touch catches a running fling, like a real list.
+                // The Pictures sphere alone has a tap action. Preserve direct
+                // track placement and fling catch; a sphere drag begins at slop.
+                val downY = yOffset() + down.position.y
+                val tapCandidate = tapCurrent != null && !flinging &&
+                    downY >= thumbYCurrent && downY <= thumbYCurrent + thumbPx
                 flingJob?.cancel()
                 flingJob = null
                 flinging = false
-                dragging = true
+                var scrubbing = !tapCandidate
+                dragging = scrubbing
                 val tracker = VelocityTracker()
                 tracker.addPosition(down.uptimeMillis, down.position)
-                var last = fastScrollFractionForTouch(yOffset() + down.position.y, trackPx, thumbPx)
+                var last = fastScrollFractionForTouch(downY, trackPx, thumbPx)
                 var completed = false
                 try {
-                    dragCurrent(last)
+                    if (scrubbing) dragCurrent(last)
                     completed = drag(down.id) { change ->
                         change.consume()
                         tracker.addPosition(change.uptimeMillis, change.position)
-                        last = fastScrollFractionForTouch(yOffset() + change.position.y, trackPx, thumbPx)
-                        dragCurrent(last)
+                        if (!scrubbing && (change.position - down.position).getDistance() >= viewConfiguration.touchSlop) {
+                            scrubbing = true
+                            dragging = true
+                        }
+                        if (scrubbing) {
+                            last = fastScrollFractionForTouch(yOffset() + change.position.y, trackPx, thumbPx)
+                            dragCurrent(last)
+                        }
                     }
                     // drag() reports only moves: add the lift itself, so a
                     // finger that paused before lifting reads as stopped
@@ -200,10 +218,13 @@ internal fun TimelineFastScroller(
                     currentEvent.changes.firstOrNull { it.id == down.id }
                         ?.let { tracker.addPosition(it.uptimeMillis, it.position) }
                 } finally {
+                    pointerHeld = false
                     onUp()
                     dragging = false
                     val velocityPx = if (completed) tracker.calculateVelocity().y else 0f
-                    if (travelPx > 0f && abs(velocityPx) > MIN_FLING_PX_PER_S) {
+                    if (!scrubbing) {
+                        if (completed) tapCurrent?.invoke()
+                    } else if (travelPx > 0f && abs(velocityPx) > MIN_FLING_PX_PER_S) {
                         // §0 fling: the platform spline decay at full
                         // velocity carries the thumb on and settles softly;
                         // the jump is committed only once it has stopped.
@@ -228,6 +249,12 @@ internal fun TimelineFastScroller(
                 .semantics {
                     stateDescription = label.orEmpty()
                     progressBarRangeInfo = ProgressBarRangeInfo(fraction.coerceIn(0f, 1f), 0f..1f)
+                    if (enabled && tapCurrent != null) {
+                        customActions = listOf(CustomAccessibilityAction("Open Pictures atlas") {
+                            tapCurrent?.invoke()
+                            true
+                        })
+                    }
                     if (enabled) setProgress { target ->
                         dragCurrent(target.coerceIn(0f, 1f)); releaseCurrent(); true
                     }
@@ -237,9 +264,12 @@ internal fun TimelineFastScroller(
             // The full-height track: the old 28 dp strip at the edge.
             Box(
                 Modifier.align(Alignment.TopEnd).width(TrackTouchWidth).fillMaxHeight()
-                    .then(if (visible) Modifier.pointerInput(trackPx, thumbPx) {
-                        scrub(yOffset = { 0f }, onDown = {}, onUp = {})
-                    } else Modifier)
+                    // Unlike the always-laid-out sphere tag, this tag proves
+                    // the physical hit handler is installed right now.
+                    .then(if (visible) Modifier.testTag("atlas-fast-scroll-hit-active")
+                        .pointerInput(trackPx, thumbPx) {
+                            scrub(yOffset = { 0f }, onDown = {}, onUp = {})
+                        } else Modifier)
             )
             // The rest of the sphere's 48 dp target, only beside the thumb.
             Box(

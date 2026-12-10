@@ -7,6 +7,9 @@ import java.util.TimeZone
 
 enum class SearchMediaKind { ALL, PHOTOS, VIDEOS }
 
+/** SEARCH-START: exact filters for one-tap Search destinations. */
+enum class SearchQuickFacet { FAVOURITES, SCREENSHOTS, THIS_MONTH_EARLIER_YEARS, LARGEST_FILES }
+
 const val MAX_SEARCH_QUERY_CHARS = 160
 const val MAX_SEARCH_QUERY_TERMS = 12
 
@@ -45,14 +48,22 @@ data class LocalSearchFacets(
      * #554: native People the user picked from a name suggestion (opaque
      * PersonKey values). AND: every picked person must be in the photo.
      */
-    val nativePersonKeys: Set<String> = emptySet()
+    val nativePersonKeys: Set<String> = emptySet(),
+    /** One mutually exclusive quick destination; never emulate it with filename words. */
+    val quickFacet: SearchQuickFacet? = null
 )
+
+/** Folder-based screenshot evidence, not a filename guess or unbounded substring. */
+fun isScreenshotLocation(relativePath: String): Boolean =
+    relativePath.trimEnd('/').split('/').any {
+        it.equals("Screenshots", ignoreCase = true) || it.equals("Screenshot", ignoreCase = true)
+    }
 
 /** A facet is active independently of the entered lexical search words. */
 fun LocalSearchFacets.hasActiveFilterFacets(): Boolean =
     confirmedPersonIds.isNotEmpty() || kind != SearchMediaKind.ALL ||
         albumPaths.isNotEmpty() || albumLocations.isNotEmpty() ||
-        onlyTheseIndexedFaces || dateWindow != null
+        onlyTheseIndexedFaces || dateWindow != null || quickFacet != null
 
 /** Explicit date clear must keep the query and every other chosen facet. */
 fun LocalSearchFacets.clearDateFilter(): LocalSearchFacets = copy(dateWindow = null)
@@ -90,7 +101,9 @@ fun searchWithFacets(
      */
     nativePersonUris: Map<String, Set<String>> = emptyMap(),
     /** Calendar zone for year/month words ("2019", "june"). */
-    timeZone: TimeZone = TimeZone.getDefault()
+    timeZone: TimeZone = TimeZone.getDefault(),
+    /** The largest-file shortcut is a stable top-size selection from the current grant. */
+    largestFileFloorBytes: Long? = null
 ): List<MediaRecord> {
     val pickedPersonUris = filters.nativePersonKeys.map {
         nativePersonUris[it] ?: return emptyList()
@@ -182,8 +195,27 @@ fun searchWithFacets(
         .groupBy { it.relativePath }
         .mapValues { (_, locations) -> locations.map { it.volumeName }.toHashSet() }
     val output = ArrayList<MediaRecord>()
+    // A quick facet is a real AND predicate; an unsupported floor never silently
+    // turns Largest files into an unrestricted catalogue result.
+    val calendar = java.util.Calendar.getInstance(timeZone)
+    val today = java.util.Calendar.getInstance(timeZone)
+    val currentYear = today.get(java.util.Calendar.YEAR)
+    val currentMonth = today.get(java.util.Calendar.MONTH)
     media.forEachIndexed { index, item ->
         if ((index and 511) == 0) cancellationCheckpoint()
+        when (filters.quickFacet) {
+            SearchQuickFacet.FAVOURITES -> if (!item.favoriteKnown || !item.isFavorite) return@forEachIndexed
+            SearchQuickFacet.SCREENSHOTS -> if (!isScreenshotLocation(item.relativePath)) return@forEachIndexed
+            SearchQuickFacet.THIS_MONTH_EARLIER_YEARS -> {
+                if (item.takenAtMillis <= 0L) return@forEachIndexed
+                calendar.timeInMillis = item.takenAtMillis
+                if (calendar.get(java.util.Calendar.MONTH) != currentMonth ||
+                    calendar.get(java.util.Calendar.YEAR) >= currentYear) return@forEachIndexed
+            }
+            SearchQuickFacet.LARGEST_FILES -> if (largestFileFloorBytes == null ||
+                item.sizeBytes < largestFileFloorBytes || item.sizeBytes <= 0L) return@forEachIndexed
+            null -> Unit
+        }
         if (!matchesSearchDateFacet(item.takenAtMillis, filters.dateWindow)) return@forEachIndexed
         if (pickedPersonUris.any { item.uri !in it }) return@forEachIndexed
         if (filters.kind == SearchMediaKind.PHOTOS && item.isVideo) return@forEachIndexed
