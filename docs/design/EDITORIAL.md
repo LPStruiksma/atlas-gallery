@@ -16,7 +16,7 @@ Board with the three directions and the signature ideas: https://claude.ai/artif
 2. **Day lede.** The day number is set large and light (Funnel Display 300, 44 sp, `brand-text`) beside two lines: "Sunday, Santorini" (Funnel Sans 600, 14 sp) and a plain count line ("31 photos and 2 videos"). The number is a date, not a decoration. No invented captions: a caption is only shown when it comes from the user, a place, people or a real event.
 3. **Hero.** The best photo of the day spans the full content width (20 dp side margins) at up to 228 dp high, cropped around faces or the subject. The rest of the day follows in justified real-shape rows (2 dp gaps; 4 dp corner radius in this look). A day with fewer than 3 photos gets no hero.
 4. **Density.** Day zoom is the editorial page. **Pinching out goes to month and year zoom, which stay the dense square-tile grid of Quiet Frame**, so finding one photo fast is never slower than in Samsung Gallery. The hero layout never applies above day zoom.
-5. **Viewer.** The photo sits on black at the top. Below it is a **details sheet** in `ground`: date and time (brand-text, 12.5 sp), the place as a 32 sp headline, the people in it, then actions and "More from this evening". Dragging the photo up hides the sheet and shows the photo full-screen on black. The action set and the filmstrip (current item marked by its ring only since #961) stay as in Quiet Frame and One Atlas.
+5. **Viewer.** The photo sits on black at the top. Below it is a **details sheet** in `ground`: date and time (brand-text, 12.5 sp), the place as a 32 sp headline, the people in it, then actions and "More from this evening". Dragging the photo up hides the sheet and shows the photo full-screen on black. The action set and the ring-only filmstrip (2 dp white ring, no sphere) stay as in Quiet Frame and One Atlas.
 6. **People and Collections.** A collection page opens with a hero (most pictured person this year, newest trip) and then rows: name (Funnel Display 600, 18 sp), plain count, and a strip of 3 real photos. Portraits are rounded squares (4 dp), not circles.
 
 ## Colour
@@ -52,7 +52,7 @@ Seats building or reviewing Atlas UI load the `frontend-design` skill (or their 
 - Screen title: 52 / 54 sp Funnel Display 700 in `ink` (was 38 / 44 sp in `brand-text`). Sub-screens and sheets may use 32 / 36 sp.
 - Light ground: paper `#FBFBF8` (was `#FFFFFF`); a `rule` token is added.
 - Day-zoom tile radius: 4 dp (was 8 dp for strips); hero photo per day as above.
-- Viewer: details sheet under the photo, which can be dragged away to full screen (was actions on a lapis slab over black). Actions, filmstrip and gestures are unchanged (the filmstrip sphere was dropped in #961; the ring marks the current item).
+- Viewer: details sheet under the photo, which can be dragged away to full screen (was actions on a lapis slab over black). Actions, filmstrip ring and gestures are unchanged.
 - Everything else in Quiet Frame and One Atlas stands: two places and search, the lapis slab and held sphere, square tiles from month zoom outward, the atlas overlay, 48 dp targets, no added confirmations, vocabulary.
 
 ## Next

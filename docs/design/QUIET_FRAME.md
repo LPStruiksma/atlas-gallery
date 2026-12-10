@@ -23,7 +23,7 @@ Quiet Frame—not Samsung's tab positions or component shapes—defines where fe
 3. **Atlas overlay:** pull down on Pictures, or tap the scroll-thumb sphere, to open an atlas **over** the grid. It presents **this year** as a strip of month bars, marks the current month with the sphere, and shows a dot map of your places. Tap a month or a place to jump the underlying grid there; push up to close. For TalkBack, expose places as a list rather than relying on the map, e.g. “Amsterdam, 6.120 photos”.
 4. **Search under the thumb:** tap the search sphere to grow a **full-width search bar directly above the slab**; the keyboard opens with it. This is the existing AtlasSearch suite ([#175](https://github.com/LPStruiksma/atlas-gallery/issues/175)), not a reduced search mode.
 5. **Collections:** albums, people and pets, places, stories, favourites, videos, screenshots and other categories, shared albums, then Trash, Hidden/Secure folder and cleanup suggestions. Settings opens from a gear in the Collections header (Lukas, 2026-11-29 21:05Z; before that it sat at the end of the list). The order and bands of these rows are set in [`ONE_ATLAS.md`](ONE_ATLAS.md). Each collection is a **row with a strip of its latest photos at their real shapes**, not a cover tile or a circular portrait. People rows show **name, count and latest date**.
-6. **Viewer:** black ground; actions live in a lapis-lit slab (`#3448E0`). The filmstrip marks the current item with a **2 dp white ring** only (Lukas 2026-12-10, #961: the sphere above it doubled the mark and jumped about during a fast scrub; "I prefer the outline"). A current video widens in place into the frame seeker, whose fixed playhead is a white line.
+6. **Viewer:** black ground; actions live in a lapis-lit slab (`#3448E0`). The filmstrip marks the current item with a **2 dp white ring** only; no sphere above it (Lukas, 2026-12-10).
 7. **Feature homes:** Pictures → timeline and atlas. Collections → albums, shared albums, Stories, People, Places, Favourites, Videos, Recent, categories, Trash, Hidden/Secure folder, Settings (header gear) and cleanup. Search → sphere. Editor and AI edit → viewer slab. Multi-select → long press anywhere, and Select in each grid's menu. Every Samsung feature must remain discoverable within these homes; the parity spec still defines its behavior after entry.
 
 ## Colour tokens
@@ -71,12 +71,12 @@ The wordmark alone uses Funnel Display 800 as specified under Brand.
 - **Signature — the held sphere:** one consistent state vocabulary on every surface:
   - **Selection:** lapis sphere on the tile corner with a **2 dp white halo**; show the pick number when selection is ordered.
   - **Fast scroll:** **46 dp lapis sphere** at the timeline thumb, showing the month, e.g. “Nov”. Tapping it opens the atlas.
-  - **Viewer filmstrip:** small `#8C9BFF` sphere above the current item with a **2 dp white ring** on that item.
+  - **Viewer filmstrip:** a **2 dp white ring** on the current item, and no sphere above it (Lukas, 2026-12-10: the dot doubled the ring and jumped during fast scrubs).
   - **Loading:** the sphere **climbs an arc** beside a plain progress count, e.g. “Finding faces, 7.140 of 12.305”. No blocking banner or extra explanatory chrome.
 - **Navigation slab:** Pictures and Collections with their active white pill, plus the search sphere. It is a two-place control, not a re-skinned four-tab bar.
 - **Search:** the bar expands immediately above the slab and summons the keyboard; keep the full AtlasSearch capability.
 - **Collections:** named rows show a strip of latest real-shape photos. People and pets are not represented by arbitrary circles.
-- **Viewer:** `#000000` ground with actions on the `#3448E0` lapis-lit slab, and the held-sphere filmstrip treatment.
+- **Viewer:** `#000000` ground with actions on the `#3448E0` lapis-lit slab, and the ring-only filmstrip treatment (item 6).
 - **Empty state:** one sentence and a practical next step, e.g. “No photos in this album yet. Add photos from Pictures to fill it.” No decorative grid, explanatory banner or additional empty-state chrome.
 
 ## Motion
