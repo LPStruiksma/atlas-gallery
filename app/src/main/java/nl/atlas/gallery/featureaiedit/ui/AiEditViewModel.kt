@@ -276,7 +276,6 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
         val preview = improveState as? PromptImproveUi.Preview ?: return
         if (!machine.compose(preview.rewritten)) return
         clearRewrite()
-        improvementApproved = true
         publish()
     }
 
