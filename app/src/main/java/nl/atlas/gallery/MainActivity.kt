@@ -2786,8 +2786,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // The mounted count is measured from the ACTUAL G grid; the
             // model's matching count alone is never a permission check.
             val ready = withTimeoutOrNull(5000L) {
-                snapshotFlow { timelineGridState.layoutInfo.totalItemsCount }
-                    .first { it == timeline.slots.size && it > slot }
+                snapshotFlow {
+                    // A matching item count can belong to the previous timeline
+                    // while its new publication is still being mounted.
+                    val displayed = timelineDisplayed
+                    val mounted = timelineGridState.layoutInfo.totalItemsCount
+                    displayed?.source === visible &&
+                        displayed.catalogueEpoch == publishedGallery.epoch &&
+                        mounted == timeline.slots.size && mounted > slot
+                }.first { it }
             } != null
             val applyGrant = readGalleryMediaGrant(context)
             val applyAuthorized = applyGrant == grants &&
