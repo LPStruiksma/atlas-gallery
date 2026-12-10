@@ -98,8 +98,12 @@ def main():
                 if key not in lookup or key in seen:
                     raise ValueError(f"Unexpected or duplicate clip: {key}")
                 entry = lookup[key]
-                if row["samples"] != entry["samples"] or not math.isfinite(row["wall_s"]) or row["wall_s"] <= 0:
+                if (type(row["samples"]) is not int or row["samples"] != entry["samples"]
+                        or type(row["wall_s"]) not in (int, float)
+                        or not math.isfinite(row["wall_s"]) or row["wall_s"] <= 0):
                     raise ValueError(f"Invalid host timing or length: {key}")
+                if not isinstance(row.get("hypothesis"), str):
+                    raise ValueError(f"Host hypothesis is not text: {key}")
                 kotlin.append({"lang": key[0], "id": key[1], "audio_s": entry["samples"] / 16000,
                                "wall_s": row["wall_s"], **score_pair(entry["reference"], row["hypothesis"])})
                 seen.add(key)
