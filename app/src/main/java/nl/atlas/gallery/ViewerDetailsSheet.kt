@@ -253,16 +253,17 @@ internal fun ViewerDetailsContent(
                 !queryFinished -> "Reading…"
                 else -> "Unavailable"
             }
-            if (resolution == "Reading…") {
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    AtlasLoadingArc(progress = null, tag = "atlas-details-resolution-loading")
-                    Spacer(Modifier.width(8.dp))
-                    ViewerDetailRow("Resolution", resolution, modifier = Modifier.weight(1f))
+            // The loading arc sits in the value line, so the row's divider stays below it.
+            val resolutionLoading: (@Composable () -> Unit)? =
+                if (resolution != "Reading…") null else {
+                    {
+                        AtlasLoadingArc(progress = null, tag = "atlas-details-resolution-loading")
+                        Spacer(Modifier.width(8.dp))
+                    }
                 }
-            } else {
-                ViewerDetailRow("Resolution", resolution,
-                    actionsEnabled && displayedDimensions != null, ::copyValue)
-            }
+            ViewerDetailRow("Resolution", resolution,
+                actionsEnabled && displayedDimensions != null, ::copyValue,
+                leading = resolutionLoading)
             viewerMegapixels(displayedDimensions)?.let { ViewerDetailRow("Megapixels", it, actionsEnabled, ::copyValue) }
 
             // #553 preserved: the same interactive People section and callbacks.
@@ -344,14 +345,15 @@ private fun Modifier.copyOnLongPress(enabled: Boolean, value: String, onCopy: (S
 private fun ViewerDetailRow(
     label: String, value: String, actionsEnabled: Boolean = false,
     onCopy: (String) -> Unit = {}, onOpen: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    leading: (@Composable () -> Unit)? = null
 ) {
     val copy = actionsEnabled && value.isNotBlank()
-    Column(modifier.fillMaxWidth().padding(vertical = 9.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(3.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
+            leading?.invoke()
             if (onOpen != null) {
                 Icon(Icons.Outlined.Folder, contentDescription = null,
                     modifier = Modifier.padding(end = 8.dp),
