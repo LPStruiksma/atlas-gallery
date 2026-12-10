@@ -95,6 +95,23 @@ class DetailsPeopleStoreAndroidTest {
             includeVideoFrames = true).size)
     }
 
+    /**
+     * #1802 Done (a)/(b): the person albums ("People and pets") and Details
+     * read the same membership (people_confirmed + people_matched), so every
+     * photo or video in a person's album shows that person in its Details.
+     */
+    @Test fun everyMediumInAPersonAlbumShowsThatPersonInDetails() = withStore { store ->
+        scan(store, "epoch-A")
+        val album = store.personMedia("epoch-A", person)
+        assertTrue("the album holds the video too", album.any { it.key.endsWith("#video") })
+        for (medium in album) {
+            val faces = store.photoFaces("epoch-A", medium.key, medium.revision,
+                includeVideoFrames = medium.key.endsWith("#video"))
+            assertEquals(medium.key, listOf(person),
+                photoPeopleOf("epoch-A", faces).filterIsInstance<PhotoPerson.Named>().map { it.person })
+        }
+    }
+
     @Test fun scanStateTellsNotCheckedYetFromNobodyInIt() = withStore { store ->
         scan(store, "epoch-A")
         assertEquals(true, store.mediaChecked("epoch-A", item(1).key, item(1).revision))
