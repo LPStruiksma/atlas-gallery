@@ -518,7 +518,7 @@ internal fun ViewerVideoCompactRow(
     onSaveFrame: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier.fillMaxWidth().height(VIDEO_ROW_TARGET).testTag("atlas-video-controls")) {
+    Box(modifier.height(VIDEO_ROW_TARGET).testTag("atlas-video-controls")) {
         if (onSaveFrame != null) androidx.compose.material3.IconButton(
             onClick = onSaveFrame,
             enabled = enabled,
