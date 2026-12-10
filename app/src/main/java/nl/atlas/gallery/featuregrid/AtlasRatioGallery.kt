@@ -147,7 +147,11 @@ fun AtlasRatioGallery(
     var pinching by remember { mutableStateOf(false) }
     val pinchJob = remember { arrayOfNulls<Job>(1) }
     val pinchScope = rememberCoroutineScope()
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    // #1681: one detector above the plan-ready branch and the keyed rows, so a
+    // catalogue republish mid-pinch neither restarts nor removes it.
+    val pinch = rememberGalleryPinchLadder()
+    BoxWithConstraints(modifier.fillMaxSize()
+        .then(if (onCompactGridRequested == null) Modifier else Modifier.galleryPinchLadder(pinch))) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.roundToPx() }
         val heightPx = with(density) { maxHeight.roundToPx() }
@@ -294,8 +298,9 @@ fun AtlasRatioGallery(
             val currentStop = if (dayMode) checkNotNull(dayStop) else GalleryZoomStop.ORIGINAL
             // #494: original rows are the most zoomed-in stop of the same ladder;
             // pinching in walks back down it (LARGE, or further on a big pinch).
-            val zoomOutModifier = if (onCompactGridRequested == null) Modifier else
-                Modifier.galleryPinchLadder(ready, state, currentStop, newTracker = { slop ->
+            // #1681: bound here, called by the detector on the BoxWithConstraints
+            // above, which no republish replaces.
+            if (onCompactGridRequested != null) pinch.Bind(GalleryPinchCallbacks(newTracker = { slop ->
                     GalleryPinchTracker(currentStop, slop)
                 }, onZoom = { zoom, focus ->
                     pinchJob[0]?.cancel()
@@ -313,7 +318,9 @@ fun AtlasRatioGallery(
                     }
                     // Back to rest if the host keeps original rows on screen.
                     springBack()
-                }.semantics {
+                })
+            val zoomOutModifier = if (onCompactGridRequested == null) Modifier else
+                Modifier.semantics {
                     if (dayMode) stateDescription = dayStopDescription(currentStop)
                     customActions = buildList {
                         // Day stops: the square grid is the 7-column stop after MEDIUM.
