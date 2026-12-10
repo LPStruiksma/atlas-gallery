@@ -68,6 +68,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import nl.atlas.gallery.featureorganization.MediaAction
+import nl.atlas.gallery.featureorganization.MediaActionContext
+import nl.atlas.gallery.featureorganization.MediaActionKind
+import nl.atlas.gallery.featureorganization.MediaActionPlace
+import nl.atlas.gallery.featureorganization.mediaActionSet
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuremedia.AnimatedViewerImage
@@ -1316,11 +1321,21 @@ private fun GalleryViewerSnapshot(
             val showFavourite = access == ViewerAccess.LIBRARY &&
                 viewerCanChangeInMediaStore(current.uri, Build.VERSION.SDK_INT)
             val showTrash = showFavourite && onTrashed != null
-            // Samsung order: favourite · edit · share · delete. BRAND-V01 (#785):
-            // 48 dp targets 4 dp apart on the one #3448E0 slab (24 dp radius).
-            if (showFavourite || showEdit || showShare || showTrash)
+            // QUICK-1: the focused item is the selection. Only callable actions
+            // enter the shared ordering; MediaStore consent remains at click time.
+            val actionSet = mediaActionSet(MediaActionContext(
+                MediaActionPlace.VIEWER,
+                if (current.isVideo) MediaActionKind.VIDEO else MediaActionKind.PHOTO
+            ), buildSet {
+                if (showShare) add(MediaAction.SHARE)
+                if (showEdit) add(MediaAction.EDIT)
+                if (showTrash) add(MediaAction.DELETE)
+                if (showFavourite) add(MediaAction.FAVOURITE)
+            })
+            val viewerActions = actionSet.visible + actionSet.more
+            if (viewerActions.isNotEmpty())
                 ViewerPill(Modifier.padding(bottom = 10.dp).testTag("atlas-viewer-action-slab")) {
-                if (showFavourite) {
+                if (MediaAction.FAVOURITE in viewerActions) {
                     val favourite = favouriteOverrides[current.uri] ?: current.isFavorite
                     IconButton(
                         onClick = {
@@ -1348,7 +1363,7 @@ private fun GalleryViewerSnapshot(
                             tint = AtlasTokens.Colors.Viewer.FilmstripRing)
                     }
                 }
-                if (showEdit) IconButton(
+                if (MediaAction.EDIT in viewerActions) IconButton(
                     onClick = {
                         val launched = onEdit!!(current)
                         editorReturn = editorReturn.launched(current.uri, launched)
@@ -1359,7 +1374,7 @@ private fun GalleryViewerSnapshot(
                 }
                 // A selected MediaStore photo or video can be shared without copying
                 // files or granting album-wide access. The OS owns target selection.
-                if (showShare) IconButton(
+                if (MediaAction.SHARE in viewerActions) IconButton(
                     onClick = {
                         if (ViewerShareHandoff.launch(context, current) !=
                             ViewerShareHandoff.Result.STARTED
@@ -1375,7 +1390,7 @@ private fun GalleryViewerSnapshot(
                 }
                 // Trash is always Android's own consent dialog (createTrashRequest);
                 // ATLAS never deletes directly. Only RESULT_OK changes anything.
-                if (showTrash) IconButton(
+                if (MediaAction.DELETE in viewerActions) IconButton(
                     onClick = {
                         try {
                             val request = MediaStore.createTrashRequest(
