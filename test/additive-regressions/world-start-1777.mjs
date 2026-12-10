@@ -39,4 +39,5 @@ test('revoked permission or completed catalogue never traps user behind first-ru
   assert.match(root, /val worldStartAllowed = access && !publishedGallery\.showable\(grants\)/);
   assert.match(root, /BackHandler\(enabled = worldStartAllowed\)/);
   assert.match(root, /if \(worldStartAllowed\)/);
+  assert.match(root, /LaunchedEffect\(worldStartSeen, access, publishedGallery\.epoch, grants\)/);
 });
