@@ -218,6 +218,23 @@ class ScopedSearchTest {
             screen, screen, emptyList(), "not-present", facets = chips))
     }
 
+    @Test fun eitherPeopleUnionRemainsCancellableForLargeReviewedRosters() {
+        val people = (1L..128L).map { id ->
+            PersonEntry(id, "Person $id", (1L..512L).map { item ->
+                "/storage/emulated/0/Pictures/group-$id/photo-$item.jpg"
+            }.toSet())
+        }
+        val screen = listOf(photo(1001, "Pictures/Holiday/", "holiday.jpg"))
+        var checkpoints = 0
+        val matching = scopedMediaMatches(
+            screen, screen, people, "",
+            facets = LocalSearchFacets(anyConfirmedPersonIds = people.map { it.id }.toSet()),
+            cancellationCheckpoint = { checkpoints++ }
+        )
+        assertTrue(matching.isEmpty())
+        assertTrue("OR-selected People union should honor worker cancellation", checkpoints > 128)
+    }
+
     @Test fun unknownNativeSelectionDoesNotExpandIntoLibraryResults() {
         val screenItem = photo(601, "Pictures/Shared/", "screen.jpg")
         val libraryItem = photo(602, "Pictures/Shared/", "library.jpg")
