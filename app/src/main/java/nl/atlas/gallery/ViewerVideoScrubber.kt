@@ -518,9 +518,13 @@ internal fun ViewerVideoCompactRow(
     onSaveFrame: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier.height(VIDEO_ROW_TARGET).testTag("atlas-video-controls")) {
-        if (onSaveFrame != null) androidx.compose.material3.IconButton(
-            onClick = onSaveFrame,
+    // In a narrow landscape band, play/pause stays a full 48 dp target. The
+    // save-frame control and the timecode yield space before they can overlap.
+    BoxWithConstraints(modifier.height(VIDEO_ROW_TARGET).testTag("atlas-video-controls")) {
+        val showSaveFrame = onSaveFrame != null && maxWidth >= 148.dp
+        val showTimecode = maxWidth >= 156.dp
+        if (showSaveFrame) androidx.compose.material3.IconButton(
+            onClick = onSaveFrame!!,
             enabled = enabled,
             modifier = Modifier.align(Alignment.CenterStart)
                 .size(VIDEO_ROW_TARGET)
@@ -532,11 +536,11 @@ internal fun ViewerVideoCompactRow(
                 androidx.compose.material.icons.Icons.Outlined.AddPhotoAlternate,
                 "Save frame as photo", tint = Color.White)
         }
-        Row(Modifier.align(Alignment.Center)
+        Row(Modifier.align(if (showSaveFrame) Alignment.CenterEnd else Alignment.CenterStart)
             .height(VIDEO_ROW_TARGET)
             .clip(RoundedCornerShape(VIDEO_PILL_RADIUS))
             .background(AtlasTokens.Colors.Viewer.Scrim)
-            .padding(end = 16.dp)
+            .then(if (showTimecode) Modifier.padding(end = 16.dp) else Modifier)
             .testTag("atlas-video-play-pill"),
             verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.IconButton(
@@ -549,7 +553,7 @@ internal fun ViewerVideoCompactRow(
                     else androidx.compose.material.icons.Icons.Filled.PlayArrow,
                     if (playing) "Pause video" else "Play video", tint = Color.White)
             }
-            androidx.compose.material3.Text(
+            if (showTimecode) androidx.compose.material3.Text(
                 "${viewerVideoTimecode(positionMs)} / ${viewerVideoTimecode(durationMs)}",
                 color = Color.White,
                 fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp),
