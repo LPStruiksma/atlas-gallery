@@ -1873,7 +1873,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     media, currentRoster, grant, hiddenAlbums,
                     cancellationCheckpoint = { worker.ensureActive() },
                     onPartial = if (!showPartials) null else { partial ->
-                        if (worker[kotlinx.coroutines.Job]?.isActive == true) {
+                        // Only the load that owns the flag may publish (a cancelled one never
+                        // puts an older partial back on screen).
+                        if (worker[kotlinx.coroutines.Job]?.isActive == true &&
+                            nativeLoadOwner[0] === loadToken) {
                             if (firstPartialMs < 0) firstPartialMs =
                                 (android.os.SystemClock.elapsedRealtimeNanos() - startedNs) / 1_000_000
                             androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
@@ -5285,7 +5288,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             reviewedPeople = if (renderedPeople.isNotEmpty() && reviewedRows == null)
                                 CollectionSourceState.LOADING else CollectionSourceState.READY,
                             nativePeople = when {
-                                roster == null || nativeRows != null -> CollectionSourceState.READY
+                                roster == null -> CollectionSourceState.READY
+                                // #1805: a progressive partial still shows, but People is loading.
+                                nativeRows != null && nativeProjection?.complete != false ->
+                                    CollectionSourceState.READY
                                 nativeFailed -> CollectionSourceState.FAILED
                                 else -> CollectionSourceState.LOADING
                             })
