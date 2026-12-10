@@ -143,8 +143,8 @@ internal class WhisperOrtDecoder private constructor(
                         feed["use_cache_branch"] = branch
                         val previous = latest
                         val result = decoder.run(feed)
-                        // Publish new owner before releasing the old one; if
-                        // release fails the new result is still closed below.
+                        // Keep the new result owned if closing the superseded
+                        // self-attention result throws. The outer finally closes it.
                         if (!cached) first = result
                         latest = result
                         if (previous != null && previous !== first) previous.close()
