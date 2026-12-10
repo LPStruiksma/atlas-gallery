@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -43,10 +44,14 @@ def main():
     if len(entries) != 60 or len(lookup) != 60:
         raise ValueError("Expected 60 distinct clips")
     # Verify the bytes consumed by the JVM before trusting any Kotlin score.
-    # The Python pass below has the same check, but happens only *after* Kotlin
-    # inference; a bad fixture must not run through an unchecked JVM first.
+    # Python checks again before its own inference; a bad fixture must not run
+    # unchecked through the JVM. The entry filenames come from fixture JSON,
+    # so reject paths outside the ephemeral fixture directory.
     for entry in entries:
-        path = a.fixtures / entry["pcm"]
+        name = entry["pcm"]
+        if not re.fullmatch(r"(en|nl)-[0-9]{2}\\.f32le", name):
+            raise ValueError(f"Invalid PCM fixture filename: {name}")
+        path = a.fixtures / name
         if sha256_file(path) != entry["pcm_sha256"]:
             raise ValueError(f"PCM hash mismatch before JVM inference: {entry['id']}")
     # GNU time captures peak resident memory separately from hypotheses.
