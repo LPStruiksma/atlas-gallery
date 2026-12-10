@@ -49,6 +49,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasLoadingArc
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -105,7 +109,9 @@ fun UnknownFacesReviewScreen(
     },
     sourcePreview: @Composable (DetectedFaceReviewCandidate) -> Unit = {
         Icon(Icons.Filled.PhotoLibrary, "Photo preview unavailable")
-    }
+    },
+    /** The face scan's grant-checked state, for the loading line's progress. */
+    scanState: FaceDiscoveryUiState? = null
 ) {
     // Suppress a whole stale page; never briefly render old private previews.
     val current = currentNativeFaceReviewQueueOrNull(
@@ -151,42 +157,24 @@ fun UnknownFacesReviewScreen(
         }
     }
 
+    // ONE-6A (#1806, ONE_ATLAS §3 and §6): the shared page header with a back
+    // arrow and the title only. How detection and grouping work is told once in
+    // Settings → About, not on this screen (Lukas 2026-12-10 overrides #357).
+    Column(modifier.fillMaxSize().testTag("atlas-unknown-faces-page")) {
+    AtlasGalleryHeader(title = UNKNOWN_FACES_TITLE, onBack = onClose,
+        backDescription = "Back to People")
     key(ReviewReferenceKey(current), selectionScope,
         currentPermissionEpoch, currentSourceGeneration) {
         LazyColumn(
-            modifier = modifier.fillMaxSize().imePadding().testTag("atlas-unknown-face-review-screen"),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+            modifier = Modifier.fillMaxSize().imePadding().testTag("atlas-unknown-face-review-screen"),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = onClose) { Text("Back to People") }
-                    Text("Unknown faces", style = MaterialTheme.typography.headlineMedium)
-                    // #357: identity safety copy, restored after #354. One compact line so
-                    // the faces and the name form stay where #266 put them.
-                    Text(
-                        "Detection finds faces in your photos; it doesn't recognize or name " +
-                            "people. Groups are suggestions, never named people.",
-                        modifier = Modifier.testTag("atlas-unknown-faces-safety-note"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
             if (visiblePeople != null) {
                 if (!canEditPeople) {
                     item {
                         Text("You can view faces, but can't make changes right now.",
                             modifier = Modifier.testTag("atlas-cluster-review-read-only"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                } else {
-                    item {
-                        // Identity safety copy kept from main: a confirmation is tied to one
-                        // version of a photo, so an edit sends its faces back to Unknown.
-                        Text("Editing a photo scans its faces again, so they return to Unknown.",
-                            modifier = Modifier.testTag("atlas-cluster-review-rescan-note"),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -225,8 +213,6 @@ fun UnknownFacesReviewScreen(
                     item {
                         Text("Reviewed person albums",
                             style = MaterialTheme.typography.titleLarge)
-                        Text("Each album contains only faces you explicitly confirmed.",
-                            style = MaterialTheme.typography.bodySmall)
                     }
                     itemsIndexed(albums) { index, album ->
                         ReviewedIdentityCard(
@@ -254,21 +240,16 @@ fun UnknownFacesReviewScreen(
                 (visiblePeople.clusters.unknownClusters.isNotEmpty() || albums.isNotEmpty())
             if (current == null) {
                 if (!groupsShown) {
-                    item {
-                        Text(
-                            "Faces aren't ready to review yet. Check face discovery in People.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.testTag("atlas-review-scope-pending")
-                        )
-                    }
+                    // ONE-6A: the shared loading state (held-sphere arc and one
+                    // line), with the scan's own progress while it runs.
+                    item { UnknownFacesLoading(scanState) }
                 }
             } else {
                 item {
                     Text(
-                        "${current.totalVisibleObservations} faces to review. " +
-                            "Their identities aren't confirmed.",
-                        style = MaterialTheme.typography.bodySmall
+                        "${current.totalVisibleObservations} faces to review",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (!reviewBackendReady) {
                         Text(
@@ -341,6 +322,41 @@ fun UnknownFacesReviewScreen(
                 }
             }
         }
+    }
+    }
+}
+
+/**
+ * ONE-6A (#1806): the page title. The help card's row says what to do ("New
+ * faces to name", ONE_ATLAS §3); the page names what it holds, short enough
+ * for the 38 sp header beside the back arrow on a 360 dp phone.
+ */
+internal const val UNKNOWN_FACES_TITLE = "New faces"
+
+/** The words under the arc while the review page is not readable yet. */
+internal fun unknownFacesLoadingLine(scan: FaceDiscoveryUiState?): String =
+    scan?.takeIf { it.isBusy }?.let { nl.atlas.gallery.peopleScanLine(it) } ?: "Getting faces ready"
+
+/**
+ * The shared loading state (ONE_ATLAS §3: the held-sphere arc and one line),
+ * with the scan's determinate progress while faces are being found.
+ */
+@Composable
+private fun UnknownFacesLoading(scan: FaceDiscoveryUiState?) {
+    val line = unknownFacesLoadingLine(scan)
+    Column(
+        Modifier.fillMaxWidth().padding(top = 96.dp)
+            .semantics(mergeDescendants = true) { stateDescription = line }
+            .testTag("atlas-review-scope-pending"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        AtlasLoadingArc(scan?.takeIf { it.phase == FaceDiscoveryPhase.SCANNING }?.progress,
+            tag = "atlas-review-loading-arc")
+        Text(line, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

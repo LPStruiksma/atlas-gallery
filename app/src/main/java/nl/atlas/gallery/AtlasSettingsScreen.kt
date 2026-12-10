@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -398,6 +399,17 @@ internal fun AtlasSettingsScreen(
             SettingsActionRow("What's new", "atlas-settings-whats-new",
                 onClick = { whatsNewOpen = true }, value = whatsNewRowValue(changelog))
             if (whatsNewOpen) AtlasWhatsNewDialog(changelog, versionName) { whatsNewOpen = false }
+            // ONE-6A (#1806, ONE_ATLAS §6): how People works is told once, here,
+            // instead of as explainer lines on People and New faces to name.
+            // ONE-4 (#1213) moves it into About → Help and diagnostics.
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                .semantics(mergeDescendants = true) { }
+                .testTag("atlas-settings-how-people-works")) {
+                Text("How People works", style = MaterialTheme.typography.bodyLarge)
+                Text(HOW_PEOPLE_WORKS, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp))
+            }
         }
     }
     androidx.compose.material3.SnackbarHost(usageSnackbar,
@@ -544,3 +556,8 @@ private fun SettingsMetricRow(row: PerformanceReport.Row) {
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** ONE-6A (#1806): the one short paragraph that replaces the People explainer lines. */
+internal const val HOW_PEOPLE_WORKS =
+    "Atlas finds faces on this phone and suggests groups of the same face. " +
+        "It never recognises or names anyone: a group only gets a name when you give it one."

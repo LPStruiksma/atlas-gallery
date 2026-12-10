@@ -1,0 +1,2 @@
+type: improvement
+- People is tidier: the More menu holds only Hidden and Scan now. Same person?, New faces to name and Mixed-up groups sit together in one "Help Atlas get people right" card with their counts, the scan status is one short line ("Finding faces, 7,140 of 12,305", "Paused until charging", "Up to date"), rows keep their shape while photos load, and New faces opens with a back arrow and no explanation text (that now lives in Settings, About).
