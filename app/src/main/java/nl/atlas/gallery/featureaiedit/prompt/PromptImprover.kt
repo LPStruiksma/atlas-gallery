@@ -49,8 +49,8 @@ class GeminiPromptImprover(
             ))))
             put("contents", JSONArray().put(JSONObject().put("role", "user").put(
                 "parts", JSONArray().put(JSONObject().put("text",
-                    "Target model: ${input.targetModel}\\nTarget task: ${input.targetKind}\\n" +
-                    "Language: ${input.language}\\nInstruction: ${input.prompt}"))
+                    "Target model: ${input.targetModel}\nTarget task: ${input.targetKind}\n" +
+                    "Language: ${input.language}\nInstruction: ${input.prompt}"))
             )))
             put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("TEXT")))
         }.toString().toByteArray(Charsets.UTF_8)
