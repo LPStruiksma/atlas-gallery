@@ -203,6 +203,7 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
             if (next != null && choose(next)) {
                 chargeAgainConfirmed = false
                 publish()
+                restoreImproveEnabled()
             }
         }
         refreshEstimate()
