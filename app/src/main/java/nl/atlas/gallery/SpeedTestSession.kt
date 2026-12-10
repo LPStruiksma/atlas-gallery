@@ -1,0 +1,79 @@
+package nl.atlas.gallery
+
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * The "Run speed test" run lives here, not in the Settings screen, so leaving
+ * Settings (Back, another tab, the viewer) no longer cancels it or drops its
+ * report. Before this, the run used the screen's rememberCoroutineScope and
+ * `remember` state: leaving Settings cancelled the job and returning showed
+ * the idle row again (owner report 2026-12-09).
+ *
+ * Scope is the app process: a run still ends if Android kills the process.
+ * The last report is kept in memory for the same lifetime.
+ */
+internal object SpeedTestSession {
+    data class State(
+        val running: Boolean = false,
+        val progress: String? = null,
+        val report: String? = null,
+        val failed: String? = null
+    )
+
+    private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
+    private val stop = AtomicBoolean(false)
+    private var job: Job? = null
+    private val _state = MutableStateFlow(State())
+    val state: StateFlow<State> = _state
+
+    /** Starts a run unless one is active. Returns false when a run was already going. */
+    fun start(runTest: suspend ((Int, Int, String) -> Unit, () -> Boolean) -> String): Boolean =
+        start(scope, runTest)
+
+    internal fun start(
+        on: CoroutineScope,
+        runTest: suspend ((Int, Int, String) -> Unit, () -> Boolean) -> String
+    ): Boolean {
+        if (job?.isActive == true) return false
+        stop.set(false)
+        _state.value = State(running = true, progress = "Starting…")
+        job = on.launch {
+            try {
+                // Cancel is cooperative, so the steps already measured still come back as a report.
+                val report = runTest({ step, steps, label ->
+                    if (!stop.get()) _state.value = _state.value.copy(progress = "Step $step of $steps · $label")
+                }, { stop.get() })
+                _state.value = State(report = report)
+            } catch (cancelled: CancellationException) {
+                _state.value = State()
+                throw cancelled
+            } catch (e: Exception) {
+                // Raw reason, shown on screen so it can be copied with a screenshot.
+                _state.value = State(failed = e.javaClass.simpleName + (e.message?.let { ": $it" } ?: ""))
+            }
+        }
+        return true
+    }
+
+    fun requestStop() {
+        if (job?.isActive != true) return
+        stop.set(true)
+        _state.value = _state.value.copy(progress = "Stopping after this round…")
+    }
+
+    /** Test hook: forget the last run. */
+    internal fun resetForTest() {
+        job?.cancel()
+        job = null
+        stop.set(false)
+        _state.value = State()
+    }
+}

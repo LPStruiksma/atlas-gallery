@@ -1,6 +1,9 @@
 package nl.atlas.gallery.featuregrid
 
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -183,46 +186,90 @@ internal class PinchEventMeasurement {
 }
 
 /**
- * Parent-level pinch detector. It observes the Initial pass, before the tile
- * clickables and the lazy list's scrollable see the event, so a child can
- * never consume the second finger (the #465/#475 failure). Single-finger taps
- * and scrolls are left untouched until the pinch starts.
+ * #1681: what one pinch detector calls, swapped in place on every composition.
+ * The detector reads these when it needs them instead of keying its
+ * `pointerInput` on the catalogue, so a republish mid-gesture (startup
+ * publishes 7 to 11 times in about 2 s) never restarts or remounts it and the
+ * pinch in flight still completes its ladder step.
  */
-internal fun Modifier.galleryPinchLadder(
-    vararg keys: Any?,
-    newTracker: (touchSlopPx: Float) -> GalleryPinchTracker,
+internal class GalleryPinchCallbacks(
+    val newTracker: (touchSlopPx: Float) -> GalleryPinchTracker,
     /** Every sample of a started pinch: live zoom and focus, for a visual transition. */
-    onZoom: ((zoom: Float, focus: Offset) -> Unit)? = null,
+    val onZoom: ((zoom: Float, focus: Offset) -> Unit)? = null,
     /**
      * FLOW-1: every sample of a started pinch with the ladder progress (stops,
      * negative toward larger tiles) and the focus, for the two-layer pinch.
      */
-    onProgress: ((progress: Float, focus: Offset) -> Unit)? = null,
+    val onProgress: ((progress: Float, focus: Offset) -> Unit)? = null,
     /** A started pinch ended without changing stop (also after a cancel). */
-    onCancelled: ((zoom: Float) -> Unit)? = null,
-    onSettled: (destination: GalleryZoomStop, focus: Offset) -> Unit
-): Modifier = pointerInput(*keys) {
+    val onCancelled: ((zoom: Float) -> Unit)? = null,
+    val onSettled: (destination: GalleryZoomStop, focus: Offset) -> Unit
+)
+
+/**
+ * #1681: holder between a detector placed on a node that survives catalogue
+ * republishes and the callbacks composed further down (inside the keyed grid).
+ * Before the first [bind] the detector ignores gestures. After the inner
+ * content leaves composition the last callbacks stay, so a pinch that is
+ * already running still settles.
+ */
+internal class GalleryPinchLadder {
+    var callbacks: GalleryPinchCallbacks? = null
+        private set
+
+    /** Composes [callbacks] as the ones the detector calls from the next event on. */
+    @Composable
+    fun Bind(callbacks: GalleryPinchCallbacks) {
+        SideEffect { this.callbacks = callbacks }
+    }
+}
+
+@Composable
+internal fun rememberGalleryPinchLadder(): GalleryPinchLadder = remember { GalleryPinchLadder() }
+
+/**
+ * Parent-level pinch detector. It observes the Initial pass, before the tile
+ * clickables and the lazy list's scrollable see the event, so a child can
+ * never consume the second finger (the #465/#475 failure). Single-finger taps
+ * and scrolls are left untouched until the pinch starts.
+ *
+ * #1681: keyed only on [ladder], never on the catalogue or the level; put it
+ * on a node outside any `key(...)` or plan-ready branch that a republish
+ * replaces, and [GalleryPinchLadder.Bind] the callbacks where they are built.
+ */
+internal fun Modifier.galleryPinchLadder(ladder: GalleryPinchLadder): Modifier = pointerInput(ladder) {
     awaitEachGesture {
-        val tracker = newTracker(viewConfiguration.touchSlop)
+        // The tracker starts from the level shown when the fingers go down, not
+        // when the previous gesture ended: a pinch commit changes the level only
+        // after its last finger lifts (settle animation and recomposition), and
+        // this block restarts straight after that lift. Built any earlier, the
+        // next pinch would start from the old level (CI: 4 -> 7 then a spread
+        // landed on 3 columns instead of 4, PR #1720).
+        var event = awaitPointerEvent(PointerEventPass.Initial)
+        val first = ladder.callbacks ?: return@awaitEachGesture
+        val tracker = first.newTracker(viewConfiguration.touchSlop)
         val sample = PinchEventMeasurement()
         val pointers = PointerChangePointers()
         try {
-        do {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
+        while (true) {
             pointers.changes = event.changes
             sample.read(pointers)
             val consume = tracker.onSample(sample.pressedCount, sample.spanPx,
                 sample.centroidX, sample.centroidY)
             if (consume) event.changes.forEach { it.consume() }
-            if (consume && onZoom != null) onZoom(tracker.zoom, Offset(tracker.focusX, tracker.focusY))
-            if (consume && onProgress != null) onProgress(tracker.progress, Offset(tracker.focusX, tracker.focusY))
-        } while (event.changes.any { it.pressed })
+            val now = ladder.callbacks ?: first
+            if (consume) now.onZoom?.invoke(tracker.zoom, Offset(tracker.focusX, tracker.focusY))
+            if (consume) now.onProgress?.invoke(tracker.progress, Offset(tracker.focusX, tracker.focusY))
+            if (event.changes.none { it.pressed }) break
+            event = awaitPointerEvent(PointerEventPass.Initial)
+        }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            if (tracker.started) onCancelled?.invoke(tracker.zoom)
+            if (tracker.started) (ladder.callbacks ?: first).onCancelled?.invoke(tracker.zoom)
             throw cancelled
         }
+        val now = ladder.callbacks ?: first
         val destination = tracker.destination()
-        if (destination != null) onSettled(destination, Offset(tracker.focusX, tracker.focusY))
-        else if (tracker.started) onCancelled?.invoke(tracker.zoom)
+        if (destination != null) now.onSettled(destination, Offset(tracker.focusX, tracker.focusY))
+        else if (tracker.started) now.onCancelled?.invoke(tracker.zoom)
     }
 }

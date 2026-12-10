@@ -1,0 +1,14 @@
+# SORT-1P (#1796): person page sort, closed / open / after Size largest first, light, dark, 200% font, and a one-photo person.
+sort-1p-person-closed-light
+sort-1p-person-open-light
+sort-1p-person-size-largest-light
+sort-1p-person-closed-dark
+sort-1p-person-open-dark
+sort-1p-person-size-largest-dark
+sort-1p-person-closed-light-font200
+sort-1p-person-open-light-font200
+sort-1p-person-size-largest-light-font200
+sort-1p-person-closed-dark-font200
+sort-1p-person-open-dark-font200
+sort-1p-person-size-largest-dark-font200
+sort-1p-person-one-photo-light
