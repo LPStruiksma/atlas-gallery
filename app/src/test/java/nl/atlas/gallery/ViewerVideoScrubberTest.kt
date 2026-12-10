@@ -32,18 +32,60 @@ class ViewerVideoScrubberTest {
         assertEquals(0L, bridge.durationMs)
     }
 
+    /** A display frame the test runs by hand. */
+    private class Frames {
+        val queued = mutableListOf<() -> Unit>()
+        fun tick() { val now = queued.toList(); queued.clear(); now.forEach { it() } }
+    }
+
     @Test fun scrubBeginsOnceAndEndsWhereTheFingerLeft() {
-        val bridge = ViewerVideoScrubBridge()
+        val frames = Frames()
+        val bridge = ViewerVideoScrubBridge { frames.queued += it }
         val c = FakeController()
         bridge.attach("content://media/a", c)
         bridge.begin(); bridge.begin()
-        bridge.scrubTo(1_000L); bridge.scrubTo(2_000L)
+        bridge.scrubTo(1_000L); frames.tick()
+        bridge.scrubTo(2_000L); frames.tick()
         assertTrue(bridge.scrubbing)
         bridge.end(2_000L)
         assertFalse(bridge.scrubbing)
         assertEquals(2_000L, bridge.positionMs)
         assertEquals(listOf("begin", "to 1000", "to 2000", "end 2000"), c.calls)
         assertEquals(4_200L, bridge.livePositionMs())
+    }
+
+    // #961 rev 4: many finger positions in one frame reach the player as one seek.
+    @Test fun seeksCoalesceToTheNewestPerFrameAndEndDropsAPendingOne() {
+        val frames = Frames()
+        val bridge = ViewerVideoScrubBridge { frames.queued += it }
+        val c = FakeController()
+        bridge.attach("content://media/a", c)
+        bridge.begin()
+        bridge.scrubTo(100L); bridge.scrubTo(200L); bridge.scrubTo(300L)
+        assertEquals(1, frames.queued.size)
+        assertEquals(300L, bridge.positionMs)
+        frames.tick()
+        bridge.scrubTo(400L)
+        bridge.end(450L)
+        frames.tick()
+        assertEquals(listOf("begin", "to 300", "end 450"), c.calls)
+    }
+
+    // #961 rev 4: tap outside or Back folds the seeker for this video only.
+    @Test fun foldIsPerVideoAndOnlyWhileTheSeekerIsOnScreen() {
+        val bridge = ViewerVideoScrubBridge { }
+        bridge.attach("content://media/a", FakeController())
+        assertTrue(bridge.seekerOpen)
+        assertFalse("nothing to fold when the seeker is not shown", bridge.foldSeeker())
+        bridge.seekerOnScreen = true
+        assertTrue(bridge.foldSeeker())
+        assertFalse(bridge.seekerOpen)
+        assertFalse("a second tap is not a fold", bridge.foldSeeker())
+        bridge.openSeeker()
+        assertTrue(bridge.seekerOpen)
+        bridge.foldSeeker()
+        bridge.attach("content://media/b", FakeController())
+        assertTrue("a newly landed video opens", bridge.seekerOpen)
     }
 
     @Test fun detachedBridgeIgnoresGestures() {
