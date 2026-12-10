@@ -620,7 +620,10 @@ fun AtlasScrollAwayHeader(
     Box(modifier.clipToBounds()) {
         content(with(LocalDensity.current) { headerPx.toDp() })
         Box(Modifier.fillMaxWidth()
-            .onSizeChanged { headerPx = it.height }
+            // #1797: the order line folds away with the count line. Keep the
+            // padding at the open height while folded, so the grid does not
+            // jump; rows scroll under the slimmer bar instead.
+            .onSizeChanged { if (!(collapsed && !pinned) || it.height > headerPx) headerPx = it.height }
             .testTag("atlas-scrolling-header")) {
             CompositionLocalProvider(LocalAtlasHeaderCollapsed provides (collapsed && !pinned)) {
                 header()

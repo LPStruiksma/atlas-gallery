@@ -188,7 +188,7 @@ fun AtlasOrderLine(
                                 else Color.Transparent))
                         Text(key.label, style = MaterialTheme.typography.bodyLarge, color = ink,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            modifier = Modifier.weight(1f, fill = false).testTag(key.labelTag))
+                            modifier = Modifier.testTag(key.labelTag))
                     }
                 }
             }

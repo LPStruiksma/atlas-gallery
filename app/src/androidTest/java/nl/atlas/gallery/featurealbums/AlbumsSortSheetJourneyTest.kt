@@ -123,13 +123,16 @@ abstract class AlbumsSortSheetJourneyTest(private val dark: Boolean) {
         rule.onNodeWithTag(AlbumSort.COUNT.tag()).assertIsSelected()
         // SORT-UI #1797: the dropdown hangs under the order line and keeps
         // all four choices inside itself and on screen at 200%.
-        val content = rule.onNodeWithTag("atlas-album-sort-menu")
-            .fetchSemanticsNode().boundsInRoot
+        // The dropdown is its own window: compare on-screen rectangles.
+        fun androidx.compose.ui.semantics.SemanticsNode.onScreen() =
+            androidx.compose.ui.geometry.Rect(positionOnScreen,
+                androidx.compose.ui.geometry.Size(size.width.toFloat(), size.height.toFloat()))
+        val content = rule.onNodeWithTag("atlas-album-sort-menu").fetchSemanticsNode().onScreen()
         val screen = rule.onAllNodes(isRoot()).fetchSemanticsNodes()
-            .maxOf { it.boundsInRoot.bottom }
-        val lastRow = rule.onNodeWithTag(AlbumSort.CUSTOM.tag()).fetchSemanticsNode().boundsInRoot
-        val firstRow = rule.onNodeWithTag(AlbumSort.RECENT.tag()).fetchSemanticsNode().boundsInRoot
-        val line = rule.onNodeWithTag("atlas-album-sort").fetchSemanticsNode().boundsInRoot
+            .maxOf { it.onScreen().bottom }
+        val lastRow = rule.onNodeWithTag(AlbumSort.CUSTOM.tag()).fetchSemanticsNode().onScreen()
+        val firstRow = rule.onNodeWithTag(AlbumSort.RECENT.tag()).fetchSemanticsNode().onScreen()
+        val line = rule.onNodeWithTag("atlas-album-sort").fetchSemanticsNode().onScreen()
         val where = "menu=$content first=$firstRow last=$lastRow line=$line screen=$screen"
         assertTrue("all four choices sit inside the dropdown ($where)",
             firstRow.top >= content.top - 1f && lastRow.bottom <= content.bottom + 1f)

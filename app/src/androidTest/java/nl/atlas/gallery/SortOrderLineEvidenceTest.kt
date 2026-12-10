@@ -103,9 +103,10 @@ class SortOrderLineEvidenceTest {
         compose.awaitThat("$firstItem in the order dropdown") {
             compose.exists(hasTestTag(firstItem))
         }
-        val line = compose.onNodeWithTag(opener).fetchSemanticsNode().boundsInRoot
-        val item = compose.onNodeWithTag(firstItem).fetchSemanticsNode().boundsInRoot
-        assertTrue("dropdown hangs under its line (line=$line item=$item)", item.top >= line.top)
+        // The dropdown is its own window: compare on-screen positions.
+        val line = compose.onNodeWithTag(opener).fetchSemanticsNode().positionOnScreen
+        val item = compose.onNodeWithTag(firstItem).fetchSemanticsNode().positionOnScreen
+        assertTrue("dropdown hangs under its line (line=$line item=$item)", item.y >= line.y)
         compose.waitForIdle()
         saveUiEvidence(name)
     }
