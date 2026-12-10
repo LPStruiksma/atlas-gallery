@@ -31,6 +31,19 @@
 | Sort sheet | Three separate builds in three files: `MediaSortSheet` in `PhotosHeader.kt` (two overloads; the older `SortOrder` one is kept for tests and older callers), `AtlasAlbumSortMenu` in `AtlasAlbumsScreen.kt`, `PeopleSortSheet` in `PeopleHomeScreen.kt`, with different containers, titles ("Sort by", "Sort people") and direction models (separate Direction section, none, or baked into the label "Media count · most first") |
 | View controls | "Timeline & dates" checkbox in ⋮, "View as" chips on some grids, pinch-only on others, "Original proportions" only by pinching past the largest size |
 | Selection bar | Two (`SamsungSelectionChrome.kt`, `AtlasBatchSelectionBar.kt`): "Delete" vs "Trash", "Favourite" vs "Favorite" |
+
+| Context | Quick actions, ordered (only when a real callback exists) | More |
+|---|---|---|
+| Viewer, photo | Share, Edit, Add to album, Delete | Favourite, file operations, details and other supported actions |
+| Viewer, video | Share, Save frame, Add to album, Delete | Favourite, file operations and other supported actions |
+| Pictures, Search, Hidden | Share, Add to album, Delete, Favourite | Copy to folder, Move to folder and other supported actions |
+| Album selection | Share, Add to album, Remove from album, Delete | Other supported actions |
+| Person selection | Share, Add to album, Not this person, Delete | Other supported actions |
+| Trash | Restore, Delete forever | None |
+
+**QUICK-1 (#1799):** `MediaActionSet` is the pure Kotlin ordering policy, not a file-operation engine. UI hosts offer only actions with real callbacks and independently revalidate access and Android consent. The selection chrome and viewer use the same policy; the latter retains existing standalone video-frame controls and Add-to-album requires its host callback from ORG-2 (#1568). The shared order is a target, never a placeholder control that cannot run. At 200% font and in either theme, labels and More must retain accessible targets. ONE-8 (#1224) owns the viewer placement and ONE-9 (#1226) unifies the selection bars.
+
+
 | Feedback | 26 `Toast` call sites, 5 snackbar hosts, and one mint text line at the top of the screen (the #1183 bug) |
 | Confirm | 22 `AlertDialog`s plus 6 custom `Dialog`s; buttons include "Stay", "Start again", "Replace once", "Cancel · keep People", "Continue to Android confirmation" |
 | Empty or error | `AtlasEmptyState` in about ten files; raw `Text` elsewhere ("Album access changed", "The selected photo is not currently accessible." + "Back to gallery") |
