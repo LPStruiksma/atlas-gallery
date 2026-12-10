@@ -34,6 +34,22 @@ class PersonGroupsTest {
         assertTrue(state.groupSuggestions("univ", emptySet()).isEmpty())
     }
 
+    @Test fun groupMediaUnionDeduplicatesAndRespectsCurrentGrant() {
+        val state = PersonGroupState(mapOf(
+            "a" to PersonGroups(groups = setOf("University")),
+            "b" to PersonGroups(groups = setOf("University")),
+            "c" to PersonGroups(groups = setOf("Other"))
+        ))
+        val resolved = mapOf("a" to setOf("uri:shared", "uri:expired"),
+            "b" to setOf("uri:shared", "uri:b"), "c" to setOf("uri:c"))
+        assertEquals(setOf("uri:shared", "uri:b"), state.authorizedGroupMediaUris(
+            "university", setOf("a", "b", "c"), resolved, setOf("uri:shared", "uri:b", "uri:c")))
+        assertEquals(setOf("uri:b"), state.authorizedGroupMediaUris(
+            "University", setOf("b"), resolved, setOf("uri:b")))
+        assertTrue(state.authorizedGroupMediaUris("University", emptySet(), resolved,
+            setOf("uri:shared", "uri:b")).isEmpty())
+    }
+
     @Test fun renameDoesNotChangeIdentityMembershipAndInvalidLabelsReject() {
         val state = PersonGroupState().edit("opaque-person-key", PersonGroups("Friend")).after
         assertEquals(setOf("opaque-person-key"), state.peopleIn("friend", state.members.keys))
