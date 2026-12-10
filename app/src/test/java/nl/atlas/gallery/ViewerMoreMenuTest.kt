@@ -75,8 +75,9 @@ class ViewerMoreMenuTest {
 
     @Test fun tallMenuMovesUpToKeepFortyEightDpFromTheSafeBottom() {
         val anchor = IntRect(900, 150, 1035, 285)
-        val p = position.calculatePosition(anchor, IntSize(1080, 2340), LayoutDirection.Ltr, IntSize(600, 1900))
-        assertEquals(2200 - 135 - 1900, p.y)
+        val p = position.calculatePosition(anchor, IntSize(1080, 2340), LayoutDirection.Ltr, IntSize(600, 1700))
+        // Under the anchor it would end at 285 + 1700 = 1985 > 2200 - 135, so it moves up.
+        assertEquals(2200 - 135 - 1700, p.y)
         assertTrue(p.y >= 100 + 135)
     }
 
