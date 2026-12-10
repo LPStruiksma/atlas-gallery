@@ -3556,9 +3556,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }
     }
-    BackHandler(enabled = worldStartVisible) { dismissWorldStart() }
-    if (worldStartVisible) {
-        nl.atlas.gallery.featuredesign.AtlasWorldStart(onBrowse = ::dismissWorldStart)
+    // Permission revocation must never leave the first-run overlay over a denied gallery.
+    // The failed scan is also a first-class state: keep its retry inside the
+    // welcome rather than hiding the existing recovery path underneath it.
+    val worldStartAllowed = access && !publishedGallery.showable(grants) &&
+        !worldStartSeen && worldStartVisible
+    BackHandler(enabled = worldStartAllowed) { dismissWorldStart() }
+    if (worldStartAllowed) {
+        nl.atlas.gallery.featuredesign.AtlasWorldStart(
+            onBrowse = ::dismissWorldStart,
+            scanFailed = failedInventoryEpoch >= awaitingScopedRefresh,
+            onRetry = { requestScopedRefresh(grants) }
+        )
         return
     }
     // #505: no blocking "Updating your allowed photos" screen. The last
