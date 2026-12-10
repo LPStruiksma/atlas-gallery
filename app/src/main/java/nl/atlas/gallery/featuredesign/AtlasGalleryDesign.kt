@@ -678,6 +678,7 @@ fun AtlasGalleryHeader(
     backDescription: String = "Back",
     onOpenLibraryStatus: (() -> Unit)? = null,
     menuItems: List<AtlasHeaderMenuItem> = emptyList(),
+    wrapTitle: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val overflow = buildList {
@@ -717,8 +718,12 @@ fun AtlasGalleryHeader(
             Text(
                 title,
                 modifier = Modifier.semantics { heading() }.testTag("atlas-header-title"),
-                style = MaterialTheme.typography.headlineLarge,
-                maxLines = 1,
+                style = if (wrapTitle) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge,
+                color = if (wrapTitle) {
+                    if (LocalAtlasDark.current) AtlasTokens.Colors.Dark.BrandText
+                    else AtlasTokens.Colors.Light.BrandText
+                } else Color.Unspecified,
+                maxLines = if (wrapTitle) 3 else 1,
                 overflow = TextOverflow.Ellipsis
             )
             // #641: the count line folds away while the grid is scrolled;
