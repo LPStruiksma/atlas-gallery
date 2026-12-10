@@ -52,6 +52,42 @@ class ScopedSearchTest {
             facets = filters.copy(categoryIds = setOf("not-yet-indexed"))).isEmpty())
     }
 
+    @Test fun selectedPeopleTogetherAndEitherHaveDifferentResultsWithinTheSameScope() {
+        val shared = photo(301, "Pictures/Holiday/", "shared.jpg")
+        val aliceOnly = photo(302, "Pictures/Holiday/", "alice.jpg")
+        val bobOnly = photo(303, "Pictures/Winter/", "bob.jpg")
+        val outside = photo(304, "Pictures/Holiday/", "outside.jpg")
+        val screen = listOf(shared, aliceOnly, bobOnly)
+        val people = listOf(
+            PersonEntry(1L, "Alice", setOf(shared.absolutePath, aliceOnly.absolutePath)),
+            PersonEntry(2L, "Bob", setOf(shared.absolutePath, bobOnly.absolutePath))
+        )
+        val together = LocalSearchFacets(confirmedPersonIds = setOf(1L, 2L))
+        val either = LocalSearchFacets(anyConfirmedPersonIds = setOf(1L, 2L))
+        assertEquals(listOf(shared), scopedMediaMatches(screen, screen + outside,
+            people, "", facets = together))
+        assertEquals(screen, scopedMediaMatches(screen, screen + outside,
+            people, "", facets = either))
+        assertEquals(listOf(shared, aliceOnly), scopedMediaMatches(screen,
+            screen + outside, people, "",
+            facets = either.copy(albumPaths = setOf("Pictures/Holiday/"))))
+        assertEquals(listOf(shared), scopedMediaMatches(screen, screen + outside,
+            people, "", facets = together.copy(
+                albumPaths = setOf("Pictures/Holiday/"))))
+    }
+
+    @Test fun unrecognizedPeopleAndNotYetIndexedGroupsNeverWidenAScope() {
+        val record = photo(401, "Pictures/Shared/", "one.jpg")
+        val screen = listOf(record)
+        val alice = PersonEntry(1L, "Alice", setOf(record.absolutePath))
+        assertTrue(scopedMediaMatches(screen, screen, listOf(alice), "",
+            facets = LocalSearchFacets(anyConfirmedPersonIds = setOf(1L, 999L))).isEmpty())
+        assertTrue(scopedMediaMatches(screen, screen, listOf(alice), "",
+            facets = LocalSearchFacets(groupIds = setOf("pending-group"))).isEmpty())
+        assertTrue(scopedMediaMatches(screen, screen, listOf(alice), "",
+            facets = LocalSearchFacets(anyNativePersonKeys = setOf("unknown-key"))).isEmpty())
+    }
+
     @Test fun scopedSnapshotRejectsChangedSourceAndPermission() {
         val screen = arrayListOf<MediaRecord>()
         val library = arrayListOf<MediaRecord>()
