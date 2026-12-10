@@ -22,7 +22,11 @@ The interface shows one hero globe, not a row of cards, no slogans, raw coordina
 | 08-world-idle-font200 | Light, 200% font | Globe contracts to make room for a wrapped World title and the two counts | Keep 48 dp targets; level choices wrap to two lines if needed, none clipped |
 | 09-place-sheet-font200 | Light, 200% font | Sheet text grows and thumbnails give way to a vertically scrolling sheet, not truncated copy | Open action stays visible and touchable |
 
-All displayed counts and places are **synthetic**, not a claim about a real library. Exact prototype SVG frames and PNGs are to be provided on this branch before preflight can pass; this document alone is **not** rendered evidence and must not be approved as if it were.
+All displayed counts and places are **synthetic**, not a claim about a real library. The four-panel storyboard remains a **concept only**. Generate the nine 1080 × 2340 phone frames from `make_frames.py` using WORLD-START's existing Natural Earth land points and licensed sample photos. Those frames are pre-build synthetic prototypes, not emulator captures; an independent reviewer must still inspect them before `Design: PASS`.
+
+## Reproducible photographic preflight
+
+Run `python3 docs/design/world-zoom-1784/make_frames.py` from the repository root. This produces nine standalone SVG files under `frames/` at 1080 × 2340, with embedded photographic image links to `../world-start-1777/photos/`, no new source data, and documented synthetic counts. Render to PNG with a local SVG renderer or browser for visual review. The previous `world-zoom-preflight.svg` remains an early concept board, not approval evidence.
 
 ## Interaction, accessibility, data
 
