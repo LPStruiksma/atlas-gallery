@@ -47,6 +47,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val freeStorageBytes: Long = 0,
     val images: Int = 0,
     val videos: Int = 0,
+    val mediaStoreImages: Int? = null,
+    val mediaStoreVideos: Int? = null,
     val volumes: Int = 0,
     val folders: Int = 0,
     val photoAccess: String = "NONE",
@@ -160,6 +162,14 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("Free storage bytes", count(s.freeStorageBytes))
     line("Images", count(s.images))
     line("Videos", count(s.videos))
+    line("Published library items", count(s.images.toLong() + s.videos))
+    line("MediaStore images", count(s.mediaStoreImages))
+    line("MediaStore videos", count(s.mediaStoreVideos))
+    line("MediaStore items", if (s.mediaStoreImages != null && s.mediaStoreVideos != null)
+        count(s.mediaStoreImages.toLong() + s.mediaStoreVideos) else "unavailable")
+    line("Library minus MediaStore", if (s.mediaStoreImages != null && s.mediaStoreVideos != null)
+        (s.images.toLong() + s.videos - s.mediaStoreImages - s.mediaStoreVideos).toString()
+        else "unavailable")
     line("Volumes", count(s.volumes))
     line("Folders", count(s.folders))
     line("Photo access", code(s.photoAccess, ACCESS))

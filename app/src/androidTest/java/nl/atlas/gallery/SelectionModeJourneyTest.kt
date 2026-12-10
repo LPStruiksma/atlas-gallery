@@ -194,6 +194,7 @@ class SelectionModeJourneyTest {
         compose.onNodeWithTag("atlas-timeline-media-${ids[1]}").assertExists()
         compose.onNodeWithTag("atlas-timeline-media-${ids[0]}").assertIsSelected()
         saveUiEvidence("selection-959-drag-held.png")
+        compose.onNodeWithTag("pictures-atlas-months").assertDoesNotExist()
         compose.onNodeWithTag("atlas-timeline-grid").performTouchInput {
             val start = from + Offset(1f, 0f)
             val steps = 12
@@ -206,6 +207,7 @@ class SelectionModeJourneyTest {
         waitFor(hasTestTag("atlas-selection-count") and hasText("6 selected"))
         compose.waitForIdle()
         saveUiEvidence("selection-959-drag-range.png")
+        compose.onNodeWithTag("pictures-atlas-months").assertDoesNotExist()
         fun assertTile(id: Long, selected: Boolean) {
             val tag = "atlas-timeline-media-$id"
             compose.onNodeWithTag("atlas-timeline-grid").performScrollToNode(hasTestTag(tag))
@@ -472,6 +474,12 @@ private class SelectionFixtures : TestRule {
                 // This selection contract requires chronological day groups.
                 target.getSharedPreferences("atlas_media_sort", android.content.Context.MODE_PRIVATE)
                     .edit().clear().commit()
+                // The first three journeys use four-column day headers and
+                // the all-level journey explicitly starts at timeline-4.
+                // Do not inherit a prior Pictures journey's seven-column month
+                // grouping (or a previous test's terminal zoom).
+                check(target.getSharedPreferences("atlas_featuregrid_density", android.content.Context.MODE_PRIVATE)
+                    .edit().putInt("photos", 4).commit()) { "Could not set selection fixture to four columns" }
                 clearGalleryInventoryCacheForTest(target)
                 try {
                     insertAll(target)
