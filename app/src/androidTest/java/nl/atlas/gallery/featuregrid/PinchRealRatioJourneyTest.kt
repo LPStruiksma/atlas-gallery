@@ -98,7 +98,11 @@ class PinchRealRatioJourneyTest {
                 else (fixtureTops.minOf { it.top } + fixtureTops.maxOf { it.bottom }) / 2f
             compose.onRoot().performTouchInput {
                 val mid = Offset(gridBox.center.x, focusY)
-                val reach = gridBox.width * 0.4f
+                // SORT-UI #1797: with the order line the shorter view settles the
+                // pinched photo at almost exactly the size a 0.4 spread leaves
+                // (1220.7 -> 1222 px), so there was nothing to see. Spread wider
+                // so the rows clearly enter larger than they settle.
+                val reach = gridBox.width * 0.46f
                 pinch(
                     start0 = mid - Offset(40f, 0f), end0 = mid - Offset(reach, 0f),
                     start1 = mid + Offset(40f, 0f), end1 = mid + Offset(reach, 0f),
