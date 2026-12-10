@@ -1,5 +1,10 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featurecreate.CollagePage
+import nl.atlas.gallery.featurecreate.CreateEligibility
+import nl.atlas.gallery.featurecreate.CreateKind
+import nl.atlas.gallery.featurecreate.CreateSheet
+import nl.atlas.gallery.featurecreate.GifPage
 import nl.atlas.gallery.featurepersistence.PeopleSafBackupIO
 import nl.atlas.gallery.featurepersistence.NativePeopleNamesPreview
 
@@ -1996,6 +2001,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // IDS-11 (#478): the same explicit single-photo route for "Swap person".
     var swapPersonSourceUri by rememberSaveable { mutableStateOf<String?>(null) }
     var swapPersonSession by rememberSaveable { mutableStateOf<String?>(null) }
+    // CREATE-1 (#1596): Create sheet over the live selection, then one Collage or GIF page.
+    // The page keeps only the chosen kind and the picked photo keys (in pick order).
+    var createSheetUris by remember { mutableStateOf<List<String>?>(null) }
+    var createKind by rememberSaveable { mutableStateOf<String?>(null) }
+    var createUris by rememberSaveable { mutableStateOf<String?>(null) }
+    // "Free up space" opens Storage over the page; Back from Settings returns to it.
+    var createStorageDetour by rememberSaveable { mutableStateOf(false) }
+    // Keeps the Create page's own state (photo order, layout, speed) while it is left
+    // for the Free up space detour, so returning shows the same arrangement.
+    val createPageState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var viewerReturnStartNs by remember { mutableLongStateOf(0L) }
     // USAGE-0 (#173): which screen ID is showing. Dwell seconds per ID only; the tracker
     // stops while the app is in the background. Nothing here is recorded unless the opt-in is on.
@@ -3731,6 +3746,55 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         return
     }
 
+    LaunchedEffect(settingsOpen) { if (!settingsOpen) createStorageDetour = false }
+    val createRequestKind = createKind
+    val createRequestUris = createUris?.split('\n')?.filter { it.isNotBlank() }
+    if (createRequestKind != null && createRequestUris != null && !createStorageDetour) {
+        // Same fail-closed rule as AI Edit: every picked photo must still be in this publication.
+        val accessOk = galleryAccessCurrent() && readGalleryMediaGrant(context) == grants
+        val createRecords = remember(media, createRequestUris, accessOk) {
+            if (!accessOk) null else {
+                val wanted = createRequestUris.toHashSet()
+                val found = media.filter { it.uri in wanted && !it.isVideo }.associateBy { it.uri }
+                createRequestUris.mapNotNull { found[it] }.takeIf { it.size == createRequestUris.size }
+            }
+        }
+        val createStateKey = createRequestKind + "\n" + createUris
+        val closeCreate = { createPageState.removeState(createStateKey); createKind = null; createUris = null }
+        if (createRecords != null) {
+            val back: () -> Unit = {
+                closeCreate()
+                // Back returns to the Create sheet over the same, intact selection.
+                if (batchSelection != null) createSheetUris = createRequestUris
+            }
+            val saved: (Uri) -> Unit = { uri ->
+                vm.refresh()
+                // Existing pending-focus path: the viewer opens the new file once it is listed.
+                pendingAiSavedUri = uri.toString()
+                closeCreate()
+                batchSelection = null
+                pendingSelectionRestore = null
+                closeViewer()
+            }
+            val freeUpSpace: () -> Unit = {
+                createStorageDetour = true
+                settingsOpen = true
+                insightsOpen = true
+            }
+            createPageState.SaveableStateProvider(createStateKey) {
+                if (createRequestKind == "gif") GifPage(createRecords, back, saved, freeUpSpace)
+                else CollagePage(createRecords, back, saved, freeUpSpace)
+            }
+        } else {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(24.dp), verticalArrangement = Arrangement.Center) {
+                Text("These photos can no longer be opened. They may have been moved or deleted.")
+                TextButton(onClick = closeCreate) { Text("Back to gallery") }
+            }
+        }
+        return
+    }
+
     val selectedForAiEdit = aiEditSourceUri
     if (selectedForAiEdit != null) {
         val approved = galleryAccessCurrent() && readGalleryMediaGrant(context) == grants &&
@@ -4383,6 +4447,33 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     val photo = singleSelectedPhoto ?: return@produceState
                     value = withContext(Dispatchers.IO) { SwapPersonMediaCheck.eligible(context, photo) }
                 }
+                // CREATE-1 (#1596): 2 to 50 still photos, in pick order; otherwise no Create item at all.
+                val createCandidates = remember(photosSelection, visible, live) {
+                    if (!live || !CreateEligibility.offersCreate(photosSelection.count, false)) null else {
+                        val byUri = HashMap<String, MediaRecord>(photosSelection.count * 2)
+                        for (record in visible) if (photosSelection.contains(record)) byUri[record.uri] = record
+                        val picked = photosSelection.uris.mapNotNull { byUri[it] }
+                        picked.takeIf { it.size == photosSelection.count && it.none { r -> r.isVideo } }
+                    }
+                }
+                createSheetUris?.let { uris ->
+                    val sheetPhotos = remember(uris, visible) {
+                        val wanted = uris.toHashSet()
+                        val byUri = visible.filter { it.uri in wanted }.associateBy { it.uri }
+                        uris.mapNotNull { byUri[it] }
+                    }
+                    if (live && sheetPhotos.size == uris.size) {
+                        CreateSheet(sheetPhotos,
+                            onPick = { kind ->
+                                createSheetUris = null
+                                createUris = uris.joinToString("\n")
+                                createKind = if (kind == CreateKind.GIF) "gif" else "collage"
+                            },
+                            onDismiss = { createSheetUris = null })
+                    } else {
+                        LaunchedEffect(uris) { createSheetUris = null }
+                    }
+                }
                 SamsungSelectionBottomBar(
                     count = photosSelection.count,
                     enabled = live && !batchOperating,
@@ -4394,6 +4485,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     // AIE-3 is only offered for ONE selected image, inside More. The
                     // Samsung copy/move actions remain unchanged, including on Android 10.
                     moreActions = (
+                        // CREATE-1 (#1596): first in More's list, so it sits right after Favourite.
+                        createCandidates?.let { picked ->
+                            listOf(SelectionMoreAction("Create", "atlas-selection-create") {
+                                createSheetUris = picked.map { it.uri }
+                            })
+                        } ?: emptyList()
+                    ) + (
                         singleSelectedPhoto?.let { photo ->
                             listOf(SelectionMoreAction("AI Edit", "atlas-selection-ai-edit") {
                                 openAiEdit(photo)
