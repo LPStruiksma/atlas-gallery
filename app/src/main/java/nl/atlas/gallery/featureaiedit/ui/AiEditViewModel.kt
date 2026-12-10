@@ -240,7 +240,7 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
         val e = env ?: return
         val chosen = profile() ?: return
         val original = ui.prompt
-        val key = e.settings.profiles().firstOrNull { it.kind == ProviderKind.GEMINI }
+        val key = e.settings.profiles().firstOrNull { it.kind == ProviderKind.GEMINI && e.vault.get(it.id) != null }
         val version = ++rewriteVersion
         improveState = PromptImproveUi.Working
         rewriteJob = viewModelScope.launch {
@@ -276,6 +276,7 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
         val preview = improveState as? PromptImproveUi.Preview ?: return
         if (!machine.compose(preview.rewritten)) return
         clearRewrite()
+        improvementApproved = true
         publish()
     }
 
@@ -304,7 +305,12 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
         handle[CHARGE_RISK] = ArrayList(chargeRisk)
     }
 
-    fun promptChanged(text: String) { if (machine.compose(text)) { clearRewrite(); publish() } }
+    fun promptChanged(text: String) { if (machine.compose(text)) {
+        val keepApproved = improvementApproved
+        clearRewrite()
+        improvementApproved = keepApproved
+        publish()
+    } }
     fun selectCandidate(id: String) { if (machine.selectCandidate(id)) { publish(); refreshEstimate() } }
     fun selectBranch(id: String?) { if (machine.selectBranch(id)) { publish(); refreshEstimate() } }
     fun changePrompt() { if (machine.compose()) { clearRewrite(); journal?.clear(); publish() } }
