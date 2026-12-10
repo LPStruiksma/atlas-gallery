@@ -127,7 +127,7 @@ def frame(name,theme="light",sheet=False,america=False,empty=False,year=False,bi
             btny=y+227
         else:
             o.append(txt(20,y+183,"Latest photos",30,t["ink"],600))
-            o.append(photo("164",20,y+197,150,70)
+            o.append(photo("164",20,y+197,150,70))
             btny=y+306
         o.append(f'<rect x="20" y="{btny}" width="320" height="58" rx="24" fill="{t["blue"]}"/>')
         o.append(txt(180,btny+36,"Open",28 if big else 18,"#FFFFFF",600,"middle"))
