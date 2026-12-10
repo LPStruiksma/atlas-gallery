@@ -228,10 +228,10 @@ fun SamsungSelectionBottomBar(
                 Modifier.fillMaxSize().padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (MediaAction.SHARE in primary) SelectionPillAction(
+                if (MediaAction.SHARE in primary && onShare != null) SelectionPillAction(
                     "Share", Icons.Outlined.Share, active, "atlas-selection-share",
                     onShare, Modifier.weight(1f))
-                if (MediaAction.DELETE in primary) SelectionPillAction(
+                if (MediaAction.DELETE in primary && onTrash != null) SelectionPillAction(
                     "Delete", Icons.Outlined.Delete, active, "atlas-selection-trash",
                     onTrash, Modifier.weight(1f))
                 if (directTransfer != null) SelectionPillAction(
@@ -248,7 +248,7 @@ fun SamsungSelectionBottomBar(
                     },
                     active, "atlas-selection-transfer",
                     directTransfer.onClick, Modifier.weight(1f))
-                if (showFavouriteDirect) SelectionPillFavourite(
+                if (showFavouriteDirect && onFavourite != null) SelectionPillFavourite(
                     allFavourite, active, onFavourite, Modifier.weight(1f))
                 if (overflowActions.isNotEmpty() || onFavourite != null && !showFavouriteDirect) {
                     Box(Modifier.weight(1f)) {
