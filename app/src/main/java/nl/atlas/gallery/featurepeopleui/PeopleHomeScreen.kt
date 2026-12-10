@@ -307,18 +307,24 @@ fun PeopleHomeScreen(
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("atlas-people-home"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
         ) {
-            if (searchText.isBlank() && helpRows.isNotEmpty()) item(key = "people-help") {
-                PeopleHelpCard(helpRows, locale)
+            // Always the first item, even while it is empty: the queue counts
+            // arrive after the rows, and a card inserted above keyed rows
+            // would land above the viewport (LazyColumn keeps the first row
+            // as its scroll anchor). Review of #1816. Gaps are each item's own
+            // bottom padding, so the empty head adds no space.
+            item(key = "people-head") {
+                if (searchText.isBlank() && helpRows.isNotEmpty()) {
+                    Box(Modifier.padding(bottom = 20.dp)) { PeopleHelpCard(helpRows, locale) }
+                }
             }
             items(filteredTiles, key = { tile -> when (tile) {
                 is PeopleGridTile.Imported -> "v4-${tile.profile.personId}"
                 is PeopleGridTile.Native -> "native-${tile.tile.person.value}"
                 is PeopleGridTile.Unnamed -> "unnamed-${unnamedTiles.indexOf(tile)}"
             } }) { tile ->
-                when (tile) {
+                Box(Modifier.padding(bottom = 20.dp)) { when (tile) {
                     is PeopleGridTile.Imported ->
                         ProfileTile(tile.profile, onOpenProfile, portrait, locale,
                             importedPhotoRows[tile.profile.personId].orEmpty(), photoPreview,
@@ -332,7 +338,7 @@ fun PeopleHomeScreen(
                     is PeopleGridTile.Unnamed ->
                         UnnamedGroupTile(tile, onOpenReview, nativePortrait,
                             Modifier.fillMaxWidth())
-                }
+                } }
             }
         }
     }
