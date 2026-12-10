@@ -518,7 +518,14 @@ private class SelectionFixtures : TestRule {
                 val density = target.getSharedPreferences("atlas_featuregrid_density", android.content.Context.MODE_PRIVATE)
                 val previousZoom = density.getString("photos.zoom.v1", null)
                 val previousLegacy = if (density.contains("photos")) density.getInt("photos", 4) else null
-                check(density.edit().putString("photos.zoom.v1", "SMALL").commit())
+                val previousAtlasUsed = if (density.contains("pictures_atlas_used"))
+                    density.getBoolean("pictures_atlas_used", false) else null
+                // #1439 at the seven-column SMALL stop: main's first-use "Pull down for
+                // your atlas" hint (#1705) sits above the grid until selection disables
+                // the atlas, so the grid jumps up under a held drag finger. Mark the
+                // atlas as used so the drag geometry is the grid's own.
+                check(density.edit().putString("photos.zoom.v1", "SMALL")
+                    .putBoolean("pictures_atlas_used", true).commit())
                 clearGalleryInventoryCacheForTest(target)
                 try {
                     insertAll(target)
@@ -528,6 +535,8 @@ private class SelectionFixtures : TestRule {
                     val edit = density.edit()
                     if (previousZoom == null) edit.remove("photos.zoom.v1") else edit.putString("photos.zoom.v1", previousZoom)
                     if (previousLegacy == null) edit.remove("photos") else edit.putInt("photos", previousLegacy)
+                    if (previousAtlasUsed == null) edit.remove("pictures_atlas_used")
+                    else edit.putBoolean("pictures_atlas_used", previousAtlasUsed)
                     check(edit.commit())
                 }
             }
