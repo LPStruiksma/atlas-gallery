@@ -133,8 +133,8 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
         compose.tap(hasTestTag("atlas-nav-albums")) {
             compose.exists(hasTestTag("atlas-collections-landing"))
         }
-        compose.waitForNode(hasText(folder, substring = true))
-        compose.tap(hasText(folder, substring = true)) {
+        compose.waitForNode(hasTestTag("atlas-album-card") and hasText(folder, substring = true))
+        compose.tap(hasTestTag("atlas-album-card") and hasText(folder, substring = true)) {
             compose.exists(hasTestTag("atlas-header-title") and hasText(folder))
         }
         val albumGrid = gridTag()
