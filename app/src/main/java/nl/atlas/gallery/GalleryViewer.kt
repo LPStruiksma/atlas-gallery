@@ -1107,9 +1107,9 @@ private fun GalleryViewerSnapshot(
             val transportWidth = if (landscapeChrome && current.isVideo)
                 (availableBandWidth - slabWidth - actionGap).coerceIn(0.dp, 156.dp)
                 else 0.dp
-            val stripWidth = if (landscapeChrome && !current.isVideo)
-                (availableBandWidth - slabWidth - actionGap).coerceAtLeast(0.dp)
-                else if (landscapeChrome) 0.dp else maxWidth
+            val stripWidth = if (landscapeChrome)
+                (availableBandWidth - slabWidth - transportWidth - actionGap).coerceAtLeast(0.dp)
+                else maxWidth
             ViewerChromeBand(landscapeChrome, Modifier.fillMaxWidth().then(
                 if (landscapeChrome) Modifier.padding(horizontal = 8.dp, vertical = 8.dp) else Modifier)) {
             // #573: one caller-granted item has no strip (never a lone filmstrip tile).
