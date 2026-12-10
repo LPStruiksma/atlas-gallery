@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -31,6 +32,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.util.Collections
@@ -70,8 +72,23 @@ class Feel1FrameBudgetTest {
     )
     private val compose = createAndroidComposeRule<MainActivity>()
 
+    // The pinch journey changes the saved Pictures density (it can end in the
+    // original-ratio rows); the next test in the shard would start there
+    // (#1817 run 48461993088: LapisSlabDarkJourneyTest's scrub thumb did not
+    // move). Clear it, and the saved sort, before and after this test.
+    private val freshPicturesPrefs = object : ExternalResource() {
+        private fun clear() {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            for (name in listOf("atlas_featuregrid_density", "atlas_media_sort")) {
+                context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+            }
+        }
+        override fun before() = clear()
+        override fun after() = clear()
+    }
+
     @get:Rule val chain: RuleChain =
-        RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)
+        RuleChain.outerRule(S24DisplayRule()).around(freshPicturesPrefs).around(fixtures).around(compose)
 
     private class FrameRecorder(private val window: Window) {
         private val thread = HandlerThread("feel1-frame-metrics").apply { start() }
