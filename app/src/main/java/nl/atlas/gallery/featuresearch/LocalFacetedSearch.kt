@@ -214,7 +214,9 @@ fun searchWithFacets(
         if ((index and 511) == 0) cancellationCheckpoint()
         if (!matchesSearchDateFacet(item.takenAtMillis, filters.dateWindow)) return@forEachIndexed
         if (pickedPersonUris.any { item.uri !in it }) return@forEachIndexed
-        if (anyNativeUris.isNotEmpty() && anyNativeUris.none { item.uri in it }) return@forEachIndexed
+        // Either-People is one OR across reviewed and native identities, not
+        // an AND between their distinct catalogs. Unknown keys failed above.
+        val matchesEitherNative = anyNativeUris.any { item.uri in it }
         if (filters.kind == SearchMediaKind.PHOTOS && item.isVideo) return@forEachIndexed
         if (filters.kind == SearchMediaKind.VIDEOS && !item.isVideo) return@forEachIndexed
         if (filters.albumPaths.isNotEmpty() || filters.albumLocations.isNotEmpty()) {
@@ -233,9 +235,10 @@ fun searchWithFacets(
             path in relevantPaths && mayAttributeReviewedV4Person(
                 item.uri, item.isVideo, mediaVolumeOf(item), path
             )
-        if (hasAnyReviewedSelection &&
-            (!reviewedPrimaryImage || path !in anyReviewedPaths ||
-                path in ambiguousPaths)) return@forEachIndexed
+        val matchesEitherReviewed = hasAnyReviewedSelection &&
+            reviewedPrimaryImage && path in anyReviewedPaths && path !in ambiguousPaths
+        if ((hasAnyReviewedSelection || anyNativeUris.isNotEmpty()) &&
+            !matchesEitherReviewed && !matchesEitherNative) return@forEachIndexed
         if (selectedPathIntersection != null &&
             (!reviewedPrimaryImage || path !in selectedPathIntersection ||
                 path in ambiguousPaths)) return@forEachIndexed
