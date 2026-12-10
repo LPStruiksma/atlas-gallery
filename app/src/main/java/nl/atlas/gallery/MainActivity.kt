@@ -252,6 +252,9 @@ import nl.atlas.gallery.featurevisual.search.VisualVectorSource
 import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.SearchMediaKind
+import nl.atlas.gallery.featuresearch.SearchQuickFacet
+import nl.atlas.gallery.featuresearch.SearchStartSummary
+import nl.atlas.gallery.featuresearch.planSearchStart
 import nl.atlas.gallery.featuresearch.EphemeralSearchHistory
 import nl.atlas.gallery.featuresearch.LocalSearchHistory
 import nl.atlas.gallery.featuresearch.SearchHistoryController
@@ -1240,19 +1243,44 @@ internal fun rememberAsyncGallerySearch(
     return snapshot
 }
 
+/** A complete current grant, not Compose's UI thread, drives suggestions. */
+@Composable
+private fun rememberSearchStartSummary(
+    media: List<MediaRecord>, permissionEpoch: String, allowed: Boolean
+): SearchStartSummary? {
+    var result by remember {
+        mutableStateOf<Pair<List<MediaRecord>, SearchStartSummary>?>(null,
+            referentialEqualityPolicy())
+    }
+    LaunchedEffect(CatalogSourceKey(media), permissionEpoch, allowed) {
+        result = null
+        if (allowed) {
+            val worker = currentCoroutineContext()
+            val summary = withContext(Dispatchers.Default) {
+                planSearchStart(media, System.currentTimeMillis(),
+                    checkpoint = { worker.ensureActive() })
+            }
+            worker.ensureActive()
+            result = media to summary
+        }
+    }
+    return if (allowed && result?.first === media) result?.second else null
+}
+
 /** Searches never publish results from an older Android grant or People list. */
 @Composable
 private fun rememberAsyncFacetedSearch(
     media: List<MediaRecord>, people: List<PersonEntry>,
     filters: LocalSearchFacets, permissionEpoch: String, active: Boolean,
     /** #554: picked native people's URIs; null while they are still resolving. */
-    nativePersonUris: Map<String, Set<String>>? = emptyMap()
+    nativePersonUris: Map<String, Set<String>>? = emptyMap(),
+    largestFileFloorBytes: Long? = null
 ): FacetedSearchSnapshot? {
     var current by remember {
         mutableStateOf<FacetedSearchSnapshot?>(null, referentialEqualityPolicy())
     }
     LaunchedEffect(CatalogSourceKey(media), CatalogSourceKey(people),
-        filters, permissionEpoch, active, nativePersonUris?.let(::CatalogSourceKey)) {
+        filters, permissionEpoch, active, nativePersonUris?.let(::CatalogSourceKey), largestFileFloorBytes) {
         current = null
         if (active && nativePersonUris != null) {
             val job = currentCoroutineContext()
@@ -1261,7 +1289,8 @@ private fun rememberAsyncFacetedSearch(
                     faceIndexGeneration = null,
                     mediaVolumeOf = { it.volumeName },
                     cancellationCheckpoint = { job.ensureActive() },
-                    nativePersonUris = nativePersonUris)
+                    nativePersonUris = nativePersonUris,
+                    largestFileFloorBytes = largestFileFloorBytes)
             }
             job.ensureActive()
             current = result
@@ -1269,6 +1298,7 @@ private fun rememberAsyncFacetedSearch(
     }
     return current?.takeIf {
         it.nativePersonUris === nativePersonUris &&
+        it.largestFileFloorBytes == largestFileFloorBytes &&
         currentFacetedSearchOrNull(it, media, people, filters,
             permissionEpoch, faceIndexGeneration = null) != null
     }
@@ -2521,7 +2551,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         searchFacets.albumLocations.isNotEmpty() ||
         searchFacets.onlyTheseIndexedFaces ||
         searchFacets.dateWindow != null ||
-        searchFacets.nativePersonKeys.isNotEmpty()
+        searchFacets.nativePersonKeys.isNotEmpty() ||
+        searchFacets.quickFacet != null
     )
     // #554: named native People for Search's name suggestions and chips.
     val nativeSearchPeople = remember(discovery.status?.people, discovery.status?.displayEpoch) {
@@ -2535,6 +2566,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
     }
     val namedSearchPeople = remember(nativeSearchPeople) { nativeSearchPeople.map { it.first } }
+    val searchPeopleCounts = remember(discovery.status?.people, discovery.status?.displayEpoch) {
+        discovery.status?.people?.people?.mapKeys { it.key.value }
+            ?.mapValues { it.value.photoCount } ?: emptyMap()
+    }
     // FIND-3a (#182): recent searches on this phone only (app-private file,
     // allowBackup=false). Loaded and written off the main thread; cleared
     // for every scope when photo access is reduced. Query text is never
@@ -2560,9 +2595,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     val nativeSearchUris = rememberNativePersonUris(discoveryHost, searchGrant,
         searchFacets.nativePersonKeys, discovery.status?.people)
+    // This cached grant-scoped summary is populated off the Compose path below.
+    val searchQuickSummary = rememberSearchStartSummary(
+        media, publishedGallery.epoch.toString(), searchGrant != null)
     val searchSnapshot = rememberAsyncFacetedSearch(sorted, people, searchFacets,
         permissionEpoch = publishedGallery.epoch.toString(), active = searchActive,
-        nativePersonUris = nativeSearchUris)
+        nativePersonUris = nativeSearchUris,
+        largestFileFloorBytes = searchQuickSummary?.largestFileFloorBytes)
     val searched = searchSnapshot?.results
     val searchPending = searchActive && (sortPending || searched == null)
     val personAlbumSnapshot = rememberAsyncPersonAlbum(
@@ -5687,6 +5726,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 similarStep = FindSimilarStep.ChooseReference
                             },
                             namedPeople = namedSearchPeople,
+                            personPhotoCounts = searchPeopleCounts,
+                            quickMedia = searchQuickSummary?.available.orEmpty(),
+                            onAllPeople = {
+                                tab = 2
+                                personFilter = null
+                                nativePersonAlbum = null
+                            },
                             personAvatar = { person ->
                                 val face = nativeSearchPeople
                                     .firstOrNull { it.first.key == person.key }?.second
