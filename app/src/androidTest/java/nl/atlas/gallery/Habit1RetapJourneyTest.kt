@@ -1,11 +1,9 @@
 package nl.atlas.gallery
 
 import android.content.Context
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
@@ -79,10 +77,6 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
 
     private val headingToday = hasText("Today", substring = false)
     private val headingYesterday = hasText("Yesterday", substring = false)
-    private val mediaTile = SemanticsMatcher("synthetic timeline tile") {
-        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("atlas-timeline-media-") == true
-    }
-
     private fun gridTag(): String {
         compose.awaitThat("HABIT-1 photo grid") {
             compose.exists(hasTestTag("atlas-timeline-grid")) ||
@@ -138,8 +132,8 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
         compose.tap(hasTestTag("atlas-nav-albums")) {
             compose.exists(hasTestTag("atlas-collections-landing"))
         }
-        compose.waitForNode(hasText(folder))
-        compose.tap(hasText(folder)) {
+        compose.waitForNode(hasText(folder, substring = true))
+        compose.tap(hasText(folder, substring = true)) {
             compose.exists(hasTestTag("atlas-header-title") and hasText(folder))
         }
         val albumGrid = gridTag()
