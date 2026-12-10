@@ -27,11 +27,15 @@ fun scopedMediaMatches(
     mediaVolumeOf: (MediaRecord) -> String? = { it.volumeName }
 ): List<MediaRecord> {
     val source = if (scope == AtlasSearchScope.LIBRARY) libraryMedia else screenMedia
-    if (facets.text.isBlank() && !facets.hasActiveFilterFacets()) return source
+    // The text argument is the live search-box value. An older chip snapshot
+    // must not silently replace it: a restrictive edit could otherwise be
+    // dropped while the screen renders broader matches.
+    val effectiveFacets = facets.copy(text = query)
+    if (query.isBlank() && !effectiveFacets.hasActiveFilterFacets()) return source
     return searchWithFacets(
         media = source,
         people = people,
-        filters = facets,
+        filters = effectiveFacets,
         nativePersonUris = nativePersonUris,
         mediaVolumeOf = mediaVolumeOf,
         cancellationCheckpoint = cancellationCheckpoint
