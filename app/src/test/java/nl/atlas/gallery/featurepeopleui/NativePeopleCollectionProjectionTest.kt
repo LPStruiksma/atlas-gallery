@@ -107,4 +107,56 @@ class NativePeopleCollectionProjectionTest {
         assertNull(displayedNativePeopleCollectionRowsOrNull(null, ticked,
             "gallery-grant", emptySet()))
     }
+
+    /** PEOPLE-OPEN-1 (#1805): largest people first, partials are display-only. */
+    @Test fun progressivePartialsLeadWithTheLargestPeopleAndNeverCountAsCurrent() {
+        val source = (1L..20L).map(::photo)
+        val people = (1..10).associate { PersonKey("synthetic-$it") to
+            PeopleHomePerson("Synthetic $it", it, "cover", mediaCount = it * 10) }
+        val roster = PeopleHomeSummary("face-grant", "generation", LinkedHashMap(people))
+        val partials = mutableListOf<NativePeopleCollectionProjection>()
+        val complete = buildNativePeopleCollectionProjection(source, roster, "gallery-grant",
+            emptySet(), authorizedUris = { source.map { it.uri }.toSet() },
+            onPartial = { partials += it }, partialEvery = 4)!!
+        // After 4 and 8 of 10 people; none after the last (the complete result follows).
+        assertEquals(listOf(4, 8), partials.map { it.rows.size })
+        assertEquals(listOf("synthetic-10", "synthetic-9", "synthetic-8", "synthetic-7"),
+            partials.first().rows.map { it.person.value })
+        assertTrue(partials.none { it.complete })
+        assertTrue(complete.complete)
+        // The complete result keeps the roster's order.
+        assertEquals(people.keys.toList(), complete.rows.map { it.person })
+        // A partial is shown but never treated as current, so the load runs on.
+        assertNull(currentNativePeopleCollectionRowsOrNull(partials.first(), source, roster,
+            "gallery-grant", emptySet()))
+        assertEquals(4, displayedNativePeopleCollectionRowsOrNull(partials.first(), roster,
+            "gallery-grant", emptySet())!!.size)
+        assertNotNull(currentNativePeopleCollectionRowsOrNull(complete, source, roster,
+            "gallery-grant", emptySet()))
+    }
+
+    /**
+     * PEOPLE-OPEN-1 (#1805) cost at the owner's scale: a 150k library and 30
+     * people with 6k photos each. Prints the times for the PR; the budget check
+     * is generous so a slow CI host does not flake it.
+     */
+    @Test fun firstPartialArrivesLongBeforeTheCompleteResultAt150k() {
+        val source = (1L..150_000L).map(::photo)
+        val people = (1..30).associate { PersonKey("synthetic-$it") to
+            PeopleHomePerson("Synthetic $it", 1, "cover", mediaCount = 6_000) }
+        val roster = PeopleHomeSummary("face-grant", "generation", LinkedHashMap(people))
+        val uris = (0 until 30).associate { p -> PersonKey("synthetic-${p + 1}") to
+            (0 until 6_000).map { source[(p * 4_999 + it * 7) % source.size].uri }.toSet() }
+        val start = System.nanoTime()
+        var firstMs = -1L
+        val complete = buildNativePeopleCollectionProjection(source, roster, "gallery-grant",
+            emptySet(), authorizedUris = { uris.getValue(it) },
+            onPartial = { if (firstMs < 0) firstMs = (System.nanoTime() - start) / 1_000_000 })!!
+        val totalMs = (System.nanoTime() - start) / 1_000_000
+        println("PEOPLE-OPEN-1 150k/30x6000: firstPartialMs=$firstMs totalMs=$totalMs")
+        assertEquals(30, complete.rows.size)
+        assertTrue("first partial must arrive", firstMs >= 0)
+        assertTrue("first partial $firstMs ms vs total $totalMs ms", firstMs <= totalMs)
+        assertTrue("projection over budget: $totalMs ms", totalMs < 10_000)
+    }
 }

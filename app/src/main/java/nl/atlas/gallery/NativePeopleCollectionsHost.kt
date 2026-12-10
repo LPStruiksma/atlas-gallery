@@ -32,7 +32,9 @@ internal fun PeopleDiscoveryHost.loadNativePeopleCollections(
     roster: PeopleHomeSummary,
     galleryGrant: String,
     hiddenAlbums: Set<AlbumBucketKey>,
-    cancellationCheckpoint: () -> Unit = {}
+    cancellationCheckpoint: () -> Unit = {},
+    /** PEOPLE-OPEN-1 (#1805): fenced partial results, largest people first. */
+    onPartial: ((NativePeopleCollectionProjection) -> Unit)? = null
 ): NativePeopleCollectionsLoad {
     fun rosterCurrent() = homeGenerationCurrent(roster)
     if (!rosterCurrent()) return NativePeopleCollectionsLoad.Stale("roster generation moved before load")
@@ -43,7 +45,10 @@ internal fun PeopleDiscoveryHost.loadNativePeopleCollections(
             if (!rosterCurrent()) null
             else personAlbumUris(galleryGrant, person).also { if (it == null) membershipGone = true }
         },
-        cancellationCheckpoint = cancellationCheckpoint
+        cancellationCheckpoint = cancellationCheckpoint,
+        onPartial = onPartial?.let { publish -> { partial ->
+            if (rosterCurrent()) publish(partial)
+        } }
     ) ?: return NativePeopleCollectionsLoad.Stale(
         if (membershipGone) "person membership scope unavailable during load"
         else "roster generation moved during load")

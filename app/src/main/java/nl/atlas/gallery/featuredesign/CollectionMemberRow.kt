@@ -1,5 +1,6 @@
 package nl.atlas.gallery.featuredesign
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -8,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,10 +71,24 @@ internal fun CollectionMemberRow(
 internal fun CollectionPhotoStrip(
     photos: List<MediaRecord>,
     modifier: Modifier = Modifier,
-    preview: @Composable (MediaRecord, Modifier) -> Unit
+    preview: @Composable (MediaRecord, Modifier) -> Unit,
+    /** PEOPLE-OPEN-1 (#1805): rows still arriving: placeholders, not "No photo previews". */
+    loading: Boolean = false
 ) {
     // The upstream projection is bounded to four; preserve order and do not
     // manufacture additional references here.
+    if (photos.isEmpty() && loading) {
+        // Neutral, decorative tiles in the strip's own height; no media reference.
+        Row(modifier.fillMaxWidth().testTag("atlas-collection-strip-loading"),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(4) {
+                Box(Modifier.weight(1f).height(96.dp)
+                    .clip(RoundedCornerShape(AtlasTokens.Radii.CollectionStrip))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh))
+            }
+        }
+        return
+    }
     if (photos.isEmpty()) {
         Text("No photo previews", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)

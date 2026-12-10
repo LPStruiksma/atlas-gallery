@@ -1834,6 +1834,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             referentialEqualityPolicy())
     }
     var nativeFailed by remember { mutableStateOf(false) }
+    // PEOPLE-OPEN-1 (#1805): a load is running; missing strips show placeholders.
+    var nativeLoading by remember { mutableStateOf(false) }
+    val nativeLoadOwner = remember { arrayOfNulls<Any>(1) }
     // COLL-LOAD-1 (#1798): key on the roster's review generation, not its object.
     // A home cache rebuilt for the same generation (quality backfill evicts it
     // during scans) must not restart a whole-library load that then reports the
@@ -1849,18 +1852,42 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val grant = collectionsGrant ?: return@LaunchedEffect
         val currentRoster = roster ?: return@LaunchedEffect
         val kept = nativeProjection
-        if (kept != null && kept.source === media && kept.galleryGrant == grant &&
+        if (kept != null && kept.complete && kept.source === media && kept.galleryGrant == grant &&
             kept.hiddenAlbums == hiddenAlbums && sameRosterGeneration(kept.roster, currentRoster))
             return@LaunchedEffect
         val worker = currentCoroutineContext()
+        // PEOPLE-OPEN-1 (#1805): with nothing on screen yet, show the largest
+        // people's strips as they resolve; never replace shown complete rows
+        // with a partial set.
+        val showPartials = kept == null || !kept.complete ||
+            discoveryHost.displayedNativeCollectionsRows(kept, currentRoster, grant,
+                hiddenAlbums) == null
+        val startedNs = android.os.SystemClock.elapsedRealtimeNanos()
+        var firstPartialMs = -1L
+        val loadToken = Any()
+        nativeLoadOwner[0] = loadToken
+        nativeLoading = true
         try {
             val outcome = withContext(Dispatchers.IO) {
                 discoveryHost.loadNativePeopleCollections(
-                    media, currentRoster, grant, hiddenAlbums) {
-                    worker.ensureActive()
-                }
+                    media, currentRoster, grant, hiddenAlbums,
+                    cancellationCheckpoint = { worker.ensureActive() },
+                    onPartial = if (!showPartials) null else { partial ->
+                        if (worker[kotlinx.coroutines.Job]?.isActive == true) {
+                            if (firstPartialMs < 0) firstPartialMs =
+                                (android.os.SystemClock.elapsedRealtimeNanos() - startedNs) / 1_000_000
+                            androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+                                nativeProjection = partial
+                            }
+                        }
+                    })
             }
             worker.ensureActive()
+            // Raw timing for PEOPLE-OPEN-1 budgets (first rows, complete rows).
+            Log.i("AtlasPerf", "people.nativeStrips people=" + currentRoster.people.size +
+                " media=" + media.size + " firstPartialMs=" + firstPartialMs +
+                " totalMs=" + (android.os.SystemClock.elapsedRealtimeNanos() - startedNs) / 1_000_000 +
+                " outcome=" + outcome.javaClass.simpleName)
             when (outcome) {
                 is NativePeopleCollectionsLoad.Ready -> nativeProjection = outcome.projection
                 is NativePeopleCollectionsLoad.Stale ->
@@ -1877,6 +1904,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             Log.w("AtlasCollections", "native People collections load failed", failure)
             worker.ensureActive()
             nativeFailed = true
+        } finally {
+            // A superseded load must not clear the flag of the load that replaced it.
+            if (nativeLoadOwner[0] === loadToken) nativeLoading = false
         }
     }
     val diagnosticPeople = discovery.status?.ui
@@ -5629,11 +5659,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 collectionsGrant, hiddenAlbums)
                             val currentNativeRows = discoveryHost.displayedNativeCollectionsRows(
                                 nativeProjection, roster, collectionsGrant, hiddenAlbums)
+                            // PEOPLE-OPEN-1 (#1805): strips still arriving show placeholders.
+                            val nativeStripsLoading = roster != null && !nativeFailed &&
+                                (nativeLoading || currentNativeRows == null ||
+                                    nativeProjection?.complete == false)
                             PeopleHomeScreen(
                                 importedPhotoRows = currentImportedRows.orEmpty()
                                     .associate { it.personId to it.photos },
                                 nativePhotoRows = currentNativeRows.orEmpty()
                                     .associate { it.person to it.photos },
+                                nativePhotoRowsLoading = nativeStripsLoading,
+                                importedPhotoRowsLoading = people.isNotEmpty() &&
+                                    currentImportedRows == null,
                                 photoPreview = { photo, previewModifier ->
                                     MediaPreview(photo, previewModifier, ContentScale.Fit, 400)
                                 },

@@ -140,7 +140,13 @@ fun PeopleHomeScreen(
     nativePortrait: @Composable (NativeFaceObservationId) -> Unit = { DefaultPortrait() },
     importedPhotoRows: Map<Long, List<MediaRecord>> = emptyMap(),
     nativePhotoRows: Map<PersonKey, List<MediaRecord>> = emptyMap(),
-    photoPreview: @Composable (MediaRecord, Modifier) -> Unit = { _, _ -> }
+    photoPreview: @Composable (MediaRecord, Modifier) -> Unit = { _, _ -> },
+    /**
+     * PEOPLE-OPEN-1 (#1805): photo rows are still arriving. A person without a
+     * row yet shows neutral placeholder tiles, never "No photo previews".
+     */
+    importedPhotoRowsLoading: Boolean = false,
+    nativePhotoRowsLoading: Boolean = false
 ) {
     val discovery = state.discovery.restrictedToGrant(currentPermissionEpoch)
     val locale = LocalConfiguration.current.locales[0]
@@ -270,13 +276,17 @@ fun PeopleHomeScreen(
                     is PeopleGridTile.Imported ->
                         ProfileTile(tile.profile, onOpenProfile, portrait, locale,
                             importedPhotoRows[tile.profile.personId].orEmpty(), photoPreview,
-                            Modifier.fillMaxWidth())
+                            Modifier.fillMaxWidth(),
+                            photosLoading = importedPhotoRowsLoading &&
+                                tile.profile.personId !in importedPhotoRows)
                     is PeopleGridTile.Native ->
                         NativeProfileTile(tile.tile, currentNative,
                             onOpenNativePersonAlbum, liveNativePeopleAtAction,
                             nativePortrait, locale,
                             nativePhotoRows[tile.tile.person].orEmpty(), photoPreview,
-                            Modifier.fillMaxWidth())
+                            Modifier.fillMaxWidth(),
+                            photosLoading = nativePhotoRowsLoading &&
+                                tile.tile.person !in nativePhotoRows)
                     is PeopleGridTile.Unnamed ->
                         UnnamedGroupTile(tile, onOpenReview, nativePortrait,
                             Modifier.fillMaxWidth())
@@ -501,7 +511,8 @@ private fun NativeProfileTile(
     locale: Locale,
     photos: List<MediaRecord>,
     photoPreview: @Composable (MediaRecord, Modifier) -> Unit,
-    modifier: Modifier
+    modifier: Modifier,
+    photosLoading: Boolean = false
 ) {
     val canOpen = renderedReview != null && onOpenAlbum != null &&
         livePeopleAtAction != null
@@ -533,7 +544,7 @@ private fun NativeProfileTile(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        RecentPersonStrip(photos, photoPreview)
+        RecentPersonStrip(photos, photoPreview, photosLoading)
     }
 }
 
@@ -545,7 +556,8 @@ private fun ProfileTile(
     locale: Locale,
     photos: List<MediaRecord>,
     photoPreview: @Composable (MediaRecord, Modifier) -> Unit,
-    modifier: Modifier
+    modifier: Modifier,
+    photosLoading: Boolean = false
 ) {
     val semantics = if (person.name.isNotBlank()) {
         Modifier.semantics(mergeDescendants = true) {
@@ -572,7 +584,7 @@ private fun ProfileTile(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        RecentPersonStrip(photos, photoPreview)
+        RecentPersonStrip(photos, photoPreview, photosLoading)
     }
 }
 
@@ -580,9 +592,10 @@ private fun ProfileTile(
 @Composable
 private fun RecentPersonStrip(
     photos: List<MediaRecord>,
-    preview: @Composable (MediaRecord, Modifier) -> Unit
+    preview: @Composable (MediaRecord, Modifier) -> Unit,
+    loading: Boolean
 ) {
-    CollectionPhotoStrip(photos, preview = preview)
+    CollectionPhotoStrip(photos, preview = preview, loading = loading)
 }
 
 @Composable

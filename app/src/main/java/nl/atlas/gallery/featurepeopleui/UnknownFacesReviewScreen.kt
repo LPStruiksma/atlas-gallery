@@ -105,7 +105,13 @@ fun UnknownFacesReviewScreen(
     },
     sourcePreview: @Composable (DetectedFaceReviewCandidate) -> Unit = {
         Icon(Icons.Filled.PhotoLibrary, "Photo preview unavailable")
-    }
+    },
+    /**
+     * PEOPLE-OPEN-1 (#1805): the host is reading a newer page. The page on
+     * screen (same grant, read-only while refreshing) stays; with nothing
+     * shown yet the screen says it is loading instead of "not ready".
+     */
+    refreshing: Boolean = false
 ) {
     // Suppress a whole stale page; never briefly render old private previews.
     val current = currentNativeFaceReviewQueueOrNull(
@@ -253,7 +259,14 @@ fun UnknownFacesReviewScreen(
             val groupsShown = visiblePeople != null &&
                 (visiblePeople.clusters.unknownClusters.isNotEmpty() || albums.isNotEmpty())
             if (current == null) {
-                if (!groupsShown) {
+                if (!groupsShown && refreshing) {
+                    item {
+                        Text("Loading faces…",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.testTag("atlas-review-loading"))
+                    }
+                } else if (!groupsShown) {
                     item {
                         Text(
                             "Faces aren't ready to review yet. Check face discovery in People.",
@@ -270,7 +283,7 @@ fun UnknownFacesReviewScreen(
                             "Their identities aren't confirmed.",
                         style = MaterialTheme.typography.bodySmall
                     )
-                    if (!reviewBackendReady) {
+                    if (!reviewBackendReady && !refreshing) {
                         Text(
                             "You can look at faces, but can't review them right now.",
                             style = MaterialTheme.typography.bodyMedium,
