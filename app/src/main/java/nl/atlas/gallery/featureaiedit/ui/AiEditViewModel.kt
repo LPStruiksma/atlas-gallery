@@ -221,7 +221,7 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
         clearRewrite()
     }
 
-    fun setImproveEnabled(enabled: Boolean) {
+    fun togglePromptImprovement(enabled: Boolean) {
         improvePreferenceKey()?.let { env?.preferences?.edit()?.putBoolean(it, enabled)?.apply() }
         improveEnabled = enabled
         clearRewrite()
