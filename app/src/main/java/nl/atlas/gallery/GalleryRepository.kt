@@ -484,6 +484,16 @@ private const val V4_NOT_LINKED = "No V4 live export linked"
 private const val V4_LINKED = "V4 live export linked"
 
 class GalleryViewModel(application: Application): AndroidViewModel(application) {
+    // ROT-1: ViewModel lifetime is configuration-only. Never put media URIs,
+    // queries or playback/session data in SavedStateHandle or Android Bundle.
+    internal val rotationViewerItems = mutableStateOf<List<MediaRecord>?>(null,
+        androidx.compose.runtime.referentialEqualityPolicy())
+    internal val rotationViewerUri = mutableStateOf<String?>(null)
+    internal val rotationViewerAccessEpoch = androidx.compose.runtime.mutableLongStateOf(-1L)
+    internal val rotationOverviewQuery = mutableStateOf("")
+    internal val rotationOverviewScope = mutableStateOf(
+        nl.atlas.gallery.featuresearch.AtlasSearchScope.THIS_SCREEN)
+    internal val rotationOverviewRoute = mutableStateOf<Pair<String, String?>?>(null)
     // Configuration-change only: neither the person key nor name is copied to
     // saved instance state, preferences or process-death restoration.
     internal val nativePersonAlbumState = mutableStateOf<NativePersonAlbumRequest?>(null)
