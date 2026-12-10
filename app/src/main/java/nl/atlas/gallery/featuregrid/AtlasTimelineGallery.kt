@@ -97,6 +97,8 @@ import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.featuremedia.GridThumbnailPrefetch
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuremedia.AnimatedImageBadge
+import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import nl.atlas.gallery.SharedPhotoOrigins
 import nl.atlas.gallery.measureViewerReturn
 import androidx.compose.ui.geometry.Rect
@@ -481,8 +483,13 @@ fun AtlasTimelineGallery(
     val atlasModifier = if (atlasHost) Modifier.picturesAtlasPull(atlas) {
         atlasEnabledCurrent && !gridState.canScrollBackward && cross == null && draggingState.value == null
     } else Modifier
+    // #1681: one pinch detector for the whole timeline, on a node no catalogue
+    // republish replaces (the grid below is keyed on the plan and leaves while
+    // a new publication is planned), so a pinch in flight is never dropped.
+    // #494: Initial-pass parent detector; tiles can't swallow it.
+    val pinch = rememberGalleryPinchLadder()
     Box(modifier.then(if (header != null) Modifier.clipToBounds() else Modifier).then(atlasModifier)) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize().galleryPinchLadder(pinch)) {
             val widthPx = with(localDensity) { maxWidth.roundToPx() }
             val heightPx = with(localDensity) { maxHeight.roundToPx() }
             if (widthPx < 64 || heightPx <= 0) return@BoxWithConstraints
@@ -925,19 +932,8 @@ fun AtlasTimelineGallery(
                 // Header/media URIs must never reach LazyGrid saveable keys.
                 CompositionLocalProvider(LocalGridTileFallbackPixels provides tileFallback) {
                 Box(Modifier.fillMaxSize().clipToBounds()) {
-                key(sourceKey, sort, ready) {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(ready.density.columns),
-                    state = gridState,
-                    contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
-                        top = with(localDensity) { shellHeaderPx.toDp() },
-                        bottom = LocalAtlasBottomChrome.current),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f)
-                        .fillMaxSize().testTag("atlas-timeline-grid")
-                        // #494: Initial-pass parent detector; tiles can't swallow it.
-                        .galleryPinchLadder(ready, density, newTracker = { slop ->
+                // #1681: the detector sits above the keyed grid; it calls these.
+                pinch.Bind(GalleryPinchCallbacks(newTracker = { slop ->
                             GalleryPinchTracker(GalleryZoomStop.forDensity(density), slop,
                                 allowOriginal = originalCurrent != null)
                         }, onProgress = { progress, focusPoint ->
@@ -981,7 +977,18 @@ fun AtlasTimelineGallery(
                                 // No photo to anchor on (empty grid): just change level.
                                 if (cross != null) settleCross(target.ordinal) else density = target
                             }
-                        }
+                        })
+                key(sourceKey, sort, ready) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(ready.density.columns),
+                    state = gridState,
+                    contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
+                        top = with(localDensity) { shellHeaderPx.toDp() },
+                        bottom = LocalAtlasBottomChrome.current),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f)
+                        .fillMaxSize().testTag("atlas-timeline-grid")
                         // #556 Samsung long-press drag selection with edge auto-scroll.
                         .gridDragSelect(
                             enabled = onSelectionChange != null,
@@ -1156,6 +1163,11 @@ fun AtlasTimelineGallery(
                                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
                                         gridTile = true, sharp = !scrubbing)
                                     if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd).padding(6.dp))
+                                    val animated by androidx.compose.runtime.produceState(false, media.uri) {
+                                        value = isAnimatedMedia(warmContext, media)
+                                    }
+                                    if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
+                                        availableWidthDp = with(localDensity) { bounds.cellSidePx(ready.density.columns).toDp().value.toInt() })
                                     // Samsung: every tile shows its circle while selecting.
                                     if (selecting) SelectionCheckCircle(isSelected,
                                         Modifier.align(Alignment.TopStart).padding(5.dp))
