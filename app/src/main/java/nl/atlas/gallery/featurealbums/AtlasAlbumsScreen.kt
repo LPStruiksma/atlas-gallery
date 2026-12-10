@@ -68,6 +68,9 @@ import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.GalleryMediaGrant
 import nl.atlas.gallery.GalleryPublishedInventory
 import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.AtlasOrderDirection
+import nl.atlas.gallery.featuredesign.AtlasOrderKey
+import nl.atlas.gallery.featuredesign.AtlasOrderLine
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
@@ -303,74 +306,26 @@ fun AtlasAlbumCard(
 }
 
 /**
- * Samsung parity R3/P5 (#20): one sort icon opens the same compact bottom
- * choice sheet as Photos. This only chooses an AlbumSort; the caller retains
- * the catalog projection, user Custom order and persistence contract.
+ * SORT-UI #1797: Albums sorts on the shared order line. Each album sort has
+ * one fixed order, so the line shows the key only. This only chooses an
+ * AlbumSort; the caller keeps the catalog projection, user Custom order and
+ * persistence contract.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AtlasAlbumSortMenu(
-    sort: AlbumSort,
-    onSort: (AlbumSort) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var showSort by remember { mutableStateOf(false) }
-    Box(modifier) {
-        IconButton(
-            onClick = { showSort = true },
-            modifier = Modifier.size(AtlasSpace.MinimumTarget).testTag("atlas-album-sort")
-        ) {
-            Icon(Icons.AutoMirrored.Filled.Sort,
-                contentDescription = "Sort: " + albumSortLabel(sort))
-        }
-    }
-    if (showSort) {
-        ModalBottomSheet(
-            onDismissRequest = { showSort = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            // Quiet Frame sheet: surface colour, 28 dp top corners (QUIET_FRAME.md).
-            shape = RoundedCornerShape(
-                topStart = AtlasTokens.Radii.Sheet, topEnd = AtlasTokens.Radii.Sheet),
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.testTag("atlas-album-sort-sheet")
-        ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)
-                .testTag("atlas-album-sort-sheet-content")) {
-                Text("Sort by", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(12.dp))
-                AlbumSort.entries.forEach { choice ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                            .selectable(
-                                selected = choice == sort,
-                                role = Role.RadioButton,
-                                onClick = {
-                                    showSort = false
-                                    onSort(choice)
-                                }
-                            )
-                            .testTag("atlas-album-sort-" + choice.name.lowercase()),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // #20 brief: the selected row shows accent text as well as the
-                        // accent radio; the label wraps (never clips) at large font scales.
-                        Text(
-                            albumSortLabel(choice),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (choice == sort) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f).padding(vertical = 8.dp)
-                                .testTag("atlas-album-sort-label-" + choice.name.lowercase())
-                        )
-                        RadioButton(selected = choice == sort, onClick = null)
-                    }
-                }
-            }
-        }
-    }
-}
+private fun AtlasAlbumOrderLine(sort: AlbumSort, onSort: (AlbumSort) -> Unit) = AtlasOrderLine(
+    keys = AlbumSort.entries.map {
+        AtlasOrderKey(it.name, albumSortLabel(it), AtlasOrderDirection.FIXED,
+            "atlas-album-sort-" + it.name.lowercase(),
+            labelTag = "atlas-album-sort-label-" + it.name.lowercase())
+    },
+    selectedId = sort.name,
+    descending = false,
+    onSelectKey = { id -> AlbumSort.entries.firstOrNull { it.name == id }?.let(onSort) },
+    onDirection = {},
+    keyTag = "atlas-album-sort",
+    directionTag = "atlas-album-sort-direction",
+    menuTag = "atlas-album-sort-menu"
+)
 
 private fun albumSortLabel(sort: AlbumSort): String = when (sort) {
     AlbumSort.RECENT -> "Recent"
@@ -449,8 +404,8 @@ fun AtlasAlbumsScreen(
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                     })
-                AtlasAlbumSortMenu(sort, onSort)
-            }
+            },
+            orderLine = { AtlasAlbumOrderLine(sort, onSort) }
         )
     }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

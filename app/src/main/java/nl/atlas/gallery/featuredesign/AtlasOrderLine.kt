@@ -1,0 +1,206 @@
+package nl.atlas.gallery.featuredesign
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+/**
+ * SORT-UI #1797: how a sort key's direction reads on the order line.
+ * The words follow the key (ONE_ATLAS.md §1 "View"), never "Ascending".
+ */
+enum class AtlasOrderDirection {
+    /** Dates: "Newest first" / "Oldest first". */
+    TIME,
+    /** Sizes: "Largest first" / "Smallest first". */
+    SIZE,
+    /** Names: "A to Z" / "Z to A". */
+    NAME,
+    /** Counts: "Most first" / "Fewest first". */
+    COUNT,
+    /** Random: "Shuffled"; the tap reshuffles instead of flipping. */
+    SHUFFLE,
+    /** The key has one fixed order; the line shows the key only. */
+    FIXED
+}
+
+/** One choice in an order line's dropdown. [id] is the caller's key; [testTag] keeps existing journeys. */
+data class AtlasOrderKey(
+    val id: String,
+    val label: String,
+    val direction: AtlasOrderDirection,
+    val testTag: String,
+    val labelTag: String = "$testTag-label"
+)
+
+/** The direction words for [direction]; null when the key has no direction part. */
+fun atlasOrderDirectionLabel(direction: AtlasOrderDirection, descending: Boolean): String? =
+    when (direction) {
+        AtlasOrderDirection.TIME -> if (descending) "Newest first" else "Oldest first"
+        AtlasOrderDirection.SIZE -> if (descending) "Largest first" else "Smallest first"
+        AtlasOrderDirection.NAME -> if (descending) "Z to A" else "A to Z"
+        AtlasOrderDirection.COUNT -> if (descending) "Most first" else "Fewest first"
+        AtlasOrderDirection.SHUFFLE -> "Shuffled"
+        AtlasOrderDirection.FIXED -> null
+    }
+
+/** What TalkBack reads for the key part: "Sort: Date taken, Newest first". */
+fun atlasOrderDescription(key: AtlasOrderKey, descending: Boolean): String =
+    "Sort: " + key.label + (atlasOrderDirectionLabel(key.direction, descending)?.let { ", $it" } ?: "")
+
+/** What TalkBack reads for the direction part, naming what a tap does. */
+fun atlasOrderDirectionDescription(key: AtlasOrderKey, descending: Boolean): String? {
+    val now = atlasOrderDirectionLabel(key.direction, descending) ?: return null
+    return if (key.direction == AtlasOrderDirection.SHUFFLE) "$now. Shuffle again"
+    else "$now. Change to " + atlasOrderDirectionLabel(key.direction, !descending)
+}
+
+/**
+ * SORT-UI #1797: the one sort control of every grid and list. The current
+ * order reads as one quiet line under the page headline ("Date taken ·
+ * Newest first"). Tapping the key opens a compact dropdown anchored under it
+ * (current key marked by weight and the lapis dot; a choice applies at once
+ * and closes; Back closes). Tapping the direction flips it, or reshuffles
+ * Random. It replaces the three sort sheets (Pictures and albums, Albums,
+ * People): screens pass their keys and keep their own state and storage.
+ *
+ * Samsung's SortByDialog applies a choice without a confirm button and keeps
+ * one order per view (`docs/research/samsung-rea/report/deep/grid-albums.md`
+ * in atlas-native, rows A1 and P1s); Atlas does the same without a window.
+ */
+@Composable
+fun AtlasOrderLine(
+    keys: List<AtlasOrderKey>,
+    selectedId: String,
+    descending: Boolean,
+    onSelectKey: (String) -> Unit,
+    onDirection: () -> Unit,
+    modifier: Modifier = Modifier,
+    keyTag: String = "atlas-order-key",
+    directionTag: String = "atlas-order-direction",
+    menuTag: String = "atlas-order-menu"
+) {
+    val selected = keys.firstOrNull { it.id == selectedId } ?: keys.firstOrNull() ?: return
+    var open by rememberSaveable { mutableStateOf(false) }
+    val ink = MaterialTheme.colorScheme.onSurface
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    val textStyle = MaterialTheme.typography.labelLarge
+    Row(
+        modifier.fillMaxWidth()
+            // The key's own 8 dp inset lines its text up with the headline.
+            .padding(start = AtlasSpace.Gutter - 8.dp, end = AtlasSpace.Gutter)
+            .testTag("atlas-order-line"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.weight(1f, fill = false)) {
+            Row(
+                Modifier.heightIn(min = AtlasSpace.MinimumTarget)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClickLabel = "Choose sort") { open = true }
+                    .semantics { contentDescription = atlasOrderDescription(selected, descending) }
+                    .padding(horizontal = 8.dp)
+                    .testTag(keyTag),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(selected.label, style = textStyle, color = ink, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics { })
+                Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = quiet,
+                    modifier = Modifier.size(18.dp))
+            }
+            DropdownMenu(
+                expanded = open,
+                onDismissRequest = { open = false },
+                shape = RoundedCornerShape(16.dp),
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier.widthIn(min = 220.dp).testTag(menuTag)
+            ) {
+                keys.forEach { key ->
+                    val isSelected = key.id == selected.id
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = AtlasSpace.MinimumTarget)
+                            .selectable(selected = isSelected, role = Role.RadioButton) {
+                                open = false
+                                onSelectKey(key.id)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .testTag(key.testTag),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // Lapis marks only what is active (EDITORIAL.md, Colour).
+                        Box(Modifier.size(6.dp).clip(CircleShape)
+                            .background(if (isSelected) MaterialTheme.colorScheme.primary
+                                else Color.Transparent))
+                        Text(key.label, style = MaterialTheme.typography.bodyLarge, color = ink,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.weight(1f, fill = false).testTag(key.labelTag))
+                    }
+                }
+            }
+        }
+        val directionLabel = atlasOrderDirectionLabel(selected.direction, descending)
+        if (directionLabel != null) {
+            Text("·", style = textStyle, color = quiet,
+                modifier = Modifier.padding(horizontal = 2.dp).clearAndSetSemantics { })
+            val description = atlasOrderDirectionDescription(selected, descending).orEmpty()
+            Row(
+                Modifier.heightIn(min = AtlasSpace.MinimumTarget)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onDirection)
+                    .clearAndSetSemantics {
+                        contentDescription = description
+                        role = Role.Button
+                        onClick { onDirection(); true }
+                    }
+                    .padding(horizontal = 8.dp)
+                    .testTag(directionTag),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(directionLabel, style = textStyle, color = quiet, maxLines = 1)
+                Icon(if (selected.direction == AtlasOrderDirection.SHUFFLE) Icons.Filled.Shuffle
+                    else Icons.Filled.SwapVert, contentDescription = null, tint = quiet,
+                    modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}

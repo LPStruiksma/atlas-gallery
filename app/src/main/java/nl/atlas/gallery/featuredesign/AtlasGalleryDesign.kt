@@ -650,6 +650,12 @@ fun AtlasGalleryHeader(
     backDescription: String = "Back",
     onOpenLibraryStatus: (() -> Unit)? = null,
     menuItems: List<AtlasHeaderMenuItem> = emptyList(),
+    /**
+     * SORT-UI #1797: the page's [AtlasOrderLine], drawn as one quiet line
+     * under the title row. It scrolls with the header and folds away with
+     * the count line while the grid is scrolled.
+     */
+    orderLine: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val overflow = buildList {
@@ -713,6 +719,11 @@ fun AtlasGalleryHeader(
         actions()
         if (overflow.isNotEmpty()) AtlasHeaderOverflow(overflow)
     }
+    if (orderLine != null && searchBar == null) AnimatedVisibility(
+        visible = !LocalAtlasHeaderCollapsed.current,
+        enter = fadeIn(tween(200)) + expandVertically(tween(200)),
+        exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
+    ) { orderLine() }
     }
     searchBar?.invoke()
     }
