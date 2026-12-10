@@ -147,18 +147,19 @@ class EditorSaverAndroidTest {
         val timeoutMs = 5_000L
         var previous: FixtureSnapshot? = null
         val observations = ArrayList<String>()
+        val expectedSha = EditorSaveStore.sha256(expected)
         while (true) {
             val snapshot = runCatching { fixtureSnapshot(uri) }
             val value = snapshot.getOrNull()
             observations += "elapsed_ms=${android.os.SystemClock.elapsedRealtime() - start} " +
                 (value?.toString() ?: "error=${snapshot.exceptionOrNull()?.stackTraceToString()}")
             if (value != null && previous == value && value.size == expected.size.toLong() &&
-                value.readableSize == expected.size && value.sha == EditorSaveStore.sha256(expected)
+                value.readableSize == expected.size && value.sha == expectedSha
             ) return
             previous = value
             if (android.os.SystemClock.elapsedRealtime() - start >= timeoutMs) {
                 fail("Synthetic MediaStore fixture failed readiness: uri=$uri expected_size=${expected.size} " +
-                    "expected_sha=${EditorSaveStore.sha256(expected)} observations=\n" +
+                    "expected_sha=$expectedSha observations=\n" +
                     observations.joinToString("\n"))
             }
             // Yield only while observing a provider-owned publication, never around editor calls.
