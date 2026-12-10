@@ -2459,6 +2459,17 @@ internal class PeopleDiscoveryHost(
         liveReview?.state?.takeIf { epoch != null && it.permissionEpoch == epoch &&
             liveEpoch == epoch }
 
+    /**
+     * COLL-LOAD-1 (#1798): true while [roster]'s review generation is still the
+     * live one. Unlike [liveHomePeople] this rebuilds an evicted home cache (one
+     * cheap read): a quality-only backfill write evicts it without a change
+     * signal, and that eviction is not a roster change. Names, hidden people and
+     * published membership all move the review generation. Blocking; IO only.
+     */
+    fun homeGenerationCurrent(roster: PeopleHomeSummary): Boolean =
+        scopeCurrent(roster.permissionEpoch) &&
+            currentHome(roster.permissionEpoch)?.sourceGeneration == roster.sourceGeneration
+
     /** As [liveReview], for the People home snapshot (names with present faces). */
     fun liveHomePeople(epoch: String?): PeopleHomeSummary? =
         liveHome?.state?.takeIf { epoch != null && it.permissionEpoch == epoch &&
@@ -3234,10 +3245,17 @@ internal fun PeopleReviewRoute(
     // temporarily missing) page stays on screen for the entire review visit.
     // Do not expose an old page in the composition before the IO reload starts.
     var loadedVersion by remember { mutableStateOf<Long?>(null) }
+    // PEOPLE-OPEN-1 (#1805): keep the last page of this grant on screen while
+    // a newer one loads (a scan signals a change after every batch, so nulling
+    // it made the screen fall back to "not ready" most of the time). Actions
+    // stay off until the fresh page for the current version has arrived.
     LaunchedEffect(galleryGrant, liveEpoch, after, reload, version) {
         loadedVersion = null
-        page = null
+        val startedNs = android.os.SystemClock.elapsedRealtimeNanos()
         val fresh = withContext(Dispatchers.IO) { host.reviewPage(galleryGrant, after) }
+        Log.i("AtlasPerf", "people.reviewPage ms=" +
+            (android.os.SystemClock.elapsedRealtimeNanos() - startedNs) / 1_000_000 +
+            " shown=" + (page != null))
         page = fresh
         loadedVersion = version
     }
@@ -3245,18 +3263,20 @@ internal fun PeopleReviewRoute(
     val current = page?.takeIf {
         loadedVersion == version && it.queue.permissionEpoch == liveEpoch
     }
+    val displayed = page?.takeIf { it.queue.permissionEpoch == liveEpoch &&
+        liveEpoch != null && host.scopeCurrent(liveEpoch) }
     // Display hints are only valid for this exact published review generation.
     // Never use a stale home cover after a grant or membership change.
     val coverHints = host.liveHomePeople(liveEpoch)
-        ?.takeIf { it.sourceGeneration == current?.clusters?.sourceGeneration }
+        ?.takeIf { it.sourceGeneration == displayed?.clusters?.sourceGeneration }
         ?.people?.mapNotNull { (person, data) ->
             runCatching { NativeFaceObservationId(data.coverFaceUid) }.getOrNull()
                 ?.let { person to it }
         }?.toMap().orEmpty()
     UnknownFacesReviewScreen(
-        queue = current?.queue,
+        queue = displayed?.queue,
         currentPermissionEpoch = liveEpoch,
-        currentSourceGeneration = current?.queue?.sourceGeneration,
+        currentSourceGeneration = displayed?.queue?.sourceGeneration,
         liveReviewStateAtAction = {
             // A tap captured before a same-epoch batch update is stale even
             // before Compose receives the change signal and recomposes.
@@ -3279,7 +3299,8 @@ internal fun PeopleReviewRoute(
         },
         onClose = onClose,
         onNextPage = current?.nextCursor?.let { next -> { after = next } },
-        clusterReview = current?.clusters,
+        clusterReview = displayed?.clusters,
+        refreshing = current == null,
         coverByPerson = coverHints,
         liveClusterReviewAtAction = { host.liveReview(liveEpoch) },
         onClusterReviewCommand = { command ->
