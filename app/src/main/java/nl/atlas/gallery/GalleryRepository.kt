@@ -494,6 +494,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     internal val rotationOverviewScope = mutableStateOf(
         nl.atlas.gallery.featuresearch.AtlasSearchScope.THIS_SCREEN)
     internal val rotationOverviewRoute = mutableStateOf<Pair<String, String?>?>(null)
+    internal val rotationViewerGrant = mutableStateOf<GalleryMediaGrant?>(null)
+    internal var rotationPeopleSource: List<PersonEntry>? = null
+    internal var rotationPeopleGeneration = java.util.UUID.randomUUID().toString()
     internal val rotationPersonFilter = mutableStateOf<Long?>(null)
     internal val rotationPersonBwFolderOnly = mutableStateOf(false)
     internal val rotationDeclutterFolder = mutableStateOf<String?>(null)
