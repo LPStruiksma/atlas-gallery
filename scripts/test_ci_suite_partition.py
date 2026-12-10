@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from ci_suite_partition import MEMORY_HEAVY, PREFIX, SHARD_COUNT, inventory, load_weights, measure, partition, verify
+from ci_suite_partition import ISOLATED_1040, MEMORY_HEAVY, PREFIX, SHARD_COUNT, inventory, load_weights, measure, partition, verify
 
 
 def raw(items):
@@ -103,6 +103,43 @@ class SuitePartitionTest(unittest.TestCase):
                 if cls in classes:
                     ET.SubElement(suite, "testcase", classname=cls, name=method)
             ET.ElementTree(suite).write(results / "TEST-fixture.xml")
+
+    def test_isolated_1040_classes_run_on_last_shard_only(self):
+        iso = sorted(ISOLATED_1040)
+        items = ITEMS + [(cls, "heavy") for cls in iso]
+        bins = partition(set(items))
+        self.assertFalse(set().union(*bins) & ISOLATED_1040)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for index, classes in enumerate(bins):
+                shard = root / f"{PREFIX}{index}"
+                evidence = shard / "ui-evidence"
+                evidence.mkdir(parents=True)
+                (evidence / "suite-discovery.txt").write_text(raw(items))
+                (evidence / "suite-selector.txt").write_text(",".join(sorted(classes)) + "\n")
+                results = shard / "app/build/outputs/androidTest-results"
+                (results / "connected").mkdir(parents=True)
+                suite = ET.Element("testsuite")
+                for cls, method in ITEMS:
+                    if cls in classes:
+                        ET.SubElement(suite, "testcase", classname=cls, name=method)
+                ET.ElementTree(suite).write(results / "connected/TEST-main.xml")
+            last = root / f"{PREFIX}{SHARD_COUNT - 1}/app/build/outputs/androidTest-results"
+            isolated = last / "connected-isolated-1040"
+            isolated.mkdir()
+            suite = ET.Element("testsuite")
+            for cls in iso:
+                ET.SubElement(suite, "testcase", classname=cls, name="heavy")
+            ET.ElementTree(suite).write(isolated / "TEST-isolated.xml")
+            verify(root)
+            (isolated / "TEST-isolated.xml").unlink()
+            with self.assertRaises(ValueError):
+                verify(root)
+
+    def test_isolated_1040_matches_emulator_script(self):
+        script = (Path(__file__).parent / "ci_android_upgrade_emulator.sh").read_text()
+        line = next(l for l in script.splitlines() if l.startswith("isolated_1040_classes="))
+        self.assertEqual(set(line.split("=", 1)[1].strip('"').split(",")), set(ISOLATED_1040))
 
     def test_join_success_and_fail_closed(self):
         for mutation in ("none", "missing", "duplicate", "selector", "discovery", "wrong", "failure", "empty"):

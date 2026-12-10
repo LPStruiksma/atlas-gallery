@@ -18,6 +18,15 @@ WEIGHTS = Path(__file__).with_name("ci_suite_weights.json")
 # by lowmemorykiller at its last class (1.04 GB RSS + 1.58 GB swap, #1760),
 # while the same suite split two-and-three passed. They are spread one per
 # shard before the time-balanced fill.
+# #1040: these run once, after the main suite, in a fresh app process on the
+# last shard (fresh_process_1040 in ci_android_upgrade_emulator.sh, which must
+# name the same set). They are left out of every selector and verified as part
+# of the last shard (XML under androidTest-results/connected-isolated-1040).
+ISOLATED_1040 = frozenset({
+    "nl.atlas.gallery.featureaiedit.provider.local.LocalEraseInstrumentedTest",
+    "nl.atlas.gallery.benchmark.ExecutionProviderBenchmarkTest",
+    "nl.atlas.gallery.benchmark.VisualSearchModelBenchmarkTest",
+})
 MEMORY_HEAVY = frozenset({
     "nl.atlas.gallery.FaceIndexStoreScaleAndroidTest",
     "nl.atlas.gallery.FaceSearchCorpusAndroidTest",
@@ -98,7 +107,8 @@ def load_weights(path=WEIGHTS):
 def partition(tests, weights=None):
     classes = defaultdict(set)
     for cls, method in tests:
-        classes[cls].add(method)
+        if cls not in ISOLATED_1040:
+            classes[cls].add(method)
     require(len(classes) >= SHARD_COUNT, "Too few runnable classes")
     per_method, measured = weights if weights is not None else load_weights()
 
@@ -176,6 +186,9 @@ def verify(root):
         classes = partition(original)[index]
         selector = (evidence / "suite-selector.txt").read_text().strip()
         require(selector == ",".join(sorted(classes)), f"Shard {index} selector differs")
+        if index == SHARD_COUNT - 1:
+            # The fresh-process #1040 pass runs on the last shard only.
+            classes = classes | {cls for cls, _ in original if cls in ISOLATED_1040}
         expected = {item for item in original if item[0] in classes}
         actual = xml_identities(shard / "app/build/outputs/androidTest-results")
         require(actual == expected, f"Shard {index}: missing {sorted(expected - actual)}, unexpected {sorted(actual - expected)}")
