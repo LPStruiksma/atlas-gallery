@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,7 +33,9 @@ import androidx.compose.material.icons.filled.PeopleOutline
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -57,13 +60,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.peopleScanLine
 import nl.atlas.gallery.peopleStatusLine
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
@@ -81,12 +87,53 @@ import nl.atlas.gallery.featurepeopleui.PeopleSortEntry
 import java.util.Locale
 
 /**
- * People home: quiet scan status and photo-first named rows from host-owned
- * current-grant Collections projections, with neutral fallbacks when unavailable.
- * No invented faces, scans, or import blocks. ⋮ holds People
- * actions only (sort, Hidden, discover and review); pause/resume, the
- * Monochrome Studio import, visual index and People numbers live in Settings
- * (#643, #664).
+ * The People page's review queues (ONE-6A #1806, ONE_ATLAS §2.4 and §6), shown
+ * together in one "Help Atlas get people right" card instead of as menu items.
+ * A null count means the queue has questions but their number is not known
+ * yet (Same person? is scored only when it opens); 0 hides the row. A null
+ * [newFaces] falls back to the scan's own unknown-face count.
+ */
+data class PeopleHelpQueues(
+    val samePersonCount: Int? = 0,
+    val onSamePerson: (() -> Unit)? = null,
+    val newFaces: Int? = null,
+    val mixedUpGroups: Int = 0,
+    val onMixedUpGroups: (() -> Unit)? = null
+)
+
+/** One row of the People help card. [count] null: present, number not known yet. */
+internal data class PeopleHelpRow(
+    val label: String,
+    val tag: String,
+    val count: Int?,
+    val onOpen: () -> Unit
+)
+
+/** The help card's rows in their fixed order; rows with nothing to do are left out. */
+internal fun peopleHelpRows(
+    queues: PeopleHelpQueues,
+    unknownFaces: Int,
+    onReview: (() -> Unit)?
+): List<PeopleHelpRow> = buildList {
+    val same = queues.samePersonCount
+    if (queues.onSamePerson != null && (same == null || same > 0))
+        add(PeopleHelpRow("Same person?", "atlas-people-same-open", same, queues.onSamePerson))
+    val faces = queues.newFaces ?: unknownFaces
+    if (onReview != null && faces > 0)
+        add(PeopleHelpRow("New faces to name", "atlas-people-review", faces, onReview))
+    if (queues.onMixedUpGroups != null && queues.mixedUpGroups > 0)
+        add(PeopleHelpRow("Mixed-up groups", "atlas-people-needs-splitting-open",
+            queues.mixedUpGroups, queues.onMixedUpGroups))
+}
+
+/**
+ * People home: one short scan line, the "Help Atlas get people right" card and
+ * photo-first named rows from host-owned current-grant Collections projections,
+ * with neutral fallbacks when unavailable. No invented faces, scans, or import
+ * blocks. ⋮ holds actions only (ONE-6A #1806): Hidden and Scan now until their
+ * homes land (ONE-5 #1219, ONE-4 #1213); the review queues sit in the card and
+ * turning grouping on sits on the scan line. Pause/resume, the Monochrome
+ * Studio import, visual index and People numbers live in Settings (#643, #664).
  *
  * The screen never scans, imports or queries media itself. The caller owns
  * async work and all grants. A start/pause/resume/review control is offered
@@ -126,6 +173,8 @@ fun PeopleHomeScreen(
      * already has people.
      */
     restoring: Boolean = false,
+    /** ONE-6A (#1806): the queues of the "Help Atlas get people right" card. */
+    helpQueues: PeopleHelpQueues = PeopleHelpQueues(),
     portrait: @Composable (PeopleProfileUi) -> Unit = {
         // NEVER issue an independent Coil request from a URI-only V4 cover.
         // The hosting lane must supply an authorized MediaRecord and M's
@@ -140,13 +189,7 @@ fun PeopleHomeScreen(
     nativePortrait: @Composable (NativeFaceObservationId) -> Unit = { DefaultPortrait() },
     importedPhotoRows: Map<Long, List<MediaRecord>> = emptyMap(),
     nativePhotoRows: Map<PersonKey, List<MediaRecord>> = emptyMap(),
-    photoPreview: @Composable (MediaRecord, Modifier) -> Unit = { _, _ -> },
-    /**
-     * PEOPLE-OPEN-1 (#1805): photo rows are still arriving. A person without a
-     * row yet shows neutral placeholder tiles, never "No photo previews".
-     */
-    importedPhotoRowsLoading: Boolean = false,
-    nativePhotoRowsLoading: Boolean = false
+    photoPreview: @Composable (MediaRecord, Modifier) -> Unit = { _, _ -> }
 ) {
     val discovery = state.discovery.restrictedToGrant(currentPermissionEpoch)
     val locale = LocalConfiguration.current.locales[0]
@@ -225,13 +268,12 @@ fun PeopleHomeScreen(
             discovery.phase != FaceDiscoveryPhase.PERMISSION_REQUIRED) {
             add(AtlasHeaderMenuItem("Scan now", "atlas-people-scan-now", onClick = onScanNow))
         }
-        // #643: scan and review are People actions, so they sit in ⋮ rather
-        // than as buttons on the page. The empty page keeps "Discover faces".
-        if (scan.start != null && tiles.isNotEmpty()) add(AtlasHeaderMenuItem(
-            "Discover faces", "atlas-people-start", onClick = scan.start))
+        // ONE-6A (#1806): ⋮ holds actions only. Turning grouping on sits on
+        // the scan line ("Grouping is off", Turn on), the empty page keeps
+        // "Discover faces", and the review queues are the help card's rows.
         // #664: pause/resume have one home, under Settings > People.
-        scan.review?.let { add(AtlasHeaderMenuItem("Review unknown faces", "atlas-people-review", onClick = it)) }
     }
+    val helpRows = peopleHelpRows(helpQueues, discovery.unknownObservations, scan.review)
     Column(modifier.fillMaxSize().testTag("atlas-people-screen")) {
         AtlasGalleryHeader(
             title = "People",
@@ -251,46 +293,57 @@ fun PeopleHomeScreen(
         )
         if (sortSheetOpen) PeopleSortSheet(sortChoice, onSortChoice) { sortSheetOpen = false }
         if (restoring && tiles.isEmpty()) PeopleRestorationProgress()
-        PeopleScanProgress(discovery)
+        PeopleScanLine(discovery, locale,
+            onTurnOn = scan.start.takeIf { tiles.isNotEmpty() })
         if (restoring && tiles.isEmpty()) return@Column
         if (filteredTiles.isEmpty()) {
             if (tiles.isNotEmpty()) {
                 AtlasEmptyState(title = "No matching people",
                     titleTag = "atlas-people-no-match")
             } else {
+                // A library with faces to name but nobody named yet still gets
+                // the card: it is those queues' only entry (ONE_ATLAS §4;
+                // review of #1816, shard 1).
+                if (helpRows.isNotEmpty()) Box(Modifier.padding(start = 16.dp, end = 16.dp,
+                    top = 8.dp)) { PeopleHelpCard(helpRows, locale) }
                 PeopleEmptyState(discovery.phase, scan.start)
             }
             return@Column
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("atlas-people-home"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
         ) {
+            // Always the first item, even while it is empty: the queue counts
+            // arrive after the rows, and a card inserted above keyed rows
+            // would land above the viewport (LazyColumn keeps the first row
+            // as its scroll anchor). Review of #1816. Gaps are each item's own
+            // bottom padding, so the empty head adds no space.
+            item(key = "people-head") {
+                if (searchText.isBlank() && helpRows.isNotEmpty()) {
+                    Box(Modifier.padding(bottom = 20.dp)) { PeopleHelpCard(helpRows, locale) }
+                }
+            }
             items(filteredTiles, key = { tile -> when (tile) {
                 is PeopleGridTile.Imported -> "v4-${tile.profile.personId}"
                 is PeopleGridTile.Native -> "native-${tile.tile.person.value}"
                 is PeopleGridTile.Unnamed -> "unnamed-${unnamedTiles.indexOf(tile)}"
             } }) { tile ->
-                when (tile) {
+                Box(Modifier.padding(bottom = 20.dp)) { when (tile) {
                     is PeopleGridTile.Imported ->
                         ProfileTile(tile.profile, onOpenProfile, portrait, locale,
                             importedPhotoRows[tile.profile.personId].orEmpty(), photoPreview,
-                            Modifier.fillMaxWidth(),
-                            photosLoading = importedPhotoRowsLoading &&
-                                tile.profile.personId !in importedPhotoRows)
+                            Modifier.fillMaxWidth())
                     is PeopleGridTile.Native ->
                         NativeProfileTile(tile.tile, currentNative,
                             onOpenNativePersonAlbum, liveNativePeopleAtAction,
                             nativePortrait, locale,
                             nativePhotoRows[tile.tile.person].orEmpty(), photoPreview,
-                            Modifier.fillMaxWidth(),
-                            photosLoading = nativePhotoRowsLoading &&
-                                tile.tile.person !in nativePhotoRows)
+                            Modifier.fillMaxWidth())
                     is PeopleGridTile.Unnamed ->
                         UnnamedGroupTile(tile, onOpenReview, nativePortrait,
                             Modifier.fillMaxWidth())
-                }
+                } }
             }
         }
     }
@@ -424,19 +477,24 @@ private fun peopleScanControls(
 )
 
 /**
- * #46: show a readable status line, not an animated scan bar for queued or
- * charger-held work. Accessible status text and counters share one formatter.
+ * ONE-6A (#1806, ONE_ATLAS §6): the one short scan line under the title. #46:
+ * a readable line, never an animated bar for queued or charger-held work;
+ * the held sphere climbs an arc beside it only while faces are really being
+ * found (BRAND-L4 #657). It fits one line at 100% font. "Grouping is off"
+ * carries its Turn on button only when starting is really allowed; the empty
+ * page has its own "Discover faces" button instead.
  */
 @Composable
-private fun PeopleScanProgress(state: FaceDiscoveryUiState) {
-    val line = state.statusNote ?: peopleProgressLine(state) ?: return
+private fun PeopleScanLine(state: FaceDiscoveryUiState, locale: Locale, onTurnOn: (() -> Unit)?) {
+    val line = peopleScanLine(state, locale) ?: return
+    val off = state.statusNote == null && state.phase == FaceDiscoveryPhase.READY
+    if (off && onTurnOn == null) return
     val active = state.statusNote == null && (state.phase == FaceDiscoveryPhase.SCANNING ||
         state.phase == FaceDiscoveryPhase.GROUPING)
-    // BRAND-L4 (#657): while work runs, the held sphere climbs an arc beside
-    // the plain count; no bar, banner or extra chrome.
-    Row(Modifier.fillMaxWidth().semantics { stateDescription = line }
-        .padding(horizontal = 16.dp, vertical = 4.dp)
-        .testTag("atlas-people-progress-line"),
+    Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).semantics { stateDescription = line }
+        .padding(horizontal = 16.dp, vertical = 2.dp)
+        // "Off" is not scan progress, so it keeps its own tag.
+        .testTag(if (off) "atlas-people-scan-off" else "atlas-people-progress-line"),
         verticalAlignment = Alignment.CenterVertically) {
         if (active) {
             val progress = if (state.phase == FaceDiscoveryPhase.GROUPING) null else state.progress
@@ -444,10 +502,59 @@ private fun PeopleScanProgress(state: FaceDiscoveryUiState) {
             Spacer(Modifier.width(10.dp))
         }
         Text(line,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f, fill = !off)
                 .semantics { stateDescription = line }.testTag("atlas-people-status"),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // One line at 100% font; large text may take a second line
+            // rather than cut off the count.
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (off && onTurnOn != null) {
+            TextButton(onClick = onTurnOn,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-people-start")) {
+                Text("Turn on", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+/**
+ * ONE-6A (#1806, ONE_ATLAS §2.4): the review queues as one quiet block in the
+ * Editorial look: a small heading, then one 56 dp row per queue (label left,
+ * count and chevron right) between hairline rules. No fill, no card inside a
+ * card, no explanation; the whole block is absent when nothing needs help.
+ */
+@Composable
+private fun PeopleHelpCard(rows: List<PeopleHelpRow>, locale: Locale) {
+    val numbers = remember(locale) { java.text.NumberFormat.getIntegerInstance(locale) }
+    val rule = MaterialTheme.colorScheme.outlineVariant
+    Column(Modifier.fillMaxWidth().testTag("atlas-people-help")) {
+        Text("Help Atlas get people right",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 4.dp).semantics { heading() })
+        rows.forEach { row ->
+            HorizontalDivider(thickness = 1.dp, color = rule)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .clickable(role = Role.Button, onClick = row.onOpen)
+                    .testTag(row.tag),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(row.label, modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                row.count?.let {
+                    Text(numbers.format(it), style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 12.dp).testTag("${row.tag}-count"))
+                }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp).size(20.dp))
+            }
+        }
+        HorizontalDivider(thickness = 1.dp, color = rule)
     }
 }
 
@@ -511,8 +618,7 @@ private fun NativeProfileTile(
     locale: Locale,
     photos: List<MediaRecord>,
     photoPreview: @Composable (MediaRecord, Modifier) -> Unit,
-    modifier: Modifier,
-    photosLoading: Boolean = false
+    modifier: Modifier
 ) {
     val canOpen = renderedReview != null && onOpenAlbum != null &&
         livePeopleAtAction != null
@@ -544,7 +650,7 @@ private fun NativeProfileTile(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        RecentPersonStrip(photos, photoPreview, photosLoading)
+        RecentPersonStrip(photos, photoPreview)
     }
 }
 
@@ -556,8 +662,7 @@ private fun ProfileTile(
     locale: Locale,
     photos: List<MediaRecord>,
     photoPreview: @Composable (MediaRecord, Modifier) -> Unit,
-    modifier: Modifier,
-    photosLoading: Boolean = false
+    modifier: Modifier
 ) {
     val semantics = if (person.name.isNotBlank()) {
         Modifier.semantics(mergeDescendants = true) {
@@ -584,7 +689,7 @@ private fun ProfileTile(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        RecentPersonStrip(photos, photoPreview, photosLoading)
+        RecentPersonStrip(photos, photoPreview)
     }
 }
 
@@ -592,10 +697,9 @@ private fun ProfileTile(
 @Composable
 private fun RecentPersonStrip(
     photos: List<MediaRecord>,
-    preview: @Composable (MediaRecord, Modifier) -> Unit,
-    loading: Boolean
+    preview: @Composable (MediaRecord, Modifier) -> Unit
 ) {
-    CollectionPhotoStrip(photos, preview = preview, loading = loading)
+    CollectionPhotoStrip(photos, preview = preview)
 }
 
 @Composable
@@ -639,8 +743,6 @@ fun UnknownFaceReviewCard(
             Text(candidate.title, style = MaterialTheme.typography.titleMedium)
             Text(candidate.explanation, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Detection is not recognition. No person will be named or merged.",
-                style = MaterialTheme.typography.labelSmall)
             if (candidate.decision == DetectionReviewChoice.UNREVIEWED) {
                 Row(Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {

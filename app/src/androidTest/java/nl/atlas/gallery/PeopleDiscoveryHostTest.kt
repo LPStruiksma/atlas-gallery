@@ -14,6 +14,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -257,12 +258,6 @@ class PeopleDiscoveryHostTest {
     private fun progress(line: String) = hasTestTag("atlas-people-progress-line") and
         SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, line)
 
-    /** #643: scan and review actions sit in People ⋮, a popup: wait for the item (rule 5). */
-    private fun openMenuFor(tag: String) {
-        compose.tap(hasTestTag("atlas-header-more"))
-        compose.waitForNode(hasTestTag(tag), WAIT_MS)
-    }
-
     @Test fun peopleUiScansWeakMetadataPhotoWithoutAttentionBanner() {
         val host = host()
         val rows = listOf(photo(5).copy(
@@ -284,7 +279,7 @@ class PeopleDiscoveryHostTest {
         compose.waitForNode(hasText("Discover faces", substring = true), WAIT_MS)
         compose.tap(hasText("Discover faces"))
         compose.awaitThat("weak photo scanner start", WAIT_MS) { scheduler.starts.get() == 1 }
-        compose.waitForNode(progress("Starting · 0 of 1"), WAIT_MS)
+        compose.waitForNode(progress("Finding faces, 0 of 1"), WAIT_MS)
         assertEquals(1, host.status(grant).provenance!!.weakPhotoRows)
         assertEquals(1, host.status(grant).provenance!!.sourcePhotoRows)
         assertEquals(1, batch()!!.photosIndexed)
@@ -356,7 +351,7 @@ class PeopleDiscoveryHostTest {
 
         compose.tap(hasText("Discover faces"))
         compose.awaitThat("scheduler start", WAIT_MS) { scheduler.starts.get() == 1 }
-        compose.waitForNode(progress("Starting · 0 of 10"), WAIT_MS)
+        compose.waitForNode(progress("Finding faces, 0 of 10"), WAIT_MS)
         // #664: pause/resume moved to Settings; the scan keeps progressing
         // without opening the old People overflow control here.
 
@@ -366,7 +361,7 @@ class PeopleDiscoveryHostTest {
         assertTrue("batch indexed photos: $first", first!!.photosIndexed in 1..8)
         assertTrue(first.stop == FaceBatchStop.PHOTO_LIMIT || first.stop == FaceBatchStop.TIME_LIMIT)
         assertEquals(1, scheduler.nexts.get())
-        compose.waitForNode(progress("Starting · ${first.photosIndexed} of 10"), WAIT_MS)
+        compose.waitForNode(progress("Finding faces, ${first.photosIndexed} of 10"), WAIT_MS)
 
         // Drain: the last batch publishes clusters (scanFinished) and chains nothing.
         var stop = first.stop
@@ -382,12 +377,13 @@ class PeopleDiscoveryHostTest {
 
         // #516/#643/#46: a drained scan keeps its truthful Finished status,
         // but the animated progress bar is reserved for active work.
-        compose.waitForNode(progress("Finished · 10 of 10"), WAIT_MS)
+        compose.waitForNode(progress("Up to date"), WAIT_MS)
         compose.awaitThat("animated progress bar gone", WAIT_MS) {
             compose.onAllNodesWithTag("atlas-people-progress")
                 .fetchSemanticsNodes().isEmpty()
         }
-        openMenuFor("atlas-people-review")
+        // ONE-6A (#1806): New faces to name is a row of the People help card.
+        compose.waitForNode(hasTestTag("atlas-people-review"), WAIT_MS)
         compose.tap(hasTestTag("atlas-people-review"))
         compose.awaitThat("unknown identity groups", WAIT_MS) {
             compose.onAllNodesWithTag("atlas-unknown-identity-group")
@@ -479,15 +475,17 @@ class PeopleDiscoveryHostTest {
         assertEquals(10, decoded.get())
         val epoch = host.displayEpoch("gallery-7")!!
 
-        // The identity section is editable: no read-only note, the rescan note instead.
-        openMenuFor("atlas-people-review")
+        // The identity section is editable: no read-only note, and no explainer
+        // line either (ONE-6A #1806).
+        // ONE-6A (#1806): New faces to name is a row of the People help card.
+        compose.waitForNode(hasTestTag("atlas-people-review"), WAIT_MS)
         compose.tap(hasTestTag("atlas-people-review"))
         compose.awaitThat("unknown identity groups", WAIT_MS) {
             compose.onAllNodesWithTag("atlas-unknown-identity-group")
                 .fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("atlas-cluster-review-read-only").assertDoesNotExist()
-        compose.onNodeWithTag("atlas-cluster-review-rescan-note").assertExists()
+        compose.onNodeWithTag("atlas-cluster-review-rescan-note").assertDoesNotExist()
         val group = host.reviewPage("gallery-7")!!.clusters!!.clusters.unknownClusters.first()
         val person = PersonKey("native-" + group.id.anchor.localHex)
 
@@ -513,10 +511,8 @@ class PeopleDiscoveryHostTest {
             .performScrollToNode(hasText("Undo last People review change"))
 
         // People home lists the person; the album shows exactly their photos.
-        // The Undo row is at the end of the list; Back is its first row.
-        compose.onNodeWithTag("atlas-unknown-face-review-screen")
-            .performScrollToNode(hasText("Back to People"))
-        compose.tap(hasText("Back to People"))
+        // The Undo row is at the end of the list; Back is the header's arrow.
+        compose.tap(hasContentDescription("Back to People"))
         compose.awaitThat("people home", WAIT_MS) {
             compose.onAllNodesWithTag("atlas-people-home").fetchSemanticsNodes().isNotEmpty()
         }

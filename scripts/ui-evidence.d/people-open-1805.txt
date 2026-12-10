@@ -1,5 +1,0 @@
-# PEOPLE-OPEN-1 (#1805): People strip placeholders while rows arrive, Unknown faces loading line (light, dark).
-1805-people-strip-loading-light
-1805-people-strip-loading-dark
-1805-unknown-faces-loading-light
-1805-unknown-faces-loading-dark
