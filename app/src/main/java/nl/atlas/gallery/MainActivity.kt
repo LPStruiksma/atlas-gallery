@@ -226,6 +226,7 @@ import nl.atlas.gallery.featuregrid.RatioLayout
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
 import nl.atlas.gallery.featurepeopleui.PeopleActionAvailability
 import nl.atlas.gallery.featurepeopleui.PeopleHomeScreen
+import nl.atlas.gallery.featurepeopleui.PeopleHelpQueues
 import nl.atlas.gallery.featurepeopleui.PeopleSortChoice
 import nl.atlas.gallery.featurepeopleui.PeopleSortKey
 import nl.atlas.gallery.featurepeopleui.PeopleHomeUiState
@@ -276,7 +277,6 @@ import nl.atlas.gallery.featuresearch.SearchPerson
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.PersonPageTarget
 import nl.atlas.gallery.featurepeopleui.needsSplittingLists
-import nl.atlas.gallery.featurepeopleui.SamePersonSkipPreferences
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeopleui.peopleHomeAlbumsForGrant
 import nl.atlas.gallery.featurepeopleui.ReviewReferenceKey
@@ -5732,7 +5732,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val nativeAlbum = nativePersonAlbum
                         if (peopleReviewOpen) {
                             PeopleReviewRoute(discoveryHost, searchGrant,
-                                onClose = { peopleReviewOpen = false })
+                                onClose = { peopleReviewOpen = false },
+                                scanState = discovery.status?.ui)
                         } else if (nativeAlbum != null) {
                             fun closeNativeAlbum() {
                                 nativePersonAlbum = null
@@ -5821,30 +5822,29 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     discoveryHost.scopeCurrent(it.permissionEpoch)
                                 }).visible.size
                             }
+                            // ONE-6A (#1806): ⋮ holds actions only; Scan now is
+                            // added by the screen. Hidden stays until ONE-5 gives
+                            // it a home in Collections (no destination loses its
+                            // only entry, ONE_ATLAS §4).
                             val peopleMenu = listOf(
                                 // #584: Samsung's People ⋮ → Hidden; Show this person
                                 // on a hidden person's page brings it back.
                                 AtlasHeaderMenuItem("Hidden", "atlas-people-hidden-open",
-                                    onClick = { hiddenPeopleOpen = true }),
-                                // #580: every open "Same person?" question in a row.
-                                AtlasHeaderMenuItem("Same person?", "atlas-people-same-open",
-                                    onClick = { samePersonQueueOpen = true }),
-                                AtlasHeaderMenuItem("Needs splitting ($visibleSplits)",
-                                    "atlas-people-needs-splitting-open",
-                                    onClick = { needsSplittingOpen = true }),
-                                AtlasHeaderMenuItem("Show skipped", "atlas-people-show-skipped",
-                                    onClick = {
-                                        val live = discoveryHost.liveReview(
-                                            discovery.status?.people?.permissionEpoch)
-                                        val skipScope = live?.let {
-                                            discoveryHost.stableSamePersonSkipScope(it.permissionEpoch)
-                                        }
-                                        if (skipScope != null) {
-                                            SamePersonSkipPreferences.forApp(context)
-                                                .clear(skipScope)
-                                            samePersonQueueOpen = true
-                                        }
-                                    }))
+                                    onClick = { hiddenPeopleOpen = true }))
+                            // The review queues are the help card's rows (#580
+                            // Same person?, #212 Mixed-up groups, #579 New faces
+                            // to name). Same person? is scored only when it opens,
+                            // so the card shows it without a number while unnamed
+                            // groups exist; Show skipped lives inside its queue.
+                            val currentSplitState = splitState?.takeIf {
+                                discoveryHost.scopeCurrent(it.permissionEpoch)
+                            }
+                            val peopleHelp = PeopleHelpQueues(
+                                samePersonCount = if (currentSplitState?.clusters
+                                        ?.unknownClusters.isNullOrEmpty()) 0 else null,
+                                onSamePerson = { samePersonQueueOpen = true },
+                                mixedUpGroups = visibleSplits,
+                                onMixedUpGroups = { needsSplittingOpen = true })
                             if (samePersonQueueOpen) SamePersonQueueRoute(
                                 discoveryHost, discovery.status?.people) {
                                 samePersonQueueOpen = false
@@ -5905,6 +5905,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     discoveryHost.liveHomePeople(discovery.status?.displayEpoch)
                                 },
                                 menuItems = peopleMenu,
+                                helpQueues = peopleHelp,
                                 onOpenLibraryStatus = { settingsOpen = true },
                                 onSearchWholeLibrary = { tab = 3 },
                                 portrait = { profile ->

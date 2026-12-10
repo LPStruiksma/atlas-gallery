@@ -26,7 +26,7 @@ assert.match(revoke, /optInMemory\.savePublished\(null\)/);
 assert.match(host, /scopeEpoch = \{ if \(stagingEpoch == null\) liveEpoch else null \}/);
 // A restoring opt-in shows its own accessible status before scanner progress,
 // then returns before the first-run empty page can be composed.
-assert.match(people, /if \(restoring && tiles\.isEmpty\(\)\) PeopleRestorationProgress\(\)\s+PeopleScanProgress\(discovery\)/);
+assert.match(people, /if \(restoring && tiles\.isEmpty\(\)\) PeopleRestorationProgress\(\)\s+PeopleScanLine\(discovery,/);
 assert.match(people, /if \(restoring && tiles\.isEmpty\(\)\) return@Column/);
 assert.match(people, /private fun PeopleRestorationProgress\(\)[\s\S]*?AtlasLoadingArc\(null, size = 28\.dp/);
 assert.match(people, /stateDescription = "Restoring people"/);
