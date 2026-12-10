@@ -51,4 +51,22 @@ class PeopleHelpCardLateArrivalTest {
         compose.onNodeWithTag("atlas-people-same-open").assertIsDisplayed()
         compose.onNodeWithText("Synthetic 1").assertIsDisplayed()
     }
+
+    @Test fun cardShowsAboveTheEmptyPageWhenNobodyIsNamedYet() {
+        compose.setContent {
+            AtlasGalleryTheme(dark = false) {
+                PeopleHomeScreen(
+                    state = PeopleHomeUiState(discovery = FaceDiscoveryUiState(
+                        FaceDiscoveryPhase.FINISHED, processed = 10, eligible = 10,
+                        unknownObservations = 4, observedPermissionEpoch = "synthetic-grant")),
+                    actions = PeopleActionAvailability(mayOpenReview = true),
+                    onOpenProfile = {},
+                    onOpenReview = {},
+                    currentPermissionEpoch = "synthetic-grant"
+                )
+            }
+        }
+        compose.onNodeWithText("No people found").assertIsDisplayed()
+        compose.onNodeWithTag("atlas-people-review").assertIsDisplayed()
+    }
 }

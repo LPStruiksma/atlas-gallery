@@ -301,6 +301,11 @@ fun PeopleHomeScreen(
                 AtlasEmptyState(title = "No matching people",
                     titleTag = "atlas-people-no-match")
             } else {
+                // A library with faces to name but nobody named yet still gets
+                // the card: it is those queues' only entry (ONE_ATLAS §4;
+                // review of #1816, shard 1).
+                if (helpRows.isNotEmpty()) Box(Modifier.padding(start = 16.dp, end = 16.dp,
+                    top = 8.dp)) { PeopleHelpCard(helpRows, locale) }
                 PeopleEmptyState(discovery.phase, scan.start)
             }
             return@Column
