@@ -49,7 +49,7 @@ def main():
     # so reject paths outside the ephemeral fixture directory.
     for entry in entries:
         name = entry["pcm"]
-        if not re.fullmatch(r"(en|nl)-[0-9]{2}\\.f32le", name):
+        if not re.fullmatch(r"(en|nl)-[0-9]{2}\.f32le", name):
             raise ValueError(f"Invalid PCM fixture filename: {name}")
         path = a.fixtures / name
         if sha256_file(path) != entry["pcm_sha256"]:
