@@ -548,7 +548,10 @@ class UnknownFacesKeyboardInsetsTest {
                 steady()
                 return
             }
-            awaitTag("atlas-people-unnamed")
+            compose.awaitThat("Unknown review or actionable People tile") {
+                reviewActive() ||
+                    compose.exists(hasTestTag("atlas-people-unnamed"), useUnmergedTree = true)
+            }
             if (!reviewActive()) {
                 compose.tap(hasTestTag("atlas-people-unnamed")) { reviewActive() }
             }
