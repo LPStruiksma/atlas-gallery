@@ -5295,9 +5295,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 .map { it.second } + albumMembers,
                             access = collectionAccess,
                             load = collectionLoad,
+                            // The saved anchor binds to the full list only: a partial page
+                            // (one source still loading) is shorter, and restoring into it
+                            // would clamp the anchor to the top for good.
                             listState = collectionsScrollStates.forContent(
                                 collectionAccess != CollectionAccess.OFF &&
-                                    collectionLoad == CollectionLoad.READY),
+                                    collectionLoad == CollectionLoad.READY &&
+                                    collectionsLoad.albums == CollectionSourceState.READY &&
+                                    collectionsLoad.people == CollectionSourceState.READY),
                             onCategory = onSelectCollectionsSection,
                             onSettings = { settingsOpen = true },
                             onPhotoDna = { photoDnaOpen = true },
