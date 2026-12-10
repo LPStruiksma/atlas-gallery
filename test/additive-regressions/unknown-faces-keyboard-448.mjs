@@ -180,3 +180,22 @@ test('long suggestion labels remain bounded while Add and Not stay reachable', (
   assert.match(suggestion, /Text\("Add"\)/);
   assert.match(suggestion, /RejectSuggestion\(group\.id, album\.person\)/);
 });
+
+
+test('#1834 openReview reuses an active review before any navigation and retains failure context', () => {
+  const journey = read('app/src/androidTest/java/nl/atlas/gallery/UnknownFacesKeyboardInsetsTest.kt');
+  const route = journey.slice(journey.indexOf('private fun openReview()'),
+    journey.indexOf('private fun headerBounds()'));
+  assert.match(route, /if \(reviewActive\(\)\) \{\s*steady\(\)\s*return/);
+  assert.ok(route.indexOf('if (reviewActive())') < route.indexOf('openPeople()'),
+    'review route must be checked before invoking the Collections navigation helper');
+  assert.match(route, /if \(reviewActive\(\)\) \{\s*steady\(\)\s*return\s*\}\s*awaitTag\("atlas-people-unnamed"\)/);
+  assert.match(route, /compose\.tap\(hasTestTag\("atlas-people-unnamed"\)\) \{ reviewActive\(\) \}/);
+  assert.doesNotMatch(route, /hideKeyboard|sendKeyDownUpSync|performClick/);
+  assert.match(route, /reviewRouteDiagnostics\(\)/);
+  assert.match(route, /failure\.stackTraceToString\(\)/);
+  assert.match(journey, /compose\.onRoot\(useUnmergedTree = true\)\.printToString\(\)/);
+  // Both theme entries and post-Back reentry pass through the same route gate.
+  assert.match(journey, /for \(dark in listOf\(false, true\)\) \{[\s\S]*?openReview\(\)/);
+  assert.match(journey, /second Back closes group[\s\S]*?\}\s*\}/);
+});
