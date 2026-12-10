@@ -417,7 +417,9 @@ internal fun NativePersonAlbumRoute(
         activeSelectionFence, selectionFence)
     // SELECT-P1 (#1747): report the shown list and the Remove action to the
     // app's shared selection. Both are stable references between changes, so
-    // reporting them does not recompose the app on every frame.
+    // reporting them does not recompose the app on every frame. The shown list
+    // is the sorted one (SORT-1P #1796), so All and the viewer match the grid;
+    // the sort control is hidden while selecting.
     val hosted = hostedSelection
     val remover = remember(facts, media, epoch, request.target) {
         val current = facts
@@ -437,7 +439,7 @@ internal fun NativePersonAlbumRoute(
     if (hosted != null) {
         val report by rememberUpdatedState(hosted)
         androidx.compose.runtime.SideEffect {
-            report.onShownMedia(visibleMedia)
+            report.onShownMedia(orderedMedia)
             report.onRemover(remover)
         }
         androidx.compose.runtime.DisposableEffect(Unit) {
