@@ -133,6 +133,42 @@ class ScopedSearchTest {
         ))
     }
 
+    @Test fun albumLocationChipNeedsAnExactAuthorizedProviderVolume() {
+        val primary = photo(701, "Pictures/Holiday/", "primary.jpg")
+        val secondary = photo(702, "Pictures/Holiday/", "secondary.jpg")
+        val otherFolder = photo(703, "Pictures/Other/", "other.jpg")
+        val outside = photo(704, "Pictures/Holiday/", "outside.jpg")
+        val screen = listOf(secondary, otherFolder, primary)
+        val library = screen + outside
+        val volumes = mapOf(
+            primary.uri to "external_primary",
+            secondary.uri to "external_secondary",
+            otherFolder.uri to "external_primary",
+            outside.uri to "external_primary"
+        )
+        val filters = LocalSearchFacets(albumLocations = setOf(
+            SearchAlbumLocation("external_primary", "Pictures/Holiday/")
+        ))
+        val volumeOf: (MediaRecord) -> String? = { volumes[it.uri] }
+
+        // Folder text alone cannot make a secondary-volume item match.
+        assertEquals(listOf(primary), scopedMediaMatches(
+            screen, library, emptyList(), "",
+            facets = filters, mediaVolumeOf = volumeOf
+        ))
+        // A missing provider identity fails closed rather than widening.
+        assertEquals(emptyList<MediaRecord>(), scopedMediaMatches(
+            screen, library, emptyList(), "",
+            facets = filters, mediaVolumeOf = { null }
+        ))
+        // Even a valid album match cannot escape the current screen.
+        assertEquals(listOf(primary, outside), scopedMediaMatches(
+            screen, library, emptyList(), "",
+            scope = AtlasSearchScope.LIBRARY,
+            facets = filters, mediaVolumeOf = volumeOf
+        ))
+    }
+
     @Test fun unknownNativeSelectionDoesNotExpandIntoLibraryResults() {
         val screenItem = photo(601, "Pictures/Shared/", "screen.jpg")
         val libraryItem = photo(602, "Pictures/Shared/", "library.jpg")
