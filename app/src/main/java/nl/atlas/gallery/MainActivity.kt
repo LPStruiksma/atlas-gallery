@@ -1828,8 +1828,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val photoDna = photoDnaPlanning.result
     // O(1) reference-identity generation: even replacing confirmed People with
     // an equal-count/different-label roster creates a new anonymous token.
+    // Retain the identity token only for the same immutable People publication.
+    // A replacement roster invalidates an old person route immediately.
     val peopleGeneration = remember(CatalogSourceKey(people)) {
-        UUID.randomUUID().toString()
+        if (vm.rotationPeopleSource !== people) {
+            vm.rotationPeopleSource = people
+            vm.rotationPeopleGeneration = UUID.randomUUID().toString()
+            vm.rotationPersonFilter.value = null
+            vm.rotationPersonBwFolderOnly.value = false
+        }
+        vm.rotationPeopleGeneration
     }
     var searchSession by remember { mutableStateOf(GrantScopedSearchSession()) }
     // Native face discovery (#433): one process-scoped host. It is bound
@@ -1979,9 +1987,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // A V4 CSV replacement may reuse numeric Person IDs for different names.
     // Never restore an old selected Person into a newly confirmed roster.
     // In-memory per-roster state intentionally does not survive process death.
-    var personFilter by remember(vm, peopleGeneration) { vm.rotationPersonFilter }
+    var personFilter by remember(vm) { vm.rotationPersonFilter }
     var personEntryStartNs by remember { mutableLongStateOf(0L) }
-    var personBwFolderOnly by remember(vm, peopleGeneration) { vm.rotationPersonBwFolderOnly }
+    var personBwFolderOnly by remember(vm) { vm.rotationPersonBwFolderOnly }
     // These are immutable gallery generations, NOT value-equal collections.
     // A newly refreshed but equal-content list must replace its predecessor
     // without 150k-item List.equals work on Compose's UI thread.
@@ -2994,6 +3002,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         committedGestureFrame = null
         PerformanceSession.viewerOpened()
         viewerItems = items
+        vm.rotationViewerGrant.value = grants
         viewerAccessEpoch = publishedGallery.epoch
         viewerUri = uri
     }
@@ -3008,6 +3017,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         detailsFolderRoute = null
         detailsFolderPhotoUri = null
         viewerItems = null
+        vm.rotationViewerGrant.value = null
         viewerAccessEpoch = -1L
         sharedPhotoOrigin = null
         lastSettledViewerUri = null
@@ -3903,7 +3913,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val viewerAllowed = canDisplayAuthorizedViewer(
         viewerItems, viewerUri, viewerAccessEpoch,
         grants.hasAny && readGalleryMediaGrant(context) == grants &&
-            publishedGallery.showable(grants))
+            publishedGallery.showable(grants) &&
+            vm.rotationViewerGrant.value == grants)
     if (viewerUri != null && !viewerAllowed) {
         LaunchedEffect(viewerUri, viewerAccessEpoch, grants) {
             closeViewer()
