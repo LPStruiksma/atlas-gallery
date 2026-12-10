@@ -100,7 +100,7 @@ class ScopedSearchTest {
             albumPaths = setOf("Pictures/Holiday/"),
             confirmedPersonIds = setOf(1L),
             kind = SearchMediaKind.PHOTOS,
-            dateWindow = SearchDateWindow(0L, 200L)
+            dateWindow = SearchDateWindow(1L, 200L)
         )
         assertEquals(screen, scopedMediaMatches(screen, screen + outside,
             people, "", facets = filters))
