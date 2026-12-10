@@ -188,7 +188,9 @@ fun AtlasOrderLine(
                                 else Color.Transparent))
                         Text(key.label, style = MaterialTheme.typography.bodyLarge, color = ink,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            modifier = Modifier.testTag(key.labelTag))
+                            // Fill the row: a wrap-width label in the intrinsic-sized menu
+                            // reports a paragraph wider than itself (overflow at 200%).
+                            modifier = Modifier.weight(1f).testTag(key.labelTag))
                     }
                 }
             }

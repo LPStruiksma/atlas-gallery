@@ -73,8 +73,13 @@ class PinchRealRatioJourneyTest {
             node.config.getOrNull(SemanticsProperties.TestTag)
                 ?.startsWith("atlas-ratio-media-") == true
         }
-        fun tallestRatioTile(): Float = compose.onAllNodes(ratioTile)
-            .fetchSemanticsNodes().maxOfOrNull { it.boundsInRoot.height } ?: 0f
+        // SORT-UI #1797: with the order line the view is shorter, and the
+        // tallest tile can be capped at the view height both while entering
+        // and settled. Compare tile by tile instead of only the tallest.
+        fun ratioTileHeights(): Map<String, Float> = compose.onAllNodes(ratioTile)
+            .fetchSemanticsNodes().associate {
+                it.config[SemanticsProperties.TestTag] to it.boundsInRoot.height
+            }
         compose.mainClock.autoAdvance = false
         val entering = try {
             // Injected on the root: the grid leaves the tree on release, and
@@ -112,16 +117,19 @@ class PinchRealRatioJourneyTest {
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
             saveUiEvidence("pinch-507-entering-ratio.png")
-            tallestRatioTile()
+            ratioTileHeights()
         } finally {
             compose.mainClock.autoAdvance = true
         }
         waitFor(hasTestTag("atlas-ratio-gallery"))
         compose.onNodeWithTag("atlas-grid-view-as").assertDoesNotExist()
         compose.waitForIdle()
-        val settled = tallestRatioTile()
+        val settled = ratioTileHeights()
         assertTrue("original rows enter at pinch size, then settle ($entering -> $settled px)",
-            kotlin.math.abs(entering - settled) > settled * 0.01f)
+            entering.any { (tag, h) ->
+                val end = settled[tag] ?: return@any false
+                kotlin.math.abs(h - end) > end * 0.01f
+            })
         assertFixtureTilesHaveRealRatiosAndNoBars()
         saveUiEvidence("pinch-494-after-ratio.png")
 

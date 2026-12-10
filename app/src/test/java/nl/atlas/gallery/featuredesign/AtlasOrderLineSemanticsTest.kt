@@ -67,6 +67,34 @@ class AtlasOrderLineSemanticsTest {
         compose.runOnIdle { assertEquals(1, shuffles) }
     }
 
+    /** Emulator CI on #1810 704d63c: dropdown labels overflowed at 200% font. */
+    @Test fun menuLabelsStayWholeAtTwoHundredPercent() {
+        val keys = listOf("Recent", "Name", "Count", "Custom order").mapIndexed { i, label ->
+            AtlasOrderKey("k$i", label, AtlasOrderDirection.FIXED, "k-$i")
+        }
+        // The dropdown is its own window, which reads the font scale from
+        // the configuration (a LocalDensity override does not reach it).
+        org.robolectric.RuntimeEnvironment.setFontScale(2f)
+        compose.setContent {
+            AtlasGalleryTheme(dark = false) {
+                AtlasOrderLine(keys, selectedId = "k2", descending = false,
+                    onSelectKey = {}, onDirection = {})
+            }
+        }
+        compose.onNodeWithTag("atlas-order-key").performClick()
+        keys.forEach { key ->
+            val node = compose.onNodeWithTag(key.labelTag, useUnmergedTree = true).fetchSemanticsNode()
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            val layout = layouts.single()
+            assertEquals("${key.label} fontScale", 2f, layout.layoutInput.density.fontScale)
+            org.junit.Assert.assertFalse(
+                "${key.label} overflows: size=${layout.size} constraints=${layout.layoutInput.constraints} " +
+                    "lines=${layout.lineCount} w=${layout.didOverflowWidth} h=${layout.didOverflowHeight} mp=${layout.multiParagraph.width} maxI=${layout.multiParagraph.intrinsics.maxIntrinsicWidth} style=${layout.layoutInput.style.fontSize} ${layout.layoutInput.overflow} ${layout.layoutInput.softWrap}",
+                layout.hasVisualOverflow)
+        }
+    }
+
     @Test fun fixedOrderKeyHasNoDirectionPart() {
         compose.setContent {
             AtlasGalleryTheme(dark = false) {
