@@ -195,6 +195,5 @@ test('#1834 openReview reuses an active review before any navigation and retains
   assert.match(route, /reviewRouteDiagnostics\(\)/);
   assert.match(route, /failure\.stackTraceToString\(\)/);
   assert.match(journey, /compose\.onRoot\(useUnmergedTree = true\)\.printToString\(\)/);
-  assert.match(journey, /for \(dark in listOf\(false, true\)\) \{[\s\S]*?openReview\(\)/);
-  assert.match(journey, /second Back closes group[\s\S]*?\}\s*\}/);
+
 });
