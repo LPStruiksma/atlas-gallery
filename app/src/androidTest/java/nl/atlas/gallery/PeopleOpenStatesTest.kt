@@ -48,6 +48,11 @@ class PeopleOpenStatesTest {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                         .padding(16.dp)) {
+                        // As a People row draws it: name and counts, then the strip.
+                        androidx.compose.material3.Text("Synthetic Ada",
+                            style = MaterialTheme.typography.titleMedium)
+                        androidx.compose.material3.Text("1,204 photos · 31 videos",
+                            style = MaterialTheme.typography.bodyMedium)
                         CollectionPhotoStrip(emptyList(), preview = { _, m -> Box(m) },
                             loading = loading)
                     }

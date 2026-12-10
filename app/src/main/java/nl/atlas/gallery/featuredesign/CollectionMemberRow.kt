@@ -84,7 +84,9 @@ internal fun CollectionPhotoStrip(
             repeat(4) {
                 Box(Modifier.weight(1f).height(96.dp)
                     .clip(RoundedCornerShape(AtlasTokens.Radii.CollectionStrip))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh))
+                    // Surface equals Ground in the light scheme: a faint ink tint stays
+                    // visible as a quiet tile in both themes.
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)))
             }
         }
         return
