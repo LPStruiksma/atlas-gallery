@@ -61,7 +61,7 @@ class DeclutterThemeEvidenceTest {
                 }
             }
             rule.onNodeWithTag("atlas-header-back").assertExists()
-            rule.onNodeWithTag("atlas-header-title").assertTextEquals("Declutter")
+            rule.onNodeWithTag("atlas-header-title").assertTextEquals("Keep or delete, one by one")
             rule.onNodeWithText("← Gallery").assertDoesNotExist()
             rule.onNodeWithText("Largest first", substring = true).assertDoesNotExist()
             rule.onNodeWithTag("atlas-declutter-photo-progressive").assertExists()
@@ -71,7 +71,7 @@ class DeclutterThemeEvidenceTest {
 
             rule.onNodeWithTag("atlas-declutter-discard").performClick()
             rule.onNodeWithTag("atlas-declutter-review").performClick()
-            rule.onNodeWithText("Review staged files").assertExists()
+            rule.onNodeWithText("1 set aside").assertExists()
             rule.onNodeWithTag("atlas-declutter-thumbnail").assertExists()
             verifySurface(lightGalleryColors.surfaceContainerLowest)
             verifyHeaderColors(AtlasTokens.Colors.Light.BrandText, lightGalleryColors.onBackground)
