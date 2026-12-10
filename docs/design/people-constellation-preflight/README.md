@@ -4,6 +4,20 @@
 
 **Source:** [signature-idea target](https://github.com/LPStruiksma/atlas-gallery/pull/1778), `02-people-constellation.jpg`. Current redrawn frames reference separate example Unsplash photo URLs rather than cutting portraits from the flattened board. These are remote references, not embedded bytes: the rendered images depend on network availability and their exact subject/crop has not been independently visually checked or mapped to the fictional people. The result grid uses distinct example group-scene photo URLs, but whether every image depicts both fictional identities cannot be evidenced from stock imagery. Before `Design: PASS`, replace these with locally embedded, licence-accounted, verified pair and portrait samples. No private images, face embeddings or real records are used.
 
+## Reproducible offline SVG render check
+
+Run from the repository root after replacing every linked sample image with a **locally embedded, licence-accounted, visually inspected** image. A missing photo must be a failure rather than a silently empty screenshot.
+
+```bash
+python -m pip install cairosvg Pillow
+python -m unittest discover -s docs/design/people-constellation-preflight -p test_render_frames.py -v
+python docs/design/people-constellation-preflight/render_frames.py --output /tmp/people-preflight
+```
+
+The tool checks all 13 named files for the exact 1080 × 2340 viewport, rejects every non-embedded `<image>` reference (including network and local-file URIs), validates embedded base64 and records image, source SVG and output PNG SHA-256 values. Only after every input passes does it write 13 full-resolution PNGs, a `contact-sheet.png` and `render-report.json`. Attach the output to the PR for independent visual inspection, including the 200%-font state, name/text overflow, crop/contrast, and reachable sheet actions. Embedded bytes and renders **do not** establish image licensing, fictional-pair identity mapping, real device behavior or a design verdict. Keep a verifiable source/rights ledger alongside images and make the reviewer inspect the resulting pictures.
+
+**Current status:** the existing frames still use remote Unsplash URLs in ten files (01–06, 08–11). The new renderer intentionally exits with code 2 on these inputs until the images are replaced. Its six pure-Python regression checks passed on synthetic positive/negative fixtures; a 13-frame synthetic fixture also rendered successfully locally. No current-branch 13-frame offline render or licence/identity approval is claimed.
+
 ## Review evidence
 
 | State | Frame |
