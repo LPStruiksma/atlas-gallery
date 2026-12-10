@@ -33,7 +33,9 @@ test("LAND-1: landscape viewer has one measured bottom control band, no elevated
   assert.match(viewer, /coerceIn\(0\.dp, 156\.dp\)/);
   assert.doesNotMatch(viewer, /val transportWidth = if \(landscapeChrome && current\.isVideo\) 156\.dp/);
   const scrubber = source("app/src/main/java/nl/atlas/gallery/ViewerVideoScrubber.kt");
-  assert.match(scrubber, /Box\(modifier\.height\(VIDEO_ROW_TARGET\)/);
+  assert.match(scrubber, /BoxWithConstraints\(modifier\.height\(VIDEO_ROW_TARGET\)/);
+  assert.match(scrubber, /showSaveFrame = onSaveFrame != null && maxWidth >= 148\.dp/);
+  assert.match(scrubber, /showTimecode = maxWidth >= 156\.dp/);
   assert.doesNotMatch(scrubber, /modifier\.fillMaxWidth\(\)\.height\(VIDEO_ROW_TARGET\)/);
   assert.match(viewer, /onTogglePlay = \{ videoScrubBridge\.togglePlay\(\) \}/);
   assert.match(viewer, /chromeVisible && separateVideoControls/);
