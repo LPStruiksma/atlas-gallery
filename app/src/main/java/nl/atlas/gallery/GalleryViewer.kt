@@ -668,7 +668,8 @@ private fun GalleryViewerSnapshot(
                 dragAnimation.snapTo(0f)
                 dragOffset.floatValue = 0f
             } else {
-                dragAnimation.animateTo(0f, AtlasMotion.elastic()) { dragOffset.floatValue = value }
+                // 0.5 px: end when no longer visible, so a new touch never takes over a sub-pixel settle.
+                dragAnimation.animateTo(0f, AtlasMotion.elastic(0.5f)) { dragOffset.floatValue = value }
             }
         }
     }

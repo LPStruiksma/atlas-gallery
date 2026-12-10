@@ -9,7 +9,7 @@ Every movement in Atlas is one of three kinds. The values live in [`AtlasMotion.
 | Kind | What it is for | How it moves | Never |
 | --- | --- | --- | --- |
 | **Rigid** | Structure: tabs, selection checks, menus, sort and row folds, text, list re-placement, layout changes (pinch settle), zooms, the grid↔viewer shared element | Fixed length, One UI sine in-out curve, lands exactly on its end | Overshoot, bounce, follow the finger |
-| **Elastic** | Things under the finger: viewer drag-to-close, pinch-to-close, the details sheet, filmstrip fling and snap, grid pinch, pinch past the last level, grid ends | Tracks the finger 1:1 while held. Past an end it gives with resistance (`rubberBand`) instead of stopping dead. On release a critically damped spring starts from the finger's own speed, so a throw carries and lands softly | Lag behind the finger, restart a fixed tween on release, overshoot into a neighbour or a gap |
+| **Elastic** | Things under the finger: viewer drag-to-close, pinch-to-close, the details sheet, filmstrip fling and snap, grid pinch, pinch past the last level, grid ends | Tracks the finger 1:1 while held. Past an end it gives with resistance (`rubberBand`) instead of stopping dead. On release a critically damped spring takes over; where the gesture hands over its speed (details sheet, filmstrip, grid pinch) the spring starts from it, so a throw carries and lands softly. A cancelled viewer drag and the pinch-to-close return start from rest | Lag behind the finger, restart a fixed tween on release, overshoot into a neighbour or a gap |
 | **Quick** | Appearance only: messages, icons, floating chrome (viewer bars, fast-scroll handle and its date bubble), the header count line | Fades, 150 ms in, 120 ms out; things leave a little faster than they arrive | Move, scale, last longer than 150 ms |
 
 Waiting loops (loading arc, shimmer, pulse) are not a movement kind: they say "busy". They use `AtlasMotion.loop` and stop under "Remove animations".
@@ -52,7 +52,7 @@ Flings keep the platform spline decay (`rememberSplineBasedDecay`), as Samsung's
 | Original-ratio rows: spreading past the largest level | `AtlasRatioGallery.kt` | Elastic | grew freely to 2.5× then snapped back → gives with resistance up to 12 %, then springs back |
 | Square grid's entry from a pinch | `ZoomEntryHandoff.kt` | Elastic | MediumLow spring → `elastic()` |
 | Details sheet settle | `ViewerDetailsMotion.kt` | Elastic | same values, now a token |
-| Viewer drag-to-close cancelled | `GalleryViewer.kt` | Elastic | 200 ms tween → `elastic()` spring from where the finger let go |
+| Viewer drag-to-close cancelled | `GalleryViewer.kt` | Elastic | 200 ms tween → `elastic(0.5f)` spring from where the finger let go (from rest; ends at 0.5 px) |
 | Pinch-to-close cancelled | `GalleryViewer.kt` | Elastic | 200 ms tween → `elastic()` |
 | Filmstrip fling landing | `GalleryViewer.kt` | Elastic | MediumLow spring → `elasticSnap()` |
 | Filmstrip thumbnail tap | `GalleryViewer.kt` | Rigid | same values, now a token |
