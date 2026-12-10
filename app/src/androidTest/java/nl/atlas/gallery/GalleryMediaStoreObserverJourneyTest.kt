@@ -123,7 +123,7 @@ class GalleryMediaStoreObserverJourneyTest {
             // publication-only stopwatch masquerades as an on-screen result.
             val samples = ArrayList<Long>()
             repeat(5) { index ->
-                val (uri, writtenAt) = insertFictionalImage(resolver, index)
+                val (uri, writtenAt) = insertPerf10Image(resolver, index)
                 disposable += uri
                 val id = ContentUris.parseId(uri)
                 // MediaProvider may send a collection-wide callback instead of an
@@ -150,9 +150,12 @@ class GalleryMediaStoreObserverJourneyTest {
                 "flags=${observerTrace.map { it.first }.distinct().sorted()}")
             assertTrue("API35 must notify at least one exact image URI for the delta path",
                 exactNotifications > 0)
-            Log.i("ATLAS_PERF10", "event=insert_to_rendered samples_ms=$samples p50_ms=$medianMs")
-            assertTrue("API35 insert-to-rendered p50=$medianMs ms, samples=$samples; target <=1000 ms",
-                medianMs <= 1_000L)
+            Log.i("ATLAS_PERF10", "event=insert_to_rendered stop=SMALL samples_ms=$samples p50_ms=$medianMs")
+            // #1439: Pictures no longer has a four-column square stop; this anchor journey
+            // needs square tiles, so it runs at the seven-column SMALL stop, where every
+            // delta reopens about 100 visible tiles (#1820) and p50 is 0.7-1.6 s on CI.
+            // The 1 s target is asserted on the default MEDIUM stop by
+            // GalleryMediaStoreObserverDefaultStopJourneyTest; SMALL is recorded only.
             saveUiEvidence("perf10-top-insert.png")
 
             // Exercise both a genuinely interior viewport and the bottom
@@ -193,7 +196,7 @@ class GalleryMediaStoreObserverJourneyTest {
                     .getUnclippedBoundsInRoot().top.value
                 saveUiEvidence("perf10-$stage-before.png")
                 val beforeEpoch = vm.publishedInventory.value.epoch
-                val (uri, _) = insertFictionalImage(resolver, if (boundary) 101 else 100)
+                val (uri, _) = insertPerf10Image(resolver, if (boundary) 101 else 100)
                 disposable += uri
                 val id = ContentUris.parseId(uri)
                 compose.awaitThat("$stage insertion published incrementally", timeoutMs = 12_000L) {
@@ -227,7 +230,7 @@ class GalleryMediaStoreObserverJourneyTest {
             // Real provider generation filters after 50 pending->visible
             // changes; the final inventory must contain every unique ID.
             val burst = (200 until 250).map { index ->
-                insertFictionalImage(resolver, index).first.also(disposable::add)
+                insertPerf10Image(resolver, index).first.also(disposable::add)
             }
             val burstIds = burst.map(ContentUris::parseId).toSet()
             assertEquals(50, burstIds.size)
@@ -253,7 +256,7 @@ class GalleryMediaStoreObserverJourneyTest {
             // The new item and deletion must converge even when the owner
             // performs the resume check while no scan is active. The provider
             // may also have delivered a callback; either path is valid.
-            val noObserverUri = insertFictionalImage(resolver, 301).first
+            val noObserverUri = insertPerf10Image(resolver, 301).first
             disposable += noObserverUri
             val noObserverId = ContentUris.parseId(noObserverUri)
             compose.awaitThat("new image appears before resumed check",
@@ -290,36 +293,114 @@ class GalleryMediaStoreObserverJourneyTest {
             }
         }
     }
+}
 
-    /** A tiny invented PNG. Timing starts AFTER IS_PENDING becomes visible. */
-    private fun insertFictionalImage(resolver: ContentResolver, index: Int): Pair<Uri, Long> {
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME,
-                "IMG_PERF10_SYNTH_${SystemClock.elapsedRealtimeNanos()}_$index.png")
-            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ATLAS-PERF10-Disposable/")
-            put(MediaStore.Images.Media.DATE_TAKEN, System.currentTimeMillis() + index)
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val uri = requireNotNull(resolver.insert(
-            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values))
+/** A tiny invented PNG. Timing starts AFTER IS_PENDING becomes visible. */
+internal fun insertPerf10Image(resolver: ContentResolver, index: Int): Pair<Uri, Long> {
+    val values = ContentValues().apply {
+        put(MediaStore.Images.Media.DISPLAY_NAME,
+            "IMG_PERF10_SYNTH_${SystemClock.elapsedRealtimeNanos()}_$index.png")
+        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ATLAS-PERF10-Disposable/")
+        put(MediaStore.Images.Media.DATE_TAKEN, System.currentTimeMillis() + index)
+        put(MediaStore.MediaColumns.IS_PENDING, 1)
+    }
+    val uri = requireNotNull(resolver.insert(
+        MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values))
+    try {
+        val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
         try {
-            val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
-            try {
-                bitmap.eraseColor(Color.rgb(index % 255, 90, 150))
-                requireNotNull(resolver.openOutputStream(uri)).use { stream ->
-                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
-                }
-            } finally {
-                bitmap.recycle()
+            bitmap.eraseColor(Color.rgb(index % 255, 90, 150))
+            requireNotNull(resolver.openOutputStream(uri)).use { stream ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
             }
-            assertEquals(1, resolver.update(uri, ContentValues().apply {
-                put(MediaStore.MediaColumns.IS_PENDING, 0)
-            }, null, null))
-            return uri to SystemClock.elapsedRealtimeNanos()
-        } catch (error: Throwable) {
-            runCatching { resolver.delete(uri, null, null) }
-            throw error
+        } finally {
+            bitmap.recycle()
+        }
+        assertEquals(1, resolver.update(uri, ContentValues().apply {
+            put(MediaStore.MediaColumns.IS_PENDING, 0)
+        }, null, null))
+        return uri to SystemClock.elapsedRealtimeNanos()
+    } catch (error: Throwable) {
+        runCatching { resolver.delete(uri, null, null) }
+        throw error
+    }
+}
+
+/**
+ * PERF-10 (#139) insert-to-rendered target on the Pictures stop users open by
+ * default since #1439: MEDIUM real-shape day rows. Five invented PNGs, each
+ * timed from IS_PENDING=0 until its ratio tile is in the composed gallery.
+ */
+@RunWith(AndroidJUnit4::class)
+class GalleryMediaStoreObserverDefaultStopJourneyTest {
+    private val emulatorOnly = TestRule { base, _ ->
+        object : Statement() {
+            override fun evaluate() {
+                assumeTrue("PERF-10 writes disposable synthetic media only on API35 emulators",
+                    Build.VERSION.SDK_INT == 35 &&
+                        (Build.HARDWARE.contains("ranchu", true) ||
+                            Build.HARDWARE.contains("goldfish", true)) &&
+                        (Build.FINGERPRINT.contains("generic", true) ||
+                            Build.PRODUCT.contains("sdk", true)))
+                base.evaluate()
+            }
+        }
+    }
+    private val fixtures = SyntheticHeaderFixtures(sizes = List(240) { 48 to 48 })
+    private val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(emulatorOnly)
+        .around(S24DisplayRule()).around(PicturesTestStopRule("MEDIUM")).around(fixtures).around(compose)
+
+    @Test fun realInsertP50OnDefaultMediumRows() {
+        val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+        val vm = ViewModelProvider(compose.activity)[GalleryViewModel::class.java]
+        val disposable = mutableListOf<Uri>()
+        try {
+            compose.awaitThat("the 240 synthetic images published with full gallery access", timeoutMs = 90_000L) {
+                val publication = vm.publishedInventory.value
+                !vm.busy.value && !publication.fromCache &&
+                    publication.observedGrant?.images == true &&
+                    publication.observedGrant?.videos == true &&
+                    publication.items.count { it.name.startsWith("IMG_HEADER_FIXTURE_") } >= 240
+            }
+            for (choice in listOf("atlas-media-sort-date_created",
+                    "atlas-media-sort-direction-descending")) {
+                compose.tap(hasTestTag("atlas-photos-sort"))
+                compose.awaitThat("sort option $choice in the sheet", timeoutMs = 10_000L) {
+                    compose.exists(hasTestTag(choice))
+                }
+                compose.tap(hasTestTag(choice))
+                compose.awaitThat("sort sheet closed after $choice", timeoutMs = 10_000L) {
+                    !compose.exists(hasTestTag("atlas-photos-sort-sheet"))
+                }
+            }
+            compose.awaitThat("MEDIUM real-shape rows", timeoutMs = 20_000L) {
+                compose.onAllNodesWithTag("atlas-ratio-gallery").fetchSemanticsNodes().any {
+                    it.config.getOrElseNullable(SemanticsProperties.StateDescription) { null } ==
+                        "Medium rows, real shape"
+                }
+            }
+            compose.onNodeWithTag("atlas-ratio-gallery").performScrollToIndex(0)
+            compose.waitForIdle()
+            val samples = ArrayList<Long>()
+            repeat(5) { index ->
+                val (uri, writtenAt) = insertPerf10Image(resolver, index)
+                disposable += uri
+                val id = ContentUris.parseId(uri)
+                compose.awaitThat("insert $index is in inventory and rendered in MEDIUM rows",
+                    timeoutMs = 12_000L) {
+                    vm.publishedInventory.value.items.any { it.id == id && !it.isVideo } &&
+                        compose.exists(hasTestTag("atlas-ratio-media-$id-photo"))
+                }
+                samples += TimeUnit.NANOSECONDS.toMillis(SystemClock.elapsedRealtimeNanos() - writtenAt)
+            }
+            val medianMs = samples.sorted()[samples.size / 2]
+            Log.i("ATLAS_PERF10", "event=insert_to_rendered stop=MEDIUM samples_ms=$samples p50_ms=$medianMs")
+            assertTrue("API35 MEDIUM insert-to-rendered p50=$medianMs ms, samples=$samples; target <=1000 ms",
+                medianMs <= 1_000L)
+        } finally {
+            disposable.forEach { uri -> runCatching { resolver.delete(uri, null, null) } }
         }
     }
 }
