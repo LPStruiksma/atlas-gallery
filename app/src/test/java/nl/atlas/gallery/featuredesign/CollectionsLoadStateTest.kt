@@ -54,4 +54,18 @@ class CollectionsLoadStateTest {
         assertEquals(CollectionLoad.LOADING,
             view(READY, READY, READY, inventory = CollectionLoad.LOADING).page)
     }
+
+    @Test fun failedReloadOverRetainedRowsIsFailedWithRetryNotReady() {
+        // Codex finding on #1835: retained previews must not hide a failed refresh.
+        assertEquals(FAILED, nativePeopleSourceState(rosterPresent = true, failed = true, rowsShown = true))
+        assertEquals(CollectionsLoadView(CollectionLoad.READY, READY, FAILED),
+            view(READY, READY, nativePeopleSourceState(true, failed = true, rowsShown = true)))
+    }
+
+    @Test fun nativePeopleSourceStateCoversEveryCase() {
+        assertEquals(READY, nativePeopleSourceState(rosterPresent = false, failed = true, rowsShown = false))
+        assertEquals(READY, nativePeopleSourceState(rosterPresent = true, failed = false, rowsShown = true))
+        assertEquals(LOADING, nativePeopleSourceState(rosterPresent = true, failed = false, rowsShown = false))
+        assertEquals(FAILED, nativePeopleSourceState(rosterPresent = true, failed = true, rowsShown = false))
+    }
 }

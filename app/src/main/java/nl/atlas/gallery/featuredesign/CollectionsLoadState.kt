@@ -46,3 +46,20 @@ internal fun collectionsLoadView(
     }
     return CollectionsLoadView(page, albums, people)
 }
+
+/**
+ * The native People source. A failed reload reports FAILED even while the last
+ * good rows stay on screen (they keep showing; the People line offers Retry),
+ * so a refresh that threw is never hidden behind retained previews.
+ * [rowsShown] is true when complete (not partial) rows are displayed.
+ */
+internal fun nativePeopleSourceState(
+    rosterPresent: Boolean,
+    failed: Boolean,
+    rowsShown: Boolean
+): CollectionSourceState = when {
+    !rosterPresent -> CollectionSourceState.READY
+    failed -> CollectionSourceState.FAILED
+    rowsShown -> CollectionSourceState.READY
+    else -> CollectionSourceState.LOADING
+}

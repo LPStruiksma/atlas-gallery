@@ -153,6 +153,7 @@ import nl.atlas.gallery.featuredesign.AtlasCollectionsSections
 import nl.atlas.gallery.featuredesign.CollectionsLanding
 import nl.atlas.gallery.featuredesign.CollectionSourceState
 import nl.atlas.gallery.featuredesign.collectionsLoadView
+import nl.atlas.gallery.featuredesign.nativePeopleSourceState
 import nl.atlas.gallery.featurepeopleui.sameRosterGeneration
 import nl.atlas.gallery.featuredesign.CollectionLandingMember
 import nl.atlas.gallery.featuredesign.CollectionAccess
@@ -5506,6 +5507,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         }
                         // COLL-LOAD-1 (#1798): one source failing or still loading never
                         // turns the whole page into "Could not load collections".
+                        val nativeRowsShown = nativeRows != null && nativeProjection?.complete != false
                         val collectionsLoad = collectionsLoadView(
                             inventory = when {
                                 collectionsGrant == null && failedInventoryEpoch >= awaitingScopedRefresh &&
@@ -5520,14 +5522,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             },
                             reviewedPeople = if (renderedPeople.isNotEmpty() && reviewedRows == null)
                                 CollectionSourceState.LOADING else CollectionSourceState.READY,
-                            nativePeople = when {
-                                roster == null -> CollectionSourceState.READY
-                                // #1805: a progressive partial still shows, but People is loading.
-                                nativeRows != null && nativeProjection?.complete != false ->
-                                    CollectionSourceState.READY
-                                nativeFailed -> CollectionSourceState.FAILED
-                                else -> CollectionSourceState.LOADING
-                            })
+                            // #1805: a progressive partial still shows, but People is loading.
+                            // A failed reload stays FAILED (with Retry) even over retained rows.
+                            nativePeople = nativePeopleSourceState(
+                                rosterPresent = roster != null,
+                                failed = nativeFailed,
+                                rowsShown = nativeRowsShown))
                         val collectionLoad = collectionsLoad.page
                         CollectionsLanding(
                             members = recentCollectionMembers(importedMembers + nativeMembers, 4) { it.first }
@@ -5541,7 +5541,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 collectionAccess != CollectionAccess.OFF &&
                                     collectionLoad == CollectionLoad.READY &&
                                     collectionsLoad.albums == CollectionSourceState.READY &&
-                                    collectionsLoad.people == CollectionSourceState.READY),
+                                    (collectionsLoad.people == CollectionSourceState.READY ||
+                                        // Retained rows under a failed reload: same full list.
+                                        collectionsLoad.people == CollectionSourceState.FAILED &&
+                                        nativeRowsShown)),
                             onCategory = onSelectCollectionsSection,
                             onSettings = { settingsOpen = true },
                             onPhotoDna = { photoDnaOpen = true },
