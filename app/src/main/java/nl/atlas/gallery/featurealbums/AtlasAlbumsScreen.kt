@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -513,7 +514,8 @@ private fun AlbumGrid(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val start = gridState.layoutInfo.visibleItemsInfo
-                    .firstOrNull { it.containsPoint(down.position) } ?: return@awaitEachGesture
+                    .firstOrNull { it.containsPoint(gridState.inItems(down.position)) }
+                    ?: return@awaitEachGesture
                 val album = currentAlbums.getOrNull(start.index - leadingCount) ?: return@awaitEachGesture
                 if (!awaitHold(down)) return@awaitEachGesture
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -536,7 +538,7 @@ private fun AlbumGrid(
                     pointer = change.position
                     val order = dragOrder ?: break
                     val over = gridState.layoutInfo.visibleItemsInfo
-                        .firstOrNull { it.containsPoint(change.position) } ?: continue
+                        .firstOrNull { it.containsPoint(gridState.inItems(change.position)) } ?: continue
                     val from = order.indexOfFirst { it === album }
                     val overIndex = over.index - leadingCount
                     if (overIndex < 0) continue
@@ -638,6 +640,15 @@ private const val UNPINNED_RANK = 3
 
 private fun sameAlbumOrder(a: List<AlbumSummary>, b: List<AlbumSummary>): Boolean =
     a.size == b.size && a.indices.all { a[it] === b[it] }
+
+/**
+ * A pointer position in the grid's own coordinates, moved into the space of
+ * [LazyGridItemInfo.offset], which starts after the top content padding (the
+ * header's height). SORT-UI #1797: the taller header made holds on the lower
+ * half of a top-row cover miss their album and open it instead.
+ */
+private fun LazyGridState.inItems(point: Offset): Offset =
+    point - Offset(0f, layoutInfo.beforeContentPadding.toFloat())
 
 private fun LazyGridItemInfo.containsPoint(point: Offset): Boolean =
     point.x >= offset.x && point.x < offset.x + size.width &&
