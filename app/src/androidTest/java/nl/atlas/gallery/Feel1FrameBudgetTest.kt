@@ -252,12 +252,15 @@ class Feel1FrameBudgetTest {
                     }
                 },
                 Journey("details-open-close", prepare = ::openFirstPhoto) {
+                    // Start above the filmstrip and action bar (they sit at 80-90 %
+                    // of the screen), as ViewerInteractionTest.swipeUpOnPhotoOpensDetails.
                     compose.onNodeWithTag("atlas-main-pager").performTouchInput {
-                        swipe(center.copy(y = height * .8f), center.copy(y = height * .45f), 180L)
+                        swipe(center.copy(y = height * .6f), center.copy(y = height * .2f), 250L)
                     }
+                    compose.waitForNode(hasTestTag("atlas-viewer-details"))
                     compose.awaitThat("details opened", 10_000L) { recorder.quietFor(400L) }
-                    compose.onRoot().performTouchInput {
-                        swipe(center.copy(y = height * .45f), center.copy(y = height * .9f), 180L)
+                    compose.onNodeWithTag("atlas-viewer-details").performTouchInput {
+                        swipe(center.copy(y = height * .2f), center.copy(y = height * .9f), 250L)
                     }
                 },
                 Journey("filmstrip-scrub", prepare = ::openFirstPhoto) {
