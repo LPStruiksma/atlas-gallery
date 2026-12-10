@@ -69,6 +69,26 @@ class FalCatalogTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun cachedMultilinePagesAreReloadableWithoutNetwork() {
+        val dir = Files.createTempDirectory("fal-catalog-persist").toFile()
+        try {
+            val file = dir.resolve("models.jsonl")
+            val initial = FalCatalog(file, fetchPage = { page })
+            assertEquals(3, initial.list().size)
+            val reused = FalCatalog(file, fetchPage = { error("must not fetch") })
+            assertEquals(3, reused.list().size)
+            assertNotNull(reused.resolve("fal-ai/seedream/v4/edit"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun removedBuiltinStaysUnavailableAfterSuccessfulLiveFetch() {
+        val dir = Files.createTempDirectory("fal-catalog-removed").toFile()
+        try {
+            val catalog = FalCatalog(dir.resolve("models.jsonl"), fetchPage = { page })
+            assertNull(catalog.resolve("fal-ai/flux-pro/kontext/max"))
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun unknownImageShapeRemainsListedButUnavailable() {
         val dir = Files.createTempDirectory("fal-catalog-unsupported").toFile()
         try {
