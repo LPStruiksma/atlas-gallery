@@ -108,6 +108,31 @@ class ScopedSearchTest {
             people, "", facets = filters.clearDateFilter()))
     }
 
+    @Test fun largeScopedAlbumFacetPreservesSourceBoundaryAndStableOrder() {
+        // A 150k-row synthetic library proves membership and order algebra.
+        // CI timing can be tracked separately without a machine-specific cutoff.
+        val screen = (1L..150_000L).map { id ->
+            photo(id, if (id % 3L == 0L) "Pictures/Holiday/" else "Pictures/Other/",
+                "photo-$id.jpg")
+        }
+        val libraryOnly = photo(150_001L, "Pictures/Holiday/", "outside.jpg")
+        val filtered = scopedMediaMatches(
+            screen, screen + libraryOnly, emptyList(), "",
+            facets = LocalSearchFacets(albumPaths = setOf("Pictures/Holiday/"))
+        )
+        assertEquals(50_000, filtered.size)
+        assertEquals(screen.filter { it.relativePath == "Pictures/Holiday/" }, filtered)
+        assertFalse(filtered.contains(libraryOnly))
+        assertEquals(listOf(libraryOnly), scopedMediaMatches(
+            screen, screen + libraryOnly, emptyList(), "",
+            scope = AtlasSearchScope.LIBRARY,
+            facets = LocalSearchFacets(
+                albumPaths = setOf("Pictures/Holiday/"),
+                text = "outside"
+            )
+        ))
+    }
+
     @Test fun unknownNativeSelectionDoesNotExpandIntoLibraryResults() {
         val screenItem = photo(601, "Pictures/Shared/", "screen.jpg")
         val libraryItem = photo(602, "Pictures/Shared/", "library.jpg")
