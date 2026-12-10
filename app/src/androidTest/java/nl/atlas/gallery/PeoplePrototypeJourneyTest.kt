@@ -242,6 +242,7 @@ class PeoplePrototypeJourneyTest {
         compose.tap(hasTestTag("atlas-people-unnamed"))
         compose.waitForNode(hasTestTag("atlas-person-page"), WAIT_MS, useUnmergedTree = true)
         compose.tap(hasTestTag("atlas-person-name"))
+        compose.waitForNode(hasTestTag("atlas-person-name-field"), WAIT_MS, useUnmergedTree = true)
         compose.typeText(hasTestTag("atlas-person-name-field"), NAME, KeyboardAfter.Shown)
         compose.tap(hasTestTag("atlas-person-name-save") and isEnabled())
         compose.awaitThat("the name is stored", WAIT_MS) {
