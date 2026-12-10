@@ -111,7 +111,12 @@ fun UnknownFacesReviewScreen(
         Icon(Icons.Filled.PhotoLibrary, "Photo preview unavailable")
     },
     /** The face scan's grant-checked state, for the loading line's progress. */
-    scanState: FaceDiscoveryUiState? = null
+    scanState: FaceDiscoveryUiState? = null,
+    /**
+     * PEOPLE-OPEN-1 (#1805): the host is reading a newer page. The page on
+     * screen (same grant, read-only while refreshing) stays.
+     */
+    refreshing: Boolean = false
 ) {
     // Suppress a whole stale page; never briefly render old private previews.
     val current = currentNativeFaceReviewQueueOrNull(
@@ -251,7 +256,7 @@ fun UnknownFacesReviewScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (!reviewBackendReady) {
+                    if (!reviewBackendReady && !refreshing) {
                         Text(
                             "You can look at faces, but can't review them right now.",
                             style = MaterialTheme.typography.bodyMedium,
