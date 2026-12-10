@@ -509,6 +509,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     internal val rotationDeclutterSourceFilter = mutableStateOf("")
     internal val rotationDeclutterSourceSort = mutableStateOf("source-order")
     internal val rotationDeclutterPersistentScope = mutableStateOf<String?>(null)
+    internal val rotationDeclutterGrant = mutableStateOf<GalleryMediaGrant?>(null)
+    internal val rotationDeclutterEpoch = androidx.compose.runtime.mutableLongStateOf(-1L)
     // Configuration-change only: neither the person key nor name is copied to
     // saved instance state, preferences or process-death restoration.
     internal val nativePersonAlbumState = mutableStateOf<NativePersonAlbumRequest?>(null)
