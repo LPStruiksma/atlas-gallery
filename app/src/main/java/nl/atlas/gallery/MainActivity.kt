@@ -1560,6 +1560,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var worldStartSeen by remember {
         mutableStateOf(worldStartPrefs.getBoolean("seen", false))
     }
+    // A prior successful catalogue is not a fresh install and should not
+    // show onboarding merely because the one-shot preference was introduced.
+    LaunchedEffect(worldStartSeen, publishedGallery.epoch) {
+        if (!worldStartSeen && publishedGallery.showable(grants)) {
+            worldStartPrefs.edit().putBoolean("seen", true).apply()
+            worldStartSeen = true
+            worldStartVisible = false
+        }
+    }
     fun dismissWorldStart() {
         worldStartPrefs.edit().putBoolean("seen", true).apply()
         worldStartSeen = true
