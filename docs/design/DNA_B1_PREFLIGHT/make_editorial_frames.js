@@ -172,7 +172,7 @@ if(!big){group(gY+119,"Another exact group","2 kept or protected","49",false);}
 else rawText(20,652,"1 more protected group",12,500,"muted");
 actionButton(action);
 }else if(kind==="expanded"){
-rawText(20,rule+39,"Weekend exact photos",19,700,"ink","Funnel Display");
+rawText(20,rule+39,"Exact photo group",19,700,"ink","Funnel Display");
 photo("mini",20,rule+58,108,87,"164");
 wrapText(148,rule+93,"248 copies to Trash",13,600,"ink",182);
 const top=Math.max(317,rule+159);
