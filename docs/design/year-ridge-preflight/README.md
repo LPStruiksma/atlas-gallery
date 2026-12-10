@@ -17,8 +17,8 @@
 | 7 · Empty year | [SVG](07-empty.svg) | Flat counts are shown as empty; picker remains usable. |
 | 8 · Dark mode | [SVG](08-open-dark.svg) | Dark tokens; no secondary accent. |
 | 9 · 200 percent type | [SVG](09-large-type.svg) | Long label wraps and active marker stays visible; screen is a design sketch, not a font-scale screenshot. |
-| 10 · TalkBack alternative | [SVG](10-talkback.svg) | Semantic list of months and peaks with counts and Close. |
-| 11 · TalkBack 200 percent | [SVG](11-talkback-large.svg) | Accessible rows wrap and scroll; year picker stays at top. |
+| 10 · TalkBack alternative | [SVG](10-talkback.svg) | Selected example peak is a single visual and accessibility row combining name, target week/date and count. |
+| 11 · TalkBack large-type proposal | [SVG](11-talkback-large.svg) | Selected example peak combines name, week/date and count in a single tall row; **not a measured 200% Funnel render**. |
 | 12 · Remove animations | [SVG](12-motion-off.svg) | All changes happen instantly, without motion. |
 
 ## Exact geometry and proposed identity
@@ -58,3 +58,9 @@ Offer the held sphere accessible actions **Open Atlas** and **Explore year**. Ex
 ## Independent preflight decision
 
 Judge primary task, ranked/collision labels, visual hierarchy over *realistic* photo tiles, plain copy, Android gesture conventions, empty/large/TalkBack/dark/motion states and Quiet Frame identity under [rubric](https://github.com/LPStruiksma/autodev/blob/main/docs/design/rubric.md). These SVGs are **proposals**, not validated emulator screenshots, and a material missing visual detail remains BLOCKING. Runtime, JVM synthetic 150k checks, frame budget and exact-head `emulator-ui-shard` + `atlas-emulator-evidence` are explicitly deferred until Design: PASS.
+
+## Follow-up evidence corrections (design-only)
+
+The selected example peak in states 10 and 11 is now **one** visible row, with the semantic label “July, Santorini, 13 to 19 July, 682 photos, opens week 29.” Name, week/date, count and action are presented together rather than as independently selectable rows. Example dates/counts are synthetic. At large type, the selected row has three stacked text lines and adjacent entries may scroll below the viewport; it is not proof of correct Android TalkBack semantics, 200% Funnel metrics or actual viewport scrolling.
+
+**Outstanding design gate (do not mark PASS):** states 1–9 and 12 still use geometric placeholders rather than realistic licence-clean photographic scenes. No photographic contrast/hierarchy verdict is claimed. None of the SVGs is rendered with measured Funnel Display/Sans glyph metrics at 200%; independent Review must still see measured 200% wrapping, safe insets and reachable picker. The next design-evidence contributor should substitute documented licence-clean photographic compositions and record font family/version, actual glyph/layout measurements and rendering procedure before requesting another preflight verdict. This correction intentionally does not invent a photographic license, measured metrics, CI pass or emulator acceptance.
