@@ -264,11 +264,12 @@ private fun ViewerMoreIdentity(item: MediaRecord) {
     // Non-interactive, outside the scrolling rows: it stays whole at every scroll
     // position. Focusable so focus lands on it first and it is read as one line.
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        // testTag before clearAndSetSemantics: a tag after it would be cleared too.
+        Modifier.testTag("atlas-viewer-more-identity")
+            .fillMaxWidth().heightIn(min = 56.dp)
             .focusable()
             .clearAndSetSemantics { contentDescription = "Actions for ${item.name}" }
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .testTag("atlas-viewer-more-identity"),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Fit,

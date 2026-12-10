@@ -122,18 +122,22 @@ abstract class Share1bcViewerJourney(
 
     @Test fun wallpaperAndCopyFromMore() {
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
-        val photo = fixtures.photos[0]
-        val tile = hasTestTag("atlas-timeline-media-${ContentUris.parseId(photo)}")
-        compose.waitForNode(tile)
-        compose.tap(tile) { compose.exists(hasTestTag("atlas-viewer-top-chrome")) }
-        compose.awaitThat("the viewer counter") { counter()?.contains(" of ") == true }
-        if (landscape) {
-            rotateViewerEvidenceLandscape()
-            compose.awaitThat("landscape viewer", 10_000L) {
-                compose.onNodeWithTag("atlas-viewer").fetchSemanticsNode().boundsInRoot.let { it.width > it.height }
-            }
-        }
+        // MainActivity is recreated on rotation, so turn before opening the viewer
+        // (run 48442074869: rotating an open viewer left no atlas-viewer node).
         try {
+            if (landscape) {
+                rotateViewerEvidenceLandscape()
+                compose.awaitThat("landscape window", 10_000L) {
+                    val m = compose.activity.resources.displayMetrics
+                    m.widthPixels > m.heightPixels
+                }
+                compose.waitForNode(hasTestTag("atlas-nav-photos"))
+            }
+            val photo = fixtures.photos[0]
+            val tile = hasTestTag("atlas-timeline-media-${ContentUris.parseId(photo)}")
+            compose.waitForNode(tile)
+            compose.tap(tile) { compose.exists(hasTestTag("atlas-viewer-top-chrome")) }
+            compose.awaitThat("the viewer counter") { counter()?.contains(" of ") == true }
             journey(photo)
         } finally {
             if (landscape) restoreViewerEvidencePortrait()
@@ -174,7 +178,7 @@ abstract class Share1bcViewerJourney(
         val clip = readPrimaryClip()
         assertNotNull("a clip after Copy image", clip)
         assertEquals(1, clip!!.itemCount)
-        assertEquals(photo, clip.getItemAt(0).uri)
+        assertSamePhoto(photo, clip.getItemAt(0).uri)
         assertEquals(1, clip.description.mimeTypeCount)
         assertEquals("image/png", clip.description.getMimeType(0))
         assertEquals("same photo after Copy image", before, counter())
@@ -200,7 +204,7 @@ abstract class Share1bcViewerJourney(
         }
         val intent = seen.single()
         assertEquals(Intent.ACTION_ATTACH_DATA, intent.action)
-        assertEquals(photo, intent.data)
+        assertSamePhoto(photo, intent.data)
         assertEquals("image/png", intent.type)
         assertEquals("read grant only", Intent.FLAG_GRANT_READ_URI_PERMISSION,
             intent.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
@@ -211,13 +215,25 @@ abstract class Share1bcViewerJourney(
         assertNull(intent.selector)
         val clipData = requireNotNull(intent.clipData) { "no ClipData on the wallpaper intent" }
         assertEquals(1, clipData.itemCount)
-        assertEquals(photo, clipData.getItemAt(0).uri)
+        assertSamePhoto(photo, clipData.getItemAt(0).uri)
         assertEquals("image/png", clipData.description.getMimeType(0))
         compose.awaitThat("the More menu to close after Set as wallpaper", 10_000L) { closedMenu() }
         assertFalse("a started handoff shows no Atlas dialog",
             compose.exists(hasTestTag("atlas-viewer-image-action-dialog")))
         assertEquals("same photo after Set as wallpaper", before, counter())
         shot("after-wallpaper")
+    }
+
+    /**
+     * The viewer's item URI is the one the gallery built (volume `external_primary`), the
+     * fixture's the one insert() returned (`external`): same row, so compare the row id and
+     * the single-image shape, not the volume name.
+     */
+    private fun assertSamePhoto(fixture: Uri, actual: Uri?) {
+        requireNotNull(actual) { "no URI where $fixture was expected" }
+        assertEquals("authority of $actual", "media", actual.authority)
+        assertTrue("$actual is a single MediaStore image", actual.path.orEmpty().contains("/images/media/"))
+        assertEquals("row of $actual", ContentUris.parseId(fixture), ContentUris.parseId(actual))
     }
 
     private fun readPrimaryClip(): android.content.ClipData? {
