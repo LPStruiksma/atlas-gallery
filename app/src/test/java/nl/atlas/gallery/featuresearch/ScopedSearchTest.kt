@@ -235,6 +235,37 @@ class ScopedSearchTest {
         assertTrue("OR-selected People union should honor worker cancellation", checkpoints > 128)
     }
 
+    @Test fun eitherNativePeopleAreUnionedWithinAlbumAndScreenScope() {
+        val both = photo(1101, "Pictures/Holiday/", "both.jpg")
+        val alice = photo(1102, "Pictures/Holiday/", "alice.jpg")
+        val bob = photo(1103, "Pictures/Holiday/", "bob.jpg")
+        val wrongAlbum = photo(1104, "Pictures/Other/", "outside-album.jpg")
+        val outsideScreen = photo(1105, "Pictures/Holiday/", "outside-screen.jpg")
+        val screen = listOf(bob, both, alice, wrongAlbum)
+        val native = mapOf(
+            "alice" to setOf(both.uri, alice.uri, outsideScreen.uri),
+            "bob" to setOf(both.uri, bob.uri)
+        )
+        val filters = LocalSearchFacets(
+            anyNativePersonKeys = setOf("alice", "bob"),
+            albumPaths = setOf("Pictures/Holiday/")
+        )
+        assertEquals(listOf(bob, both, alice), scopedMediaMatches(
+            screen, screen + outsideScreen, emptyList(), "",
+            facets = filters, nativePersonUris = native
+        ))
+        assertEquals(listOf(both), scopedMediaMatches(
+            screen, screen + outsideScreen, emptyList(), "",
+            facets = filters.copy(
+                anyNativePersonKeys = emptySet(),
+                nativePersonKeys = setOf("alice", "bob")
+            ), nativePersonUris = native
+        ))
+        assertTrue(scopedMediaMatches(screen, screen, emptyList(), "",
+            facets = filters.copy(anyNativePersonKeys = setOf("alice", "missing")),
+            nativePersonUris = native).isEmpty())
+    }
+
     @Test fun unknownNativeSelectionDoesNotExpandIntoLibraryResults() {
         val screenItem = photo(601, "Pictures/Shared/", "screen.jpg")
         val libraryItem = photo(602, "Pictures/Shared/", "library.jpg")
