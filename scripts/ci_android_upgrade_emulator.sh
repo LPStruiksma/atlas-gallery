@@ -547,6 +547,8 @@ connected_status=0
 # fresh-process pass; ci_suite_partition.py ISOLATED_1040 must name the same set.
 isolated_1040_classes="nl.atlas.gallery.featureaiedit.provider.local.LocalEraseInstrumentedTest,nl.atlas.gallery.benchmark.ExecutionProviderBenchmarkTest,nl.atlas.gallery.benchmark.VisualSearchModelBenchmarkTest"
 isolated_1040_status=0
+# #1460: set here so the upgrade-only phase (no suite, no probe) still reads 0 at exit.
+probe_status=0
 if [[ "$run_suite" == "1" ]]; then
 adb logcat -G 16M || true
 adb logcat -c || true
@@ -776,7 +778,6 @@ media_location_probe_1460() {
   diag_full_1110 "$dir/grants.txt" final-denied adb shell dumpsys package nl.atlas.gallery
   return "$result"
 }
-probe_status=0
 media_location_probe_1460 || probe_status=$?
 # On an early error, try to revoke again before any ordinary instrumentation.
 adb shell pm revoke nl.atlas.gallery android.permission.ACCESS_MEDIA_LOCATION || exit 1
