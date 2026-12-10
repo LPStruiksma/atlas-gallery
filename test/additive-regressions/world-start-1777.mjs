@@ -26,3 +26,17 @@ test('offline first-scan state makes unknown counts and GPS uncertainty explicit
   assert.match(screen, /WindowInsets\.safeDrawing/);
   assert.match(screen, /heightIn\(min = 56\.dp\)/);
 });
+
+test('scan errors expose retry and keep Start browsing available', () => {
+  assert.match(root, /scanFailed = failedInventoryEpoch >= awaitingScopedRefresh/);
+  assert.match(root, /onRetry = \{ requestScopedRefresh\(grants\) \}/);
+  assert.match(screen, /if \(scanFailed\) "Couldn't load your photos\."/);
+  assert.match(screen, /"atlas-world-start-retry"/);
+  assert.match(screen, /Text\("Retry"\)/);
+  assert.match(screen, /"atlas-world-start-browse"/);
+});
+test('revoked permission or completed catalogue never traps user behind first-run overlay', () => {
+  assert.match(root, /val worldStartAllowed = access && !publishedGallery\.showable\(grants\)/);
+  assert.match(root, /BackHandler\(enabled = worldStartAllowed\)/);
+  assert.match(root, /if \(worldStartAllowed\)/);
+});
