@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertExists
@@ -16,7 +17,6 @@ import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.withAnimatorScale
 import org.junit.Assert.assertTrue
-import androidx.compose.ui.test.assertExists
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
