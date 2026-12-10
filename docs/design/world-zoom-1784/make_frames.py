@@ -101,21 +101,21 @@ def frame(name,theme="light",sheet=False,america=False,empty=False,year=False,bi
         o.append(globe(t,small=big,empty=empty,america=america))
         if america:o.append(txt(22,557,"Drag to turn your world",14,t["sub"]))
     if sheet:
-        y=402 if not big else 310
-        o.extend([f'<rect x="0" y="{y}" width="360" height="{780-y}" rx="28" fill="{t["bg"]}"/>',
+        y=314 if not big else 238
+        o.extend([f'<rect x="0" y="{y}" width="360" height="{684-y}" rx="28" fill="{t["bg"]}"/>',
                   f'<rect x="155" y="{y+12}" width="50" height="4" rx="2" fill="{t["sub"]}"/>',
-                  txt(20,y+65,"Amsterdam",38 if big else 32,t["ink"],700),
-                  txt(20,y+96,"2,140 photos",22 if big else 16,t["sub"])])
+                  txt(20,y+(76 if big else 57),"Amsterdam",64 if big else 32,t["ink"],700),
+                  txt(20,y+(125 if big else 86),"2,140 photos",32 if big else 16,t["sub"])])
         if not big:
-            for j,pid in enumerate(["164","308","116"]):o.append(photo(pid,20+108*j,y+117,100,92))
-            btny=y+243
+            for j,pid in enumerate(["164","308","116"]):o.append(photo(pid,20+108*j,y+103,100,88))
+            btny=y+227
         else:
-            o.append(txt(20,y+142,"Latest photos",19,t["ink"],600))
-            o.append(photo("164",20,y+156,150,106))
-            btny=y+280
+            o.append(txt(20,y+173,"Latest photos",26,t["ink"],600))
+            o.append(photo("164",20,y+186,150,86))
+            btny=y+300
         o.append(f'<rect x="20" y="{btny}" width="320" height="58" rx="24" fill="{t["blue"]}"/>')
         o.append(txt(180,btny+36,"Open",18,"#FFFFFF",600,"middle"))
-        o.append(txt(20,min(739,btny+84),"Swipe down or Back to close",13,t["sub"]))
+        o.append(txt(20,btny+82,"Swipe down or Back to close",22 if big else 13,t["sub"]))
     if not sheet:
         y=595 if big else 585
         if big:
