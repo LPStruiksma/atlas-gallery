@@ -1,0 +1,10 @@
+# #1653 DETAILS-TAPS: Path row with Open folder, the folder layer and a folder photo (real MainActivity).
+details-taps-1653-light-100-path
+details-taps-1653-light-100-folder
+details-taps-1653-light-100-folder-photo
+details-taps-1653-dark-100-path
+details-taps-1653-dark-100-folder
+details-taps-1653-dark-100-folder-photo
+details-taps-1653-dark-200-path
+details-taps-1653-dark-200-folder
+details-taps-1653-dark-200-folder-photo

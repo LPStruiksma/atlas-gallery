@@ -189,6 +189,7 @@ fun GalleryViewer(
     returnRevealUri: String? = null,
     onCommitGestureFrame: ((String, Rect?) -> Unit)? = null,
     onViewerTimingUpdated: (() -> Unit)? = null,
+    onOpenDetailsFolder: ((MediaRecord) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -199,7 +200,8 @@ fun GalleryViewer(
     key(CatalogSourceKey(items), startUri) {
         GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
-            favouriteOverrides, photoPeople, swapPerson, access, motionProbe, onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated, onBack)
+            favouriteOverrides, photoPeople, swapPerson, access, motionProbe, onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
+            onOpenDetailsFolder, onBack)
     }
 }
 
@@ -225,6 +227,7 @@ private fun GalleryViewerSnapshot(
     returnRevealUri: String?,
     onCommitGestureFrame: ((String, Rect?) -> Unit)?,
     onViewerTimingUpdated: (() -> Unit)?,
+    onOpenDetailsFolder: ((MediaRecord) -> Unit)?,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -1439,7 +1442,9 @@ private fun GalleryViewerSnapshot(
                         else "atlas-details-drag-preview"),
                 photoPeople = photoPeople,
                 loadMetadata = detailsMedia != null,
-                contentAlpha = { viewerDetailsContentAlpha(detailsProgress.floatValue) }
+                contentAlpha = { viewerDetailsContentAlpha(detailsProgress.floatValue) },
+                actionsEnabled = access == ViewerAccess.LIBRARY,
+                onOpenFolder = if (access == ViewerAccess.LIBRARY) onOpenDetailsFolder else null
             )
         }
         // Registered after the viewer's own Back, so it wins while shown.
