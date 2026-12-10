@@ -47,6 +47,7 @@ import nl.atlas.gallery.featureorganization.toggleGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -103,6 +104,7 @@ import nl.atlas.gallery.measureViewerReturn
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
@@ -245,12 +247,16 @@ fun AtlasTimelineGallery(
     /** Tests and screenshots: keep the fast-scroll handle shown and grabbable. */
     fastScrollAlwaysShown: Boolean = false,
     mediaSort: nl.atlas.gallery.MediaSort? = null,
+    /** Launch the exact source-ordered range behind a displayed month header. */
+    onDeclutterMonth: ((TimelineSlot.Header, List<MediaRecord>) -> Unit)? = null,
     /**
      * BRAND-L8 (#661): Pictures shows LARGE and MEDIUM as real-shape day rows,
      * so a pinch or TalkBack step onto them goes through
      * [onOriginalProportionsRequested] with that stop as destination.
      */
-    realShapeDayStops: Boolean = false
+    realShapeDayStops: Boolean = false,
+    /** Only the Pictures host opts in; checked again on publication and jump. */
+    picturesAtlasAccess: (() -> Boolean)? = null
 ) {
     val context = LocalContext.current
     // #435: application context reuses the file StartupPreferenceWarmup loaded off Main.
@@ -434,7 +440,50 @@ fun AtlasTimelineGallery(
     // #641: the header stays pinned as a slim bar; its count line folds away
     // while the grid is off its top. Flips only when the grid crosses its top.
     val headerCollapsed by remember(gridState) { derivedStateOf { gridState.scrolledFromTop() } }
-    Box(modifier.then(if (header != null) Modifier.clipToBounds() else Modifier)) {
+    val atlasAccess by rememberUpdatedState(picturesAtlasAccess)
+    val atlasHost = picturesAtlasAccess != null
+    val atlasEnabled = atlasHost && !busy && selectedMediaUris == null && !pinHeader
+    val atlasEnabledCurrent by rememberUpdatedState(atlasEnabled)
+    // A long press enters selection while the finger is still down. Removing
+    // an ancestor PointerInput node cancels its descendant grid drag hit path.
+    // Keep the observer mounted for this Pictures host; gate its actions
+    // rather than changing the hit path at the selection-bar transition.
+    val atlas = remember(sourceKey, atlasHost) {
+        PicturesAtlasPullController(
+            with(localDensity) { 232.dp.toPx() },
+            prefs.getBoolean("pictures_atlas_used", false),
+            authorized = { atlasEnabledCurrent && atlasAccess?.invoke() == true },
+            markUsed = { prefs.edit().putBoolean("pictures_atlas_used", true).apply() }
+        )
+    }
+    // A prior displayedPlan is retained for incremental re-anchoring. It
+    // must not authorize a jump while ready is null or a new plan is mounting.
+    val atlasMountedPlan = remember(sourceKey, atlasEnabled) { arrayOfNulls<TimelinePlan>(1) }
+    val atlasNow = YearMonth.now(zone)
+    var atlasMonths by remember(sourceKey, atlasNow, zone) { mutableStateOf<AtlasMonths?>(null) }
+    val atlasShowing by remember(atlas, atlasEnabled) {
+        derivedStateOf { atlasEnabled && atlas.fraction > 0f }
+    }
+    LaunchedEffect(sourceKey, atlasEnabled, atlasShowing, atlasNow, zone) {
+        if (!atlasEnabled) {
+            atlas.close()
+            return@LaunchedEffect
+        }
+        if (!atlasShowing || atlasMonths != null || atlasAccess?.invoke() != true)
+            return@LaunchedEffect
+        val jobContext = coroutineContext
+        val result = withContext(Dispatchers.Default) {
+            buildAtlasMonths(items, catalogueEpoch, atlasNow, zone) { jobContext.ensureActive() }
+        }
+        jobContext.ensureActive()
+        if (result.isCurrent(items, catalogueEpoch, atlasAccess?.invoke() == true)) {
+            atlasMonths = result
+        } else atlas.close()
+    }
+    val atlasModifier = if (atlasHost) Modifier.picturesAtlasPull(atlas) {
+        atlasEnabledCurrent && !gridState.canScrollBackward && cross == null && draggingState.value == null
+    } else Modifier
+    Box(modifier.then(if (header != null) Modifier.clipToBounds() else Modifier).then(atlasModifier)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val widthPx = with(localDensity) { maxWidth.roundToPx() }
             val heightPx = with(localDensity) { maxHeight.roundToPx() }
@@ -574,6 +623,7 @@ fun AtlasTimelineGallery(
                 // Keep the previous plan available only for capturing a new
                 // source's anchor. It is NEVER rendered after source change.
                 if (ready != null) displayedPlan = ready
+                atlasMountedPlan[0] = if (atlasEnabled) ready else null
                 if (ready != null && ready.source.isNotEmpty())
                     retainedIncrementalFocus[0] = null
                 val target = ready?.incrementalScrollTarget
@@ -1010,22 +1060,27 @@ fun AtlasTimelineGallery(
                         when (slot) {
                             is TimelineSlot.Header -> {
                                 val selectingNow = selectedMediaUris != null && onSelectionChange != null
+                                val reviewableMonth = !selectingNow && onDeclutterMonth != null &&
+                                    slot.stableKey.startsWith("header:MONTH:")
                                 // T6: the circle fills by itself once every item is selected.
                                 val groupChecked = selectingNow && groupFullySelected(
                                     slot.firstMediaIndex, slot.mediaCount,
                                     selectedMediaUris.orEmpty()) { items.getOrNull(it)?.uri }
                                 Row(
                                     Modifier.fillMaxWidth().height(with(localDensity) { headerHeightPx.toDp() })
-                                        .then(if (selectingNow) Modifier.clickable(
-                                            role = Role.Checkbox,
-                                            onClickLabel = if (groupChecked) "Deselect ${slot.label}"
-                                                else "Select ${slot.label}"
-                                        ) {
-                                            val current = selectionCurrent ?: return@clickable
-                                            selectionChangeCurrent?.invoke(toggleGroup(
-                                                slot.firstMediaIndex, slot.mediaCount, current
-                                            ) { items.getOrNull(it)?.uri })
-                                        }.semantics { selected = groupChecked } else Modifier)
+                                        .then(when {
+                                            selectingNow -> Modifier.clickable(
+                                                role = Role.Checkbox,
+                                                onClickLabel = if (groupChecked) "Deselect ${slot.label}"
+                                                    else "Select ${slot.label}"
+                                            ) {
+                                                val current = selectionCurrent ?: return@clickable
+                                                selectionChangeCurrent?.invoke(toggleGroup(
+                                                    slot.firstMediaIndex, slot.mediaCount, current
+                                                ) { items.getOrNull(it)?.uri })
+                                            }.semantics { selected = groupChecked }
+                                            else -> Modifier
+                                        })
                                         .padding(start = 8.dp)
                                         .testTag("atlas-timeline-header-${slot.stableKey}"),
                                     verticalAlignment = Alignment.CenterVertically
@@ -1034,7 +1089,35 @@ fun AtlasTimelineGallery(
                                         SelectionCheckCircle(groupChecked, size = 20, onPage = true)
                                         Spacer(Modifier.width(8.dp))
                                     }
-                                    Text(slot.label, style = MaterialTheme.typography.titleSmall)
+                                    Text(slot.label, modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.titleSmall)
+                                    if (reviewableMonth) {
+                                        // Only this label opens Declutter, so a stray tap on the
+                                        // month row never starts a review. The row keeps its 42 dp
+                                        // planned height (timeline geometry is unchanged); Compose
+                                        // extends this target's touch bounds to 48 dp.
+                                        Box(
+                                            Modifier.fillMaxHeight()
+                                                .clickable(
+                                                    role = Role.Button,
+                                                    onClickLabel = "Review ${slot.label} with Declutter"
+                                                ) {
+                                                    val end = slot.firstMediaIndex + slot.mediaCount
+                                                    if (slot.firstMediaIndex >= 0 && slot.mediaCount > 0 &&
+                                                        end <= items.size) {
+                                                        onDeclutterMonth?.invoke(
+                                                            slot, items.subList(slot.firstMediaIndex, end))
+                                                    }
+                                                }
+                                                .padding(horizontal = 16.dp)
+                                                .testTag("atlas-timeline-declutter-${slot.stableKey}"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("Review",
+                                                color = MaterialTheme.colorScheme.primary,
+                                                style = MaterialTheme.typography.labelLarge)
+                                        }
+                                    }
                                 }
                             }
                             is TimelineSlot.Media -> {
@@ -1127,8 +1210,13 @@ fun AtlasTimelineGallery(
             Box(Modifier.fillMaxWidth()
                 .onSizeChanged { shellHeaderPx = it.height }
                 .testTag("atlas-scrolling-header")) {
-                CompositionLocalProvider(
-                    LocalAtlasHeaderCollapsed provides (headerCollapsed && !pinHeader)) { header() }
+                Column {
+                    CompositionLocalProvider(
+                        LocalAtlasHeaderCollapsed provides (headerCollapsed && !pinHeader)) { header() }
+                    // Measure the hint with the header, rather than overlaying
+                    // and stealing the first row's touch targets.
+                    if (atlasEnabled && !headerCollapsed && !atlas.used) PicturesAtlasHint()
+                }
             }
         }
         if (items.size > 1) {
@@ -1151,7 +1239,34 @@ fun AtlasTimelineGallery(
                 draggingState = draggingState,
                 pendingScrubState = pendingScrubState,
                 alwaysShown = fastScrollAlwaysShown,
-                topInset = with(localDensity) { shellHeaderPx.toDp() }
+                topInset = with(localDensity) { shellHeaderPx.toDp() },
+                onThumbTap = if (atlasEnabled) ({ atlas.open() }) else null
+            )
+        }
+        if (atlasEnabled) {
+            PicturesAtlasMonthPanel(
+                controller = atlas,
+                months = atlasMonths,
+                topInset = with(localDensity) { shellHeaderPx.toDp() },
+                onMonth = { target ->
+                    val info = gridState.layoutInfo
+                    val plan = atlasMountedPlan[0]?.takeIf {
+                        it.source === items && it.publication == sourceKey &&
+                            it.density == density && it.sort == sort &&
+                            it.bounds.matchesMeasuredViewport(info.viewportSize.width, info.viewportSize.height)
+                    }
+                    val displayed = plan?.let {
+                        TimelineDisplayedSlots(items, catalogueEpoch, it.geometry.timeline)
+                    }
+                    val authorized = atlasAccess?.invoke() == true
+                    val slot = resolveAtlasTimelineSlot(target, displayed, items,
+                        catalogueEpoch, authorized, info.totalItemsCount)
+                    if (slot != null) {
+                        pendingScrub = null
+                        gridState.requestScrollToItem(slot)
+                        atlas.close()
+                    } else if (!authorized) atlas.close()
+                }
             )
         }
     }
@@ -1173,7 +1288,8 @@ private fun TimelineFastScrollLayer(
     draggingState: MutableState<Float?>,
     pendingScrubState: MutableState<TimelineScrubCommit?>,
     alwaysShown: Boolean,
-    topInset: androidx.compose.ui.unit.Dp
+    topInset: androidx.compose.ui.unit.Dp,
+    onThumbTap: (() -> Unit)? = null
 ) {
     val timelineForCurrent by rememberUpdatedState(timelineFor)
     val timeline by remember { derivedStateOf { timelineForCurrent(gridState.layoutInfo) } }
@@ -1217,6 +1333,7 @@ private fun TimelineFastScrollLayer(
         gridScrolling = scrolling,
         alwaysShown = alwaysShown,
         topInset = topInset,
+        onThumbTap = onThumbTap,
         onDrag = {
             // A fresh drag supersedes any unfinished jump.
             pendingScrub = null
