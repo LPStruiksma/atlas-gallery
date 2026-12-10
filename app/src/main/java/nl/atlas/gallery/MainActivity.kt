@@ -4295,7 +4295,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     if (destination == AtlasDestination.SEARCH) searchTabStartNs = entryNs
                     // Re-tapping Pictures keeps an album open and moves the active
                     // grid to its first item; other destinations still navigate.
-                    if (destination == AtlasDestination.PHOTOS && tab == 0) {
+                    if (destination == AtlasDestination.PHOTOS && tab == 0 &&
+                        !statusOpen && !settingsOpen && !storiesOpen &&
+                        !photoDnaOpen && !hideAlbumsOpen && personFilter == null &&
+                        nativePersonAlbum == null && !hiddenPeopleOpen &&
+                        !needsSplittingOpen && !hiddenNeedsSplittingOpen) {
                         atlasScope.launch {
                             val reduceMotion = android.provider.Settings.Global.getFloat(
                                 context.contentResolver,
