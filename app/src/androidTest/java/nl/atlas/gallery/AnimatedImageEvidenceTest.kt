@@ -13,6 +13,8 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.graphics.asAndroidBitmap
+import nl.atlas.gallery.testkit.captureWhole
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -76,15 +78,33 @@ class AnimatedImageReducedMotionEvidenceTest {
         check(button.bottom <= strip.top) { "Play animation $button overlaps the filmstrip $strip" }
         check(button.height >= 48.dp) { "Play animation target $button is under 48 dp" }
         saveUiEvidence("anim-1590-reduced-motion-play-dark.png")
+        val toggleBox = compose.onNode(toggle, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val playLabel = screenRegion(toggleBox)
+        val image = compose.onNode(hasTestTag("atlas-animation-playing"), useUnmergedTree = true)
+        val still = image.captureWhole().asAndroidBitmap()
         compose.tap(toggle) {
             compose.exists(toggle and hasAnyDescendantText("Pause animation"), useUnmergedTree = true)
         }
-        // Playing now: frames keep changing, so the screen never holds still (as for viewer-playing).
-        compose.waitForIdle()
+        // Proof of playback: the window's own frames of the GIF keep changing after Play.
+        compose.awaitThat("the GIF to show a frame other than the paused still", 10_000L) {
+            !image.captureWhole().asAndroidBitmap().sameAs(still)
+        }
+        compose.awaitThat("the GIF to advance again between two window frames", 10_000L) {
+            val first = image.captureWhole().asAndroidBitmap()
+            redrawResumedWindows()
+            !image.captureWhole().asAndroidBitmap().sameAs(first)
+        }
+        // The display itself (what the evidence file records) must show the new label,
+        // not a stale buffer of the Play state (review of 804d7963).
+        compose.awaitThat("the screen to draw the Pause animation label", 10_000L) {
+            redrawResumedWindows()
+            !screenRegion(toggleBox).sameAs(playLabel)
+        }
         saveUiEvidence("anim-1590-reduced-motion-pause-dark.png") {
             check(compose.exists(toggle and hasAnyDescendantText("Pause animation"), useUnmergedTree = true)) {
                 "Pause animation label not shown at capture"
             }
+            redrawResumedWindows()
         }
     }
 }
@@ -146,6 +166,23 @@ abstract class AnimatedImageJourney(private val dark: Boolean) {
         it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("atlas-thumbnail-") == true
     }).fetchSemanticsNodes().flatMap {
         it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+    }
+}
+
+/** The device screen inside [box] (root px; the app draws edge to edge, so root = screen). */
+private fun screenRegion(box: androidx.compose.ui.geometry.Rect): android.graphics.Bitmap {
+    val shot = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()) {
+        "Screenshot acquisition failed"
+    }
+    try {
+        val left = box.left.toInt().coerceIn(0, shot.width - 1)
+        val top = box.top.toInt().coerceIn(0, shot.height - 1)
+        val width = box.width.toInt().coerceIn(1, shot.width - left)
+        val height = box.height.toInt().coerceIn(1, shot.height - top)
+        return android.graphics.Bitmap.createBitmap(shot, left, top, width, height)
+            .copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+    } finally {
+        shot.recycle()
     }
 }
 
