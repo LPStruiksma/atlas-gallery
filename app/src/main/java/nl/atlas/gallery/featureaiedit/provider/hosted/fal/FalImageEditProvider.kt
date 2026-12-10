@@ -404,7 +404,7 @@ class FalImageEditProvider(
         const val RESULT_EXPIRY_SECONDS = 3_600
         const val LIFECYCLE_HEADER = "X-Fal-Object-Lifecycle-Preference"
         internal val SUBMIT_HEADERS = mapOf(
-            LIFECYCLE_HEADER to "{\"expiration_duration_seconds\":$RESULT_EXPIRY_SECONDS}"
+            LIFECYCLE_HEADER to "{\"expiration_duration_seconds\":$RESULT_EXPIRY_SECONDS}",\n            "X-Fal-Store-IO" to "0"
         )
 
         /** fal's media CDN hosts (for example `v3b.fal.media` in the official client). */
@@ -444,7 +444,7 @@ class FalModel(
     val aspectRatios: List<Pair<String, Double>>?,
     val price: CostEstimate?,
     val options: Map<CapabilityKey, FalOption> = emptyMap(),
-    private val multiImageField: Boolean
+    val multiImageField: Boolean
 ) {
     /** `{owner}/{alias}`: status, result and cancel live under this path, not the full id. */
     val appPath: String get() = endpoint.split('/').take(2).joinToString("/")
