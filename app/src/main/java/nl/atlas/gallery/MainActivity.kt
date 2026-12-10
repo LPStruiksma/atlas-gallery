@@ -3544,9 +3544,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // #1777: A first-ever authorised scan can show the one-shot welcome.
     // Once a catalogue is ready, it must never obscure the ready grid; ordinary
     // background refresh continues with the last published catalogue.
-    if (!worldStartSeen && !publishedGallery.showable(grants) && access &&
-        !worldStartVisible) {
-        SideEffect { worldStartVisible = true }
+    LaunchedEffect(worldStartSeen, access, publishedGallery.epoch) {
+        if (!worldStartSeen && access && !publishedGallery.showable(grants)) {
+            worldStartVisible = true
+        }
     }
     BackHandler(enabled = worldStartVisible) { dismissWorldStart() }
     if (worldStartVisible) {
