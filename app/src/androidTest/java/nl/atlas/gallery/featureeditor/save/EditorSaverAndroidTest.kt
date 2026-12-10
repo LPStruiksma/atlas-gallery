@@ -111,7 +111,59 @@ class EditorSaverAndroidTest {
         created += uri
         resolver.openOutputStream(uri, "w")!!.use { it.write(bytes) }
         resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+        // The provider can finish scanning a newly published synthetic JPEG after update returns.
+        // Observe fixture readiness before the first editor open; never retry the editor itself.
+        awaitPublishedFixture(uri, bytes)
         return uri
+    }
+
+    private data class FixtureSnapshot(
+        val identity: String,
+        val rowVersion: String,
+        val size: Long,
+        val readableSize: Int,
+        val sha: String,
+    )
+
+    private fun fixtureSnapshot(uri: Uri): FixtureSnapshot {
+        val fields = mutableListOf(MediaStore.Images.Media.DATE_MODIFIED, MediaStore.Images.Media.SIZE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fields += MediaStore.Images.Media.GENERATION_MODIFIED
+        val version = resolver.query(MediaStore.setIncludePending(uri), fields.toTypedArray(), null, null, null)?.use { c ->
+            check(c.moveToFirst()) { "Fixture MediaStore version unavailable: $uri" }
+            fields.indices.joinToString(":") { c.getString(it).orEmpty() }
+        } ?: error("Fixture MediaStore version unavailable: $uri")
+        val mediaBytes = bytes(uri)
+        return FixtureSnapshot(
+            identity = saver().mediaIdentity(uri),
+            rowVersion = version,
+            size = version.split(':')[1].toLongOrNull() ?: -1L,
+            readableSize = mediaBytes.size,
+            sha = EditorSaveStore.sha256(mediaBytes),
+        )
+    }
+
+    private fun awaitPublishedFixture(uri: Uri, expected: ByteArray) {
+        val start = android.os.SystemClock.elapsedRealtime()
+        val timeoutMs = 5_000L
+        var previous: FixtureSnapshot? = null
+        val observations = ArrayList<String>()
+        while (true) {
+            val snapshot = runCatching { fixtureSnapshot(uri) }
+            val value = snapshot.getOrNull()
+            observations += "elapsed_ms=${android.os.SystemClock.elapsedRealtime() - start} " +
+                (value?.toString() ?: "error=${snapshot.exceptionOrNull()?.stackTraceToString()}")
+            if (value != null && previous == value && value.size == expected.size.toLong() &&
+                value.readableSize == expected.size && value.sha == EditorSaveStore.sha256(expected)
+            ) return
+            previous = value
+            if (android.os.SystemClock.elapsedRealtime() - start >= timeoutMs) {
+                fail("Synthetic MediaStore fixture failed readiness: uri=$uri expected_size=${expected.size} " +
+                    "expected_sha=${EditorSaveStore.sha256(expected)} observations=\n" +
+                    observations.joinToString("\n"))
+            }
+            // Yield only while observing a provider-owned publication, never around editor calls.
+            android.os.SystemClock.sleep(50L)
+        }
     }
 
     private fun bytes(uri: Uri) = resolver.openInputStream(uri)!!.use { it.readBytes() }
