@@ -1339,7 +1339,10 @@ internal fun PhotoDnaRoute(
                 }
             }
             saving.remove(groupKey)
-        }
+        }, failed = {
+            saving.remove(groupKey)
+            resetKeeper(groupKey)
+        })
     }
     // #73: this route replaces the Albums scaffold and must consume its own
     // top system inset under Android edge-to-edge, in either theme.
