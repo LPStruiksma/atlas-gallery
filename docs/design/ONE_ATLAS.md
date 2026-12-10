@@ -31,7 +31,6 @@
 | Sort sheet | Three separate builds in three files: `MediaSortSheet` in `PhotosHeader.kt` (two overloads; the older `SortOrder` one is kept for tests and older callers), `AtlasAlbumSortMenu` in `AtlasAlbumsScreen.kt`, `PeopleSortSheet` in `PeopleHomeScreen.kt`, with different containers, titles ("Sort by", "Sort people") and direction models (separate Direction section, none, or baked into the label "Media count · most first") |
 | View controls | "Timeline & dates" checkbox in ⋮, "View as" chips on some grids, pinch-only on others, "Original proportions" only by pinching past the largest size |
 | Selection bar | Two (`SamsungSelectionChrome.kt`, `AtlasBatchSelectionBar.kt`): "Delete" vs "Trash", "Favourite" vs "Favorite" |
-
 | Feedback | 26 `Toast` call sites, 5 snackbar hosts, and one mint text line at the top of the screen (the #1183 bug) |
 | Confirm | 22 `AlertDialog`s plus 6 custom `Dialog`s; buttons include "Stay", "Start again", "Replace once", "Cancel · keep People", "Continue to Android confirmation" |
 | Empty or error | `AtlasEmptyState` in about ten files; raw `Text` elsewhere ("Album access changed", "The selected photo is not currently accessible." + "Back to gallery") |
