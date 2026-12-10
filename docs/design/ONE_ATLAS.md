@@ -125,6 +125,7 @@ Sources: Claude project thread `cmsg_019fpwdUqfs3YPXgjhfPFHReSGBoFas6HA1f1hGnbQC
 
 - **Sort:** sort leaves the View sheet and becomes one quiet order line under the page headline ("Date taken, newest first") with an anchored dropdown, on every grid (SORT-UI #1797). The View sheet keeps filters and tile size.
 - **Loose popups:** a popup, dialog or one-off control folds into the screen or a larger element when that looks better and works the same. ONE-14 #1800 lists them all and plans each fold.
+- **Overlay census:** [`FOLD_INVENTORY.md`](FOLD_INVENTORY.md) records ONE-14's source-wide callsite inventory, function-preserving verdicts and follow-up briefs.
 - **Actions:** what shows in the selection bar and in the viewer comes from one context-aware action set (QUICK-1 #1799), never from a per-screen list.
 - **Filmstrip:** the white outline alone marks the current item; the sphere above it goes (#961 rev 5). Quiet Frame items 6, the signature list and Editorial §5 now say the same.
 - **People and pets page** (ONE-6, first slice ONE-6A #1806): Editorial §6 rows (name, plain count, three real photos). While photos load, a row keeps the photos it last showed, or shows quiet placeholder tiles; the words "No photo previews" never appear for a person who has photos. The scan state is one short line: "Finding faces, 7.140 of 12.305", "Paused until charging", "Up to date", "Grouping is off" with a separate Turn on button. More holds actions only.
