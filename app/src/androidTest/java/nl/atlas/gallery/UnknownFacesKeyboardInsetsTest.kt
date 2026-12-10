@@ -542,7 +542,9 @@ class UnknownFacesKeyboardInsetsTest {
                     compose.exists(hasTestTag("atlas-nav-albums"), useUnmergedTree = true)) {
                     "No visible Collections entry to reach People"
                 }
-                openPeople()
+                // A route may be restored between checking and navigating.
+                // Require the destination to remain absent before any tap.
+                if (!reviewActive()) openPeople()
             }
             if (reviewActive()) {
                 steady()
