@@ -121,7 +121,15 @@ fun searchWithFacets(
     if (filters.confirmedPersonIds.any { it !in personsById } ||
         filters.anyConfirmedPersonIds.any { it !in personsById }) return emptyList()
     if (filters.onlyTheseIndexedFaces && filters.confirmedPersonIds.isEmpty()) return emptyList()
-    val anyReviewedPaths = filters.anyConfirmedPersonIds.flatMap { personsById.getValue(it).imagePaths }.toHashSet()
+    val anyReviewedPaths = HashSet<String>()
+    filters.anyConfirmedPersonIds.forEachIndexed { index, personId ->
+        if ((index and 31) == 0) cancellationCheckpoint()
+        val paths = personsById.getValue(personId).imagePaths
+        paths.forEachIndexed { pathIndex, path ->
+            if ((pathIndex and 511) == 0) cancellationCheckpoint()
+            anyReviewedPaths.add(path)
+        }
+    }
     val hasAnyReviewedSelection = filters.anyConfirmedPersonIds.isNotEmpty()
     val selectedPaths = filters.confirmedPersonIds
         .mapNotNull { personsById[it]?.imagePaths }
