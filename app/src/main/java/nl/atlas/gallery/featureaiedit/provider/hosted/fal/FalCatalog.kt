@@ -75,7 +75,6 @@ class FalCatalog(
     }
 
     fun resolve(endpoint: String): FalModel? = list().firstOrNull { it.endpoint == endpoint }?.model
-        ?: FalModel.CATALOG.firstOrNull { it.endpoint == endpoint && list().none { entry -> entry.endpoint == endpoint } }
 
     private fun parsePages(raw: String): List<FalCatalogEntry> =
         (HostedJson.parse(raw).arr() ?: error("Cached pages are not an array"))
@@ -147,7 +146,7 @@ class FalCatalog(
             }
         }
         // Unknown image_size schema must not trigger unrecognised dimensions at submit time.
-        val hasSize = property("image_size") != null
+        val hasSize = property("image_size")?.get("type").str() == "object"
         if (ratios == null && !hasSize) return null
         return FalModel(endpoint, label, false, maxInputs, maxImages,
             2048L * 2048L, formats, ratios, null, options, multiInput,\n            acceptsNumImages = count != null, acceptsOutputFormat = property("output_format") != null,\n            acceptsSeed = property("seed") != null)
