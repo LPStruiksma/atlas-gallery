@@ -90,6 +90,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.ExperimentalTextApi
 import nl.atlas.gallery.R
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -195,16 +197,24 @@ internal val lightGalleryColors = lightColorScheme(
     surfaceContainerHighest = AtlasTokens.Colors.Light.Surface
 )
 
-// The two bundled variable TTF files provide the requested 700/800 and 400/500/600
-// optical weights. Android's font resolver selects their wght axis per FontWeight.
+// The two bundled variable TTFs each carry several weights. Bind the variable
+// wght axis explicitly to each declared weight rather than depending on the
+// platform resolver to choose an instance from a shared resource file.
+@OptIn(ExperimentalTextApi::class)
 private val funnelDisplay = FontFamily(
-    Font(R.font.funnel_display, weight = FontWeight.Bold),
-    Font(R.font.funnel_display, weight = FontWeight.ExtraBold)
+    Font(R.font.funnel_display, weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    Font(R.font.funnel_display, weight = FontWeight.ExtraBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(800)))
 )
+@OptIn(ExperimentalTextApi::class)
 private val funnelSans = FontFamily(
-    Font(R.font.funnel_sans, weight = FontWeight.Normal),
-    Font(R.font.funnel_sans, weight = FontWeight.Medium),
-    Font(R.font.funnel_sans, weight = FontWeight.SemiBold)
+    Font(R.font.funnel_sans, weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.funnel_sans, weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.funnel_sans, weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600)))
 )
 
 private fun lapisTypography(dark: Boolean): Typography {
@@ -281,7 +291,12 @@ fun AtlasSystemBarIcons(dark: Boolean) {
  * is shown; leaving it restores the icons for the surrounding theme.
  */
 @Composable
-fun AtlasDarkRoute(content: @Composable () -> Unit) {
+fun AtlasDarkRoute(
+    // FLOW-3 (#593): the viewer passes Transparent and draws its own ground,
+    // so the positioned grid can show through while a photo is dragged home.
+    pageColor: Color = AtlasPageColor,
+    content: @Composable () -> Unit
+) {
     val outerDark = LocalAtlasDark.current
     val view = LocalView.current
     DisposableEffect(view, outerDark) {
@@ -296,6 +311,34 @@ fun AtlasDarkRoute(content: @Composable () -> Unit) {
         // The route's own text colour too: screens drawn on a fixed dark
         // backdrop (Declutter) set none, and would otherwise inherit the
         // surrounding page's, which is near-black under the light theme.
+        Surface(
+            Modifier.fillMaxSize(),
+            color = pageColor,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            content = content
+        )
+    }
+}
+
+/**
+ * DETAILS-TAPS (#1653): an album page opened from inside [AtlasDarkRoute] (the
+ * viewer's Details) follows the phone's light/dark setting again, as every other
+ * album page does. [darkBars] keeps the bars dark while a viewer is shown above
+ * it. Leaving it restores the surrounding route's bar icons.
+ */
+@Composable
+fun AtlasPhoneThemeLayer(
+    phoneDark: Boolean,
+    darkBars: Boolean = phoneDark,
+    content: @Composable () -> Unit
+) {
+    val outerDark = LocalAtlasDark.current
+    val view = LocalView.current
+    DisposableEffect(view, darkBars, outerDark) {
+        setSystemBarIcons(view, darkBars)
+        onDispose { setSystemBarIcons(view, outerDark) }
+    }
+    AtlasGalleryTheme(dark = phoneDark) {
         Surface(
             Modifier.fillMaxSize(),
             color = AtlasPageColor,
@@ -756,10 +799,15 @@ private fun AtlasHeaderOverflow(items: List<AtlasHeaderMenuItem>) {
  * DESIGN-6 #136, Quiet Frame: the one shared quiet state for empty,
  * permission and error surfaces. Centred in the content area (above the
  * floating nav pill, so the bars never move), an optional 22 dp ink-muted
- * outline icon, a short title, an optional one-line body and at most one
- * accent text action that does the real recovery. No illustration, banner or
- * filled button. Never simulates a scanner, imported faces, cached photos or
- * destructive actions.
+ * outline icon, one short sentence, an optional one-line body and at most one
+ * next step that does the real recovery. No illustration or banner. Never
+ * simulates a scanner, imported faces, cached photos or destructive actions.
+ *
+ * BRAND-V15 (#801, Quiet Frame v3 "Empty state"): the sentence uses the
+ * section title role (Funnel Sans 600, 18 / 24 sp) in ink, the body the body
+ * role in ink-secondary, and the one next step is the lapis action slab
+ * (brand fill, white label, 24 dp radius, 48 dp tall) so it reads as the
+ * thing to do. The heading and the action stay separate TalkBack stops.
  */
 @Composable
 fun AtlasEmptyState(
@@ -806,16 +854,30 @@ fun AtlasEmptyState(
             )
         }
         if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.height(8.dp))
-            TextButton(
-                onClick = onAction,
-                modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)
-                    .testTag("atlas-empty-action"),
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.primary)
-            ) { Text(actionLabel, style = MaterialTheme.typography.labelLarge) }
+            Spacer(Modifier.height(AtlasQuietState.ActionGap))
+            AtlasQuietAction(actionLabel, onAction)
         }
     }
+}
+
+/**
+ * BRAND-V15 (#801): the quiet state's one next step on the lapis action slab:
+ * brand fill, white label, 24 dp radius, at least 48 dp tall. White on the
+ * light fill is 8.36:1 and on the dark fill 6.67:1 (QUIET_FRAME.md colour).
+ */
+@Composable
+private fun AtlasQuietAction(label: String, onAction: () -> Unit) {
+    Button(
+        onClick = onAction,
+        modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)
+            .widthIn(min = AtlasQuietState.ActionMinWidth)
+            .testTag("atlas-empty-action"),
+        shape = RoundedCornerShape(AtlasTokens.Radii.Slab),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
+    ) { Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
 }
 
 /** Quiet Frame measures for [AtlasEmptyState] and [AtlasGalleryLoading]. */
@@ -823,49 +885,94 @@ object AtlasQuietState {
     /** QUIET_FRAME.md icons: 22 dp outline. The brief's 48 dp is only a ceiling. */
     val IconSize = 22.dp
     val SideMargin = 32.dp
+    /** Gap above the action slab, so the sentence and its next step read as a pair. */
+    val ActionGap = 16.dp
+    /** A short label still gets a slab wide enough to aim at with a thumb. */
+    val ActionMinWidth = 160.dp
+    /** Space between the loading sphere's arc and its line. */
+    val LoadingGap = 12.dp
     /** Brief state 7: show nothing at all for loads that finish sooner. */
     const val LoadingQuietMillis = 300L
 
-    /** QUIET_FRAME.md section title: 20 / 26 sp, weight 500. */
+    /** QUIET_FRAME.md v3 section title: Funnel Sans 600, 18 / 24 sp. */
     @Composable
     fun titleStyle(): TextStyle = MaterialTheme.typography.titleLarge.copy(
-        fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium)
+        fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
 }
+
+/**
+ * BRAND-V15 (#801): the plain count beside the loading sphere, only when both
+ * numbers are real: a known positive [total] and [done] within it. Grouped in
+ * the phone's locale ("7.140 of 12.305" in Dutch, "7,140 of 12,305" in
+ * English). Null otherwise, so an unknown total never borrows a fake count.
+ */
+fun atlasLoadingCount(
+    done: Int?,
+    total: Int?,
+    locale: java.util.Locale = java.util.Locale.getDefault()
+): String? {
+    if (done == null || total == null || total <= 0 || done < 0 || done > total) return null
+    val format = java.text.NumberFormat.getIntegerInstance(locale)
+    return "${format.format(done)} of ${format.format(total)}"
+}
+
+/**
+ * BRAND-V15 (#801): the loading line. With a real count it becomes
+ * "Finding faces, 7.140 of 12.305"; the trailing ellipsis of an open-ended
+ * message is dropped then, because the count already says it is going on.
+ */
+fun atlasLoadingLine(message: String, count: String?): String =
+    if (count == null) message else "${message.trimEnd('…', '.', ' ')}, $count"
 
 /**
  * DESIGN-6 #136 state 7: a load shows nothing for its first 300 ms, then one
  * small indicator and a short line at the same centre as [AtlasEmptyState],
  * so neither a fast load nor the empty result that follows makes it jump.
  * Never a full-screen spinner wall.
+ *
+ * BRAND-V15 (#801, Quiet Frame v3 "Loading"): the held sphere climbs its arc
+ * beside the line, not above it. Callers that know a real [done] / [total]
+ * count pass it: the sphere then sits at that point of the arc (determinate
+ * progress for TalkBack) and the line carries the plain count. Without one it
+ * stays indeterminate: no invented percentage, no endless fake progress.
  */
 @Composable
 fun AtlasGalleryLoading(
     message: String = "Loading photos…",
     modifier: Modifier = Modifier,
-    bottomInset: Dp = LocalAtlasBottomChrome.current
+    bottomInset: Dp = LocalAtlasBottomChrome.current,
+    done: Int? = null,
+    total: Int? = null
 ) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(AtlasQuietState.LoadingQuietMillis)
         visible = true
     }
+    val count = atlasLoadingCount(done, total)
+    val line = atlasLoadingLine(message, count)
+    val fraction = if (count != null) done!!.toFloat() / total!! else null
     Column(
         modifier.fillMaxSize()
             .padding(bottom = bottomInset)
             .padding(horizontal = AtlasQuietState.SideMargin)
-            .semantics { stateDescription = message }
+            .semantics { stateDescription = line }
             .testTag("atlas-quiet-loading"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         if (visible) {
-            // BRAND-L4 (#657): the held sphere climbs an arc beside the line.
-            AtlasLoadingArc(progress = null)
-            Spacer(Modifier.height(12.dp))
-            Text(message, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.testTag("atlas-quiet-loading-line"))
+            // BRAND-L4 (#657) sphere; BRAND-V15 (#801): beside the line.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (fraction == null) AtlasLoadingArc(progress = null)
+                else AtlasLoadingArc(progress = fraction)
+                Spacer(Modifier.width(AtlasQuietState.LoadingGap))
+                Text(line, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.weight(1f, fill = false)
+                        .testTag("atlas-quiet-loading-line"))
+            }
         }
     }
 }

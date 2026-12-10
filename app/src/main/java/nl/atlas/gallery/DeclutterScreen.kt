@@ -43,6 +43,7 @@ private fun readableBytes(size: Long): String = cleanupSize(size)
  * resume where saved Keeps end and records new Keeps. Without them it behaves
  * exactly like the plain folder review.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @androidx.compose.runtime.NonSkippableComposable
 @Composable
 internal fun DeclutterScreen(
@@ -93,7 +94,7 @@ internal fun DeclutterScreen(
                     Modifier.fillMaxSize()
                         .testTag("atlas-declutter-complete")
                         .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     AtlasGalleryHeader(
@@ -110,36 +111,40 @@ internal fun DeclutterScreen(
                 }
             }
         } else if (!confirmingReset) {
-            AlertDialog(
+            ModalBottomSheet(
                 onDismissRequest = onExit,
-                title = { Text("Resume review?") },
-                text = { Text(
-                    "Reviewed ${progress.reviewed} of ${progress.total}. " +
-                    "Resume with the first photo you have not kept yet."
-                ) },
-                confirmButton = {
-                    TextButton(
-                        onClick = { resume = true },
-                        modifier = Modifier.heightIn(min = 48.dp)
-                            .testTag("atlas-declutter-resume")
-                    ) { Text("Resume review") }
-                },
-                dismissButton = {
-                    Row {
-                        TextButton(
-                            onClick = { confirmingReset = true },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                                .testTag("atlas-declutter-start-again")
-                        ) { Text("Start again") }
-                        TextButton(
-                            onClick = onExit,
-                            modifier = Modifier.heightIn(min = 48.dp)
-                                .testTag("atlas-declutter-not-now")
-                        ) { Text("Not now") }
-                    }
-                },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                 modifier = Modifier.testTag("atlas-declutter-resume-dialog")
-            )
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().navigationBarsPadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp).padding(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Resume review?", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "Reviewed ${progress.reviewed} of ${progress.total}. " +
+                            "Resume with the first photo you have not kept yet.",
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    Button(
+                        onClick = { resume = true },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .testTag("atlas-declutter-resume")
+                    ) { Text("Resume") }
+                    OutlinedButton(
+                        onClick = { confirmingReset = true },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .testTag("atlas-declutter-start-again")
+                    ) { Text("Start again") }
+                    TextButton(
+                        onClick = onExit,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .testTag("atlas-declutter-not-now")
+                    ) { Text("Not now") }
+                }
+            }
         }
         if (!progress.complete) Box(Modifier.fillMaxSize())
         return
@@ -383,7 +388,7 @@ private fun DeclutterReviewScreen(
             Modifier.fillMaxSize()
                 .testTag("atlas-declutter-surface")
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
         AtlasGalleryHeader(
@@ -511,7 +516,7 @@ private fun DeclutterReviewScreen(
                     } else {
                         items(visiblePending, key = { it.uri }) { media ->
                             Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
                                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
                                     .padding(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -592,15 +597,15 @@ private fun DeclutterReviewScreen(
                 enabled = !verifying && session.position > 0) { Text("Undo last decision") }
         } else {
             Text(
-                "${current.name} · ${readableBytes(current.sizeBytes)}" +
-                (if (current.isVideo) " · video" else ""),
+                "${current.name}, ${readableBytes(current.sizeBytes)}" +
+                (if (current.isVideo) ", video" else ""),
                 maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier.fillMaxSize()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surface)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         .graphicsLayer { translationX = dragX }
                         .pointerInput(current.uri, session.position, verifying) {
                             if (!verifying) detectHorizontalDragGestures(
@@ -662,14 +667,14 @@ private fun DeclutterReviewScreen(
                 OutlinedButton(
                     onClick = { decide(true) },
                     enabled = !verifying,
-                    modifier = Modifier.weight(1f).testTag("atlas-declutter-discard")
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("atlas-declutter-discard")
                 ) {
                     Text("← Stage Trash")
                 }
                 Button(
                     onClick = { decide(false) },
                     enabled = !verifying,
-                    modifier = Modifier.weight(1f).testTag("atlas-declutter-keep")
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("atlas-declutter-keep")
                 ) {
                     Text("Keep →")
                 }
@@ -678,11 +683,11 @@ private fun DeclutterReviewScreen(
                 TextButton(
                     enabled = !verifying && session.position > 0,
                     onClick = { undoLast() },
-                    modifier = Modifier.testTag("atlas-declutter-undo")
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-declutter-undo")
                 ) { Text("Undo") }
                 TextButton(onClick = { reviewing = true },
                     enabled = !verifying,
-                    modifier = Modifier.testTag("atlas-declutter-review")) {
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-declutter-review")) {
                     Text("Review staged (${pendingCount})")
                 }
             }

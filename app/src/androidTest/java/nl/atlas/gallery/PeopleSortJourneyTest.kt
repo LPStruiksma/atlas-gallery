@@ -1,11 +1,12 @@
 package nl.atlas.gallery
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -24,7 +25,6 @@ import nl.atlas.gallery.featurepeopleui.PeopleHomePerson
 import java.io.ByteArrayOutputStream
 import java.text.NumberFormat
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme

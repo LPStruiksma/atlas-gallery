@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasText
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -361,8 +362,16 @@ class PeopleSearchStateEvidenceTest {
         compose.waitForIdle()
         assertEquals(2, compose.onAllNodes(hasTestTag("atlas-native-person-album"))
             .fetchSemanticsNodes().size)
-        assertEquals(7, compose.onAllNodes(hasTestTag("atlas-people-unnamed"))
-            .fetchSemanticsNodes().size)
+        // Photo-first People is a lazy *list*, not the previous three-column
+        // grid: an offscreen group is deliberately absent from the semantics tree.
+        // Visit all seven group positions instead of expecting all to be composed.
+        (2..8).forEach { index ->
+            compose.onNodeWithTag("atlas-people-home").performScrollToIndex(index)
+            assertTrue("Unnamed group at row $index is missing",
+                compose.onAllNodes(hasTestTag("atlas-people-unnamed"))
+                    .fetchSemanticsNodes().isNotEmpty())
+        }
+        compose.waitForIdle()
         saveUiEvidence("people-unnamed.png")
         compose.onAllNodes(hasTestTag("atlas-people-unnamed"))[0].performClick()
         compose.runOnIdle {

@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -8,16 +9,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -282,6 +286,35 @@ internal fun NativePersonAlbumRoute(
         else -> currentScopedMediaSearchOrNull(searchSnapshot, media.items, media.items,
             facetPeople, galleryGrant, searchText, AtlasSearchScope.THIS_SCREEN)
     }
+    // SORT-1P (#1796): the person's photos sort like Pictures. Samsung keeps a
+    // sort per album; a person keeps their own, Newest first by default.
+    val context = LocalContext.current
+    val sortPrefs = remember(context) {
+        context.applicationContext.getSharedPreferences(MEDIA_SORT_PREFS, Context.MODE_PRIVATE)
+    }
+    val sortPrefix = personSortPrefPrefix(request.target)
+    var personSort by remember(request.opening) { mutableStateOf(sortPrefs.readMediaSort(sortPrefix)) }
+    var sortSeed by rememberSaveable(request.opening) { mutableLongStateOf(12345L) }
+    // A first name or a merge retargets the same opening: the chosen sort follows.
+    LaunchedEffect(sortPrefix) {
+        if (sortPrefs.readMediaSort(sortPrefix) != personSort) sortPrefs.writeMediaSort(sortPrefix, personSort)
+    }
+    val orderedSnapshot by produceState<PersonPageOrdered?>(null,
+        CatalogSourceKey(visibleMedia ?: emptyList<MediaRecord>()), personSort, sortSeed) {
+        val source = visibleMedia ?: return@produceState
+        if (personSort == MediaSort.default) return@produceState
+        value = withContext(Dispatchers.Default) {
+            val worker = currentCoroutineContext()
+            PersonPageOrdered(source, personSort, sortSeed,
+                personPageOrder(source, personSort, sortSeed) { worker.ensureActive() })
+        }
+    }
+    val orderedMedia = visibleMedia?.let { source ->
+        if (personSort == MediaSort.default) source
+        else orderedSnapshot?.takeIf {
+            it.source === source && it.sort == personSort && it.seed == sortSeed
+        }?.items
+    }
     val currentGrant = galleryGrant?.takeIf { it == catalogueEpoch.toString() }
     val personIdentity = request.target.toString()
     // An in-memory selection is no safer than a restored one: it must not
@@ -375,7 +408,8 @@ internal fun NativePersonAlbumRoute(
             name = facts?.name ?: (request.target as? PersonPageTarget.Named)?.let { request.name },
             // Keep the timeline/header composition stable while the worker
             // narrows this person's already-authorized list.
-            items = if (media == null) visibleMedia else visibleMedia.orEmpty(),
+            items = if (media == null || personSort != MediaSort.default) orderedMedia
+                else orderedMedia.orEmpty(),
             hidden = facts?.hidden == true,
             mayHide = request.target is PersonPageTarget.Named
         ),
@@ -387,9 +421,16 @@ internal fun NativePersonAlbumRoute(
             personPagePortraitFace(faces, chosenCover, displayCover, summaryCover)) },
         onBack = onBack,
         onOpen = { record ->
-            visibleMedia?.takeIf { shown -> shown.any { it.uri == record.uri } }
+            // The viewer pages through the photos in the order shown.
+            orderedMedia?.takeIf { shown -> shown.any { it.uri == record.uri } }
                 ?.let { onOpen(it, record) }
         },
+        sort = personSort,
+        onSort = { chosen ->
+            personSort = chosen
+            sortPrefs.writeMediaSort(sortPrefix, chosen)
+        },
+        onShuffle = { sortSeed++ },
         dialog = dialog,
         onDialog = { dialog = it },
         nameDialog = {
