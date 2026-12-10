@@ -149,7 +149,9 @@ class FalCatalog(
         val hasSize = property("image_size")?.get("type").str() == "object"
         if (ratios == null && !hasSize) return null
         return FalModel(endpoint, label, false, maxInputs, maxImages,
-            2048L * 2048L, formats, ratios, null, options, multiInput,\n            acceptsNumImages = count != null, acceptsOutputFormat = property("output_format") != null,\n            acceptsSeed = property("seed") != null)
+            2048L * 2048L, formats, ratios, null, options, multiInput,
+            acceptsNumImages = count != null, acceptsOutputFormat = property("output_format") != null,
+            acceptsSeed = property("seed") != null)
     }
 
     private fun resolveSchema(raw: Map<String, Any?>?, schemas: Map<String, Any?>): Map<String, Any?>? {
