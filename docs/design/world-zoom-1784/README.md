@@ -1,0 +1,39 @@
+# WORLD-ZOOM #1784 — design preflight
+
+**Status:** pre-build design package. **Not Design: PASS.** This package is designed for independent Review before Android work. [Unit #1784](https://github.com/LPStruiksma/atlas-gallery/issues/1784) · [WORLD-START design](../world-start-1777/README.md) · [source board](../signature-ideas/11-zoom-out-to-the-world.jpg).
+
+## The composition
+
+Pictures remains the home; World is the fourth *zoom level*, not a third tab, route or independent map screen. Keep the existing Pictures/Collections/search slab. Above it, the Editorial headline reads **World**, with a plain count of photo places and GPS-less photos. The photographic, orthographic sphere is the same held sphere as WORLD-START #1777, with the **same** Natural Earth land-point source `../world-start-1777/land-points.json`, projection, clustered pin semantics and licensed `../world-start-1777/photos/` assets. Do not copy land data or build another renderer. Paper `#FBFBF8` light, black `#000000` dark, ink `#0E1030/#F2F3F8`, lapis `#2639C9/#3448E0`, brand text `#2639C9/#8C9BFF`. Editorial display headline 52/54 sp; subordinate text Funnel Sans. Lapis only for active place, level selection and active action.
+
+The interface shows one hero globe, not a row of cards, no slogans, raw coordinates or upload/cloud elements. A small **Day · Month · Year · World** level selector is a visible counterpart to pinch and allows return to Year without a gesture. A place is drawn with the latest photo chip, a count-proportional held-sphere pin and an accessible touch region. Large clusters get a chip; overlapping places resolve through the ordered places list, never through an invented extra pin. The offline sphere rotates only while dragged.
+
+## Frame/state matrix (phone viewport 1080 × 2340 / 360 × 780 dp)
+
+| Frame | Theme | Geometry and content | Interaction/state |
+|---|---|---|---|
+| 01-world-idle-light | Light | World headline, 13 photo places, 4,950 GPS photos, 1,200 without location; hero sphere centered on Europe, 4 photographic chips; bottom slab retained | Year→World outward pinch; World active; Year scroll anchor retained |
+| 02-place-sheet-light | Light | Same globe darkened subtly; sheet integrated over lower part of sphere with **Amsterdam · 2,140 photos**, latest three photo thumbnails in real-shape strip, **Open** | Tap Amsterdam; Open filters/jumps Pictures to its photos and returns zoom to Year; swipe down or Back closes sheet |
+| 03-rotate-light | Light | Sphere reoriented to North America with New York photo pin visible; headline and slab do not move | One-finger drag rotates sphere; never auto-rotates; chip positions track projection |
+| 04-no-gps-light | Light | Unlit sphere, **No photos with places yet**, **1,200 photos without a location** | No invented pins, no permission prompt; year return still works |
+| 05-year-return-light | Light | Year tile grid remains at the user's saved scroll anchor, year-level selected | Inward pinch on World returns to same date and visual anchor; alternate Year control works |
+| 06-world-idle-dark | Dark | Same real photo set and geometry as 01 with dark tokens | Color contrast and meaningful active lapis |
+| 07-place-sheet-dark | Dark | Amsterdam sheet with same data as 02 | Sheet and bottom slab remain readable, not cards inside cards |
+| 08-world-idle-font200 | Light, 200% font | Globe contracts to make room for a wrapped World title and the two counts | Keep 48 dp targets; level choices wrap to two lines if needed, none clipped |
+| 09-place-sheet-font200 | Light, 200% font | Sheet text grows and thumbnails give way to a vertically scrolling sheet, not truncated copy | Open action stays visible and touchable |
+
+All displayed counts and places are **synthetic**, not a claim about a real library. Exact prototype SVG frames and PNGs are to be provided on this branch before preflight can pass; this document alone is **not** rendered evidence and must not be approved as if it were.
+
+## Interaction, accessibility, data
+
+- World entered only past Year via pinch-out, committed on gesture settle. Preserve the Year grid anchor and sort/filter context. Returning by inward pinch or explicit **Year** restores the same anchor, without changing media order.
+- Drag rotates the orthographic sphere using gesture deltas; tap selection must be cancelled after an actual drag. Back from place sheet closes only sheet. Bottom Pictures navigation remains in the same home.
+- Pin clustering and counts use locally indexed GPS only; include media with missing GPS in a separate count, not the sphere. The location grant from PR #1722 is a build dependency; no permission dialog is introduced here.
+- TalkBack counterpart: a list of places sorted by count, each read as “Amsterdam, 2,140 photos”; name, count, Open and Back have labels. World is a reachable level; every gesture has a tappable equivalent.
+- Exact-head implementation proof later: JVM cluster and transition tests, 150k-library frame-time evidence, light/dark/200% emulator evidence including sheet and return anchor. The current design turn does **not** implement code.
+
+## Dependencies and review questions
+
+Build reuses WORLD-START #1777's shared globe only when that code is merged, and checks `TimelineLayoutSwitch` ownership versus #1641 and atlas overlay #1412 before changing gestures. PR #1722 permits actual GPS extraction. Reviewer must inspect **drawn** frames before PASS, including true photographic crops and whether the sphere/level bar feel one part of Pictures; answer the Editorial craft bar explicitly: **would a top product designer ship this screen as is?**
+
+No owner media or GPS records are used. No code change is included.
