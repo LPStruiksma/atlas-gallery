@@ -40,3 +40,14 @@ test('timeline day-select completion is wired only to the day-header action', ()
   const mainTimeline = main.slice(main.indexOf('AtlasTimelineGallery('), main.indexOf('AtlasFeatureGrid(', main.indexOf('AtlasTimelineGallery(')));
   assert.match(mainTimeline, /onDayGroupSelection\s*=\s*\{[\s\S]*?accepted\s*=\s*batchSelection[\s\S]*?accepted\.isCurrentFor\(visible, publishedGallery\.epoch, true\)[\s\S]*?completeGesture\(GestureTips\.Kind\.DAY_SELECT\)/);
 });
+
+// Range selection is a completed multi-cell pointer drag, not the initial
+// long press, an ordinary tap or a rejected host selection.
+test('range-select completion requires an extended drag accepted by the host', () => {
+  const timeline = read('app/src/main/java/nl/atlas/gallery/featuregrid/AtlasTimelineGallery.kt');
+  assert.match(timeline, /onRangeDragSelection:\s*\(\(Set<String>\) -> Unit\)\? = null/);
+  assert.match(timeline, /slot\.mediaIndex != range\.anchor\) rangeDragExtended\[0\] = true/);
+  assert.match(timeline, /onEnd\s*=\s*\{[\s\S]*?if \(rangeDragExtended\[0\]\)[\s\S]*?rangeDragSelectionCurrent\?\.invoke\(it\)/);
+  const host = main.slice(main.indexOf('AtlasTimelineGallery('), main.indexOf('AtlasFeatureGrid(', main.indexOf('AtlasTimelineGallery(')));
+  assert.match(host, /onRangeDragSelection\s*=\s*\{ dragUris ->[\s\S]*?accepted\.isCurrentFor\(visible, publishedGallery\.epoch, true\)[\s\S]*?accepted\.uris == dragUris[\s\S]*?completeGesture\(GestureTips\.Kind\.RANGE_SELECT\)/);
+});

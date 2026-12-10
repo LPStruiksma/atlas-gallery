@@ -4884,6 +4884,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             }
                                         }
                                     },
+                                    onRangeDragSelection = { dragUris ->
+                                        val accepted = batchSelection
+                                        if (!batchOperating && galleryAccessCurrent() &&
+                                            accepted != null &&
+                                            accepted.isCurrentFor(visible, publishedGallery.epoch, true) &&
+                                            accepted.uris == dragUris) {
+                                            completeGesture(GestureTips.Kind.RANGE_SELECT)
+                                        }
+                                    },
                                     onDayGroupSelection = {
                                         val accepted = batchSelection
                                         if (!batchOperating && galleryAccessCurrent() &&

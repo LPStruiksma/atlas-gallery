@@ -230,6 +230,8 @@ fun AtlasTimelineGallery(
      * The host starts or replaces its selection holder. Null: no selection.
      */
     onSelectionChange: ((Set<String>) -> Unit)? = null,
+    /** A pointer range drag extended beyond its anchor; ordinary taps never call this. */
+    onRangeDragSelection: ((Set<String>) -> Unit)? = null,
     /** Fired only after the user activates a dated selection header. */
     onDayGroupSelection: (() -> Unit)? = null,
     onMediaToggle: ((MediaRecord) -> Unit)? = null,
@@ -281,11 +283,13 @@ fun AtlasTimelineGallery(
     val originalCurrent by rememberUpdatedState(onOriginalProportionsRequested)
     val selectionCurrent by rememberUpdatedState(selectedMediaUris)
     val selectionChangeCurrent by rememberUpdatedState(onSelectionChange)
+    val rangeDragSelectionCurrent by rememberUpdatedState(onRangeDragSelection)
     val dayGroupSelectionCurrent by rememberUpdatedState(onDayGroupSelection)
     val haptics = LocalHapticFeedback.current
     val frameScope = rememberCoroutineScope()
     // One drag at a time; plain holder, the drag itself is not UI state.
     val dragHolder = remember { arrayOfNulls<DragSelectRange>(1) }
+    val rangeDragExtended = remember { booleanArrayOf(false) }
     val toggleCurrent by rememberUpdatedState(onMediaToggle)
     // Never leave a host holding slots of a timeline that is no longer mounted.
     DisposableEffect(Unit) { onDispose { displayedSlotsSink?.invoke(null) } }
@@ -948,6 +952,7 @@ fun AtlasTimelineGallery(
                                     selectionCurrent.orEmpty()) { items.getOrNull(it)?.uri }
                                     ?: return@start false
                                 dragHolder[0] = range
+                                rangeDragExtended[0] = false
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 sink(range.selection)
                                 true
@@ -957,10 +962,17 @@ fun AtlasTimelineGallery(
                                 val slot = ready.geometry.timeline.slots.getOrNull(slotIndex)
                                     as? TimelineSlot.Media
                                 if (range != null && slot != null) {
+                                    if (slot.mediaIndex != range.anchor) rangeDragExtended[0] = true
                                     selectionChangeCurrent?.invoke(range.extendTo(slot.mediaIndex))
                                 }
                             },
-                            onEnd = { dragHolder[0] = null }
+                            onEnd = {
+                                if (rangeDragExtended[0]) {
+                                    dragHolder[0]?.selection?.let { rangeDragSelectionCurrent?.invoke(it) }
+                                }
+                                dragHolder[0] = null
+                                rangeDragExtended[0] = false
+                            }
                         )
                         // Non-gesture route into original proportions for TalkBack
                         // (Lukas removed the visible button, #494).
