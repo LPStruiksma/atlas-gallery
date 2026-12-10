@@ -151,6 +151,7 @@ object AtlasTokens {
 
     object Radii {
         val Cover = 20.dp
+        val CollectionStrip = 8.dp
         val EmptyVisual = 28.dp
         val Sheet = 28.dp
         val GridTile = 3.dp

@@ -48,7 +48,8 @@ class ParityCaptureContractTest(unittest.TestCase):
             "parity-24-original-ratio-$mode.png",
         ):
             self.assertIn('saveUiEvidence("' + name + '")', remaining_source)
-        self.assertIn('"3 columns"', remaining_source)
+        # BRAND-L8 (#661): the LARGE pinch stop is real-shape day rows.
+        self.assertIn('"Large rows, real shape"', remaining_source)
         self.assertIn('"atlas-ratio-gallery"', remaining_source)
         source = (ROOT / "app/src/androidTest/java/nl/atlas/gallery/"
                   "SystemThemeJourneyTest.kt").read_text(encoding="utf-8")

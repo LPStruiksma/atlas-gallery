@@ -14,6 +14,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,11 +61,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
@@ -378,6 +383,26 @@ private fun StoryTile(story: StoryCard, onClick: () -> Unit) {
 }
 
 /**
+ * Synthetic race-test observer: exposes the very same generation-bound completion
+ * callback used by the photo timer and Media3 EOS. Null in ordinary playback.
+ * A test may retain an outgoing callback to replay a late delivery.
+ */
+internal val LocalStoryCompletionObserver =
+    staticCompositionLocalOf<((() -> Unit) -> Unit)?> { null }
+
+/** UI-thread one-shot gate; consume before asking the host to recompose. */
+internal class StoryMomentTransition {
+    private var active = true
+    fun commit(action: () -> Unit) {
+        if (!active) return
+        active = false
+        action()
+    }
+    fun whileCurrent(action: () -> Unit) { if (active) action() }
+    fun invalidate() { active = false }
+}
+
+/**
  * A photo timer and an inline, single-moment Media3 player share the same deck
  * position. Neither the Player nor its URI is persisted in the story state.
  */
@@ -393,27 +418,72 @@ private fun StoryPlayback(
     modifier: Modifier = Modifier
 ) {
     val item = story.items[index]
-    BackHandler(onBack = onClose)
-    LaunchedEffect(story.key, index, playing) {
+    val generation = remember(story, index, playing) { StoryMomentTransition() }
+    DisposableEffect(generation) { onDispose { generation.invalidate() } }
+    val latestPositionChange by rememberUpdatedState(onPositionChange)
+    val latestClose by rememberUpdatedState(onClose)
+    val latestOpenMedia by rememberUpdatedState(onOpenMedia)
+    val previous: () -> Unit = {
+        if (index > 0) generation.commit { latestPositionChange(index - 1, playing) }
+    }
+    val next: () -> Unit = {
+        generation.commit {
+            if (index < story.items.lastIndex) latestPositionChange(index + 1, playing)
+            else latestClose()
+        }
+    }
+    val close: () -> Unit = { generation.commit { latestClose() } }
+    val complete: () -> Unit = {
+        if (playing) generation.commit {
+            if (index < story.items.lastIndex) latestPositionChange(index + 1, true)
+            else latestPositionChange(index, false)
+        }
+    }
+    val completionObserver = LocalStoryCompletionObserver.current
+    DisposableEffect(generation, completionObserver) {
+        completionObserver?.invoke(complete)
+        onDispose { }
+    }
+    BackHandler(onBack = close)
+    LaunchedEffect(generation) {
         if (playing && !item.isVideo) {
             delay(5_000L)
-            if (index < story.items.lastIndex) onPositionChange(index + 1, true)
-            else onPositionChange(index, false)
+            complete()
+        }
+    }
+    var topBarHeight by remember { mutableStateOf(0) }
+    var bottomBarHeight by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
+    // Media remains full size; the pointer target excludes the entire bars.
+    val tapLayer: @Composable () -> Unit = {
+        if (topBarHeight > 0 && bottomBarHeight > 0) {
+            Box(Modifier.fillMaxSize()
+                .padding(top = with(density) { topBarHeight.toDp() },
+                    bottom = with(density) { bottomBarHeight.toDp() })
+                .testTag("atlas-story-tap-stage")
+                .pointerInput(generation) {
+                    detectTapGestures { point ->
+                        if (point.x < size.width / 3f) previous() else next()
+                    }
+                })
         }
     }
     Surface(modifier.fillMaxSize().testTag("atlas-story-player"), color = Color.Black) {
         Box(Modifier.fillMaxSize()) {
             if (item.isVideo) {
-                StoryVideoStage(
-                    uri = item.uri,
-                    playing = playing,
-                    onPaused = { onPositionChange(index, false) },
-                    onReleased = onVideoPlayerReleased,
-                    onCompleted = {
-                        if (index < story.items.lastIndex) onPositionChange(index + 1, true)
-                        else onPositionChange(index, false)
-                    }
-                )
+                // A repeated URI at another position owns a new player.
+                key(story, index) {
+                    StoryVideoStage(
+                        uri = item.uri,
+                        playing = playing,
+                        onPaused = {
+                            if (playing) generation.commit { latestPositionChange(index, false) }
+                        },
+                        onReleased = onVideoPlayerReleased,
+                        onCompleted = complete,
+                        tapLayer = tapLayer
+                    )
+                }
             } else {
                 // The photo timer has no platform video view. Its Compose host
                 // owns the awake flag only while this slideshow moment plays.
@@ -423,10 +493,12 @@ private fun StoryPlayback(
                     contentDescription = "Moment " + (index + 1) + " of " + story.items.size,
                     contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()
                 )
+                tapLayer()
             }
             // The video surface has no platform controller: the same accessible
             // story controls stay on top of either media kind.
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .onSizeChanged { topBarHeight = it.height }.testTag("atlas-story-top-bar")
                 .background(Color.Black.copy(alpha = 0.68f)).padding(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     story.items.indices.forEach { step ->
@@ -439,7 +511,7 @@ private fun StoryPlayback(
                     Text(story.title, style = MaterialTheme.typography.titleMedium,
                         color = Color.White, modifier = Modifier.weight(1f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    IconButton(onClick = { onPositionChange(index, !playing) },
+                    IconButton(onClick = { generation.commit { latestPositionChange(index, !playing) } },
                         modifier = Modifier.testTag("atlas-story-pause")) {
                         Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             contentDescription = if (item.isVideo) {
@@ -447,35 +519,34 @@ private fun StoryPlayback(
                             } else if (playing) "Pause slideshow" else "Resume slideshow",
                             tint = Color.White)
                     }
-                    IconButton(onClick = onClose,
+                    IconButton(onClick = close,
                         modifier = Modifier.testTag("atlas-story-close")) {
                         Icon(Icons.Filled.Close, contentDescription = "Close story", tint = Color.White)
                     }
                 }
             }
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .onSizeChanged { bottomBarHeight = it.height }.testTag("atlas-story-bottom-bar")
                 .background(Color.Black.copy(alpha = 0.68f)).padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                IconButton(onClick = {
-                    if (index > 0) onPositionChange(index - 1, playing)
-                }, enabled = index > 0, modifier = Modifier.testTag("atlas-story-previous")) {
+                IconButton(onClick = previous, enabled = index > 0, modifier = Modifier.testTag("atlas-story-previous")) {
                     Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous moment", tint = Color.White)
                 }
                 TextButton(onClick = {
                     // The optional Viewer route never leaves a playing video behind.
-                    onPositionChange(index, false)
-                    onOpenMedia(item.uri)
+                    val open = {
+                        latestPositionChange(index, false)
+                        latestOpenMedia(item.uri)
+                    }
+                    if (playing) generation.commit(open) else generation.whileCurrent(open)
                 }, modifier = Modifier.testTag("atlas-story-open-gallery")) {
                     Icon(Icons.Filled.OpenInFull, null, tint = Color.White,
                         modifier = Modifier.size(16.dp))
                     Text(if (item.isVideo) "Open video" else "Open photo", color = Color.White,
                         modifier = Modifier.padding(start = 8.dp))
                 }
-                IconButton(onClick = {
-                    if (index < story.items.lastIndex) onPositionChange(index + 1, playing)
-                    else onClose()
-                }, modifier = Modifier.testTag("atlas-story-next")) {
+                IconButton(onClick = next, modifier = Modifier.testTag("atlas-story-next")) {
                     Icon(Icons.Filled.SkipNext, contentDescription = "Next moment", tint = Color.White)
                 }
             }
@@ -502,7 +573,8 @@ private fun StoryVideoStage(
     playing: Boolean,
     onPaused: () -> Unit,
     onCompleted: () -> Unit,
-    onReleased: () -> Unit
+    onReleased: () -> Unit,
+    tapLayer: @Composable () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -648,6 +720,8 @@ private fun StoryVideoStage(
             Box(Modifier.align(Alignment.TopStart).size(1.dp)
                 .testTag("atlas-story-video-is-playing"))
         }
+        // Above the AndroidView/poster, below the existing retry control.
+        tapLayer()
         if (failed) {
             Column(Modifier.align(Alignment.Center)
                 .background(Color.Black.copy(alpha = 0.86f))

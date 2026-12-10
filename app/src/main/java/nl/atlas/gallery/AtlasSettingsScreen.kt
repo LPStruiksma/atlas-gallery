@@ -97,6 +97,9 @@ internal fun AtlasSettingsScreen(
     onUsageEnabled: (Boolean) -> Unit = {},
     onExportUsage: () -> UsageExportFile.Result = { UsageExportFile.Result.NOTHING_RECORDED },
     onClearUsage: () -> Unit = {},
+    /** BENCH-PHONE-0: runs the speed test (progress: step, steps, label) and returns the report; null hides the row. */
+    onRunSpeedTest: (suspend (progress: (Int, Int, String) -> Unit, stop: () -> Boolean) -> String)? = null,
+    onCopySpeedTest: (String) -> Unit = {},
     /** #675: release notes bundled by the signed release job; null in debug builds. */
     changelog: AtlasChangelog? = LocalContext.current.let { c -> remember(c) { AtlasChangelog.load(c) } }
 ) {
@@ -126,6 +129,37 @@ internal fun AtlasSettingsScreen(
                 throw cancelled
             } catch (_: Exception) {
                 exportFailed = true
+            }
+        }
+    }
+    val speedScope = androidx.compose.runtime.rememberCoroutineScope()
+    var speedJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var speedProgress by remember { mutableStateOf<String?>(null) }
+    var speedReport by remember { mutableStateOf<String?>(null) }
+    var speedFailed by remember { mutableStateOf<String?>(null) }
+    val settingsView = LocalView.current
+    val speedStop = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    fun startSpeedTest(runTest: suspend ((Int, Int, String) -> Unit, () -> Boolean) -> String) {
+        if (speedJob?.isActive == true) return
+        speedStop.set(false)
+        speedReport = null
+        speedFailed = null
+        speedProgress = "Starting…"
+        speedJob = speedScope.launch {
+            settingsView.keepScreenOn = true
+            try {
+                // Cancel is cooperative, so the steps already measured still come back as a report.
+                speedReport = runTest({ step, steps, label ->
+                    if (!speedStop.get()) speedProgress = "Step $step of $steps · $label"
+                }, { speedStop.get() })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                // Raw reason, shown on screen so it can be copied with a screenshot.
+                speedFailed = e.javaClass.simpleName + (e.message?.let { ": $it" } ?: "")
+            } finally {
+                settingsView.keepScreenOn = false
+                speedProgress = null
             }
         }
     }
@@ -180,6 +214,33 @@ internal fun AtlasSettingsScreen(
             if (aiEditOpen) AiEditSettingsDialog(onClose = { aiEditOpen = false })
         }
         SettingsGroup("Advanced", "atlas-settings-advanced-group") {
+            if (onRunSpeedTest != null) {
+                val running = speedJob?.isActive == true
+                SettingsActionRow("Run speed test", "atlas-settings-speed-test",
+                    onClick = if (running) null else ({ startSpeedTest(onRunSpeedTest) }),
+                    value = speedProgress ?: if (speedReport != null) "Done · tap to run again"
+                        else "About 1–3 minutes · keep Atlas open")
+                if (running) {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                            .testTag("atlas-settings-speed-test-progress"))
+                    TextButton(onClick = { speedStop.set(true); speedProgress = "Stopping after this round…" },
+                        modifier = Modifier.testTag("atlas-settings-speed-test-cancel")) { Text("Cancel") }
+                }
+                speedFailed?.let {
+                    Text("Speed test stopped: $it", Modifier.fillMaxWidth().padding(12.dp)
+                        .testTag("atlas-settings-speed-test-failed"),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                speedReport?.let { report ->
+                    Text(report, Modifier.fillMaxWidth().padding(12.dp)
+                        .testTag("atlas-settings-speed-test-report"),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 14, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = { onCopySpeedTest(report) },
+                        modifier = Modifier.testTag("atlas-settings-speed-test-copy")) { Text("Copy result") }
+                }
+            }
             SettingsActionRow("Advanced options", "atlas-settings-advanced",
                 onClick = { advanced = !advanced }, value = if (advanced) "Hide" else "Show")
             if (advanced) {
@@ -208,6 +269,8 @@ internal fun AtlasSettingsScreen(
                             .testTag("atlas-perf-actions-heading"),
                         style = MaterialTheme.typography.titleSmall)
                     actions.forEach { SettingsMetricRow(it) }
+                    remember(performanceReadVersion) { PerformanceReport.swap(performance) }
+                        .forEach { SettingsMetricRow(it) }
                 }
                 SettingsActionRow("Diagnostics", "atlas-settings-diagnostics", onDiagnostics)
                 SettingsActionRow("Last crash", "atlas-settings-last-crash",
@@ -378,9 +441,10 @@ private fun SettingsGroup(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(heading, Modifier.padding(start = 10.dp),
-            style = MaterialTheme.typography.titleMedium)
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface)
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             content = content
@@ -397,7 +461,7 @@ private fun SettingsActionRow(
     enabled: Boolean = true
 ) {
     SettingsRowLayout(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .then(if (enabled) Modifier else Modifier.alpha(0.5f))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .testTag(tag),

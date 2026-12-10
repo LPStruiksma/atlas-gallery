@@ -1,13 +1,17 @@
 package nl.atlas.gallery.featureorganization
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -24,6 +28,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.featuredesign.AtlasTokens
 import kotlinx.coroutines.delay
 
 /** How long a selection result stays up before the accessibility adjustment. */
@@ -34,15 +39,20 @@ data class SelectionResultMessage(
     val text: String,
     val duration: SelectionResultDuration,
     val generation: Long,
-    val shownAtMillis: Long
+    val shownAtMillis: Long,
+    /** ORG-2 (#1568): Undo for album changes, which have an exact inverse. Never saved across recreation. */
+    val action: SelectionResultAction? = null
 )
+
+/** One button on a result. Only offered where the inverse is real and tested. */
+class SelectionResultAction(val label: String, val testTag: String, val onClick: () -> Unit)
 
 /**
  * #365 DESIGN-10c: the single, replace-only queue for selection batch results
  * (Trash, Copy/Move, Share, Favourite). A new result replaces the visible one
  * at once and restarts its timer; there is never a queue or a second message.
- * Results are statements of what already happened: there is no action and no
- * Undo, because none of these operations has a tested inverse in ATLAS.
+ * Results are statements of what already happened. File operations carry no
+ * Undo (no tested inverse); album list changes (ORG-2) carry an exact Undo.
  */
 @Stable
 class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() / 1_000_000L }) {
@@ -77,9 +87,13 @@ class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() 
         private set
     private var lastGeneration = 0L
 
-    fun show(text: String, duration: SelectionResultDuration = SelectionResultDuration.LONG) {
+    fun show(
+        text: String,
+        duration: SelectionResultDuration = SelectionResultDuration.LONG,
+        action: SelectionResultAction? = null
+    ) {
         require(text.isNotBlank()) { "A selection result needs text" }
-        current = SelectionResultMessage(text, duration, ++lastGeneration, now())
+        current = SelectionResultMessage(text, duration, ++lastGeneration, now(), action)
     }
 
     /** Clears [generation] only: an older timer never removes a newer result. */
@@ -101,6 +115,8 @@ class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() 
  */
 val SelectionResultBarClearance = 6.dp
 val SelectionResultMaxWidth = 352.dp
+/** Quiet Frame v3: 22 dp for secondary surfaces. */
+val SelectionResultCornerRadius = 22.dp
 private val SelectionResultSideMargin = 16.dp
 
 /** Goes in the app Scaffold's `snackbarHost` slot; draws nothing while there is no result. */
@@ -112,7 +128,7 @@ fun SelectionResultSnackbarHost(messages: SelectionResultMessages, modifier: Mod
         // TalkBack users get Android's recommended (longer) reading time.
         val timeout = accessibility?.calculateRecommendedTimeoutMillis(
             message.duration.millis, containsIcons = false, containsText = true,
-            containsControls = false) ?: message.duration.millis
+            containsControls = message.action != null) ?: message.duration.millis
         delay(messages.remainingMillis(message, timeout))
         messages.dismiss(message.generation)
     }
@@ -126,20 +142,39 @@ fun SelectionResultSnackbarHost(messages: SelectionResultMessages, modifier: Mod
             modifier = Modifier.widthIn(max = SelectionResultMaxWidth)
                 .testTag("atlas-selection-result")
                 .semantics { liveRegion = LiveRegionMode.Polite },
-            // One UI: a fully rounded, compact inverse-surface message.
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.inverseSurface,
-            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-            shadowElevation = 6.dp
+            // BRAND-V10 (#794, Quiet Frame v3): a quiet 22 dp mist secondary surface with ink
+            // text and the one lapis text action, replacing the off-palette inverse surface.
+            // A low shadow keeps it apart from photos and the white ground; it never blocks.
+            shape = RoundedCornerShape(SelectionResultCornerRadius),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = 0.dp,
+            shadowElevation = 3.dp
         ) {
-            // Wraps instead of ellipsizing: a cut-off partial result could read as a full success.
-            Text(
-                message.text,
-                Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
-                    .testTag("atlas-selection-result-text"),
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Wraps instead of ellipsizing: a cut-off partial result could read as a full success.
+                Text(
+                    message.text,
+                    Modifier.weight(1f, fill = false)
+                        .padding(start = 20.dp, end = if (message.action == null) 20.dp else 4.dp, top = 14.dp,
+                            bottom = 14.dp)
+                        .testTag("atlas-selection-result-text"),
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = if (message.action == null) TextAlign.Center else TextAlign.Start
+                )
+                message.action?.let { action ->
+                    TextButton(
+                        onClick = { messages.dismiss(message.generation); action.onClick() },
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.primary),
+                        // The node itself is 48 dp; Material's TextButton node is only 40 dp tall.
+                        modifier = Modifier.padding(end = 4.dp)
+                            .heightIn(min = AtlasTokens.Spacing.MinimumTarget)
+                            .widthIn(min = AtlasTokens.Spacing.MinimumTarget)
+                            .testTag(action.testTag)
+                    ) { Text(action.label) }
+                }
+            }
         }
     }
 }

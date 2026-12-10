@@ -126,6 +126,9 @@ class PeopleVisualResumeRetentionTest {
                     base.evaluate() // the method skips itself without touching fixtures
                     return
                 }
+                // Each active phase owns its worker registration. The app
+                // singleton and the worker provider are independent globals.
+                PeopleScanWorkRuntime.clear()
                 try {
                     when {
                         resumeTest -> {
@@ -143,14 +146,29 @@ class PeopleVisualResumeRetentionTest {
                     }
                     base.evaluate()
                 } finally {
-                    PeopleDiscoveryHost.replaceAppForTest(null)
+                    // The inner Activity rule has torn down Compose and its
+                    // jobs. Our scheduler never enqueues work; explicit batches
+                    // are joined synchronously. Do not pause/revoke the persisted
+                    // grant-loss seed: the next process needs its saved opt-in.
                     PeopleScanWorkRuntime.clear()
-                    runCatching { faces?.close() }
-                    runCatching { visual?.close() }
-                    if (resumeTest) {
-                        disposable.forEach { runCatching { target.contentResolver.delete(it, null, null) } }
-                        clearChoices()
-                        root.deleteRecursively()
+                    PeopleDiscoveryHost.replaceAppForTest(null)
+                    try {
+                        faces?.close()
+                    } finally {
+                        try {
+                            visual?.close()
+                        } finally {
+                            if (resumeTest) {
+                                disposable.forEach {
+                                    runCatching { target.contentResolver.delete(it, null, null) }
+                                        .onFailure { error -> Log.e(TAG, "fixture media cleanup failed", error) }
+                                }
+                                clearChoices()
+                                assertTrue("resume fixture directory removed", root.deleteRecursively())
+                            }
+                            assertTrue("resume fixture cleanup left a worker provider",
+                                !PeopleScanWorkRuntime.installed())
+                        }
                     }
                 }
             }
@@ -224,8 +242,8 @@ class PeopleVisualResumeRetentionTest {
     private fun installHost() {
         root.mkdirs()
         val faceStore = FaceIndexStore(dbContext(File(root, "faces.db")))
-        val visualStore = VisualIndexStore(dbContext(File(root, "visual.db")))
         faces = faceStore
+        val visualStore = VisualIndexStore(dbContext(File(root, "visual.db")))
         visual = visualStore
         host = PeopleDiscoveryHost(
             store = faceStore,
@@ -360,13 +378,22 @@ class PeopleVisualResumeRetentionTest {
     private fun drainScan(): String {
         var drained: String? = null
         var batches = 0
-        // Each poll runs one bounded batch; the wait ends on the outcome.
-        compose.awaitThat("synthetic face and visual scans drained", timeoutMs = 120_000L) {
+        val fixtureStore = requireNotNull(faces)
+        val fixtureHost = requireNotNull(host)
+        // Discover faces starts on Dispatchers.IO. Wait for THIS host's
+        // committed epoch and actual provider acquisition before any batch.
+        // A non-null predecessor provider is not readiness.
+        compose.awaitThat("synthetic face and visual scans drained in current fixture epoch",
+            timeoutMs = 120_000L) {
+            val before = committedPeopleFixtureWorkerEpoch(target, fixtureStore, fixtureHost)
+                ?: return@awaitThat false
             check(++batches <= 2_000) { "scan failed to reach a stable epoch" }
-            val before = PeopleScanWorkRuntime.acquire(target)?.use { it.epoch }
+            if (batches == 1) Log.i(TAG, "event=worker_fixture_ready " +
+                "pid=${android.os.Process.myPid()} committed_epoch_match=true " +
+                "elapsed_ms=${SystemClock.elapsedRealtime()}")
             val result = runBlocking { runPeopleScanBatch(target) { false } }
-            if (before != null && result?.stop == FaceBatchStop.NO_PENDING &&
-                PeopleScanWorkRuntime.acquire(target)?.use { it.epoch } == before) {
+            if (result?.stop == FaceBatchStop.NO_PENDING &&
+                committedPeopleFixtureWorkerEpoch(target, fixtureStore, fixtureHost) == before) {
                 val progress = faces?.progress(before)
                 val visualEpoch = choices.loadPublishedVisual()?.epoch
                 val visualQueued = visualEpoch?.let { visual?.progress(it) }
@@ -462,7 +489,7 @@ class PeopleVisualResumeRetentionTest {
         compose.onNodeWithTag("atlas-nav-photos").performClick()
         compose.awaitThat("$label Photos grid", timeoutMs = 60_000L) { has("atlas-timeline-grid") }
         compose.onNodeWithTag("atlas-first-scan").assertDoesNotExist()
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection()
         compose.awaitThat("$label Albums first frame", timeoutMs = 60_000L) { has("atlas-album-card") }
         compose.openPeopleSection()
         compose.awaitThat("$label People again", timeoutMs = 60_000L) { has("atlas-native-person-album") }

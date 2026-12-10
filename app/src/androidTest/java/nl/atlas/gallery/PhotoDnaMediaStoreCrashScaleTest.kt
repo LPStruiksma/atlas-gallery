@@ -66,7 +66,7 @@ class PhotoDnaMediaStoreCrashScaleTest {
         val crashBefore = LastCrashRecorder.read(context)
         val started = SystemClock.elapsedRealtime()
         compose.awaitThat("Albums nav", STEP_TIMEOUT_MS) { exists("atlas-nav-albums") }
-        compose.onNodeWithTag("atlas-nav-albums").performClick()
+        compose.openAlbumsSection(STEP_TIMEOUT_MS)
         logAlbumsUiState("albums-selected")
         // A header also exists during the initial loading state. Opening its
         // menu there races the transition to the loaded grid and can lose the

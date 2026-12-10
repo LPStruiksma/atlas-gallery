@@ -13,6 +13,7 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import nl.atlas.gallery.featuregrid.LARGER_TILES_ACTION
@@ -193,6 +194,7 @@ class SelectionModeJourneyTest {
         compose.onNodeWithTag("atlas-timeline-media-${ids[1]}").assertExists()
         compose.onNodeWithTag("atlas-timeline-media-${ids[0]}").assertIsSelected()
         saveUiEvidence("selection-959-drag-held.png")
+        compose.onNodeWithTag("pictures-atlas-months").assertDoesNotExist()
         compose.onNodeWithTag("atlas-timeline-grid").performTouchInput {
             val start = from + Offset(1f, 0f)
             val steps = 12
@@ -205,6 +207,7 @@ class SelectionModeJourneyTest {
         waitFor(hasTestTag("atlas-selection-count") and hasText("6 selected"))
         compose.waitForIdle()
         saveUiEvidence("selection-959-drag-range.png")
+        compose.onNodeWithTag("pictures-atlas-months").assertDoesNotExist()
         fun assertTile(id: Long, selected: Boolean) {
             val tag = "atlas-timeline-media-$id"
             compose.onNodeWithTag("atlas-timeline-grid").performScrollToNode(hasTestTag(tag))
@@ -230,8 +233,14 @@ class SelectionModeJourneyTest {
             .config[SemanticsActions.CustomActions]
         compose.runOnIdle { actions.first { it.label == ORIGINAL_PROPORTIONS_ACTION }.action() }
         fun tile(id: Long) = "atlas-ratio-media-$id-photo"
-        waitFor(hasTestTag(tile(ids[0])))
+        // ORIGINAL opens centred on the timeline's focal photo, so ids[0] may be off screen.
+        waitFor(hasTestTag("atlas-ratio-gallery"))
         compose.waitForIdle()
+        // BRAND-L8 (#661): ORIGINAL shows one photo per row. The drag below needs
+        // four photos on screen, so it runs one day stop down, on LARGE rows
+        // (four of these square fixtures per row).
+        check(runGridAction("atlas-ratio-gallery", SMALLER_TILES_ACTION))
+        awaitLargeDayRows(::tile, ids)
 
         // 1. A plain long press selects that photo; the bars swap like on the square grid.
         compose.onNodeWithTag(tile(ids[1])).performTouchInput { longClick() }
@@ -287,9 +296,9 @@ class SelectionModeJourneyTest {
     /**
      * Lukas 2026-11-22: long-press selected only at the original-proportions
      * level. Every Photos layout and zoom level must start selection with a
-     * still long press and extend it with a drag: the timeline at all five
-     * levels (3, 4, 7, 12 and 28 columns), original rows, and the plain grid
-     * (timeline off) at its three levels.
+     * still long press and extend it with a drag: the timeline squares (4, 7,
+     * 12 and 28 columns), the real-shape day rows (BRAND-L8: MEDIUM and LARGE),
+     * and the plain grid (timeline off) at its three levels.
      */
     @Test fun longPressAndDragSelectInEveryGridModeAndZoomLevel() {
         val ids = fixtures.ids
@@ -298,10 +307,9 @@ class SelectionModeJourneyTest {
         compose.waitForIdle()
         fun timelineTile(id: Long) = "atlas-timeline-media-$id"
 
-        // Timeline: start at the largest tiles, then step down through every level.
-        var larger = 0
-        while (runGridAction("atlas-timeline-grid", LARGER_TILES_ACTION)) larger++
-        val levels = listOf("timeline-3", "timeline-4", "timeline-7", "timeline-12", "timeline-28")
+        // Timeline squares: the remembered 4 columns, then 7, 12 and 28 (BRAND-L8:
+        // a step up from 7 columns reaches the real-shape day rows, not squares).
+        val levels = listOf("timeline-4", "timeline-7", "timeline-12", "timeline-28")
         levels.forEachIndexed { i, level ->
             assertSelects(level, "atlas-timeline-grid", ::timelineTile)
             if (i < levels.lastIndex) {
@@ -310,15 +318,19 @@ class SelectionModeJourneyTest {
                 }
             }
         }
-        // Back to the level this test found (the density is remembered).
-        repeat(levels.size - 1 - larger) {
-            check(runGridAction("atlas-timeline-grid", LARGER_TILES_ACTION))
-        }
+        repeat(2) { check(runGridAction("atlas-timeline-grid", LARGER_TILES_ACTION)) }
         waitFor(hasTestTag(timelineTile(ids[3])))
 
-        // Original rows, entered from the timeline.
-        check(runGridAction("atlas-timeline-grid", ORIGINAL_PROPORTIONS_ACTION))
-        assertSelects("original", "atlas-ratio-gallery") { "atlas-ratio-media-$it-photo" }
+        // Real-shape day rows, entered from 7 columns: MEDIUM, then LARGE.
+        fun ratioTile(id: Long) = "atlas-ratio-media-$id-photo"
+        check(runGridAction("atlas-timeline-grid", LARGER_TILES_ACTION))
+        waitFor(hasTestTag("atlas-ratio-gallery") and SemanticsMatcher.expectValue(
+            SemanticsProperties.StateDescription, "Medium rows, real shape"))
+        waitFor(hasTestTag(ratioTile(ids[3])))
+        assertSelects("day-medium", "atlas-ratio-gallery", ::ratioTile)
+        check(runGridAction("atlas-ratio-gallery", LARGER_TILES_ACTION))
+        awaitLargeDayRows(::ratioTile, ids)
+        assertSelects("day-large", "atlas-ratio-gallery", ::ratioTile)
 
         // Plain grid (timeline off) at Large, Medium and Small. From original
         // rows the toggle returns to the timeline; a second one turns it off.
@@ -337,8 +349,24 @@ class SelectionModeJourneyTest {
             compose.waitForIdle()
             assertSelects("plain-$columns", "atlas-feature-grid") { "atlas-grid-media-$it-photo" }
         }
-        // The plain grid remembers its level: leave it at the default.
+        // The plain grid remembers its level (shared with the timeline): leave it at the default.
         compose.tap(hasTestTag("atlas-grid-density-4"))
+        compose.waitForIdle()
+    }
+
+    /** BRAND-L8: LARGE day rows are planned once the first four squares share a row. */
+    private fun awaitLargeDayRows(tile: (Long) -> String, ids: List<Long>) {
+        waitFor(hasTestTag("atlas-ratio-gallery") and SemanticsMatcher.expectValue(
+            SemanticsProperties.StateDescription, "Large rows, real shape"))
+        compose.waitForIdle()
+        compose.onNodeWithTag("atlas-ratio-gallery").performScrollToNode(hasTestTag(tile(ids[0])))
+        compose.waitUntil(30_000L) {
+            val tops = (0..3).map { i ->
+                compose.onAllNodes(hasTestTag(tile(ids[i]))).fetchSemanticsNodes()
+                    .firstOrNull()?.boundsInRoot?.top
+            }
+            tops.all { it != null && kotlin.math.abs(it - tops[0]!!) < 1f }
+        }
         compose.waitForIdle()
     }
 
@@ -446,6 +474,12 @@ private class SelectionFixtures : TestRule {
                 // This selection contract requires chronological day groups.
                 target.getSharedPreferences("atlas_media_sort", android.content.Context.MODE_PRIVATE)
                     .edit().clear().commit()
+                // The first three journeys use four-column day headers and
+                // the all-level journey explicitly starts at timeline-4.
+                // Do not inherit a prior Pictures journey's seven-column month
+                // grouping (or a previous test's terminal zoom).
+                check(target.getSharedPreferences("atlas_featuregrid_density", android.content.Context.MODE_PRIVATE)
+                    .edit().putInt("photos", 4).commit()) { "Could not set selection fixture to four columns" }
                 clearGalleryInventoryCacheForTest(target)
                 try {
                     insertAll(target)

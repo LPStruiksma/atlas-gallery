@@ -1,0 +1,14 @@
+story-tap-1288-photo-before-light
+story-tap-1288-photo-after-light
+story-tap-1288-video-playing-light
+story-tap-1288-video-paused-light
+story-tap-1288-first-left-light
+story-tap-1288-last-before-light
+story-tap-1288-last-exit-light
+story-tap-1288-photo-before-dark
+story-tap-1288-photo-after-dark
+story-tap-1288-video-playing-dark
+story-tap-1288-video-paused-dark
+story-tap-1288-first-left-dark
+story-tap-1288-last-before-dark
+story-tap-1288-last-exit-dark

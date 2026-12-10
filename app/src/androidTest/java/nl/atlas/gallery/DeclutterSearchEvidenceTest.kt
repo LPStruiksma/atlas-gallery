@@ -35,6 +35,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.featuresearch.hostWindowGeometry
 import nl.atlas.gallery.testkit.awaitKeyboardShown
 import nl.atlas.gallery.testkit.awaitWindowSettled
 import nl.atlas.gallery.testkit.onMainThread
@@ -93,7 +94,7 @@ class DeclutterSearchEvidenceTest {
             capture("declutter-341-E-swipe-search-$theme.png")
             rule.onNodeWithTag("atlas-declutter-search-show-staged").performClick()
             rule.awaitThat("review list") { rule.exists(hasTestTag("atlas-declutter-trash")) }
-            rule.onNodeWithText("Review staged files").assertExists()
+            rule.onNodeWithText("$STAGED set aside").assertExists()
 
             // B: expanded, This screen selected, staged rows still visible below.
             rule.onNodeWithTag("atlas-search-scope-screen").assertIsSelected()
@@ -102,21 +103,21 @@ class DeclutterSearchEvidenceTest {
                 .fetchSemanticsNodes().size)
             capture("declutter-341-B-expanded-$theme.png")
 
-            // C: typing filters the staged list only; Move still counts all of them.
+            // C: typing filters the staged list only; Delete still counts all of them.
             rule.typeInSearchPanel("beach")
             rule.awaitThat("two beach rows") {
                 rule.onAllNodesWithTag("atlas-declutter-thumbnail")
                     .fetchSemanticsNodes().size == 2
             }
             rule.onNodeWithTag("atlas-declutter-trash")
-                .assertTextContains("Move $STAGED to Android Trash", substring = true)
+                .assertTextContains("Delete $STAGED", substring = true)
             rule.assertTagsAboveIme(listOf("atlas-declutter-trash"))
             capture("declutter-341-C-keyboard-$theme.png")
 
             // D1: Whole library with staged choices asks first; Stay keeps everything.
             rule.onNodeWithTag("atlas-search-scope-library").performClick()
             rule.awaitThat("leave dialog") { rule.exists(hasTestTag("atlas-declutter-leave-dialog")) }
-            rule.onNodeWithText("Your $STAGED staged choices will be cleared", substring = true)
+            rule.onNodeWithText("Your $STAGED set-aside choices will be lost", substring = true)
                 .assertExists()
             capture("declutter-341-D1-confirm-$theme.png")
             rule.onNodeWithTag("atlas-declutter-leave-stay").performClick()
@@ -124,7 +125,7 @@ class DeclutterSearchEvidenceTest {
             rule.onNodeWithTag("atlas-search-scope-screen").assertIsSelected()
             assertEquals("Stay must not leave Declutter", 0, left)
 
-            // S2: no match; the filter is a view, Move still says all staged.
+            // S2: no match; the filter is a view, Delete still counts all staged.
             rule.onNodeWithTag("atlas-scoped-search-field").performTextClearance()
             rule.onNodeWithTag("atlas-scoped-search-field").performTextInput("zzz")
             rule.hidePanelKeyboard()
@@ -132,7 +133,7 @@ class DeclutterSearchEvidenceTest {
             rule.onNodeWithText("No matching staged files").assertExists()
             rule.onNodeWithText("Clear the search to see all $STAGED.").assertExists()
             rule.onNodeWithTag("atlas-declutter-trash")
-                .assertTextContains("Move $STAGED to Android Trash", substring = true)
+                .assertTextContains("Delete $STAGED", substring = true)
             capture("declutter-341-S2-no-match-$theme.png")
 
             // Close clears the query and collapses the panel; back to swiping.
@@ -178,10 +179,26 @@ class DeclutterSearchLandscapeEvidenceTest {
         .outerRule(KeyboardRule(TestKeyboard.Fixed, fixedHeightPx = 518))
         .around(S24DisplayRule()).around(rule)
 
-    @Test fun landscapeKeyboardKeepsEveryControlAboveTheIme() =
+    /** The host window resizes above the keyboard (the app's screens). */
+    @Suppress("DEPRECATION")
+    @Test fun landscapeKeyboardKeepsEveryControlAboveTheIme() = landscapeJourney(
+        android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE, captureSuffix = "")
+
+    /**
+     * #1318: the same journey with a host that does not resize for the
+     * keyboard (ADJUST_NOTHING), the controlled form of the lost resize seen on
+     * CI (host 2080x1012, raw IME 518). The panel and Delete must still clear the
+     * real keyboard by physical overlap, with the same six-control assertions.
+     */
+    @Test fun landscapeKeyboardWithUnresizedHostKeepsEveryControlAboveTheIme() = landscapeJourney(
+        android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING,
+        captureSuffix = "-unresized")
+
+    private fun landscapeJourney(softInputMode: Int, captureSuffix: String) =
         fileDeck("Pictures/ATLAS-Declutter-341L/") { deck ->
             var dark by mutableStateOf(false)
             var left = 0
+            var previousSoftInputMode: Int? = null
             // Rotate, then recreate explicitly so the Activity starts in landscape,
             // as PersonPageJourneyTest does (an earlier wm-size swap broke a later
             // album test in the same shard). Restored to portrait in finally.
@@ -190,11 +207,11 @@ class DeclutterSearchLandscapeEvidenceTest {
             try {
             rule.activityRule.scenario.recreate()
             rule.activityRule.scenario.onActivity { activity ->
-                // Deterministic keyboard insets: the app's screens resize for the
-                // IME; a recreated bare test Activity may otherwise pan instead.
-                @Suppress("DEPRECATION")
-                activity.window.setSoftInputMode(
-                    android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                // Deterministic keyboard insets: an explicit soft-input mode, so
+                // a recreated bare test Activity does not pick its own. Restored
+                // in finally.
+                previousSoftInputMode = activity.window.attributes.softInputMode
+                activity.window.setSoftInputMode(softInputMode)
                 activity.setContent {
                     AtlasGalleryTheme(dark = dark) {
                         DeclutterScreen("Pictures/ATLAS-Declutter-341L/", deck,
@@ -227,7 +244,7 @@ class DeclutterSearchLandscapeEvidenceTest {
                         rule.exists(hasTestTag("atlas-search-single-row"))
                     }
                 } catch (failure: AssertionError) {
-                    val state = landscapeImeReport(automation)
+                    val state = "softInputMode=$softInputMode; " + landscapeImeReport(automation)
                     Log.e("ATLAS_EVIDENCE", "declutter-781 landscape IME timeout: $state")
                     throw AssertionError("${failure.message}; IME/window trace: $state", failure)
                 }
@@ -236,19 +253,19 @@ class DeclutterSearchLandscapeEvidenceTest {
                 // enabled >=48dp target; a one-pixel blue sliver is not enough.
                 val move = rule.onNodeWithTag("atlas-declutter-trash").assertExists()
                     .assertIsEnabled()
-                    .assertTextContains("Move 3 to Android Trash…")
+                    .assertTextContains("Delete 3")
                 val buttonNode = move.fetchSemanticsNode()
                 val labelNode = rule.onNodeWithText(
-                    "Move 3 to Android Trash…", useUnmergedTree = true
+                    "Delete 3", useUnmergedTree = true
                 ).fetchSemanticsNode()
                 val minHeightPx = 48f * rule.activity.resources.displayMetrics.density
-                assertTrue("Move height ${buttonNode.size.height}px, expected >= ${minHeightPx}px",
+                assertTrue("Delete height ${buttonNode.size.height}px, expected >= ${minHeightPx}px",
                     buttonNode.size.height + 1 >= minHeightPx) // allow <=1px rounding
-                assertTrue("Move label has no laid-out glyph bounds", labelNode.size.height > 0 &&
+                assertTrue("Delete label has no laid-out glyph bounds", labelNode.size.height > 0 &&
                     labelNode.size.width > 0)
                 val buttonBounds = buttonNode.boundsInWindow
                 val labelBounds = labelNode.boundsInWindow
-                assertTrue("Move label outside its tappable button: $labelBounds vs $buttonBounds",
+                assertTrue("Delete label outside its tappable button: $labelBounds vs $buttonBounds",
                     labelBounds.top >= buttonBounds.top && labelBounds.bottom <= buttonBounds.bottom &&
                     labelBounds.left >= buttonBounds.left && labelBounds.right <= buttonBounds.right)
                 val controls = listOf("atlas-scoped-search-field",
@@ -261,7 +278,14 @@ class DeclutterSearchLandscapeEvidenceTest {
                     assertTrue("$tag has an empty touch target", node.size.width > 0 && node.size.height > 0)
                 }
                 rule.assertTagsAboveIme(controls)
-                saveUiEvidence("declutter-341-L-landscape-keyboard-$theme.png")
+                // #1318: the counted Delete label must also be visible, not
+                // under the search popup (frame L keeps them apart).
+                val popup = rule.screenBoundsOf("atlas-search-expanded")
+                val moveOnScreen = rule.screenBoundsOf("atlas-declutter-trash")
+                Log.i("ATLAS_EVIDENCE", "declutter-1318 popup=$popup move=$moveOnScreen softInputMode=$softInputMode")
+                assertTrue("Delete $moveOnScreen is under the search popup $popup",
+                    moveOnScreen.top >= popup.bottom || !Rect.intersects(popup, moveOnScreen))
+                saveUiEvidence("declutter-341-L-landscape-keyboard$captureSuffix-$theme.png")
 
                 // Whole library is reachable with the keyboard still up.
                 rule.onNodeWithTag("atlas-search-scope-library").performClick()
@@ -282,6 +306,13 @@ class DeclutterSearchLandscapeEvidenceTest {
             }
             rule.runOnIdle { assertEquals(0, left) }
             } finally {
+                previousSoftInputMode?.let { mode ->
+                    runCatching {
+                        rule.activityRule.scenario.onActivity { it.window.setSoftInputMode(mode) }
+                    }.onFailure {
+                        Log.e("ATLAS_EVIDENCE", "declutter-1318 soft-input restore failed: $it", it)
+                    }
+                }
                 automation.setRotation(UiAutomation.ROTATION_FREEZE_0)
                 automation.setRotation(UiAutomation.ROTATION_UNFREEZE)
             }
@@ -298,8 +329,17 @@ class DeclutterSearchLandscapeEvidenceTest {
         val roots = rule.rootViews().mapIndexed { i, view ->
             val state = onMainThread {
                 val inset = view.rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom
+                val origin = IntArray(2).also { view.getLocationOnScreen(it) }
+                val root = view.rootView
+                val rootOrigin = IntArray(2).also { root.getLocationOnScreen(it) }
+                // #1318: the geometry the product reads (window frame, keyboard top, overlap).
+                val geometry = view.hostWindowGeometry()
                 "#$i attached=${view.isAttachedToWindow} focus=${view.hasWindowFocus()} " +
-                    "size=${view.width}x${view.height} imeBottom=$inset"
+                    "size=${view.width}x${view.height} imeBottom=$inset " +
+                    "origin=${origin[0]},${origin[1]} " +
+                    "frame=${rootOrigin[0]},${rootOrigin[1]} ${root.width}x${root.height} " +
+                    "imeTopOnScreen=${geometry.imeTopOnScreen} obscured=${geometry.keyboardObscuredPx} " +
+                    "softInputMode=${(root.layoutParams as? android.view.WindowManager.LayoutParams)?.softInputMode}"
             }
             state
         }
@@ -422,6 +462,16 @@ internal fun fileDeck(folder: String, body: (List<MediaRecord>) -> Unit) {
     } finally {
         dir.deleteRecursively()
     }
+}
+
+/** Screen bounds of the node tagged [tag], through its own window's origin (popup or host). */
+internal fun ComposeTestRule.screenBoundsOf(tag: String): Rect {
+    val node = onNodeWithTag(tag).fetchSemanticsNode("no node tagged $tag")
+    val view = (node.root as ViewRootForTest).view
+    val origin = onMainThread { IntArray(2).also { view.getLocationOnScreen(it) } }
+    val left = origin[0] + node.positionInWindow.x.toInt()
+    val top = origin[1] + node.positionInWindow.y.toInt()
+    return Rect(left, top, left + node.size.width, top + node.size.height)
 }
 
 /**

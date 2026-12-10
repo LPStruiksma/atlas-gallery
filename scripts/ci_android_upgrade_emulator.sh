@@ -91,24 +91,177 @@ capture_albums_grid() {
 }
 
 
-# #588: the emulator-ui job runs as shards. Shard 0 also runs the upgrade
-# phases; every shard runs its share of the instrumented suite.
+# #989: the normal dispatch separates standalone proofs from the suite.
+# Default all preserves legacy callers, including the signer recovery lane.
 # #591: synthetic signer-mismatch recovery is one indivisible, stateful
 # upgrade/restore sequence; only the independent UI suite may be sharded.
 SHARD_INDEX="${ATLAS_SHARD_INDEX:-0}"
 SHARD_COUNT="${ATLAS_SHARD_COUNT:-1}"
 RECOVERY_ONLY="${ATLAS_RECOVERY_ONLY:-0}"
+PHASES="${ATLAS_PHASES:-all}"
 [[ "$SHARD_COUNT" =~ ^[1-9]$ && "$SHARD_INDEX" =~ ^[0-9]$ && "$SHARD_INDEX" -lt "$SHARD_COUNT" ]] || {
   echo "::error::Bad shard ${SHARD_INDEX}/${SHARD_COUNT}"; exit 1;
 }
-echo "Emulator shard $((SHARD_INDEX + 1)) of $SHARD_COUNT"
+case "$PHASES" in
+  all|suite|upgrade) ;;
+  *) echo "::error::Bad ATLAS_PHASES: $PHASES"; exit 1 ;;
+esac
+if [[ "$PHASES" == "upgrade" && "$SHARD_COUNT" != "1" ]]; then
+  echo "::error::Upgrade proofs must run unsharded"; exit 1
+fi
+if [[ "$PHASES" != "all" && ( "${ATLAS_SYNTHETIC_MISMATCH:-0}" == "1" || "$RECOVERY_ONLY" == "1" ) ]]; then
+  echo "::error::Signer recovery requires the legacy all phase"; exit 1
+fi
+run_upgrade=0
+run_suite=0
+run_paired=0
+if [[ "$PHASES" == "upgrade" || ( "$PHASES" == "all" && "$SHARD_INDEX" == "0" ) ]]; then run_upgrade=1; fi
+if [[ "$PHASES" != "upgrade" ]]; then run_suite=1; fi
+if [[ "$PHASES" == "upgrade" || ( "$PHASES" == "all" && ( "$SHARD_INDEX" == "1" || "$SHARD_COUNT" == "1" ) ) ]]; then run_paired=1; fi
+echo "Emulator phase $PHASES, shard $((SHARD_INDEX + 1)) of $SHARD_COUNT"
+# Diagnostic-only branches run their opt-in tests on suite shards, not here.
+if [[ "$PHASES" == "upgrade" && ( -f scripts/ci-opt-in/thumbnail-fling || -f scripts/ci-opt-in/stress-classes ) ]]; then
+  echo "NOTICE: opt-in diagnostic head; standalone proofs skipped on purpose"
+  exit 0
+fi
+
+# #1110: a "Launcher3 isn't responding" dialog can already be on screen when
+# this script starts (first seen 2.6 s into the first test of run 46181709309,
+# before any ATLAS code ran). Pressing Wait kept the launcher's stuck input
+# event alive: the dialog came back about every 6 s, 108 times in that shard,
+# and took focus from the keyboard, the share sheet and real injected touches.
+# So: (1) tell Android not to show error dialogs here. It then ends a process
+# that stops answering instead of asking, and the launcher restarts clean.
+# (2) Print what Android recorded about the launcher so the cause is in every
+# job log. (3) If a dialog is already up, restart the launcher once.
+# Diagnostics never fail the shard; an ATLAS ANR or crash still fails its test.
+# The job log gets a marked excerpt; the full, uncut output of every command
+# (stderr and exit status included) goes to ui-evidence/, which the workflow
+# uploads for every shard, pass or fail.
+diag_full_1110() {
+  # diag_full_1110 <file> <label> <command...>: append the whole output.
+  local file="$1" label="$2" status=0
+  shift 2
+  mkdir -p "$(dirname "$file")"
+  {
+    echo "===== $label: $*"
+    timeout 60 "$@" 2>&1 || status=$?
+    echo "===== exit=$status"
+  } >>"$file" || true
+  return 0
+}
+launcher_anr_report_1110() {
+  local phase="${1// /-}" full events
+  full="ui-evidence/diag-1110-launcher-shard${SHARD_INDEX}-${phase}.txt"
+  mkdir -p ui-evidence
+  : >"$full" || true
+  # logcat -c clears main/system/crash only; the events buffer keeps am_anr.
+  diag_full_1110 "$full" "events buffer" adb logcat -b events -d -v threadtime
+  diag_full_1110 "$full" "last ANR" adb shell dumpsys activity lastanr
+  diag_full_1110 "$full" "launcher exit-info" adb shell dumpsys activity exit-info com.android.launcher3
+  diag_full_1110 "$full" "ATLAS exit-info" adb shell dumpsys activity exit-info nl.atlas.gallery
+  diag_full_1110 "$full" "windows" adb shell dumpsys window windows
+  diag_full_1110 "$full" "hide_error_dialogs" adb shell settings get global hide_error_dialogs
+  echo "::group::#1110 launcher ANR record ($1): EXCERPT, full record in artifact file $full"
+  grep -E '^===== ' "$full" || true
+  events="$(grep -E 'am_anr|am_crash.*com[.]android[.]launcher3|am_kill.*com[.]android[.]launcher3|am_proc_died.*com[.]android[.]launcher3' "$full" || true)"
+  if [[ -n "$events" ]]; then
+    echo "excerpt: last 20 of $(wc -l <<<"$events") launcher ANR, kill or death events"
+    tail -20 <<<"$events"
+  elif grep -q '^===== exit=0$' <(sed -n '1,/^===== exit=/p' "$full"); then
+    echo "events buffer read; it holds no launcher ANR, kill or death event"
+  else
+    echo "::warning::#1110 the events buffer could not be read; this is not 'no events' (see $full)"
+  fi
+  echo "excerpt: first 40 lines of 'dumpsys activity lastanr'"
+  sed -n '/^===== last ANR/,/^===== exit=/p' "$full" | head -42 || true
+  echo "::endgroup::"
+}
+# anr_dialog_state_1110 <label>: reads the window list once, keeps the whole
+# output with stderr and exit status in the shard's #1110 record, and sets
+# ANR_DIALOG to present, absent, or unread:<why>. A read that failed or came
+# back empty is never taken for "no dialog".
+ANR_DIALOG=""
+ANR_DIALOG_LINES=""
+anr_dialog_state_1110() {
+  local out status=0
+  local full="ui-evidence/diag-1110-launcher-shard${SHARD_INDEX}-window-reads.txt"
+  out="$(timeout 30 adb shell dumpsys window windows 2>&1)" || status=$?
+  out="$(tr -d '\r' <<<"$out")"
+  mkdir -p "$(dirname "$full")"
+  {
+    echo "===== $1: adb shell dumpsys window windows"
+    printf '%s\n' "$out"
+    echo "===== exit=$status"
+  } >>"$full" || true
+  ANR_DIALOG_LINES=""
+  if [[ "$status" -ne 0 ]]; then
+    ANR_DIALOG="unread:exit_$status"
+  elif ! grep -q 'Window #' <<<"$out"; then
+    ANR_DIALOG="unread:no_window_list"
+  elif grep -Eqi "Application Not Responding|isn't responding" <<<"$out"; then
+    ANR_DIALOG="present"
+    ANR_DIALOG_LINES="$(grep -Ei "Application Not Responding|isn't responding" <<<"$out" | head -4 || true)"
+  else
+    ANR_DIALOG="absent"
+  fi
+}
+launcher_anr_guard_1110() {
+  local scale scale_status=0 waited=0
+  local reads="ui-evidence/diag-1110-launcher-shard${SHARD_INDEX}-window-reads.txt"
+  adb shell settings put global hide_error_dialogs 1 || true
+  # Android re-reads that setting only when the configuration changes. Nudge
+  # the font scale and put back exactly what was read; when it cannot be read,
+  # nothing is guessed and nothing is written (the display change before the
+  # connected suite is a configuration change too).
+  scale="$(adb shell settings get system font_scale 2>&1)" || scale_status=$?
+  scale="$(tr -d '\r' <<<"$scale")"
+  if [[ "$scale_status" -eq 0 && "$scale" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+    adb shell settings put system font_scale 1.01 || true
+    sleep 1
+    adb shell settings put system font_scale "$scale" || true
+  elif [[ "$scale_status" -eq 0 && "$scale" == null ]]; then
+    adb shell settings put system font_scale 1.01 || true
+    sleep 1
+    adb shell settings delete system font_scale || true
+  else
+    echo "::warning::#1110 font_scale could not be read (exit $scale_status): $scale; the font scale is left untouched"
+  fi
+  launcher_anr_report_1110 "before the suite"
+  anr_dialog_state_1110 "before the suite"
+  case "$ANR_DIALOG" in
+    absent)
+      echo "#1110 no system 'not responding' dialog on screen before the suite"
+      ;;
+    present)
+      echo "::warning::#1110 a system 'not responding' dialog was on screen before any ATLAS test; restarting the launcher once"
+      echo "$ANR_DIALOG_LINES"
+      adb shell am force-stop com.android.launcher3 || true
+      adb shell input keyevent KEYCODE_HOME || true
+      while (( waited < 30 )); do
+        anr_dialog_state_1110 "after the launcher restart, ${waited}s"
+        [[ "$ANR_DIALOG" == present ]] || break
+        sleep 1; waited=$((waited + 1))
+      done
+      case "$ANR_DIALOG" in
+        absent) echo "#1110 dialog gone ${waited}s after the launcher restart" ;;
+        present) echo "::warning::#1110 the dialog is still on screen after a launcher restart" ;;
+        *) echo "::warning::#1110 the window list could not be read after the launcher restart ($ANR_DIALOG); whether the dialog is gone is unknown. Full output: $reads" ;;
+      esac
+      ;;
+    *)
+      echo "::warning::#1110 the window list could not be read before the suite ($ANR_DIALOG); whether a 'not responding' dialog is on screen is unknown. Full output: $reads"
+      ;;
+  esac
+}
+launcher_anr_guard_1110
 if [[ "$SHARD_COUNT" -gt 1 && "${ATLAS_SYNTHETIC_MISMATCH:-0}" == "1" ]]; then
   echo "::error::The signer-mismatch lane must run unsharded"; exit 1
 fi
 
 # Two independently built APKs on the SAME runner use its debug signing key.
 # Passing this is NOT evidence that the key matches a Galaxy S24+ installation.
-if [[ "$SHARD_INDEX" == "0" ]]; then
+if [[ "$run_upgrade" == "1" ]]; then
 gradle -p upgrade-baseline :app:assembleDebug --no-daemon --stacktrace
 gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
 
@@ -157,8 +310,26 @@ adb install -r "$NEW"
 run_phase verify verifyAfterUpgrade
 echo "PASS: real emulator adb install -r preserved synthetic app-private People SQLite"
 else
-echo "Shard $SHARD_INDEX: upgrade phases run on shard 0"
-fi  # SHARD_INDEX == 0
+echo "This phase does not build or seed the baseline APK"
+fi  # run_upgrade
+
+# Preserve whatever screenshots exist if any subsequent emulator phase fails.
+evidence_pulled=0
+pull_evidence_on_exit() {
+  local status=$?
+  local pull_exit=0
+  trap - EXIT
+  if [[ "$evidence_pulled" != "1" ]]; then
+    echo "::group::UI evidence pull on exit (status $status)"
+    bash scripts/ci_ui_evidence.sh pull-on-exit || pull_exit=$?
+    if [[ "$pull_exit" != "0" ]]; then
+      echo "::warning::ci_ui_evidence.sh pull-on-exit exited with status ${pull_exit}; the job's own exit status ($status) is unchanged"
+    fi
+    echo "::endgroup::"
+  fi
+  exit "$status"
+}
+trap pull_evidence_on_exit EXIT
 
 # Expensive negative-signer scenario is opt-in. Routine Android PRs keep the
 # proven same-signature People preservation + fast viewer regressions. The
@@ -249,15 +420,23 @@ echo "NOTICE: test does not preserve SAF permissions or other phone settings; ow
 
 fi  # ATLAS_SYNTHETIC_MISMATCH
 
-# Shard 0 carries the stateful upgrade proof. After its final verify (also
+# The upgrade phase carries the stateful proof. After its final verify (also
 # after restore in the signer-mismatch lane), discard only the fictional
 # upgrade row before any People UI evidence is captured. Other shards never
 # seed the upgrade database.
-if [[ "$SHARD_INDEX" == "0" ]]; then
+if [[ "$run_upgrade" == "1" ]]; then
   [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] || {
     echo "::error::People upgrade fixture cleanup requires an isolated emulator"; exit 1
   }
   run_phase cleanup cleanupAfterUpgradeForPeopleEvidence
+  # The old connected suite uninstalled the packages before standalone proofs.
+  # Recreate that clean app state on the dedicated hosted emulator only.
+  if [[ "$PHASES" == "upgrade" ]]; then
+    [[ "${GITHUB_ACTIONS:-}" == "true" ]] || { echo "::error::Standalone proofs require hosted emulator"; exit 1; }
+    [[ "$(adb devices | awk '$2 == "device" {n++} END {print n+0}')" == "1" ]] || { echo "::error::Expected one emulator"; exit 1; }
+    adb uninstall nl.atlas.gallery.test
+    adb uninstall nl.atlas.gallery
+  fi
 fi
 
 # In the dedicated mismatch job the stateful recovery proof ends here.
@@ -277,7 +456,7 @@ fi
 # before review so the final head runs the full suite below. The
 # signer-mismatch job keeps its own full suite.
 if [[ -f scripts/ci-opt-in/thumbnail-fling && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
-  if [[ "$SHARD_INDEX" != "0" ]]; then
+  if [[ "$run_upgrade" != "1" ]]; then
     gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
   fi
   adb install -r "$NEW"
@@ -307,11 +486,11 @@ fi
 # Opt-in stress run (docs/testing/EMULATOR_TESTS.md, "Stress a test"). A
 # head that commits scripts/ci-opt-in/stress-classes runs ONLY the tests it
 # lists, each as its own instrumentation run, on every shard: each shard is
-# an independent emulator, so one dispatch gives 2 x count samples in minutes
+# an independent emulator, so one dispatch gives 3 x count samples in minutes
 # instead of one sample per full suite. One "<count> <Class or Class#method>"
 # per line. Remove the file before review: the static guard fails while the file exists.
 if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
-  if [[ "$SHARD_INDEX" != "0" ]]; then
+  if [[ "$run_upgrade" != "1" ]]; then
     gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
   fi
   adb install -r "$NEW"
@@ -341,7 +520,7 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
       fi
       echo "::group::STRESS $stress_target run $stress_run logcat"
       timeout 30 adb logcat -d -v time -s ATLAS_TESTKIT:V ATLAS_PERF602:V ATLAS_PINCH:V ATLAS_GROUP_IME:V ATLAS_EDIT2:V \
-        ATLAS_TOUCH1:V ATLAS_WINDOWS:V AtlasSystemWindows:V AtlasUiWait:E ImeTracker:I || true
+        ATLAS_TOUCH1:V ATLAS_WINDOWS:V AtlasSystemWindows:V AtlasUiWait:E ImeTracker:I ATLAS_HANG:V || true
       echo "::endgroup::"
     done
   done < scripts/ci-opt-in/stress-classes
@@ -354,19 +533,246 @@ fi
 # retain the same environment or it will attempt to install signer A again.
 # D2-5p scale lines (FaceIndexStoreScaleAndroidTest) go to logcat; keep a
 # buffer large enough for the whole suite and print them even on failure.
+connected_status=0
+# #1040: heavy native tests run in their own app process, after the main suite.
+# The whole shard shares one instrumentation process, which already holds about
+# 2 GB (RSS + swap) when LocalEraseInstrumentedTest starts; lmkd then killed it
+# 21-26 s into the 50 MP erase await (4 of 6 shard-1 first attempts on 12-09,
+# #1040 comment 7557434644). Both shards' main runs exclude these classes; the
+# last shard (or an unsharded run) runs all of them once, unsharded, in a fresh
+# process, so each test still runs exactly once per workflow run. (A shard filter
+# here could leave a shard with zero tests.) Tests, fixtures, assertions and
+# timeouts are unchanged. Under the U4 class partition (#989) these classes are
+# left out of every shard's selector and belong to shard 3, which runs this
+# fresh-process pass; ci_suite_partition.py ISOLATED_1040 must name the same set.
+isolated_1040_classes="nl.atlas.gallery.featureaiedit.provider.local.LocalEraseInstrumentedTest,nl.atlas.gallery.benchmark.ExecutionProviderBenchmarkTest,nl.atlas.gallery.benchmark.VisualSearchModelBenchmarkTest"
+isolated_1040_status=0
+if [[ "$run_suite" == "1" ]]; then
 adb logcat -G 16M || true
 adb logcat -c || true
-connected_status=0
 shard_args=()
-if [[ "$SHARD_COUNT" -gt 1 ]]; then
+if [[ "$PHASES" == "suite" ]]; then
+  [[ "$SHARD_COUNT" == "4" && "${GITHUB_ACTIONS:-}" == "true" ]] || {
+    echo "::error::Class partition requires the four hosted suite shards"; exit 1;
+  }
+  [[ "$(adb devices | awk '$2 == "device" {n++} END {print n+0}')" == "1" &&
+     "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] || {
+    echo "::error::Class discovery requires exactly one isolated emulator"; exit 1;
+  }
+  gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
+  adb install -r "$NEW"
+  adb install -r "$TEST"
+  mkdir -p ui-evidence
+  # Each shard independently discovers the unfiltered runner inventory, including
+  # parameterized methods. No test body executes during the log-only pass.
+  timeout 120 adb shell am instrument -w -r -e log true "$RUNNER" > ui-evidence/suite-discovery.txt
+  selector="$(python3 scripts/ci_suite_partition.py select ui-evidence/suite-discovery.txt "$SHARD_INDEX")"
+  [[ -n "$selector" ]] || { echo "::error::Empty class selector"; exit 1; }
+  printf '%s\n' "$selector" > ui-evidence/suite-selector.txt
+  # Remove only the two disposable hosted-emulator packages so Gradle starts
+  # the selected suite with the same fresh app state as before discovery.
+  adb uninstall nl.atlas.gallery.test
+  adb uninstall nl.atlas.gallery
+  shard_args=(-Pandroid.testInstrumentationRunnerArguments.class="$selector")
+elif [[ "$SHARD_COUNT" -gt 1 ]]; then
   shard_args=(-Pandroid.testInstrumentationRunnerArguments.numShards="$SHARD_COUNT"
     -Pandroid.testInstrumentationRunnerArguments.shardIndex="$SHARD_INDEX")
 fi
-gradle :app:connectedDebugAndroidTest "${shard_args[@]}" --no-daemon --stacktrace || connected_status=$?
+# #968 / #1110: one display for the whole connected suite. S24DisplayRule used
+# to switch to 1080x2340 at 450 dpi and back around each of 275 tests. The
+# emulator's launcher rebuilds the navigation bar 0.4 to 3.4 s after every
+# such change: a test that measured in between saw its content area move by
+# 3.2 dp (run 46357275671), and each rebuild destroys a render context, which
+# took the launcher down five times in one shard (run 46479977805,
+# ReferenceQueueDaemon timed out on HardwareRenderer$DestroyContextRunnable).
+# Set here, the rule finds the display it wants and changes nothing. Gradle
+# needs over a minute to install and start, so the bar is settled before the
+# first test. The steps after the suite keep the emulator's own display.
+s24_display_968() {
+  local out status=0 state
+  if [[ "$1" == set ]]; then
+    out="$( { adb shell wm size 1080x2340 && adb shell wm density 450; } 2>&1)" || status=$?
+  else
+    out="$( { adb shell wm size reset && adb shell wm density reset; } 2>&1)" || status=$?
+  fi
+  state="$( { adb shell wm size; adb shell wm density; } 2>&1 | tr -d '\r' | tr '\n' ' ' )" || true
+  echo "#968 display ($1): exit=$status ${out:+output: $out }state: $state"
+  if [[ "$1" == set ]] && ! { [[ "$state" == *"Override size: 1080x2340"* ]] && [[ "$state" == *"Override density: 450"* ]]; }; then
+    echo "::warning::#968 the suite display is not 1080x2340 at 450 dpi; S24DisplayRule will change it around each test again"
+  fi
+  return 0
+}
+# #1635: DisplayManager can report the profile cutout while WindowManager still
+# holds an empty one (run 48227386441: `dumpsys display` cutoutSpec={M 507,64 ...},
+# `dumpsys window displays` mDisplayCutout insets Rect(0, 0 - 0, 0) after the
+# override; apps saw displayCutout=null until a landscape test's `wm size`
+# change at 04:44). WindowManager rereads the cutout on a display change, so
+# while it is empty, cycle the size override and read again. Raw reads kept; a
+# cutout that never arrives warns and writes the full dumps, it never stops.
+wm_cutout_1635() {
+  local attempt status=0 read_status=0 out insets windows=""
+  for attempt in $(seq 1 "${ATLAS_WM_CUTOUT_ATTEMPTS:-10}"); do
+    read_status=0
+    windows="$(timeout 30 adb shell dumpsys window displays 2>&1 | tr -d '\r')" || read_status=$?
+    insets="$(grep -oE 'mDisplayCutout=DisplayCutout\{insets=Rect\([^)]*\)' <<< "$windows" | head -1 || true)"
+    if [[ -n "$insets" && "$insets" != *"Rect(0, 0 - 0, 0)"* ]]; then
+      echo "#1635 window cutout present (read $attempt): $insets"
+      return 0
+    fi
+    echo "#1635 window cutout empty (read $attempt, dumpsys window displays exit=$read_status): ${insets:-<no mDisplayCutout line>}; cycling the size override"
+    status=0
+    out="$( { adb shell wm size reset && adb shell wm size 1080x2340; } 2>&1)" || status=$?
+    echo "#1635 wm size reset + 1080x2340: exit=$status${out:+ output: $out}"
+    sleep "${ATLAS_WM_CUTOUT_SETTLE_S:-3}"
+  done
+  local raw="ui-evidence/diag-1635-window-shard${SHARD_INDEX}.txt"
+  mkdir -p ui-evidence || true
+  { echo "===== dumpsys window displays exit=$read_status ====="; echo "$windows"
+    echo "===== dumpsys display ====="; timeout 30 adb shell dumpsys display 2>&1 || echo "exit=$?"
+    echo "===== cmd overlay list ====="; timeout 30 adb shell cmd overlay list 2>&1 || echo "exit=$?"; } > "$raw" || true
+  echo "::warning::#1635 WindowManager still has no display cutout after ${ATLAS_WM_CUTOUT_ATTEMPTS:-10} size cycles; cutout-dependent tests (Design6QuietStates, ViewerLightSystemBars) may fail. Full dumps: $raw"
+  return 0
+}
+# #1354: observe the exact JUnit order on shard 1 (or an unsharded run).
+# Stream the dedicated tag before the suite, not a late ring-buffer excerpt.
+# No diagnostic read changes a test verdict or resets the display.
+display_boundary_pid=""
+display_boundary_file="ui-evidence/diag-1354-display-shard${SHARD_INDEX}.txt"
+display_boundary_1354_start() {
+  if [[ "$SHARD_INDEX" == "1" || "$SHARD_COUNT" == "1" ]]; then
+    mkdir -p ui-evidence
+    shard_args+=(-Pandroid.testInstrumentationRunnerArguments.listener=nl.atlas.gallery.ShardDisplayBoundaryListener)
+    adb logcat -v threadtime -s ATLAS_DISPLAY_BOUNDARY:V '*:S' > "$display_boundary_file" 2>&1 &
+    display_boundary_pid=$!
+  fi
+}
+display_boundary_1354_stop() {
+  if [[ -n "$display_boundary_pid" ]]; then
+    local stop_status=0 stream_status=0
+    if kill -0 "$display_boundary_pid" 2>/dev/null; then
+      kill "$display_boundary_pid" 2>> "$display_boundary_file" || stop_status=$?
+    fi
+    wait "$display_boundary_pid" || stream_status=$?
+    printf '\n===== host stop exit=%s; adb logcat exit=%s (143 is host-requested SIGTERM) =====\n' \
+      "$stop_status" "$stream_status" >> "$display_boundary_file"
+    echo "#1354 boundary stream: $display_boundary_file (adb logcat exit=$stream_status)"
+    display_boundary_pid=""
+  fi
+}
+# #1354: bracket the unchanged host override, retaining each raw read and status.
+display_startup_1354() {
+  if [[ "$SHARD_INDEX" != "1" && "$SHARD_COUNT" != "1" ]]; then return 0; fi
+  local phase="$1" file="ui-evidence/diag-1354-startup-shard${SHARD_INDEX}.txt"
+  local command status
+  local -a args
+  mkdir -p ui-evidence || { echo "::warning::#1354 cannot create startup evidence directory"; return 0; }
+  {
+    printf '\n===== phase=%s host_start=%s =====\n' "$phase" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+    for command in 'cat /proc/uptime' 'wm size' 'wm density' 'cmd overlay list' 'dumpsys display' 'dumpsys window displays' 'settings get system user_rotation' 'settings get system accelerometer_rotation' 'cat /proc/uptime'; do
+      read -r -a args <<< "$command"
+      status=0
+      printf '===== adb shell %s host_start=%s =====\n' "$command" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+      timeout 60 adb shell "${args[@]}" 2>&1 || status=$?
+      printf '\nexit=%s\nhost_end=%s\n' "$status" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+    done
+    printf '===== phase=%s host_end=%s =====\n' "$phase" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+  } >>"$file" || echo "::warning::#1354 startup evidence write failed: $file"
+  return 0
+}
+# #1635 entries 12-15 (Design6QuietStates x2, ViewerLightSystemBars x2): the AVD
+# is a pixel_6, but the emulator turns on its device-profile overlays
+# (com.android.internal/systemui.emulation.pixel_6) some time after boot. In 26
+# of 127 shard-1 jobs (12-07..12-09) the suite started at 24-29 s uptime with
+# both overlays still `[ ]`: displayCutout=null from the first test, a shorter
+# status bar, the People header and Photos date moved into the blank check's
+# excluded top band ("is blank ... #F0F0F0"), and the viewer saw a zero
+# landscape cutout. Same SHA passed in the next run (87a7066b: 47975077627 red,
+# 47975202308 green, overlays `[x]`). Turn the profile on here, before the
+# display override, and wait until the display reports its cutout. Raw output
+# of every read is kept; a cutout that never arrives is a warning, not a stop.
+emulator_profile_1635() {
+  local profile="${ATLAS_EMULATOR_PROFILE:-pixel_6}" pkg list status out display
+  local deadline=$((SECONDS + ${ATLAS_PROFILE_WAIT_S:-60}))
+  for pkg in "com.android.internal.emulation.$profile" "com.android.systemui.emulation.$profile"; do
+    status=0
+    list="$(timeout 30 adb shell cmd overlay list 2>&1 | tr -d '\r')" || status=$?
+    if grep -qxF "[x] $pkg" <<< "$list"; then
+      echo "#1635 profile overlay $pkg already enabled"
+      continue
+    fi
+    echo "#1635 profile overlay $pkg not enabled (overlay list exit=$status): $(grep -F "$pkg" <<< "$list" || echo "<no line; full list follows>"; grep -qF "$pkg" <<< "$list" || echo "$list")"
+    status=0
+    out="$(timeout 30 adb shell cmd overlay enable --user 0 "$pkg" 2>&1)" || status=$?
+    echo "#1635 cmd overlay enable --user 0 $pkg: exit=$status${out:+ output: $out}"
+  done
+  while :; do
+    status=0
+    display="$(timeout 30 adb shell dumpsys display 2>&1 | tr -d '\r')" || status=$?
+    if grep -q 'cutoutSpec={M ' <<< "$display"; then
+      echo "#1635 display cutout present after ${SECONDS}s script time: $(grep -o 'cutout DisplayCutout{insets=Rect([^)]*)' <<< "$display" | head -1)"
+      return 0
+    fi
+    if (( SECONDS >= deadline )); then
+      local raw="ui-evidence/diag-1635-profile-shard${SHARD_INDEX}.txt"
+      mkdir -p ui-evidence || true
+      { echo "===== dumpsys display exit=$status ====="; echo "$display"
+        echo "===== cmd overlay list ====="; timeout 30 adb shell cmd overlay list 2>&1 || echo "exit=$?"; } > "$raw" || true
+      echo "::warning::#1635 no display cutout after the profile wait (dumpsys display exit=$status); cutout-dependent tests (Design6QuietStates, ViewerLightSystemBars) may fail. Full dumpsys display and overlay list: $raw"
+      return 0
+    fi
+    sleep 2
+  done
+}
+emulator_profile_1635
+display_boundary_1354_start
+display_startup_1354 before-set
+s24_display_968 set
+wm_cutout_1635
+display_startup_1354 after-set
+gradle :app:connectedDebugAndroidTest "${shard_args[@]}" \
+  -Pandroid.testInstrumentationRunnerArguments.notClass="$isolated_1040_classes" \
+  --no-daemon --stacktrace || connected_status=$?
+launcher_anr_report_1110 "after the suite"
+display_boundary_1354_stop
+s24_display_968 reset
+fresh_process_1040() {
+  # Runs on the emulator's own display (these tests have no UI or display rule).
+  # A second connectedDebugAndroidTest replaces the first run's results, so park
+  # them, run the isolated set, file its results under connected-isolated-1040/
+  # (same artifact paths), and put the main results back. Its failure fails the
+  # shard like any other test (exit status checked at the end of this script).
+  local results=app/build/outputs/androidTest-results reports=app/build/reports/androidTests
+  local park=/tmp/atlas-1040-main moved=0 status=0
+  if [[ "$SHARD_INDEX" != "$((SHARD_COUNT - 1))" ]]; then
+    echo "#1040 isolated heavy native tests run on shard $((SHARD_COUNT - 1)), not here"
+    return 0
+  fi
+  rm -rf "$park" && mkdir -p "$park"
+  [[ -d "$results/connected" ]] && mv "$results/connected" "$park/results" && moved=1
+  [[ -d "$reports/connected" ]] && mv "$reports/connected" "$park/reports"
+  echo "::group::#1040 isolated heavy native tests (fresh app process, shard $SHARD_INDEX)"
+  gradle :app:connectedDebugAndroidTest \
+    -Pandroid.testInstrumentationRunnerArguments.class="$isolated_1040_classes" \
+    --no-daemon --stacktrace || status=$?
+  echo "#1040 isolated run exit=$status"
+  echo "::endgroup::"
+  rm -rf "$results/connected-isolated-1040" "$reports/connected-isolated-1040"
+  [[ -d "$results/connected" ]] && mv "$results/connected" "$results/connected-isolated-1040"
+  [[ -d "$reports/connected" ]] && mv "$reports/connected" "$reports/connected-isolated-1040"
+  if [[ "$moved" == 1 ]]; then mv "$park/results" "$results/connected"; fi
+  [[ -d "$park/reports" ]] && mkdir -p "$reports" && mv "$park/reports" "$reports/connected"
+  echo "#1040 isolated results: $results/connected-isolated-1040 (ATLAS_MEM v1 lines in its per-test logcat)"
+  return "$status"
+}
+fresh_process_1040 || isolated_1040_status=$?
 echo "::group::ATLAS_PERF10 synthetic MediaStore observer acceptance"
 # Synthetic-only metrics/flag categories from GalleryMediaStoreObserverJourneyTest.
 # Keep the bounded query even on a failed test so review can read the p50.
 timeout 30 adb logcat -d -s ATLAS_PERF10:I || echo "ATLAS_PERF10 logcat unavailable (device gone or timed out)"
+echo "::endgroup::"
+echo "::group::ATLAS_PERF_VIEW5 viewer body recompositions during a 30-step pinch (#1220)"
+# ViewerDoubleTapZoomMotionTest: synthetic legacy-vs-candidate counts; printed even on failure.
+timeout 30 adb logcat -d -s ATLAS_PERF_VIEW5:I || echo "ATLAS_PERF_VIEW5 logcat unavailable (device gone or timed out)"
 echo "::endgroup::"
 echo "::group::ATLAS_PERF602 cold-start checkpoint vs full rescan, 2,000 synthetic images (#602)"
 # ColdStartCheckpointBenchmarkTest: synthetic-only timings; printed even on failure.
@@ -387,6 +793,7 @@ echo "::group::ATLAS_SCALE synthetic SQLite measurements"
 # "- waiting for device -" until the job cap and turns a red shard into a cancel.
 timeout 30 adb logcat -d -s ATLAS_SCALE:I || echo "ATLAS_SCALE logcat unavailable (device gone or timed out)"
 echo "::endgroup::"
+fi  # run_suite
 # #417 PERF-7a: debug StrictMode baseline on shard 1 (or an unsharded run).
 # Report-only: a violation never fails the shard, and a missing report is a
 # warning that Review checks. It runs before the suite's own exit status is
@@ -599,12 +1006,120 @@ PY
 }
 
 if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
-  ( "$SHARD_INDEX" == "1" || "$SHARD_COUNT" == "1" ) ]]; then
+  "$run_paired" == "1" ]]; then
   strictmode_baseline_417
   lapis_cold_start_splash_986
 fi
+# U3 (#988): retry only individual connected-suite failures once. The initial
+# Gradle status and JUnit XML are retained unmodified; no other phase retries.
+# Missing/ambiguous XML or more than five failures keeps the original red shard.
+retry_summary="ui-evidence/retry-summary.txt"
+mkdir -p ui-evidence
+printf 'ATLAS_RETRY initial-status %s\n' "$connected_status" > "$retry_summary"
+# Suite shards check out only the base androidTest sources as retry-baseline
+# (#989); the legacy all-phase job keeps using its upgrade-baseline checkout.
+retry_baseline=upgrade-baseline
+[[ -d retry-baseline ]] && retry_baseline=retry-baseline
+if [[ "$connected_status" != "0" ]]; then
+  # Initial Gradle failure always remains red; replay is only diagnostic.
+  retry_selectors="$(python3 scripts/ci_android_retry_methods.py \
+    app/build/outputs/androidTest-results/connected . "$retry_baseline")" || retry_selectors=""
+  if [[ -z "$retry_selectors" ]]; then
+    echo "ATLAS_RETRY ineligible: no complete 1..5 failed-method selection" | tee -a "$retry_summary"
+  else
+    mapfile -t retry_methods <<< "$retry_selectors"
+    for retry_method in "${retry_methods[@]}"; do
+      printf 'ATLAS_RETRY first-failure method=%s\n' "$retry_method" | tee -a "$retry_summary"
+      echo "::warning::ATLAS_RETRY first failure $retry_method; one retry follows"
+    done
+    retry_capture="$RUNNER_TEMP/atlas-connected-retry-shard-${SHARD_INDEX}.txt"
+    retry_install=0
+    adb install -r "$NEW" || retry_install=$?
+    if [[ "$retry_install" == "0" ]]; then
+      adb install -r "$TEST" || retry_install=$?
+    fi
+    replay_pass=0
+    if [[ "$retry_install" == "0" ]]; then
+      retry_csv="$(IFS=,; echo "${retry_methods[*]}")"
+      retry_exit=0
+      adb shell am instrument -w -r -e class "$retry_csv" "$RUNNER" \
+        > "$retry_capture" 2>&1 || retry_exit=$?
+      cat "$retry_capture"
+      # Normalize adb CRLF and require the complete selected test count.
+      if [[ "$retry_exit" == "0" ]] &&
+        grep -Eq "^OK \\(${#retry_methods[@]} tests?\\)$" <(tr -d '\r' < "$retry_capture") &&
+        ! grep -Eq "^FAILURES!!!|^INSTRUMENTATION_FAILED:|^Error in " "$retry_capture"; then
+        replay_pass=1
+      fi
+    else
+      echo "ATLAS_RETRY reinstall failed (exit $retry_install)" | tee -a "$retry_summary"
+    fi
+    for retry_method in "${retry_methods[@]}"; do
+      if [[ "$replay_pass" == "1" ]]; then
+        printf 'ATLAS_RETRY first-failure method=%s replay=pass\n' "$retry_method" | tee -a "$retry_summary"
+      else
+        printf 'ATLAS_RETRY first-failure method=%s replay=fail\n' "$retry_method" | tee -a "$retry_summary"
+      fi
+    done
+  fi
+fi
+# Retain the first Gradle result regardless of the diagnostic retry.
 if [[ "$connected_status" != "0" ]]; then exit "$connected_status"; fi
-# PERF-A1A #546: run only on shard 0, after the full connected suite.
+if [[ "$isolated_1040_status" != "0" ]]; then echo "::error::#1040 isolated heavy native tests failed (exit $isolated_1040_status); results in app/build/outputs/androidTest-results/connected-isolated-1040"; exit "$isolated_1040_status"; fi
+# #1051: positive evidence that the platform frame reporter stalled, from the
+# app's own four diagnostic snapshots for one PID. Everything else (no
+# snapshots, metrics still arriving, an evicted or dropped frame, an invalid
+# completion, a dead or replaced process, a crash or ANR record) is not this
+# and stays a hard failure.
+#   perf_a1_reporter_stall <capture> <pid> <live pid> <crash/ANR events for pid> <events read: ok|status>
+# perf_a1_read_fatal_events <pid> <package> <record file> reads Android's events
+# buffer once, appends the whole output with stderr and exit status to the
+# record, and sets PERF_A1_EVENTS_READ (ok, or why not) and
+# PERF_A1_FATAL_EVENTS (am_anr/am_crash lines for that PID).
+perf_a1_read_fatal_events() {
+  local pid="$1" pkg="$2" file="$3" out status=0
+  out="$(timeout 30 adb logcat -b events -d -v threadtime 2>&1)" || status=$?
+  {
+    echo "===== events buffer (full): adb logcat -b events -d -v threadtime"
+    printf '%s\n' "$out"
+    echo "===== exit=$status"
+  } >>"$file" || true
+  PERF_A1_FATAL_EVENTS=""
+  if (( status != 0 )); then
+    PERF_A1_EVENTS_READ="exit_$status"
+  elif [[ -z "$out" ]]; then
+    PERF_A1_EVENTS_READ="empty_output"
+  else
+    PERF_A1_EVENTS_READ="ok"
+    PERF_A1_FATAL_EVENTS="$(grep -E "am_(anr|crash)[^[]*\\[[0-9]+,$pid,$pkg," <<<"$out" || true)"
+  fi
+}
+perf_a1_reporter_stall() {
+  local capture="$1" pid="$2" live_pid="$3" fatal_events="$4" events_read="${5:-unread}"
+  [[ "$pid" =~ ^[0-9]+$ && "$live_pid" == "$pid" ]] || { echo "reason=process_dead_or_replaced"; return 1; }
+  # A failed or empty events read proves nothing about crashes: no exception.
+  [[ "$events_read" == "ok" ]] || { echo "reason=crash_anr_read_failed status=$events_read"; return 1; }
+  [[ -z "$fatal_events" ]] || { echo "reason=crash_or_anr_recorded"; return 1; }
+  grep -Fxq "event=cached_draw pid=$pid" <<<"$capture" || { echo "reason=no_cached_draw"; return 1; }
+  ! grep -Fxq "event=vsync_match pid=$pid" <<<"$capture" || { echo "reason=frame_was_matched"; return 1; }
+  local diags n first_metric="" first_choreo="" last_choreo="" line
+  diags="$(grep "^event=frame_diag pid=$pid mode=cold " <<<"$capture" || true)"
+  n="$(grep -c . <<<"$diags" || true)"
+  [[ "$n" == "4" ]] || { echo "reason=diagnostics_missing snapshots=$n"; return 1; }
+  while IFS= read -r line; do
+    [[ "$line" =~ \ eligible_draws=1\ cached_draws=1\ choreo_cb=([0-9]+)\ metric_cb=([0-9]+)\ ledger=1\ max_ledger=1\ evicted=0\ exact=0\ metric_dropped=0\ delta_seen=[01]\ nearest_delta_ns=-?[0-9]+\ invalid_completion=0$ ]] || {
+      echo "reason=not_the_stall_signature"; return 1;
+    }
+    if [[ -z "$first_metric" ]]; then
+      first_metric="${BASH_REMATCH[2]}"; first_choreo="${BASH_REMATCH[1]}"
+    fi
+    [[ "${BASH_REMATCH[2]}" == "$first_metric" ]] || { echo "reason=frame_metrics_still_arriving"; return 1; }
+    last_choreo="${BASH_REMATCH[1]}"
+  done <<<"$diags"
+  (( last_choreo > first_choreo )) || { echo "reason=ui_thread_not_drawing"; return 1; }
+  echo "reason=frame_reporter_stalled metric_cb=$first_metric choreo_cb=$first_choreo..$last_choreo"
+}
+# PERF-A1A #546: run in the dedicated upgrade/proof lane (legacy shard 0).
 # The shell owns process-cold boundaries (the test runner cannot kill itself).
 # Every destructive action is scoped to one GitHub-hosted emulator.
 run_perf_a1_cached_frame() (
@@ -655,7 +1170,7 @@ run_perf_a1_cached_frame() (
     # the following #31 / #43 test lanes, even on a failing benchmark.
     adb shell pm clear "$pkg" >/dev/null || status=1
     if [[ "$status" == "0" ]]; then
-      echo "PASS: PERF-A1A completed-frame witness, synthetic cached Pictures, five distinct cold PIDs, warm control, refresh and cleanup"
+      echo "PASS: PERF-A1A completed-frame witness, synthetic cached Pictures, five distinct cold PIDs, five same-PID warm returns, refresh and cleanup"
     fi
     exit "$status"
   }
@@ -667,7 +1182,7 @@ run_perf_a1_cached_frame() (
   seeded=1
   a1_phase seed seedCachedPicturesOutsideTimedWindow
 
-  local -a times=() pids=()
+  local -a times=() warm_times=() pids=()
   local i attempt pid capture line ms logged_pid ready refreshed
   # A cold launch whose first Photos draw was already the *fresh* publication
   # (the cache was never drawn) measures nothing: it is an invalid attempt, not
@@ -675,9 +1190,22 @@ run_perf_a1_cached_frame() (
   # each printed; they never reach the latency aggregate. A cached draw whose
   # completed frame cannot be matched stays a hard failure.
   local invalid_attempts=0 max_invalid_attempts=2
+  # #1051: the emulator sometimes reports no FrameMetrics at or after the one
+  # frame that drew the cached grid (19 of 23 red PERF-A1A steps, 22-29 Nov:
+  # eligible_draws=1, metric_cb frozen, nearest metric 12-16 frames earlier).
+  # That launch has no measurable completion time, which is not evidence of a
+  # slow or missing cached grid. Only when perf_a1_reporter_stall proves that
+  # exact state (same live PID, no crash or ANR, four snapshots with the draw
+  # still outstanding and metric_cb frozen while frames keep coming) is it
+  # counted as unmeasured: new process, printed, never in the aggregate, at
+  # most two per run. Anything else fails as before. A third still fails the step,
+  # because then the witness itself is suspect. Five exact-match samples stay
+  # required.
+  local unreported_frames=0 max_unreported_frames=2 reseed=0
   while (( ${#times[@]} < 5 )); do
     i=$(( ${#times[@]} + 1 ))
-    if (( i > 1 )); then
+    if (( i > 1 )) || [[ "$reseed" == "1" ]]; then
+      reseed=0
       # The previous verify was in another runner process; rewrite the same
       # synthetic cache before this sample's timer starts.
       a1_phase seed seedCachedPicturesOutsideTimedWindow
@@ -728,9 +1256,34 @@ run_perf_a1_cached_frame() (
         echo "ATLAS_PERF_A1 invalid_attempt index=$i pid=$pid reason=fresh_publication_before_cached_draw count=$invalid_attempts max=$max_invalid_attempts retry=new_process"
         continue
       fi
-      # At most four snapshots from this exact PID; diagnostic lines cannot
-      # satisfy the completed-frame requirement or enter latency aggregates.
+      # Full record of this attempt before the next logcat clear: every
+      # witness line, the live PID, and Android's crash/ANR events for it.
+      local attempt_file="ui-evidence/diag-1051-perf-a1-attempt-${#pids[@]}-pid${pid}.txt"
+      local live_pid fatal_events stall_reason
+      local pid_status=0
+      live_pid="$(adb shell pidof "$pkg" 2>&1 | tr -d '\r')" || pid_status=$?
+      mkdir -p ui-evidence
+      {
+        echo "===== PERF-A1A attempt ${#pids[@]} sample_index=$i pid=$pid head=$head"
+        echo "===== pidof $pkg: output='$live_pid' exit=$pid_status"
+        echo "===== full ATLAS_PERF_A1 capture"
+        printf '%s\n' "$capture"
+      } >"$attempt_file" || true
+      perf_a1_read_fatal_events "$pid" "$pkg" "$attempt_file"
+      fatal_events="$PERF_A1_FATAL_EVENTS"
+      diag_full_1110 "$attempt_file" "main log, this process" adb logcat -d -v threadtime --pid="$pid"
+      diag_full_1110 "$attempt_file" "ATLAS exit-info" adb shell dumpsys activity exit-info "$pkg"
+      # EXCERPT: the four diagnostic snapshots; full record in $attempt_file.
+      echo "ATLAS_PERF_A1 attempt_record file=$attempt_file (full capture; the lines below are an excerpt)"
       printf '%s\n' "$capture" | grep "^event=frame_diag pid=$pid " | tail -4 || true
+      if stall_reason="$(perf_a1_reporter_stall "$capture" "$pid" "$live_pid" "$fatal_events" "$PERF_A1_EVENTS_READ")" &&
+         (( unreported_frames < max_unreported_frames )); then
+        unreported_frames=$(( unreported_frames + 1 ))
+        reseed=1
+        echo "ATLAS_PERF_A1 unmeasured_attempt index=$i pid=$pid $stall_reason count=$unreported_frames max=$max_unreported_frames retry=new_process"
+        continue
+      fi
+      echo "ATLAS_PERF_A1 not_retried index=$i pid=$pid $stall_reason unmeasured_so_far=$unreported_frames max=$max_unreported_frames"
       echo "::error::PERF-A1A has no attributable completed cached grid frame"; exit 1;
     fi
     [[ "$logged_pid" == "$pid" && "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
@@ -739,73 +1292,86 @@ run_perf_a1_cached_frame() (
     times+=("$ms")
     echo "ATLAS_PERF_A1 sample mode=cold index=$i pid=$pid ms=$ms n=1 frame=completed cached=1 emulator=$model api=$api head=$head"
 
-    if (( i == 5 )); then
-      # A separate control: return the Activity, *without* force-stopping the
-      # same PID. The app's debug witness rearms on Activity restart.
-      adb shell input keyevent KEYCODE_HOME
-      adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
-      [[ "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
-        echo "::error::Warm return unexpectedly relaunched the process"; exit 1;
-      }
-      local warm="" warm_ms
-      for attempt in $(seq 1 120); do
-        capture="$(timeout 30 adb logcat -d -v raw -s ATLAS_PERF_A1:I || true)"
-        warm="$(printf '%s\n' "$capture" | grep "^mode=warm pid=$pid " | tail -1 || true)"
-        [[ -n "$warm" ]] && break
-        sleep 0.5
-      done
-      if [[ "$warm" =~ ^mode=warm[[:space:]]pid=([0-9]+)[[:space:]]elapsed_ms=([0-9]+[.][0-9]+)[[:space:]]cached=[01][[:space:]]draw=grid[[:space:]]frame=completed$ ]]; then
-        warm_ms="${BASH_REMATCH[2]}"
-      else
-        # Preserve the strict warm-frame gate, but retain bounded numeric
-        # evidence from the same PID so Review/Strategy can distinguish an
-        # absent eligible draw, missing callbacks, vsync mismatch or invalid
-        # completion. These diagnostics never count as a warm sample.
-        echo "ATLAS_PERF_A1 sample mode=warm pid=$pid outcome=no_completed_grid_frame emulator=$model api=$api head=$head"
-        printf '%s\\n' "$capture" | grep -E "^event=(frame_diag|cached_draw|vsync_match) pid=$pid( |$)" | tail -6 || true
-        # Hosted run 45040443795 (a6523d0): five valid cold samples, but a plain
-        # HOME + return does not necessarily redraw the already-composed grid,
-        # so no eligible warm draw exists to witness. The warm return is a
-        # same-PID *control*, not the measured cold metric: report it as
-        # unobserved (never as a latency) and keep the cold acceptance intact.
-        echo "::warning::PERF-A1A warm control unobserved: no completed grid frame after same-PID return (control only; cold samples unaffected)"
-        warm_ms=""
+    # A real stopped Activity must return in the same process.
+    adb shell input keyevent KEYCODE_HOME
+    local stopped=0 warm="" warm_ms
+    for attempt in $(seq 1 60); do
+      capture="$(timeout 30 adb logcat -d -v raw -s ATLAS_PERF_A1:I || true)"
+      if printf '%s\n' "$capture" | grep -Fxq "event=stopped pid=$pid"; then
+        stopped=1; break
       fi
-      if [[ -n "$warm_ms" ]]; then
-        echo "ATLAS_PERF_A1 sample mode=warm pid=$pid ms=$warm_ms n=1 frame=completed emulator=$model api=$api head=$head"
-      else
-        echo "ATLAS_PERF_A1 sample mode=warm pid=$pid outcome=unobserved_control emulator=$model api=$api head=$head"
-      fi
+      sleep 0.5
+    done
+    [[ "$stopped" == "1" ]] || {
+      printf '%s\n' "$capture"
+      echo "::error::Warm return did not observe Activity stop"; exit 1;
+    }
+    adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
+    [[ "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
+      echo "::error::Warm return unexpectedly relaunched the process"; exit 1;
+    }
+    for attempt in $(seq 1 120); do
+      capture="$(timeout 30 adb logcat -d -v raw -s ATLAS_PERF_A1:I || true)"
+      warm="$(printf '%s\n' "$capture" | grep "^mode=warm pid=$pid " | tail -1 || true)"
+      [[ -n "$warm" ]] && break
+      sleep 0.5
+    done
+    if [[ "$warm" =~ ^mode=warm[[:space:]]pid=([0-9]+)[[:space:]]elapsed_ms=([0-9]+[.][0-9]+)[[:space:]]cached=[01][[:space:]]draw=grid[[:space:]]frame=completed$ ]]; then
+      warm_ms="${BASH_REMATCH[2]}"
+    else
+      echo "::error::Warm return has no completed grid frame"
+      printf '%s\n' "$capture"
+      exit 1
     fi
+    [[ "$(adb shell pidof "$pkg" | tr -d '\r')" == "$pid" ]] || {
+      echo "::error::Warm frame process disappeared"; exit 1;
+    }
+    warm_times+=("$warm_ms")
     a1_phase verify verifyFreshPicturesAndCacheAfterColdFrame
   done
-  [[ "${#times[@]}" == "5" && "${#pids[@]}" == "$(( 5 + invalid_attempts ))" ]] || {
+  [[ "${#times[@]}" == "5" && "${#warm_times[@]}" == "5" && "${#pids[@]}" == "$(( 5 + invalid_attempts + unreported_frames ))" ]] || {
     echo "::error::PERF-A1A fewer than five independent process-cold samples"; exit 1;
   }
   printf '%s\n' "${times[@]}" | sort -n | awk \
-    -v model="$model" -v api="$api" -v head="$head" -v inv="$invalid_attempts" '{
+    -v model="$model" -v api="$api" -v head="$head" -v inv="$invalid_attempts" -v unrep="$unreported_frames" '{
       v[NR]=$1
     } END {
       p50=v[int((NR*50+99)/100)]
+      p90=v[int((NR*90+99)/100)]
       p95=v[int((NR*95+99)/100)]
-      printf "ATLAS_PERF_A1 aggregate mode=cold n=%d p50_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s invalid_attempts=%d\n", NR, p50, p95, model, api, head, inv
+      printf "ATLAS_PERF_A1 aggregate mode=cold n=%d p50_ms=%.3f p90_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s invalid_attempts=%d unmeasured_attempts=%d\n", NR, p50, p90, p95, model, api, head, inv, unrep
+    }'
+  printf '%s\n' "${warm_times[@]}" | sort -n | awk \
+    -v model="$model" -v api="$api" -v head="$head" '{
+      v[NR]=$1
+    } END {
+      printf "ATLAS_PERF_A1 aggregate mode=warm n=%d p50_ms=%.3f p90_ms=%.3f p95_ms=%.3f frame=completed emulator=%s api=%s head=%s\n", NR, v[int((NR*50+99)/100)], v[int((NR*90+99)/100)], v[int((NR*95+99)/100)], model, api, head
     }'
 )
 
-if [[ "$SHARD_INDEX" == "0" && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
+if [[ "$run_upgrade" == "1" && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
   # The connected test task already uninstalled both APKs.
   adb install -r "$NEW"
   adb install -r "$TEST"
   run_perf_a1_cached_frame
+  # #1195: SystemUI overlay must not change in the shared connected suite.
+  # The isolated test verifies its original navigation mode is restored.
+  gesture1195_out=/tmp/atlas-declutter-gesture1195.txt
+  adb shell am instrument -w -r -e class nl.atlas.gallery.DeclutterGesture1195Test "$RUNNER" \
+    > "$gesture1195_out" 2>&1 || true
+  cat "$gesture1195_out"
+  if ! grep -Fq 'OK (1 test)' "$gesture1195_out"; then
+    echo "::error::#1195 isolated edge Back journey failed"; exit 1
+  fi
 fi
 
 # #31: the two real-process People/visual/grid/Albums phases cannot run in
 # one instrumentation invocation: force-stop must kill the target process
 # between them. The test seeds only invented images and its own app-private
 # database, while MainActivity and the Android permission publication are real.
-# Run after the sharded suite to avoid polluting its MediaStore fixture counts;
-# the PNGs still remain for the final evidence pull.
-if [[ "$SHARD_INDEX" == "0" ]]; then
+# Run on a separate emulator from the suite to avoid polluting its MediaStore
+# fixture counts; the PNGs still remain for the final evidence pull.
+if [[ "$run_upgrade" == "1" ]]; then
   [[ "${GITHUB_ACTIONS:-}" == "true" &&
     "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] || {
     echo "::error::#31 real-process fixture requires isolated GitHub emulator"; exit 1
@@ -833,6 +1399,10 @@ if [[ "$SHARD_INDEX" == "0" ]]; then
   run_relaunch_phase seed seedBeforeForceStop
   adb shell am force-stop nl.atlas.gallery
   run_relaunch_phase verify verifyAfterForceStop
+  readiness="$(timeout 30 adb logcat -d -v raw -s ATLAS_READINESS1045:I | tr -d '\r' |
+    grep -E '^people_ms=[0-9]+ settings_ms=[0-9]+$' | tail -1 || true)"
+  [[ -n "$readiness" ]] || { echo "::error::Missing People/Settings readable-state timing"; exit 1; }
+  echo "ATLAS_READINESS1045 $readiness (synthetic emulator, one readable-state observation each)"
   if timeout 30 adb logcat -d -b crash -t 500 |
     grep -E 'FATAL EXCEPTION|Process nl[.]atlas[.]gallery.*crashed'; then
     echo "::error::#31 visual index relaunch emitted a process crash"; exit 1
@@ -842,6 +1412,29 @@ if [[ "$SHARD_INDEX" == "0" ]]; then
   # synthetic screenshot PNGs stay available for the evidence pull.
   adb shell pm clear nl.atlas.gallery
   echo "PASS: #31 separate-process People, visual, Settings, Photos and Albums relaunch"
+
+  # #1021: lifecycle pause must durably commit pending frame samples before
+  # force-stop; the verify phase runs in a newly launched target process.
+  run_perf_persistence_phase() {
+    local phase="$1" method="$2"
+    local capture="/tmp/atlas-perf-persistence-$phase.txt"
+    adb shell am instrument -w -r -e atlasPerfPersistencePhase "$phase" \
+      -e class "nl.atlas.gallery.PerformanceProcessRelaunchTest#$method" "$RUNNER" \
+      > "$capture" 2>&1 || true
+    cat "$capture"
+    if ! grep -Fq 'OK (1 test)' "$capture"; then
+      echo "::error::#1021 $phase performance process persistence failed"
+      timeout 30 adb logcat -d -b crash -t 500 || true
+      return 1
+    fi
+  }
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_IMAGES
+  adb shell pm grant nl.atlas.gallery android.permission.READ_MEDIA_VIDEO
+  run_perf_persistence_phase seed seedBeforeForceStop
+  adb shell am force-stop nl.atlas.gallery
+  run_perf_persistence_phase verify verifyAfterForceStop
+  adb shell pm clear nl.atlas.gallery
+  echo "PASS: #1021 real pause and separate-process performance restoration"
 
   # #620: a true Android photo-grant loss. Revoking a runtime permission kills
   # the app process, so seed and verify are separate instrumentation runs with
@@ -1141,10 +1734,10 @@ fi
 
 # The candidate UI tests above assert three-column geometry and exercise
 # Albums menus. Run only the paired theme capture here with the same synthetic
-# fixture as the baseline. Shard 1 owns the candidate captures; shard 0 owns
-# the pre-upgrade baseline captures. In an unsharded run both happen here.
+# fixture as the baseline. The dedicated proof lane owns both captures;
+# legacy all mode retains its original shard assignment.
 if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
-  ( "$SHARD_INDEX" == "1" || "$SHARD_COUNT" == "1" ) ]]; then
+  "$run_paired" == "1" ]]; then
   adb install -r "$NEW"
   adb install -r "$TEST"
   capture_albums_grid "after" "light"
@@ -1154,11 +1747,12 @@ if [[ "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" &&
   done
 fi
 
+evidence_pulled=1
 # UI evidence (#588, #586): discovery and checks live in scripts/ci_ui_evidence.sh;
 # the expected names are declared per feature in scripts/ui-evidence.d/.
 # A shard pulls only its own screenshots; the aggregate emulator-ui job
 # checks that the shards together saved the whole set.
-if [[ "$SHARD_COUNT" -gt 1 ]]; then
+if [[ "$PHASES" != "all" || "$SHARD_COUNT" -gt 1 ]]; then
   bash scripts/ci_ui_evidence.sh pull-some
 else
   bash scripts/ci_ui_evidence.sh pull
