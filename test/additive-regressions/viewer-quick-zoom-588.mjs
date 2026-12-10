@@ -28,7 +28,7 @@ test('pan loop, edge paging and the tap toggle yield to a claimed quick zoom (#5
   assert.match(viewer, /if \(quickScale\.active\) \{\s*deferredPan = Offset\.Zero\s*continue/);
   assert.match(viewer, /val pan = event\.calculatePan\(\) \+ deferredPan/);
   assert.match(viewer, /quickScale\.pending = quick\.pending/);
-  assert.match(viewer, /if \(!multiTouch && quickScale\.claims == quickClaimsAtDown\)/);
+  assert.match(viewer, /if \(!multiTouch && quickScale\.claims == quickClaimsAtDown(?: && !pinchOwned)?\)/);
   assert.match(viewer, /onTap = \{ if \(!quickScale\.active && !quickScale\.pending\) latestToggleChrome\(\) \}/);
   // The released double-tap path is unchanged: same handler, same 2.5x target.
   assert.match(viewer, /onDoubleTap = \{ tap ->\s*doubleTapZoom\[0\]\?\.cancel\(\)/);

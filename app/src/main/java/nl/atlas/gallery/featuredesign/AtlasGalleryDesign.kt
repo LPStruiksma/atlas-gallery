@@ -90,6 +90,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.ExperimentalTextApi
 import nl.atlas.gallery.R
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -195,16 +197,24 @@ internal val lightGalleryColors = lightColorScheme(
     surfaceContainerHighest = AtlasTokens.Colors.Light.Surface
 )
 
-// The two bundled variable TTF files provide the requested 700/800 and 400/500/600
-// optical weights. Android's font resolver selects their wght axis per FontWeight.
+// The two bundled variable TTFs each carry several weights. Bind the variable
+// wght axis explicitly to each declared weight rather than depending on the
+// platform resolver to choose an instance from a shared resource file.
+@OptIn(ExperimentalTextApi::class)
 private val funnelDisplay = FontFamily(
-    Font(R.font.funnel_display, weight = FontWeight.Bold),
-    Font(R.font.funnel_display, weight = FontWeight.ExtraBold)
+    Font(R.font.funnel_display, weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    Font(R.font.funnel_display, weight = FontWeight.ExtraBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(800)))
 )
+@OptIn(ExperimentalTextApi::class)
 private val funnelSans = FontFamily(
-    Font(R.font.funnel_sans, weight = FontWeight.Normal),
-    Font(R.font.funnel_sans, weight = FontWeight.Medium),
-    Font(R.font.funnel_sans, weight = FontWeight.SemiBold)
+    Font(R.font.funnel_sans, weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.funnel_sans, weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.funnel_sans, weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600)))
 )
 
 private fun lapisTypography(dark: Boolean): Typography {
@@ -281,7 +291,12 @@ fun AtlasSystemBarIcons(dark: Boolean) {
  * is shown; leaving it restores the icons for the surrounding theme.
  */
 @Composable
-fun AtlasDarkRoute(content: @Composable () -> Unit) {
+fun AtlasDarkRoute(
+    // FLOW-3 (#593): the viewer passes Transparent and draws its own ground,
+    // so the positioned grid can show through while a photo is dragged home.
+    pageColor: Color = AtlasPageColor,
+    content: @Composable () -> Unit
+) {
     val outerDark = LocalAtlasDark.current
     val view = LocalView.current
     DisposableEffect(view, outerDark) {
@@ -298,7 +313,7 @@ fun AtlasDarkRoute(content: @Composable () -> Unit) {
         // surrounding page's, which is near-black under the light theme.
         Surface(
             Modifier.fillMaxSize(),
-            color = AtlasPageColor,
+            color = pageColor,
             contentColor = MaterialTheme.colorScheme.onBackground,
             content = content
         )
