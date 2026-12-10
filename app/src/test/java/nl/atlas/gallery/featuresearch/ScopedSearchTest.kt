@@ -266,6 +266,40 @@ class ScopedSearchTest {
             nativePersonUris = native).isEmpty())
     }
 
+    @Test fun reviewedAndNativeEitherPeopleShareOneOrWithoutCrossCatalogAnd() {
+        val reviewedOnly = photo(1201, "Pictures/Holiday/", "reviewed.jpg")
+        val nativeOnly = photo(1202, "Pictures/Holiday/", "native.jpg")
+        val both = photo(1203, "Pictures/Holiday/", "both.jpg")
+        val otherAlbum = photo(1204, "Pictures/Other/", "other.jpg")
+        val outsideScreen = photo(1205, "Pictures/Holiday/", "outside.jpg")
+        val screen = listOf(nativeOnly, otherAlbum, reviewedOnly, both)
+        val library = screen + outsideScreen
+        val reviewed = PersonEntry(21L, "Reviewed", setOf(
+            reviewedOnly.absolutePath, both.absolutePath))
+        val native = mapOf("native-person" to setOf(
+            nativeOnly.uri, both.uri, outsideScreen.uri))
+        val filters = LocalSearchFacets(
+            anyConfirmedPersonIds = setOf(21L),
+            anyNativePersonKeys = setOf("native-person"),
+            albumPaths = setOf("Pictures/Holiday/")
+        )
+        // Either includes matches from both identity catalogs while retaining scope.
+        assertEquals(listOf(nativeOnly, reviewedOnly, both), scopedMediaMatches(
+            screen, library, listOf(reviewed), "", facets = filters,
+            nativePersonUris = native))
+        // Requiring the reviewed person in Together mode still intersects.
+        assertEquals(listOf(both), scopedMediaMatches(
+            screen, library, listOf(reviewed), "",
+            facets = filters.copy(
+                anyConfirmedPersonIds = emptySet(),
+                confirmedPersonIds = setOf(21L)
+            ), nativePersonUris = native))
+        // An unknown selection is not silently discarded.
+        assertTrue(scopedMediaMatches(screen, library, listOf(reviewed), "",
+            facets = filters.copy(anyNativePersonKeys = setOf("missing")),
+            nativePersonUris = native).isEmpty())
+    }
+
     @Test fun unknownNativeSelectionDoesNotExpandIntoLibraryResults() {
         val screenItem = photo(601, "Pictures/Shared/", "screen.jpg")
         val libraryItem = photo(602, "Pictures/Shared/", "library.jpg")
