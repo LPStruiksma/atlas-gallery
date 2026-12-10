@@ -1,6 +1,5 @@
 package nl.atlas.gallery
 
-import android.content.Context
 import androidx.compose.runtime.compositionLocalOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -50,7 +49,7 @@ internal val LocalUserEdits = compositionLocalOf<UserEditScope> { error("UserEdi
 
 /** The latest Activity's result host; the edit scope itself survives recreation. */
 internal class UserEditFeedback {
-    @Volatile private var sink: SelectionResultMessages? = null
+    private var sink: SelectionResultMessages? = null
     private var pending: String? = null
 
     @Synchronized fun attach(messages: SelectionResultMessages) {
