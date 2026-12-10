@@ -21,7 +21,7 @@ test('Path navigation is a dedicated accessible 48dp target with no external act
     assert.match(host, /active\.epoch == viewerAccessEpoch && active\.showable\(grants\)/);
     assert.match(host, /it\.relativePath == photo\.relativePath/);
     assert.match(host, /BackHandler \{ detailsLayers = detailsLayers\.popDetailsLayer\(\) \}/);
-    assert.match(host, /rememberAsyncRoutedAlbumSelection\(sorted, it\)/);
+    assert.match(host, /rememberAsyncRoutedAlbumSelection\(sorted, folder\)/);
     assert.match(host, /"atlas-details-folder-album"/);
     assert.match(host, /AtlasFeatureGrid\(/);
     assert.match(instrumented, /fun folderActionIsAccessibleAndPassesExactMediaRecord/);
