@@ -80,22 +80,29 @@ def main():
                     # Preserve the specific parse error, while withholding the raw
                     # hypothesis/transport line (which may contain benchmark text).
                     raise RuntimeError(f"Invalid host hypothesis protocol: {error}") from error
-                if row["kind"] == "metadata":
+                if not isinstance(row, dict):
+                    raise ValueError(f"Host record must be a JSON object, got {type(row).__name__}")
+                kind = row.get("kind")
+                if kind == "metadata":
                     if metadata is not None:
                         raise ValueError("Duplicate host metadata")
+                    if seen != set(lookup):
+                        raise ValueError(f"Host metadata arrived before all clips: {set(lookup) - seen}")
                     metadata = row
                     continue
-                if row["kind"] != "clip":
-                    raise ValueError("Unexpected host protocol record")
+                if kind != "clip":
+                    raise ValueError(f"Unexpected host protocol record kind: {kind!r}")
+                if metadata is not None:
+                    raise ValueError("Host clip arrived after terminal metadata")
                 key = (row["lang"], row["id"])
                 if key not in lookup or key in seen:
                     raise ValueError(f"Unexpected or duplicate clip: {key}")
-                seen.add(key)
                 entry = lookup[key]
                 if row["samples"] != entry["samples"] or not math.isfinite(row["wall_s"]) or row["wall_s"] <= 0:
                     raise ValueError(f"Invalid host timing or length: {key}")
                 kotlin.append({"lang": key[0], "id": key[1], "audio_s": entry["samples"] / 16000,
                                "wall_s": row["wall_s"], **score_pair(entry["reference"], row["hypothesis"])})
+                seen.add(key)
         finally:
             process.stdout.close()
             if sys.exc_info()[0] is not None:
