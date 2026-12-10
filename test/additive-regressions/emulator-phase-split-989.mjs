@@ -10,6 +10,8 @@ assert.match(suite, /shard: \[0, 1, 2, 3\]/);
 assert.match(suite, /timeout-minutes: 45/);
 assert.doesNotMatch(suite, /needs: build|path: upgrade-baseline/);
 assert.match(suite, /ATLAS_PHASES=suite.*ATLAS_SHARD_COUNT=4/);
+// #1760: suite shards need more AVD RAM than the pixel_6 default 2560 MB.
+assert.match(suite, /ram-size: 4096M/);
 // U3 (#988) replay in suite shards needs the base androidTest sources.
 assert.match(suite, /path: retry-baseline\n\s+sparse-checkout: app\/src\/androidTest/);
 assert.match(script, /\[\[ -d retry-baseline \]\] && retry_baseline=retry-baseline/);

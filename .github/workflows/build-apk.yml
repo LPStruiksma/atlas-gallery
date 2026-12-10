@@ -316,6 +316,10 @@ jobs:
           api-level: ${{ inputs.api_level || '35' }}
           arch: x86_64
           profile: pixel_6
+          # #1760: each shard's suite runs in one app process that grows past the
+          # profile's 2560 MB AVD (lmkd killed it at 1.0 GB RSS + 1.5 GB swap on
+          # runs 48357597172 and 48436034915). The hosted runner has 16 GB.
+          ram-size: 4096M
           disable-animations: true
           # Run one shell command; the runner would otherwise execute each line separately.
           script: env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=4 bash scripts/ci_android_upgrade_emulator.sh
