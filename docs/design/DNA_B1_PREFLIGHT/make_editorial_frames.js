@@ -127,10 +127,13 @@ function group(y,label,count,pid,includeSecond=false){
 photo(`group-${y}`,20,y,108,104,pid);
 wrapText(146,y+25,label,16,600,"ink",166,1.12,"Funnel Sans",2);
 const countY=big?y+66:y+50;
-wrapText(146,countY,count,12,500,"muted",163,1.04,"Funnel Sans",big?3:2);
+const countEnd=wrapText(146,countY,count,12,500,"muted",163,1.04,"Funnel Sans",big?3:2);
 selection(324,y+20,"selected");
-if(includeSecond)rawText(146,y+88,"Keep 1 · Protected 1",11,500,"muted");
-return y+112;
+// Keep the keeper/protection summary below every wrapped count line. At 200%
+// the count can occupy two or three lines, so fixed y+88 collides with it.
+const statusY=Math.max(y+88,countEnd+fs(12)*1.2);
+if(includeSecond)rawText(146,statusY,"Keep 1 · Protected 1",11,500,"muted");
+return Math.max(y+112,includeSecond?statusY+fs(11)*0.45:y+112);
 }
 function noteBox(){
 const noteText=`${note} This is an editorial design concept, not Android execution. 48 dp targets; 36 dp status and 24 dp gesture insets. Atlas review precedes Android-owned consent. Existing licensed synthetic photos, no owner media. Exact font and Compose wrapping require runtime proof.`;
