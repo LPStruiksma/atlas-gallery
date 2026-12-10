@@ -9,8 +9,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -110,8 +110,9 @@ internal const val COLLECTION_STRIP_PLACEHOLDERS = 3
 private fun CollectionStripPlaceholders(count: Int, modifier: Modifier) {
     val gap = 4.dp
     BoxWithConstraints(modifier.fillMaxWidth()
-        .clearAndSetSemantics { }
-        .testTag("atlas-collection-strip-placeholder")) {
+        // Decorative, but findable: the tag is set inside the cleared
+        // semantics (a testTag after clearAndSetSemantics is cleared too).
+        .clearAndSetSemantics { testTag = "atlas-collection-strip-placeholder" }) {
         val ratios = List(count) { 1f }
         val height = collectionStripHeight(ratios, maxWidth.value, gap.value, 96f).dp
         if (height.value > 0f) {
