@@ -12,7 +12,7 @@ The interface shows one hero globe, not a row of cards, no slogans, raw coordina
 
 | Frame | Theme | Geometry and content | Interaction/state |
 |---|---|---|---|
-| 01-world-idle-light | Light | World headline, 13 photo places, 4,950 GPS photos, 1,200 without location; hero sphere centered on Europe, 4 photographic chips; bottom slab retained | Year→World outward pinch; World active; Year scroll anchor retained |
+| 01-world-idle-light | Light | World headline, 13 photo places, 5,450 GPS photos, 1,200 without location; hero sphere centered on Europe, 4 photographic chips; bottom slab retained | Year→World outward pinch; World active; Year scroll anchor retained |
 | 02-place-sheet-light | Light | Same globe darkened subtly; sheet integrated over lower part of sphere with **Amsterdam · 2,140 photos**, latest three photo thumbnails in real-shape strip, **Open** | Tap Amsterdam; Open filters/jumps Pictures to its photos and returns zoom to Year; swipe down or Back closes sheet |
 | 03-rotate-light | Light | Sphere reoriented to North America with New York photo pin visible; headline and slab do not move | One-finger drag rotates sphere; never auto-rotates; chip positions track projection |
 | 04-no-gps-light | Light | Unlit sphere, **No photos with places yet**, **1,200 photos without a location** | No invented pins, no permission prompt; year return still works |
@@ -26,7 +26,9 @@ All displayed counts and places are **synthetic**, not a claim about a real libr
 
 ## Reproducible photographic preflight
 
-Run `python3 docs/design/world-zoom-1784/make_frames.py` from the repository root. This produces nine standalone SVG files under `frames/` at 1080 × 2340, with embedded photographic image links to `../world-start-1777/photos/`, no new source data, and documented synthetic counts. Render to PNG with a local SVG renderer or browser for visual review. The previous `world-zoom-preflight.svg` remains an early concept board, not approval evidence.
+Nine pre-generated phone-sized SVG state frames are committed in `frames/` alongside the four-panel concept. They refer to the existing licence-clean sample JPEGs by relative repository path, and use the exact same Natural Earth point data as WORLD-START. These frames are illustrative SVG artwork, **not Android screenshots**. Raster/browser rendering and independent visual inspection have not been performed by this seat.
+
+Run `python3 docs/design/world-zoom-1784/make_frames.py` from the repository root. This produces nine standalone SVG files under `frames/` at 1080 × 2340, with relative photographic image links to `../world-start-1777/photos/`, no new source data, and documented synthetic counts. Render to PNG with a local SVG renderer or browser for visual review. The committed SVG files are 1080 × 2340 vector frames, not pre-rendered PNGs; linked JPEGs must resolve from this repository checkout. Reviewer must visually verify actual photographic crops, layout at 200% text and 48 dp targets before a PASS. The previous `world-zoom-preflight.svg` remains an early concept board, not approval evidence.
 
 ## Interaction, accessibility, data
 
