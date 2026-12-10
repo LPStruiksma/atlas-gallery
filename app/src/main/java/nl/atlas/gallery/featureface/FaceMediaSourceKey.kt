@@ -18,6 +18,7 @@ import java.security.MessageDigest
  */
 object FaceMediaSourceKey {
     private const val KEY_VERSION = "atlas-face-source-key-v1"
+    private const val REV_VERSION = "atlas-face-revision-v1"
     private const val VIDEO_REV_VERSION = "atlas-face-revision-video-v1"
     private const val UNKNOWN = "unknown"
     private const val WEAK_REV_VERSION = "atlas-face-revision-weak-v1"
