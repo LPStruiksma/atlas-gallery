@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
@@ -100,7 +101,7 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
         compose.awaitThat("HABIT-1 Pictures re-tap returns $tag to first item") {
             compose.exists(hasTestTag(tag)) && scrollValue(tag) == 0f
         }
-        assertTrue("Pictures nav remains visible", compose.exists(hasTestTag("atlas-nav-photos")))
+        compose.onNodeWithTag("atlas-nav-photos").assertExists()
     }
 
     @Test fun picturesRetapAndLocalHeadersAreVisibleInTheRealHost() {
