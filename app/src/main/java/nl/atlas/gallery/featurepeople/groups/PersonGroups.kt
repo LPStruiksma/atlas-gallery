@@ -82,3 +82,36 @@ data class PersonGroupChange(
         current.copy(members = if (previous == null) current.members - personKey
             else current.members + (personKey to previous))
 }
+
+/**
+ * A group facet is deliberately only a person-key selector. The media host must
+ * resolve every key against its current permission epoch and current authorized
+ * media roster; these keys are never photo authorization by themselves.
+ */
+data class PersonGroupSelection(val label: String, val personKeys: Set<String>)
+
+fun PersonGroupState.selectGroup(
+    label: String,
+    currentAuthorizedPersonKeys: Set<String>
+): PersonGroupSelection = PersonGroupSelection(
+    label = label,
+    personKeys = peopleIn(label, currentAuthorizedPersonKeys)
+)
+
+/**
+ * Reconcile a committed People review edit with a separate group state. This
+ * intentionally requires a successful committed action from the host, never a
+ * speculative UI tap. For an Undo, the host supplies the exact prior snapshot.
+ */
+sealed interface PersonGroupLifecycle {
+    data class Merge(val sourceKey: String, val targetKey: String) : PersonGroupLifecycle
+    data class Delete(val personKey: String) : PersonGroupLifecycle
+    data class Restore(val previous: PersonGroupState) : PersonGroupLifecycle
+}
+
+fun PersonGroupState.afterCommittedLifecycle(action: PersonGroupLifecycle): PersonGroupState =
+    when (action) {
+        is PersonGroupLifecycle.Merge -> merge(action.sourceKey, action.targetKey)
+        is PersonGroupLifecycle.Delete -> delete(action.personKey)
+        is PersonGroupLifecycle.Restore -> action.previous
+    }
