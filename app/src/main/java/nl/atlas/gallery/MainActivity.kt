@@ -2150,6 +2150,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         declutterPersistentScope = null
         vm.rotationDeclutterGrant.value = null
         vm.rotationDeclutterEpoch.value = -1L
+        vm.rotationDeclutterReview.value = null
         trashPreflightPending = false
         declutterTrashError = null
         completedDeclutterBatch = null
@@ -2169,6 +2170,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         declutterSource = source
         vm.rotationDeclutterGrant.value = grants
         vm.rotationDeclutterEpoch.value = publishedGallery.epoch
+        vm.rotationDeclutterReview.value = null
         declutterSourceKind = kind
         declutterSourceId = id
         declutterSourceFilter = filter
@@ -3715,6 +3717,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 validationError = declutterTrashError,
                 verifying = trashPreflightPending || pendingDeclutterTrash != null || completedDeclutterBatch != null,
                 completedBatch = completedDeclutterBatch,
+                rotationReview = vm.rotationDeclutterReview,
                 onBatchConsumed = { finished ->
                     completedDeclutterBatch = null
                     if (finished) closeDeclutter()

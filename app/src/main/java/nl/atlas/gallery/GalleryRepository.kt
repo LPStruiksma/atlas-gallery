@@ -511,6 +511,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     internal val rotationDeclutterPersistentScope = mutableStateOf<String?>(null)
     internal val rotationDeclutterGrant = mutableStateOf<GalleryMediaGrant?>(null)
     internal val rotationDeclutterEpoch = androidx.compose.runtime.mutableLongStateOf(-1L)
+    // The staged deck is configuration-only and never survives process death.
+    // Identity is the exact review deck, not a potentially equal replacement.
+    internal val rotationDeclutterReview = mutableStateOf<RotationDeclutterReview?>(null)
     // Configuration-change only: neither the person key nor name is copied to
     // saved instance state, preferences or process-death restoration.
     internal val nativePersonAlbumState = mutableStateOf<NativePersonAlbumRequest?>(null)

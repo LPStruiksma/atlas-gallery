@@ -38,6 +38,14 @@ import nl.atlas.gallery.featuresearch.rememberHostWindowGeometry
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 import kotlinx.coroutines.delay
 
+/** The settled review state is retained only by GalleryViewModel across rotation. */
+internal class RotationDeclutterReview(
+    val deck: List<MediaRecord>,
+    val scopeKey: String?,
+    var session: DeclutterSession = DeclutterSession(),
+    var reviewing: Boolean = false
+)
+
 /** #663: the same phone-style sizes as Photo DNA ("1 KB", "4.2 MB"). */
 private fun readableBytes(size: Long): String = cleanupSize(size)
 
@@ -60,12 +68,13 @@ internal fun DeclutterScreen(
     scopeKey: String? = null,
     keepStore: DeclutterKeepStore? = null,
     completedBatch: List<MediaRecord>? = null,
-    onBatchConsumed: (Boolean) -> Unit = {}
+    onBatchConsumed: (Boolean) -> Unit = {},
+    rotationReview: androidx.compose.runtime.MutableState<RotationDeclutterReview?>? = null
 ) {
     if (scopeKey == null || keepStore == null) {
         DeclutterReviewScreen(folder, deck, onExit, onSearchWholeLibrary,
             onTrashRequest, verifying, validationError, 0, deck.size, null, null, null,
-            completedBatch, onBatchConsumed)
+            completedBatch, onBatchConsumed, rotationReview, scopeKey)
         return
     }
     val sourceKey = CatalogSourceKey(deck)
@@ -170,7 +179,9 @@ internal fun DeclutterScreen(
         onUnkeep = { keepStore.remove(scopeKey, declutterKeepIdentity(it)) },
         onRestartSource = { keepStore.clear(scopeKey); generation++ },
         completedBatch = completedBatch,
-        onBatchConsumed = onBatchConsumed
+        onBatchConsumed = onBatchConsumed,
+        rotationReview = rotationReview,
+        rotationScopeKey = scopeKey
     )
 }
 
@@ -248,14 +259,30 @@ private fun DeclutterReviewScreen(
     onUnkeep: ((MediaRecord) -> Unit)?,
     onRestartSource: (() -> Unit)?,
     completedBatch: List<MediaRecord>?,
-    onBatchConsumed: (Boolean) -> Unit
+    onBatchConsumed: (Boolean) -> Unit,
+    rotationReview: androidx.compose.runtime.MutableState<RotationDeclutterReview?>?,
+    rotationScopeKey: String?
 ) {
     // The review deck may contain 150k entries; never ask Compose to
     // structurally compare List contents in remember/effect keys. Fresh
     // immutable deck generations reset safely even with equal metadata.
     var searchText by remember(CatalogSourceKey(deck)) { mutableStateOf("") }
-    var session by remember(CatalogSourceKey(deck)) { mutableStateOf(DeclutterSession()) }
-    var reviewing by remember(CatalogSourceKey(deck)) { mutableStateOf(false) }
+    // A replacement deck invalidates the old stages by reference, not List.equals.
+    // Only the Activity-retained ViewModel owns this state; no Bundle or disk copy.
+    val retained = remember(CatalogSourceKey(deck), rotationScopeKey, rotationReview) {
+        val existing = rotationReview?.value
+        if (existing != null && existing.deck === deck && existing.scopeKey == rotationScopeKey)
+            existing
+        else RotationDeclutterReview(deck, rotationScopeKey).also { rotationReview?.value = it }
+    }
+    var session by remember(retained) {
+        mutableStateOf(retained.session)
+    }
+    var reviewing by remember(retained) { mutableStateOf(retained.reviewing) }
+    SideEffect {
+        retained.session = session
+        retained.reviewing = reviewing
+    }
     // FIND-5 (#341): the panel's scope, and the D1 "leave Declutter?" step.
     var searchScope by remember(CatalogSourceKey(deck)) { mutableStateOf(AtlasSearchScope.THIS_SCREEN) }
     // null: no dialog; true: whole library; false: return to gallery.
