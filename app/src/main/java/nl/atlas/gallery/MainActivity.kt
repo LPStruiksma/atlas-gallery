@@ -1985,10 +1985,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // These are immutable gallery generations, NOT value-equal collections.
     // A newly refreshed but equal-content list must replace its predecessor
     // without 150k-item List.equals work on Compose's UI thread.
-    var viewerItems by remember {
-        mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
-    }
-    var viewerUri by remember { mutableStateOf<String?>(null) }
+    // Configuration-only: retain the exact opened list, not a Bundle URI. The
+    // admission below checks the *current* Android grant before mounting pixels.
+    var viewerItems by remember(vm) { vm.rotationViewerItems }
+    var viewerUri by remember(vm) { vm.rotationViewerUri }
     var detailsFolderRoute by remember { mutableStateOf<AlbumRoute?>(null) }
     // Opening a different tile suspends the folder layer, not the originating viewer.
     // Back from that tile restores the same indexed folder and its grid scroll.
@@ -2077,7 +2077,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             viewerReturnStartNs = 0L
         }
     }
-    var viewerAccessEpoch by remember { mutableLongStateOf(-1L) }
+    var viewerAccessEpoch by remember(vm) { vm.rotationViewerAccessEpoch }
     // #23 ephemeral, grant-scoped visual handoff only. No thumbnail bitmap or URI
     // survives a route close, permission transition or Activity recreation.
     var sharedPhotoOrigin by remember { mutableStateOf<SharedPhotoOrigin?>(null) }
@@ -2194,8 +2194,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val personGridState = rememberLazyGridState()
 
     // Transient only: search text must not enter Android saved instance state.
-    var overviewQuery by remember { mutableStateOf("") }
-    var overviewScope by remember { mutableStateOf(AtlasSearchScope.THIS_SCREEN) }
+    var overviewQuery by remember(vm) { vm.rotationOverviewQuery }
+    var overviewScope by remember(vm) { vm.rotationOverviewScope }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -2548,9 +2548,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Compose remember keys here: their structural equals() can compare
     // 150,000 MediaRecords on the UI thread after a catalogue refresh.
     val overviewRoute = "$tab:$album:$albumVolume:$personFilter:$nativePersonAlbum:$storiesOpen:$photoDnaOpen"
+    // A configuration recreation remounts this effect, but it does not change
+    // the navigation context. Keep the query until the actual route/grant moves.
+    var previousOverviewRoute by remember(vm) { vm.rotationOverviewRoute }
     LaunchedEffect(overviewRoute, searchGrant) {
-        overviewQuery = ""
-        overviewScope = if (tab == 3) AtlasSearchScope.LIBRARY else AtlasSearchScope.THIS_SCREEN
+        val current = overviewRoute to searchGrant
+        if (previousOverviewRoute != null && previousOverviewRoute != current) {
+            overviewQuery = ""
+            overviewScope = if (tab == 3) AtlasSearchScope.LIBRARY else AtlasSearchScope.THIS_SCREEN
+        }
+        previousOverviewRoute = current
     }
     val overviewBase = when {
         personFilter != null -> selectedPersonPhotos.orEmpty()
@@ -3898,7 +3905,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // publication is replaced. Hide the full-screen route synchronously at
     // composition time, before any stale bitmap can be remounted.
     val viewerAllowed = canDisplayAuthorizedViewer(
-        viewerItems, viewerUri, viewerAccessEpoch, grants.hasAny)
+        viewerItems, viewerUri, viewerAccessEpoch,
+        grants.hasAny && readGalleryMediaGrant(context) == grants &&
+            publishedGallery.showable(grants))
     if (viewerUri != null && !viewerAllowed) {
         LaunchedEffect(viewerUri, viewerAccessEpoch, grants) {
             closeViewer()
