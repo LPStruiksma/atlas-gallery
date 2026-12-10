@@ -32,6 +32,13 @@
 | View controls | "Timeline & dates" checkbox in ⋮, "View as" chips on some grids, pinch-only on others, "Original proportions" only by pinching past the largest size |
 | Selection bar | Two (`SamsungSelectionChrome.kt`, `AtlasBatchSelectionBar.kt`): "Delete" vs "Trash", "Favourite" vs "Favorite" |
 
+| Feedback | 26 `Toast` call sites, 5 snackbar hosts, and one mint text line at the top of the screen (the #1183 bug) |
+| Confirm | 22 `AlertDialog`s plus 6 custom `Dialog`s; buttons include "Stay", "Start again", "Replace once", "Cancel · keep People", "Continue to Android confirmation" |
+| Empty or error | `AtlasEmptyState` in about ten files; raw `Text` elsewhere ("Album access changed", "The selected photo is not currently accessible." + "Back to gallery") |
+| Back | Arrow, chevron pill, cross, and text buttons "Back to Albums", "Back to People", "Back to gallery", "Back to Gallery", "Close" |
+
+### QUICK-1: the shared context-aware action order
+
 | Context | Quick actions, ordered (only when a real callback exists) | More |
 |---|---|---|
 | Viewer, photo | Share, Edit, Add to album, Delete | Favourite, file operations, details and other supported actions |
@@ -42,12 +49,6 @@
 | Trash | Restore, Delete forever | None |
 
 **QUICK-1 (#1799):** `MediaActionSet` is the pure Kotlin ordering policy, not a file-operation engine. UI hosts offer only actions with real callbacks and independently revalidate access and Android consent. The selection chrome and viewer use the same policy; the latter retains existing standalone video-frame controls and Add-to-album requires its host callback from ORG-2 (#1568). The shared order is a target, never a placeholder control that cannot run. At 200% font and in either theme, labels and More must retain accessible targets. ONE-8 (#1224) owns the viewer placement and ONE-9 (#1226) unifies the selection bars.
-
-
-| Feedback | 26 `Toast` call sites, 5 snackbar hosts, and one mint text line at the top of the screen (the #1183 bug) |
-| Confirm | 22 `AlertDialog`s plus 6 custom `Dialog`s; buttons include "Stay", "Start again", "Replace once", "Cancel · keep People", "Continue to Android confirmation" |
-| Empty or error | `AtlasEmptyState` in about ten files; raw `Text` elsewhere ("Album access changed", "The selected photo is not currently accessible." + "Back to gallery") |
-| Back | Arrow, chevron pill, cross, and text buttons "Back to Albums", "Back to People", "Back to gallery", "Back to Gallery", "Close" |
 
 ### 1.4 One thing, several names
 See the vocabulary table in section 3. Worst cases: five names for the face scan; "Pictures / Photos / Gallery / library / media / items" for the same things; "ATLAS" and "Atlas" both in user text; middle-dot status strings throughout although Quiet Frame bans them; "No photo was changed." and "Nothing was trashed." repeated in more than twenty messages, against `OWNER_INTENT.md` rule 4.
