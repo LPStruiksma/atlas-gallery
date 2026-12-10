@@ -52,8 +52,11 @@ import java.util.Collections
  * not run or recorded no frames, never on a jank number. Journeys over the
  * 5 % budget are filed as their own perf units under #119 from the report.
  * Recordings come from `screenrecord`, which drops presented frames on the
- * hosted emulator (atlas-emulator-capture facts, #1471): they show the
- * movement, the JSON measures it.
+ * hosted emulator (atlas-emulator-capture facts, #1471) and, while it runs,
+ * makes every frame late (baseline run on #1818: 100 % janky, median 254 ms).
+ * So the five journeys run twice: first measured with no recorder, then
+ * recorded with no measurement. The recordings show the movement, the JSON
+ * measures it.
  *
  * Synthetic, locally drawn MediaStore pictures only; removed after the test.
  */
@@ -115,8 +118,13 @@ class Feel1FrameBudgetTest {
             .put("p90_ms", BenchmarkReport.round1(BenchmarkReport.percentile(totals, 90.0)))
             .put("p99_ms", BenchmarkReport.round1(BenchmarkReport.percentile(totals, 99.0)))
             .put("median_deadline_ms", BenchmarkReport.round1(BenchmarkReport.percentile(deadlines, 50.0)))
+            .put("over_16ms_pct", pctOver(totals, 16.7))
+            .put("over_33ms_pct", pctOver(totals, 33.3))
             .put("over_budget", totals.isNotEmpty() && 100.0 * janky / totals.size > 5.0)
     }
+
+    private fun pctOver(totals: DoubleArray, ms: Double): Double =
+        if (totals.isEmpty()) -1.0 else BenchmarkReport.round1(100.0 * totals.count { it > ms } / totals.size)
 
     /** Starts `screenrecord` into the UI-evidence folder; returns its stop. */
     private fun record(name: String): () -> String {
@@ -139,31 +147,51 @@ class Feel1FrameBudgetTest {
         }
     }
 
-    private fun journey(
-        report: JSONArray, recorder: FrameRecorder, name: String,
-        prepare: () -> Unit, gesture: () -> Unit
-    ) {
+    private class Journey(val name: String, val prepare: () -> Unit, val gesture: () -> Unit)
+
+    /** Measured pass: FrameMetrics only, no screen recorder running. */
+    private fun measure(report: JSONArray, recorder: FrameRecorder, journey: Journey) {
         resetToPictures()
-        prepare()
+        journey.prepare()
         compose.waitForIdle()
-        val stopRecording = record(name)
-        var recordingNote = "not stopped"
         try {
             recorder.start()
-            gesture()
+            journey.gesture()
             // Let flings and settles finish, still measured: done when no
             // frame has been drawn for 400 ms (a static screen draws none).
-            compose.awaitThat("$name settled", 10_000L) { recorder.quietFor(400L) }
+            compose.awaitThat("${journey.name} settled", 10_000L) { recorder.quietFor(400L) }
             val (totals, deadlines) = recorder.stop()
-            recordingNote = stopRecording()
-            val row = stats(name, totals, deadlines).put("recording", recordingNote)
-            Log.i(BenchmarkReport.TAG, "feel1 $name $row")
-            assertTrue("$name recorded no frames: $row", totals.isNotEmpty())
+            val row = stats(journey.name, totals, deadlines)
+            Log.i(BenchmarkReport.TAG, "feel1 ${journey.name} $row")
+            assertTrue("${journey.name} recorded no frames: $row", totals.isNotEmpty())
             report.put(row)
         } catch (failure: Throwable) {
-            if (recordingNote == "not stopped") runCatching { stopRecording() }
-            Log.e(BenchmarkReport.TAG, "feel1 $name failed", failure)
-            throw AssertionError("FEEL-1 journey $name failed: ${Log.getStackTraceString(failure)}", failure)
+            runCatching { recorder.stop() }
+            Log.e(BenchmarkReport.TAG, "feel1 ${journey.name} failed", failure)
+            throw AssertionError("FEEL-1 journey ${journey.name} failed: ${Log.getStackTraceString(failure)}", failure)
+        }
+    }
+
+    /** Recorded pass: the same journey on video, not measured. */
+    private fun film(recordings: JSONObject, recorder: FrameRecorder, journey: Journey) {
+        resetToPictures()
+        journey.prepare()
+        compose.waitForIdle()
+        val stopRecording = record(journey.name)
+        var note = "not stopped"
+        try {
+            // The recorder only serves the settle wait here; its numbers are dropped.
+            recorder.start()
+            journey.gesture()
+            compose.awaitThat("${journey.name} settled (recorded)", 10_000L) { recorder.quietFor(400L) }
+            recorder.stop()
+            note = stopRecording()
+            recordings.put(journey.name, note)
+        } catch (failure: Throwable) {
+            runCatching { recorder.stop() }
+            if (note == "not stopped") runCatching { stopRecording() }
+            Log.e(BenchmarkReport.TAG, "feel1 ${journey.name} recording failed", failure)
+            throw AssertionError("FEEL-1 recording ${journey.name} failed: ${Log.getStackTraceString(failure)}", failure)
         }
     }
 
@@ -172,64 +200,71 @@ class Feel1FrameBudgetTest {
         val report = JSONArray()
         try {
             compose.waitForNode(hasTestTag("atlas-nav-photos"))
-            journey(report, recorder, "grid-fling", prepare = { compose.waitForNode(mediaTile()) }) {
-                repeat(3) {
-                    compose.onNode(gridMatcher()).performTouchInput { swipeUp(durationMillis = 120L) }
-                }
-                repeat(2) {
-                    compose.onNode(gridMatcher()).performTouchInput {
-                        swipe(topCenter.copy(y = height * .2f), bottomCenter.copy(y = height * .8f), 120L)
+            val journeys = listOf(
+                Journey("grid-fling", prepare = { compose.waitForNode(mediaTile()) }) {
+                    repeat(3) {
+                        compose.onNode(gridMatcher()).performTouchInput { swipeUp(durationMillis = 120L) }
+                    }
+                    repeat(2) {
+                        compose.onNode(gridMatcher()).performTouchInput {
+                            swipe(topCenter.copy(y = height * .2f), bottomCenter.copy(y = height * .8f), 120L)
+                        }
+                    }
+                },
+                Journey("grid-pinch", prepare = { compose.waitForNode(mediaTile()) }) {
+                    val grid = compose.onNode(gridMatcher()).fetchSemanticsNode().boundsInRoot
+                    compose.onRoot().performTouchInput {
+                        val mid = grid.center
+                        val reach = grid.width * .4f
+                        // Pinch in (smaller tiles), then spread back out.
+                        pinch(mid - Offset(reach, 0f), mid - Offset(40f, 0f),
+                            mid + Offset(reach, 0f), mid + Offset(40f, 0f), 400L)
+                    }
+                    compose.awaitThat("pinch in settled", 10_000L) { recorder.quietFor(400L) }
+                    compose.onRoot().performTouchInput {
+                        val mid = grid.center
+                        val reach = grid.width * .4f
+                        pinch(mid - Offset(40f, 0f), mid - Offset(reach, 0f),
+                            mid + Offset(40f, 0f), mid + Offset(reach, 0f), 400L)
+                    }
+                },
+                Journey("viewer-swipe", prepare = ::openFirstPhoto) {
+                    repeat(3) {
+                        compose.onNodeWithTag("atlas-main-pager").performTouchInput { swipeLeft(durationMillis = 160L) }
+                        compose.awaitThat("viewer swipe settled", 10_000L) { recorder.quietFor(400L) }
+                    }
+                },
+                Journey("details-open-close", prepare = ::openFirstPhoto) {
+                    compose.onNodeWithTag("atlas-main-pager").performTouchInput {
+                        swipe(center.copy(y = height * .8f), center.copy(y = height * .45f), 180L)
+                    }
+                    compose.awaitThat("details opened", 10_000L) { recorder.quietFor(400L) }
+                    compose.onRoot().performTouchInput {
+                        swipe(center.copy(y = height * .45f), center.copy(y = height * .9f), 180L)
+                    }
+                },
+                Journey("filmstrip-scrub", prepare = ::openFirstPhoto) {
+                    compose.onNodeWithTag("atlas-filmstrip").performTouchInput {
+                        swipe(centerRight.copy(x = width * .85f), centerLeft.copy(x = width * .15f), 140L)
+                    }
+                    compose.awaitThat("strip fling settled", 10_000L) { recorder.quietFor(400L) }
+                    compose.onNodeWithTag("atlas-filmstrip").performTouchInput {
+                        swipe(centerLeft.copy(x = width * .2f), centerRight.copy(x = width * .8f), 600L)
                     }
                 }
-            }
-            journey(report, recorder, "grid-pinch", prepare = { compose.waitForNode(mediaTile()) }) {
-                val grid = compose.onNode(gridMatcher()).fetchSemanticsNode().boundsInRoot
-                compose.onRoot().performTouchInput {
-                    val mid = grid.center
-                    val reach = grid.width * .4f
-                    // Pinch in (smaller tiles), then spread back out.
-                    pinch(mid - Offset(reach, 0f), mid - Offset(40f, 0f),
-                        mid + Offset(reach, 0f), mid + Offset(40f, 0f), 400L)
-                }
-                compose.awaitThat("pinch in settled", 10_000L) { recorder.quietFor(400L) }
-                compose.onRoot().performTouchInput {
-                    val mid = grid.center
-                    val reach = grid.width * .4f
-                    pinch(mid - Offset(40f, 0f), mid - Offset(reach, 0f),
-                        mid + Offset(40f, 0f), mid + Offset(reach, 0f), 400L)
-                }
-            }
-            journey(report, recorder, "viewer-swipe", prepare = ::openFirstPhoto) {
-                repeat(3) {
-                    compose.onNodeWithTag("atlas-main-pager").performTouchInput { swipeLeft(durationMillis = 160L) }
-                    compose.awaitThat("viewer swipe settled", 10_000L) { recorder.quietFor(400L) }
-                }
-            }
-            journey(report, recorder, "details-open-close", prepare = ::openFirstPhoto) {
-                compose.onNodeWithTag("atlas-main-pager").performTouchInput {
-                    swipe(center.copy(y = height * .8f), center.copy(y = height * .45f), 180L)
-                }
-                compose.awaitThat("details opened", 10_000L) { recorder.quietFor(400L) }
-                compose.onRoot().performTouchInput {
-                    swipe(center.copy(y = height * .45f), center.copy(y = height * .9f), 180L)
-                }
-            }
-            journey(report, recorder, "filmstrip-scrub", prepare = ::openFirstPhoto) {
-                compose.onNodeWithTag("atlas-filmstrip").performTouchInput {
-                    swipe(centerRight.copy(x = width * .85f), centerLeft.copy(x = width * .15f), 140L)
-                }
-                compose.awaitThat("strip fling settled", 10_000L) { recorder.quietFor(400L) }
-                compose.onNodeWithTag("atlas-filmstrip").performTouchInput {
-                    swipe(centerLeft.copy(x = width * .2f), centerRight.copy(x = width * .8f), 600L)
-                }
-            }
+            )
+            journeys.forEach { measure(report, recorder, it) }
+            val recordings = JSONObject()
+            journeys.forEach { film(recordings, recorder, it) }
             val json = JSONObject()
                 .put("unit", "feel-1-1803")
-                .put("schema", 1)
+                .put("schema", 2)
                 .put("inputs", "90 synthetic MediaStore PNGs, 1080x2340, animator scale 1, real-time clock")
                 .put("emulator", BenchmarkReport.isEmulator())
                 .put("budget", "janky_pct <= 5 (frame TOTAL_DURATION > its DEADLINE)")
                 .put("journeys", report)
+                .put("recordings", recordings)
+                .put("method", "measured pass without screenrecord, then a separate recorded pass")
             Log.i(BenchmarkReport.TAG, "feel1 json $json")
             println("${BenchmarkReport.TAG} feel1 json $json")
             writeUiEvidenceFile("feel1-frame-budget.json", json.toString(2).toByteArray())
@@ -238,11 +273,14 @@ class Feel1FrameBudgetTest {
         }
     }
 
-    private fun gridMatcher() = hasTestTag("atlas-timeline-grid") or hasTestTag("atlas-feature-grid")
+    // A pinch can leave Pictures in the original-ratio rows (atlas-ratio-gallery).
+    private fun gridMatcher() = hasTestTag("atlas-timeline-grid") or hasTestTag("atlas-feature-grid") or
+        hasTestTag("atlas-ratio-gallery")
 
     private fun mediaTile() = SemanticsMatcher("synthetic visible media tile") { node ->
         val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
-        tag.startsWith("atlas-timeline-media-") || tag.startsWith("atlas-grid-media-")
+        tag.startsWith("atlas-timeline-media-") || tag.startsWith("atlas-grid-media-") ||
+            tag.startsWith("atlas-ratio-media-")
     }
 
     private fun openFirstPhoto() {
