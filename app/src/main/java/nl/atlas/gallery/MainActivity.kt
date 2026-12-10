@@ -3551,7 +3551,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 worldStartPrefs.edit().putBoolean("seen", true).apply()
                 worldStartSeen = true
                 worldStartVisible = false
-            } else if (access) {
+            } else if (access && !worldStartVisible) {
                 worldStartVisible = true
             }
         }
