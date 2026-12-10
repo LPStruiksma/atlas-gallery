@@ -6,15 +6,11 @@ This is design evidence only, not Android implementation or emulator proof.
 Run: python3 docs/design/world-zoom-1784/make_frames.py
 """
 import html
-import importlib.util
 import os
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 START = HERE.parent / "world-start-1777"
-spec = importlib.util.spec_from_file_location("world_start_design", START / "make_frames.py")
-# The shared script's top-level rendering is intentionally not imported:
-# its geometry/assets are reused as authoritative references, not copied.
 import json
 import math
 
@@ -47,7 +43,7 @@ def txt(x,y,value,size,c,weight=400,anchor="start"):
 
 def photo(pid,x,y,w,h,r=8):
     href=f'{PHOTO_DIR}/picsum-{pid}.jpg'
-    return f'<image href="{href}" x="{x}" y="{y}" width="{w}" height="{h}" preserveAspectRatio="xMidYMid slice" clip-path="url(#round{r})"/>'
+    return f'<image href="{href}" x="{x}" y="{y}" width="{w}" height="{h}" preserveAspectRatio="xMidYMid slice"/>'
 
 def project(lat,lon,cx,cy,R,lon0=6,lat0=40):
     p=math.radians(lat); l=math.radians(lon-lon0); p0=math.radians(lat0)
