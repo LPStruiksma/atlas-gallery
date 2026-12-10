@@ -1,0 +1,15 @@
+# #1462 VIDEO-E1 video error and retry states at 100% and 200% font (ViewerVideoErrorTest, ViewerVideoErrorLargeTextTest).
+video-e1-error-light-100
+video-e1-error-light-200
+video-e1-error-dark-100
+video-e1-error-dark-200
+video-e1-foreground-error-100
+video-e1-foreground-error-200
+video-e1-hidden-chrome-100
+video-e1-hidden-chrome-200
+video-e1-repeat-error-100
+video-e1-repeat-error-200
+video-e1-recovered-100
+video-e1-recovered-200
+video-e1-adjacent-100
+video-e1-adjacent-200
