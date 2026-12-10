@@ -2721,10 +2721,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     LaunchedEffect(pendingViewerReturn, viewerUri, CatalogSourceKey(visible),
         tab, personFilter, originalProportions, timelineEnabled, sort,
         grants, awaitingScopedRefresh, publishedGallery.epoch, viewerReturnScope,
-        busy, sortPending, scopedPending, albumSelectionPending) {
+        busy, sortPending, scopedPending, albumSelectionPending,
+        searchPending, personAlbumPending) {
         val request = pendingViewerReturn ?: return@LaunchedEffect
         if (viewerUri != null) return@LaunchedEffect
-        if (busy || sortPending || scopedPending || albumSelectionPending)
+        // Search and reviewed People rebuild their authorized projections
+        // asynchronously. An empty intermediate list is not a missing URI.
+        if (busy || sortPending || scopedPending || albumSelectionPending ||
+            searchPending || personAlbumPending)
             return@LaunchedEffect
         val route = when {
             personFilter != null -> 2
