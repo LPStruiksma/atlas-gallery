@@ -1915,6 +1915,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // event carries the rendered scope; live scopes are read at invocation.
     val latestSearchGrant = rememberUpdatedState(searchGrant)
     val latestPeopleGeneration = rememberUpdatedState(peopleGeneration)
+    // The speed test outlives the frame that started it: it reads these live.
+    val latestMedia = rememberUpdatedState(media)
+    val latestGrants = rememberUpdatedState(grants)
+    val latestDiscoveryStatus = rememberUpdatedState(discovery.status)
     LaunchedEffect(searchGrant, peopleGeneration) {
         searchSession = searchSession.enterScope(searchGrant, peopleGeneration)
     }
@@ -4953,9 +4957,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 val attempts = diagnostics?.lineSequence()
                                     ?.firstOrNull { it.startsWith("Background people attempts: ") }
                                     ?.substringAfter(": ")?.toIntOrNull()
-                                SpeedTestRunner(context.applicationContext, media, searchGrant, discoveryHost,
+                                val report = SpeedTestRunner(context.applicationContext, media,
+                                    { latestSearchGrant.value }, discoveryHost,
                                     peopleWorkAttempts = attempts)
-                                    .run(progress, stop) + (diagnostics?.let { "\n" + it } ?: "")
+                                    .run(progress, stop)
+                                // Diagnostics as they stand after the run (People may have
+                                // become ready or restaged meanwhile); the start copy if not.
+                                val after = runCatching {
+                                    captureAtlasDiagnostics(context, latestMedia.value,
+                                        latestGrants.value, latestDiscoveryStatus.value,
+                                        discoveryHost, latestSearchGrant.value)
+                                }.getOrNull() ?: diagnostics
+                                report + (after?.let { "\n" + it } ?: "")
                             },
                             onCopySpeedTest = { report ->
                                 val clipboard = context.getSystemService(
