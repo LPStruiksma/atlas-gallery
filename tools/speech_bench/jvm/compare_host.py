@@ -149,8 +149,10 @@ def main():
         k, q = wer(kr[lang]), wer(pr[lang])
         if kr[lang]["ref_words"] != words or pr[lang]["ref_words"] != words:
             failures.append(f"{lang}: wrong word count")
-        if k > limit or abs(k - q) > .02:
-            failures.append(f"{lang}: Kotlin WER {k:.6f}, Python {q:.6f}, ceiling {limit}, absolute drift {abs(k - q):.6f} > 0.020000")
+        if k > limit:
+            failures.append(f"{lang}: Kotlin WER {k:.6f} exceeds ceiling {limit:.6f} (Python {q:.6f})")
+        if abs(k - q) > .02:
+            failures.append(f"{lang}: absolute Kotlin/Python WER drift {abs(k - q):.6f} > 0.020000 (Kotlin {k:.6f}, Python {q:.6f})")
     if python.loop_stops:
         failures.append(f"Python loop guard stops: {python.loop_stops}")
     report = {"schema": "speech1-host-proof/1", "model": {"revision": pins["revision"], "files": actual,
