@@ -404,7 +404,8 @@ class FalImageEditProvider(
         const val RESULT_EXPIRY_SECONDS = 3_600
         const val LIFECYCLE_HEADER = "X-Fal-Object-Lifecycle-Preference"
         internal val SUBMIT_HEADERS = mapOf(
-            LIFECYCLE_HEADER to "{\"expiration_duration_seconds\":$RESULT_EXPIRY_SECONDS}",\n            "X-Fal-Store-IO" to "0"
+            LIFECYCLE_HEADER to "{\"expiration_duration_seconds\":$RESULT_EXPIRY_SECONDS}",
+            "X-Fal-Store-IO" to "0"
         )
 
         /** fal's media CDN hosts (for example `v3b.fal.media` in the official client). */
