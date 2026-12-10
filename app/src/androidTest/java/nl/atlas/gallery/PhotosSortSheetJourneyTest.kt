@@ -99,7 +99,8 @@ abstract class PhotosSortSheetJourneyTest(private val dark: Boolean) {
         }
         line.assertContentDescriptionContains(after, substring = true)
         compose.onNodeWithTag("atlas-photos-sort")
-            .assertContentDescriptionContains("Sort: Date taken, $after", substring = true)
+            .assertContentDescriptionContains(
+                "Sort: Date taken, " + after.replaceFirstChar { it.lowercase() }, substring = true)
         compose.waitForIdle()
         saveUiEvidence("sort-1797-line-date-$mode.png")
         // Leave Newest first, the default, for later journeys.

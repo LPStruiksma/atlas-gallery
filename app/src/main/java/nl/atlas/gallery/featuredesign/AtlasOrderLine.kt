@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -80,21 +81,29 @@ fun atlasOrderDirectionLabel(direction: AtlasOrderDirection, descending: Boolean
         AtlasOrderDirection.FIXED -> null
     }
 
-/** What TalkBack reads for the key part: "Sort: Date taken, Newest first". */
+/** Mid-sentence form of a direction label: "newest first" (Quiet Frame: a comma, no middle dot). */
+private fun String.inSentence(): String =
+    if (startsWith("A to") || startsWith("Z to")) this else replaceFirstChar { it.lowercase() }
+
+/** The line as one sentence: "Date taken, newest first", or the key alone when it has one order. */
+fun atlasOrderLineText(key: AtlasOrderKey, descending: Boolean): String =
+    key.label + (atlasOrderDirectionLabel(key.direction, descending)?.let { ", " + it.inSentence() } ?: "")
+
+/** What TalkBack reads for the key part: "Sort: Date taken, newest first". */
 fun atlasOrderDescription(key: AtlasOrderKey, descending: Boolean): String =
-    "Sort: " + key.label + (atlasOrderDirectionLabel(key.direction, descending)?.let { ", $it" } ?: "")
+    "Sort: " + atlasOrderLineText(key, descending)
 
 /** What TalkBack reads for the direction part, naming what a tap does. */
 fun atlasOrderDirectionDescription(key: AtlasOrderKey, descending: Boolean): String? {
     val now = atlasOrderDirectionLabel(key.direction, descending) ?: return null
     return if (key.direction == AtlasOrderDirection.SHUFFLE) "$now. Shuffle again"
-    else "$now. Change to " + atlasOrderDirectionLabel(key.direction, !descending)
+    else "$now. Change to " + atlasOrderDirectionLabel(key.direction, !descending)!!.inSentence()
 }
 
 /**
  * SORT-UI #1797: the one sort control of every grid and list. The current
- * order reads as one quiet line under the page headline ("Date taken ·
- * Newest first"). Tapping the key opens a compact dropdown anchored under it
+ * order reads as one quiet line under the page headline ("Date taken,
+ * newest first"). Tapping the key opens a compact dropdown anchored under it
  * (current key marked by weight and the lapis dot; a choice applies at once
  * and closes; Back closes). Tapping the direction flips it, or reshuffles
  * Random. It replaces the three sort sheets (Pictures and albums, Albums,
@@ -179,8 +188,10 @@ fun AtlasOrderLine(
         }
         val directionLabel = atlasOrderDirectionLabel(selected.direction, descending)
         if (directionLabel != null) {
-            Text("·", style = textStyle, color = quiet,
-                modifier = Modifier.padding(horizontal = 2.dp).clearAndSetSemantics { })
+            // One sentence, "Date taken, newest first": a comma, never a middle dot
+            // (Quiet Frame; Strategy wording note on #1797, issuecomment-7571187986).
+            Text(",", style = textStyle, color = quiet,
+                modifier = Modifier.offset(x = (-4).dp).clearAndSetSemantics { })
             val description = atlasOrderDirectionDescription(selected, descending).orEmpty()
             Row(
                 Modifier.heightIn(min = AtlasSpace.MinimumTarget)
@@ -196,7 +207,7 @@ fun AtlasOrderLine(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(directionLabel, style = textStyle, color = quiet, maxLines = 1)
+                Text(directionLabel.inSentence(), style = textStyle, color = quiet, maxLines = 1)
                 Icon(if (selected.direction == AtlasOrderDirection.SHUFFLE) Icons.Filled.Shuffle
                     else Icons.Filled.SwapVert, contentDescription = null, tint = quiet,
                     modifier = Modifier.size(16.dp))

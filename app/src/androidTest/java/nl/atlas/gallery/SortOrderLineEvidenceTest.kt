@@ -75,7 +75,7 @@ class SortOrderLineEvidenceTest {
             state.screen = "pictures"
             compose.waitForIdle()
             compose.onNodeWithTag("atlas-photos-sort").assertContentDescriptionEquals(
-                "Sort: Date taken, Newest first")
+                "Sort: Date taken, newest first")
             compose.onNodeWithTag("atlas-photos-sort").assertHeightIsAtLeast(48.dp)
             compose.onNodeWithTag("atlas-photos-sort-direction").assertHeightIsAtLeast(48.dp)
             saveUiEvidence("sort-1797-pictures-closed-$look.png")
@@ -89,7 +89,7 @@ class SortOrderLineEvidenceTest {
             state.screen = "people"
             compose.waitForIdle()
             compose.onNodeWithTag("atlas-people-sort-open").assertContentDescriptionEquals(
-                "Sort: First appearance, Oldest first")
+                "Sort: First appearance, oldest first")
             saveUiEvidence("sort-1797-people-closed-$look.png")
             openAndCapture("atlas-people-sort-open", "atlas-people-sort-MEDIA_COUNT",
                 "sort-1797-people-open-$look.png")
@@ -164,7 +164,7 @@ class SortOrderLineLandscapeEvidenceTest {
                 !compose.exists(hasTestTag("atlas-photos-sort-menu"))
             }
             compose.onNodeWithTag("atlas-photos-sort").assertContentDescriptionEquals(
-                "Sort: Size, Largest first")
+                "Sort: Size, largest first")
             // Put it back for the next theme.
             state.sort = MediaSort.default
         }

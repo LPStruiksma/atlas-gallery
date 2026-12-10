@@ -35,13 +35,13 @@ class AtlasOrderLineLabelsTest {
         val line = { key: MediaSortKey, descending: Boolean ->
             atlasOrderDescription(keys.single { it.id == key.name.lowercase() }, descending)
         }
-        assertEquals("Sort: Date taken, Newest first", line(MediaSortKey.DATE_CREATED, true))
-        assertEquals("Sort: Date modified, Oldest first", line(MediaSortKey.DATE_MODIFIED, false))
+        assertEquals("Sort: Date taken, newest first", line(MediaSortKey.DATE_CREATED, true))
+        assertEquals("Sort: Date modified, oldest first", line(MediaSortKey.DATE_MODIFIED, false))
         assertEquals("Sort: File name, A to Z", line(MediaSortKey.FILE_NAME, false))
         assertEquals("Sort: File name, Z to A", line(MediaSortKey.FILE_NAME, true))
-        assertEquals("Sort: Size, Largest first", line(MediaSortKey.SIZE, true))
-        assertEquals("Sort: Size, Smallest first", line(MediaSortKey.SIZE, false))
-        assertEquals("Sort: Random, Shuffled", line(MediaSortKey.RANDOM, true))
+        assertEquals("Sort: Size, largest first", line(MediaSortKey.SIZE, true))
+        assertEquals("Sort: Size, smallest first", line(MediaSortKey.SIZE, false))
+        assertEquals("Sort: Random, shuffled", line(MediaSortKey.RANDOM, true))
         for (key in MediaSortKey.entries) assertEquals(mediaSortOptionLabel(key),
             keys.single { it.id == key.name.lowercase() }.label)
         assertEquals(AtlasOrderDirection.SHUFFLE, mediaSortDirection(MediaSortKey.RANDOM))
@@ -49,12 +49,14 @@ class AtlasOrderLineLabelsTest {
 
     @Test fun directionPartSaysWhatATapDoes() {
         val date = AtlasOrderKey("d", "Date taken", AtlasOrderDirection.TIME, "t")
-        assertEquals("Newest first. Change to Oldest first", atlasOrderDirectionDescription(date, true))
+        assertEquals("Newest first. Change to oldest first", atlasOrderDirectionDescription(date, true))
         val random = AtlasOrderKey("r", "Random", AtlasOrderDirection.SHUFFLE, "t")
         assertEquals("Shuffled. Shuffle again", atlasOrderDirectionDescription(random, false))
         val fixed = AtlasOrderKey("n", "Name", AtlasOrderDirection.FIXED, "t")
         assertNull(atlasOrderDirectionDescription(fixed, false))
         assertEquals("Sort: Name", atlasOrderDescription(fixed, false))
         assertEquals("t-label", fixed.labelTag)
+        assertEquals("Date taken, newest first", atlasOrderLineText(date, true))
+        assertEquals("Name", atlasOrderLineText(fixed, true))
     }
 }
