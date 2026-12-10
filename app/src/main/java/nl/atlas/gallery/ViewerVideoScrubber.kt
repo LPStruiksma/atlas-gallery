@@ -421,7 +421,11 @@ internal fun ViewerVideoFrameStrip(
             try {
                 detectHorizontalDragGestures(
                     onDragStart = {
-                        if (!usable()) return@detectHorizontalDragGestures
+                        if (!usable()) {
+                            android.util.Log.i(SEEKER_LOG, "drag refused: run $latestRunWidth px, " +
+                                "duration $latestDuration ms, open $latestOpen")
+                            return@detectHorizontalDragGestures
+                        }
                         tracker.resetTracking()
                         dragging = true
                         lastTile = VideoScrubMath.tileUnderPlayhead(offset.value, latestRunWidth, latestCount)
@@ -464,7 +468,12 @@ internal fun ViewerVideoFrameStrip(
             if (!foldable) return@pointerInput
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                android.util.Log.i(SEEKER_LOG, "down at ${down.position} consumed=${down.isConsumed}")
+                val up = waitForUpOrCancellation()
+                if (up == null) {
+                    android.util.Log.i(SEEKER_LOG, "gesture left tap range (moved, consumed or out of bounds)")
+                    return@awaitEachGesture
+                }
                 if ((up.position - down.position).getDistance() > viewConfiguration.touchSlop)
                     return@awaitEachGesture
                 val centre = size.width / 2f

@@ -105,7 +105,8 @@ class ViewerVideoSeekerEvidenceTest {
             val strip = compose.onNodeWithTag("atlas-video-frame-strip")
             strip.performTouchInput {
                 down(Offset(width * 0.5f, height * 0.7f))
-                moveBy(Offset(-viewConfiguration.touchSlop - 2f, 0f))
+                // Past the drag slop in a few moves, as a finger does.
+                repeat(3) { moveBy(Offset(-viewConfiguration.touchSlop, 0f)) }
             }
             var last = pictureSample()
             val samples = mutableListOf(last)
