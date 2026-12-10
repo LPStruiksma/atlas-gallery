@@ -22,7 +22,9 @@ fun scopedMediaMatches(
     /** Optional shared facet selection, owned by this screen's grant epoch. */
     facets: LocalSearchFacets = LocalSearchFacets(text = query),
     /** Caller-resolved only from current authorized native People membership. */
-    nativePersonUris: Map<String, Set<String>> = emptyMap()
+    nativePersonUris: Map<String, Set<String>> = emptyMap(),
+    /** Current grant-authorized provider identity; never infer volume from folder text. */
+    mediaVolumeOf: (MediaRecord) -> String? = { it.volumeName }
 ): List<MediaRecord> {
     val source = if (scope == AtlasSearchScope.LIBRARY) libraryMedia else screenMedia
     if (facets.text.isBlank() && !facets.hasActiveFilterFacets()) return source
@@ -31,7 +33,7 @@ fun scopedMediaMatches(
         people = people,
         filters = facets,
         nativePersonUris = nativePersonUris,
-        mediaVolumeOf = { it.volumeName },
+        mediaVolumeOf = mediaVolumeOf,
         cancellationCheckpoint = cancellationCheckpoint
     )
 }
