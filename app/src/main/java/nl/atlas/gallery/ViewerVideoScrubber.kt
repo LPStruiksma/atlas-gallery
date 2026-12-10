@@ -521,8 +521,8 @@ internal fun ViewerVideoCompactRow(
     // In a narrow landscape band, play/pause stays a full 48 dp target. The
     // save-frame control and the timecode yield space before they can overlap.
     BoxWithConstraints(modifier.height(VIDEO_ROW_TARGET).testTag("atlas-video-controls")) {
-        val showSaveFrame = onSaveFrame != null && maxWidth >= 148.dp
-        val showTimecode = maxWidth >= 156.dp
+        val showSaveFrame = onSaveFrame != null && maxWidth >= 96.dp
+        val showTimecode = maxWidth >= 156.dp && onSaveFrame == null
         if (showSaveFrame) androidx.compose.material3.IconButton(
             onClick = onSaveFrame!!,
             enabled = enabled,
