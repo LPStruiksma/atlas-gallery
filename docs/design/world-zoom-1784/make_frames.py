@@ -117,14 +117,14 @@ def frame(name,theme="light",sheet=False,america=False,empty=False,year=False,bi
             o.append('</g>')
         if america:o.append(txt(22,557,"Drag to turn your world",14,t["sub"]))
     if sheet:
-        y=302 if not big else 212
+        y=388 if not big else 212
         o.extend([f'<rect x="0" y="{y}" width="360" height="{684-y}" rx="28" fill="{t["bg"]}"/>',
                   f'<rect x="155" y="{y+12}" width="50" height="4" rx="2" fill="{t["sub"]}"/>',
-                  txt(20,y+(86 if big else 57),"Amsterdam",60 if big else 32,t["ink"],700),
-                  txt(20,y+(138 if big else 86),"2,140 photos",32 if big else 16,t["sub"])])
+                  txt(20,y+(86 if big else 51),"Amsterdam",60 if big else 32,t["ink"],700),
+                  txt(20,y+(138 if big else 79),"2,140 photos",32 if big else 16,t["sub"])])
         if not big:
-            for j,pid in enumerate(["164","308","116"]):o.append(photo(pid,20+108*j,y+103,100,88))
-            btny=y+227
+            for j,pid in enumerate(["164","308","116"]):o.append(photo(pid,20+108*j,y+93,100,72))
+            btny=y+184
         else:
             o.append(txt(20,y+183,"Latest photos",30,t["ink"],600))
             o.append(photo("164",20,y+197,150,70))
@@ -135,7 +135,7 @@ def frame(name,theme="light",sheet=False,america=False,empty=False,year=False,bi
             o.append(txt(20,btny+91,"Swipe down or Back",24,t["sub"]))
             o.append(txt(20,btny+119,"to close",24,t["sub"]))
         else:
-            o.append(txt(20,btny+82,"Swipe down or Back to close",13,t["sub"]))
+            o.append(txt(20,btny+88,"Swipe down or Back to close",13,t["sub"]))
     if not sheet:
         y=595 if big else 585
         if big:
@@ -143,7 +143,7 @@ def frame(name,theme="light",sheet=False,america=False,empty=False,year=False,bi
             for j,word in enumerate(["Day","Month","Year","World"]):
                 x=20+(j%2)*166;yy=560+(j//2)*55
                 o.append(f'<rect x="{x}" y="{yy}" width="154" height="48" rx="21" fill="{t["blue"] if word=="World" and not year or word=="Year" and year else t["mist"]}"/>')
-                o.append(txt(x+77,yy+30,word,20,"#FFFFFF" if word=="World" and not year or word=="Year" and year else t["ink"],600,"middle"))
+                o.append(txt(x+77,yy+32,word,24,"#FFFFFF" if word=="World" and not year or word=="Year" and year else t["ink"],600,"middle"))
         else:
             o.append(f'<rect x="18" y="{y}" width="324" height="54" rx="25" fill="{t["mist"]}"/>')
             for j,word in enumerate(["Day","Month","Year","World"]):
@@ -154,8 +154,8 @@ def frame(name,theme="light",sheet=False,america=False,empty=False,year=False,bi
     # Shared Pictures/Collections navigation slab (not a third World tab).
     o.append(f'<rect x="20" y="684" width="320" height="57" rx="28" fill="{t["blue"]}"/>')
     o.append(f'<rect x="26" y="690" width="155" height="45" rx="23" fill="{t["bg"]}"/>')
-    o.append(txt(103,720,"Pictures",15,t["blue"],600,"middle"))
-    o.append(txt(260,720,"Collections",15,"#FFFFFF",600,"middle"))
+    o.append(txt(103,720,"Pictures",22 if big else 15,t["blue"],600,"middle"))
+    o.append(txt(260,720,"Collections",22 if big else 15,"#FFFFFF",600,"middle"))
     o.append(f'<rect x="126" y="765" width="108" height="4" rx="2" fill="{t["ink"]}"/>')
     o.append('</svg>')
     (OUT/f'{name}.svg').write_text(''.join(o),encoding="utf-8")
