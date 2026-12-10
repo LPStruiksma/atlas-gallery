@@ -243,6 +243,7 @@ internal const val VIDEO_SEEKER_PRESS_MS = 180L
  */
 internal const val VIDEO_SEEKER_ANIM_MS = 260
 internal val VideoSeekerEasing = CubicBezierEasing(0.22f, 0.25f, 0f, 1f)
+private const val SEEKER_LOG = "AtlasVideoSeeker"
 /** One retriever at a time across all viewer videos (open, decode, close never overlap). */
 private val frameStripWorker = Dispatchers.IO.limitedParallelism(1)
 
@@ -289,6 +290,10 @@ internal fun ViewerVideoFrameStrip(
     val latestBridge by rememberUpdatedState(bridge)
     val latestSelect by rememberUpdatedState(onSelect)
     val open = !foldable || bridge.seekerOpen
+    val latestRunWidth by rememberUpdatedState(runWidthPx)
+    val latestDuration by rememberUpdatedState(duration)
+    val latestCount by rememberUpdatedState(count)
+    val latestOpen by rememberUpdatedState(open)
 
     DisposableEffect(bridge) {
         bridge.seekerOnScreen = true
@@ -389,51 +394,66 @@ internal fun ViewerVideoFrameStrip(
                 true
             }
         }
-        .pointerInput(media.uri, runWidthPx, duration, open) {
-            if (runWidthPx <= 0f || duration <= 0L || !open) return@pointerInput
+        // Keyed on the video only. Emulator run 48457464454: with the run
+        // width, duration and open state as keys the detector restarted in
+        // the middle of a drag (a key changed after begin), which dropped the
+        // drag without onDragCancel and left the player in scrubbing mode at
+        // the start. Live values are read through state instead, and a
+        // detector that stops mid-drag ends the scrub where the run is.
+        .pointerInput(media.uri) {
             val tracker = VelocityTracker()
+            fun usable() = latestRunWidth > 0f && latestDuration > 0L && latestOpen
             fun seekAt(px: Float) {
-                val ms = VideoScrubMath.timeForOffset(px, runWidthPx, duration)
+                val ms = VideoScrubMath.timeForOffset(px, latestRunWidth, latestDuration)
                 latestBridge.scrubTo(ms)
-                val tile = VideoScrubMath.tileUnderPlayhead(px, runWidthPx, count)
+                val tile = VideoScrubMath.tileUnderPlayhead(px, latestRunWidth, latestCount)
                 if (lastTile >= 0 && tile != lastTile) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
                 lastTile = tile
             }
-            detectHorizontalDragGestures(
-                onDragStart = {
-                    tracker.resetTracking()
-                    dragging = true
-                    lastTile = VideoScrubMath.tileUnderPlayhead(offset.value, runWidthPx, count)
-                    scope.launch { offset.stop(); expand.snapTo(1f) }
-                    latestBridge.begin()
-                },
-                onDragEnd = {
-                    val velocity = -tracker.calculateVelocity().x
-                    scope.launch {
-                        offset.updateBounds(0f, runWidthPx)
-                        if (kotlin.math.abs(velocity) > 300f) {
-                            offset.animateDecay(velocity, exponentialDecay(frictionMultiplier = 1.2f)) {
-                                seekAt(value)
+            fun finish(reason: String) {
+                val ms = VideoScrubMath.timeForOffset(offset.value, latestRunWidth, latestDuration)
+                android.util.Log.i(SEEKER_LOG, "drag $reason at ${offset.value} px = $ms ms")
+                dragging = false
+                latestBridge.end(ms)
+            }
+            try {
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        if (!usable()) return@detectHorizontalDragGestures
+                        tracker.resetTracking()
+                        dragging = true
+                        lastTile = VideoScrubMath.tileUnderPlayhead(offset.value, latestRunWidth, latestCount)
+                        android.util.Log.i(SEEKER_LOG, "drag start at ${offset.value} px, run " +
+                            "$latestRunWidth px, duration $latestDuration ms")
+                        scope.launch { offset.stop(); expand.snapTo(1f) }
+                        latestBridge.begin()
+                    },
+                    onDragEnd = {
+                        if (!dragging) return@detectHorizontalDragGestures
+                        val velocity = -tracker.calculateVelocity().x
+                        scope.launch {
+                            offset.updateBounds(0f, latestRunWidth)
+                            if (kotlin.math.abs(velocity) > 300f) {
+                                offset.animateDecay(velocity, exponentialDecay(frictionMultiplier = 1.2f)) {
+                                    seekAt(value)
+                                }
                             }
+                            finish("end")
                         }
-                        val ms = VideoScrubMath.timeForOffset(offset.value, runWidthPx, duration)
-                        dragging = false
-                        latestBridge.end(ms)
-                    }
-                },
-                onDragCancel = {
-                    val ms = VideoScrubMath.timeForOffset(offset.value, runWidthPx, duration)
-                    dragging = false
-                    latestBridge.end(ms)
+                    },
+                    onDragCancel = { if (dragging) finish("cancel") }
+                ) { change, dx ->
+                    if (!dragging) return@detectHorizontalDragGestures
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    change.consume()
+                    val next = VideoScrubMath.clampOffset(offset.value - dx, latestRunWidth)
+                    scope.launch { offset.snapTo(next) }
+                    seekAt(next)
                 }
-            ) { change, dx ->
-                tracker.addPosition(change.uptimeMillis, change.position)
-                change.consume()
-                val next = VideoScrubMath.clampOffset(offset.value - dx, runWidthPx)
-                scope.launch { offset.snapTo(next) }
-                seekAt(next)
+            } finally {
+                if (dragging && latestBridge.scrubbing) finish("detector stopped")
             }
         }
         // A tap on the strip outside the run (not on a neighbour, whose click

@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -125,6 +126,9 @@ class ViewerVideoSeekerEvidenceTest {
                 samples += now
                 last = now
                 if (evidence && step == 20) saveUiEvidence("viewer-961-seeker-mid-scrub.png")
+                if (step % 10 == 0) Log.i(TAG, "step $step strip=" + strip.fetchSemanticsNode().config
+                    .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.StateDescription) +
+                    " sample=$now")
             }
             strip.performTouchInput { up() }
             compose.waitForIdle()
