@@ -567,7 +567,10 @@ if [[ "$PHASES" == "suite" ]]; then
   mkdir -p ui-evidence
   # Each shard independently discovers the unfiltered runner inventory, including
   # parameterized methods. No test body executes during the log-only pass.
-  timeout 120 adb shell am instrument -w -r -e log true "$RUNNER" > ui-evidence/suite-discovery.txt
+  # #1460: @MediaLocationProbeOnly classes run only in the isolated permission
+  # probe and every shard run excludes them (notAnnotation below), so discovery
+  # leaves them out too; else verify expects them in a shard's XML.
+  timeout 120 adb shell am instrument -w -r -e log true -e notAnnotation nl.atlas.gallery.MediaLocationProbeOnly "$RUNNER" > ui-evidence/suite-discovery.txt
   selector="$(python3 scripts/ci_suite_partition.py select ui-evidence/suite-discovery.txt "$SHARD_INDEX")"
   [[ -n "$selector" ]] || { echo "::error::Empty class selector"; exit 1; }
   printf '%s\n' "$selector" > ui-evidence/suite-selector.txt
