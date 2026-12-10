@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -15,8 +14,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -29,14 +26,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +77,12 @@ fun atlasOrderDirectionLabel(direction: AtlasOrderDirection, descending: Boolean
         AtlasOrderDirection.SHUFFLE -> "Shuffled"
         AtlasOrderDirection.FIXED -> null
     }
+
+/** A 1 dp hairline under a tappable phrase of the order line. */
+private fun Modifier.orderRule(color: Color): Modifier = drawBehind {
+    val y = size.height - 1.dp.toPx()
+    drawLine(color, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+}
 
 /** Mid-sentence form of a direction label: "newest first" (Quiet Frame: a comma, no middle dot). */
 private fun String.inSentence(): String =
@@ -130,6 +133,7 @@ fun AtlasOrderLine(
     val ink = MaterialTheme.colorScheme.onSurface
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     val textStyle = MaterialTheme.typography.labelLarge
+    val rule = quiet.copy(alpha = 0.45f)
     Row(
         modifier.fillMaxWidth()
             // The key's own 8 dp inset lines its text up with the headline.
@@ -143,15 +147,18 @@ fun AtlasOrderLine(
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(role = Role.Button, onClickLabel = "Choose sort") { open = true }
                     .semantics { contentDescription = atlasOrderDescription(selected, descending) }
-                    .padding(horizontal = 8.dp)
+                    .padding(start = 8.dp)
                     .testTag(keyTag),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Each tappable phrase sits on a hairline rule, like a link in a
+                // printed caption; the chevron says the key opens a list.
                 Text(selected.label, style = textStyle, color = ink, maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics { })
+                    modifier = Modifier.weight(1f, fill = false).orderRule(rule)
+                        .clearAndSetSemantics { })
                 Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = quiet,
-                    modifier = Modifier.size(18.dp))
+                    modifier = Modifier.size(16.dp))
             }
             DropdownMenu(
                 expanded = open,
@@ -190,27 +197,22 @@ fun AtlasOrderLine(
         if (directionLabel != null) {
             // One sentence, "Date taken, newest first": a comma, never a middle dot
             // (Quiet Frame; Strategy wording note on #1797, issuecomment-7571187986).
-            Text(",", style = textStyle, color = quiet,
-                modifier = Modifier.offset(x = (-4).dp).clearAndSetSemantics { })
+            Text(",", style = textStyle, color = quiet, modifier = Modifier.clearAndSetSemantics { })
             val description = atlasOrderDirectionDescription(selected, descending).orEmpty()
             Row(
                 Modifier.heightIn(min = AtlasSpace.MinimumTarget)
+                    .widthIn(min = AtlasSpace.MinimumTarget)
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onDirection)
-                    .clearAndSetSemantics {
-                        contentDescription = description
-                        role = Role.Button
-                        onClick { onDirection(); true }
-                    }
-                    .padding(horizontal = 8.dp)
+                    .clickable(role = Role.Button, onClick = onDirection)
+                    // The tag goes on the same node as the description: a
+                    // clearAndSetSemantics before it would drop the tag (#1810 CI).
+                    .semantics { contentDescription = description }
+                    .padding(start = 6.dp, end = 8.dp)
                     .testTag(directionTag),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(directionLabel.inSentence(), style = textStyle, color = quiet, maxLines = 1)
-                Icon(if (selected.direction == AtlasOrderDirection.SHUFFLE) Icons.Filled.Shuffle
-                    else Icons.Filled.SwapVert, contentDescription = null, tint = quiet,
-                    modifier = Modifier.size(16.dp))
+                Text(directionLabel.inSentence(), style = textStyle, color = quiet, maxLines = 1,
+                    modifier = Modifier.orderRule(rule).clearAndSetSemantics { })
             }
         }
     }
