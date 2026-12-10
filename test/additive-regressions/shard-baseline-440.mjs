@@ -54,26 +54,29 @@ test('the keyboard is hidden before a display reset, and a listener never fails 
   assert.match(listener, /catch \(t: Throwable\)/, 'every callback is guarded');
 });
 
-test('the suite runs with the listener and prints its lines next to ATLAS_PERF10', () => {
+test('U4 partition preserves discovery, selected suites, and both listeners', () => {
   assert.match(script, /^LISTENER=nl\.atlas\.gallery\.testkit\.AtlasRunListener$/m);
-  assert.match(script,
-    /gradle :app:connectedDebugAndroidTest "\$\{shard_args\[@\]\}" \\\n\s+-Pandroid\.testInstrumentationRunnerArguments\.listener="\$LISTENER"/);
+  assert.match(script, /shard_args\+=\(-Pandroid\.testInstrumentationRunnerArguments\.listener="\$LISTENER"\)/);
+  assert.match(script, /\$LISTENER,nl\.atlas\.gallery\.ShardDisplayBoundaryListener/);
+  const discovery = script.indexOf('-e log true "$RUNNER"');
+  const healthCall = script.indexOf('keyboard_health_440 || exit 1');
   const suite = script.indexOf('gradle :app:connectedDebugAndroidTest');
   const dump = script.indexOf('adb logcat -d -v brief -s ATLAS_BASELINE:V ATLAS_DIAG:V');
-  assert.ok(dump > suite && dump < script.indexOf('::group::ATLAS_PERF10'), 'printed after the suite');
+  assert.ok(discovery >= 0 && discovery < healthCall && healthCall < suite);
+  assert.ok(dump > suite && dump < script.indexOf('::group::ATLAS_PERF10'));
+  assert.match(script, /fresh_process_1040/);
+  assert.match(script, /ci_suite_partition\.py select/);
+  assert.match(script, /bash scripts\/ci_ui_evidence\.sh pull-some/);
 });
 
-test('a keyboard health check runs once per shard before the stress run and the suite', () => {
-  const check = script.indexOf('-e atlas_keyboard_health true');
-  assert.notEqual(check, -1);
-  assert.ok(check < script.indexOf('if [[ -f scripts/ci-opt-in/stress-classes'), 'before the stress run');
-  assert.ok(check < script.indexOf('gradle :app:connectedDebugAndroidTest'), 'before the suite');
-  assert.match(script, /echo "::error::IME unavailable on this emulator: \$\{device_line:-/);
-  const failBranch = script.slice(check, script.indexOf('# Opt-in stress run'));
-  assert.match(failBranch, /exit 1\nfi/, 'a failed check stops the shard');
+test('one keyboard health check before each suite, not in dedicated upgrade', () => {
+  assert.match(script, /if \[\[ "\$run_suite" == "1" \]\]; then[\s\S]*keyboard_health_440 \|\| exit 1/);
+  assert.match(script, /-e atlas_keyboard_health true/);
+  assert.match(script, /::error::IME unavailable on this emulator; status=\$status;/);
+  assert.match(script, /health_out="ui-evidence\/keyboard-health-shard\$\{SHARD_INDEX\}\.txt"/);
   assert.match(health, /InstrumentationRegistry\.getArguments\(\)\.getString\(HEALTH_ARGUMENT\) == "true"/);
   assert.match(health, /const val HEALTH_ARGUMENT = "atlas_keyboard_health"/);
-  assert.doesNotMatch(health, /KeyboardRule\(|withTestKeyboard\(/, 'checks the emulator keyboard, not a test keyboard');
+  assert.doesNotMatch(health, /KeyboardRule\(|withTestKeyboard\(/);
 });
 
 test('the listener self-tests run only in an opt-in proof run', () => {
