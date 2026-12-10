@@ -34,6 +34,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.featuredesign.AtlasDarkRoute
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.HangWatchdogRule
@@ -149,9 +150,14 @@ abstract class Share1bcViewerJourney(
         try {
             rotateViewerEvidenceLandscape()
             compose.setContent {
+                // As MainActivity hosts it: the dark route around the viewer, AI Edit and an
+                // eligible Swap person, so the 200% landscape menu really has to scroll.
                 AtlasGalleryTheme(dark = dark) {
-                    GalleryViewer(items = records, startUri = records[0].uri, access = ViewerAccess.LIBRARY,
-                        onAiEdit = {}, onBack = {})
+                    AtlasDarkRoute(pageColor = androidx.compose.ui.graphics.Color.Transparent) {
+                        GalleryViewer(items = records, startUri = records[0].uri, access = ViewerAccess.LIBRARY,
+                            onAiEdit = {}, swapPerson = ViewerSwapPerson(eligible = { true }, open = {}),
+                            onBack = {})
+                    }
                 }
             }
             compose.awaitThat("landscape viewer", 10_000L) { rootIsLandscape() }
@@ -184,7 +190,9 @@ abstract class Share1bcViewerJourney(
             .fetchSemanticsNodes().any { (it.config[SemanticsProperties.VerticalScrollAxisRange].maxValue()) > 0f }
         shot("menu")
         if (landscape) {
-            if (scrollable) compose.onNodeWithTag("atlas-viewer-more-rows", useUnmergedTree = true)
+            // Identity + four 56 dp rows exceed the ~288 dp the safe window leaves in landscape.
+            assertTrue("the 200% landscape menu scrolls (E3 scroll cue applies)", scrollable)
+            compose.onNodeWithTag("atlas-viewer-more-rows", useUnmergedTree = true)
                 .performTouchInput { swipeUp() }
             if (identity) assertTrue("identity stays shown while rows scroll",
                 compose.exists(hasTestTag("atlas-viewer-more-identity"), useUnmergedTree = true))
