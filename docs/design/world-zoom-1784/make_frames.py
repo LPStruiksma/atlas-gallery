@@ -95,27 +95,47 @@ def frame(name,theme="light",sheet=False,america=False,empty=False,year=False,bi
             o.append(photo(pid,x,y,104,104))
         o.append(txt(20,585,"Your position is preserved",14,t["sub"]))
     else:
-        o.append(txt(20,118,"World",46 if not big else 55,t["ink"],700))
-        o.append(txt(20,162,"No photos with places yet" if empty else "13 places · 5,450 photos",16 if big else 14,t["sub"]))
-        o.append(txt(20,194 if big else 183,"1,200 photos without a location" if empty else "1,200 without a location",16 if big else 14,t["sub"]))
+        if big:
+            # Large text is reflowed, not merely enlarged inside the normal layout.
+            if sheet:
+                o.append(txt(20,118,"World",72,t["ink"],700))
+                o.append(txt(20,162,"No photo places yet" if empty else "13 places · 5,450 photos",22,t["sub"]))
+                o.append(txt(20,192,"1,200 without a location",20,t["sub"]))
+            else:
+                o.append(txt(20,132,"World",84,t["ink"],700))
+                o.append(txt(20,180,"No photos with" if empty else "13 places",28,t["sub"]))
+                o.append(txt(20,216,"places yet" if empty else "5,450 photos",28,t["sub"]))
+                o.append(txt(20,250,"1,200 without a location",23,t["sub"]))
+                # Only the idle large-text globe moves down to protect the count lines.
+                o.append('<g transform="translate(0 65)">')
+        else:
+            o.append(txt(20,118,"World",46,t["ink"],700))
+            o.append(txt(20,162,"No photos with places yet" if empty else "13 places · 5,450 photos",14,t["sub"]))
+            o.append(txt(20,183,"1,200 photos without a location" if empty else "1,200 without a location",14,t["sub"]))
         o.append(globe(t,small=big,empty=empty,america=america))
+        if big and not sheet:
+            o.append('</g>')
         if america:o.append(txt(22,557,"Drag to turn your world",14,t["sub"]))
     if sheet:
         y=302 if not big else 212
         o.extend([f'<rect x="0" y="{y}" width="360" height="{684-y}" rx="28" fill="{t["bg"]}"/>',
                   f'<rect x="155" y="{y+12}" width="50" height="4" rx="2" fill="{t["sub"]}"/>',
-                  txt(20,y+(86 if big else 57),"Amsterdam",56 if big else 32,t["ink"],700),
+                  txt(20,y+(86 if big else 57),"Amsterdam",60 if big else 32,t["ink"],700),
                   txt(20,y+(138 if big else 86),"2,140 photos",32 if big else 16,t["sub"])])
         if not big:
             for j,pid in enumerate(["164","308","116"]):o.append(photo(pid,20+108*j,y+103,100,88))
             btny=y+227
         else:
-            o.append(txt(20,y+183,"Latest photos",26,t["ink"],600))
-            o.append(photo("164",20,y+195,150,72))
+            o.append(txt(20,y+183,"Latest photos",30,t["ink"],600))
+            o.append(photo("164",20,y+197,150,70)
             btny=y+306
         o.append(f'<rect x="20" y="{btny}" width="320" height="58" rx="24" fill="{t["blue"]}"/>')
         o.append(txt(180,btny+36,"Open",28 if big else 18,"#FFFFFF",600,"middle"))
-        o.append(txt(20,btny+82,"Swipe down or Back to close",18 if big else 13,t["sub"]))
+        if big:
+            o.append(txt(20,btny+91,"Swipe down or Back",24,t["sub"]))
+            o.append(txt(20,btny+119,"to close",24,t["sub"]))
+        else:
+            o.append(txt(20,btny+82,"Swipe down or Back to close",13,t["sub"]))
     if not sheet:
         y=595 if big else 585
         if big:
