@@ -88,6 +88,35 @@ class ScopedSearchTest {
             facets = LocalSearchFacets(anyNativePersonKeys = setOf("unknown-key"))).isEmpty())
     }
 
+    @Test fun dateAndMediaKindChipsIntersectCurrentScreenAndKeepSourceOrder() {
+        val early = photo(501, "Pictures/Holiday/", "early.jpg")
+        val matching = photo(502, "Pictures/Holiday/", "matching.jpg")
+        val late = photo(503, "Pictures/Holiday/", "late.jpg")
+        val outside = photo(504, "Pictures/Holiday/", "outside.jpg")
+        val people = listOf(PersonEntry(1L, "Alice",
+            setOf(early.absolutePath, matching.absolutePath, late.absolutePath)))
+        val screen = listOf(late, matching, early)
+        val filters = LocalSearchFacets(
+            albumPaths = setOf("Pictures/Holiday/"),
+            confirmedPersonIds = setOf(1L),
+            kind = SearchMediaKind.PHOTOS,
+            dateWindow = SearchDateWindow(0L, 200L)
+        )
+        assertEquals(screen, scopedMediaMatches(screen, screen + outside,
+            people, "", facets = filters))
+        assertEquals(screen, scopedMediaMatches(screen, screen + outside,
+            people, "", facets = filters.clearDateFilter()))
+    }
+
+    @Test fun unknownNativeSelectionDoesNotExpandIntoLibraryResults() {
+        val screenItem = photo(601, "Pictures/Shared/", "screen.jpg")
+        val libraryItem = photo(602, "Pictures/Shared/", "library.jpg")
+        val filters = LocalSearchFacets(anyNativePersonKeys = setOf("missing"))
+        assertTrue(scopedMediaMatches(listOf(screenItem),
+            listOf(screenItem, libraryItem), emptyList(), "",
+            facets = filters).isEmpty())
+    }
+
     @Test fun scopedSnapshotRejectsChangedSourceAndPermission() {
         val screen = arrayListOf<MediaRecord>()
         val library = arrayListOf<MediaRecord>()
