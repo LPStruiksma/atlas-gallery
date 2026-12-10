@@ -142,7 +142,9 @@ internal fun ViewerDetailsContent(
     actionsEnabled: Boolean = true,
     onOpenFolder: ((MediaRecord) -> Unit)? = null,
     /** Only the settled full-screen details evidence surface needs the top inset. */
-    fullScreen: Boolean = false
+    fullScreen: Boolean = false,
+    /** #1653 rev 2: the date headline opens that day; null keeps it plain text. */
+    onOpenDay: ((MediaRecord) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val dimensionsReader = LocalViewerDimensionsReader.current
@@ -222,13 +224,23 @@ internal fun ViewerDetailsContent(
                     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
                         .format(Date(it))
                 }
-                Text(
-                    headline,
-                    style = MaterialTheme.typography.headlineSmall,
-                    // Copies exactly the text on screen.
-                    modifier = Modifier.testTag("atlas-details-capture-date")
-                        .copyOnLongPress(actionsEnabled, headline, ::copyValue)
-                )
+                // #1653 rev 2: the day opens only when Pictures files this
+                // item under a day (a capture time), never for "modified".
+                val openDay = if (actionsEnabled && onOpenDay != null &&
+                    media.takenAtMillis > 0L) { { onOpenDay(media) } } else null
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        headline,
+                        style = MaterialTheme.typography.headlineSmall,
+                        // Copies exactly the text on screen.
+                        modifier = Modifier.weight(1f, fill = false)
+                            .testTag("atlas-details-capture-date")
+                            .copyOnLongPress(actionsEnabled, headline, ::copyValue, onTap = openDay)
+                    )
+                    if (openDay != null) {
+                        DetailsOpenChevron("Open this day", "atlas-details-open-day", openDay)
+                    }
+                }
                 Spacer(Modifier.height(16.dp))
             }
             ViewerDetailRow("Name", facts.filename, actionsEnabled, ::copyValue)
@@ -244,7 +256,8 @@ internal fun ViewerDetailsContent(
                 ViewerDetailRow("Path", folder, actionsEnabled, ::copyValue,
                     onOpen = if (actionsEnabled && onOpenFolder != null) {
                         { onOpenFolder(media) }
-                    } else null)
+                    } else null, openLabel = "Open folder",
+                    openTag = "atlas-details-open-folder", folderIcon = true)
             }
             facts.fileSize?.let { ViewerDetailRow("Size", it, actionsEnabled, ::copyValue) }
             val resolution = when {
@@ -283,7 +296,14 @@ internal fun ViewerDetailsContent(
             }
             Spacer(Modifier.height(12.dp))
             ViewerDetailRow("Type", facts.kind, actionsEnabled, ::copyValue)
-            ViewerDetailRow("Album", facts.album, actionsEnabled, ::copyValue)
+            // #1653 rev 2: on Android an album is its folder (bucket), so it
+            // opens the same album page as Path. ORG-2 list albums (#1568)
+            // add their own "In albums" rows once they exist.
+            ViewerDetailRow("Album", facts.album, actionsEnabled, ::copyValue,
+                onOpen = if (actionsEnabled && onOpenFolder != null &&
+                    facts.relativeFolder != null && facts.album.isNotBlank()) {
+                    { onOpenFolder(media) }
+                } else null, openLabel = "Open album", openTag = "atlas-details-open-album")
             facts.modifiedAtMillis?.let {
                 ViewerDetailRow("Date modified", remember(it) {
                     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
@@ -311,7 +331,8 @@ internal fun ViewerDetailsSurface(
     contentAlpha: () -> Float = { 1f },
     actionsEnabled: Boolean = true,
     onOpenFolder: ((MediaRecord) -> Unit)? = null,
-    fullScreen: Boolean = false
+    fullScreen: Boolean = false,
+    onOpenDay: ((MediaRecord) -> Unit)? = null
 ) {
     MaterialTheme(colorScheme = darkGalleryColors, typography = MaterialTheme.typography,
         shapes = MaterialTheme.shapes) {
@@ -322,7 +343,7 @@ internal fun ViewerDetailsSurface(
                     modifier = Modifier.graphicsLayer { alpha = contentAlpha() }
                         .testTag("atlas-details-content"),
                     actionsEnabled = actionsEnabled, onOpenFolder = onOpenFolder,
-                    fullScreen = fullScreen)
+                    fullScreen = fullScreen, onOpenDay = onOpenDay)
             }
         }
     }
@@ -336,15 +357,40 @@ internal val VIEWER_DETAILS_GROUND = Color.Black
  * does not announce a button with a do-nothing double-tap. The custom "Copy"
  * action is the non-gesture route.
  */
-private fun Modifier.copyOnLongPress(enabled: Boolean, value: String, onCopy: (String) -> Unit): Modifier =
-    if (!enabled) this else this
-        .pointerInput(value) { detectTapGestures(onLongPress = { onCopy(value) }) }
-        .semantics { onLongClick(label = "Copy") { onCopy(value); true } }
+private fun Modifier.copyOnLongPress(
+    enabled: Boolean, value: String, onCopy: (String) -> Unit,
+    /** #1653 rev 2: a tappable value also opens its place on a plain tap. */
+    onTap: (() -> Unit)? = null
+): Modifier = if (!enabled) this else this
+    .pointerInput(value, onTap) {
+        detectTapGestures(onTap = onTap?.let { open -> { _ -> open() } },
+            onLongPress = { onCopy(value) })
+    }
+    .semantics { onLongClick(label = "Copy") { onCopy(value); true } }
+
+/**
+ * #1653 rev 2: the one look for every tappable Details value (EDITORIAL: ink
+ * text, a quiet chevron, no link blue). The chevron is a 48 dp target of its
+ * own, so TalkBack offers the open action by name next to the value's Copy.
+ */
+@Composable
+private fun DetailsOpenChevron(label: String, tag: String, onOpen: () -> Unit) {
+    IconButton(onClick = onOpen, modifier = Modifier
+        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+        .semantics { contentDescription = label }
+        .testTag(tag)) {
+        Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
 
 @Composable
 private fun ViewerDetailRow(
     label: String, value: String, actionsEnabled: Boolean = false,
     onCopy: (String) -> Unit = {}, onOpen: (() -> Unit)? = null,
+    openLabel: String = "Open", openTag: String = "atlas-details-open-$label",
+    folderIcon: Boolean = false,
     leading: (@Composable () -> Unit)? = null
 ) {
     val copy = actionsEnabled && value.isNotBlank()
@@ -354,7 +400,7 @@ private fun ViewerDetailRow(
         Spacer(Modifier.height(3.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             leading?.invoke()
-            if (onOpen != null) {
+            if (onOpen != null && folderIcon) {
                 Icon(Icons.Outlined.Folder, contentDescription = null,
                     modifier = Modifier.padding(end = 8.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -362,17 +408,9 @@ private fun ViewerDetailRow(
             Text(value, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f, fill = false)
-                    .copyOnLongPress(copy, value, onCopy)
+                    .copyOnLongPress(copy, value, onCopy, onTap = onOpen)
                     .testTag("atlas-details-value-$label"))
-            if (onOpen != null) {
-                IconButton(onClick = onOpen, modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .semantics { contentDescription = "Open folder" }
-                    .testTag("atlas-details-open-folder")) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowForwardIos,
-                        contentDescription = null)
-                }
-            }
+            if (onOpen != null) DetailsOpenChevron(openLabel, openTag, onOpen)
         }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
