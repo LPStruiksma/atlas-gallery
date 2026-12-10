@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import org.junit.Rule
@@ -64,23 +65,20 @@ class CollectionsHostJourneyTest {
         val start = SystemClock.uptimeMillis()
         var last: Pair<Int, androidx.compose.ui.geometry.Rect>? = null
         var since = start
-        while (true) {
-            compose.waitForIdle()
-            val node: SemanticsNode? = compose.onAllNodes(matcher).fetchSemanticsNodes()
-                .singleOrNull()
+        compose.awaitThat("${matcher.description} to hold still for $quietMs ms (#1407)",
+            timeoutMs) {
+            val node: SemanticsNode? = compose.onAllNodes(matcher)
+                .fetchSemanticsNodes(atLeastOneRootRequired = false).singleOrNull()
             val now = SystemClock.uptimeMillis()
             val seen = node?.let { it.id to it.boundsInRoot }
             if (seen == null || seen != last) {
                 last = seen
                 since = now
-            } else if (now - since >= quietMs) {
-                Log.i("ATLAS_1407", "steady ${matcher.description} after ${now - start} ms")
-                return
-            }
-            if (now - start > timeoutMs) throw AssertionError("#1407: ${matcher.description} " +
-                "did not hold still for $quietMs ms within $timeoutMs ms (last $last)")
-            SystemClock.sleep(50L)
+                false
+            } else now - since >= quietMs
         }
+        Log.i("ATLAS_1407", "steady ${matcher.description} after " +
+            "${SystemClock.uptimeMillis() - start} ms")
     }
 
     private fun back() {
