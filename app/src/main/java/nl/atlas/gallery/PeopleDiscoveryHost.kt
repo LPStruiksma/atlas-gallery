@@ -2455,6 +2455,17 @@ internal class PeopleDiscoveryHost(
         liveReview?.state?.takeIf { epoch != null && it.permissionEpoch == epoch &&
             liveEpoch == epoch }
 
+    /**
+     * COLL-LOAD-1 (#1798): true while [roster]'s review generation is still the
+     * live one. Unlike [liveHomePeople] this rebuilds an evicted home cache (one
+     * cheap read): a quality-only backfill write evicts it without a change
+     * signal, and that eviction is not a roster change. Names, hidden people and
+     * published membership all move the review generation. Blocking; IO only.
+     */
+    fun homeGenerationCurrent(roster: PeopleHomeSummary): Boolean =
+        scopeCurrent(roster.permissionEpoch) &&
+            currentHome(roster.permissionEpoch)?.sourceGeneration == roster.sourceGeneration
+
     /** As [liveReview], for the People home snapshot (names with present faces). */
     fun liveHomePeople(epoch: String?): PeopleHomeSummary? =
         liveHome?.state?.takeIf { epoch != null && it.permissionEpoch == epoch &&

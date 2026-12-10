@@ -20,6 +20,15 @@ class NativePeopleCollectionProjection internal constructor(
     val rows: List<NativePersonCollectionRow>
 )
 
+/**
+ * COLL-LOAD-1 (#1798): two home rosters are the same when they share the
+ * permission epoch and the review generation. Names, hidden people and
+ * published membership all move the generation; a cache rebuild does not.
+ */
+fun sameRosterGeneration(a: PeopleHomeSummary?, b: PeopleHomeSummary?): Boolean =
+    a != null && b != null && a.permissionEpoch == b.permissionEpoch &&
+        a.sourceGeneration == b.sourceGeneration
+
 fun currentNativePeopleCollectionRowsOrNull(
     projection: NativePeopleCollectionProjection?,
     source: List<MediaRecord>,
@@ -28,7 +37,7 @@ fun currentNativePeopleCollectionRowsOrNull(
     hiddenAlbums: Set<AlbumBucketKey>
 ): List<NativePersonCollectionRow>? = projection?.takeIf {
     !galleryGrant.isNullOrBlank() && it.galleryGrant == galleryGrant &&
-        it.source === source && it.roster === liveRoster &&
+        it.source === source && sameRosterGeneration(it.roster, liveRoster) &&
         it.hiddenAlbums == hiddenAlbums
 }?.rows
 
@@ -87,4 +96,31 @@ fun buildNativePeopleCollectionProjection(
     }
     cancellationCheckpoint()
     return NativePeopleCollectionProjection(source, roster, galleryGrant, hiddenAlbums.toSet(), rows)
+}
+
+/**
+ * COLL-LOAD-1 rev 2 (#1798): the rows to keep on screen while a newer
+ * projection loads, so People and Collections never blank to "No photo
+ * previews" when the screen is left and reopened or the roster ticks during a
+ * scan. The grant, the hidden albums and the permission epoch must still
+ * match exactly; only people still in the current [displayedRoster] are kept,
+ * under their current names, so a person hidden or removed since disappears
+ * at once. The library source may be older: previews then show the last good
+ * photos until the reload replaces them. Use [currentNativePeopleCollectionRowsOrNull]
+ * to decide whether a reload is needed.
+ */
+fun displayedNativePeopleCollectionRowsOrNull(
+    projection: NativePeopleCollectionProjection?,
+    displayedRoster: PeopleHomeSummary?,
+    galleryGrant: String?,
+    hiddenAlbums: Set<AlbumBucketKey>
+): List<NativePersonCollectionRow>? {
+    val p = projection ?: return null
+    val roster = displayedRoster ?: return null
+    if (galleryGrant.isNullOrBlank() || p.galleryGrant != galleryGrant ||
+        p.hiddenAlbums != hiddenAlbums || p.roster.permissionEpoch != roster.permissionEpoch)
+        return null
+    return p.rows.mapNotNull { row ->
+        roster.people[row.person]?.let { row.copy(name = it.name) }
+    }
 }

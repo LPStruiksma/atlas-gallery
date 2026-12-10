@@ -617,6 +617,64 @@ class PeopleDiscoveryHostTest {
      * path (cluster generation dirty, then a publication bumps the revision
      * and rewrites the summary); the live fallback must agree too.
      */
+    /**
+     * COLL-LOAD-1 (#1798): Collections' People load. A home roster rebuilt for
+     * the same review generation (a quality backfill evicts the cache during
+     * scans) is the same roster: the load publishes rows and the main-thread
+     * guard keeps them. A roster whose generation moved on is a dropped result
+     * (Stale), never a failure, so Collections never says "Could not load".
+     */
+    @Test fun collectionsPeopleLoadSurvivesRebuiltRosterAndReportsStaleNotFailure() {
+        val host = host()
+        host.start("gallery-coll", inventory)
+        drain()
+        val epoch = host.displayEpoch("gallery-coll")!!
+        val baseline = store.peopleReview(epoch)!!
+        val group = baseline.clusters.unknownClusters.maxBy { it.members.size }
+        val person = PersonKey("native-" + group.id.anchor.localHex)
+        val state = nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState(
+            epoch, "$epoch|${baseline.generation}", baseline.clusters, baseline.names)
+        val named = nl.atlas.gallery.featurepeopleui.reviewPeopleCluster(
+            state, nl.atlas.gallery.featurepeopleui.PeopleReviewAction.NameCluster(
+                group.id, person, "Synthetic Ada"))!!
+        assertNotNull(store.commitPeopleReview(
+            epoch, baseline.generation, named.clusters, named.names))
+        val roster = host.status("gallery-coll").people!!
+        assertTrue(person in roster.people)
+
+        val first = host.loadNativePeopleCollections(records, roster, "gallery-coll", emptySet())
+        assertTrue("fresh roster loads", first is NativePeopleCollectionsLoad.Ready)
+
+        // The owner's case: the status still holds the old object while the
+        // host serves a rebuilt one of the same generation.
+        val rebuilt = roster.copy(people = LinkedHashMap(roster.people))
+        val again = host.loadNativePeopleCollections(records, rebuilt, "gallery-coll", emptySet())
+        assertTrue("rebuilt roster of the same generation loads",
+            again is NativePeopleCollectionsLoad.Ready)
+        val rows = host.currentNativeCollectionsRows(
+            (again as NativePeopleCollectionsLoad.Ready).projection, records, roster,
+            "gallery-coll", emptySet())
+        assertEquals("Synthetic Ada", rows!!.single { it.person == person }.name)
+
+        // A real roster change (another review commit) drops the result as Stale.
+        val generation = store.peopleReviewGeneration(epoch)!!
+        val renamed = nl.atlas.gallery.featurepeopleui.reviewPeopleCluster(
+            nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState(
+                epoch, "$epoch|$generation", store.peopleReview(epoch)!!.clusters,
+                store.peopleReview(epoch)!!.names),
+            nl.atlas.gallery.featurepeopleui.PeopleReviewAction.RenamePerson(
+                person, "Synthetic Bea"))!!
+        assertNotNull(store.commitPeopleReview(
+            epoch, generation, renamed.clusters, renamed.names))
+        val stale = host.loadNativePeopleCollections(records, roster, "gallery-coll", emptySet())
+        assertTrue("moved-on roster is Stale, not a failure",
+            stale is NativePeopleCollectionsLoad.Stale)
+        // The old projection is never shown against the new roster.
+        assertNull(host.currentNativeCollectionsRows(
+            (first as NativePeopleCollectionsLoad.Ready).projection, records,
+            host.status("gallery-coll").people, "gallery-coll", emptySet()))
+    }
+
     @Test fun leanHomeCountsOnlyCurrentProcessedModelAndRevision() {
         val host = host()
         host.start("gallery-lean", inventory)
