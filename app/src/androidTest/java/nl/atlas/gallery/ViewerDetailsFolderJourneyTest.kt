@@ -160,12 +160,15 @@ abstract class ViewerDetailsFolderJourney(private val dark: Boolean, private val
         compose.onNodeWithTag("atlas-details-open-day").performClick()
         shown("day layer", hasTestTag("atlas-details-layer-day"))
         val inDay = hasAnyAncestor(hasTestTag("atlas-details-layer-day"))
-        (a + b).forEach { shown("day item $it", hasTestTag("atlas-grid-media-$it-photo") and inDay) }
+        (a + b).forEach { shown("day item $it", hasTestTag("atlas-ratio-media-$it-photo") and inDay) }
+        // EDITORIAL §2 day lede: the plain count of that day (all five fixtures).
+        shown("day lede count", hasTestTag("atlas-details-day-lede") and
+            hasText("${a.size + b.size} photos", substring = true))
         compose.waitForIdle()
         saveUiEvidence("details-taps-1653-$suffix-day.png")
 
         // 2. A photo from the day page, then Back, Back: the same Details.
-        compose.onNode(hasTestTag("atlas-grid-media-${b[0]}-photo") and inDay).performClick()
+        compose.onNode(hasTestTag("atlas-ratio-media-${b[0]}-photo") and inDay).performClick()
         shown("day photo", hasTestTag("atlas-details-layer-photo"))
         back()
         gone("day photo", hasTestTag("atlas-details-layer-photo"))

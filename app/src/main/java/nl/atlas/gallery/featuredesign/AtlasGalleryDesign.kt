@@ -202,6 +202,9 @@ internal val lightGalleryColors = lightColorScheme(
 // platform resolver to choose an instance from a shared resource file.
 @OptIn(ExperimentalTextApi::class)
 private val funnelDisplay = FontFamily(
+    // EDITORIAL.md §2: the day lede's number is Funnel Display 300.
+    Font(R.font.funnel_display, weight = FontWeight.Light,
+        variationSettings = FontVariation.Settings(FontVariation.weight(300))),
     Font(R.font.funnel_display, weight = FontWeight.Bold,
         variationSettings = FontVariation.Settings(FontVariation.weight(700))),
     Font(R.font.funnel_display, weight = FontWeight.ExtraBold,
@@ -973,6 +976,34 @@ fun AtlasGalleryLoading(
                     modifier = Modifier.weight(1f, fill = false)
                         .testTag("atlas-quiet-loading-line"))
             }
+        }
+    }
+}
+
+/**
+ * EDITORIAL.md §2 day lede: the day number large and light (Funnel Display
+ * 300, 44 sp, brand-text) beside two lines, the weekday (and place, when one
+ * is known; never invented) in Funnel Sans 600 14 sp, and a plain count line.
+ * One TalkBack stop that reads the whole date and count.
+ */
+@Composable
+fun AtlasDayLede(
+    dayNumber: String,
+    weekdayLine: String,
+    countLine: String,
+    modifier: Modifier = Modifier
+) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
+        .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(dayNumber, fontFamily = funnelDisplay, fontWeight = FontWeight.Light,
+            fontSize = 44.sp, lineHeight = 48.sp, color = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(weekdayLine, fontFamily = funnelSans, fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onBackground)
+            Text(countLine, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

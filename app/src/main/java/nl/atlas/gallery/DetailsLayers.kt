@@ -83,3 +83,28 @@ internal fun detailsDayTitle(epochDay: Long, locale: java.util.Locale = java.uti
  */
 internal val DetailsLayer.stableKey: Any
     get() = if (this is DetailsLayer.Person) "person-${request.opening}" else this
+
+/** EDITORIAL §2 count line: "31 photos and 2 videos", "1 photo", "2 videos". */
+internal fun detailsDayCountLine(items: List<MediaRecord>, locale: java.util.Locale = java.util.Locale.getDefault()): String {
+    val videos = items.count { it.isVideo }
+    val photos = items.size - videos
+    val format = java.text.NumberFormat.getIntegerInstance(locale)
+    fun part(n: Int, one: String, many: String) = "${format.format(n)} ${if (n == 1) one else many}"
+    return when {
+        photos > 0 && videos > 0 -> part(photos, "photo", "photos") + " and " + part(videos, "video", "videos")
+        videos > 0 -> part(videos, "video", "videos")
+        else -> part(photos, "photo", "photos")
+    }
+}
+
+/** The day lede's parts for [epochDay]: day number, weekday line, month headline, year. */
+internal data class DetailsDayParts(val number: String, val weekday: String, val month: String, val year: String)
+
+internal fun detailsDayParts(epochDay: Long, locale: java.util.Locale = java.util.Locale.getDefault()): DetailsDayParts {
+    val date = LocalDate.ofEpochDay(epochDay)
+    return DetailsDayParts(
+        number = date.dayOfMonth.toString(),
+        weekday = date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, locale),
+        month = date.month.getDisplayName(java.time.format.TextStyle.FULL_STANDALONE, locale),
+        year = date.year.toString())
+}

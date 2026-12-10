@@ -159,6 +159,7 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasDarkRoute
 import nl.atlas.gallery.featuredesign.AtlasPhoneThemeLayer
+import nl.atlas.gallery.featuredesign.AtlasDayLede
 import nl.atlas.gallery.featuredesign.AtlasPageColor
 import nl.atlas.gallery.featuredesign.AtlasSystemBarIcons
 import nl.atlas.gallery.featuredesign.LocalAtlasDark
@@ -3929,30 +3930,56 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     )
                 }
             }
-            is DetailsLayer.Folder, is DetailsLayer.Day -> {
-                val folder = (layer as? DetailsLayer.Folder)?.route
-                val folderSelection = folder?.let { rememberAsyncRoutedAlbumSelection(sorted, it) }
-                val day = (layer as? DetailsLayer.Day)?.epochDay
+            is DetailsLayer.Day -> {
+                // #1653 Done 5 (Strategy amendment issuecomment-7571586613): the
+                // Editorial day page. Month headline, EDITORIAL §2 day lede, then
+                // the day in the same real-shape justified rows as Pictures.
+                val day = layer.epochDay
                 val dayItems by produceState<List<MediaRecord>?>(null, CatalogSourceKey(sorted), day) {
                     value = null
-                    if (day == null) return@produceState
                     value = withContext(Dispatchers.Default) {
                         val job = currentCoroutineContext()
                         mediaOnDay(sorted, day) { job.ensureActive() }
                     }
                 }
-                val loaded: List<MediaRecord>? = if (folder != null) folderSelection?.selected else dayItems
+                val items = dayItems.orEmpty()
+                val parts = remember(day) { detailsDayParts(day) }
+                val rows = rememberLazyListState()
+                AtlasPhoneThemeLayer(phoneDark, darkBars = barsDark) {
+                    Column(Modifier.fillMaxSize().background(DeepBg)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .testTag("atlas-details-layer-day")) {
+                        AtlasGalleryHeader(
+                            title = parts.month, subtitle = parts.year,
+                            onBack = { detailsLayers = detailsLayers.popDetailsLayer() },
+                            backDescription = "Back")
+                        AtlasDayLede(parts.number, parts.weekday,
+                            if (dayItems == null) "Loading…" else detailsDayCountLine(items),
+                            Modifier.testTag("atlas-details-day-lede"))
+                        if (dayItems != null) {
+                            AtlasRatioGallery(
+                                items = items,
+                                aspectRatioOf = { it.displayAspectRatioOrNull() },
+                                onOpen = { item -> openPhoto(items, item) },
+                                state = rows, catalogueEpoch = viewerAccessEpoch,
+                                modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            is DetailsLayer.Folder -> {
+                val folder = layer.route
+                val folderSelection = rememberAsyncRoutedAlbumSelection(sorted, folder)
+                val loaded = folderSelection?.selected
                 val items = loaded.orEmpty()
                 val gridState = rememberLazyGridState()
                 // An album page follows the phone's theme, not the viewer's dark.
                 AtlasPhoneThemeLayer(phoneDark, darkBars = barsDark) {
                     Column(Modifier.fillMaxSize().background(DeepBg)
                         .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .testTag(if (folder != null) "atlas-details-folder-album"
-                            else "atlas-details-layer-day")) {
+                        .testTag("atlas-details-folder-album")) {
                         AtlasGalleryHeader(
-                            title = folder?.relativePath?.trimEnd('/')?.substringAfterLast('/')
-                                ?: detailsDayTitle(day!!),
+                            title = folder.relativePath.trimEnd('/').substringAfterLast('/'),
                             subtitle = if (loaded == null) "Loading…" else
                                 NumberFormat.getIntegerInstance().format(items.size) +
                                     (if (items.size == 1) " item" else " items"),

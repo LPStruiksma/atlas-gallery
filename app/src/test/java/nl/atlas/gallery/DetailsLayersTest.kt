@@ -89,4 +89,14 @@ class DetailsLayersTest {
         val day = java.time.LocalDate.of(2025, 12, 6).toEpochDay()
         assertEquals("Saturday, December 6, 2025", detailsDayTitle(day, Locale.US))
     }
+
+    @Test fun theDayLedeCountsPhotosAndVideosPlainly() {
+        fun r(id: Long, video: Boolean) = MediaRecord(id, "content://m/$id", "x", "D/", 1L, 1L, video)
+        assertEquals("31 photos and 2 videos",
+            detailsDayCountLine(List(31) { r(it.toLong(), false) } + List(2) { r(100L + it, true) }, Locale.US))
+        assertEquals("1 photo", detailsDayCountLine(listOf(r(1, false)), Locale.US))
+        assertEquals("2 videos", detailsDayCountLine(listOf(r(1, true), r(2, true)), Locale.US))
+        val parts = detailsDayParts(java.time.LocalDate.of(2025, 12, 6).toEpochDay(), Locale.US)
+        assertEquals(DetailsDayParts("6", "Saturday", "December", "2025"), parts)
+    }
 }
