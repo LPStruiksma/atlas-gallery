@@ -43,7 +43,8 @@ def txt(x,y,value,size,c,weight=400,anchor="start"):
 
 def photo(pid,x,y,w,h,r=8):
     href=f'{PHOTO_DIR}/picsum-{pid}.jpg'
-    return f'<image href="{href}" x="{x}" y="{y}" width="{w}" height="{h}" preserveAspectRatio="xMidYMid slice"/>'
+    clip = f"crop-{pid}-{str(x).replace(chr(46), chr(95))}-{str(y).replace(chr(46), chr(95))}"
+    return f'<defs><clipPath id="{clip}"><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}"/></clipPath></defs><image href="{href}" x="{x}" y="{y}" width="{w}" height="{h}" preserveAspectRatio="xMidYMid slice" clip-path="url(#{clip})"/>'
 
 def project(lat,lon,cx,cy,R,lon0=6,lat0=40):
     p=math.radians(lat); l=math.radians(lon-lon0); p0=math.radians(lat0)
@@ -81,6 +82,8 @@ def globe(t,small=False,empty=False,america=False):
 def frame(name,theme="light",sheet=False,america=False,empty=False,year=False,big=False):
     t=LIGHT if theme=="light" else DARK
     o=[f'<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 360 780">',
+       f'<title>{html.escape(name)} · WORLD-ZOOM #1784 design study</title>',
+       '<desc>Synthetic 1080 by 2340 Pixel Atlas Pictures screen. Reference licensed sample-photo files under world-start-1777/photos. The scene is design evidence and not a running Android screenshot.</desc>',
        '<defs><clipPath id="round8"><rect width="360" height="780" rx="8"/></clipPath><clipPath id="round18"><rect width="360" height="780" rx="18"/></clipPath></defs>',
        f'<rect width="360" height="780" fill="{t["bg"]}"/>',txt(20,25,"9:41",14,t["ink"],600)]
     if year:
@@ -94,11 +97,11 @@ def frame(name,theme="light",sheet=False,america=False,empty=False,year=False,bi
     else:
         o.append(txt(20,118,"World",46 if not big else 55,t["ink"],700))
         o.append(txt(20,162,"No photos with places yet" if empty else "13 places · 5,450 photos",16 if big else 14,t["sub"]))
-        o.append(txt(20,194 if big else 183,"1,200 without a location",16 if big else 14,t["sub"]))
+        o.append(txt(20,194 if big else 183,"1,200 photos without a location" if empty else "1,200 without a location",16 if big else 14,t["sub"]))
         o.append(globe(t,small=big,empty=empty,america=america))
         if america:o.append(txt(22,557,"Drag to turn your world",14,t["sub"]))
     if sheet:
-        y=402 if not big else 348
+        y=402 if not big else 310
         o.extend([f'<rect x="0" y="{y}" width="360" height="{780-y}" rx="28" fill="{t["bg"]}"/>',
                   f'<rect x="155" y="{y+12}" width="50" height="4" rx="2" fill="{t["sub"]}"/>',
                   txt(20,y+65,"Amsterdam",38 if big else 32,t["ink"],700),
