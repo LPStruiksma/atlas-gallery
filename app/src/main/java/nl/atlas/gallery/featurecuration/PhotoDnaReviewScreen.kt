@@ -3,7 +3,6 @@ package nl.atlas.gallery.featurecuration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -160,15 +159,7 @@ internal fun PhotoDnaReviewScreen(
                                             .testTag("photo-dna-stage"),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Box(
-                                            Modifier.size(26.dp)
-                                                .clip(CircleShape)
-                                                .background(if (photo.uri in selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
-                                                .border(2.dp, MaterialTheme.colorScheme.onPrimaryContainer, CircleShape),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            SelectionCheckCircle(photo.uri in selected, size = 24)
-                                        }
+                                        SelectionCheckCircle(photo.uri in selected, size = 24)
                                     }
                                     if (keeperUri == photo.uri) {
                                         Surface(
