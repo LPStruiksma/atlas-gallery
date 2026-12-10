@@ -240,7 +240,7 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
         val e = env ?: return
         val chosen = profile() ?: return
         val original = ui.prompt
-        val key = e.settings.profiles().firstOrNull { it.kind == ProviderKind.GEMINI && e.vault.get(it.id) != null }
+        val key = e.settings.profiles().firstOrNull { it.kind == ProviderKind.GEMINI }
         val version = ++rewriteVersion
         improveState = PromptImproveUi.Working
         rewriteJob = viewModelScope.launch {
