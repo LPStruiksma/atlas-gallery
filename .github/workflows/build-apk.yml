@@ -29,6 +29,9 @@ on:
       - 'scripts/ci_install_emulator_image.sh'
       - 'scripts/ci_emulator_scope.py'
       - 'scripts/test_ci_emulator_scope.py'
+      - 'scripts/ci_suite_partition.py'
+      - 'scripts/ci_suite_weights.json'
+      - 'scripts/test_ci_suite_partition.py'
       - '.github/workflows/review-emulator-trigger.yml'
   pull_request:
     # Emulator scope (Lukas 2026-11-29, public repo so Actions are free): a non-draft PR whose
@@ -51,6 +54,9 @@ on:
       - 'scripts/ci_install_emulator_image.sh'
       - 'scripts/ci_emulator_scope.py'
       - 'scripts/test_ci_emulator_scope.py'
+      - 'scripts/ci_suite_partition.py'
+      - 'scripts/ci_suite_weights.json'
+      - 'scripts/test_ci_suite_partition.py'
       - '.github/workflows/review-emulator-trigger.yml'
 permissions:
   contents: read
@@ -58,9 +64,11 @@ concurrency:
   group: atlas-android-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  build:
+  emulator-scope:
+    # Only PRs need classification; dispatch bypasses the skipped job.
+    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 5
     outputs:
       ui: ${{ steps.scope.outputs.ui }}
     steps:
@@ -68,8 +76,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Test emulator scope classifier and trigger contract
-        run: python3 -m unittest discover -s scripts -p 'test_ci_emulator_scope.py'
       - name: Decide whether this PR needs the emulator suite
         id: scope
         if: ${{ github.event_name == 'pull_request' }}
@@ -94,6 +100,16 @@ jobs:
             exit 0
           fi
           python3 scripts/ci_emulator_scope.py --rev "${MERGE_SHA}" < "$paths_file" >> "$GITHUB_OUTPUT"
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Test emulator scope classifier and trigger contract
+        run: python3 -m unittest discover -s scripts -p 'test_ci_emulator_scope.py'
       - name: Verify preview signing trust boundary before Gradle
         run: python3 -m unittest discover -s .github/tests -p 'test_preview_signing_boundary.py'
       - name: Validate release source contract before Android SDK setup
@@ -165,26 +181,12 @@ jobs:
           path: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error
           retention-days: 2
-  emulator-ui-shard:
-    # Runs on non-draft PRs whose change can affect the app (build job `ui` output), and on
-    # opted-in dispatch runs (how review-emulator-trigger.yml re-runs it from `emulator:run`).
-    # Job names stay static: a run cancelled before it starts must not leave checks under an
-    # unevaluated expression name, which would block the merge join for that head.
-    # #588: the instrumented suite outgrew one 40-minute job, so it runs as two
-    # shards (each with its own cap). Shard 0 also runs the upgrade phases. The
-    # emulator-ui job below is the single check that joins and reviews read.
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.build.outputs.ui == 'true') }}
-    name: emulator-ui shard ${{ matrix.shard }}
-    needs: build
+  emulator-upgrade:
+    # Stateful upgrade and standalone process proofs, independent of the suite.
+    needs: emulator-scope
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false')) }}
     runs-on: ubuntu-24.04
-    # Shard 0 (341 tests plus the upgrade phases) ran 37-40+ min and was cancelled at 40 with 0 failures; 50 leaves headroom.
-    # 12-01: shard 0 now hits 50 with tests or post-suite scripts still running (#1314, #1357; #989).
-    # Public repo, standard runner: no Actions spend. 70 until #1074 rebalances the shards.
-    timeout-minutes: 70
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -243,7 +245,84 @@ jobs:
           profile: pixel_6
           disable-animations: true
           # Run one shell command; the runner would otherwise execute each line separately.
-          script: env ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=2 bash scripts/ci_android_upgrade_emulator.sh
+          script: env ATLAS_PHASES=upgrade bash scripts/ci_android_upgrade_emulator.sh
+      - name: Upload upgrade screenshots and instrumented test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATLAS-android-UI-evidence-shard-upgrade
+          path: |
+            ui-evidence/*
+            app/build/outputs/androidTest-results/**
+            app/build/reports/androidTests/**
+          if-no-files-found: warn
+          retention-days: 7
+  emulator-ui-shard:
+    # Non-draft app-affecting PRs and opted-in dispatch runs use the same suite.
+    # The cheap PR scope job does not wait for the Android build.
+    # Job names stay static: a run cancelled before it starts must not leave checks under an
+    # unevaluated expression name, which would block the merge join for that head.
+    # Four independent suite shards; upgrade and build run in parallel.
+    needs: emulator-scope
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.emulator-scope.result == 'success' && needs.emulator-scope.outputs.ui != 'false')) }}
+    name: emulator-ui shard ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      # U3 (#988) replays a failed method only when its androidTest file is
+      # unchanged from the PR base (main for dispatch); shards build no baseline
+      # APK, so they check out just the base androidTest sources for that check.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || 'main' }}
+          path: retry-baseline
+          sparse-checkout: app/src/androidTest
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      # Official android-emulator-runner Linux GitHub Actions setup: without
+      # KVM access this job falls back to extremely slow software emulation.
+      - name: Enable KVM hardware acceleration (fail fast if unavailable)
+        shell: bash
+        # #597: settle udev and retry; every failure prints "::error::KVM unavailable".
+        run: bash scripts/ci_enable_kvm.sh
+      - name: Install emulator system image (bounded retry)
+        # #377: the runner's single image download can end in "Error on ZipFile
+        # unknown archive"; install and verify it first, then the runner skips it.
+        env:
+          ATLAS_EMULATOR_API: ${{ inputs.api_level || '35' }}
+        run: bash scripts/ci_install_emulator_image.sh
+      - name: Emulator Compose interactions
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          # PR checks default to API35; manual dispatch supports a separate
+          # API34 acceptance run without doubling every PR's emulator minutes.
+          api-level: ${{ inputs.api_level || '35' }}
+          arch: x86_64
+          profile: pixel_6
+          # #1760: each shard's suite runs in one app process that grows past the
+          # profile's 2560 MB AVD (lmkd killed it at 1.0 GB RSS + 1.5 GB swap on
+          # runs 48357597172 and 48436034915). The hosted runner has 16 GB.
+          ram-size: 4096M
+          disable-animations: true
+          # Run one shell command; the runner would otherwise execute each line separately.
+          script: env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=4 bash scripts/ci_android_upgrade_emulator.sh
       - name: Upload this shard's screenshots and instrumented test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -259,18 +338,26 @@ jobs:
     # One check for joins and reviews: green only when every shard is green and
     # the shards together saved the whole UI-evidence set. Skipped with the
     # shards (pushes, docs-only and JVM-only PRs); never runs when cancelled.
-    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.build.outputs.ui == 'true')) }}
-    needs: [build, emulator-ui-shard]
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && (needs.emulator-scope.result != 'success' || needs.emulator-scope.outputs.ui != 'false'))) }}
+    needs: [build, emulator-upgrade, emulator-ui-shard, emulator-scope]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Require every emulator shard to pass
         shell: bash
         env:
+          SCOPE_RESULT: ${{ needs.emulator-scope.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          UPGRADE_RESULT: ${{ needs.emulator-upgrade.result }}
           SHARDS_RESULT: ${{ needs.emulator-ui-shard.result }}
         run: |
           set -euo pipefail
-          echo "Emulator shards: $SHARDS_RESULT"
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            [[ "$SCOPE_RESULT" == "success" ]] || { echo "::error::Emulator scope did not pass ($SCOPE_RESULT)"; exit 1; }
+          fi
+          echo "Build: $BUILD_RESULT; upgrade: $UPGRADE_RESULT; emulator shards: $SHARDS_RESULT"
+          [[ "$BUILD_RESULT" == "success" ]] || { echo "::error::Build did not pass ($BUILD_RESULT)"; exit 1; }
+          [[ "$UPGRADE_RESULT" == "success" ]] || { echo "::error::Emulator upgrade did not pass ($UPGRADE_RESULT)"; exit 1; }
           [[ "$SHARDS_RESULT" == "success" ]] || { echo "::error::An emulator-ui shard did not pass ($SHARDS_RESULT)"; exit 1; }
       - uses: actions/checkout@v4
         with:
@@ -281,6 +368,8 @@ jobs:
         with:
           pattern: ATLAS-android-UI-evidence-shard-*
           path: shards
+      - name: Verify the full unfiltered class and test identity union
+        run: python3 scripts/ci_suite_partition.py verify shards
       - name: Merge shard screenshots and check the full UI-evidence set
         shell: bash
         run: |
@@ -297,6 +386,8 @@ jobs:
           name: ATLAS-android-UI-evidence
           path: |
             ui-evidence/*
+            shards/*/ui-evidence/suite-discovery.txt
+            shards/*/ui-evidence/suite-selector.txt
             shards/*/app/build/outputs/androidTest-results/**
             shards/*/app/build/reports/androidTests/**
           if-no-files-found: warn

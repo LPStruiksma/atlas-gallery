@@ -158,6 +158,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasDarkRoute
+import nl.atlas.gallery.featuredesign.AtlasPhoneThemeLayer
 import nl.atlas.gallery.featuredesign.AtlasPageColor
 import nl.atlas.gallery.featuredesign.AtlasSystemBarIcons
 import nl.atlas.gallery.featuredesign.LocalAtlasDark
@@ -1953,6 +1954,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
     }
     var viewerUri by remember { mutableStateOf<String?>(null) }
+    var detailsFolderRoute by remember { mutableStateOf<AlbumRoute?>(null) }
+    // Opening a different tile suspends the folder layer, not the originating viewer.
+    // Back from that tile restores the same indexed folder and its grid scroll.
+    var detailsFolderPhotoUri by remember { mutableStateOf<String?>(null) }
     // AIE-3: persist only an explicit single-photo edit route and its private session token.
     // No gallery URI is submitted to a provider from state restoration or background scanning.
     var aiEditSourceUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2058,6 +2063,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var declutterItems by remember {
         mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
     }
+    var declutterSourceKind by remember { mutableStateOf<String?>(null) }
+    var declutterSourceId by remember { mutableStateOf<String?>(null) }
+    var declutterSourceFilter by remember { mutableStateOf("") }
+    var declutterSourceSort by remember { mutableStateOf("source-order") }
+    var declutterPersistentScope by remember { mutableStateOf<String?>(null) }
     var trashPreflightPending by remember { mutableStateOf(false) }
     val atlasScope = rememberCoroutineScope()
     // ORG-2 (#1568): albums are lists in the ledger; folders stay files. The
@@ -2075,17 +2085,52 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         declutterFolder = null
         declutterItems = null
         declutterSource = null
+        declutterSourceKind = null
+        declutterSourceId = null
+        declutterSourceFilter = ""
+        declutterSourceSort = "source-order"
+        declutterPersistentScope = null
         trashPreflightPending = false
     }
-    // Distinct source objects must restart the background deck build even
-    // when all MediaStore metadata happens to compare value-equal.
-    LaunchedEffect(declutterFolder, declutterSource?.let(::CatalogSourceKey)) {
-        val chosen = declutterFolder
+    fun openDeclutter(
+        label: String,
+        source: List<MediaRecord>,
+        kind: String,
+        id: String,
+        filter: String = "",
+        sourceSort: String = "source-order"
+    ) {
+        if (source.isEmpty() || !grants.hasAny ||
+            !publishedGallery.showable(grants) || publishedGallery.epoch < 0L) return
+        declutterItems = null
+        declutterPersistentScope = null
+        declutterSource = source
+        declutterSourceKind = kind
+        declutterSourceId = id
+        declutterSourceFilter = filter
+        declutterSourceSort = sourceSort
+        declutterFolder = label
+    }
+    // Freeze every entry source without re-sorting it. Fingerprinting is bounded
+    // and runs on Dispatchers.Default, keyed by full membership + revision + order.
+    LaunchedEffect(declutterFolder, declutterSource?.let(::CatalogSourceKey),
+        declutterSourceKind, declutterSourceId, declutterSourceFilter, declutterSourceSort) {
+        val label = declutterFolder
         val frozenCatalog = declutterSource
-        if (chosen != null && frozenCatalog != null) {
-            // This folder-only size sort stays off the Compose UI thread.
-            declutterItems = withContext(Dispatchers.Default) {
-                folderDeclutterDeck(frozenCatalog, chosen)
+        val kind = declutterSourceKind
+        val id = declutterSourceId
+        val filter = declutterSourceFilter
+        val sourceSort = declutterSourceSort
+        if (label != null && frozenCatalog != null && kind != null && id != null) {
+            val built = withContext(Dispatchers.Default) {
+                val deck = sourceDeclutterDeck(frozenCatalog)
+                val fingerprint = declutterSourceFingerprint(deck)
+                deck to declutterScopeKey(kind, id, filter, sourceSort,
+                    snapshot = fingerprint)
+            }
+            if (declutterFolder == label && declutterSource === frozenCatalog) {
+                declutterItems = built.first
+                declutterPersistentScope = built.second
             }
         }
     }
@@ -2287,6 +2332,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     // especially when Android 14+ selective photos are re-picked.
                     viewerUri = null
                     viewerItems = null
+                    detailsFolderRoute = null
+                    detailsFolderPhotoUri = null
                     closeDeclutter()
                 }
                 if (!currentGrants.hasAny) {
@@ -2887,6 +2934,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }
         viewerUri = null
+        detailsFolderRoute = null
+        detailsFolderPhotoUri = null
         viewerItems = null
         viewerAccessEpoch = -1L
         sharedPhotoOrigin = null
@@ -3556,17 +3605,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
       // Declutter is a regular themed page, not a forced-dark media viewer.
       Box(Modifier.fillMaxSize().background(AtlasPageColor)) {
         val itemsForReview = declutterItems
-        if (itemsForReview == null) {
+        val scopeForReview = declutterPersistentScope
+        if (itemsForReview == null || scopeForReview == null) {
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
                 contentAlignment = Alignment.Center) {
-                Text("Preparing largest files in selected folder…")
+                Text("Preparing this source-ordered review…")
             }
         } else {
             DeclutterScreen(
                 folder = folderForReview,
                 deck = itemsForReview,
                 verifying = trashPreflightPending,
-                scopeKey = declutterScopeKey("album", folderForReview, sort = "size"),
+                scopeKey = scopeForReview,
                 keepStore = remember {
                     SharedPreferencesDeclutterKeepStore(
                         context.getSharedPreferences("atlas_declutter_keeps",
@@ -3813,6 +3863,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     val renderViewer: @Composable () -> Unit = {
     if (contextItems != null && currentUri != null) {
+      // DETAILS-TAPS: the phone's theme, for the folder page opened from Details.
+      val phoneDark = LocalAtlasDark.current
       // #662: the viewer stays dark whatever the phone's setting, as on Samsung.
       // Its ground is drawn by SharedPhotoMotionLayer (opaque until a measured
       // return target exists) and GalleryViewer (recedes with the exit pose),
@@ -3835,10 +3887,22 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             gestureFrame = committedGestureFrame?.second,
             onExitFinished = { if (viewerUri != null) closeViewer() }
         ) {
+        Box(Modifier.fillMaxSize()) {
         GalleryViewer(
             contextItems, currentUri,
             timingProbe = PerformanceSession.viewerProbe(),
             onViewerTimingUpdated = PerformanceSession::updateViewer,
+            onOpenDetailsFolder = { photo ->
+                val actual = readGalleryMediaGrant(context)
+                val active = vm.publishedInventory.value
+                if (viewerAllowed && actual == grants &&
+                    active.epoch == viewerAccessEpoch && active.showable(actual) &&
+                    media.any { it.uri == photo.uri && it.volumeName == photo.volumeName &&
+                        it.relativePath == photo.relativePath } &&
+                    photo.relativePath.isNotBlank()) {
+                    detailsFolderRoute = AlbumRoute(photo.relativePath, AlbumMediaFilter.ALL, photo.volumeName)
+                }
+            },
             // Trash went through Android's own consent dialog; only RESULT_OK lands here.
             // Drop the photo from this viewer and show its neighbour, like Samsung does.
             onTrashed = { gone ->
@@ -3965,6 +4029,79 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             }
         )
+        // DETAILS-TAPS: reuse the existing indexed album selection and gallery grid.
+        // GalleryViewer remains mounted beneath it to retain its Details state.
+        val route = detailsFolderRoute
+        if (route != null) {
+            val folderSelection = rememberAsyncRoutedAlbumSelection(sorted, route)
+            val folderItems = folderSelection?.selected.orEmpty()
+            val folderGridState = rememberLazyGridState()
+            val authorized = readGalleryMediaGrant(context) == grants &&
+                vm.publishedInventory.value.epoch == viewerAccessEpoch &&
+                vm.publishedInventory.value.showable(grants)
+            if (authorized) {
+                Box(Modifier.fillMaxSize()) {
+                // The folder is an album page: it follows the phone's theme, not the viewer's dark.
+                AtlasPhoneThemeLayer(phoneDark,
+                    darkBars = phoneDark || detailsFolderPhotoUri != null) {
+                Column(Modifier.fillMaxSize().background(DeepBg)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .testTag("atlas-details-folder-album")) {
+                    AtlasGalleryHeader(
+                        title = route.relativePath.trimEnd('/').substringAfterLast('/'),
+                        subtitle = if (folderSelection == null) "Loading folder…" else
+                            NumberFormat.getIntegerInstance().format(folderItems.size) +
+                                (if (folderItems.size == 1) " item" else " items"),
+                        onBack = { detailsFolderRoute = null },
+                        backDescription = "Back to photo")
+                    AtlasFeatureGrid(
+                        items = folderItems, state = folderGridState,
+                        busy = folderSelection == null, onOpen = { item ->
+                            val active = vm.publishedInventory.value
+                            if (readGalleryMediaGrant(context) == grants &&
+                                active.epoch == viewerAccessEpoch && active.showable(grants) &&
+                                folderSelection?.source === sorted &&
+                                folderSelection.route == route &&
+                                folderItems.any { it.uri == item.uri &&
+                                    it.volumeName == item.volumeName &&
+                                    it.relativePath == item.relativePath }) {
+                                detailsFolderPhotoUri = item.uri
+                            }
+                        }, viewKey = "photos", catalogueEpoch = viewerAccessEpoch)
+                }
+                }
+
+                val selectedUri = detailsFolderPhotoUri
+                val selectedItems = folderItems.takeIf { entries ->
+                    selectedUri != null && entries.any { it.uri == selectedUri }
+                }
+                if (selectedItems != null && selectedUri != null) {
+                    // Keep the folder grid mounted with its scroll position.
+                    // A second viewer sits above it; the original viewer stays below both.
+                    Box(Modifier.fillMaxSize().testTag("atlas-details-folder-photo")) {
+                        GalleryViewer(
+                            selectedItems, selectedUri,
+                            onBack = { detailsFolderPhotoUri = null })
+                    }
+                } else if (selectedUri != null) {
+                    LaunchedEffect(selectedUri, folderSelection) {
+                        detailsFolderPhotoUri = null
+                    }
+                }
+                }
+            } else {
+                LaunchedEffect(route, grants) {
+                    detailsFolderPhotoUri = null
+                    detailsFolderRoute = null
+                }
+            }
+            // Registered after both viewers so system Back closes only the topmost route.
+            BackHandler(enabled = detailsFolderRoute != null) {
+                if (detailsFolderPhotoUri != null) detailsFolderPhotoUri = null
+                else detailsFolderRoute = null
+            }
+        }
+        }
         }
       }
     }
@@ -4442,11 +4579,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             val selected = selectedAlbum
                             if (route != null && route.relativePath.isNotBlank() &&
                                 route.relativePath.endsWith('/') && selected != null) {
-                                declutterItems = null
-                                // Already route-filtered on Dispatcher.Default.
-                                // The existing builder never expands its input.
-                                declutterSource = selected
-                                declutterFolder = route.relativePath
+                                openDeclutter(
+                                    label = route.relativePath,
+                                    source = selected,
+                                    kind = "album",
+                                    id = "${route.volumeName}:${route.relativePath}",
+                                    filter = albumSelectedFilter.name,
+                                    sourceSort = "${sort.key.name}:${sort.direction.name}"
+                                )
                             }
                         }
                     ) else emptyList(),
@@ -4829,6 +4969,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     onOpen = { openViewer(visible, it.uri) },
                                     viewKey = "photos",
                                     mediaSort = sort,
+                                    onDeclutterMonth = if (albumRoute == null) ({ monthHeader, monthItems ->
+                                        openDeclutter(
+                                            label = "Pictures · ${monthHeader.label}",
+                                            source = monthItems,
+                                            kind = "month",
+                                            id = monthHeader.stableKey,
+                                            filter = "pictures",
+                                            sourceSort = "${sort.key.name}:${sort.direction.name}"
+                                        )
+                                    }) else null,
                                     busy = busy || sortPending || albumSelectionPending || scopedPending,
                                     catalogueEpoch = publishedGallery.epoch,
                                     preserveScrollOnIncremental = publishedGallery.incremental && albumRoute == null,
@@ -5027,6 +5177,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             result = currentPhotoDna(photoDna, photoDnaTokens),
                             verifying = photoDnaVerifying,
                             onBack = { photoDnaOpen = false },
+                            onDeclutterSource = { sourceId, sourceItems ->
+                                openDeclutter("Photo DNA", sourceItems, "photo-dna",
+                                    sourceId, filter = "current Photo DNA grant",
+                                    sourceSort = "source-order")
+                            },
                             onOpenPhoto = { uri ->
                                 // Re-check the live grant and publication at click
                                 // time; the viewer only opens the current list.
@@ -5352,6 +5507,24 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             personBwFolderOnly = false
                             personEntryStartNs = android.os.SystemClock.elapsedRealtimeNanos()
                             personFilter = selectedPerson
+                        }
+                        if (searchActive && visible.isNotEmpty() && !busy &&
+                            !searchPending && !scopedPending) {
+                            OutlinedButton(
+                                onClick = {
+                                    openDeclutter(
+                                        label = "Search results",
+                                        source = visible,
+                                        kind = "search",
+                                        id = "${overviewScope.name}:${overviewQuery}:${searchFacets}",
+                                        filter = "library-search",
+                                        sourceSort = "${sort.key.name}:${sort.direction.name}"
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .testTag("atlas-search-declutter")
+                            ) { Text("Review these results with Declutter") }
                         }
                         // #644: at rest Search shows only the field, recents and
                         // suggestions; results appear once there is a query.
