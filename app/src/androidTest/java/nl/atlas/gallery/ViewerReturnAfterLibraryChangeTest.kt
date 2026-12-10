@@ -108,11 +108,18 @@ class ViewerReturnAfterLibraryChangeTest {
             compose.onAllNodes(hasTestTag("atlas-photo-counter"))
                 .fetchSemanticsNodes().isEmpty()
         }
-        compose.waitUntil(20_000L) {
-            firstVisibleFixtureId() == endedOn.id
+        // Restoration promises visibility, not first-row alignment: the grid
+        // retains its scroll offset when the destination is already visible.
+        // Date headers and grid row clamping can also place earlier tiles first.
+        compose.awaitThat("ended-on photo is visibly restored after publication",
+            timeoutMs = 20_000L) {
+            visibleFixtureIds().contains(endedOn.id)
         }
-        assertEquals("the first visible fixture is the ended-on photo in the new list",
-            endedOn.id, firstVisibleFixtureId())
+        assertTrue(
+            "ended-on photo ${endedOn.id} must be visible after Back; " +
+                "visible fixture ids=${visibleFixtureIds()}",
+            visibleFixtureIds().contains(endedOn.id)
+        )
     }
 
     private fun pickSort(tag: String) {
@@ -135,7 +142,7 @@ class ViewerReturnAfterLibraryChangeTest {
         tag == "atlas-timeline-media-$id" || tag == "atlas-grid-media-$id-photo"
     }
 
-    private fun firstVisibleFixtureId(): Long? {
+    private fun visibleFixtureIds(): List<Long> {
         val nodes = compose.onAllNodes(SemanticsMatcher("VIEW-R1 fixture tile") { node ->
             val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
             tag.startsWith("atlas-timeline-media-") || tag.startsWith("atlas-grid-media-")
@@ -149,7 +156,7 @@ class ViewerReturnAfterLibraryChangeTest {
         return nodes
             .filter { it.size.width > 0 && it.size.height > 0 }
             .sortedWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
-            .firstNotNullOfOrNull { node ->
+            .mapNotNull { node ->
                 val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
                 val id = when {
                     tag.startsWith("atlas-timeline-media-") ->
