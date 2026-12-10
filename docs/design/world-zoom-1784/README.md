@@ -19,8 +19,8 @@ The interface shows one hero globe, not a row of cards, no slogans, raw coordina
 | [05-year-return-light](frames/05-year-return-light.svg) | Light | Year tile grid remains at the user's saved scroll anchor, year-level selected | Inward pinch on World returns to same date and visual anchor; alternate Year control works |
 | [06-world-idle-dark](frames/06-world-idle-dark.svg) | Dark | Same real photo set and geometry as 01 with dark tokens | Color contrast and meaningful active lapis |
 | [07-place-sheet-dark](frames/07-place-sheet-dark.svg) | Dark | Amsterdam sheet with same data as 02 | Sheet and bottom slab remain readable, not cards inside cards |
-| [08-world-idle-font200](frames/08-world-idle-font200.svg) | Light, 200% font | Globe contracts to make room for a wrapped World title and the two counts | Keep 48 dp targets; level choices wrap to two lines if needed, none clipped |
-| [09-place-sheet-font200](frames/09-place-sheet-font200.svg) | Light, 200% font | Sheet text grows and thumbnails give way to a vertically scrolling sheet, not truncated copy | Open action stays visible and touchable |
+| [08-world-idle-font200](frames/08-world-idle-font200.svg) | Light, 200% font | Globe shifts down under the enlarged World title and three reflowed count lines | Keep 48 dp targets; level choices wrap to two lines if needed, none clipped |
+| [09-place-sheet-font200](frames/09-place-sheet-font200.svg) | Light, 200% font | Sheet type and Open grow; the large-font frame retains one photographic thumbnail and a two-line close hint above the shared navigation | 58 dp Open action is unobscured at y=518–576 dp; close hint ends at y=637, before navigation starts at y=684 |
 
 All displayed counts and places are **synthetic**, not a claim about a real library. The four-panel storyboard remains a **concept only**. Generate the nine 1080 × 2340 phone frames from `make_frames.py` using WORLD-START's existing Natural Earth land points and licensed sample photos. Those frames are pre-build synthetic prototypes, not emulator captures; an independent reviewer must still inspect them before `Design: PASS`.
 
@@ -29,6 +29,8 @@ All displayed counts and places are **synthetic**, not a claim about a real libr
 Nine pre-generated phone-sized SVG state frames are committed in `frames/` alongside the four-panel concept. They refer to the existing licence-clean sample JPEGs by relative repository path, and use the exact same Natural Earth point data as WORLD-START. These frames are illustrative SVG artwork, **not Android screenshots**. Raster/browser rendering and independent visual inspection have not been performed by this seat.
 
 Run `python3 docs/design/world-zoom-1784/make_frames.py` from the repository root. This produces nine standalone SVG files under `frames/` at 1080 × 2340, with relative photographic image links to `../world-start-1777/photos/`, no new source data, and documented synthetic counts. Render to PNG with a local SVG renderer or browser for visual review. The committed SVG files are 1080 × 2340 vector frames, not pre-rendered PNGs; linked JPEGs must resolve from this repository checkout. Reviewer must visually verify actual photographic crops, layout at 200% text and 48 dp targets before a PASS. The previous `world-zoom-preflight.svg` remains an early concept board, not approval evidence.
+
+**Source-geometry corrections:** in normal light/dark place sheets, the 58 dp Open action occupies y=572–630 and the close hint is at y=660; the retained navigation slab begins at y=684. The large-font sheet uses 60/32/30 sp for title/count/section text, a 28 sp Open label, and two 24 sp close lines at y=609/637. Its Open target is y=518–576. In the large-font idle state, count lines reflow and the globe shifts downward. These are source layouts to verify visually with an SVG/browser renderer, not a claim of raster-tested accessibility.
 
 ## Interaction, accessibility, data
 
