@@ -40,6 +40,8 @@ import nl.atlas.gallery.featureaiedit.save.AiEditLineageStore
 import nl.atlas.gallery.featureaiedit.save.AiEditDetails
 import nl.atlas.gallery.featureaiedit.save.aiEditDetailsFor
 import nl.atlas.gallery.featuredesign.darkGalleryColors
+import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuredesign.AtlasLoadingArc
 
 internal data class ViewerDimensions(val width: Int, val height: Int)
 
@@ -199,7 +201,6 @@ internal fun ViewerDetailsContent(
     val displayedDimensions = dimensions ?: media.takeIf {
         it.widthPixels > 0 && it.heightPixels > 0
     }?.let { ViewerDimensions(it.widthPixels, it.heightPixels) }
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val capture = viewerCaptureDateMillis(facts, metadata)
     val cameraRows = if (media.isVideo) emptyList() else viewerCameraRows(metadata)
     val videoRows = if (media.isVideo) {
@@ -213,7 +214,8 @@ internal fun ViewerDetailsContent(
                     .only(WindowInsetsSides.Top)) else Modifier)
             .padding(top = 20.dp, bottom = 36.dp)
     ) {
-            Text("Details", color = muted, style = MaterialTheme.typography.labelLarge)
+            Text("Details", color = AtlasTokens.Colors.Dark.BrandText,
+                style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(12.dp))
             capture?.let {
                 val headline = remember(it) {
@@ -251,8 +253,17 @@ internal fun ViewerDetailsContent(
                 !queryFinished -> "Reading…"
                 else -> "Unavailable"
             }
+            // The loading arc sits in the value line, so the row's divider stays below it.
+            val resolutionLoading: (@Composable () -> Unit)? =
+                if (resolution != "Reading…") null else {
+                    {
+                        AtlasLoadingArc(progress = null, tag = "atlas-details-resolution-loading")
+                        Spacer(Modifier.width(8.dp))
+                    }
+                }
             ViewerDetailRow("Resolution", resolution,
-                actionsEnabled && displayedDimensions != null, ::copyValue)
+                actionsEnabled && displayedDimensions != null, ::copyValue,
+                leading = resolutionLoading)
             viewerMegapixels(displayedDimensions)?.let { ViewerDetailRow("Megapixels", it, actionsEnabled, ::copyValue) }
 
             // #553 preserved: the same interactive People section and callbacks.
@@ -333,7 +344,8 @@ private fun Modifier.copyOnLongPress(enabled: Boolean, value: String, onCopy: (S
 @Composable
 private fun ViewerDetailRow(
     label: String, value: String, actionsEnabled: Boolean = false,
-    onCopy: (String) -> Unit = {}, onOpen: (() -> Unit)? = null
+    onCopy: (String) -> Unit = {}, onOpen: (() -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null
 ) {
     val copy = actionsEnabled && value.isNotBlank()
     Column(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
@@ -341,6 +353,7 @@ private fun ViewerDetailRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(3.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
+            leading?.invoke()
             if (onOpen != null) {
                 Icon(Icons.Outlined.Folder, contentDescription = null,
                     modifier = Modifier.padding(end = 8.dp),
