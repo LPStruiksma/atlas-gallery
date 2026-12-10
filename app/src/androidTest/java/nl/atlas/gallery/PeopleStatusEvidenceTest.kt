@@ -145,11 +145,13 @@ class PeopleStatusEvidenceTest {
                 compose.runOnIdle { dark = theme; phase = next; showPeople = true }
                 compose.waitForIdle()
                 compose.onNodeWithTag("atlas-people-status").assertExists()
-                val peopleExpected = peopleStatusLine(
+                // ONE-6A (#1806): the People page shows its one short scan line;
+                // Settings keeps peopleStatusLine's words (checked below).
+                val peopleExpected = peopleScanLine(
                     FaceDiscoveryUiState(next,
                         processed = if (next == FaceDiscoveryPhase.FINISHED) 10
                             else if (next == FaceDiscoveryPhase.QUEUED) 0 else 3,
-                        eligible = 10))
+                        eligible = 10), java.util.Locale.getDefault())
                 assertTrue(compose.onAllNodesWithText(requireNotNull(peopleExpected))
                     .fetchSemanticsNodes().isNotEmpty())
                 saveUiEvidence("status-46-people-$name-${if (theme) "dark" else "light"}.png")
