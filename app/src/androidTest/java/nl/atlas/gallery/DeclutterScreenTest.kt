@@ -10,12 +10,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** No actual Trash request: asserts safe staging and a second ATLAS confirm. */
+/** No actual Trash request: asserts safe staging and one counted callback without an extra Atlas confirmation. */
 @RunWith(AndroidJUnit4::class)
 class DeclutterScreenTest {
     @get:Rule val rule = createComposeRule()
 
-    @Test fun stageKeepUndoReviewUnstageAndExplicitConfirmBeforeCallback() {
+    @Test fun stageKeepUndoReviewUnstageAndOneCountedCallback() {
         val deck = listOf(
             MediaRecord(1, "content://media/external/images/media/1", "large-a",
                 "DCIM/Fictional/", 10_000_000L, 12L, false),
@@ -43,13 +43,12 @@ class DeclutterScreenTest {
         rule.onNodeWithText("Folder review complete").assertExists()
         rule.onNodeWithTag("atlas-declutter-review").performClick()
         rule.onNodeWithTag("atlas-declutter-trash").performClick()
-        rule.runOnIdle { assertEquals(0, requestCount) }
-        rule.onNodeWithTag("atlas-declutter-confirm").performClick()
+        rule.onNodeWithTag("atlas-declutter-confirm").assertDoesNotExist()
         rule.runOnIdle {
             assertEquals(1, requestCount)
             assertEquals(listOf(deck[0]), requested)
         }
-        rule.onNodeWithText("Keep").performClick()
+        rule.onNodeWithText("Remove").performClick()
         rule.onNodeWithTag("atlas-declutter-trash").assertIsNotEnabled()
         rule.runOnIdle { assertEquals(1, requestCount) }
     }
@@ -134,9 +133,7 @@ class DeclutterScreenTest {
         rule.runOnIdle { assertEquals(0, requests) }
         rule.onNodeWithTag("atlas-declutter-review").performClick()
         rule.onNodeWithTag("atlas-declutter-trash").performClick()
-        rule.runOnIdle { assertEquals(0, requests) }
-        // Dismiss first ATLAS review confirmation.
-        rule.onNodeWithText("Cancel").performClick()
-        rule.runOnIdle { assertEquals(0, requests) }
+        rule.onNodeWithTag("atlas-declutter-confirm").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(1, requests) }
     }
 }

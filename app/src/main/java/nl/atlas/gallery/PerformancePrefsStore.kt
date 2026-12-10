@@ -31,6 +31,15 @@ internal class PerformancePrefsStore(context: Context, private val versionCode: 
         check(edit.commit()) { "atlas_perf batch commit failed" }
     }
 
+    override fun saveDurably(values: Map<String, List<Double>>): Boolean {
+        val edit = prefs.edit()
+        values.forEach { (metric, samples) ->
+            edit.putString(prefix + metric, samples.joinToString(","))
+        }
+        // Synchronous disk barrier on the persistence worker: false is retryable.
+        return edit.commit()
+    }
+
     /** Removes every version except the newest [keepVersions] (including the current one). */
     fun pruneOldVersions(keepVersions: Int) {
         val versions = prefs.all.keys

@@ -114,6 +114,20 @@ class AtlasDiagnosticsReportTest {
         assertTrue(text.contains("People clusters: unavailable"))
         assertTrue(text.contains("Background visual: unavailable"))
     }
+    @Test fun freshnessDiagnosticsShowBothCountsAndSignedDrift() {
+        val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            images = 263_331, videos = 6_695,
+            mediaStoreImages = 264_805, mediaStoreVideos = 6_695
+        ))
+        assertTrue(text.contains("Published library items: 270026"))
+        assertTrue(text.contains("MediaStore items: 271500"))
+        assertTrue(text.contains("Library minus MediaStore: -1474"))
+        val unavailable = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            images = 3, videos = 2))
+        assertTrue(unavailable.contains("MediaStore items: unavailable"))
+        assertTrue(unavailable.contains("Library minus MediaStore: unavailable"))
+    }
+
 
     /** #1546: which long People step a kill cut off, with the raw failure. */
     @Test fun peopleLastStepIsReportedWithItsRawFailure() {
