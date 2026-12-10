@@ -16,6 +16,7 @@ import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.withAnimatorScale
 import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.assertExists
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -119,7 +120,7 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
         saveUiEvidence("habit1-pictures-retap-$mode.png")
         // The previous-day header can be reached without fabricating a clock change.
         if (grid == "atlas-timeline-grid") {
-            compose.onNodeWithTag(grid).performScrollToIndex(50)
+            compose.onNodeWithTag(grid).performScrollToIndex(58)
             compose.awaitThat("HABIT-1 Yesterday heading") { compose.exists(headingYesterday) }
             compose.awaitScreenStill("habit1-yesterday-$mode")
             saveUiEvidence("habit1-yesterday-$mode.png")
@@ -140,16 +141,17 @@ abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
         scrollDown(albumGrid)
         compose.awaitScreenStill("habit1-album-middle-$mode")
         saveUiEvidence("habit1-album-middle-$mode.png")
-        // An album opened in the Collections route keeps its album on Pictures re-tap
-        // only after Pictures becomes the selected destination.
+        // Collections remains selected in this nested route; returning to Pictures
+        // uses ordinary navigation, while repeating Collections returns to landing.
         compose.tap(hasTestTag("atlas-nav-photos"))
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
-        // Reopen the album from Collections, to confirm a Collections re-tap returns home.
         compose.tap(hasTestTag("atlas-nav-albums")) {
             compose.exists(hasTestTag("atlas-collections-landing"))
         }
         compose.waitForNode(hasTestTag("atlas-collections-landing"))
-        compose.openCollectionsCategory("albums", hasTestTag("atlas-album-grid"))
+        compose.tap(hasTestTag("atlas-collections-category-albums")) {
+            compose.exists(hasTestTag("atlas-album-grid"))
+        }
         compose.tap(hasTestTag("atlas-nav-albums")) {
             compose.exists(hasTestTag("atlas-collections-landing"))
         }
