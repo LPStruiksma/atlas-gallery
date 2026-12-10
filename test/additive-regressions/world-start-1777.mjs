@@ -13,7 +13,7 @@ test('first launch retains one-shot preference without storing media identities'
   assert.match(root, /rememberSaveable \{ mutableStateOf\(false\) \}/);
 });
 test('Start browsing and Back both dismiss the screen without cancelling or restarting scan', () => {
-  assert.match(root, /BackHandler\(enabled = worldStartVisible\) \{ dismissWorldStart\(\) \}/);
+  assert.match(root, /BackHandler\(enabled = worldStartAllowed\) \{ dismissWorldStart\(\) \}/);
   assert.match(root, /AtlasWorldStart\([\s\S]*?onBrowse = ::dismissWorldStart/);
   assert.match(screen, /Button\([\s\S]*?onClick = onBrowse/);
   assert.match(screen, /"Start browsing"/);
