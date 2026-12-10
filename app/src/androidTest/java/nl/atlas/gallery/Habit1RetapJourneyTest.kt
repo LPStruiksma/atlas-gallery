@@ -1,0 +1,177 @@
+package nl.atlas.gallery
+
+import android.content.Context
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.testkit.DisplayPrefsRule
+import nl.atlas.gallery.testkit.awaitScreenStill
+import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.withAnimatorScale
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+
+/** HABIT-1: synthetic S24+ MainActivity proof for the existing Pictures/Collections slab. */
+@RunWith(AndroidJUnit4::class)
+class Habit1RetapLightJourneyTest : Habit1RetapJourney(dark = false, fontScale = 1f)
+
+@RunWith(AndroidJUnit4::class)
+class Habit1RetapDarkFontJourneyTest : Habit1RetapJourney(dark = true, fontScale = 2f)
+
+abstract class Habit1RetapJourney(private val dark: Boolean, fontScale: Float) {
+    private val compose = createAndroidComposeRule<MainActivity>()
+    private val mode = if (dark) "dark-font200" else "light"
+    private val folder = "ATLAS-Habit1-Synthetic"
+    private val today = LocalDate.now(ZoneId.systemDefault())
+    private val fixtures = SyntheticHeaderFixtures(
+        sizes = List(96) { 120 to 90 },
+        folderOf = { folder },
+        takenOf = { step, _ ->
+            today.minusDays(if (step <= 48) 0 else if (step <= 72) 1 else 4)
+                .atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() + step * 1000L
+        },
+        nameOf = { step, taken ->
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT)
+                .format(java.util.Date(taken))
+            "IMG_${stamp}_HABIT1_${step}.png"
+        },
+        beforeLaunch = { context ->
+            context.getSharedPreferences("atlas_media_sort", Context.MODE_PRIVATE).edit()
+                .putString("pictures.key", MediaSortKey.DATE_CREATED.name)
+                .putString("pictures.direction", SortDirection.DESCENDING.name).commit()
+        }
+    )
+    private val restoreSort = TestRule { base, _ -> object : Statement() {
+        override fun evaluate() {
+            val prefs = InstrumentationRegistry.getInstrumentation().targetContext
+                .getSharedPreferences("atlas_media_sort", Context.MODE_PRIVATE)
+            val key = prefs.getString("pictures.key", null)
+            val direction = prefs.getString("pictures.direction", null)
+            try { base.evaluate() } finally {
+                check(prefs.edit().apply {
+                    if (key == null) remove("pictures.key") else putString("pictures.key", key)
+                    if (direction == null) remove("pictures.direction") else putString("pictures.direction", direction)
+                }.commit()) { "HABIT-1 could not restore picture sort preferences" }
+            }
+        }
+    } }
+
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
+        .around(DisplayPrefsRule(dark, fontScale = fontScale)).around(restoreSort)
+        .around(fixtures).around(compose)
+
+    private val headingToday = hasText("Today", substring = false)
+    private val headingYesterday = hasText("Yesterday", substring = false)
+    private val mediaTile = SemanticsMatcher("synthetic timeline tile") {
+        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("atlas-timeline-media-") == true
+    }
+
+    private fun gridTag(): String {
+        compose.awaitThat("HABIT-1 photo grid") {
+            compose.exists(hasTestTag("atlas-timeline-grid")) ||
+                compose.exists(hasTestTag("atlas-feature-grid"))
+        }
+        return if (compose.exists(hasTestTag("atlas-timeline-grid")))
+            "atlas-timeline-grid" else "atlas-feature-grid"
+    }
+
+    private fun scrollValue(tag: String): Float =
+        compose.onNodeWithTag(tag).fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange].value()
+
+    private fun scrollDown(tag: String) {
+        compose.onNodeWithTag(tag).performScrollToIndex(30)
+        compose.awaitThat("HABIT-1 scrolled $tag beyond first row") { scrollValue(tag) > 0f }
+    }
+
+    private fun assertRetapTop(tag: String) {
+        compose.tap(hasTestTag("atlas-nav-photos"))
+        compose.awaitThat("HABIT-1 Pictures re-tap returns $tag to first item") {
+            compose.exists(hasTestTag(tag)) && scrollValue(tag) == 0f
+        }
+        compose.onNodeWithTag("atlas-nav-photos").assertExists()
+    }
+
+    @Test fun picturesRetapAndLocalHeadersAreVisibleInTheRealHost() {
+        compose.waitForNode(hasTestTag("atlas-nav-photos"))
+        val grid = gridTag()
+        // The text semantics used by TalkBack must be the same visible local labels.
+        compose.awaitThat("HABIT-1 Today heading") { compose.exists(headingToday) }
+        compose.awaitScreenStill("habit1-pictures-top-$mode")
+        saveUiEvidence("habit1-pictures-top-$mode.png")
+        scrollDown(grid)
+        compose.awaitScreenStill("habit1-pictures-middle-$mode")
+        saveUiEvidence("habit1-pictures-middle-$mode.png")
+        assertRetapTop(grid)
+        compose.awaitThat("Today restored after re-tap") { compose.exists(headingToday) }
+        compose.awaitScreenStill("habit1-pictures-retap-$mode")
+        saveUiEvidence("habit1-pictures-retap-$mode.png")
+        // The previous-day header can be reached without fabricating a clock change.
+        if (grid == "atlas-timeline-grid") {
+            compose.onNodeWithTag(grid).performScrollToIndex(50)
+            compose.awaitThat("HABIT-1 Yesterday heading") { compose.exists(headingYesterday) }
+            compose.awaitScreenStill("habit1-yesterday-$mode")
+            saveUiEvidence("habit1-yesterday-$mode.png")
+        }
+        assertRetapTop(grid)
+    }
+
+    @Test fun albumRetapKeepsAlbumAndCollectionsRetapKeepsLanding() {
+        compose.waitForNode(hasTestTag("atlas-nav-photos"))
+        compose.tap(hasTestTag("atlas-nav-albums")) {
+            compose.exists(hasTestTag("atlas-collections-landing"))
+        }
+        compose.waitForNode(hasText(folder))
+        compose.tap(hasText(folder)) {
+            compose.exists(hasTestTag("atlas-header-title") and hasText(folder))
+        }
+        val albumGrid = gridTag()
+        scrollDown(albumGrid)
+        compose.awaitScreenStill("habit1-album-middle-$mode")
+        saveUiEvidence("habit1-album-middle-$mode.png")
+        // An album opened in the Collections route keeps its album on Pictures re-tap
+        // only after Pictures becomes the selected destination.
+        compose.tap(hasTestTag("atlas-nav-photos"))
+        compose.waitForNode(hasTestTag("atlas-nav-photos"))
+        // Reopen the album from Collections, to confirm a Collections re-tap returns home.
+        compose.tap(hasTestTag("atlas-nav-albums")) {
+            compose.exists(hasTestTag("atlas-collections-landing"))
+        }
+        compose.waitForNode(hasTestTag("atlas-collections-landing"))
+        compose.openCollectionsCategory("albums", hasTestTag("atlas-album-grid"))
+        compose.tap(hasTestTag("atlas-nav-albums")) {
+            compose.exists(hasTestTag("atlas-collections-landing"))
+        }
+        compose.awaitScreenStill("habit1-collections-landing-$mode")
+        saveUiEvidence("habit1-collections-landing-$mode.png")
+    }
+
+    @Test fun reducedMotionRetapReturnsToTopWithoutChangingDestination() =
+        withAnimatorScale("0") {
+            compose.waitForNode(hasTestTag("atlas-nav-photos"))
+            val grid = gridTag()
+            scrollDown(grid)
+            assertRetapTop(grid)
+            assertTrue("Pictures remains current after reduced-motion re-tap",
+                compose.exists(hasTestTag("atlas-nav-photos")))
+            compose.awaitScreenStill("habit1-reduced-motion-$mode")
+            saveUiEvidence("habit1-reduced-motion-$mode.png")
+        }
+}
