@@ -44,4 +44,22 @@ class PersonGroupsTest {
             // Expected.
         }
     }
+    @Test fun currentGrantSelectionAndCommittedLifecycle() {
+        val original = PersonGroupState(mapOf(
+            "source" to PersonGroups("Family", setOf("University of Amsterdam")),
+            "target" to PersonGroups("Partner")
+        ))
+        assertTrue(original.selectGroup("Family", setOf("target")).personKeys.isEmpty())
+        assertEquals(setOf("source"),
+            original.selectGroup("Family", setOf("source", "target")).personKeys)
+        val merged = original.afterCommittedLifecycle(
+            PersonGroupLifecycle.Merge("source", "target"))
+        assertEquals(setOf("target"),
+            merged.selectGroup("Family", setOf("target")).personKeys)
+        assertFalse("source" in merged.members)
+        val deleted = merged.afterCommittedLifecycle(PersonGroupLifecycle.Delete("target"))
+        assertTrue(deleted.members.isEmpty())
+        assertEquals(original,
+            deleted.afterCommittedLifecycle(PersonGroupLifecycle.Restore(original)))
+    }
 }
