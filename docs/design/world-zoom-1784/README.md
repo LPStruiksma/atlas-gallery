@@ -12,15 +12,15 @@ The interface shows one hero globe, not a row of cards, no slogans, raw coordina
 
 | Frame | Theme | Geometry and content | Interaction/state |
 |---|---|---|---|
-| 01-world-idle-light | Light | World headline, 13 photo places, 5,450 GPS photos, 1,200 without location; hero sphere centered on Europe, 4 photographic chips; bottom slab retained | Year→World outward pinch; World active; Year scroll anchor retained |
-| 02-place-sheet-light | Light | Same globe darkened subtly; sheet integrated over lower part of sphere with **Amsterdam · 2,140 photos**, latest three photo thumbnails in real-shape strip, **Open** | Tap Amsterdam; Open filters/jumps Pictures to its photos and returns zoom to Year; swipe down or Back closes sheet |
-| 03-rotate-light | Light | Sphere reoriented to North America with New York photo pin visible; headline and slab do not move | One-finger drag rotates sphere; never auto-rotates; chip positions track projection |
-| 04-no-gps-light | Light | Unlit sphere, **No photos with places yet**, **1,200 photos without a location** | No invented pins, no permission prompt; year return still works |
-| 05-year-return-light | Light | Year tile grid remains at the user's saved scroll anchor, year-level selected | Inward pinch on World returns to same date and visual anchor; alternate Year control works |
-| 06-world-idle-dark | Dark | Same real photo set and geometry as 01 with dark tokens | Color contrast and meaningful active lapis |
-| 07-place-sheet-dark | Dark | Amsterdam sheet with same data as 02 | Sheet and bottom slab remain readable, not cards inside cards |
-| 08-world-idle-font200 | Light, 200% font | Globe contracts to make room for a wrapped World title and the two counts | Keep 48 dp targets; level choices wrap to two lines if needed, none clipped |
-| 09-place-sheet-font200 | Light, 200% font | Sheet text grows and thumbnails give way to a vertically scrolling sheet, not truncated copy | Open action stays visible and touchable |
+| [01-world-idle-light](frames/01-world-idle-light.svg) | Light | World headline, 13 photo places, 5,450 GPS photos, 1,200 without location; hero sphere centered on Europe, 4 photographic chips; bottom slab retained | Year→World outward pinch; World active; Year scroll anchor retained |
+| [02-place-sheet-light](frames/02-place-sheet-light.svg) | Light | Same globe darkened subtly; sheet integrated over lower part of sphere with **Amsterdam · 2,140 photos**, latest three photo thumbnails in real-shape strip, **Open** | Tap Amsterdam; Open filters/jumps Pictures to its photos and returns zoom to Year; swipe down or Back closes sheet |
+| [03-rotate-light](frames/03-rotate-light.svg) | Light | Sphere reoriented to North America with New York photo pin visible; headline and slab do not move | One-finger drag rotates sphere; never auto-rotates; chip positions track projection |
+| [04-no-gps-light](frames/04-no-gps-light.svg) | Light | Unlit sphere, **No photos with places yet**, **1,200 photos without a location** | No invented pins, no permission prompt; year return still works |
+| [05-year-return-light](frames/05-year-return-light.svg) | Light | Year tile grid remains at the user's saved scroll anchor, year-level selected | Inward pinch on World returns to same date and visual anchor; alternate Year control works |
+| [06-world-idle-dark](frames/06-world-idle-dark.svg) | Dark | Same real photo set and geometry as 01 with dark tokens | Color contrast and meaningful active lapis |
+| [07-place-sheet-dark](frames/07-place-sheet-dark.svg) | Dark | Amsterdam sheet with same data as 02 | Sheet and bottom slab remain readable, not cards inside cards |
+| [08-world-idle-font200](frames/08-world-idle-font200.svg) | Light, 200% font | Globe contracts to make room for a wrapped World title and the two counts | Keep 48 dp targets; level choices wrap to two lines if needed, none clipped |
+| [09-place-sheet-font200](frames/09-place-sheet-font200.svg) | Light, 200% font | Sheet text grows and thumbnails give way to a vertically scrolling sheet, not truncated copy | Open action stays visible and touchable |
 
 All displayed counts and places are **synthetic**, not a claim about a real library. The four-panel storyboard remains a **concept only**. Generate the nine 1080 × 2340 phone frames from `make_frames.py` using WORLD-START's existing Natural Earth land points and licensed sample photos. Those frames are pre-build synthetic prototypes, not emulator captures; an independent reviewer must still inspect them before `Design: PASS`.
 
