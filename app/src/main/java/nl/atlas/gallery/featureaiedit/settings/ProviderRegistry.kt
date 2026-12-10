@@ -3,11 +3,13 @@ package nl.atlas.gallery.featureaiedit.settings
 import nl.atlas.gallery.featureaiedit.network.FailureCode
 import nl.atlas.gallery.featureaiedit.provider.ImageEditProvider
 import nl.atlas.gallery.featureaiedit.provider.hosted.SourceImageLoader
+import nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalCatalog
 import nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalImageEditProvider
 import nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalModel
 import nl.atlas.gallery.featureaiedit.provider.hosted.gemini.GeminiImageEditProvider
 import nl.atlas.gallery.featureaiedit.provider.hosted.gemini.GeminiModel
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * AIE-19 (#430): the kinds of service a stored profile can point at. A profile stored by a
@@ -68,7 +70,8 @@ sealed interface ProviderRuntime {
 class HostedInputs(
     val apiKey: () -> String?,
     val images: SourceImageLoader,
-    val outputDirectory: File
+    val outputDirectory: File,
+    val falCatalog: FalCatalog = FalCatalog(File(outputDirectory.parentFile ?: outputDirectory, "fal-models-cache.jsonl"))
 ) {
     override fun toString(): String = "HostedInputs(${outputDirectory.name})"
 }
@@ -151,11 +154,12 @@ class ProviderRegistry(private val runtimes: Map<ProviderKind, ProviderRuntime>)
             )
         }
 
-        /** fal with the profile's endpoint, or Qwen Image Edit when none (or an unknown one) is stored. */
+        /** Resolve exactly the saved endpoint; never substitute another billable model. */
         val FAL_RUNTIME = ProviderRuntime.Adapter { profile, inputs ->
-            FalImageEditProvider(
-                model = FalModel.CATALOG.firstOrNull { it.endpoint == profile.modelId } ?: FalModel.DEFAULT,
-                apiKey = inputs.apiKey, images = inputs.images, outputDirectory = inputs.outputDirectory
+            val chosen = profile.modelId.ifBlank { FalModel.DEFAULT.endpoint }
+            val model = inputs.falCatalog.resolve(chosen)
+            if (model == null) UnavailableFalProvider(chosen) else FalImageEditProvider(
+                model = model, apiKey = inputs.apiKey, images = inputs.images, outputDirectory = inputs.outputDirectory
             )
         }
 
