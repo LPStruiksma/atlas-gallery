@@ -140,7 +140,18 @@ abstract class Share1bcViewerJourney(
             compose.awaitThat("the viewer counter") { counter()?.contains(" of ") == true }
             journey(photo)
         } finally {
-            if (landscape) restoreViewerEvidencePortrait()
+            // Run 48442074869: a landscape failure left the display turned for the next
+            // class. Hold portrait (no unfreeze) until the window really is portrait.
+            if (landscape) {
+                InstrumentationRegistry.getInstrumentation().uiAutomation
+                    .setRotation(android.app.UiAutomation.ROTATION_FREEZE_0)
+                runCatching {
+                    compose.awaitThat("portrait window after the landscape journey", 10_000L) {
+                        val m = compose.activity.resources.displayMetrics
+                        m.heightPixels > m.widthPixels
+                    }
+                }
+            }
         }
     }
 
