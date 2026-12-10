@@ -1979,9 +1979,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // A V4 CSV replacement may reuse numeric Person IDs for different names.
     // Never restore an old selected Person into a newly confirmed roster.
     // In-memory per-roster state intentionally does not survive process death.
-    var personFilter by remember(peopleGeneration) { mutableStateOf<Long?>(null) }
+    var personFilter by remember(vm, peopleGeneration) { vm.rotationPersonFilter }
     var personEntryStartNs by remember { mutableLongStateOf(0L) }
-    var personBwFolderOnly by remember(peopleGeneration) { mutableStateOf(false) }
+    var personBwFolderOnly by remember(vm, peopleGeneration) { vm.rotationPersonBwFolderOnly }
     // These are immutable gallery generations, NOT value-equal collections.
     // A newly refreshed but equal-content list must replace its predecessor
     // without 150k-item List.equals work on Compose's UI thread.
@@ -2101,18 +2101,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
 
     // Only a transient deck, never persisted as an unattended delete job.
-    var declutterFolder by remember { mutableStateOf<String?>(null) }
-    var declutterSource by remember {
-        mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
-    }
-    var declutterItems by remember {
-        mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
-    }
-    var declutterSourceKind by remember { mutableStateOf<String?>(null) }
-    var declutterSourceId by remember { mutableStateOf<String?>(null) }
-    var declutterSourceFilter by remember { mutableStateOf("") }
-    var declutterSourceSort by remember { mutableStateOf("source-order") }
-    var declutterPersistentScope by remember { mutableStateOf<String?>(null) }
+    var declutterFolder by remember(vm) { vm.rotationDeclutterFolder }
+    var declutterSource by remember(vm) { vm.rotationDeclutterSource }
+    var declutterItems by remember(vm) { vm.rotationDeclutterItems }
+    var declutterSourceKind by remember(vm) { vm.rotationDeclutterSourceKind }
+    var declutterSourceId by remember(vm) { vm.rotationDeclutterSourceId }
+    var declutterSourceFilter by remember(vm) { vm.rotationDeclutterSourceFilter }
+    var declutterSourceSort by remember(vm) { vm.rotationDeclutterSourceSort }
+    var declutterPersistentScope by remember(vm) { vm.rotationDeclutterPersistentScope }
     var trashPreflightPending by remember { mutableStateOf(false) }
     var declutterTrashError by remember { mutableStateOf<String?>(null) }
     // The owner deck and exact submitted rows survive until the OS result.
