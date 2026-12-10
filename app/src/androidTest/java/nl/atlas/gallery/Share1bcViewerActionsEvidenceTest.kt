@@ -24,6 +24,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -95,9 +97,18 @@ abstract class Share1bcViewerJourney(
     private val dark: Boolean, private val fontScale: Float, private val landscape: Boolean
 ) {
     private val fixtures = Share1bcFixtures()
-    private val compose = createAndroidComposeRule<MainActivity>()
+    // Portrait runs the real MainActivity. Landscape hosts GalleryViewer in the test
+    // ComponentActivity, which the debug manifest lets rotate without recreation:
+    // run 48455750971 showed MainActivity's grid never idling after a rotation, and
+    // run 48442074869 showed a rotated MainActivity rebuilding without the viewer.
+    private val compose: ComposeContentTestRule =
+        if (landscape) createComposeRule() else createAndroidComposeRule<MainActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(HangWatchdogRule()).around(S24DisplayRule())
         .around(DisplayPrefsRule(dark, fontScale)).around(fixtures).around(compose)
+
+    private fun rootIsLandscape(): Boolean =
+        compose.onAllNodes(isRoot()).fetchSemanticsNodes().maxByOrNull { it.size.width * it.size.height }
+            ?.size?.let { it.width > it.height } == true
 
     private val suffix get() =
         "${if (dark) "dark" else "light"}-${(fontScale * 100).toInt()}${if (landscape) "-landscape" else ""}"
@@ -121,37 +132,35 @@ abstract class Share1bcViewerJourney(
     private fun closedMenu() = !compose.exists(hasTestTag("atlas-viewer-more-menu"))
 
     @Test fun wallpaperAndCopyFromMore() {
-        compose.waitForNode(hasTestTag("atlas-nav-photos"))
-        // MainActivity is recreated on rotation, so turn before opening the viewer
-        // (run 48442074869: rotating an open viewer left no atlas-viewer node).
-        try {
-            if (landscape) {
-                rotateViewerEvidenceLandscape()
-                compose.awaitThat("landscape window", 10_000L) {
-                    val m = compose.activity.resources.displayMetrics
-                    m.widthPixels > m.heightPixels
-                }
-                compose.waitForNode(hasTestTag("atlas-nav-photos"))
-            }
-            val photo = fixtures.photos[0]
+        val photo = fixtures.photos[0]
+        if (!landscape) {
+            compose.waitForNode(hasTestTag("atlas-nav-photos"))
             val tile = hasTestTag("atlas-timeline-media-${ContentUris.parseId(photo)}")
             compose.waitForNode(tile)
             compose.tap(tile) { compose.exists(hasTestTag("atlas-viewer-top-chrome")) }
             compose.awaitThat("the viewer counter") { counter()?.contains(" of ") == true }
             journey(photo)
-        } finally {
-            // Run 48442074869: a landscape failure left the display turned for the next
-            // class. Hold portrait (no unfreeze) until the window really is portrait.
-            if (landscape) {
-                InstrumentationRegistry.getInstrumentation().uiAutomation
-                    .setRotation(android.app.UiAutomation.ROTATION_FREEZE_0)
-                runCatching {
-                    compose.awaitThat("portrait window after the landscape journey", 10_000L) {
-                        val m = compose.activity.resources.displayMetrics
-                        m.heightPixels > m.widthPixels
-                    }
+            return
+        }
+        val records = fixtures.photos.mapIndexed { i, uri ->
+            MediaRecord(ContentUris.parseId(uri), uri.toString(), "IMG_SHARE_1127_$i.png", "Pictures/ATLAS-SHARE-1127/",
+                1L, System.currentTimeMillis() - (i + 1) * 60_000L, isVideo = false)
+        }
+        try {
+            rotateViewerEvidenceLandscape()
+            compose.setContent {
+                AtlasGalleryTheme(dark = dark) {
+                    GalleryViewer(items = records, startUri = records[0].uri, access = ViewerAccess.LIBRARY,
+                        onAiEdit = {}, onBack = {})
                 }
             }
+            compose.awaitThat("landscape viewer", 10_000L) { rootIsLandscape() }
+            compose.waitForNode(hasTestTag("atlas-viewer-top-chrome"))
+            compose.awaitThat("the viewer counter") { counter()?.contains(" of ") == true }
+            journey(photo)
+        } finally {
+            // Run 48442074869: a landscape failure left the display turned for the next class.
+            restoreViewerEvidencePortrait()
         }
     }
 
@@ -250,7 +259,8 @@ abstract class Share1bcViewerJourney(
     private fun readPrimaryClip(): android.content.ClipData? {
         var clip: android.content.ClipData? = null
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            clip = compose.activity.getSystemService(ClipboardManager::class.java).primaryClip
+            clip = InstrumentationRegistry.getInstrumentation().targetContext
+                .getSystemService(ClipboardManager::class.java).primaryClip
         }
         return clip
     }
