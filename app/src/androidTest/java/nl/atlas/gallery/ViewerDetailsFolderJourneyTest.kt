@@ -162,8 +162,9 @@ abstract class ViewerDetailsFolderJourney(private val dark: Boolean, private val
         val inDay = hasAnyAncestor(hasTestTag("atlas-details-layer-day"))
         (a + b).forEach { shown("day item $it", hasTestTag("atlas-ratio-media-$it-photo") and inDay) }
         // EDITORIAL §2 day lede: the plain count of that day (all five fixtures).
-        shown("day lede count", hasTestTag("atlas-details-day-lede") and
-            hasText("${a.size + b.size} photos", substring = true))
+        // The lede merges its lines for TalkBack; the unmerged tree keeps the text on the child.
+        shown("day lede count", hasText("${a.size + b.size} photos") and
+            hasAnyAncestor(hasTestTag("atlas-details-day-lede")))
         compose.waitForIdle()
         saveUiEvidence("details-taps-1653-$suffix-day.png")
 
