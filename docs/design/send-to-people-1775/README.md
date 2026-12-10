@@ -14,7 +14,11 @@
 | [04-split-share-handoff.svg](04-split-share-handoff.svg) | Concept Android handoff for only Mila's 18 matching photos |
 | [05-light.svg](05-light.svg) | Light scheme sheet |
 | [06-dark.svg](06-dark.svg) | Dark scheme sheet, expanded treatment |
-| [07-font200.svg](07-font200.svg) | 200% type conceptual layout with vertical people list |
+| [07-font200.svg](07-font200.svg) | Initial 200% conceptual layout (superseded for large collections by frame 09) |
+| [08-editorial-corrections.svg](08-editorial-corrections.svg) | Editorial paper and rounded-square people rows with visible selected-grid context, Share entry, held-sphere pick numbers and two separate accessible footer actions (schematic synthetic evidence, not photo-realistic final frame) |
+| [09-large-text-scroll.svg](09-large-text-scroll.svg) | 200% many-person, wrapped-name scroll region with independent sticky Send to all / Other ways action dock (schematic, not runtime proof) |
+
+**Evidence limitation:** Frames 08 and 09 are schematic correction diagrams, not photo-realistic images or OS/UI runtime renders. They demonstrate the corrected structural ideas but do not supersede the licence-clean photo composition in frames 01–07. The three earlier findings still require independent Review before this design can be accepted.
 
 **Photo provenance:** embeds the existing licence-clean sample-photo composition from PR #1778's design target (Lorem Picsum / Unsplash-labelled source). Names, people and counts are fictional, and the photo matches are illustrative. No private photos, real-person contact data or credentials. SVGs are self-contained and network-free; underlying source artwork was rendered at 1080 x 2337, adapted to the requested 1080 x 2340 viewport. The contact prompt and Android chooser are conceptual overlays, not OS screenshots or functional proof.
 
