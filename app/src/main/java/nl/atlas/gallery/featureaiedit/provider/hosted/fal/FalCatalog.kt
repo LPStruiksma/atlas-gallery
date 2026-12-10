@@ -59,7 +59,7 @@ class FalCatalog(
             } while (cursor != null)
             require(all.isNotEmpty()) { "Model search returned no models" }
             cacheFile.parentFile?.mkdirs()
-            cacheFile.writeText(pages.joinToString("\n"))
+            cacheFile.writeText(pages.joinToString(",", "[", "]") { HostedJson.quote(it) })
             cacheFile.setLastModified(now())
             all.distinctBy { it.endpoint }.also { entries = it }
         } catch (e: Exception) {
@@ -77,9 +77,12 @@ class FalCatalog(
     fun resolve(endpoint: String): FalModel? = list().firstOrNull { it.endpoint == endpoint }?.model
         ?: FalModel.CATALOG.firstOrNull { it.endpoint == endpoint && list().none { entry -> entry.endpoint == endpoint } }
 
-    private fun parsePages(raw: String): List<FalCatalogEntry> = raw.lineSequence().filter { it.isNotBlank() }
-        .flatMap { parsePage(HostedJson.parse(it).obj() ?: error("Cached page is not an object")).asSequence() }
-        .distinctBy { it.endpoint }.toList()
+    private fun parsePages(raw: String): List<FalCatalogEntry> =
+        (HostedJson.parse(raw).arr() ?: error("Cached pages are not an array"))
+            .flatMap { page ->
+                parsePage(HostedJson.parse(page.str() ?: error("Cached page is not a string")).obj()
+                    ?: error("Cached page is not an object"))
+            }.distinctBy { it.endpoint }
 
     private fun parsePage(root: Map<String, Any?>): List<FalCatalogEntry> {
         val models = root["models"].arr() ?: error("Missing models array")
@@ -147,7 +150,7 @@ class FalCatalog(
         val hasSize = property("image_size") != null
         if (ratios == null && !hasSize) return null
         return FalModel(endpoint, label, false, maxInputs, maxImages,
-            2048L * 2048L, formats, ratios, null, options, multiInput)
+            2048L * 2048L, formats, ratios, null, options, multiInput,\n            acceptsNumImages = count != null, acceptsOutputFormat = property("output_format") != null,\n            acceptsSeed = property("seed") != null)
     }
 
     private fun resolveSchema(raw: Map<String, Any?>?, schemas: Map<String, Any?>): Map<String, Any?>? {
