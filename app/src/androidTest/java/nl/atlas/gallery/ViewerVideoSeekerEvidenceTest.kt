@@ -5,9 +5,17 @@ import android.graphics.Color
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.net.Uri
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.click
@@ -84,7 +92,21 @@ class ViewerVideoSeekerEvidenceTest {
             val dark = mutableStateOf(true)
             compose.setContent {
                 AtlasGalleryTheme(dark = dark.value) {
-                    GalleryViewer(items, items[1].uri, onBack = {})
+                    // Test-only probe: logs every pointer event the window delivers to
+                    // Compose (Initial pass, never consumed), so a drag that never
+                    // reaches the strip is told apart from one the strip ignores.
+                    Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                event.changes.firstOrNull()?.let {
+                                    Log.i(TAG, "root ${event.type} at ${it.position} pressed=${it.pressed}")
+                                }
+                            }
+                        }
+                    }) {
+                        GalleryViewer(items, items[1].uri, onBack = {})
+                    }
                 }
             }
             awaitPlayer()
@@ -103,16 +125,24 @@ class ViewerVideoSeekerEvidenceTest {
                 .fetchSemanticsNode().boundsInRoot
             val stepPx = run.width / 50f
             val strip = compose.onNodeWithTag("atlas-video-frame-strip")
-            strip.performTouchInput {
-                down(Offset(width * 0.5f, height * 0.7f))
-                // Past the drag slop in a few moves, as a finger does.
-                repeat(3) { moveBy(Offset(-viewConfiguration.touchSlop, 0f)) }
-            }
+            val stripNode = strip.fetchSemanticsNode()
+            // A real finger through the window's input pipeline (UiAutomation),
+            // at real time: emulator runs 48457464454 and 48465099632 sent the
+            // Compose test injector's drag here and the strip never saw it.
+            val screenX = stripNode.positionOnScreen.x + stripNode.size.width * 0.5f
+            val screenY = stripNode.positionOnScreen.y + stripNode.size.height * 0.7f
+            Log.i(TAG, "strip on screen at ${stripNode.positionOnScreen} size ${stripNode.size}; " +
+                "run $run; finger at ($screenX, $screenY), step $stepPx px")
+            val finger = Finger(screenX, screenY)
+            // Past the drag slop in a few moves, as a finger does.
+            val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+            repeat(3) { finger.moveBy(-slop) }
+            compose.waitForIdle()
             var last = pictureSample()
             val samples = mutableListOf(last)
             var changes = 0
             for (step in 1..40) {
-                strip.performTouchInput { moveBy(Offset(-stepPx, 0f)) }
+                finger.moveBy(-stepPx)
                 compose.waitForIdle()
                 // Real decoder work: wait for the picture to change, 1.5 s at most;
                 // a step that never changes it counts as a miss, not a failure.
@@ -131,7 +161,7 @@ class ViewerVideoSeekerEvidenceTest {
                     .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.StateDescription) +
                     " sample=$now")
             }
-            strip.performTouchInput { up() }
+            finger.up()
             compose.waitForIdle()
             Log.i(TAG, "SCRUB $asset changes=$changes/40 samples=${samples.joinToString(",")}")
             assertTrue("a new frame for every small step on $asset: $changes of 40 steps " +
@@ -169,6 +199,26 @@ class ViewerVideoSeekerEvidenceTest {
             awaitSeekerOpen()
         } finally {
             video.delete(); before.delete(); after.delete()
+        }
+    }
+
+    /** One finger injected through UiAutomation, so it takes the window's real input path. */
+    private class Finger(private var x: Float, private val y: Float) {
+        private val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        private val downTime = SystemClock.uptimeMillis()
+        init { send(MotionEvent.ACTION_DOWN) }
+        fun moveBy(dx: Float) { x += dx; send(MotionEvent.ACTION_MOVE) }
+        fun up() = send(MotionEvent.ACTION_UP)
+        private fun send(action: Int) {
+            val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            try {
+                check(automation.injectInputEvent(event, true)) {
+                    "UiAutomation.injectInputEvent refused action $action at ($x, $y)"
+                }
+            } finally {
+                event.recycle()
+            }
         }
     }
 
