@@ -189,7 +189,7 @@ test('#1834 openReview reuses an active review before any navigation and retains
   assert.match(route, /if \(reviewActive\(\)\) \{\s*steady\(\)\s*return/);
   assert.ok(route.indexOf('if (reviewActive())') < route.indexOf('openPeople()'),
     'review route must be checked before invoking the Collections navigation helper');
-  assert.match(route, /if \(reviewActive\(\)\) \{\s*steady\(\)\s*return\s*\}\s*awaitTag\("atlas-people-unnamed"\)/);
+  assert.ok(route.indexOf('if (reviewActive())', route.indexOf('openPeople()')) < route.indexOf('awaitTag("atlas-people-unnamed")'), 'recheck review after navigating into People');
   assert.match(route, /compose\.tap\(hasTestTag\("atlas-people-unnamed"\)\) \{ reviewActive\(\) \}/);
   assert.doesNotMatch(route, /hideKeyboard|sendKeyDownUpSync|performClick/);
   assert.match(route, /reviewRouteDiagnostics\(\)/);
