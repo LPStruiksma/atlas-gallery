@@ -4962,13 +4962,21 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     peopleWorkAttempts = attempts)
                                     .run(progress, stop)
                                 // Diagnostics as they stand after the run (People may have
-                                // become ready or restaged meanwhile); the start copy if not.
+                                // become ready or restaged meanwhile). If that capture fails,
+                                // keep its whole record and say the block is the start copy.
                                 val after = runCatching {
                                     captureAtlasDiagnostics(context, latestMedia.value,
                                         latestGrants.value, latestDiscoveryStatus.value,
                                         discoveryHost, latestSearchGrant.value)
-                                }.getOrNull() ?: diagnostics
-                                report + (after?.let { "\n" + it } ?: "")
+                                }
+                                val block = after.getOrNull() ?: buildString {
+                                    append("Diagnostics after the run failed:\n")
+                                    append(after.exceptionOrNull()?.stackTraceToString()?.trimEnd())
+                                    append('\n')
+                                    append(if (diagnostics != null) "Diagnostics from the start of the run:\n" +
+                                        diagnostics else "Diagnostics from the start of the run: unavailable")
+                                }
+                                report + "\n" + block
                             },
                             onCopySpeedTest = { report ->
                                 val clipboard = context.getSystemService(
