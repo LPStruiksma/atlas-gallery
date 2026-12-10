@@ -203,6 +203,7 @@ fun AtlasTimelineGallery(
     items: List<MediaRecord>,
     sort: TimelineSort,
     gridState: LazyGridState,
+    relativeDayRevision: Int = 0,
     onOpen: (MediaRecord) -> Unit,
     modifier: Modifier = Modifier,
     viewKey: String = "photos",
@@ -280,6 +281,7 @@ fun AtlasTimelineGallery(
     // is retained only as a non-rendered anchor while the new plan computes.
      val locale = Locale.getDefault()
     val zone = ZoneId.systemDefault()
+    val currentDay = java.time.LocalDate.now(zone)
     val localDensity = LocalDensity.current
     val gapPx = with(localDensity) { 3.dp.roundToPx() }
     val headerHeightPx = with(localDensity) { 42.dp.roundToPx() }
@@ -507,7 +509,7 @@ fun AtlasTimelineGallery(
             // Reuse only completed plans for this exact authorized inventory,
             // viewport, sort, locale and time zone. Remember invalidates the
             // entire bounded cache on a new catalogue/grant or layout geometry.
-            val recentPlans = remember(sourceKey, sort, mediaSort, bounds, headerHeightPx, locale, zone) {
+            val recentPlans = remember(sourceKey, sort, mediaSort, bounds, headerHeightPx, locale, zone, currentDay, relativeDayRevision) {
                 // FLOW-1: the shown level plus the two a pinch can enter.
                 RecentGridDensityPlans<TimelinePlan>(capacity = 3)
             }
@@ -548,7 +550,7 @@ fun AtlasTimelineGallery(
                     TimelinePlan(items, sourceKey, sort, level, bounds, geometry, scrollTarget)
                 }
             }
-            LaunchedEffect(sourceKey, sort, mediaSort, density, bounds, headerHeightPx, locale, zone) {
+            LaunchedEffect(sourceKey, sort, mediaSort, density, bounds, headerHeightPx, locale, zone, currentDay, relativeDayRevision) {
                 draggingFraction = null
                 val cached = recentPlans.get(density)
                 if (cached != null) {

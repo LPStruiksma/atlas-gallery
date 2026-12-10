@@ -2184,6 +2184,33 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var completedDeclutterBatch by remember { mutableStateOf<List<MediaRecord>?>(null) }
     val atlasScope = rememberCoroutineScope()
+    // A single host clock pulse keeps relative-date labels current without
+    // rebuilding the catalogue. The receivers also catch manual clock/zone edits.
+    var relativeDayRevision by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        val filter = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_TIME_CHANGED)
+            addAction(android.content.Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(android.content.Intent.ACTION_DATE_CHANGED)
+        }
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(
+                context: android.content.Context,
+                intent: android.content.Intent
+            ) { relativeDayRevision++ }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            context, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    LaunchedEffect(relativeDayRevision) {
+        val zone = java.time.ZoneId.systemDefault()
+        val now = java.time.ZonedDateTime.now(zone)
+        val next = now.toLocalDate().plusDays(1).atStartOfDay(zone)
+        val millis = java.time.Duration.between(now, next).toMillis().coerceAtLeast(1L)
+        delay(millis)
+        relativeDayRevision++
+    }
     // ORG-2 (#1568): albums are lists in the ledger; folders stay files. The
     // snapshot is fenced to the publication on screen before any record is shown.
     val collectionsSnapshot by vm.collections.snapshot.collectAsState()
@@ -4696,28 +4723,64 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     UsageRecorder.count(UsageAction.A15)
                     if (destination == AtlasDestination.PEOPLE) peopleTabStartNs = entryNs
                     if (destination == AtlasDestination.SEARCH) searchTabStartNs = entryNs
-                    // The slab opens the L5 landing, not the Albums category.
-                    collectionsLandingOpen = destination == AtlasDestination.ALBUMS
-                    tab = when (destination) {
-                        AtlasDestination.PHOTOS -> 0
-                        AtlasDestination.ALBUMS -> 1
-                        AtlasDestination.PEOPLE -> 2
-                        AtlasDestination.SEARCH -> 3
+                    // Re-tapping Pictures keeps an album open and moves the active
+                    // grid to its first item; other destinations still navigate.
+                    if (destination == AtlasDestination.PHOTOS && tab == 0 &&
+                        !statusOpen && !settingsOpen && !storiesOpen &&
+                        !photoDnaOpen && !hideAlbumsOpen && personFilter == null &&
+                        nativePersonAlbum == null && !hiddenPeopleOpen &&
+                        !needsSplittingOpen && !hiddenNeedsSplittingOpen) {
+                        atlasScope.launch {
+                            val reduceMotion = android.provider.Settings.Global.getFloat(
+                                context.contentResolver,
+                                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+                            suspend fun androidx.compose.foundation.lazy.grid.LazyGridState.goToFirst() {
+                                if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) return
+                                if (reduceMotion) scrollToItem(0)
+                                else {
+                                    if (firstVisibleItemIndex > 80) scrollToItem(60)
+                                    animateScrollToItem(0)
+                                }
+                            }
+                            when {
+                                originalProportions -> {
+                                    if (ratioListState.firstVisibleItemIndex == 0 &&
+                                        ratioListState.firstVisibleItemScrollOffset == 0) return@launch
+                                    if (reduceMotion) ratioListState.scrollToItem(0)
+                                    else {
+                                        if (ratioListState.firstVisibleItemIndex > 80)
+                                            ratioListState.scrollToItem(60)
+                                        ratioListState.animateScrollToItem(0)
+                                    }
+                                }
+                                timelineEnabled -> timelineGridState.goToFirst()
+                                else -> photosGridState.goToFirst()
+                            }
+                        }
+                    } else {
+                        // The slab opens the L5 landing, not the Albums category.
+                        collectionsLandingOpen = destination == AtlasDestination.ALBUMS
+                        tab = when (destination) {
+                            AtlasDestination.PHOTOS -> 0
+                            AtlasDestination.ALBUMS -> 1
+                            AtlasDestination.PEOPLE -> 2
+                            AtlasDestination.SEARCH -> 3
+                        }
+                        statusOpen = false
+                        settingsOpen = false
+                        storiesOpen = false
+                        storyPlayback.position = null
+                        photoDnaOpen = false
+                        hideAlbumsOpen = false
+                        personFilter = null
+                        nativePersonAlbum = null
+                        hiddenPeopleOpen = false
+                        needsSplittingOpen = false
+                        hiddenNeedsSplittingOpen = false
+                        album = null
+                        albumVolume = null
+                        albumReturnToAlbums = false
                     }
-                    statusOpen = false
-                    settingsOpen = false
-                    storiesOpen = false
-                    storyPlayback.position = null
-                    photoDnaOpen = false
-                    hideAlbumsOpen = false
-                    personFilter = null
-                    nativePersonAlbum = null
-                    hiddenPeopleOpen = false
-                    needsSplittingOpen = false
-                    hiddenNeedsSplittingOpen = false
-                    album = null
-                    albumVolume = null
-                    albumReturnToAlbums = false
                 }
                 )
             }
@@ -5162,6 +5225,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             key(CatalogSourceKey(visible)) {
                                 AtlasRatioGallery(
                                     items = visible,
+                                    relativeDayRevision = relativeDayRevision,
                                     aspectRatioOf = { it.displayAspectRatioOrNull() },
                                     onOpen = { openViewer(visible, it.uri) },
                                     state = ratioListState,
@@ -5259,6 +5323,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 MediaSortKey.FILE_NAME, MediaSortKey.RANDOM -> TimelineSort.RANDOM
             },
                                     gridState = timelineGridState,
+                                    relativeDayRevision = relativeDayRevision,
                                     onOpen = { openViewer(visible, it.uri) },
                                     viewKey = "photos",
                                     mediaSort = sort,

@@ -210,7 +210,8 @@ private fun buildGridTimelineIndexCore(
         GridDensity.SMALL, GridDensity.MONTH -> TimelineBucket.MONTH
         GridDensity.YEAR -> TimelineBucket.YEAR
     }
-    val currentYear = LocalDate.now(clock.withZone(zone)).year
+    val today = LocalDate.now(clock.withZone(zone))
+    val currentYear = today.year
     val dayFormat = DateTimeFormatter.ofPattern("d MMM yyyy", locale)
     val shortDayFormat = DateTimeFormatter.ofPattern("d MMM", locale)
     val monthFormat = DateTimeFormatter.ofPattern("LLLL yyyy", locale)
@@ -220,8 +221,11 @@ private fun buildGridTimelineIndexCore(
         val local = try { Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate() }
         catch (_: DateTimeException) { return "unknown" to "Unknown date" }
         return when (bucket) {
-            TimelineBucket.DAY -> local.toString() to
-                local.format(if (local.year == currentYear) shortDayFormat else dayFormat)
+            TimelineBucket.DAY -> local.toString() to when (local) {
+                today -> "Today"
+                today.minusDays(1) -> "Yesterday"
+                else -> local.format(if (local.year == currentYear) shortDayFormat else dayFormat)
+            }
             TimelineBucket.MONTH -> {
                 // Extended ISO years can exceed four digits; do not substring(0, 7).
                 local.withDayOfMonth(1).toString().dropLast(3) to
