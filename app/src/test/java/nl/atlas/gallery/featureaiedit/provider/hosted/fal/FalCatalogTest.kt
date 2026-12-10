@@ -11,7 +11,7 @@ class FalCatalogTest {
     private val page = """
       {"models":[
         {"endpoint_id":"fal-ai/qwen-image-edit-2511","metadata":{"display_name":"Qwen Image Edit 2511"},
-         "openapi":{"openapi":"3.0.4","paths":{"/":{"post":{"requestBody":{"content":{"application/json":{"schema":{"${'}}}}}}},
+         "openapi":{"openapi":"3.0.4","paths":{"/":{"post":{"requestBody":{"content":{"application/json":{"schema":{"${'$'}ref":"#/components/schemas/QwenInput"}}}}}}},
           "components":{"schemas":{"QwenInput":{"type":"object","properties":{
             "prompt":{"type":"string"},"image_urls":{"type":"array","items":{"type":"string"},"maxItems":4},
             "image_size":{"type":"object"},"num_images":{"type":"integer","maximum":4},
