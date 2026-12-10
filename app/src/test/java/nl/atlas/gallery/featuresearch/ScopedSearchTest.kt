@@ -300,6 +300,53 @@ class ScopedSearchTest {
             nativePersonUris = native).isEmpty())
     }
 
+    @Test fun eitherPeopleNeverAttributeReviewedPathsFromNonPrimaryOrVideoRows() {
+        val reviewedPhoto = photo(1301, "Pictures/Holiday/", "primary.jpg")
+        val secondaryPhoto = photo(1302, "Pictures/Holiday/", "secondary.jpg")
+        val video = MediaRecord(1303, "content://media/external/video/media/1303",
+            "clip.mp4", "Pictures/Holiday/", 100, 42, true)
+        val outside = photo(1304, "Pictures/Holiday/", "outside.jpg")
+        val screen = listOf(secondaryPhoto, video, reviewedPhoto)
+        val reviewed = PersonEntry(31L, "Alex", setOf(
+            reviewedPhoto.absolutePath, secondaryPhoto.absolutePath, video.absolutePath,
+            outside.absolutePath))
+        val volumes = mapOf(
+            reviewedPhoto.uri to "external_primary",
+            secondaryPhoto.uri to "external_secondary",
+            video.uri to "external_primary",
+            outside.uri to "external_primary"
+        )
+        val filters = LocalSearchFacets(anyConfirmedPersonIds = setOf(31L))
+        assertEquals(listOf(reviewedPhoto), scopedMediaMatches(
+            screen, screen + outside, listOf(reviewed), "", facets = filters,
+            mediaVolumeOf = { volumes[it.uri] }))
+    }
+
+    @Test fun removingEitherPersonChipRetainsOtherFacetsAndScope() {
+        val alice = photo(1401, "Pictures/Holiday/", "alice.jpg")
+        val bob = photo(1402, "Pictures/Holiday/", "bob.jpg")
+        val otherAlbum = photo(1403, "Pictures/Other/", "other.jpg")
+        val outside = photo(1404, "Pictures/Holiday/", "outside.jpg")
+        val screen = listOf(bob, otherAlbum, alice)
+        val roster = listOf(
+            PersonEntry(41L, "Alice", setOf(alice.absolutePath)),
+            PersonEntry(42L, "Bob", setOf(bob.absolutePath))
+        )
+        val filters = LocalSearchFacets(
+            anyConfirmedPersonIds = setOf(41L, 42L),
+            albumPaths = setOf("Pictures/Holiday/"),
+            kind = SearchMediaKind.PHOTOS
+        )
+        assertEquals(listOf(bob, alice), scopedMediaMatches(
+            screen, screen + outside, roster, "", facets = filters))
+        assertEquals(listOf(alice), scopedMediaMatches(
+            screen, screen + outside, roster, "",
+            facets = filters.copy(anyConfirmedPersonIds = setOf(41L))))
+        assertEquals(listOf(bob, alice), scopedMediaMatches(
+            screen, screen + outside, roster, "",
+            facets = filters.copy(anyConfirmedPersonIds = emptySet())))
+    }
+
     @Test fun unknownNativeSelectionDoesNotExpandIntoLibraryResults() {
         val screenItem = photo(601, "Pictures/Shared/", "screen.jpg")
         val libraryItem = photo(602, "Pictures/Shared/", "library.jpg")
