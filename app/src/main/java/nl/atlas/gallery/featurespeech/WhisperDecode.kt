@@ -77,6 +77,9 @@ internal class WhisperGreedy(
                 if (id in suppress || (index == 0 && id in beginSuppress)) continue
                 val value = logits[id]
                 check(!value.isNaN() && value != Float.POSITIVE_INFINITY) { "Invalid Whisper logit at token ID $id" }
+                // -Infinity marks an impossible token, not a valid argmax candidate.
+                // If every unsuppressed logit is impossible, fail rather than emit EOS.
+                if (value == Float.NEGATIVE_INFINITY) continue
                 if (value > score) {
                     score = value
                     best = id
