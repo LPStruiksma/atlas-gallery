@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -142,6 +144,9 @@ fun PeopleHomeScreen(
     val locale = LocalConfiguration.current.locales[0]
     var searchText by remember(currentPermissionEpoch) { mutableStateOf("") }
     var sortSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var groupMenuOpen by remember { mutableStateOf(false) }
+    var selectedGroup by remember(currentPermissionEpoch) { mutableStateOf<String?>(null) }
+    val activeGroup = selectedGroup?.takeIf { it in groupMemberKeys }
     // The native review snapshot is grant-scoped and never mixed with imported
     // V4 numeric IDs. Its confirmed names appear in the same People grid.
     val currentNative = nativePeopleReview?.takeIf {
@@ -197,14 +202,21 @@ fun PeopleHomeScreen(
         orderPeopleEntries(keyed, sortChoice).map { all[it.id] }
     }
     val filteredTiles = tiles.filter { tile ->
-        if (searchText.isBlank()) true
+        val groupMatches = when (tile) {
+            is PeopleGridTile.Native -> activeGroup == null ||
+                tile.tile.person.value in groupMemberKeys[activeGroup].orEmpty()
+            is PeopleGridTile.Imported -> activeGroup == null ||
+                "v4:${tile.profile.personId}" in groupMemberKeys[activeGroup].orEmpty()
+            is PeopleGridTile.Unnamed -> activeGroup == null
+        }
+        groupMatches && (if (searchText.isBlank()) true
         else when (tile) {
             is PeopleGridTile.Imported -> tile.profile.name.isNotBlank() &&
                 scopedNameMatches(tile.profile.name, searchText)
             is PeopleGridTile.Native -> tile.tile.name.isNotBlank() &&
                 scopedNameMatches(tile.tile.name, searchText)
             is PeopleGridTile.Unnamed -> false
-        }
+        })
     }
     val scan = peopleScanControls(discovery, actions, onStartDiscovery,
         onPauseDiscovery, onResumeDiscovery, onOpenReview)
@@ -231,6 +243,23 @@ fun PeopleHomeScreen(
                 IconButton(onClick = { sortSheetOpen = true },
                     modifier = Modifier.size(48.dp).testTag("atlas-people-sort-open")) {
                     Icon(Icons.Filled.Sort, contentDescription = "Sort people")
+                }
+                if (groupMemberKeys.isNotEmpty()) {
+                    Box {
+                        TextButton(onClick = { groupMenuOpen = true },
+                            modifier = Modifier.testTag("atlas-people-group-filter")) {
+                            Text(activeGroup ?: "Group")
+                        }
+                        DropdownMenu(expanded = groupMenuOpen,
+                            onDismissRequest = { groupMenuOpen = false }) {
+                            DropdownMenuItem(text = { Text("All people") },
+                                onClick = { selectedGroup = null; groupMenuOpen = false })
+                            groupMemberKeys.keys.sortedWith(String.CASE_INSENSITIVE_ORDER).forEach { label ->
+                                DropdownMenuItem(text = { Text(label) },
+                                    onClick = { selectedGroup = label; groupMenuOpen = false })
+                            }
+                        }
+                    }
                 }
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                     historyScope = SearchHistoryScope.PEOPLE,
