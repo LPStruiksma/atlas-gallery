@@ -53,6 +53,20 @@ data class PersonGroupState(val members: Map<String, PersonGroups> = emptyMap())
 
     fun delete(personKey: String): PersonGroupState = copy(members = members - personKey)
 
+    /** Resolve matching members to a deduplicated union of grant-authorized media URIs.
+     * Missing or stale person entries never authorize media on their own.
+     */
+    fun authorizedGroupMediaUris(
+        label: String,
+        currentAuthorizedPersonKeys: Set<String>,
+        authorizedMediaUrisByPerson: Map<String, Set<String>>,
+        currentAuthorizedMediaUris: Set<String>
+    ): Set<String> = peopleIn(label, currentAuthorizedPersonKeys)
+        .asSequence()
+        .flatMap { authorizedMediaUrisByPerson[it].orEmpty().asSequence() }
+        .filter { it in currentAuthorizedMediaUris }
+        .toSet()
+
     /** Search is over group labels, not face-recognition scores. */
     fun peopleIn(label: String, authorizedKeys: Set<String>): Set<String> =
         members.asSequence().filter { (key, memberships) ->
