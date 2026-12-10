@@ -54,6 +54,14 @@ def main():
         path = a.fixtures / name
         if sha256_file(path) != entry["pcm_sha256"]:
             raise ValueError(f"PCM hash mismatch before JVM inference: {entry['id']}")
+        # A digest only proves identity, not that the JVM receives valid float PCM.
+        # Check the documented one-window contract before native inference starts.
+        count = entry["samples"]
+        if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 480000:
+            raise ValueError(f"Invalid PCM sample count before JVM inference: {entry['id']}")
+        audio = np.fromfile(path, dtype="<f4")
+        if len(audio) != count or not np.isfinite(audio).all():
+            raise ValueError(f"Invalid PCM samples before JVM inference: {entry['id']}")
     # GNU time captures peak resident memory separately from hypotheses.
     # stderr is inherited for full native diagnostics; stdout is never logged.
     import tempfile
