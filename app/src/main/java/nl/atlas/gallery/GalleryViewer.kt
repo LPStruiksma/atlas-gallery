@@ -60,6 +60,13 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.CornerRadius
@@ -387,6 +394,23 @@ private fun GalleryViewerSnapshot(
     var detailsJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val detailsShown by remember { derivedStateOf { detailsShownMedia != null } }
     var aiEditMenuOpen by remember { mutableStateOf(false) }
+    // SHARE-1BC (#1127): counts More opens so B/C eligibility is re-read on each
+    // open; the error (if any) of the last B/C activation, shown over the same item.
+    var moreOpens by remember { mutableIntStateOf(0) }
+    var imageActionError by rememberSaveable { mutableStateOf<ViewerImageActionError?>(null) }
+    val moreFocus = remember { FocusRequester() }
+    val inputModes = LocalInputModeManager.current
+    // The More menu keeps 8 dp / 48 dp from this safe window (insets counted once).
+    val safeInsets = WindowInsets.safeDrawing
+    val windowSize = LocalWindowInfo.current.containerSize
+    val safeDensity = LocalDensity.current
+    val safeDirection = LocalLayoutDirection.current
+    val safeWindow = IntRect(safeInsets.getLeft(safeDensity, safeDirection), safeInsets.getTop(safeDensity),
+        windowSize.width - safeInsets.getRight(safeDensity, safeDirection),
+        windowSize.height - safeInsets.getBottom(safeDensity))
+    imageActionError?.let { error ->
+        ViewerImageActionErrorDialog(error) { imageActionError = null }
+    }
     // Pending consent requests survive activity recreation while Android's dialog is open.
     var pendingFavouriteUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingFavouriteValue by rememberSaveable { mutableStateOf(false) }
@@ -1147,36 +1171,55 @@ private fun GalleryViewerSnapshot(
                     Icon(Icons.Outlined.ImageSearch, "Find similar", tint = Color.White)
                 }
                 // AI Edit is inside the viewer overflow, never another permanent pencil.
-                if (onAiEdit != null && !current.isVideo &&
-                    PhotoEditorHandoff.eligible(current)) Box {
-                    IconButton(onClick = { aiEditMenuOpen = true },
-                        modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-more")) {
+                // SHARE-1BC (#1127): More also opens for Set as wallpaper / Copy image,
+                // each shown only when the #1153 helper finds the current LIBRARY still
+                // eligible; a video, EXTERNAL or SECURE viewer gets neither.
+                val aiEditOk = onAiEdit != null && !current.isVideo && PhotoEditorHandoff.eligible(current)
+                val imageActions by rememberViewerImageActions(current, access, moreOpens)
+                // An item or access change closes the menu with no action.
+                LaunchedEffect(current.uri, access) { aiEditMenuOpen = false }
+                if (aiEditOk || imageActions.any) Box {
+                    IconButton(onClick = { moreOpens++; aiEditMenuOpen = true },
+                        modifier = Modifier.size(VIEWER_TARGET).focusRequester(moreFocus)
+                            .testTag("atlas-viewer-more")) {
                         Icon(Icons.Filled.MoreVert, "More photo actions", tint = Color.White)
                     }
-                    // BRAND-V01 (#785): the theme's mist secondary surface with
-                    // 22 dp corners and 56 dp rows; at 200% text rows grow.
-                    DropdownMenu(expanded = aiEditMenuOpen,
-                        onDismissRequest = { aiEditMenuOpen = false },
-                        shape = RoundedCornerShape(VIEWER_MENU_RADIUS),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.testTag("atlas-viewer-more-menu")) {
-                        DropdownMenuItem(
-                            text = { Text("AI Edit") },
-                            modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
-                                .testTag("atlas-viewer-ai-edit"),
-                            onClick = { aiEditMenuOpen = false; onAiEdit(current) })
-                        // IDS-11 (#478): directly under AI Edit, only for a supported
-                        // still image (hidden, never greyed out, until that is known).
-                        val swapPort = swapPerson
-                        val swapOk by produceState(false, current.uri, swapPort) {
-                            value = false
-                            value = swapPort?.eligible?.invoke(current) == true
+                    // IDS-11 (#478): Swap person directly under AI Edit, only for a
+                    // supported still image (hidden, never greyed out, until known).
+                    val swapPort = swapPerson
+                    val swapOk by produceState(false, current.uri, swapPort, aiEditMenuOpen) {
+                        value = false
+                        if (aiEditMenuOpen) value = swapPort?.eligible?.invoke(current) == true
+                    }
+                    // BRAND-V01 (#785): the theme's mist secondary surface with 22 dp
+                    // corners and 56 dp rows; at 200% text rows grow, then scroll.
+                    if (aiEditMenuOpen) {
+                        val latestCurrent by rememberUpdatedState(current)
+                        val rows = buildList {
+                            if (aiEditOk) add(ViewerMoreRow("atlas-viewer-ai-edit", "AI Edit") {
+                                aiEditMenuOpen = false; onAiEdit(current) })
+                            if (aiEditOk && swapPort != null && swapOk)
+                                add(ViewerMoreRow("atlas-viewer-swap-person", "Swap person") {
+                                    aiEditMenuOpen = false; swapPort.open(current) })
+                            imageActions.wallpaper?.let { selection ->
+                                add(ViewerMoreRow("atlas-viewer-set-wallpaper", "Set as wallpaper") {
+                                    aiEditMenuOpen = false
+                                    imageActionError = runViewerImageAction(context, selection, access, latestCurrent)
+                                })
+                            }
+                            imageActions.copy?.let { selection ->
+                                add(ViewerMoreRow("atlas-viewer-copy-image", "Copy image") {
+                                    aiEditMenuOpen = false
+                                    imageActionError = runViewerImageAction(context, selection, access, latestCurrent)
+                                })
+                            }
                         }
-                        if (swapPort != null && swapOk) DropdownMenuItem(
-                            text = { Text("Swap person") },
-                            modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
-                                .testTag("atlas-viewer-swap-person"),
-                            onClick = { aiEditMenuOpen = false; swapPort.open(current) })
+                        if (rows.isEmpty()) LaunchedEffect(Unit) { aiEditMenuOpen = false }
+                        else ViewerMoreMenu(current, rows, safeWindow, onDismiss = {
+                            aiEditMenuOpen = false
+                            // Keyboard users land back on More; touch shows no focus ring.
+                            if (inputModes.inputMode == InputMode.Keyboard) runCatching { moreFocus.requestFocus() }
+                        })
                     }
                 }
                 if (access.details) IconButton(
