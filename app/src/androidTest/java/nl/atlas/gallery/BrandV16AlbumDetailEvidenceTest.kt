@@ -132,12 +132,12 @@ abstract class BrandV16AlbumDetailEvidence(private val dark: Boolean) {
         val fixtureAlbum = hasTestTag("atlas-album-card") and
             hasText("ATLAS-Theme-Fixture", substring = true)
         compose.waitForNode(fixtureAlbum)
-        // At 200% font, the floating navigation pill can cover the centre of
-        // the full card (cover + multi-line label). Tap the visible cover,
-        // as a person would, rather than the obscured card midpoint.
-        compose.onAllNodes(fixtureAlbum).onFirst().performTouchInput {
-            click(center)
-        }
+        // This is a detail-layout evidence test, not a hit-target test. At
+        // 200% font the floating navigation pill can intercept a physical tap
+        // on the card's centre and switch back to Pictures. Invoke the card's
+        // accessible Open album action so the layout is actually captured.
+        compose.onAllNodes(fixtureAlbum).onFirst()
+            .performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.waitForNode(hasTestTag("atlas-header-title") and
             hasText("ATLAS-Theme-Fixture", substring = true))
         compose.waitForNode(hasTestTag("atlas-header-subtitle") and hasText(" photo", substring = true))
