@@ -66,6 +66,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuremedia.AnimatedImageBadge
+import nl.atlas.gallery.featuremedia.isAnimatedMedia
+import androidx.compose.ui.platform.LocalContext
 import nl.atlas.gallery.measureViewerReturn
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -474,6 +477,12 @@ fun AtlasRatioGallery(
                                         learnedRatioOrNull(w, h)?.let { learned[media.uri] = it }
                                     }, gridTile = true)
                                 if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd).padding(6.dp))
+                                val context = LocalContext.current
+                                val animated by androidx.compose.runtime.produceState(false, media.uri) {
+                                    value = isAnimatedMedia(context, media)
+                                }
+                                if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
+                                    availableWidthDp = cellWidth.value.toInt())
                                 // Samsung: every tile shows its circle while selecting.
                                 if (selecting) SelectionCheckCircle(isSelected,
                                     Modifier.align(Alignment.TopStart).padding(5.dp))
