@@ -63,8 +63,13 @@ fun main(args: Array<String>) {
         require(actual == entry.getString("pcm_sha256")) { "PCM hash mismatch: $name" }
         val count = entry.getInt("samples")
         require(count in 1..480000 && bytes.size == count * 4) { "Invalid PCM length: $name" }
-        return FloatArray(count).also {
-            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(it)
+        return FloatArray(count).also { audio ->
+            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(audio)
+            // Enforce the production finite-PCM contract independently in the
+            // host, even if a fixture digest matches a malformed local file.
+            for ((index, sample) in audio.withIndex()) {
+                require(sample.isFinite()) { "Non-finite PCM in $name at sample $index" }
+            }
         }
     }
     fun language(entry: JSONObject): SpeechLanguage = when (entry.getString("lang")) {
