@@ -206,11 +206,12 @@ fun SamsungSelectionBottomBar(
             addAll(supplied.keys)
         }
         val actionSet = mediaActionSet(context, available, visibleLimit = 3)
-        // The narrow pill has three dedicated slots plus More. Keep a direct
-        // album-transfer callback in its slot when present; never duplicate
-        // a rendered action in the overflow.
-        val transfer = actionSet.visible.mapNotNull { supplied[it] }.firstOrNull()
+        // The fixed pill keeps the three familiar dedicated slots; additional
+        // callbacks remain in More instead of producing a fifth tiny target.
         val primary = actionSet.visible
+        val transfer = primary.mapNotNull { supplied[it] }.firstOrNull()
+        val showFavouriteDirect = MediaAction.FAVOURITE in primary &&
+            transfer == null && MediaAction.DELETE !in primary
         val overflowActions = moreActions.filter { action ->
             action !== transfer
         }
@@ -247,9 +248,9 @@ fun SamsungSelectionBottomBar(
                     },
                     active, "atlas-selection-transfer",
                     directTransfer.onClick, Modifier.weight(1f))
-                if (MediaAction.FAVOURITE in primary) SelectionPillFavourite(
+                if (showFavouriteDirect) SelectionPillFavourite(
                     allFavourite, active, onFavourite, Modifier.weight(1f))
-                if (overflowActions.isNotEmpty() || MediaAction.FAVOURITE in actionSet.more) {
+                if (overflowActions.isNotEmpty() || onFavourite != null && !showFavouriteDirect) {
                     Box(Modifier.weight(1f)) {
                         SelectionPillAction(
                             "More", Icons.Filled.MoreVert, active, "atlas-selection-more",
@@ -259,7 +260,7 @@ fun SamsungSelectionBottomBar(
                             onDismissRequest = { moreOpen = false },
                             modifier = Modifier.testTag("atlas-selection-more-menu")
                         ) {
-                            if (MediaAction.FAVOURITE in actionSet.more) {
+                            if (onFavourite != null && !showFavouriteDirect) {
                                 DropdownMenuItem(
                                     text = { Text(if (allFavourite) "Unfavourite" else "Favourite") },
                                     onClick = { moreOpen = false; onFavourite() },
