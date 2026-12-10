@@ -494,6 +494,18 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     internal val rotationOverviewScope = mutableStateOf(
         nl.atlas.gallery.featuresearch.AtlasSearchScope.THIS_SCREEN)
     internal val rotationOverviewRoute = mutableStateOf<Pair<String, String?>?>(null)
+    internal val rotationPersonFilter = mutableStateOf<Long?>(null)
+    internal val rotationPersonBwFolderOnly = mutableStateOf(false)
+    internal val rotationDeclutterFolder = mutableStateOf<String?>(null)
+    internal val rotationDeclutterSource = mutableStateOf<List<MediaRecord>?>(null,
+        androidx.compose.runtime.referentialEqualityPolicy())
+    internal val rotationDeclutterItems = mutableStateOf<List<MediaRecord>?>(null,
+        androidx.compose.runtime.referentialEqualityPolicy())
+    internal val rotationDeclutterSourceKind = mutableStateOf<String?>(null)
+    internal val rotationDeclutterSourceId = mutableStateOf<String?>(null)
+    internal val rotationDeclutterSourceFilter = mutableStateOf("")
+    internal val rotationDeclutterSourceSort = mutableStateOf("source-order")
+    internal val rotationDeclutterPersistentScope = mutableStateOf<String?>(null)
     // Configuration-change only: neither the person key nor name is copied to
     // saved instance state, preferences or process-death restoration.
     internal val nativePersonAlbumState = mutableStateOf<NativePersonAlbumRequest?>(null)
