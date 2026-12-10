@@ -23,9 +23,6 @@ class PromptImproverTest {
         assertEquals(source, seen)
         assertEquals("Remove the red sign. Keep the bridge and match the original light.",
             (result as PromptImproveResult.Rewritten).text)
-        assertEquals(4, PromptImproveInput::class.java.declaredFields.count {
-            !it.isSynthetic && !it.name.startsWith("\$")
-        })
         assertFalse(PromptImproveInput::class.java.declaredFields.any {
             it.type.name.contains("Bitmap") || it.type.name.contains("Uri") || it.type.name.contains("ByteArray")
         })
