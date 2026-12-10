@@ -101,7 +101,7 @@ def frame(name,theme="light",sheet=False,america=False,empty=False,year=False,bi
         o.append(globe(t,small=big,empty=empty,america=america))
         if america:o.append(txt(22,557,"Drag to turn your world",14,t["sub"]))
     if sheet:
-        y=310 if not big else 216
+        y=302 if not big else 212
         o.extend([f'<rect x="0" y="{y}" width="360" height="{684-y}" rx="28" fill="{t["bg"]}"/>',
                   f'<rect x="155" y="{y+12}" width="50" height="4" rx="2" fill="{t["sub"]}"/>',
                   txt(20,y+(86 if big else 57),"Amsterdam",56 if big else 32,t["ink"],700),
