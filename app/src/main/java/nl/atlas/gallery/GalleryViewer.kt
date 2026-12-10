@@ -1190,9 +1190,11 @@ private fun GalleryViewerSnapshot(
                     // IDS-11 (#478): Swap person directly under AI Edit, only for a
                     // supported still image (hidden, never greyed out, until known).
                     val swapPort = swapPerson
-                    val swapOk by produceState(false, current.uri, swapPort, aiEditMenuOpen) {
+                    // #1127 review: decided per shown item, not per menu open, so the
+                    // menu never opens one row short while eligibility is re-read.
+                    val swapOk by produceState(false, current.uri, swapPort) {
                         value = false
-                        if (aiEditMenuOpen) value = swapPort?.eligible?.invoke(current) == true
+                        value = swapPort?.eligible?.invoke(current) == true
                     }
                     // BRAND-V01 (#785): the theme's mist secondary surface with 22 dp
                     // corners and 56 dp rows; at 200% text rows grow, then scroll.

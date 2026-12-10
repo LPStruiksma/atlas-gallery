@@ -124,10 +124,22 @@ abstract class Share1bcViewerJourney(
 
     private fun inMenu(tag: String) = hasTestTag(tag) and hasAnyAncestor(hasTestTag("atlas-viewer-more-menu"))
 
+    private var settledRows = -1
+
+    private fun menuRows() = listOf("atlas-viewer-ai-edit", "atlas-viewer-swap-person",
+        "atlas-viewer-set-wallpaper", "atlas-viewer-copy-image").count { tag ->
+        compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
     private fun openMore() {
         compose.tap(hasTestTag("atlas-viewer-more")) { compose.exists(hasTestTag("atlas-viewer-more-menu")) }
+        // #1127 review: a reopen must show every row at once; eligibility is kept
+        // while it is re-checked, so the menu never opens short and then grows.
+        val atOpen = menuRows()
+        if (settledRows >= 0) assertEquals("rows right after reopening More", settledRows, atOpen)
         compose.waitForNode(hasTestTag("atlas-viewer-copy-image"), 20_000L, useUnmergedTree = true)
         compose.waitForNode(hasTestTag("atlas-viewer-set-wallpaper"), 20_000L, useUnmergedTree = true)
+        settledRows = menuRows()
     }
 
     private fun closedMenu() = !compose.exists(hasTestTag("atlas-viewer-more-menu"))

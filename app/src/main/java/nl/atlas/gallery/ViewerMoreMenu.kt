@@ -34,7 +34,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -129,16 +128,24 @@ internal class ViewerImageActionSelections(val wallpaper: Selection?, val copy: 
  * the helper's eligibility for B and for C. Anything but Eligible hides the
  * row, never greys it out. Video and EXTERNAL/SECURE are refused by the helper
  * without a provider call.
+ *
+ * Review #1795 (comment 7576340646): only a new item or access starts from
+ * "none"; a re-read on [refresh] keeps the last result until it lands, so the
+ * menu never opens short and More never drops out under the finger. A stale
+ * "eligible" row is safe: activation re-validates through the helper.
  */
 @Composable
 internal fun rememberViewerImageActions(
     item: MediaRecord, access: ViewerAccess, refresh: Int
 ): State<ViewerImageActionSelections> {
     val context = LocalContext.current
-    return produceState(ViewerImageActionSelections(null, null), item, item.uri, access, refresh) {
-        value = ViewerImageActionSelections(null, null)
-        if (access != ViewerAccess.LIBRARY || item.isVideo) return@produceState
-        value = withContext(Dispatchers.IO) {
+    val state = remember(item, item.uri, access) { mutableStateOf(ViewerImageActionSelections(null, null)) }
+    LaunchedEffect(item, item.uri, access, refresh) {
+        if (access != ViewerAccess.LIBRARY || item.isVideo) {
+            state.value = ViewerImageActionSelections(null, null)
+            return@LaunchedEffect
+        }
+        state.value = withContext(Dispatchers.IO) {
             val provider = ViewerImageActionHandoff.ResolverProvider(context.contentResolver)
             fun pick(action: Action): Selection? =
                 (ViewerImageActionHandoff.eligibility(action, access, item, provider) as? Eligibility.Eligible)
@@ -146,6 +153,7 @@ internal fun rememberViewerImageActions(
             ViewerImageActionSelections(pick(Action.WALLPAPER), pick(Action.CLIPBOARD))
         }
     }
+    return state
 }
 
 /** B or C on an explicit tap, against the current access and item. */
