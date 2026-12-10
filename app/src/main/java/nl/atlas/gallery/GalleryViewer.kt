@@ -1098,13 +1098,18 @@ private fun GalleryViewerSnapshot(
                 viewerCanChangeInMediaStore(current.uri, Build.VERSION.SDK_INT)
             val showTrash = showFavourite && onTrashed != null
             val actionCount = listOf(showFavourite, showEdit, showShare, showTrash).count { it }
-            val slabWidth = if (actionCount > 0) 8.dp + (VIEWER_TARGET + VIEWER_TARGET_GAP) * actionCount else 0.dp
-            val transportWidth = if (landscapeChrome && current.isVideo) 156.dp else 0.dp
-            // BoxWithConstraints is already inside safeDrawing horizontal insets.
-            // Reserve the measured available width for every control before the strip.
-            val stripWidth = if (landscapeChrome)
-                (maxWidth - 24.dp - slabWidth - transportWidth).coerceAtLeast(0.dp)
-                else maxWidth
+            val slabWidth = if (actionCount > 0)
+                8.dp + (VIEWER_TARGET + VIEWER_TARGET_GAP) * actionCount else 0.dp
+            // Layout is bounded by the measured safeDrawing width. Never reserve a
+            // transport/strip width that would push the existing action slab offscreen.
+            val availableBandWidth = (maxWidth - 16.dp).coerceAtLeast(0.dp)
+            val actionGap = if (actionCount > 0) 8.dp else 0.dp
+            val transportWidth = if (landscapeChrome && current.isVideo)
+                (availableBandWidth - slabWidth - actionGap).coerceIn(0.dp, 156.dp)
+                else 0.dp
+            val stripWidth = if (landscapeChrome && !current.isVideo)
+                (availableBandWidth - slabWidth - actionGap).coerceAtLeast(0.dp)
+                else if (landscapeChrome) 0.dp else maxWidth
             ViewerChromeBand(landscapeChrome, Modifier.fillMaxWidth().then(
                 if (landscapeChrome) Modifier.padding(horizontal = 8.dp, vertical = 8.dp) else Modifier)) {
             // #573: one caller-granted item has no strip (never a lone filmstrip tile).
