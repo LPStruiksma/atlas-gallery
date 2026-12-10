@@ -158,6 +158,7 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
             ?: environment.settings.defaultProvider()?.takeIf { p -> profiles.any { it.id == p.id } }
             ?: profiles.firstOrNull()
         if (current != null) choose(current)
+        ui = machine.state
         restoreImproveEnabled()
         val decision = RestoreDecision.of(journal?.read())
         when (decision) {
