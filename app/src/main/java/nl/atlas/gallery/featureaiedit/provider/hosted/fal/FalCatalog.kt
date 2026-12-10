@@ -25,7 +25,7 @@ data class FalCatalogEntry(val endpoint: String, val model: FalModel?, val unsup
  */
 class FalCatalog(
     private val cacheFile: File,
-    private val fetchPage: (String) -> String = ::fetchPublicPage,
+    private val fetchPage: (String) -> String = Companion::fetchPublicPage,
     private val now: () -> Long = System::currentTimeMillis,
     private val diagnostics: (String) -> Unit = { System.err.println("FalCatalog: $it") }
 ) {
