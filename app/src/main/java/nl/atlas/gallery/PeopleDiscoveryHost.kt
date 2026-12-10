@@ -2254,7 +2254,8 @@ internal class PeopleDiscoveryHost(
         val note = if (!pending || snap.paused) null else when {
             manualWait != null -> manualWait
             manualForegroundActive -> null
-            !power().charging -> rememberedWait ?: "Waiting for charging · use Scan now while unplugged"
+            // ONE-6A (#1806): one short line; Scan now in People ⋮ still runs unplugged.
+            !power().charging -> rememberedWait ?: PEOPLE_SCAN_WAITING_FOR_CHARGER
             else -> rememberedWait
         }
         val active = manualForegroundActive || scanBatchEpoch == scoped.epoch
@@ -3219,7 +3220,9 @@ internal fun visualIndexLeftOutText(leftOut: Int): String = when {
 internal fun PeopleReviewRoute(
     host: PeopleDiscoveryHost,
     galleryGrant: String?,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    /** ONE-6A (#1806): the scan's grant-checked state, for the loading line. */
+    scanState: FaceDiscoveryUiState? = null
 ) {
     val version by host.changes.collectAsState()
     val liveEpoch = remember(version, galleryGrant) { host.displayEpoch(galleryGrant) }
@@ -3291,7 +3294,8 @@ internal fun PeopleReviewRoute(
         sourcePreview = { candidate ->
             FaceCropPreview(host, candidate.key.permissionEpoch, candidate.key.nativeFaceUid,
                 "Photo preview unavailable")
-        }
+        },
+        scanState = scanState?.restrictedToGrant(liveEpoch)
     )
 }
 
