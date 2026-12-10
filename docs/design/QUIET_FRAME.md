@@ -1,5 +1,7 @@
 # Quiet Frame v3 · Lapis Atlas
 
+> **Look amended 2026-12-09:** Lukas chose the Atlas Editorial look (direction C). [`EDITORIAL.md`](EDITORIAL.md) now sets title size, paper ground, day page, viewer details sheet and the craft bar; this file still sets identity, structure and navigation.
+
 Approved by Lukas on 2026-11-20 (“Lapis Atlas + Continuum ideas”, [BRAND-L1 #654](https://github.com/LPStruiksma/atlas-gallery/issues/654); supersedes Meridian v2 / [#637](https://github.com/LPStruiksma/atlas-gallery/issues/637)). Scope: **the identity, structure, navigation and look** of ATLAS. Samsung Gallery still defines **feature parity and in-feature behavior**, with file-size sorting added; it does not prescribe where those features live or how they look. See [`OWNER_INTENT.md`](../OWNER_INTENT.md) and [`SAMSUNG_PARITY_SPEC.md`](../product/SAMSUNG_PARITY_SPEC.md). No feature is removed by this design direction. The OWNER_INTENT removal list still binds: no new explanatory banners, labels or extra chrome. This specification changes no app code.
 
 ## Idea
