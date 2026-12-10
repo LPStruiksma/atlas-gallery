@@ -118,7 +118,7 @@ jobs:
       pull-requests: write
     steps:
       # Trusted code only: the default branch, never the PR ref. The posted
-      # text is read from the event payload, not from the checkout.
+      # text is read from current GitHub discussion, not from the checkout.
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -157,9 +157,10 @@ jobs:
           for name, kind in (("comments", "comment"), ("reviews", "review"), ("review-comments", "comment")):
               for page in json.loads((base / (name + ".json")).read_text()):
                   records.extend((kind, record) for record in page)
-          # Preserve the title/body and newest discussion entries.
+          # Retain all comments and reviews: a planted hit in a superseded
+          # pending event must remain detectable even after 100 newer comments.
           # Report a precise item URL, kind and source line, never the matched data.
-          records = [records[0]] + sorted(records[1:], key=lambda pair: pair[1].get("updated_at") or pair[1].get("created_at") or "", reverse=True)[:100]
+          records = [records[0]] + sorted(records[1:], key=lambda pair: pair[1].get("updated_at") or pair[1].get("created_at") or "", reverse=True)
           with (base / "discussion.jsonl").open("w") as out:
               for kind, record in records:
                   text = (record.get("title", "") + "\n" if kind == "issue" else "") + (record.get("body") or "")
