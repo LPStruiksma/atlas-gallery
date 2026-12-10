@@ -555,7 +555,11 @@ class UnknownFacesKeyboardInsetsTest {
                     compose.exists(hasTestTag("atlas-people-unnamed"), useUnmergedTree = true)
             }
             if (!reviewActive()) {
-                compose.tap(hasTestTag("atlas-people-unnamed")) { reviewActive() }
+                val tile = hasTestTag("atlas-people-unnamed") and hasClickAction()
+                check(compose.exists(tile, useUnmergedTree = true)) {
+                    "People Unknown group tile is not actionable"
+                }
+                compose.tap(tile) { reviewActive() }
             }
             check(reviewActive()) { "Unknown faces tile did not open the review route" }
             steady()
