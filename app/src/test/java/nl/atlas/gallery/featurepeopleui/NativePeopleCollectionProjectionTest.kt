@@ -35,7 +35,16 @@ class NativePeopleCollectionProjectionTest {
         assertEquals(listOf(6L, 5L, 4L, 3L), row.photos.map { it.id })
         assertNull(currentNativePeopleCollectionRowsOrNull(snapshot, source.toList(), roster,
             "gallery-grant", hiddenAlbums))
-        assertNull(currentNativePeopleCollectionRowsOrNull(snapshot, source, roster.copy(),
+        // COLL-LOAD-1 (#1798): a rebuilt home cache of the same generation is
+        // the same roster; a new generation or another epoch is not.
+        assertEquals(row, currentNativePeopleCollectionRowsOrNull(snapshot, source,
+            roster.copy(people = LinkedHashMap(roster.people)),
+            "gallery-grant", hiddenAlbums)!!.single())
+        assertNull(currentNativePeopleCollectionRowsOrNull(snapshot, source,
+            roster.copy(sourceGeneration = "generation-2"), "gallery-grant", hiddenAlbums))
+        assertNull(currentNativePeopleCollectionRowsOrNull(snapshot, source,
+            roster.copy(permissionEpoch = "other-face-grant"), "gallery-grant", hiddenAlbums))
+        assertNull(currentNativePeopleCollectionRowsOrNull(snapshot, source, null,
             "gallery-grant", hiddenAlbums))
         assertNull(currentNativePeopleCollectionRowsOrNull(snapshot, source, roster,
             "new-grant", hiddenAlbums))
@@ -59,5 +68,43 @@ class NativePeopleCollectionProjectionTest {
         assertEquals(500, rows.size)
         assertTrue(rows.all { it.photos == listOf(source.last()) })
         assertTrue(checks > 2)
+    }
+
+    /** COLL-LOAD-1 rev 2 (#1798): keep the last good rows while a reload runs. */
+    @Test fun displayedRowsSurviveANewSourceAndRosterTickButNotPrivacyChanges() {
+        val ada = PersonKey("synthetic-ada")
+        val bea = PersonKey("synthetic-bea")
+        val source = (1L..4L).map(::photo)
+        val roster = PeopleHomeSummary("face-grant", "generation-1", linkedMapOf(
+            ada to PeopleHomePerson("Ada", 4, "cover-a"),
+            bea to PeopleHomePerson("Bea", 4, "cover-b")))
+        val projection = buildNativePeopleCollectionProjection(source, roster, "gallery-grant",
+            emptySet(), authorizedUris = { source.map { it.uri }.toSet() })!!
+        // A newer library list and a newer roster generation: rows stay on screen,
+        // under the current names.
+        val ticked = roster.copy(sourceGeneration = "generation-2",
+            people = linkedMapOf(ada to PeopleHomePerson("Ada Renamed", 5, "cover-a"),
+                bea to PeopleHomePerson("Bea", 4, "cover-b")))
+        assertNull(currentNativePeopleCollectionRowsOrNull(projection, source.toList(), ticked,
+            "gallery-grant", emptySet()))
+        val shown = displayedNativePeopleCollectionRowsOrNull(projection, ticked,
+            "gallery-grant", emptySet())!!
+        assertEquals(listOf("Ada Renamed", "Bea"), shown.map { it.name })
+        assertEquals(4, shown.first().photos.size)
+        // A person hidden or removed since disappears at once.
+        val beaHidden = ticked.copy(people = linkedMapOf(ada to ticked.people.getValue(ada)))
+        assertEquals(listOf(ada), displayedNativePeopleCollectionRowsOrNull(projection,
+            beaHidden, "gallery-grant", emptySet())!!.map { it.person })
+        // Grant, hidden albums and permission epoch never carry over.
+        assertNull(displayedNativePeopleCollectionRowsOrNull(projection, ticked,
+            "new-grant", emptySet()))
+        assertNull(displayedNativePeopleCollectionRowsOrNull(projection, ticked,
+            "gallery-grant", setOf(AlbumBucketKey(source[0].volumeName, source[0].relativePath))))
+        assertNull(displayedNativePeopleCollectionRowsOrNull(projection,
+            ticked.copy(permissionEpoch = "other-face-grant"), "gallery-grant", emptySet()))
+        assertNull(displayedNativePeopleCollectionRowsOrNull(projection, null,
+            "gallery-grant", emptySet()))
+        assertNull(displayedNativePeopleCollectionRowsOrNull(null, ticked,
+            "gallery-grant", emptySet()))
     }
 }

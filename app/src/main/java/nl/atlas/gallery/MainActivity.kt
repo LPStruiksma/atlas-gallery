@@ -146,6 +146,9 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryNavigation
 import nl.atlas.gallery.featuredesign.AtlasCollectionsSection
 import nl.atlas.gallery.featuredesign.AtlasCollectionsSections
 import nl.atlas.gallery.featuredesign.CollectionsLanding
+import nl.atlas.gallery.featuredesign.CollectionSourceState
+import nl.atlas.gallery.featuredesign.collectionsLoadView
+import nl.atlas.gallery.featurepeopleui.sameRosterGeneration
 import nl.atlas.gallery.featuredesign.CollectionLandingMember
 import nl.atlas.gallery.featuredesign.CollectionAccess
 import nl.atlas.gallery.featuredesign.CollectionLoad
@@ -1112,8 +1115,14 @@ private fun rememberAsyncReviewedPeopleCards(
     }
     LaunchedEffect(CatalogSourceKey(media), CatalogSourceKey(people), permissionEpoch, active,
         collectionHiddenAlbums) {
-        completed = null
+        // COLL-LOAD-1 rev 2 (#1798): leaving and reopening People or Collections
+        // keeps an exactly current result instead of rebuilding it from nothing.
+        if (people.isEmpty()) completed = null
         if (!active || people.isEmpty()) return@LaunchedEffect
+        if (completed?.takeIf { it.projection.collectionHiddenAlbums == collectionHiddenAlbums }
+                ?.let { currentReviewedPeopleProjectionOrNull(it.projection, media, people,
+                    permissionEpoch) } != null) return@LaunchedEffect
+        completed = null
         val job = currentCoroutineContext()
         val safe = withContext(Dispatchers.Default) {
             val projection = buildReviewedPeopleProjection(media, people, permissionEpoch,
@@ -1371,9 +1380,12 @@ private fun rememberAsyncAlbumCards(
                 customOrderRevision = customOrderRevision)
         } catch (cancelled: java.util.concurrent.CancellationException) {
             throw cancelled // A superseding grant never publishes an old result.
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
             // Do not leave a spinner forever on an unexpected catalogue failure.
             // UI exposes an explicit retry, not an invented empty archive.
+            // Raw diagnostics (#1798): keep the full exception (type, message, trace).
+            Log.w("AtlasCollections", "album cards load failed (" + source.size +
+                " items, sort " + sort + ", filter " + mediaFilter + ")", failure)
             job.ensureActive()
             failureState?.value = true
         }
@@ -1822,23 +1834,42 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             referentialEqualityPolicy())
     }
     var nativeFailed by remember { mutableStateOf(false) }
-    LaunchedEffect(CatalogSourceKey(media), roster?.let(::CatalogSourceKey),
+    // COLL-LOAD-1 (#1798): key on the roster's review generation, not its object.
+    // A home cache rebuilt for the same generation (quality backfill evicts it
+    // during scans) must not restart a whole-library load that then reports the
+    // old object as a failure. A moved-on roster keeps People loading instead.
+    LaunchedEffect(CatalogSourceKey(media),
+        roster?.let { it.permissionEpoch to it.sourceGeneration },
         collectionsGrant, hiddenAlbums, albumRetryEpoch, collectionProjectionActive) {
-        nativeProjection = null
+        // Rev 2: keep the last good projection on screen (leaving People or
+        // Collections, a roster tick); only a newer complete one replaces it.
+        // The display guard drops it when the grant, hidden albums or epoch change.
         nativeFailed = false
         if (!collectionProjectionActive) return@LaunchedEffect
         val grant = collectionsGrant ?: return@LaunchedEffect
         val currentRoster = roster ?: return@LaunchedEffect
+        val kept = nativeProjection
+        if (kept != null && kept.source === media && kept.galleryGrant == grant &&
+            kept.hiddenAlbums == hiddenAlbums && sameRosterGeneration(kept.roster, currentRoster))
+            return@LaunchedEffect
         val worker = currentCoroutineContext()
         try {
-            nativeProjection = withContext(Dispatchers.IO) {
+            val outcome = withContext(Dispatchers.IO) {
                 discoveryHost.loadNativePeopleCollections(
                     media, currentRoster, grant, hiddenAlbums) {
                     worker.ensureActive()
                 }
             }
             worker.ensureActive()
-            nativeFailed = nativeProjection == null
+            when (outcome) {
+                is NativePeopleCollectionsLoad.Ready -> nativeProjection = outcome.projection
+                is NativePeopleCollectionsLoad.Stale ->
+                    // Not a failure: the next roster or scope arrives through the
+                    // People status and restarts this load.
+                    Log.i("AtlasCollections", "native People collections result dropped: " +
+                        outcome.reason + " (epoch " + currentRoster.permissionEpoch +
+                        ", generation " + currentRoster.sourceGeneration + ")")
+            }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -5126,8 +5157,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val reviewedRows = currentReviewedPeopleCollectionRowsOrNull(
                             collectionCards?.projection, media, renderedPeople,
                             collectionsGrant, renderedHidden)
-                        val nativeRows = discoveryHost.currentNativeCollectionsRows(
-                            nativeProjection, media, roster, collectionsGrant, renderedHidden)
+                        val nativeRows = discoveryHost.displayedNativeCollectionsRows(
+                            nativeProjection, roster, collectionsGrant, renderedHidden)
                         val refuse: (String) -> Unit = { reason ->
                             Log.w("AtlasCollections", "Collections member open refused: $reason")
                         }
@@ -5193,8 +5224,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 onOpen = {
                                     if (actionCurrent() &&
                                         collectionsActionCheck("nativeMemberPresent",
-                                            discoveryHost.currentNativeCollectionsRows(
-                                                nativeProjection, media, roster, collectionsGrant,
+                                            discoveryHost.displayedNativeCollectionsRows(
+                                                nativeProjection, roster, collectionsGrant,
                                                 latestHiddenAlbums.value)?.any { it.person == row.person } == true,
                                             refuse)) {
                                         nativePersonAlbum = NativePersonAlbumRequest(row.person, row.name)
@@ -5207,16 +5238,28 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             grants.selected && !grants.images -> CollectionAccess.PARTIAL
                             else -> CollectionAccess.FULL
                         }
-                        val collectionLoad = when {
-                            collectionsGrant == null && failedInventoryEpoch >= awaitingScopedRefresh &&
-                                failedInventoryEpoch >= renderedPublication.epoch -> CollectionLoad.FAILED
-                            collectionsGrant == null -> CollectionLoad.LOADING
-                            albumFailed.value || (nativeFailed && nativeRows == null) ->
-                                CollectionLoad.FAILED
-                            albumsLoading || (renderedPeople.isNotEmpty() && reviewedRows == null) ||
-                                (roster != null && nativeRows == null) -> CollectionLoad.LOADING
-                            else -> CollectionLoad.READY
-                        }
+                        // COLL-LOAD-1 (#1798): one source failing or still loading never
+                        // turns the whole page into "Could not load collections".
+                        val collectionsLoad = collectionsLoadView(
+                            inventory = when {
+                                collectionsGrant == null && failedInventoryEpoch >= awaitingScopedRefresh &&
+                                    failedInventoryEpoch >= renderedPublication.epoch -> CollectionLoad.FAILED
+                                collectionsGrant == null -> CollectionLoad.LOADING
+                                else -> CollectionLoad.READY
+                            },
+                            albums = when {
+                                albumFailed.value -> CollectionSourceState.FAILED
+                                albumsLoading -> CollectionSourceState.LOADING
+                                else -> CollectionSourceState.READY
+                            },
+                            reviewedPeople = if (renderedPeople.isNotEmpty() && reviewedRows == null)
+                                CollectionSourceState.LOADING else CollectionSourceState.READY,
+                            nativePeople = when {
+                                roster == null || nativeRows != null -> CollectionSourceState.READY
+                                nativeFailed -> CollectionSourceState.FAILED
+                                else -> CollectionSourceState.LOADING
+                            })
+                        val collectionLoad = collectionsLoad.page
                         CollectionsLanding(
                             members = recentCollectionMembers(importedMembers + nativeMembers, 4) { it.first }
                                 .map { it.second } + albumMembers,
@@ -5233,7 +5276,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 if (collectionsGrant == null) requestScopedRefresh(grants)
                                 else albumRetryEpoch++
                             },
-                            onRequestAccess = { permissionLauncher.launch(necessaryPermissions()) }
+                            onRequestAccess = { permissionLauncher.launch(necessaryPermissions()) },
+                            albumsState = collectionsLoad.albums,
+                            peopleState = collectionsLoad.people
                         ) { record, modifier ->
                             Box(modifier.clearAndSetSemantics {}) {
                                 MediaPreview(record, Modifier.fillMaxSize(), ContentScale.Fit, 512)
@@ -5582,8 +5627,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             val currentImportedRows = currentReviewedPeopleCollectionRowsOrNull(
                                 collectionCards?.projection, media, people,
                                 collectionsGrant, hiddenAlbums)
-                            val currentNativeRows = discoveryHost.currentNativeCollectionsRows(
-                                nativeProjection, media, roster, collectionsGrant, hiddenAlbums)
+                            val currentNativeRows = discoveryHost.displayedNativeCollectionsRows(
+                                nativeProjection, roster, collectionsGrant, hiddenAlbums)
                             PeopleHomeScreen(
                                 importedPhotoRows = currentImportedRows.orEmpty()
                                     .associate { it.personId to it.photos },
