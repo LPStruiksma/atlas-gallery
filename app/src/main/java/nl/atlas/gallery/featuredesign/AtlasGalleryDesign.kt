@@ -1,7 +1,6 @@
 package nl.atlas.gallery.featuredesign
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -697,8 +696,8 @@ fun AtlasGalleryHeader(
             // the row keeps its 56 dp, so nothing below it moves.
             AnimatedVisibility(
                 visible = !subtitle.isNullOrBlank() && !LocalAtlasHeaderCollapsed.current,
-                enter = fadeIn(tween(200)) + expandVertically(tween(200)),
-                exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
+                enter = fadeIn(AtlasMotion.quickIn()) + expandVertically(AtlasMotion.rigid()),
+                exit = fadeOut(AtlasMotion.quickOut()) + shrinkVertically(AtlasMotion.rigid())
             ) {
                 Text(
                     subtitle.orEmpty(),
