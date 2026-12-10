@@ -121,6 +121,11 @@ fun PeopleHomeScreen(
     /** Persisted by the owning Activity; preferences contain only the enum. */
     sortChoice: PeopleSortChoice = PeopleSortChoice(),
     onSortChoice: (PeopleSortChoice) -> Unit = {},
+    /** Current-grant group labels to stable native person keys (or v4-prefixed IDs).
+     * The owner must recompute this map for each permission/source generation;
+     * an empty map reveals no group filter rather than stale memberships.
+     */
+    groupMemberKeys: Map<String, Set<String>> = emptyMap(),
     /**
      * #31: a kept opt-in whose catalogue is still being restored. Shows a
      * quiet page, never "No people" and "Discover faces" for a library that
