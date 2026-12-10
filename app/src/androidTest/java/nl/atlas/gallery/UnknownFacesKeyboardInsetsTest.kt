@@ -501,26 +501,63 @@ class UnknownFacesKeyboardInsetsTest {
      * The sheet is saved state, so after a rotation or configuration change it
      * is usually still open: then only wait for it.
      */
+    private fun reviewActive(): Boolean =
+        compose.exists(hasTestTag("atlas-unknown-face-review-screen"), useUnmergedTree = true)
+
+    /** Record the actionable route and the full semantics tree on setup failures. */
+    private fun reviewRouteDiagnostics(): String {
+        val tags = listOf("atlas-unknown-face-review-screen", "atlas-people-home",
+            "atlas-collections-landing", "atlas-collections-category-people",
+            "atlas-people-unnamed", "atlas-group-name", "atlas-nav-albums")
+        val present = tags.joinToString { tag ->
+            "$tag=" + compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true)
+                .fetchSemanticsNodes(atLeastOneRootRequired = false)
+                .map { it.boundsInWindow }
+        }
+        val roots = compose.onAllNodes(isRoot(), useUnmergedTree = true)
+            .fetchSemanticsNodes(atLeastOneRootRequired = false)
+            .joinToString { it.boundsInWindow.toString() }
+        return "route=[$present] roots=[$roots] tree=\n" +
+            compose.onRoot(useUnmergedTree = true).printToString()
+    }
+
     private fun openReview() {
         compose.waitForIdle()
-        // The list is lazy: in landscape the name field can sit below the
-        // fold and is not composed, so look for the list itself.
-        if (compose.exists(hasTestTag("atlas-unknown-face-review-screen"), useUnmergedTree = true)) {
+        // The review is a saved route. Scan publication and configuration changes
+        // can restore it while the People-home tag is temporarily absent.
+        // Never tap the Collections slab through an already active review.
+        if (reviewActive()) {
             steady()
             return
         }
-        // Scan publication can leave the user already on the People home
-        // route. Re-entering Collections here can toggle the slab underneath
-        // an automatically restored review sheet, so only navigate when needed.
-        val peopleHome = hasTestTag("atlas-people-home")
-        if (!compose.exists(peopleHome, useUnmergedTree = true)) openPeople()
-        if (!compose.exists(hasTestTag("atlas-unknown-face-review-screen"), useUnmergedTree = true)) {
-            awaitTag("atlas-people-unnamed")
-            compose.tap(hasTestTag("atlas-people-unnamed")) {
-                compose.exists(hasTestTag("atlas-group-name"), useUnmergedTree = true)
+        try {
+            if (!compose.exists(hasTestTag("atlas-people-home"), useUnmergedTree = true)) {
+                if (reviewActive()) {
+                    steady()
+                    return
+                }
+                check(compose.exists(hasTestTag("atlas-collections-landing"), useUnmergedTree = true) ||
+                    compose.exists(hasTestTag("atlas-nav-albums"), useUnmergedTree = true)) {
+                    "No visible Collections entry to reach People"
+                }
+                openPeople()
             }
+            if (reviewActive()) {
+                steady()
+                return
+            }
+            awaitTag("atlas-people-unnamed")
+            if (!reviewActive()) {
+                compose.tap(hasTestTag("atlas-people-unnamed")) { reviewActive() }
+            }
+            check(reviewActive()) { "Unknown faces tile did not open the review route" }
+            steady()
+        } catch (failure: Throwable) {
+            val diagnostics = runCatching { reviewRouteDiagnostics() }
+                .getOrElse { "semantics diagnostics failed: " + it.stackTraceToString() }
+            throw AssertionError("openReview route setup failed: " + failure.stackTraceToString() +
+                "\n" + diagnostics, failure)
         }
-        steady()
     }
 
     private fun headerBounds(): Rect {
