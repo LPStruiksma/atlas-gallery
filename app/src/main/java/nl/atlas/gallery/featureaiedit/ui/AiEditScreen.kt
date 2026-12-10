@@ -235,7 +235,7 @@ internal fun AiEditScreen(
         actions = AiEditActions(
             onBack = ::back,
             onPromptChanged = vm::promptChanged,
-            onImproveToggle = vm::setImproveEnabled,
+            onImproveToggle = vm::togglePromptImprovement,
             onUseImproved = vm::useImprovedPrompt,
             onEditImproved = vm::editImprovedPrompt,
             onUseMine = vm::useOriginalPrompt,
