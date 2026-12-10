@@ -72,7 +72,7 @@ abstract class SelectionMoveRepublicationJourney(private val dark: Boolean) {
     private val rebases = CopyOnWriteArrayList<SelectionRebase>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(DisplayPrefsRule(dark)).around(RotationRule()).around(fixtures).around(SeamRule()).around(compose)
+        .around(DisplayPrefsRule(dark)).around(RotationRule()).around(PicturesTestStopRule("SMALL")).around(fixtures).around(SeamRule()).around(compose)
 
     @Test fun copyThenRepublishBeforeAndDuringThePickerMovesOnlyTheChosenItems() {
         val ids = fixtures.ids

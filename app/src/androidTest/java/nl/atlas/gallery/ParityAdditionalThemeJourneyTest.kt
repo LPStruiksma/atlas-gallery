@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
@@ -48,16 +49,23 @@ abstract class ParityAdditionalThemeJourney(private val dark: Boolean) {
         .around(ParityNightModeRule(dark)).around(fixtures).around(compose)
 
     @After fun restoreDensity() =
-        resetParityDensity(InstrumentationRegistry.getInstrumentation().targetContext)
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE).edit().clear().commit().let { check(it) }
+
+    private fun assertPicturesStop(expected: String) {
+        val prefs = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
+        compose.waitUntil(10_000L) { prefs.getString("photos.zoom.v1", null) == expected }
+    }
 
     @Test fun photosHeaderAwayPaired() {
         compose.waitForNode(hasText("photos & videos", substring = true))
-        compose.waitForNode(hasTestTag("atlas-timeline-grid"))
+        compose.waitForNode(hasTestTag("atlas-ratio-gallery"))
         compose.waitUntil(60_000L) {
-            compose.onNodeWithTag("atlas-timeline-grid").fetchSemanticsNode()
+            compose.onNodeWithTag("atlas-ratio-gallery").fetchSemanticsNode()
                 .config[SemanticsProperties.VerticalScrollAxisRange].maxValue() > 12f
         }
-        val grid = compose.onNodeWithTag("atlas-timeline-grid")
+        val grid = compose.onNodeWithTag("atlas-ratio-gallery")
         repeat(3) { grid.performTouchInput { swipeUp() }; compose.waitForIdle() }
         compose.waitUntil(10_000L) {
             compose.onAllNodesWithTag("atlas-header-subtitle").fetchSemanticsNodes().isEmpty()
@@ -70,23 +78,25 @@ abstract class ParityAdditionalThemeJourney(private val dark: Boolean) {
 
     @Test fun photosCompactPinchPaired() {
         compose.waitForNode(hasText("photos & videos", substring = true))
-        compose.waitForNode(hasTestTag("atlas-timeline-grid"))
-        val grid = compose.onNodeWithTag("atlas-timeline-grid")
+        compose.waitForNode(hasTestTag("atlas-ratio-gallery"))
+        val grid = compose.onNodeWithTag("atlas-ratio-gallery")
         compose.waitUntil(60_000L) {
             grid.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
                 .maxValue() > 12f
         }
-        grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4 columns"))
+        grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Medium rows, real shape"))
         // One ladder stop: a 150 -> 100 px span is a 1/1.5 zoom factor, i.e.
         // progress 1.0 (GalleryZoomGesture). The former 150 -> 30 px pinch
         // (~4 stops) only reached 7 columns because SMALL used to be the last
         // stop; since #110 adds Month/Year it overshoots past 7 columns.
-        grid.performTouchInput {
+        val focus = grid.fetchSemanticsNode().boundsInRoot.center
+        // The day gallery leaves composition on release; inject on the root.
+        compose.onRoot().performTouchInput {
             pinch(
-                start0 = center - Offset(150f, 0f),
-                end0 = center - Offset(100f, 0f),
-                start1 = center + Offset(150f, 0f),
-                end1 = center + Offset(100f, 0f),
+                start0 = focus - Offset(150f, 0f),
+                end0 = focus - Offset(100f, 0f),
+                start1 = focus + Offset(150f, 0f),
+                end1 = focus + Offset(100f, 0f),
                 durationMillis = 400L
             )
         }
@@ -124,7 +134,9 @@ abstract class ParityAdditionalThemeJourney(private val dark: Boolean) {
                 diagnosticFailures.forEach(::addSuppressed)
             }
         }
-        grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "7 columns"))
+        compose.onNodeWithTag("atlas-timeline-grid").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "7 columns"))
+        assertPicturesStop("SMALL")
         saveUiEvidence("parity-24-pinch-compact-$mode.png")
     }
 }
@@ -152,8 +164,8 @@ private class ParityNightModeRule(private val dark: Boolean) : TestRule {
     }
 }
 
-/** Start each evidence journey from the actual 4-column default, not a previous test. */
+/** Seed the real-shape MEDIUM stop, independent of earlier explicit zoom choices. */
 private fun resetParityDensity(context: Context) {
     check(context.getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE)
-        .edit().clear().commit()) { "Cannot reset timeline density for parity capture" }
+        .edit().clear().putString("photos.zoom.v1", "MEDIUM").commit()) { "Cannot reset timeline density for parity capture" }
 }

@@ -102,7 +102,7 @@ class StrictModeBaselineTest {
 
         // 5. Re-entries: does a site recur (per-entry cost) or was it first-open only?
         repeat(REPEATS) {
-            openTab("photos-reentry", "atlas-nav-photos", "atlas-timeline-grid", "atlas-feature-grid")
+            openTab("photos-reentry", "atlas-nav-photos", "atlas-timeline-grid", "atlas-feature-grid", "atlas-ratio-gallery")
             openViewer("viewer-reopen")
             openPeople("people-reentry")
             openTab("search-reentry", "atlas-nav-search", "atlas-search-field", "atlas-search-expand")
@@ -112,7 +112,7 @@ class StrictModeBaselineTest {
     }
 
     private fun openViewer(phase: String) {
-        if (!present("atlas-timeline-grid") && !present("atlas-feature-grid")) {
+        if (!present("atlas-timeline-grid") && !present("atlas-feature-grid") && !present("atlas-ratio-gallery")) {
             compose.onNodeWithTag("atlas-nav-photos").performClick()
         }
         val tile = firstTileTag()
@@ -172,7 +172,8 @@ class StrictModeBaselineTest {
 
     private val tile = SemanticsMatcher("media tile") { node ->
         val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
-        tag.startsWith("atlas-timeline-media-") || tag.startsWith("atlas-grid-media-")
+        tag.startsWith("atlas-timeline-media-") || tag.startsWith("atlas-grid-media-") ||
+            (tag.startsWith("atlas-ratio-media-") && tag.endsWith("-photo"))
     }
 
     /**

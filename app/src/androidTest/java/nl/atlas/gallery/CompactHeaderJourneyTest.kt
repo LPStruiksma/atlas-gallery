@@ -43,7 +43,7 @@ class CompactHeaderJourneyTest {
 
     // #645: evidence at the owner's S24+ size (1080x2340).
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(fixtures).around(compose)
+        .around(PicturesTestStopRule("SMALL")).around(fixtures).around(compose)
 
     /** Plain landing screenshots; no header-shape assertion, so it also documents the old UI. */
     @Test fun photosAndAlbumsLandingScreenshots() {
@@ -79,6 +79,8 @@ class CompactHeaderJourneyTest {
         awaitClosed("atlas-photos-sort-sheet")
         waitForSortSettled()
 
+        // The square-specific overflow contract starts on explicitly seeded SMALL.
+        // Fresh MEDIUM startup is covered by PicturesStartupQuietStateJourneyTest and the host matrix.
         // Former chip row + settings gear now live in the overflow menu.
         openPopup("atlas-header-more", "atlas-timeline-toggle")
         compose.onNodeWithTag("atlas-timeline-toggle").assertIsSelected()

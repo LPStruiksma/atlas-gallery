@@ -381,7 +381,7 @@ class PeopleForceStopRelaunchTest {
 
     private fun captureLibrary(phase: String) {
         compose.onNodeWithTag("atlas-nav-photos").performClick()
-        waitFor("Photos grid") { has("atlas-timeline-grid") }
+        waitFor("Photos grid") { has("atlas-timeline-grid") || has("atlas-ratio-gallery") }
         compose.onNodeWithTag("atlas-first-scan").assertDoesNotExist()
         compose.waitForIdle()
         saveUiEvidence("relaunch31-$phase-photos.png")

@@ -46,6 +46,7 @@ import nl.atlas.gallery.PeopleDiscoveryHost
 import nl.atlas.gallery.PeoplePowerState
 import nl.atlas.gallery.PeopleScanScheduling
 import nl.atlas.gallery.S24DisplayRule
+import nl.atlas.gallery.PicturesTestStopRule
 import nl.atlas.gallery.SyntheticHeaderFixtures
 import nl.atlas.gallery.featureface.AndroidBitmapFaceFrame
 import nl.atlas.gallery.featureface.AndroidMediaFaceFrameReader
@@ -636,7 +637,7 @@ class FaceScanThroughputBenchmarkTest {
         val body = object : Statement() {
             override fun evaluate() = foregroundBody(compose, rows)
         }
-        RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(benchPhotos).around(compose)
+        RuleChain.outerRule(S24DisplayRule()).around(PicturesTestStopRule("SMALL")).around(fixtures).around(benchPhotos).around(compose)
             .apply(body, Description.createTestDescription(javaClass, "measureFaceScanUnderForegroundFling"))
             .evaluate()
     }
@@ -658,6 +659,9 @@ class FaceScanThroughputBenchmarkTest {
                 .getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.maxValue?.invoke() ?: 0f) > 50f
         }
         compose.waitForIdle()
+        assertTrue("PERF-4B must use the explicit SMALL seven-column square workload",
+            compose.onNodeWithTag(GRID_TAG).fetchSemanticsNode().config
+                .getOrNull(SemanticsProperties.StateDescription) == "7 columns")
         val flinger = GridFlinger(compose)
         val display = target.resources.displayMetrics
         val report = JSONObject().put("bench", "face_scan_fg_1390").put("unit", "perf_4b_1390")
@@ -670,7 +674,8 @@ class FaceScanThroughputBenchmarkTest {
             .put("refresh_hz", flinger.hz.toDouble())
             .put("frame_budget_ms", flinger.budgetNs / 1e6)
             .put("over_budget_rule", "interval > 1.5 x refresh period (at least one vsync skipped), as PERF-A2A")
-            .put("foreground", "MainActivity Pictures grid, $FG_TILES synthetic 96x72 PNGs, " +
+            .put("foreground_zoom_stop", "SMALL").put("foreground_columns", 7)
+            .put("foreground", "MainActivity Pictures SMALL seven-column grid, $FG_TILES synthetic 96x72 PNGs, " +
                 "$FG_WARM_THROWS warm throws, then continuous real-uptime flings (2 down, 2 up) across each scan")
             .put("scanner_thread", "one instrumentation-process thread at default priority, as the worker's coroutine")
             .put("power_start", powerState())

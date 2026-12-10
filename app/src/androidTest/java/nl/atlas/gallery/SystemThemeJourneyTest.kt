@@ -68,7 +68,7 @@ class SystemDarkThemeJourneyTest : SystemThemeJourney(dark = true)
 abstract class SystemThemeJourney(private val dark: Boolean) {
     private val compose = createAndroidComposeRule<MainActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(NightModeRule(dark)).around(ThemeFixtures()).around(compose)
+        .around(NightModeRule(dark)).around(PicturesTestStopRule("SMALL")).around(ThemeFixtures()).around(compose)
 
     private val mode = if (dark) "dark" else "light"
 

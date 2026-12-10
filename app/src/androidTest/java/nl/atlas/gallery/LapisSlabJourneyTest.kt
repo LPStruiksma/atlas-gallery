@@ -66,7 +66,7 @@ class LapisSlabReducedMotionJourneyTest {
     private val fixtures = lapisFixtures()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(DisplayPrefsRule(dark = false)).around(fixtures).around(compose)
+        .around(DisplayPrefsRule(dark = false)).around(PicturesTestStopRule("SMALL")).around(fixtures).around(compose)
 
     @Test fun fastScrollSphereAppearsAndFollowsWithoutAnimation() = withAnimatorScale("0") {
         compose.waitForNode(hasTestTag("atlas-nav-pill"))
@@ -88,7 +88,7 @@ class LapisSlabLargeFontJourneyTest {
     private val fixtures = lapisFixtures()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(DisplayPrefsRule(dark = true, fontScale = 2f)).around(fixtures).around(compose)
+        .around(DisplayPrefsRule(dark = true, fontScale = 2f)).around(PicturesTestStopRule("SMALL")).around(fixtures).around(compose)
 
     @Test fun slabAndSectionsStayWholeAt200PercentFont() {
         compose.waitForNode(hasTestTag("atlas-nav-pill"))
@@ -120,7 +120,7 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
     // The fixed test keyboard (outer rule, chosen before the Activity starts)
     // so search with the keyboard up is a stable, known height.
     @get:Rule val chain: RuleChain = RuleChain.outerRule(KeyboardRule(TestKeyboard.Fixed))
-        .around(S24DisplayRule()).around(DisplayPrefsRule(dark)).around(fixtures).around(compose)
+        .around(S24DisplayRule()).around(DisplayPrefsRule(dark)).around(PicturesTestStopRule("SMALL")).around(fixtures).around(compose)
 
     private val mode = if (dark) "dark" else "light"
 
@@ -408,7 +408,7 @@ abstract class LapisSlabJourney(private val dark: Boolean) {
 
 /**
  * 120 synthetic tiles in four folders: six a day, every sixth day, so four
- * months of Pictures whose days fill whole grid rows (with one photo a day,
+ * months of Pictures with nearly full seven-column SMALL rows (with one photo a day,
  * each day's header would leave only the left column filled).
  */
 private fun lapisFixtures() = SyntheticHeaderFixtures(

@@ -81,7 +81,8 @@ class MotionTourEvidenceTest {
         override fun after() = removeSyntheticVideoFixture()
     }
     @get:Rule val chain: RuleChain =
-        RuleChain.outerRule(S24DisplayRule()).around(fixtures)
+        // The tour opens the video from the square timeline (#1439: MEDIUM day rows are the default).
+        RuleChain.outerRule(S24DisplayRule()).around(PicturesTestStopRule("SMALL")).around(fixtures)
             .around(syntheticVideoFixture).around(compose)
 
     private fun createSyntheticVideoFixture() {

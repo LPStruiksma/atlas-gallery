@@ -63,6 +63,7 @@ abstract class ViewerDetailsFolderJourney(private val dark: Boolean, private val
     private val suffix = "${if (dark) "dark" else "light"}-${(fontScale * 100).toInt()}"
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
+        .around(PicturesTestStopRule("SMALL"))
         .around(DisplayPrefsRule(dark, fontScale)).around(fixtures).around(compose)
 
     @Test fun openFolderFromDetailsThenBackPeelsEachRouteInOrder() {

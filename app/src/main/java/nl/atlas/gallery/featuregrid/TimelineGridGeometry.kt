@@ -40,14 +40,22 @@ class TimelineGridGeometry(
     fun rowOfMedia(mediaIndex: Int): TimelineVisualRow = rowForSlot(timeline.entryForMedia(mediaIndex))
 
     /** Target the actual media slot's row, even if preceding headers change row counts. */
-    fun targetMedia(mediaIndex: Int, fractionInsidePhotoY: Float, focusYPx: Float): TimelineScrollTarget {
+    fun targetMedia(
+        mediaIndex: Int,
+        fractionInsidePhotoY: Float,
+        focusYPx: Float,
+        verticalContentPaddingPx: Int = 0
+    ): TimelineScrollTarget {
         require(fractionInsidePhotoY.isFinite() && focusYPx.isFinite())
         val slotIndex = timeline.entryForMedia(mediaIndex)
         val focusedRow = rows[slotToRow[slotIndex]]
         check(!focusedRow.header)
         val wanted = focusedRow.topPx.toDouble() +
             focusedRow.heightPx * fractionInsidePhotoY.coerceIn(0f, 1f).toDouble() - focusYPx.toDouble()
-        val maxScroll = (heightPx - viewport.heightPx).coerceAtLeast(0L)
+        // Focus Y is in the lazy grid's content-offset coordinates. Its row tops
+        // exclude padding, but the real scroll extent includes both vertical insets.
+        require(verticalContentPaddingPx >= 0)
+        val maxScroll = (heightPx + verticalContentPaddingPx - viewport.heightPx).coerceAtLeast(0L)
         val bounded = wanted.coerceIn(0.0, maxScroll.toDouble()).roundToLong()
         var lo = 0
         var hi = rows.lastIndex

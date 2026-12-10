@@ -100,6 +100,9 @@ abstract class PicturesAtlasMonthJourney(dark: Boolean, fontScale: Float) {
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
         .around(DisplayPrefsRule(dark, fontScale = fontScale)).around(restoreAtlasPrefs)
+        // #1439: Pictures reads its versioned stop; the legacy seven-column int alone
+        // opens MEDIUM rows. SMALL is the seven-column square stop.
+        .around(PicturesTestStopRule("SMALL"))
         .around(fixtures).around(compose)
 
     private fun exists(tag: String) = compose.exists(hasTestTag(tag))

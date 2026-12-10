@@ -180,6 +180,7 @@ import nl.atlas.gallery.featuregrid.buildGridTimelineIndex
 import nl.atlas.gallery.featuregrid.AtlasRatioGallery
 import nl.atlas.gallery.featuregrid.isDayStop
 import nl.atlas.gallery.featuregrid.GalleryZoomStop
+import nl.atlas.gallery.featuregrid.PicturesStartupPreferences
 import nl.atlas.gallery.featuregrid.isCurrentFor
 import nl.atlas.gallery.featureorganization.SamsungSelectionBottomBar
 import nl.atlas.gallery.featureorganization.AlbumTransferMode
@@ -307,6 +308,18 @@ internal fun visualSearchSource(host: PeopleDiscoveryHost, faceEpoch: String): V
 /** Scope version travels with every grid, filmstrip, viewer and People preview. */
 internal val LocalGalleryPublicationEpoch = compositionLocalOf { -1L }
 
+// Only the instrumented top-level Pictures subtree supplies this witness.
+internal val LocalPerfA1PhotoDraw = compositionLocalOf<((Long) -> Unit)?> { null }
+/** True only under the synthetic CI witness: gates startup phase/plan logs (#1045 probe is always on). */
+internal val LocalPerfA1DebugWitness = compositionLocalOf { false }
+
+private fun Modifier.photoDrawModifier(
+    witness: ((Long) -> Unit)?, epoch: Long, hasPhoto: () -> Boolean = { true }
+): Modifier = if (witness == null) this else drawWithContent {
+    drawContent()
+    if (size.width > 0f && size.height > 0f && hasPhoto()) witness(epoch)
+}
+
 /** #555: the micro-thumbnail warmer starts this long after a catalogue is published. */
 private const val MICRO_WARM_START_DELAY_MS = 2_000L
 
@@ -430,7 +443,7 @@ internal fun android.content.res.Configuration.isNightMode(): Boolean =
 
 /**
  * PERF-A1A debug-only witness. A drawWithContent after drawContent marks a
- * nonempty, grant-correct Photos grid in the Choreographer frame; Window
+ * decoded photo layer in the grant-correct Pictures grid in the Choreographer frame; Window
  * FrameMetrics confirms that *same vsync* completed on the renderer. Neither
  * composition, withFrameNanos nor an Activity launch is treated as a frame.
  * FrameMetrics vsync and System.nanoTime share a monotonic domain; map its
@@ -439,7 +452,8 @@ internal fun android.content.res.Configuration.isNightMode(): Boolean =
  */
 internal class PerfA1FrameProbe(
     private val window: android.view.Window,
-    private val debugWitness: Boolean
+    /** Synthetic CI witness: logs and the startup matrix. Off in normal builds. */
+    val debugWitness: Boolean
 ) {
     // Snapshot state invalidates a retained Photos draw layer on actual return.
     var drawGeneration by mutableIntStateOf(0)
@@ -457,6 +471,21 @@ internal class PerfA1FrameProbe(
     private val choreographer = android.view.Choreographer.getInstance()
     private val diagnosticHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var currentFrameVsyncNs = -1L
+    private var matrixPhotoVsyncNs = -1L
+    private var matrixPhotoFrameMatched = false
+    internal var matrixPhotoDrawObserved = false
+        private set
+
+    // Separate from cached-only timing: a first decoded matrix photo can
+    // belong to either the cache or fresh inventory. FrameMetrics correlation
+    // proves a completed app frame, not the display capture's pixel identity.
+    fun noteMatrixPhotoDraw(surface: String, stop: String) {
+        if (matrixPhotoDrawObserved) return
+        matrixPhotoDrawObserved = true
+        matrixPhotoVsyncNs = currentFrameVsyncNs
+        Log.i("ATLAS_PICTURES_FRAME",
+            "event=decoded_draw pid=${android.os.Process.myPid()} surface=$surface stop=$stop vsync_ns=$matrixPhotoVsyncNs")
+    }
     private var diagnosticGeneration = 0
     private var diagnosticsScheduled = false
     private var eligibleDraws = 0
@@ -510,6 +539,17 @@ internal class PerfA1FrameProbe(
         }
     }
     private val listener = android.view.Window.OnFrameMetricsAvailableListener { _, frame, dropped ->
+        if (!closed && !stopped && matrixPhotoDrawObserved && !matrixPhotoFrameMatched) {
+            val actualVsyncNs = frame.getMetric(android.view.FrameMetrics.VSYNC_TIMESTAMP)
+            val totalNs = frame.getMetric(android.view.FrameMetrics.TOTAL_DURATION)
+            val intendedNs = frame.getMetric(android.view.FrameMetrics.INTENDED_VSYNC_TIMESTAMP)
+            if (matrixPhotoVsyncNs > 0L && actualVsyncNs == matrixPhotoVsyncNs &&
+                totalNs > 0L && intendedNs > 0L) {
+                matrixPhotoFrameMatched = true
+                Log.i("ATLAS_PICTURES_FRAME",
+                    "event=completed pid=${android.os.Process.myPid()} vsync_ns=$actualVsyncNs intended_ns=$intendedNs total_ns=$totalNs dropped=$dropped")
+            }
+        }
         if (!closed && !stopped && !reported) {
             metricsCallbacks++
             if (dropped > 0) droppedMetrics += dropped.toLong()
@@ -590,7 +630,10 @@ internal class PerfA1FrameProbe(
     }
 
     val isWarm: Boolean get() = mode == "warm"
-    fun noteDraw(cached: Boolean) {
+    /** False once this process has nothing left to measure: tile draw
+     * callbacks then skip the grant and plan checks entirely. */
+    val wantsDraws: Boolean get() = !reported && !stopped && !closed && photosActive
+    fun noteDraw(cached: Boolean, confirmedByTicket: Long? = null) {
         if (reported || stopped || closed || !photosActive || (mode == "cold" && !cached)) return
         eligibleDraws++
         if (cached) cachedDraws++
@@ -599,7 +642,7 @@ internal class PerfA1FrameProbe(
             if (cached && !cachedDrawLogged) {
                 cachedDrawLogged = true
                 if (debugWitness) Log.i("ATLAS_PERF_A1",
-                    "event=cached_draw pid=${android.os.Process.myPid()}")
+                    "event=cached_draw pid=${android.os.Process.myPid()} confirmed_by_ticket=${confirmedByTicket ?: "none"}")
             }
             scheduleDiagnostics()
             // Only evict when needed. Diagnostics record whether a delayed
@@ -713,6 +756,8 @@ class MainActivity : ComponentActivity() {
                 android.os.Build.FINGERPRINT.contains("emulator")) &&
             File(noBackupFilesDir, "atlas-perf-a1-enabled").isFile
         perfA1Probe = PerfA1FrameProbe(window, debugWitness)
+        if (debugWitness) Log.i("ATLAS_PICTURES_PHASE",
+            "pid=${android.os.Process.myPid()} phase=process_start elapsed_realtime_ms=${android.os.Process.getStartElapsedRealtime()}")
         applyAtlasSystemBars(window, resources.configuration.isNightMode())
         android.os.Trace.beginSection("atlas_activity_content")
         try {
@@ -878,12 +923,35 @@ internal fun rememberAsyncSortedCatalog(
     val result by produceState<MediaSortSnapshot?>(
         initialValue = null, key1 = CatalogSourceKey(media), key2 = sort, key3 = seed
     ) {
+        // PERF-A1A: timestamps are diagnostic only. They neither delay sorting
+        // nor change its source-identity or cancellation contract.
+        val traceSort = android.util.Log.isLoggable("ATLAS_PICTURES_PHASE", android.util.Log.INFO)
+        val enqueuedNs = android.os.SystemClock.elapsedRealtimeNanos()
+        if (traceSort) android.util.Log.i("ATLAS_PICTURES_PHASE",
+            "pid=${android.os.Process.myPid()} phase=sort_enqueue inventory=${media.size} " +
+                "elapsed_realtime_ns=$enqueuedNs")
         value = null
         value = withContext(Dispatchers.Default) {
             val worker = currentCoroutineContext()
-            MediaSortSnapshot(media, sort, seed,
-                sortMedia(media, sort, seed,
-                    cancellationCheckpoint = { worker.ensureActive() }))
+            val startedNs = android.os.SystemClock.elapsedRealtimeNanos()
+            if (traceSort) android.util.Log.i("ATLAS_PICTURES_PHASE",
+                "pid=${android.os.Process.myPid()} phase=sort_start inventory=${media.size} " +
+                    "elapsed_realtime_ns=$startedNs queue_ns=${startedNs - enqueuedNs}")
+            try {
+                val ordered = sortMedia(media, sort, seed,
+                    cancellationCheckpoint = { worker.ensureActive() })
+                val endedNs = android.os.SystemClock.elapsedRealtimeNanos()
+                if (traceSort) android.util.Log.i("ATLAS_PICTURES_PHASE",
+                    "pid=${android.os.Process.myPid()} phase=sort_end inventory=${media.size} " +
+                        "elapsed_realtime_ns=$endedNs duration_ns=${endedNs - startedNs}")
+                MediaSortSnapshot(media, sort, seed, ordered)
+            } catch (failure: Throwable) {
+                if (traceSort) android.util.Log.i("ATLAS_PICTURES_PHASE",
+                    "pid=${android.os.Process.myPid()} phase=sort_failed inventory=${media.size} " +
+                        "elapsed_realtime_ns=${android.os.SystemClock.elapsedRealtimeNanos()} " +
+                        "error=${failure::class.java.name} message=${failure.message}", failure)
+                throw failure
+            }
         }
     }
     return result
@@ -1714,10 +1782,24 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             .putString("pictures.direction", chosen.direction.name).apply()
     }
     var randomSeed by rememberSaveable { mutableLongStateOf(12345L) }
-    var originalProportions by rememberSaveable { mutableStateOf(false) }
+    // Resolve the versioned Pictures stop before mounting either gallery.
+    // Album navigation has its own saveable surface state and never writes it.
+    val picturesStartupPrefs = remember(context) { PicturesStartupPreferences(context) }
+    val picturesStartupStop = remember(picturesStartupPrefs) { picturesStartupPrefs.migrate() }
+    val picturesOriginalState = rememberSaveable { mutableStateOf(picturesStartupStop.isDayStop()) }
+    val albumOriginalState = rememberSaveable { mutableStateOf(false) }
+    var originalProportions by (if (albumRoute == null) picturesOriginalState else albumOriginalState)
     val albumFailed = remember { mutableStateOf(false) }
     var albumRetryEpoch by remember { mutableIntStateOf(0) }
-    var timelineEnabled by rememberSaveable { mutableStateOf(true) }
+    val picturesTimelineState = rememberSaveable { mutableStateOf(true) }
+    val albumTimelineState = rememberSaveable { mutableStateOf(true) }
+    var timelineEnabled by (if (albumRoute == null) picturesTimelineState else albumTimelineState)
+    // Runtime square density can differ from the saved day stop while the
+    // user temporarily uses the legacy plain/timeline toggle.
+    var picturesTimelineDensity by rememberSaveable {
+        mutableStateOf(if (picturesStartupStop.isDayStop()) GridDensity.SMALL
+            else checkNotNull(picturesStartupStop.squareDensityOrNull()))
+    }
     // #641: Photos and an album each keep their own timeline scroll. Sharing
     // one state carried an album's end-of-scroll position into Photos after
     // Back, where the pinned header then folds its count line.
@@ -1729,12 +1811,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var timelineDisplayed by remember {
         mutableStateOf<TimelineDisplayedSlots?>(null, referentialEqualityPolicy())
     }
-    val ratioListState = rememberLazyListState()
+    val picturesRatioListState = rememberLazyListState()
+    val albumRatioListState = rememberLazyListState()
+    val ratioListState = if (albumRoute == null) picturesRatioListState else albumRatioListState
     var ratioCatalog by remember {
         mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
     }
     var ratioLayout by remember { mutableStateOf<RatioLayout?>(null, referentialEqualityPolicy()) }
     var ratioEpoch by remember { mutableLongStateOf(-1L) }
+    // The catalogue epoch the current Pictures ratio plan was made for (#1641).
+    var ratioCatalogueEpoch by remember { mutableLongStateOf(-1L) }
     var pendingRatioAnchor by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var pendingRatioReturn by remember {
         mutableStateOf<PendingViewerReturn?>(null, referentialEqualityPolicy())
@@ -1742,11 +1828,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // G zoom ladder: a pinch in from original rows enters the timeline at the
     // adjacent large stop once; it is cleared after the timeline adopted it so
     // a later remount restores the user's own remembered density instead.
-    var timelineEntryDensity by remember { mutableStateOf<GridDensity?>(null) }
-    // Return from original rows to the layout the user entered from.
-    var ratioReturnToTimeline by remember { mutableStateOf(true) }
-    // BRAND-L8 (#661): which real-shape day stop Pictures shows (ORIGINAL, LARGE, MEDIUM).
-    var ratioDayStop by rememberSaveable { mutableStateOf(GalleryZoomStop.ORIGINAL) }
+    val picturesEntryDensityState = remember { mutableStateOf<GridDensity?>(null) }
+    val albumEntryDensityState = remember { mutableStateOf<GridDensity?>(null) }
+    var timelineEntryDensity by (if (albumRoute == null) picturesEntryDensityState else albumEntryDensityState)
+    // Return from original rows to the layout the user entered from, including recreation.
+    val picturesReturnState = rememberSaveable { mutableStateOf(true) }
+    val albumReturnState = rememberSaveable { mutableStateOf(true) }
+    var ratioReturnToTimeline by (if (albumRoute == null) picturesReturnState else albumReturnState)
+    val picturesDayState = rememberSaveable {
+        mutableStateOf(picturesStartupStop.takeIf { it.isDayStop() } ?: GalleryZoomStop.ORIGINAL)
+    }
+    val albumDayState = rememberSaveable { mutableStateOf(GalleryZoomStop.ORIGINAL) }
+    var ratioDayStop by (if (albumRoute == null) picturesDayState else albumDayState)
     LaunchedEffect(timelineEntryDensity) {
         if (timelineEntryDensity == null) return@LaunchedEffect
         withFrameNanos { }
@@ -2189,7 +2282,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     // Each browsing context owns its scroll state: Back restores the exact prior location.
-    val photosGridState = rememberLazyGridState()
+    val picturesPlainGridState = rememberLazyGridState()
+    val albumPlainGridState = rememberLazyGridState()
+    val photosGridState = if (albumRoute == null) picturesPlainGridState else albumPlainGridState
     val searchGridState = rememberLazyGridState()
     val personGridState = rememberLazyGridState()
 
@@ -2587,6 +2682,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         similarStep == FindSimilarStep.Results -> similarResults?.records.orEmpty()
         else -> scopedVisible
     }
+    // Instrumented cold-start ordering only; never use readiness as a draw witness.
+    if (perfA1Probe?.debugWitness == true && tab == 0 && albumRoute == null && originalProportions) {
+        LaunchedEffect(publishedGallery.epoch, publishedGallery.fromCache,
+            media.size, sortPending, photosShown != null, scopedPending, visible.size) {
+            Log.i("ATLAS_PICTURES_PHASE",
+                "pid=${android.os.Process.myPid()} phase=projection epoch=${publishedGallery.epoch} catalogue_epoch=${publishedGallery.catalogueEpoch} " +
+                    "cached=${publishedGallery.fromCache} inventory=${media.size} " +
+                    "sort_pending=$sortPending ordered_ready=${photosShown != null} " +
+                    "scoped_pending=$scopedPending visible=${visible.size}")
+        }
+    }
     // A6 measures publication-to-next-Compose-frame, not MediaStore scan time.
     LaunchedEffect(publishedGallery.epoch, publishedGallery.fromCache) {
         if (grants.hasAny && publishedGallery.epoch >= 0L &&
@@ -2724,10 +2830,21 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     LaunchedEffect(CatalogSourceKey(visible), publishedGallery.epoch) {
-        if (ratioCatalog !== visible || ratioEpoch != publishedGallery.epoch) {
+        if (albumRoute == null && ratioLayout != null && ratioCatalog === visible &&
+            ratioEpoch != publishedGallery.epoch && ratioCatalogueEpoch >= 0L &&
+            ratioCatalogueEpoch == publishedGallery.catalogueEpoch) {
+            // #1641: an unchanged, grant-identical scan bumps the publication
+            // epoch but keeps catalogueEpoch (same items, same grant), and the
+            // Pictures ratio plan is keyed on catalogueEpoch, so it never calls
+            // onLayoutReady again. Re-stamp the still-valid plan instead of
+            // clearing it; clearing left ratioEpoch at -1 and silently refused
+            // every Square grid / pinch request after a rescan.
+            ratioEpoch = publishedGallery.epoch
+        } else if (ratioCatalog !== visible || ratioEpoch != publishedGallery.epoch) {
             ratioLayout = null
             ratioCatalog = null
             ratioEpoch = -1L
+            ratioCatalogueEpoch = -1L
             pendingRatioAnchor = null
         }
     }
@@ -2810,6 +2927,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             pendingRatioAnchor = null
             return@LaunchedEffect
         }
+        // A startup prefix cannot resolve a deep focus; retain the pending URI
+        // until the full plan arrives for this same publication.
+        if (ready.mediaCount != visible.size) return@LaunchedEffect
         val target = ready.scrollTarget(anchor.first, .5f,
             ready.options.viewportHeightPx / 2f)
         withFrameNanos { }
@@ -2864,8 +2984,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // never scroll to the raw MediaRecord index after a dated group.
             val shared = context.applicationContext.getSharedPreferences(
                 "atlas_featuregrid_density", android.content.Context.MODE_PRIVATE)
-            val density = GridDensity.fromColumns(
-                shared.getInt("photos", GridDensity.MEDIUM.columns))
+            val density = if (albumRoute == null) picturesTimelineDensity else
+                GridDensity.fromColumns(shared.getInt("photos", GridDensity.MEDIUM.columns))
             val timelineSort = when (sort.key) {
                 MediaSortKey.DATE_CREATED, MediaSortKey.DATE_MODIFIED ->
                     if (sort.direction == SortDirection.DESCENDING) TimelineSort.NEWEST else TimelineSort.OLDEST
@@ -4793,10 +4913,40 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // scrolls away with it (Samsung); the grid then uses the full height.
             val headerScrollsWithGrid = photosControls && timelineEnabled && !originalProportions &&
                 !settingsOpen && !statusOpen
+            // The same pinned header belongs to the top-level real-shape Pictures
+            // list. Empty/loading and album/plain routes retain their own header.
+            val ratioHeaderScrollsWithGrid = photosControls && originalProportions &&
+                albumRoute == null && ratioReturnToTimeline && visible.isNotEmpty() &&
+                !settingsOpen && !statusOpen
+            val scrollingPhotosHeader: @Composable () -> Unit = {
+                Box(Modifier.fillMaxWidth().background(DeepBg)) {
+                    val selecting = batchSelection
+                    // #556: the selection top bar takes the header's place.
+                    if (selecting != null) {
+                        SamsungSelectionTopBar(
+                            count = selecting.count,
+                            allSelected = visible.isNotEmpty() &&
+                                selecting.count >= visible.size,
+                            enabled = !batchOperating,
+                            onToggleAll = {
+                                val now = batchSelection
+                                if (now != null && !batchOperating &&
+                                    now.isCurrentFor(visible,
+                                        publishedGallery.epoch,
+                                        galleryAccessCurrent())) {
+                                    batchSelection = now.replaced(toggleAll(
+                                        visible.size, now.uris
+                                    ) { visible.getOrNull(it)?.uri })
+                                }
+                            }
+                        )
+                    } else galleryHeader()
+                }
+            }
             // #644: Search is one field with its own ⋮ (Samsung), no title bar.
             val searchOwnsTop = tab == 3 && personFilter == null && !statusOpen && !settingsOpen
             if (((tab != 1 && tab != 2) || personFilter != null || statusOpen || settingsOpen) &&
-                !headerScrollsWithGrid && !searchOwnsTop) {
+                !headerScrollsWithGrid && !ratioHeaderScrollsWithGrid && !searchOwnsTop) {
                 val ratioSelection = batchSelection?.takeIf {
                     photosControls && !settingsOpen
                 }
@@ -5027,12 +5177,20 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             perfA1Probe?.photosActive(albumRoute == null)
                             onDispose { perfA1Probe?.photosActive(false) }
                         }
-                        // Observe the *drawn* Photos subtree, not its Compose
-                        // publication. FrameMetrics must later match this vsync.
+                        // Scope the debug witness to actual photo layers in Pictures.
+                        // FrameMetrics must later match their drawing vsync.
                         val perfA1PhotosContent: @Composable () -> Unit = {
                         val photosSelecting = batchSelection != null && !originalProportions &&
                             timelineEnabled
-                        if (originalProportions) {
+                        // A first-start day surface has the same quiet empty state as
+                        // the square timeline. An outstanding sort/projection is not
+                        // an empty library. Keep album ratio behavior independent.
+                        if (albumRoute == null && originalProportions && visible.isEmpty()) {
+                            if (!busy && !sortPending && !albumSelectionPending && !scopedPending) {
+                                AtlasEmptyState(title = "No photos yet",
+                                    titleTag = "atlas-pictures-empty")
+                            }
+                        } else if (originalProportions) {
                             // Source-reference key avoids Compose's 150k List.equals
                             // inside G's remember(items)/LaunchedEffect(items).
                             key(CatalogSourceKey(visible)) {
@@ -5041,12 +5199,19 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     aspectRatioOf = { it.displayAspectRatioOrNull() },
                                     onOpen = { openViewer(visible, it.uri) },
                                     state = ratioListState,
-                                    catalogueEpoch = publishedGallery.epoch,
+                                    catalogueEpoch = if (albumRoute == null) publishedGallery.catalogueEpoch else publishedGallery.epoch,
+                                    publicationEpoch = publishedGallery.epoch,
                                     // BRAND-L8: from the timeline, the 1 / ~3 / ~4 real-shape day stops.
                                     dayStop = if (ratioReturnToTimeline) ratioDayStop else null,
+                                    allowFirstViewportPrefix = albumRoute == null,
+                                    header = if (ratioHeaderScrollsWithGrid) scrollingPhotosHeader else null,
+                                    pinHeader = batchSelection != null,
                                     onDayStopChange = { next ->
                                         if (originalProportions && ratioReturnToTimeline &&
-                                            next.isDayStop()) ratioDayStop = next
+                                            next.isDayStop() && galleryAccessCurrent()) {
+                                            ratioDayStop = next
+                                            if (albumRoute == null) picturesStartupPrefs.save(next)
+                                        }
                                     },
                                     dateMillisOf = when (sort.key) {
                                         MediaSortKey.DATE_CREATED -> { media -> media.takenAtMillis }
@@ -5079,6 +5244,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                                 request.destination?.squareDensityOrNull()
                                                     ?: if (ratioReturnToTimeline) GridDensity.SMALL
                                                     else GridDensity.LARGE
+                                            if (albumRoute == null && ratioReturnToTimeline) {
+                                                val next = request.destination
+                                                if (next != null && !next.isDayStop()) {
+                                                    picturesTimelineDensity = checkNotNull(next.squareDensityOrNull())
+                                                    picturesStartupPrefs.save(next)
+                                                }
+                                            }
                                             timelineEnabled = ratioReturnToTimeline
                                             originalProportions = false
                                         }
@@ -5116,6 +5288,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         ratioLayout = ready
                                         ratioCatalog = visible
                                         ratioEpoch = publishedGallery.epoch
+                                        ratioCatalogueEpoch = publishedGallery.catalogueEpoch
                                     }
                                 )
                             }
@@ -5156,31 +5329,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             readGalleryMediaGrant(context) == grants
                                     }) else null,
                                     onDisplayedSlots = { timelineDisplayed = it },
-                                    header = if (headerScrollsWithGrid) ({
-                                        Box(Modifier.fillMaxWidth().background(DeepBg)) {
-                                            val selecting = batchSelection
-                                            // #556: the selection top bar takes the header's place.
-                                            if (selecting != null && photosSelecting) {
-                                                SamsungSelectionTopBar(
-                                                    count = selecting.count,
-                                                    allSelected = visible.isNotEmpty() &&
-                                                        selecting.count >= visible.size,
-                                                    enabled = !batchOperating,
-                                                    onToggleAll = {
-                                                        val now = batchSelection
-                                                        if (now != null && !batchOperating &&
-                                                            now.isCurrentFor(visible,
-                                                                publishedGallery.epoch,
-                                                                galleryAccessCurrent())) {
-                                                            batchSelection = now.replaced(toggleAll(
-                                                                visible.size, now.uris
-                                                            ) { visible.getOrNull(it)?.uri })
-                                                        }
-                                                    }
-                                                )
-                                            } else galleryHeader()
-                                        }
-                                    }) else null,
+                                    header = if (headerScrollsWithGrid) scrollingPhotosHeader else null,
                                     pinHeader = photosSelecting,
                                     // G zoom ladder (#494): pinch out past three columns
                                     // enters uncropped justified rows; there is no button.
@@ -5201,10 +5350,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             }
                                             ratioReturnToTimeline = true
                                             ratioDayStop = dayStop
+                                            if (albumRoute == null) picturesStartupPrefs.save(dayStop)
                                             originalProportions = true
                                         }
                                     },
-                                    entryDensity = timelineEntryDensity,
+                                    entryDensity = if (albumRoute == null) picturesTimelineDensity else timelineEntryDensity,
+                                    onExplicitDensityChange = if (albumRoute == null) ({ chosen ->
+                                        val next = GalleryZoomStop.forDensity(chosen)
+                                        if (galleryAccessCurrent() && !next.isDayStop()) {
+                                            picturesTimelineDensity = chosen
+                                            picturesStartupPrefs.save(next)
+                                        }
+                                    }) else null,
                                     selectedMediaUris = batchSelection?.takeIf {
                                         it.isCurrentFor(visible, publishedGallery.epoch,
                                             galleryAccessCurrent())
@@ -5289,17 +5446,68 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                         }
                         } // Photos subtree
-                        if (perfA1Probe != null) {
-                            Box(Modifier.fillMaxSize().drawWithContent {
-                                drawContent()
-                                if (perfA1Probe.drawGeneration >= 0 &&
-                                    albumRoute == null && visible.isNotEmpty() &&
-                                    publishedGallery.epoch >= 0L &&
+                        if (perfA1Probe != null && albumRoute == null) {
+                            // The host matrix runs after timing. Its opt-in witness
+                            // records only the first decoded photo in this process.
+                            val matrixEnabled = remember(perfA1Probe) {
+                                perfA1Probe.debugWitness && java.io.File(context.noBackupFilesDir,
+                                    "atlas-pictures-startup-matrix").isFile
+                            }
+                            val matrixFirstDraw = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+                            val photoDraw: (Long) -> Unit = photoDraw@{ epoch ->
+                                // #1045: read in each tile's draw scope, so a warm return
+                                // (onStarted bumps it) redraws retained tile layers.
+                                if (perfA1Probe.drawGeneration < 0) return@photoDraw
+                                if (matrixEnabled && epoch == publishedGallery.epoch &&
+                                    epoch >= 0L && visible.isNotEmpty() &&
                                     publishedGallery.showable(grants) &&
-                                    (publishedGallery.fromCache || perfA1Probe.isWarm)) {
-                                    perfA1Probe.noteDraw(publishedGallery.fromCache)
+                                    matrixFirstDraw.compareAndSet(false, true)) {
+                                    val surface = if (originalProportions && ratioReturnToTimeline) "day"
+                                        else if (!originalProportions && timelineEnabled) "square" else "plain"
+                                    val stop = if (surface == "day") ratioDayStop
+                                        else GalleryZoomStop.forDensity(picturesTimelineDensity)
+                                    perfA1Probe.noteMatrixPhotoDraw(surface, stop.name)
+                                    Log.i("ATLAS_PICTURES_STARTUP",
+                                        "pid=${android.os.Process.myPid()} surface=$surface stop=${stop.name}")
                                 }
-                            }) { perfA1PhotosContent() }
+                                // The probe is installed in every build (#1045); once it has
+                                // reported, a tile draw costs one field read, never the
+                                // grant binder calls below.
+                                if (!perfA1Probe.wantsDraws) return@photoDraw
+                                // Sorting creates a new List even when every row is from
+                                // the same cached, grant-correct publication. Verify
+                                // the source-bound sorted snapshot, not reference
+                                // equality between the rendered list and inventory.
+                                // Hidden/scoped projections require independent source
+                                // proof and must not qualify this cold-start witness.
+                                // Tiles report the grant-fenced publication epoch
+                                // (LocalGalleryPublicationEpoch), not the layout's
+                                // catalogue epoch: after an unchanged, grant-identical
+                                // scan the publication is newer while catalogueEpoch
+                                // stays the cached one, so compare with the publication.
+                                val stableCachedPlan = epoch == publishedGallery.epoch &&
+                                    epoch >= 0L && visible.isNotEmpty() &&
+                                    publishedGallery.showable(grants) &&
+                                    publishedGallery.items === media &&
+                                    matchingSort != null && matchingSort === photosShown &&
+                                    visible === matchingSort &&
+                                    albumRoute == null && !scopedActive && hiddenAlbums.isEmpty() &&
+                                    readGalleryMediaGrant(context) == grants
+                                if (stableCachedPlan || (perfA1Probe.isWarm &&
+                                        epoch == publishedGallery.epoch &&
+                                        publishedGallery.showable(grants))) {
+                                    val cached = stableCachedPlan &&
+                                        (publishedGallery.fromCache ||
+                                            publishedGallery.catalogueEpoch != publishedGallery.epoch)
+                                    perfA1Probe.noteDraw(cached,
+                                        if (cached && !publishedGallery.fromCache)
+                                            publishedGallery.epoch else null)
+                                }
+                            }
+                            CompositionLocalProvider(LocalPerfA1PhotoDraw provides photoDraw,
+                                LocalPerfA1DebugWitness provides perfA1Probe.debugWitness) {
+                                perfA1PhotosContent()
+                            }
                         } else {
                             perfA1PhotosContent() // Hosts without an Activity witness
                         }
@@ -6179,6 +6387,8 @@ private fun GridTilePreview(
 ) {
     val context = LocalContext.current
     val probe = ThumbnailPipeline.probe
+    val photoDraw = LocalPerfA1PhotoDraw.current
+    val sharpLoaded = if (photoDraw != null) remember(request) { mutableStateOf(false) } else null
     val sharpCached = remember(request) {
         request.memoryCacheKey?.let { key ->
             SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(key)) != null
@@ -6221,12 +6431,14 @@ private fun GridTilePreview(
         if (shown != null) {
             val image = remember(shown) { shown.asImageBitmap() }
             Image(image, contentDescription = null, contentScale = scale,
-                modifier = Modifier.matchParentSize())
+                modifier = Modifier.matchParentSize().photoDrawModifier(photoDraw, publicationEpoch))
         }
         if (showSharp) {
             AsyncImage(model = request, contentDescription = media.name,
-                contentScale = scale, modifier = Modifier.matchParentSize(),
+                contentScale = scale, modifier = Modifier.matchParentSize()
+                    .photoDrawModifier(photoDraw, publicationEpoch) { sharpLoaded?.value == true },
                 onState = { state ->
+                    sharpLoaded?.value = state is AsyncImagePainter.State.Success
                     probe?.record(media.uri, isMicroLayer = false, hasImage = state.painter != null)
                     if (state is AsyncImagePainter.State.Success) {
                         val image = state.result.image

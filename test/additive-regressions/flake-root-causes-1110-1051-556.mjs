@@ -13,11 +13,25 @@ const shell = readFileSync(join(root, 'scripts/ci_android_upgrade_emulator.sh'),
 const album = readFileSync(join(root,
   'app/src/androidTest/java/nl/atlas/gallery/featuregrid/OriginalProportionsAlbumJourneyTest.kt'), 'utf8');
 
+// These shell functions close on an unindented brace. Do not slice through
+// subsequent top-level commands or depend on a descriptive benchmark comment.
+function shellFunctionEnd(name) {
+  const start = shell.indexOf('\n' + name + '() {\n');
+  assert.ok(start >= 0, 'missing shell function: ' + name);
+  const end = shell.indexOf('\n}\n', start);
+  assert.ok(end > start, 'missing closing brace: ' + name);
+  return end + 3;
+}
+
 test('error dialogs are off and the launcher record is printed before any install or test', () => {
   const guard = shell.indexOf('\nlauncher_anr_guard_1110\n');
   assert.ok(guard > 0, 'guard is called');
   assert.ok(guard < shell.indexOf('adb install -r "$BASE"'), 'before the first install');
   assert.ok(guard < shell.indexOf(':app:connectedDebugAndroidTest "${shard_args[@]}"'), 'before the suite');
+  // The independent scale arm must also run the guard before installing an APK.
+  const scale = shell.slice(shell.indexOf('# Standalone scale arm:'), guard);
+  const scaleGuard = scale.indexOf('\n  launcher_anr_guard_1110\n');
+  assert.ok(scaleGuard >= 0 && scaleGuard < scale.indexOf('adb install -r "$NEW"'));
   assert.match(shell, /settings put global hide_error_dialogs 1/);
   assert.match(shell, /logcat -b events -d[\s\S]*?am_anr/);
   // The launcher's render-context crash (ReferenceQueueDaemon) is an am_crash, not an ANR.
@@ -28,7 +42,7 @@ test('error dialogs are off and the launcher record is printed before any instal
 
 test('the launcher guard only reports and restarts: it can never fail or skip the suite', () => {
   const start = shell.indexOf('launcher_anr_report_1110() {');
-  const body = shell.slice(start, shell.indexOf('\nlauncher_anr_guard_1110\n', start));
+  const body = shell.slice(start, shellFunctionEnd('launcher_anr_guard_1110'));
   assert.doesNotMatch(body, /::error::|exit 1|return 1/);
   assert.match(body, /am force-stop com\.android\.launcher3/);
 });
@@ -46,11 +60,8 @@ test('the launcher record keeps every command\'s full output, stderr and exit st
 });
 
 // The predicate is run for real, on lines copied from hosted run logs (job 137345187407).
-const predicateStart = shell.indexOf('perf_a1_read_fatal_events() {');
-const predicateEnd = shell.indexOf('run_perf_a1_cached_frame() (', predicateStart);
-assert.ok(predicateStart >= 0, 'fatal-event predicate exists');
-assert.ok(predicateEnd > predicateStart, 'cached-frame function follows predicate');
-const predicate = shell.slice(predicateStart, predicateEnd);
+const predicate = shell.slice(shell.indexOf('perf_a1_read_fatal_events() {'),
+  shellFunctionEnd('perf_a1_reporter_stall'));
 const diag = (pid, choreo, metric, extra = {}) => {
   const f = { eligible_draws: 1, cached_draws: 1, choreo_cb: choreo, metric_cb: metric, ledger: 1,
     max_ledger: 1, evicted: 0, exact: 0, metric_dropped: 0, delta_seen: 1,
@@ -139,6 +150,11 @@ test('PERF-A1A: the retry is bounded, recorded in full, and never a latency', ()
   const record = shell.indexOf('attempt_file="ui-evidence/diag-1051-perf-a1-attempt-');
   assert.ok(record > 0 && record < shell.indexOf('if stall_reason='), 'the full attempt record is written before the decision');
   assert.match(shell, /printf '%s\\n' "\$capture"\n\s+\} >"\$attempt_file" \|\| true\n\s+perf_a1_read_fatal_events "\$pid" "\$pkg" "\$attempt_file"/);
+  const freshRetry = shell.indexOf('echo "ATLAS_PERF_A1 invalid_attempt index=$i');
+  const rawProcess = shell.indexOf('diag_full_1110 "$attempt_file" "main log, this process"');
+  const rawExit = shell.indexOf('diag_full_1110 "$attempt_file" "ATLAS exit-info"');
+  assert.ok(record < rawProcess && rawProcess < rawExit && rawExit < freshRetry,
+    'fresh-before-cached retries must retain raw PID evidence before clearing logcat');
   const loop = shell.slice(shell.indexOf('run_perf_a1_cached_frame() ('));
   assert.doesNotMatch(loop.slice(loop.indexOf('attempt_file=')), /logcat -b events[^\n]*2>\/dev\/null/, 'no silent events read in the decision');
   // Still five exact-match samples, each in its own process, and a third miss is red.
@@ -255,7 +271,7 @@ function runGuard(adbBody) {
   mkdirSync(join(dir, 'bin'));
   writeFileSync(join(dir, 'bin', 'adb'), '#!/bin/bash\n' + adbBody + '\n', { mode: 0o755 });
   const start = shell.indexOf('ANR_DIALOG=""');
-  const body = shell.slice(start, shell.indexOf('\nlauncher_anr_guard_1110\n', start));
+  const body = shell.slice(start, shellFunctionEnd('launcher_anr_guard_1110'));
   const r = spawnSync('bash', ['-euo', 'pipefail', '-c', `
 SHARD_INDEX=7
 launcher_anr_report_1110() { :; }

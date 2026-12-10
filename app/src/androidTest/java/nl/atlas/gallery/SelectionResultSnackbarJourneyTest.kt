@@ -87,6 +87,7 @@ abstract class SelectionResultActivityJourney(private val dark: Boolean) {
     private val compose = createAndroidComposeRule<MainActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
         .around(SelectionResultNightModeRule(dark))
+        .around(PicturesTestStopRule("SMALL"))
         .around(fixtures)
         .around(compose)
 

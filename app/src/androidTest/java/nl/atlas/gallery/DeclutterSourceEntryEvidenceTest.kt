@@ -161,6 +161,7 @@ class DeclutterSourceEntryJourneyTest {
     private val fixtures = EntryFixtures()
     private val compose = createAndroidComposeRule<MainActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(fixtures)
+        .around(PicturesTestStopRule("SMALL"))
         .around(KeyboardRule(TestKeyboard.None)).around(compose)
 
     private fun systemBack() {

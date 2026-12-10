@@ -487,7 +487,7 @@ class PeopleVisualResumeRetentionTest {
 
     private fun assertLibraryReadable(label: String) {
         compose.onNodeWithTag("atlas-nav-photos").performClick()
-        compose.awaitThat("$label Photos grid", timeoutMs = 60_000L) { has("atlas-timeline-grid") }
+        compose.awaitThat("$label Photos grid", timeoutMs = 60_000L) { has("atlas-timeline-grid") || has("atlas-ratio-gallery") }
         compose.onNodeWithTag("atlas-first-scan").assertDoesNotExist()
         compose.openAlbumsSection()
         compose.awaitThat("$label Albums first frame", timeoutMs = 60_000L) { has("atlas-album-card") }

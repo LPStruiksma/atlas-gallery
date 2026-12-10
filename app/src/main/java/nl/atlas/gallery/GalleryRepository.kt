@@ -480,6 +480,26 @@ class GalleryRepository(private val context: Context) {
         if (index < 0 || isNull(index)) fallback else getString(index)
 }
 
+/**
+ * Keep a completed, same-scope catalogue's identity across a no-op provider
+ * refresh. The scanner already reuses unchanged record objects; comparing
+ * references is O(n) off the Compose path and rejects even one changed row.
+ * Epoch/provenance still advance independently. A different grant NEVER reuses
+ * the old source, including selected-photo grant transitions.
+ */
+internal fun retainUnchangedGalleryCatalogue(
+    previous: GalleryPublishedInventory,
+    scanned: List<MediaRecord>,
+    grant: GalleryMediaGrant
+): List<MediaRecord> {
+    if (!grant.hasAny || previous.observedGrant != grant ||
+        previous.items.size != scanned.size) return scanned
+    for (index in scanned.indices) {
+        if (previous.items[index] !== scanned[index]) return scanned
+    }
+    return previous.items
+}
+
 private const val V4_NOT_LINKED = "No V4 live export linked"
 private const val V4_LINKED = "V4 live export linked"
 
@@ -737,6 +757,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
      */
     private fun loadCachedInventory() {
         cachedInventoryLoad = viewModelScope.launch {
+            val cacheReadStarted = android.os.SystemClock.elapsedRealtimeNanos()
+            android.util.Log.i("ATLAS_PICTURES_PHASE",
+                "pid=${android.os.Process.myPid()} phase=cache_read_start uptime_ns=$cacheReadStarted")
             val cached = try {
                 withContext(Dispatchers.IO) {
                     val readContext = currentCoroutineContext()
@@ -744,7 +767,13 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) { null } ?: return@launch
+            } catch (failure: Exception) {
+                android.util.Log.e("ATLAS_PICTURES_PHASE", "phase=cache_read_failed", failure)
+                null
+            }
+            android.util.Log.i("ATLAS_PICTURES_PHASE",
+                "pid=${android.os.Process.myPid()} phase=cache_read_end uptime_ns=${android.os.SystemClock.elapsedRealtimeNanos()} elapsed_ms=${(android.os.SystemClock.elapsedRealtimeNanos() - cacheReadStarted) / 1_000_000L} found=${cached != null}")
+            if (cached == null) return@launch
             val current = _publishedInventory.value
             val liveGrant = readGalleryMediaGrant(getApplication<Application>())
             if (mayShowCachedGalleryInventory(current, liveGrant, mediaAccessRevoked,
@@ -966,8 +995,12 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                     }
                 }
                 cachedCheckpoint = null
-                val scan = withContext(Dispatchers.IO) {
+                // Snapshot the authorized catalogue before the IO work, then
+                // compare scanned record identities off the UI thread.
+                val previousPublication = _publishedInventory.value
+                val scanAndInventory = withContext(Dispatchers.IO) {
                     val scanContext = currentCoroutineContext()
+                    picturesScanTestBoundary(ticket)
                     val resumed = resumeFrom?.let { checkpoint ->
                         try {
                             repo.loadSinceCheckpoint(shownAtStart, checkpoint,
@@ -980,12 +1013,18 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                             null
                         }
                     }
-                    resumed ?: repo.loadWithCheckpoint(providerCancellation, shownAtStart,
+                    val scan = resumed ?: repo.loadWithCheckpoint(
+                        providerCancellation, shownAtStart,
                         allowTrailingChanges = followsUp) {
                         scanContext.ensureActive()
                     }
+                    val inventory = retainUnchangedGalleryCatalogue(
+                        previousPublication, scan.items, observedGrantAtStart)
+                    scan to inventory
                 }
-                val inventory = scan.items
+                val (scan, candidateInventory) = scanAndInventory
+                val inventory = if (_publishedInventory.value === previousPublication)
+                    candidateInventory else scan.items
                 // We are back on the owning main dispatcher. There is no
                 // suspension between the latest-request check and the atomic
                 // epoch+catalog publication. A request queued while IO ran
@@ -1006,7 +1045,12 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
                             versionAtStart, changeVersionAtPublication,
                             changesFollowAsDelta = followsUp)) {
                         _publishedInventory.value = GalleryPublishedInventory(
-                            ticket, inventory, observedGrantAtStart
+                            ticket, inventory, observedGrantAtStart,
+                            catalogueEpoch = if (inventory === previousPublication.items &&
+                                observedGrantAtStart == previousPublication.observedGrant &&
+                                observedGrantAtStart.hasAny &&
+                                _publishedInventory.value === previousPublication)
+                                previousPublication.catalogueEpoch else ticket
                         )
                         publishedCheckpoint = scan.checkpoint
                         // #676: a change during the scan (observed, or seen as

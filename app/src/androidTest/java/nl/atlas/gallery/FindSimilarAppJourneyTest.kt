@@ -41,13 +41,12 @@ class FindSimilarAppJourneyTest {
     // Grant + insert BEFORE the Activity launches, delete after it finishes.
     @get:Rule val chain: RuleChain = RuleChain.outerRule(fixtures).around(compose)
 
-    // Photos opens on the timeline (atlas-timeline-media-<id>); the plain grid
-    // tags atlas-grid-media-<id>-photo. Tags on a clickable tile are merged
-    // away, so both are looked up in the unmerged tree.
+    // Pictures may open into real-shape rows or a saved square stop.
+    // Tags on clickable tiles are looked up in the unmerged tree.
     private val gridPhoto = SemanticsMatcher("a photo tile") { node ->
         node.config.getOrNull(SemanticsProperties.TestTag)?.let {
             it.startsWith("atlas-timeline-media-") ||
-                (it.startsWith("atlas-grid-media-") && it.endsWith("-photo"))
+                ((it.startsWith("atlas-grid-media-") || it.startsWith("atlas-ratio-media-")) && it.endsWith("-photo"))
         } == true
     }
 
