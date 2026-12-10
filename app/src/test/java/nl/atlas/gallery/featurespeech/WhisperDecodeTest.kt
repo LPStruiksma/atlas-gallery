@@ -62,6 +62,19 @@ class WhisperDecodeTest {
         }
     }
 
+    @Test fun negativeInfinityCannotWinArgmaxWithoutAValidCandidate() {
+        // A model that supplies only -Infinity logits has no usable token;
+        // it must not silently choose token 0 / EOS as a fake success.
+        try {
+            greedy().decode(SpeechLanguage.EN) { _, _ ->
+                FloatArray(10) { Float.NEGATIVE_INFINITY }
+            }
+            fail("negative-infinity-only logits accepted")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message!!.contains("no finite unsuppressed logit"))
+        }
+    }
+
     @Test fun invalidLogitsFailRatherThanReturnPartialText() {
         try {
             greedy().decode(SpeechLanguage.NL) { _, _ -> FloatArray(10) { Float.NaN } }
