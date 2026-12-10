@@ -237,6 +237,7 @@ class SelectionModeJourneyTest {
         compose.onNodeWithTag("atlas-timeline-media-${ids[1]}").assertExists()
         compose.onNodeWithTag("atlas-timeline-media-${ids[2]}").assertIsSelected()
         saveUiEvidence("selection-959-drag-held.png")
+        compose.onNodeWithTag("pictures-atlas-months").assertDoesNotExist()
         compose.onNodeWithTag("atlas-timeline-grid").performTouchInput {
             val start = from + Offset(1f, 0f)
             val steps = 12
@@ -249,6 +250,7 @@ class SelectionModeJourneyTest {
         waitFor(hasTestTag("atlas-selection-count") and hasText("6 selected"))
         compose.waitForIdle()
         saveUiEvidence("selection-959-drag-range.png")
+        compose.onNodeWithTag("pictures-atlas-months").assertDoesNotExist()
         fun assertTile(id: Long, selected: Boolean) {
             val tag = "atlas-timeline-media-$id"
             compose.onNodeWithTag("atlas-timeline-grid").performScrollToNode(hasTestTag(tag))

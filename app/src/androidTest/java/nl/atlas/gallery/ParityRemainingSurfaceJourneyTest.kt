@@ -5,6 +5,8 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasTestTag
@@ -54,13 +56,42 @@ abstract class ParityRemainingSurfaceJourney(private val dark: Boolean) {
         compose.waitUntil(10_000L) { prefs.getString("photos.zoom.v1", null) == expected }
     }
 
+    /**
+     * Pinch on the Pictures start stop (#1439: MEDIUM real-shape rows) until [reached].
+     * The six synthetic fixtures are still being
+     * published when the grid first appears (7-11 ATLAS_SCAN tickets in the ~2 s after
+     * launch), and `galleryPinchLadder` is `pointerInput(ready)`: each republish restarts
+     * the detector and drops a pinch in flight, leaving the grid at its start stop. #1664 shard 1
+     * (PR run 48247632243, dispatch 48247676756): the last ticket at +2.5 s, then 60 s of
+     * '4 columns'; the rerun finished 1.1 s after its last ticket and passed. A lost pinch
+     * is retried only while the grid is still exactly at its start stop; any other state, or
+     * three lost pinches, fails with the grid state in the message.
+     */
+    private fun pinchUntil(what: String, gesture: TouchInjectionScope.() -> Unit, reached: () -> Boolean) {
+        for (attempt in 1..3) {
+            compose.onNodeWithTag(PICTURES_START_TAG).performTouchInput(gesture)
+            try {
+                compose.waitUntil(if (attempt == 3) 30_000L else 10_000L) { reached() }
+                return
+            } catch (lost: ComposeTimeoutException) {
+                val state = compose.onAllNodesWithTag(PICTURES_START_TAG).fetchSemanticsNodes()
+                    .firstOrNull()?.config?.getOrNull(SemanticsProperties.StateDescription)
+                android.util.Log.w("ATLAS_PARITY24", "pinch $attempt for $what lost; grid state=$state")
+                if (attempt == 3 || state != PICTURES_START_STATE) {
+                    throw AssertionError("pinch $attempt never reached $what; grid state=$state", lost)
+                }
+            }
+        }
+    }
+
     @Test fun photosLargeZoomPaired() {
         compose.waitForNode(hasText("photos & videos", substring = true))
         // #375: the header text can render before the tagged grid is composed.
-        compose.waitForNode(hasTestTag("atlas-ratio-gallery"))
-        val grid = compose.onNodeWithTag("atlas-ratio-gallery")
-        grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Medium rows, real shape"))
-        grid.performTouchInput {
+        compose.waitForNode(hasTestTag(PICTURES_START_TAG))
+        val grid = compose.onNodeWithTag(PICTURES_START_TAG)
+        grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, PICTURES_START_STATE))
+        // BRAND-L8 (#661): the LARGE stop is real-shape day rows, not 3 square columns.
+        pinchUntil("the Large real-shape rows", {
             pinch(
                 start0 = center - Offset(75f, 0f),
                 end0 = center - Offset(112.5f, 0f),
@@ -68,9 +99,7 @@ abstract class ParityRemainingSurfaceJourney(private val dark: Boolean) {
                 end1 = center + Offset(112.5f, 0f),
                 durationMillis = 400L
             )
-        }
-        // BRAND-L8 (#661): the LARGE stop is real-shape day rows, not 3 square columns.
-        compose.waitUntil(30_000L) {
+        }) {
             compose.onAllNodesWithTag("atlas-ratio-gallery").fetchSemanticsNodes().any {
                 it.config.getOrNull(SemanticsProperties.StateDescription) == "Large rows, real shape"
             }
@@ -86,10 +115,10 @@ abstract class ParityRemainingSurfaceJourney(private val dark: Boolean) {
     @Test fun photosOriginalRatioPaired() {
         compose.waitForNode(hasText("photos & videos", substring = true))
         // #375: the header text can render before the tagged grid is composed.
-        compose.waitForNode(hasTestTag("atlas-ratio-gallery"))
-        val grid = compose.onNodeWithTag("atlas-ratio-gallery")
-        grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Medium rows, real shape"))
-        grid.performTouchInput {
+        compose.waitForNode(hasTestTag(PICTURES_START_TAG))
+        val grid = compose.onNodeWithTag(PICTURES_START_TAG)
+        grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, PICTURES_START_STATE))
+        pinchUntil("the original-ratio gallery", {
             val reach = width * 0.4f
             pinch(
                 start0 = center - Offset(40f, 0f),
@@ -98,9 +127,7 @@ abstract class ParityRemainingSurfaceJourney(private val dark: Boolean) {
                 end1 = center + Offset(reach, 0f),
                 durationMillis = 400L
             )
-        }
-        compose.waitForNode(hasTestTag("atlas-ratio-gallery"))
-        compose.waitUntil(30_000L) {
+        }) {
             compose.onAllNodesWithTag("atlas-ratio-gallery").fetchSemanticsNodes().any {
                 it.config.getOrNull(SemanticsProperties.StateDescription) == "One photo per row, real shape"
             }
@@ -110,6 +137,10 @@ abstract class ParityRemainingSurfaceJourney(private val dark: Boolean) {
         saveUiEvidence("parity-24-original-ratio-$mode.png")
     }
 }
+
+// #1439: Pictures cold start opens on MEDIUM real-shape day rows.
+private const val PICTURES_START_TAG = "atlas-ratio-gallery"
+private const val PICTURES_START_STATE = "Medium rows, real shape"
 
 private class RemainingNightModeRule(private val dark: Boolean) : TestRule {
     override fun apply(base: Statement, description: Description): Statement =

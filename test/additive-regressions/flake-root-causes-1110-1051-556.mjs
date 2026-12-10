@@ -235,11 +235,11 @@ test('#968: one display for the suite; the rule changes it only when it must, an
   assert.ok(set > 0 && set < suite && suite < reset);
   assert.match(script, /adb shell wm size 1080x2340 && adb shell wm density 450/);
   // A display that did not take is said out loud, with the commands' own output.
-  // Extract only the definition, not later host setup or executable commands.
-  const fnStart = script.indexOf('s24_display_968() {');
-  const fnEnd = script.indexOf('\n}\n', fnStart);
-  assert.ok(fnStart >= 0 && fnEnd > fnStart && fnEnd < set);
-  const fn = script.slice(fnStart, fnEnd + 2);
+  const displayFunctionStart = script.indexOf('s24_display_968() {');
+  const displayFunctionEnd = script.indexOf('\n# #1354: observe the exact JUnit order', displayFunctionStart);
+  assert.ok(displayFunctionStart >= 0 && displayFunctionEnd > displayFunctionStart,
+    'extract only the #968 display function; #1354 startup instrumentation has separate shard dependencies');
+  const fn = script.slice(displayFunctionStart, displayFunctionEnd);
   const dir = mkdtempSync(join(tmpdir(), 'atlas-968-display-'));
   mkdirSync(join(dir, 'bin'));
   const stub = (body) => writeFileSync(join(dir, 'bin', 'adb'), '#!/bin/bash\n' + body + '\n', { mode: 0o755 });

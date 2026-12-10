@@ -90,6 +90,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.ExperimentalTextApi
 import nl.atlas.gallery.R
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -195,16 +197,24 @@ internal val lightGalleryColors = lightColorScheme(
     surfaceContainerHighest = AtlasTokens.Colors.Light.Surface
 )
 
-// The two bundled variable TTF files provide the requested 700/800 and 400/500/600
-// optical weights. Android's font resolver selects their wght axis per FontWeight.
+// The two bundled variable TTFs each carry several weights. Bind the variable
+// wght axis explicitly to each declared weight rather than depending on the
+// platform resolver to choose an instance from a shared resource file.
+@OptIn(ExperimentalTextApi::class)
 private val funnelDisplay = FontFamily(
-    Font(R.font.funnel_display, weight = FontWeight.Bold),
-    Font(R.font.funnel_display, weight = FontWeight.ExtraBold)
+    Font(R.font.funnel_display, weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    Font(R.font.funnel_display, weight = FontWeight.ExtraBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(800)))
 )
+@OptIn(ExperimentalTextApi::class)
 private val funnelSans = FontFamily(
-    Font(R.font.funnel_sans, weight = FontWeight.Normal),
-    Font(R.font.funnel_sans, weight = FontWeight.Medium),
-    Font(R.font.funnel_sans, weight = FontWeight.SemiBold)
+    Font(R.font.funnel_sans, weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.funnel_sans, weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.funnel_sans, weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600)))
 )
 
 private fun lapisTypography(dark: Boolean): Typography {
@@ -304,6 +314,34 @@ fun AtlasDarkRoute(
         Surface(
             Modifier.fillMaxSize(),
             color = pageColor,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            content = content
+        )
+    }
+}
+
+/**
+ * DETAILS-TAPS (#1653): an album page opened from inside [AtlasDarkRoute] (the
+ * viewer's Details) follows the phone's light/dark setting again, as every other
+ * album page does. [darkBars] keeps the bars dark while a viewer is shown above
+ * it. Leaving it restores the surrounding route's bar icons.
+ */
+@Composable
+fun AtlasPhoneThemeLayer(
+    phoneDark: Boolean,
+    darkBars: Boolean = phoneDark,
+    content: @Composable () -> Unit
+) {
+    val outerDark = LocalAtlasDark.current
+    val view = LocalView.current
+    DisposableEffect(view, darkBars, outerDark) {
+        setSystemBarIcons(view, darkBars)
+        onDispose { setSystemBarIcons(view, outerDark) }
+    }
+    AtlasGalleryTheme(dark = phoneDark) {
+        Surface(
+            Modifier.fillMaxSize(),
+            color = AtlasPageColor,
             contentColor = MaterialTheme.colorScheme.onBackground,
             content = content
         )

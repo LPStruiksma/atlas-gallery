@@ -1262,6 +1262,7 @@ internal fun PhotoDnaRoute(
     verifying: Boolean,
     onBack: () -> Unit,
     onOpenPhoto: (String) -> Unit,
+    onDeclutterSource: (String, List<MediaRecord>) -> Unit = { _, _ -> },
     onReviewRequested: (CurationReviewRequest) -> Unit,
     modifier: Modifier = Modifier,
     accessible: Boolean = true,
@@ -1415,6 +1416,12 @@ internal fun PhotoDnaRoute(
                     }
                 },
                 onReviewRequested = { if (!verifying) onReviewRequested(it) },
+                onDeclutterSource = { sourceId, uris ->
+                    val records = uris.mapNotNull { shown.records[it] }
+                    if (!verifying && records.size == uris.size && records.isNotEmpty()) {
+                        onDeclutterSource("${shown.plan.scopeEpoch}:$sourceId", records)
+                    }
+                },
                 // A visual pair opens exactly its two photos; it never stages anything.
                 onComparePair = { onComparePhotos(it.left.uri, it.right.uri) },
                 listState = listState,
