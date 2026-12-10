@@ -169,6 +169,40 @@ class ScopedSearchTest {
         ))
     }
 
+    @Test fun combinedPeopleAlbumAndDateFiltersKeepOnlyTheSharedPhoto() {
+        val both = photo(801, "Pictures/Holiday/", "shared.jpg")
+        val aliceOnly = photo(802, "Pictures/Holiday/", "alice.jpg")
+        val bobOnly = photo(803, "Pictures/Holiday/", "bob.jpg")
+        val wrongAlbum = photo(804, "Pictures/Other/", "shared-elsewhere.jpg")
+        val outside = photo(805, "Pictures/Holiday/", "outside.jpg")
+        val screen = listOf(bobOnly, wrongAlbum, both, aliceOnly)
+        val library = screen + outside
+        val alice = PersonEntry(1L, "Alice", setOf(
+            both.absolutePath, aliceOnly.absolutePath, wrongAlbum.absolutePath))
+        val bob = PersonEntry(2L, "Bob", setOf(
+            both.absolutePath, bobOnly.absolutePath, wrongAlbum.absolutePath))
+        val base = LocalSearchFacets(
+            confirmedPersonIds = setOf(1L, 2L),
+            albumPaths = setOf("Pictures/Holiday/"),
+            dateWindow = SearchDateWindow(1L, 200L)
+        )
+
+        // Together means the intersection of both verified identities.
+        assertEquals(listOf(both), scopedMediaMatches(
+            screen, library, listOf(alice, bob), "", facets = base))
+        // Either widens only the selected People dimension, not the album or screen.
+        assertEquals(listOf(bobOnly, both, aliceOnly), scopedMediaMatches(
+            screen, library, listOf(alice, bob), "",
+            facets = base.copy(
+                confirmedPersonIds = emptySet(),
+                anyConfirmedPersonIds = setOf(1L, 2L)
+            )))
+        // Removing the date chip does not erase the album or People choices.
+        assertEquals(listOf(both), scopedMediaMatches(
+            screen, library, listOf(alice, bob), "",
+            facets = base.clearDateFilter()))
+    }
+
     @Test fun unknownNativeSelectionDoesNotExpandIntoLibraryResults() {
         val screenItem = photo(601, "Pictures/Shared/", "screen.jpg")
         val libraryItem = photo(602, "Pictures/Shared/", "library.jpg")
