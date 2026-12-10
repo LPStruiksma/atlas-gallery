@@ -2179,6 +2179,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var declutterSourceSort by remember { mutableStateOf("source-order") }
     var declutterPersistentScope by remember { mutableStateOf<String?>(null) }
     var trashPreflightPending by remember { mutableStateOf(false) }
+    var declutterTrashError by remember { mutableStateOf<String?>(null) }
+    // The owner deck and exact submitted rows survive until the OS result.
+    // A forced exit never transfers that result to a new review.
+    var pendingDeclutterTrash by remember {
+        mutableStateOf<DeclutterTrashOwner?>(null, referentialEqualityPolicy())
+    }
+    var completedDeclutterBatch by remember { mutableStateOf<List<MediaRecord>?>(null) }
     val atlasScope = rememberCoroutineScope()
     // ORG-2 (#1568): albums are lists in the ledger; folders stay files. The
     // snapshot is fenced to the publication on screen before any record is shown.
@@ -2201,6 +2208,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         declutterSourceSort = "source-order"
         declutterPersistentScope = null
         trashPreflightPending = false
+        declutterTrashError = null
+        completedDeclutterBatch = null
     }
     fun openDeclutter(
         label: String,
@@ -2284,10 +2293,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val trashLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
+        val owner = pendingDeclutterTrash
+        pendingDeclutterTrash = null
         if (result.resultCode == Activity.RESULT_OK) {
-            closeDeclutter()
-            // Unlike ACTION_EDIT, a successful MediaStore trash request
-            // completes the operation before returning to ATLAS.
+            if (owner != null &&
+                owner.isCurrent(declutterItems, grants, readGalleryMediaGrant(context))) {
+                completedDeclutterBatch = owner.batch
+            }
+            // Refresh inventory after each successful bounded request; the
+            // live review owns its frozen deck until the final round.
             vm.refresh()
             Toast.makeText(context, "Moved selected items to Android Trash",
                 Toast.LENGTH_LONG).show()
@@ -3734,7 +3748,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             DeclutterScreen(
                 folder = folderForReview,
                 deck = itemsForReview,
-                verifying = trashPreflightPending,
+                validationError = declutterTrashError,
+                verifying = trashPreflightPending || pendingDeclutterTrash != null || completedDeclutterBatch != null,
+                completedBatch = completedDeclutterBatch,
+                onBatchConsumed = { finished ->
+                    completedDeclutterBatch = null
+                    if (finished) closeDeclutter()
+                },
                 scopeKey = scopeForReview,
                 keepStore = remember {
                     SharedPreferencesDeclutterKeepStore(
@@ -3751,49 +3771,61 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     tab = 3
                 },
                 onTrashRequest = { selected ->
-                    // A left swipe NEVER deletes. Only after ATLAS's review
-                    // and explicit confirm does Android show its own approval.
+                    declutterTrashError = null
+                    // A left swipe NEVER deletes. Counted Delete requests only Android's approval.
                     if (Build.VERSION.SDK_INT < 30) {
                         Toast.makeText(context,
                             "Android Trash requires Android 11 or newer",
                             Toast.LENGTH_LONG).show()
-                    } else if (selected.isEmpty() || selected.size > 200 ||
+                    } else if (selected.isEmpty() || selected.size > DECLUTTER_TRASH_BATCH_SIZE ||
+                        selected.distinctBy { it.uri }.size != selected.size ||
                         selected.any { Uri.parse(it.uri).authority != MediaStore.AUTHORITY }) {
                         Toast.makeText(context,
                             "Cannot prepare a bounded, valid MediaStore Trash request",
                             Toast.LENGTH_LONG).show()
-                    } else if (!trashPreflightPending) {
+                    } else if (!trashPreflightPending && pendingDeclutterTrash == null &&
+                        completedDeclutterBatch == null && galleryAccessCurrent()) {
                         // A photo can change AFTER it was reviewed. Validate
                         // only the staged MediaStore entries off main thread.
                         trashPreflightPending = true
+                        val grantAtStart = grants
+                        val batch = selected.toList()
+                        val owner = DeclutterTrashOwner(itemsForReview, batch, grantAtStart)
                         atlasScope.launch {
                             try {
                                 val unchanged = withContext(Dispatchers.IO) {
                                     DeclutterTrashPreflight.unchanged(
-                                        context.contentResolver, selected)
+                                        context.contentResolver, batch)
                                 }
                                 if (declutterFolder != folderForReview ||
-                                    declutterItems !== itemsForReview) {
+                                    !owner.isCurrent(declutterItems, grants, readGalleryMediaGrant(context)) ||
+                                    !galleryAccessCurrent()) {
                                     // Prevent an old async review from launching
                                     // OS Trash after navigation to a new deck.
                                     return@launch
                                 }
                                 if (!unchanged) {
-                                    Toast.makeText(context,
-                                        "Selected files changed or became inaccessible. " +
-                                        "Restart the folder review; nothing was trashed.",
-                                        Toast.LENGTH_LONG).show()
+                                    val reason = "Selected files changed or became inaccessible. " +
+                                        "Restart the folder review; nothing was trashed."
+                                    declutterTrashError = reason
+                                    Log.w("ATLAS_DECLUTTER", reason)
+                                    Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
                                     return@launch
                                 }
                                 val request = MediaStore.createTrashRequest(
                                     context.contentResolver,
-                                    selected.map { Uri.parse(it.uri) },
+                                    batch.map { Uri.parse(it.uri) },
                                     true
                                 )
+                                pendingDeclutterTrash = owner
                                 trashLauncher.launch(
                                     IntentSenderRequest.Builder(request.intentSender).build()
                                 )
-                            } catch (_: Exception) {
+                            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                                throw cancel
+                            } catch (failure: Exception) {
+                                if (pendingDeclutterTrash === owner) pendingDeclutterTrash = null
+                                Log.w("ATLAS_DECLUTTER", "Trash validation or launch failed", failure)
                                 Toast.makeText(context,
                                     "Couldn't verify selected files. Nothing was trashed.",
                                     Toast.LENGTH_LONG).show()
@@ -4986,7 +5018,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 val attempts = diagnostics?.lineSequence()
                                     ?.firstOrNull { it.startsWith("Background people attempts: ") }
                                     ?.substringAfter(": ")?.toIntOrNull()
-                                SpeedTestRunner(context, media, searchGrant, discoveryHost,
+                                SpeedTestRunner(context.applicationContext, media, searchGrant, discoveryHost,
                                     peopleWorkAttempts = attempts)
                                     .run(progress, stop) + (diagnostics?.let { "\n" + it } ?: "")
                             },
