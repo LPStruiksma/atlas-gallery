@@ -192,7 +192,8 @@ test('#1834 openReview reuses an active review before any navigation and retains
   assert.match(route, /compose\.awaitThat\("Unknown review or actionable People tile"\)/);
   assert.match(route, /if \(!reviewActive\(\)\) openPeople\(\)/);
   assert.match(route, /if \(!reviewActive\(\)\) \{\s*compose\.tap/);
-  assert.match(route, /compose\.tap\(hasTestTag\("atlas-people-unnamed"\)\) \{ reviewActive\(\) \}/);
+  assert.match(route, /compose\.tap\(tile\) \{ reviewActive\(\) \}/);
+  assert.match(route, /val tile = hasTestTag\("atlas-people-unnamed"\) and hasClickAction\(\)/);
   assert.doesNotMatch(route, /hideKeyboard|sendKeyDownUpSync|performClick/);
   assert.match(route, /reviewRouteDiagnostics\(\)/);
   assert.match(route, /failure\.stackTraceToString\(\)/);
