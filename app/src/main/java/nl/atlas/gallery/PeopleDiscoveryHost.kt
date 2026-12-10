@@ -506,6 +506,9 @@ internal interface PeopleOptInMemory {
     }
 }
 
+/** #1802: Details People reads log their full exception under this tag (R-SAFE-05). */
+private const val PEOPLE_DETAILS_TAG = "AtlasPeople"
+
 /**
  * The native person album: the permission-gated gallery list, in its own
  * order, narrowed to [authorizedUris] (photos the host resolved through the
@@ -2742,18 +2745,55 @@ internal class PeopleDiscoveryHost(
             scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
         } ?: return null
         if (!scopeCurrent(s.epoch)) return null
-        if (photo.isVideo) return emptyList()
-        // Same projection as the catalogue publication (rememberPeopleDiscovery).
-        val key = try { photo.toFaceVisibleMedia(editorRevision = 0L).toDurableFaceKey() }
-            catch (_: IllegalArgumentException) { return emptyList() }
-            catch (_: IllegalStateException) { return emptyList() }
-        val uri = try { s.directory.authorizedUri(key) } catch (_: SecurityException) { null }
-        if (uri != photo.uri) return emptyList()
-        val faces = try { store.photoFaces(s.epoch, key.canonicalMediaKey, key.sourceRevision) }
-            catch (_: SQLException) { return emptyList() }
+        // #1802: videos too. Their faces are stored per keyframe; the store
+        // folds them into one circle per person or group.
+        val key = detailsFaceKey(s, photo) ?: return emptyList()
+        val faces = try {
+            store.photoFaces(s.epoch, key.canonicalMediaKey, key.sourceRevision,
+                includeVideoFrames = photo.isVideo)
+        } catch (failure: SQLException) {
+            Log.w(PEOPLE_DETAILS_TAG, "Details People read failed for one medium", failure)
+            return emptyList()
+        }
         // #580: a face grouping added to a named person already reads as that
         // person here (the store keeps the match with its membership row).
         return photoPeopleOf(s.epoch, faces).takeIf { scopeCurrent(s.epoch) }
+    }
+
+    /**
+     * #1802: whether the face scan has looked at [photo] yet. True when it
+     * cannot tell (scope gone, People off, a medium the scan never takes), so
+     * Details shows "People not checked yet" only for a medium still waiting
+     * in the scan. Blocking; IO only.
+     */
+    fun photoPeopleChecked(galleryGrant: String?, photo: MediaRecord): Boolean {
+        val s = synchronized(lock) {
+            scope?.takeIf { optedIn && it.galleryGrant == galleryGrant }
+        } ?: return true
+        if (!scopeCurrent(s.epoch)) return true
+        val key = detailsFaceKey(s, photo) ?: return true
+        return try {
+            store.mediaChecked(s.epoch, key.canonicalMediaKey, key.sourceRevision) ?: true
+        } catch (failure: SQLException) {
+            Log.w(PEOPLE_DETAILS_TAG, "Details People scan-state read failed", failure)
+            true
+        }
+    }
+
+    /** The medium's face key, only when it resolves to the same URI under the live scope. */
+    private fun detailsFaceKey(s: Scope, photo: MediaRecord): FaceMediaKey? {
+        // Same projection as the catalogue publication (rememberPeopleDiscovery).
+        val key = try { photo.toFaceVisibleMedia(editorRevision = 0L).toDurableFaceKey() }
+            catch (failure: IllegalArgumentException) {
+                Log.w(PEOPLE_DETAILS_TAG, "No durable face key for this medium", failure); return null
+            } catch (failure: IllegalStateException) {
+                Log.w(PEOPLE_DETAILS_TAG, "No durable face key for this medium", failure); return null
+            }
+        val uri = try { s.directory.authorizedUri(key) } catch (failure: SecurityException) {
+            Log.w(PEOPLE_DETAILS_TAG, "Medium not resolvable under the live People scope", failure)
+            null
+        }
+        return key.takeIf { uri == photo.uri }
     }
 
     /**
