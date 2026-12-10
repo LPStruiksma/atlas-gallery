@@ -206,12 +206,15 @@ fun SamsungSelectionBottomBar(
             addAll(supplied.keys)
         }
         val actionSet = mediaActionSet(context, available, visibleLimit = 3)
+        // The narrow pill has three dedicated slots plus More. Keep a direct
+        // album-transfer callback in its slot when present; never duplicate
+        // a rendered action in the overflow.
+        val transfer = actionSet.visible.mapNotNull { supplied[it] }.firstOrNull()
         val primary = actionSet.visible
         val overflowActions = moreActions.filter { action ->
-            val mapped = supplied.entries.firstOrNull { it.value === action }?.key
-            mapped == null || mapped in actionSet.more
+            action !== transfer
         }
-        val directTransfer = primary.mapNotNull { supplied[it] }.firstOrNull()
+        val directTransfer = transfer
         Surface(
             modifier = Modifier.width(pillWidth).height(AtlasTabPillHeight)
                 .testTag("atlas-selection-pill"),
