@@ -5825,6 +5825,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     }
     renderViewer()
+    // Results from a confirmed edit are visible even when the viewer itself
+    // is full screen and the underlying Scaffold is not composed.
+    if (currentUri != null && !returnAuthorized) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            SelectionResultSnackbarHost(selectionResults)
+        }
+    }
     if (currentUri != null && returnCommitted) {
         // Freeze further viewer interaction until this one close completes.
         BackHandler { }
