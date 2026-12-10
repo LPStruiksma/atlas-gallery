@@ -1221,7 +1221,10 @@ private fun GalleryViewerSnapshot(
                 // (tap outside, Back); while folded the strip itself is live.
                 val seekerExpand = remember(current.uri) { Animatable(0f) }
                 val seekerCovering by remember(seekerExpand) {
-                    derivedStateOf { videoScrubBridge.seekerOpen || seekerExpand.value > 0f }
+                    derivedStateOf {
+                        videoScrubBridge.seekerOpen || seekerExpand.value > 0f ||
+                            videoScrubBridge.pendingNeighbour != null
+                    }
                 }
                 val videoStripShown = videoStripEligible && (loneVideoStrip || seekerCovering)
                 val stripCentreSlotPx = with(LocalDensity.current) { STRIP_ITEM_WIDTH.toPx() } / 2f

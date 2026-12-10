@@ -185,7 +185,7 @@ class ViewerVideoSeekerEvidenceTest {
         }
         try {
             val cx = shot.width / 2
-            val cy = (shot.height * 0.35f).toInt()
+            val cy = shot.height / 2  // the 16:9 picture is centred on the S24 screen
             var r = 0L; var g = 0L; var b = 0L; var n = 0
             for (y in cy - 24 until cy + 24) for (x in cx - 24 until cx + 24) {
                 val p = shot.getPixel(x, y)

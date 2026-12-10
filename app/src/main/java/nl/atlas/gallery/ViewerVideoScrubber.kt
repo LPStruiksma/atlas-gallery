@@ -13,7 +13,9 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.graphicsLayer
@@ -138,8 +140,15 @@ internal class ViewerVideoScrubBridge(
 
     fun openSeeker() { foldedUri = null }
 
+    /**
+     * A neighbour the user tapped while the seeker was open: the seeker folds
+     * first, then the viewer moves there. Held here (not in the seeker layer)
+     * so the layer stays on screen until the move is made.
+     */
+    var pendingNeighbour by mutableStateOf<Int?>(null)
+
     fun attach(uri: String, controller: Controller): Long {
-        if (uri != this.uri) foldedUri = null
+        if (uri != this.uri) { foldedUri = null; pendingNeighbour = null }
         this.uri = uri
         this.controller = controller
         scrubbing = false
@@ -291,19 +300,20 @@ internal fun ViewerVideoFrameStrip(
             tween(VIDEO_SEEKER_ANIM_MS, easing = VideoSeekerEasing))
     }
     androidx.activity.compose.BackHandler(enabled = foldable && open) { bridge.foldSeeker() }
-    var pendingNeighbour by remember(media.uri) { mutableStateOf<Int?>(null) }
     fun foldThenSelect(index: Int) {
         if (!foldable) { latestSelect(index); return }
-        pendingNeighbour = index
+        latestBridge.pendingNeighbour = index
         latestBridge.foldSeeker()
     }
+    val pendingNeighbour = bridge.pendingNeighbour
     LaunchedEffect(media.uri, pendingNeighbour) {
         val target = pendingNeighbour ?: return@LaunchedEffect
-        // Let the fold run (the neighbours slide back to strip spacing), then move.
+        // Let the fold run (the neighbours slide back to strip spacing), then
+        // move. The pending neighbour keeps this layer composed until then.
         expand.animateTo(0f, tween(
             (VIDEO_SEEKER_ANIM_MS * expand.value).roundToInt().coerceAtLeast(1),
             easing = VideoSeekerEasing))
-        pendingNeighbour = null
+        latestBridge.pendingNeighbour = null
         latestSelect(target)
     }
 
@@ -426,15 +436,21 @@ internal fun ViewerVideoFrameStrip(
                 seekAt(next)
             }
         }
-        // A tap on the strip outside the run (not on a neighbour, which has
-        // its own click) folds the seeker back into its slot.
+        // A tap on the strip outside the run (not on a neighbour, whose click
+        // consumes it) folds the seeker back into its slot. Nothing here is
+        // consumed, so the drag above still sees every event (detectTapGestures
+        // would consume the down and starve it).
         .pointerInput(media.uri, runWidthPx, foldable) {
             if (!foldable) return@pointerInput
-            detectTapGestures { tap ->
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                if ((up.position - down.position).getDistance() > viewConfiguration.touchSlop)
+                    return@awaitEachGesture
                 val centre = size.width / 2f
                 val left = VideoScrubMath.seekerRunLeft(centre, tileWidthPx, offset.value, expand.value)
                 val width = VideoScrubMath.seekerRunWidth(tileWidthPx, runWidthPx, expand.value)
-                if (tap.x < left || tap.x > left + width) latestBridge.foldSeeker()
+                if (up.position.x < left || up.position.x > left + width) latestBridge.foldSeeker()
             }
         }
     ) {
