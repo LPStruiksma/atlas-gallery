@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 // TIDY-1A source contract: only positive Keeps persist; staging, skip and the
-// Trash path are untouched. Emulator journeys cover the rendered behaviour.
+// Trash batches are transient. Emulator journeys cover the rendered behaviour.
 const root = 'app/src/main/java/nl/atlas/gallery/';
 const screen = readFileSync(root + 'DeclutterScreen.kt', 'utf8');
 const progress = readFileSync(root + 'DeclutterProgress.kt', 'utf8');
@@ -20,11 +20,11 @@ assert.match(progress, /"keeps\.v1\."/, 'versioned storage key');
 assert.match(host, /sourceDeclutterDeck\(frozenCatalog\)/, 'all sources use the source-order builder');
 assert.match(host, /declutterSourceFingerprint\(deck\)/, 'Keep scope follows frozen membership and order');
 assert.match(host, /atlas_declutter_keeps[\s\S]*?MODE_PRIVATE/, 'private on-device preferences');
-assert.match(host, /DeclutterTrashPreflight\.unchanged\(\s*context\.contentResolver, selected\)/,
+assert.match(host, /DeclutterTrashPreflight\.unchanged\(\s*context\.contentResolver, batch\)/,
   'pre-Trash re-query guard stays in the host');
 console.log('declutter resume contract ok');
 assert.match(screen, /All \$total items reviewed\./, 'completed source shows All items reviewed');
 assert.match(screen, /atlas-declutter-complete-back/, 'completed state has a safe exit');
 assert.match(screen, /onRestart = \{ confirmingReset = true \}/, 'completed restart goes through the confirmation');
-assert.match(screen, /current == null && pendingCount == 0 && onKeep != null[\s\S]*?DeclutterCompletedBody/, 'last Keep in an active session ends on the completed state');
+assert.match(screen, /current == null && pendingCount == 0 && session\.unmarked\.isEmpty\(\) && !session\.hasCommittedTrash && onKeep != null[\s\S]*?DeclutterCompletedBody/, 'last Keep in an active session ends on the completed state');
 assert.match(screen, /private fun DeclutterResetDialog/, 'one shared reset confirmation');

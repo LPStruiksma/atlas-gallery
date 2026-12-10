@@ -320,6 +320,34 @@ fun AtlasDarkRoute(
     }
 }
 
+/**
+ * DETAILS-TAPS (#1653): an album page opened from inside [AtlasDarkRoute] (the
+ * viewer's Details) follows the phone's light/dark setting again, as every other
+ * album page does. [darkBars] keeps the bars dark while a viewer is shown above
+ * it. Leaving it restores the surrounding route's bar icons.
+ */
+@Composable
+fun AtlasPhoneThemeLayer(
+    phoneDark: Boolean,
+    darkBars: Boolean = phoneDark,
+    content: @Composable () -> Unit
+) {
+    val outerDark = LocalAtlasDark.current
+    val view = LocalView.current
+    DisposableEffect(view, darkBars, outerDark) {
+        setSystemBarIcons(view, darkBars)
+        onDispose { setSystemBarIcons(view, outerDark) }
+    }
+    AtlasGalleryTheme(dark = phoneDark) {
+        Surface(
+            Modifier.fillMaxSize(),
+            color = AtlasPageColor,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            content = content
+        )
+    }
+}
+
 @Suppress("DEPRECATION") // Bar colours only matter below Android 15 (edge-to-edge).
 private fun setSystemBarIcons(view: android.view.View, dark: Boolean) {
     if (view.isInEditMode) return
@@ -650,6 +678,7 @@ fun AtlasGalleryHeader(
     backDescription: String = "Back",
     onOpenLibraryStatus: (() -> Unit)? = null,
     menuItems: List<AtlasHeaderMenuItem> = emptyList(),
+    wrapTitle: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val overflow = buildList {
@@ -689,8 +718,12 @@ fun AtlasGalleryHeader(
             Text(
                 title,
                 modifier = Modifier.semantics { heading() }.testTag("atlas-header-title"),
-                style = MaterialTheme.typography.headlineLarge,
-                maxLines = 1,
+                style = if (wrapTitle) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge,
+                color = if (wrapTitle) {
+                    if (LocalAtlasDark.current) AtlasTokens.Colors.Dark.BrandText
+                    else AtlasTokens.Colors.Light.BrandText
+                } else Color.Unspecified,
+                maxLines = if (wrapTitle) 3 else 1,
                 overflow = TextOverflow.Ellipsis
             )
             // #641: the count line folds away while the grid is scrolled;

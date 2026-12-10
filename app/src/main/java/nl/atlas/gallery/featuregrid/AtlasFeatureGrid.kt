@@ -70,6 +70,8 @@ import nl.atlas.gallery.featuredesign.AtlasTokens
 import androidx.compose.ui.layout.ContentScale
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuremedia.AnimatedImageBadge
+import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import nl.atlas.gallery.SharedPhotoOrigins
 import nl.atlas.gallery.measureViewerReturn
 import androidx.compose.ui.geometry.Rect
@@ -288,6 +290,7 @@ fun AtlasFeatureGrid(
         chooseDensity(next, Offset(size.width / 2f, size.height / 2f))
     }
 
+    val pinch = rememberGalleryPinchLadder()
     Column(modifier) {
         if (showViewAs) GridViewAsControl(density, onChoose = ::chooseAtCentre)
         if (items.isEmpty()) {
@@ -469,19 +472,13 @@ fun AtlasFeatureGrid(
                 }
             }
             CompositionLocalProvider(LocalGridTileFallbackPixels provides tileFallback) {
-            Box(Modifier.fillMaxSize().clipToBounds()) {
+            // #1681: the pinch detector lives on this box, outside the keyed grid,
+            // so a republish (new sourceEpoch) never drops a pinch in flight.
+            Box(Modifier.fillMaxSize().clipToBounds().galleryPinchLadder(pinch)) {
             // Position-only lazy keys may be saved by Compose. Remount the grid
             // on any new source/grant or density, never by a private URI.
-            key(sourceEpoch, density, viewKey) {
-            LazyVerticalGrid(
-            columns = GridCells.Fixed(density.columns),
-            state = state,
-            contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
-                bottom = LocalAtlasBottomChrome.current),
-            horizontalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
-            verticalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
-            modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f).fillMaxSize()
-                .galleryPinchLadder(sourceEpoch, density, state, newTracker = { slop ->
+            // #1681: the detector sits above the keyed grid; it calls these.
+            pinch.Bind(GalleryPinchCallbacks(newTracker = { slop ->
                 GalleryPinchTracker(GalleryZoomStop.forDensity(density), slop,
                     allowOriginal = originalCurrent != null, allowOverview = false)
             }, onProgress = { progress, focusPoint ->
@@ -518,7 +515,16 @@ fun AtlasFeatureGrid(
                 } else next.squareDensityOrNull()?.let {
                     if (cross != null) settleCross(it.ordinal) else chooseDensity(it, focus)
                 }
-            }
+            })
+            key(sourceEpoch, density, viewKey) {
+            LazyVerticalGrid(
+            columns = GridCells.Fixed(density.columns),
+            state = state,
+            contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
+                bottom = LocalAtlasBottomChrome.current),
+            horizontalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
+            verticalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
+            modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f).fillMaxSize()
             // Samsung long-press drag selection, as on the timeline and original rows.
             // Every slot of the plain grid is a media item at the same index.
             .gridDragSelect(
@@ -614,6 +620,13 @@ fun AtlasFeatureGrid(
                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels, gridTile = true)
                     if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd)
                         .padding(6.dp), style = MaterialTheme.typography.titleMedium)
+                    val animated by androidx.compose.runtime.produceState(false, media.uri) {
+                        value = isAnimatedMedia(context, media)
+                    }
+                    // Layout-stable cell width (no layoutInfo read: scroll frames
+                    // must not recompose every visible tile), and only for GIFs.
+                    if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
+                        availableWidthDp = with(localDensity) { cellPx.toDp().value.toInt() })
                     // Samsung: every tile shows its circle while selecting.
                     if (selecting) SelectionCheckCircle(isSelected,
                         Modifier.align(Alignment.TopStart).padding(5.dp))
