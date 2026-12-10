@@ -96,13 +96,29 @@ fun planAlbumRename(
 
 /** Exact URI membership, names, volume and path must still match. */
 fun albumManageMembershipCurrent(plan: AlbumManagePlan, observed: List<MediaRecord>): Boolean =
-    observed.size == plan.uris.size &&
+    plan.uris.size == plan.uris.toSet().size &&
+        plan.expectedNames.keys == plan.uris.toSet() &&
+        observed.size == plan.uris.size &&
         observed.map { it.uri }.toSet() == plan.uris.toSet() &&
         observed.all {
             sameStorageVolume(it.volumeName, plan.source.volumeName) &&
                 it.relativePath == plan.source.relativePath &&
                 plan.expectedNames[it.uri] == it.name
         }
+
+/**
+ * Recheck the whole folder scope as well as URI membership before consent and
+ * again before applying writes. A later hidden, excluded, virtual or partial
+ * inventory invalidates an otherwise unchanged visible URI list.
+ */
+fun albumManageScopeCurrent(
+    plan: AlbumManagePlan,
+    observedScope: AlbumManageScope,
+    observedMembers: List<MediaRecord>
+): Boolean =
+    observedScope.bucket == plan.source &&
+        scopeRefusal(observedScope) == null &&
+        albumManageMembershipCurrent(plan, observedMembers)
 
 fun planAlbumTrash(
     scope: AlbumManageScope,
