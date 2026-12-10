@@ -3230,10 +3230,10 @@ internal fun PeopleReviewRoute(
         },
         reviewBackendReady = current != null,
         onDecide = { command ->
-            userEdits.submit("People decision", { host.decide(command) }) { ok ->
+            userEdits.submit("People decision", { host.decide(command) }, completed = { ok ->
                 if (ok) reload++
                 else editFeedback?.show("People decision wasn't saved: stale or rejected review state")
-            }
+            })
         },
         onClose = onClose,
         onNextPage = current?.nextCursor?.let { next -> { after = next } },
@@ -3241,10 +3241,10 @@ internal fun PeopleReviewRoute(
         coverByPerson = coverHints,
         liveClusterReviewAtAction = { host.liveReview(liveEpoch) },
         onClusterReviewCommand = { command ->
-            userEdits.submit("People cluster review", { host.review(command) }) { ok ->
+            userEdits.submit("People cluster review", { host.review(command) }, completed = { ok ->
                 if (ok) reload++
                 else editFeedback?.show("People cluster review wasn't saved: stale or rejected review state")
-            }
+            })
         },
         clusterFacePreview = { face ->
             FaceCropPreview(host, liveEpoch, face.localHex, "Face preview unavailable")

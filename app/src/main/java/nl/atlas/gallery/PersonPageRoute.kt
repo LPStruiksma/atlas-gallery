@@ -237,10 +237,10 @@ internal fun NativePersonAlbumRoute(
                after: (PeopleReviewAction) -> Unit = {}) {
         val live = epoch?.let { host.liveReview(it) } ?: return
         val action = build(live) ?: return
-        userEdits.submit("People review", { host.review(PeopleClusterReviewCommand(live, action)) }) { ok ->
+        userEdits.submit("People review", { host.review(PeopleClusterReviewCommand(live, action)) }, completed = { ok ->
             if (ok) after(action)
             else editFeedback?.show("People review wasn't saved: stale or rejected review state")
-        }
+        })
     }
     fun mergeInto(into: NativePersonAlbum) {
         dialog = null
@@ -473,18 +473,18 @@ internal fun NativePersonAlbumRoute(
             onChoose = { face ->
                 userEdits.submit("Person cover", {
                     host.choosePersonCover(galleryGrant, coverPerson, face.localHex)
-                }) { saved ->
+                }, completed = { saved ->
                     if (saved) choosingCover = false
                     else editFeedback?.show("Person cover wasn't saved: stale or rejected cover choice")
-                }
+                })
             },
             onAutomatic = if (chosenCover != null) ({
                 userEdits.submit("Automatic person cover", {
                     host.choosePersonCover(galleryGrant, coverPerson, null)
-                }) { cleared ->
+                }, completed = { cleared ->
                     if (cleared) choosingCover = false
                     else editFeedback?.show("Automatic person cover wasn't saved: stale or rejected cover choice")
-                }
+                })
             }) else null,
             onDismiss = { choosingCover = false }
         )

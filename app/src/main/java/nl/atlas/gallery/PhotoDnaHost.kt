@@ -1325,7 +1325,7 @@ internal fun PhotoDnaRoute(
                     keepStore(context).saveVerified(listOf(family to keeper))
                 },
                 checkpoint = check)
-        }) { outcome ->
+        }, completed = { outcome ->
             // Only the plan still on screen (same tokens) takes the mark.
             when (outcome) {
                 is PhotoDnaKeepOutcome.Saved ->
