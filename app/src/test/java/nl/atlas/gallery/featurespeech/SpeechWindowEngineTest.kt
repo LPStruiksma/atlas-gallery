@@ -93,6 +93,41 @@ class SpeechWindowEngineTest {
         }
     }
 
+    @Test fun failedClosePropagatesAfterSuccessfulDecode() {
+        val original = IllegalStateException("native close failed")
+        val decoder = object : SpeechWindowDecoder {
+            override fun decode(pcm: FloatArray, language: SpeechLanguage) = "heard"
+            override fun close(): Unit = throw original
+        }
+        try {
+            SpeechWindowEngine { decoder }.transcribe(
+                sequenceOf(floatArrayOf(.1f)), SpeechLanguage.EN
+            )
+            fail("close failure swallowed")
+        } catch (error: IllegalStateException) {
+            assertSame(original, error)
+        }
+    }
+
+    @Test fun decodeFailureKeepsCloseFailureSuppressed() {
+        val original = IllegalStateException("native decode failed")
+        val closeError = IllegalStateException("native close failed")
+        val decoder = object : SpeechWindowDecoder {
+            override fun decode(pcm: FloatArray, language: SpeechLanguage): String = throw original
+            override fun close(): Unit = throw closeError
+        }
+        try {
+            SpeechWindowEngine { decoder }.transcribe(
+                sequenceOf(floatArrayOf(.1f)), SpeechLanguage.EN
+            )
+            fail("decode failure swallowed")
+        } catch (error: IllegalStateException) {
+            assertSame(original, error)
+            assertEquals(1, error.suppressed.size)
+            assertSame(closeError, error.suppressed[0])
+        }
+    }
+
     @Test fun modelOpenFailurePropagates() {
         for (message in listOf("missing model", "corrupt graph")) {
             try {
