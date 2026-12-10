@@ -84,7 +84,6 @@ def frame(name,theme="light",sheet=False,america=False,empty=False,year=False,bi
     o=[f'<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 360 780">',
        f'<title>{html.escape(name)} · WORLD-ZOOM #1784 design study</title>',
        '<desc>Synthetic 1080 by 2340 Pixel Atlas Pictures screen. Reference licensed sample-photo files under world-start-1777/photos. The scene is design evidence and not a running Android screenshot.</desc>',
-       '<defs><clipPath id="round8"><rect width="360" height="780" rx="8"/></clipPath><clipPath id="round18"><rect width="360" height="780" rx="18"/></clipPath></defs>',
        f'<rect width="360" height="780" fill="{t["bg"]}"/>',txt(20,25,"9:41",14,t["ink"],600)]
     if year:
         o.extend([txt(20,114,"2025",42,t["ink"],700),txt(20,149,"Year · saved at September 2025",13,t["sub"]),
