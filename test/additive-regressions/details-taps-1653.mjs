@@ -12,16 +12,17 @@ const instrumented = read('app/src/androidTest/java/nl/atlas/gallery/ViewerDetai
 const journey = read('app/src/androidTest/java/nl/atlas/gallery/ViewerDetailsFolderJourneyTest.kt');
 
 test('Path navigation is a dedicated accessible 48dp target with no external action', () => {
-    assert.match(details, /testTag\("atlas-details-open-folder"\)/);
-    assert.match(details, /contentDescription = "Open folder"/);
+    assert.match(details, /openTag = "atlas-details-open-folder"/);
+    assert.match(details, /openLabel = "Open folder"/);
+    assert.match(details, /semantics \{ contentDescription = label \}/);
     assert.match(details, /minWidth = 48\.dp, minHeight = 48\.dp/);
     assert.match(viewer, /actionsEnabled = access == ViewerAccess\.LIBRARY/);
     assert.match(viewer, /onOpenFolder = if \(access == ViewerAccess\.LIBRARY\)/);
-    assert.match(host, /active\.epoch == viewerAccessEpoch && active\.showable\(actual\)/);
+    assert.match(host, /active\.epoch == viewerAccessEpoch && active\.showable\(grants\)/);
     assert.match(host, /it\.relativePath == photo\.relativePath/);
-    assert.match(host, /BackHandler\(enabled = detailsFolderRoute != null\)/);
-    assert.match(host, /rememberAsyncRoutedAlbumSelection\(sorted, route\)/);
-    assert.match(host, /testTag\("atlas-details-folder-album"\)/);
+    assert.match(host, /BackHandler \{ detailsLayers = detailsLayers\.popDetailsLayer\(\) \}/);
+    assert.match(host, /rememberAsyncRoutedAlbumSelection\(sorted, it\)/);
+    assert.match(host, /"atlas-details-folder-album"/);
     assert.match(host, /AtlasFeatureGrid\(/);
     assert.match(instrumented, /fun folderActionIsAccessibleAndPassesExactMediaRecord/);
     assert.match(instrumented, /fun restrictedDetailsHaveNoFolderOrCopySemantics/);
@@ -41,5 +42,18 @@ test('Folder route is proven in the real MainActivity, and copy is not a click',
     assert.match(journey, /fun openFolderFromDetailsThenBackPeelsEachRouteInOrder/);
     assert.match(journey, /onBackPressedDispatcher\.onBackPressed\(\)/);
     assert.doesNotMatch(details, /combinedClickable\(\s*onClick = \{\}/);
-    assert.match(details, /detectTapGestures\(onLongPress = \{ onCopy\(value\) \}\)/);
+    assert.match(details, /onLongPress = \{ onCopy\(value\) \}/);
+});
+
+test('#1653 rev 2: every Details place is one typed layer stack above the viewer', () => {
+    const layers = read('app/src/main/java/nl/atlas/gallery/DetailsLayers.kt');
+    assert.match(layers, /sealed interface DetailsLayer/);
+    assert.match(host, /var detailsLayers by remember/);
+    // The person tap no longer closes the viewer and jumps to a tab (owner report 12-10).
+    assert.doesNotMatch(host, /closeViewer\(\)\s*\n\s*tab = 2/);
+    assert.match(host, /openDetailsLayer\(DetailsLayer\.Person\(/);
+    assert.match(details, /testTag\("atlas-details-open-day"\)|"atlas-details-open-day"/);
+    assert.match(details, /"atlas-details-open-album"/);
+    assert.match(viewer, /onOpenDay = if \(access == ViewerAccess\.LIBRARY\)/);
+    assert.match(journey, /fun openDayAndAlbumFromDetailsThenBackReturnsToThePhoto/);
 });

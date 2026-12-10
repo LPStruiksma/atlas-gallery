@@ -183,6 +183,8 @@ fun GalleryViewer(
     onCommitGestureFrame: ((String, Rect?) -> Unit)? = null,
     onViewerTimingUpdated: (() -> Unit)? = null,
     onOpenDetailsFolder: ((MediaRecord) -> Unit)? = null,
+    /** #1653 rev 2: the Details date headline opens that day (library viewers only). */
+    onOpenDetailsDay: ((MediaRecord) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -194,7 +196,7 @@ fun GalleryViewer(
         GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
             favouriteOverrides, photoPeople, swapPerson, access, motionProbe, onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
-            onOpenDetailsFolder, onBack)
+            onOpenDetailsFolder, onOpenDetailsDay, onBack)
     }
 }
 
@@ -221,6 +223,7 @@ private fun GalleryViewerSnapshot(
     onCommitGestureFrame: ((String, Rect?) -> Unit)?,
     onViewerTimingUpdated: (() -> Unit)?,
     onOpenDetailsFolder: ((MediaRecord) -> Unit)?,
+    onOpenDetailsDay: ((MediaRecord) -> Unit)?,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -1401,7 +1404,8 @@ private fun GalleryViewerSnapshot(
                 loadMetadata = detailsMedia != null,
                 contentAlpha = { viewerDetailsContentAlpha(detailsProgress.floatValue) },
                 actionsEnabled = access == ViewerAccess.LIBRARY,
-                onOpenFolder = if (access == ViewerAccess.LIBRARY) onOpenDetailsFolder else null
+                onOpenFolder = if (access == ViewerAccess.LIBRARY) onOpenDetailsFolder else null,
+                onOpenDay = if (access == ViewerAccess.LIBRARY) onOpenDetailsDay else null
             )
         }
         // Registered after the viewer's own Back, so it wins while shown.

@@ -112,13 +112,13 @@ abstract class ViewerDetailsFolderJourney(private val dark: Boolean, private val
 
         // 3. A neighbour from the folder opens in a second viewer over it.
         compose.onNode(hasTestTag("atlas-grid-media-${a[1]}-photo") and inFolder).performClick()
-        shown("folder photo", hasTestTag("atlas-details-folder-photo"))
+        shown("folder photo", hasTestTag("atlas-details-layer-photo"))
         compose.waitForIdle()
         saveUiEvidence("details-taps-1653-$suffix-folder-photo.png")
 
         // 4. Back closes only the topmost route each time.
         back()
-        gone("folder photo", hasTestTag("atlas-details-folder-photo"))
+        gone("folder photo", hasTestTag("atlas-details-layer-photo"))
         shown("folder after Back", hasTestTag("atlas-details-folder-album"))
         shown("same folder items", hasTestTag("atlas-grid-media-${a[1]}-photo") and inFolder)
 
@@ -131,6 +131,66 @@ abstract class ViewerDetailsFolderJourney(private val dark: Boolean, private val
         back()
         gone("Details", hasTestTag("atlas-viewer-details"))
         shown("original viewer kept", hasTestTag("atlas-viewer-details-open"))
+        assertTrue("The original viewer must still be open",
+            compose.exists(hasTestTag("atlas-viewer")))
+    }
+
+    /**
+     * #1653 rev 2: the date headline opens that day (every fixture shares it,
+     * across both folders), the Album row opens the folder page, and Back
+     * peels each layer until Details of the same photo is back.
+     */
+    @Test fun openDayAndAlbumFromDetailsThenBackReturnsToThePhoto() {
+        val a = fixtures.folderIds
+        val b = fixtures.otherIds
+        shown("Photos", hasTestTag("atlas-nav-photos"))
+        compose.onNodeWithTag("atlas-timeline-grid")
+            .performScrollToNode(hasTestTag("atlas-timeline-media-${a[0]}"))
+        compose.onNodeWithTag("atlas-timeline-media-${a[0]}").performClick()
+        shown("viewer", hasTestTag("atlas-viewer-details-open"))
+        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
+        shown("Details", hasTestTag("atlas-viewer-details"))
+
+        // 1. Date: one quiet chevron, a 48 dp target, opens the day page.
+        shown("date chevron", hasTestTag("atlas-details-open-day"))
+        compose.onNodeWithTag("atlas-details-open-day").performScrollTo()
+            .assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        compose.waitForIdle()
+        saveUiEvidence("details-taps-1653-$suffix-date.png")
+        compose.onNodeWithTag("atlas-details-open-day").performClick()
+        shown("day layer", hasTestTag("atlas-details-layer-day"))
+        val inDay = hasAnyAncestor(hasTestTag("atlas-details-layer-day"))
+        (a + b).forEach { shown("day item $it", hasTestTag("atlas-grid-media-$it-photo") and inDay) }
+        compose.waitForIdle()
+        saveUiEvidence("details-taps-1653-$suffix-day.png")
+
+        // 2. A photo from the day page, then Back, Back: the same Details.
+        compose.onNode(hasTestTag("atlas-grid-media-${b[0]}-photo") and inDay).performClick()
+        shown("day photo", hasTestTag("atlas-details-layer-photo"))
+        back()
+        gone("day photo", hasTestTag("atlas-details-layer-photo"))
+        shown("day after Back", hasTestTag("atlas-details-layer-day"))
+        back()
+        gone("day layer", hasTestTag("atlas-details-layer-day"))
+        shown("Details of the original photo",
+            hasTestTag("atlas-details-value-Name") and hasText(fixtures.nameOf(a[0])))
+
+        // 3. Album row: the same folder page as Path, and Back to the photo.
+        compose.onNodeWithTag("atlas-details-open-album").performScrollTo()
+            .assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        compose.waitForIdle()
+        saveUiEvidence("details-taps-1653-$suffix-album-row.png")
+        compose.onNodeWithTag("atlas-details-open-album").performClick()
+        shown("folder layer from Album", hasTestTag("atlas-details-folder-album"))
+        val inFolder = hasAnyAncestor(hasTestTag("atlas-details-folder-album"))
+        a.forEach { shown("folder item $it", hasTestTag("atlas-grid-media-$it-photo") and inFolder) }
+        back()
+        gone("folder layer", hasTestTag("atlas-details-folder-album"))
+        shown("Details after Back", hasTestTag("atlas-viewer-details"))
+        shown("still the original photo",
+            hasTestTag("atlas-details-value-Name") and hasText(fixtures.nameOf(a[0])))
+        back()
+        gone("Details", hasTestTag("atlas-viewer-details"))
         assertTrue("The original viewer must still be open",
             compose.exists(hasTestTag("atlas-viewer")))
     }

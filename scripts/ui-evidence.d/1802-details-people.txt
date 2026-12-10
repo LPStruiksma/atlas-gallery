@@ -1,0 +1,3 @@
+# #1802 DETAILS-PEOPLE: unscanned photo says "People not checked yet" (dark and light).
+1802-details-people-not-checked-dark
+1802-details-people-not-checked-light
