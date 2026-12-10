@@ -1560,15 +1560,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var worldStartSeen by remember {
         mutableStateOf(worldStartPrefs.getBoolean("seen", false))
     }
-    // A prior successful catalogue is not a fresh install and should not
-    // show onboarding merely because the one-shot preference was introduced.
-    LaunchedEffect(worldStartSeen, publishedGallery.epoch) {
-        if (!worldStartSeen && publishedGallery.showable(grants)) {
-            worldStartPrefs.edit().putBoolean("seen", true).apply()
-            worldStartSeen = true
-            worldStartVisible = false
-        }
-    }
     fun dismissWorldStart() {
         worldStartPrefs.edit().putBoolean("seen", true).apply()
         worldStartSeen = true
@@ -3554,8 +3545,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Once a catalogue is ready, it must never obscure the ready grid; ordinary
     // background refresh continues with the last published catalogue.
     LaunchedEffect(worldStartSeen, access, publishedGallery.epoch) {
-        if (!worldStartSeen && access && !publishedGallery.showable(grants)) {
-            worldStartVisible = true
+        if (!worldStartSeen) {
+            if (publishedGallery.showable(grants)) {
+                // App updates must not celebrate an already established library.
+                worldStartPrefs.edit().putBoolean("seen", true).apply()
+                worldStartSeen = true
+                worldStartVisible = false
+            } else if (access) {
+                worldStartVisible = true
+            }
         }
     }
     BackHandler(enabled = worldStartVisible) { dismissWorldStart() }
