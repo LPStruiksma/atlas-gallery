@@ -2,7 +2,7 @@
 
 **Status:** synthetic design mockups for independent Review; NOT runtime screenshots or a Design: PASS. **Issue:** https://github.com/LPStruiksma/atlas-gallery/issues/1775. **Session:** chatgpt/dev pull-7041139d. **UI:** yes. **Latitude:** open.
 
-**Design target:** https://github.com/LPStruiksma/atlas-gallery/blob/1b5eb9367890fc6d27921bab0a3422350d590eb5/docs/design/signature-ideas/07-send-to-who-is-in-them.jpg (PR #1778). **Current brand:** docs/design/QUIET_FRAME.md and docs/design/ONE_ATLAS.md on main.
+**Design target:** https://github.com/LPStruiksma/atlas-gallery/blob/1b5eb9367890fc6d27921bab0a3422350d590eb5/docs/design/signature-ideas/07-send-to-who-is-in-them.jpg (PR #1778). **Current brand:** docs/design/EDITORIAL.md sets the look, docs/design/QUIET_FRAME.md sets selection and navigation, and docs/design/ONE_ATLAS.md sets shared patterns.
 
 ## State images: 1080 x 2340 SVG
 
@@ -28,7 +28,14 @@
 
 ## Visual constraints
 
-Use Quiet Frame's photo-first selected grid and held-sphere selection markers (lapis fill and white halo); sheet floats above unchanged selected photos. Colours: light ground #FFFFFF, ink #0E1030, surface #F2F3F8, brand #2639C9; dark ground #000000, ink #F2F3F8, surface #14152A, brand #3448E0. Plain counts like 'in 18', no technical paths or model scores. Real Compose implementation must use bundled Funnel Sans, minimum 48 dp hit targets, 4.5:1 text contrast and adaptive insets. Portable SVGs use Arial fallback, not proof of actual bundled typography.
+Use Editorial paper #FBFBF8 light / #000000 dark with ink #0E1030 / #F2F3F8, rule #E3E4EC / #24263A and one active lapis fill #2639C9 / #3448E0. The selection header, real photo tiles and selected-state 2 dp white-halo lapis held spheres must remain legible above the sheet, and people portraits must be rounded-square (4 dp), without selection-outline rings. The same chosen-photo context applies to the contact and OS-handoff branches; do not stylise system-owned UI as a proven OS capture. Plain counts like 'in 18', no technical paths or model scores. Real Compose implementation must use bundled Funnel Sans, minimum 48 dp hit targets, 4.5:1 text contrast and adaptive insets. Portable SVGs use Arial fallback, not proof of actual bundled typography.
+
+### Large text, long names and reachability contract (review finding #3)
+
+- At 200% font, cap the sheet at the usable height between the top status inset and gesture-navigation inset. The heading wraps, and the people list (not the whole screen) scrolls vertically. A row is at least 48 dp high after scaling and can grow to fit a two-line long name and a separate plain photo count. No ellipsis removes a person's distinguishing name if it can wrap; TalkBack reads full names and counts. A larger reviewed-person set uses the same scroll region rather than a fixed four-row maximum.
+- Keep an inset-aware action dock independent of list scrolling: **Send to all N** and **Other ways** remain reachable with 48 dp tap rectangles; Back dismisses. Make the selection's count and Share entry visually identifiable above the sheet; selection spheres remain on visible photo tiles. If the keyboard or contact picker returns, recompute usable height rather than covering actions.
+- The 200% example is a conceptual captured scroll position of a longer list, not proof of Android layout. The full runtime journey must test many people, wrapped names, bottom gesture insets, TalkBack and both actions at the largest supported scaling. These requirements belong to the implementation and independent preflight.
+
 
 ## Review and follow-up evidence
 
