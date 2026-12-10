@@ -1830,6 +1830,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // an equal-count/different-label roster creates a new anonymous token.
     // Retain the identity token only for the same immutable People publication.
     // A replacement roster invalidates an old person route immediately.
+    // The People publication may arrive in a new Activity with the same
+    // immutable source identity, or be replaced while one remains mounted.
     val peopleGeneration = remember(CatalogSourceKey(people)) {
         if (vm.rotationPeopleSource !== people) {
             vm.rotationPeopleSource = people
@@ -2146,6 +2148,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         declutterSourceFilter = ""
         declutterSourceSort = "source-order"
         declutterPersistentScope = null
+        vm.rotationDeclutterGrant.value = null
+        vm.rotationDeclutterEpoch.value = -1L
         trashPreflightPending = false
         declutterTrashError = null
         completedDeclutterBatch = null
@@ -2163,6 +2167,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         declutterItems = null
         declutterPersistentScope = null
         declutterSource = source
+        vm.rotationDeclutterGrant.value = grants
+        vm.rotationDeclutterEpoch.value = publishedGallery.epoch
         declutterSourceKind = kind
         declutterSourceId = id
         declutterSourceFilter = filter
@@ -3681,7 +3687,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         return
     }
 
-    val folderForReview = declutterFolder
+    // A changed grant or unpublished catalogue cannot authorize a retained
+    // Declutter deck after Activity recreation. This prevents stale staging.
+    val folderForReview = declutterFolder?.takeIf {
+        readGalleryMediaGrant(context) == grants &&
+            grants.hasAny && publishedGallery.showable(grants) &&
+            vm.rotationDeclutterGrant.value == grants &&
+            vm.rotationDeclutterEpoch.value == publishedGallery.epoch
+    }
+    if (declutterFolder != null && folderForReview == null) {
+        LaunchedEffect(declutterFolder, grants, publishedGallery.epoch) { closeDeclutter() }
+    }
     if (folderForReview != null) {
       // Declutter is a regular themed page, not a forced-dark media viewer.
       Box(Modifier.fillMaxSize().background(AtlasPageColor)) {
