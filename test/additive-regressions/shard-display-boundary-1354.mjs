@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
 test('shard 1 registers a per-test display observer and retains its stream outside logcat', () => {
   const shell = read('scripts/ci_android_upgrade_emulator.sh');
-  assert.match(shell, /-Pandroid\.testInstrumentationRunnerArguments\.listener=nl\.atlas\.gallery\.ShardDisplayBoundaryListener/);
+  assert.match(shell, /-Pandroid\.testInstrumentationRunnerArguments\.listener="\$LISTENER,nl\.atlas\.gallery\.ShardDisplayBoundaryListener"/);
   assert.match(shell, /SHARD_INDEX.*==.*"1".*SHARD_COUNT.*==.*"1"/);
   assert.ok(shell.indexOf('display_boundary_1354_start\ndisplay_startup_1354 before-set\ns24_display_968 set') > 0);
   assert.ok(shell.indexOf('display_boundary_1354_stop\ns24_display_968 reset') > 0);
