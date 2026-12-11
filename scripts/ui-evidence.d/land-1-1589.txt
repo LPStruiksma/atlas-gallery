@@ -8,3 +8,6 @@ land-1-landscape-top-overflow
 land-1-landscape-top-overflow-menu
 land-1-landscape-font200-full
 land-1-landscape-font200-compact
+land-1-landscape-video-compact
+land-1-landscape-video-top-overflow
+land-1-landscape-video-top-menu

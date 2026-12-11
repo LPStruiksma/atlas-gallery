@@ -42,8 +42,75 @@ class ViewerLandscapeNarrowEvidenceTest {
     private val rule = createComposeRule()
     @get:Rule val rules: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(rule)
 
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private val menuTags = listOf("favourite", "edit", "share", "trash").map { "atlas-viewer-landscape-menu-$it" }
+
+    private class Harness(val rule: androidx.compose.ui.test.junit4.ComposeContentTestRule) {
+        val widthDp = mutableStateOf<Dp?>(null)
+        val fontScale = mutableFloatStateOf(1f)
+        var deviceDensity = 1f
+        var insetDp = 0f
+        fun start(items: List<MediaRecord>) {
+            rule.setContent {
+                val base = LocalDensity.current
+                deviceDensity = base.density
+                AtlasGalleryTheme(dark = true) {
+                    CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale.floatValue)) {
+                        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+                            Box(widthDp.value?.let { Modifier.width(it) } ?: Modifier.fillMaxSize()) {
+                                GalleryViewer(items, items[0].uri, onEdit = { true }, onTrashed = {}, onBack = {})
+                            }
+                        }
+                    }
+                }
+            }
+            rotateViewerEvidenceLandscape()
+            rule.waitUntil(10_000L) {
+                rule.onNodeWithTag("atlas-viewer").fetchSemanticsNode().boundsInRoot.let { it.width > it.height }
+            }
+        }
+        fun show(width: Dp?, font: Float) {
+            rule.runOnIdle { widthDp.value = width; fontScale.floatValue = font }
+            rule.waitForIdle()
+            rule.waitUntil(10_000L) { rule.onAllNodesWithTag("atlas-viewer-bottom-chrome").fetchSemanticsNodes().isNotEmpty() }
+        }
+        /** The landscape cutout and bars take a horizontal inset out of the box: measure it once. */
+        fun calibrate() {
+            show(300.dp, 1f)
+            insetDp = 300f - rule.onNodeWithTag("atlas-viewer-bottom-chrome")
+                .fetchSemanticsNode().boundsInRoot.width / deviceDensity
+            android.util.Log.i("ATLAS_LAND1", "horizontal safe inset dp=$insetDp")
+        }
+        fun showSafe(safeDp: Float, font: Float) = show((safeDp + insetDp + 0.5f).dp, font)
+        fun inside(tag: String) {
+            val viewer = rule.onNodeWithTag("atlas-viewer").fetchSemanticsNode().boundsInRoot
+            val b = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            assertTrue("$tag $b must lie inside the viewer $viewer",
+                b.left >= viewer.left - 1f && b.right <= viewer.right + 1f &&
+                    b.top >= viewer.top - 1f && b.bottom <= viewer.bottom + 1f)
+        }
+        fun target48(tag: String) {
+            val b: Rect = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            val minPx = 48f * deviceDensity - 2f
+            assertTrue("$tag $b must keep a 48 dp target", b.width >= minPx && b.height >= minPx)
+        }
+        fun menuReachable(opener: String, name: String, tags: List<String>, bySemantics: Boolean = false) {
+            if (bySemantics) rule.onNodeWithTag(opener).performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            else rule.onNodeWithTag(opener).performClick()
+            rule.waitUntil(10_000L) {
+                rule.onAllNodesWithTag("atlas-viewer-landscape-menu-favourite").fetchSemanticsNodes().isNotEmpty()
+            }
+            tags.forEach { rule.onNodeWithTag(it).assertIsDisplayed() }
+            saveUiEvidence("$name.png")
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            rule.waitUntil(10_000L) {
+                rule.onAllNodesWithTag("atlas-viewer-landscape-menu-favourite").fetchSemanticsNodes().isEmpty()
+            }
+        }
+    }
+
     @Test fun narrowSafeWidthsKeepEveryActionReachable() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
         val resolver = instrumentation.targetContext.contentResolver
         val inserted = mutableListOf<android.net.Uri>()
         try {
@@ -67,94 +134,93 @@ class ViewerLandscapeNarrowEvidenceTest {
                 MediaRecord(70000L + i, uri.toString(), "Synthetic land-1 $i",
                     "Pictures/ATLAS-SYNTHETIC-LAND1/", 4_096L, 1_700_000_000_000L + i, false)
             }
-            val widthDp = mutableStateOf<Dp?>(null)
-            val fontScale = mutableFloatStateOf(1f)
-            rule.setContent {
-                val base = LocalDensity.current
-                AtlasGalleryTheme(dark = true) {
-                    CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale.floatValue)) {
-                        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
-                            Box(widthDp.value?.let { Modifier.width(it) } ?: Modifier.fillMaxSize()) {
-                                GalleryViewer(items, items[0].uri, onEdit = { true }, onTrashed = {}, onBack = {})
-                            }
-                        }
-                    }
-                }
-            }
-            rotateViewerEvidenceLandscape()
-            rule.waitUntil(10_000L) {
-                rule.onNodeWithTag("atlas-viewer").fetchSemanticsNode().boundsInRoot.let { it.width > it.height }
-            }
-            fun inside(tag: String) {
-                val viewer = rule.onNodeWithTag("atlas-viewer").fetchSemanticsNode().boundsInRoot
-                val b = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
-                assertTrue("$tag $b must lie inside the viewer $viewer",
-                    b.left >= viewer.left - 1f && b.right <= viewer.right + 1f &&
-                        b.top >= viewer.top - 1f && b.bottom <= viewer.bottom + 1f)
-            }
-            fun target48(tag: String) {
-                val b: Rect = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
-                val minPx = 48f * instrumentation.targetContext.resources.displayMetrics.density - 2f
-                assertTrue("$tag $b must keep a 48 dp target", b.width >= minPx && b.height >= minPx)
-            }
-            fun menuReachable(opener: String, name: String, tags: List<String>, bySemantics: Boolean = false) {
-                if (bySemantics) rule.onNodeWithTag(opener).performSemanticsAction(
-                    androidx.compose.ui.semantics.SemanticsActions.OnClick)
-                else rule.onNodeWithTag(opener).performClick()
-                rule.waitUntil(10_000L) {
-                    rule.onAllNodesWithTag("atlas-viewer-landscape-menu-favourite").fetchSemanticsNodes().isNotEmpty()
-                }
-                tags.forEach { rule.onNodeWithTag(it).assertIsDisplayed() }
-                saveUiEvidence("$name.png")
-                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-                rule.waitUntil(10_000L) {
-                    rule.onAllNodesWithTag("atlas-viewer-landscape-menu-favourite").fetchSemanticsNodes().isEmpty()
-                }
-            }
-            val menuTags = listOf("favourite", "edit", "share", "trash").map { "atlas-viewer-landscape-menu-$it" }
-            fun show(width: Dp?, font: Float) {
-                rule.runOnIdle { widthDp.value = width; fontScale.floatValue = font }
-                rule.waitForIdle()
-                rule.waitUntil(10_000L) { rule.onAllNodesWithTag("atlas-viewer-bottom-chrome").fetchSemanticsNodes().isNotEmpty() }
-            }
+            val h = Harness(rule)
+            h.start(items)
+            h.calibrate()
 
             // Compact: two targets stay in the slab, the rest sit behind More.
-            show(220.dp, 1f)
-            rule.onNodeWithTag("atlas-viewer-action-slab").assertIsDisplayed(); inside("atlas-viewer-action-slab")
-            rule.onNodeWithTag("atlas-viewer-landscape-overflow").assertIsDisplayed(); target48("atlas-viewer-landscape-overflow")
+            h.showSafe(200f, 1f)
+            rule.onNodeWithTag("atlas-viewer-action-slab").assertIsDisplayed(); h.inside("atlas-viewer-action-slab")
+            rule.onNodeWithTag("atlas-viewer-landscape-overflow").assertIsDisplayed(); h.target48("atlas-viewer-landscape-overflow")
             saveUiEvidence("land-1-landscape-compact-actions.png")
-            menuReachable("atlas-viewer-landscape-overflow", "land-1-landscape-compact-menu", menuTags)
+            h.menuReachable("atlas-viewer-landscape-overflow", "land-1-landscape-compact-menu", menuTags)
 
             // Overflow only: the slab holds the single More target.
-            show(130.dp, 1f)
-            rule.onNodeWithTag("atlas-viewer-landscape-overflow").assertIsDisplayed(); inside("atlas-viewer-landscape-overflow")
+            h.showSafe(120f, 1f)
+            rule.onNodeWithTag("atlas-viewer-landscape-overflow").assertIsDisplayed(); h.inside("atlas-viewer-landscape-overflow")
             rule.onAllNodesWithTag("atlas-viewer-favourite").assertCountEquals(0)
             saveUiEvidence("land-1-landscape-overflow-only.png")
 
-            // Top fallback: no room for a bottom target at all. At this width the
-            // top row (Back, More, Info) cannot show three 48 dp targets either, so
-            // the node is asserted present and its bounds logged, and the menu is
-            // opened by its semantics action.
-            show(80.dp, 1f)
+            // Top fallback: no room for a bottom target at all. The top row (Back,
+            // More, Info) cannot show three 48 dp targets at this width either, so
+            // the node is asserted present and its bounds logged; the menu opens
+            // through its semantics action.
+            h.showSafe(70f, 1f)
             rule.onAllNodesWithTag("atlas-viewer-action-slab").assertCountEquals(0)
             rule.onNodeWithTag("atlas-viewer-landscape-top-overflow").assertExists()
             android.util.Log.i("ATLAS_LAND1", "top overflow bounds=" +
                 rule.onNodeWithTag("atlas-viewer-landscape-top-overflow").fetchSemanticsNode().boundsInRoot +
                 " viewer=" + rule.onNodeWithTag("atlas-viewer").fetchSemanticsNode().boundsInRoot)
             saveUiEvidence("land-1-landscape-top-overflow.png")
-            menuReachable("atlas-viewer-landscape-top-overflow", "land-1-landscape-top-overflow-menu", menuTags,
+            h.menuReachable("atlas-viewer-landscape-top-overflow", "land-1-landscape-top-overflow-menu", menuTags,
                 bySemantics = true)
 
             // 200% font: the chrome is dp-sized; nothing clips or leaves the viewer.
-            show(null, 2f)
-            rule.onNodeWithTag("atlas-viewer-action-slab").assertIsDisplayed(); inside("atlas-viewer-action-slab")
+            h.show(null, 2f)
+            rule.onNodeWithTag("atlas-viewer-action-slab").assertIsDisplayed(); h.inside("atlas-viewer-action-slab")
             saveUiEvidence("land-1-landscape-font200-full.png")
-            show(220.dp, 2f)
-            rule.onNodeWithTag("atlas-viewer-action-slab").assertIsDisplayed(); inside("atlas-viewer-action-slab")
+            h.showSafe(200f, 2f)
+            rule.onNodeWithTag("atlas-viewer-action-slab").assertIsDisplayed(); h.inside("atlas-viewer-action-slab")
             rule.onNodeWithTag("atlas-viewer-landscape-overflow").assertIsDisplayed()
             saveUiEvidence("land-1-landscape-font200-compact.png")
         } finally {
             inserted.forEach { resolver.delete(it, null, null) }
+            restoreViewerEvidencePortrait()
+        }
+    }
+
+    /** A library video keeps its 48 dp play target, then its actions, then the strip. */
+    @Test fun libraryVideoKeepsPlayAndActionsAtNarrowSafeWidths() {
+        val context = instrumentation.targetContext
+        val resolver = context.contentResolver
+        val temp = java.io.File.createTempFile("land1-video-", ".mp4", context.cacheDir)
+        var uri: android.net.Uri? = null
+        try {
+            ViewerVideoChromeJourneyTest().encodeSolidColourVideo(temp)
+            uri = requireNotNull(resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, "ATLAS_LAND1_VIDEO.mp4")
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/ATLAS-SYNTHETIC-LAND1/")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }))
+            resolver.openOutputStream(uri)!!.use { out -> temp.inputStream().use { it.copyTo(out) } }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            val items = listOf(MediaRecord(71000L, uri.toString(), "Synthetic land-1 video",
+                "Movies/ATLAS-SYNTHETIC-LAND1/", temp.length(), 1_700_000_000_000L, true))
+            val h = Harness(rule)
+            h.start(items)
+            rule.waitUntil(20_000L) { rule.onAllNodesWithTag("atlas-video-controls").fetchSemanticsNodes().isNotEmpty() }
+            h.calibrate()
+
+            // Play target first, then the compact slab (play 48 + slab + gap fit).
+            h.showSafe(240f, 1f)
+            rule.onNodeWithTag("atlas-video-play-pause").assertIsDisplayed(); h.target48("atlas-video-play-pause")
+            rule.onNodeWithTag("atlas-viewer-action-slab").assertIsDisplayed(); h.inside("atlas-viewer-action-slab")
+            saveUiEvidence("land-1-landscape-video-compact.png")
+
+            // Too narrow for play plus any bottom action: play stays, actions move to the top More.
+            h.showSafe(100f, 1f)
+            rule.onNodeWithTag("atlas-video-play-pause").assertIsDisplayed(); h.target48("atlas-video-play-pause")
+            rule.onAllNodesWithTag("atlas-viewer-action-slab").assertCountEquals(0)
+            rule.onNodeWithTag("atlas-viewer-landscape-top-overflow").assertExists()
+            android.util.Log.i("ATLAS_LAND1", "video top overflow bounds=" +
+                rule.onNodeWithTag("atlas-viewer-landscape-top-overflow").fetchSemanticsNode().boundsInRoot)
+            saveUiEvidence("land-1-landscape-video-top-overflow.png")
+            h.menuReachable("atlas-viewer-landscape-top-overflow", "land-1-landscape-video-top-menu", menuTags,
+                bySemantics = true)
+        } finally {
+            uri?.let { resolver.delete(it, null, null) }
+            temp.delete()
             restoreViewerEvidencePortrait()
         }
     }
