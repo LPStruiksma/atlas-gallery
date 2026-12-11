@@ -298,23 +298,30 @@ class PeopleSearchStateEvidenceTest {
         waitFor(compose, hasTestTag("atlas-people-progress"))
         compose.onNodeWithTag("atlas-people-progress-line")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
-                "Finding people · 320 of 1000"))
-        // #46 makes the active scan text visible; controls still live in ⋮.
-        compose.onNodeWithText("Finding people · 320 of 1000").assertExists()
+                "Finding faces, 320 of 1,000"))
+        // #46 makes the active scan text visible; ONE-6A (#1806): one short line.
+        compose.onNodeWithText("Finding faces, 320 of 1,000").assertExists()
         assertNoText(compose, "Pause scanning", "Review unknown faces")
+        // The review queue is a row of the help card, never a menu item.
+        compose.onNodeWithTag("atlas-people-help").assertExists()
+        compose.onNodeWithText("Help Atlas get people right").assertExists()
+        compose.onNodeWithTag("atlas-people-review").assertExists()
         compose.waitForIdle()
         saveUiEvidence("people-grid.png")
 
         compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor(compose, hasTestTag("atlas-people-review"))
-        listOf("atlas-people-hidden-open", "atlas-people-review", "atlas-library-status")
+        waitFor(compose, hasTestTag("atlas-people-hidden-open"))
+        listOf("atlas-people-hidden-open", "atlas-library-status")
             .forEach { compose.onNodeWithTag(it).assertExists() }
+        // ONE-6A: More holds actions only; the queues and Discover faces left it.
+        assertNoText(compose, "Same person?", "Show skipped", "Discover faces")
         listOf("atlas-people-pause", "atlas-people-resume",
             "atlas-people-import-v4", "atlas-people-link-v4").forEach {
             compose.onNodeWithTag(it).assertDoesNotExist()
         }
         compose.waitForIdle()
         saveUiEvidence("people-menu-scanning.png")
+        compose.onNodeWithTag("atlas-header-more").performClick()
         compose.onNodeWithTag("atlas-people-review").performClick()
         compose.runOnIdle { assertEquals(1, reviews) }
 

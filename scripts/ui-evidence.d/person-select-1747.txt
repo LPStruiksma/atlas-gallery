@@ -1,0 +1,5 @@
+# SELECT-P1 (#1747) photo selection on a person's page (PersonPageSelectionJourneyTest, Dark, Font200).
+person-select-1747-light
+person-select-1747-dark
+person-select-1747-font200
+person-select-1747-two-selected

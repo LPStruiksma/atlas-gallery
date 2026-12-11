@@ -201,6 +201,9 @@ internal val lightGalleryColors = lightColorScheme(
 // platform resolver to choose an instance from a shared resource file.
 @OptIn(ExperimentalTextApi::class)
 private val funnelDisplay = FontFamily(
+    // EDITORIAL.md §2: the day lede's number is Funnel Display 300.
+    Font(R.font.funnel_display, weight = FontWeight.Light,
+        variationSettings = FontVariation.Settings(FontVariation.weight(300))),
     Font(R.font.funnel_display, weight = FontWeight.Bold,
         variationSettings = FontVariation.Settings(FontVariation.weight(700))),
     Font(R.font.funnel_display, weight = FontWeight.ExtraBold,
@@ -677,6 +680,7 @@ fun AtlasGalleryHeader(
     backDescription: String = "Back",
     onOpenLibraryStatus: (() -> Unit)? = null,
     menuItems: List<AtlasHeaderMenuItem> = emptyList(),
+    wrapTitle: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val overflow = buildList {
@@ -716,8 +720,12 @@ fun AtlasGalleryHeader(
             Text(
                 title,
                 modifier = Modifier.semantics { heading() }.testTag("atlas-header-title"),
-                style = MaterialTheme.typography.headlineLarge,
-                maxLines = 1,
+                style = if (wrapTitle) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge,
+                color = if (wrapTitle) {
+                    if (LocalAtlasDark.current) AtlasTokens.Colors.Dark.BrandText
+                    else AtlasTokens.Colors.Light.BrandText
+                } else Color.Unspecified,
+                maxLines = if (wrapTitle) 3 else 1,
                 overflow = TextOverflow.Ellipsis
             )
             // #641: the count line folds away while the grid is scrolled;
@@ -820,10 +828,12 @@ fun AtlasEmptyState(
     bottomInset: Dp = LocalAtlasBottomChrome.current,
     /** Screen-specific test tags on the title and body text nodes. */
     titleTag: String = "atlas-quiet-title",
-    bodyTag: String = "atlas-quiet-body"
+    bodyTag: String = "atlas-quiet-body",
+    /** Compact media overlay: preserve shared typography and action semantics. */
+    compact: Boolean = false
 ) {
     Column(
-        modifier.fillMaxSize()
+        modifier.then(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
             .padding(bottom = bottomInset)
             .padding(horizontal = AtlasQuietState.SideMargin),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -940,11 +950,14 @@ fun AtlasGalleryLoading(
     message: String = "Loading photos…",
     modifier: Modifier = Modifier,
     bottomInset: Dp = LocalAtlasBottomChrome.current,
+    compact: Boolean = false,
     done: Int? = null,
     total: Int? = null
 ) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    // Explicit compact retry is user-initiated: show feedback immediately.
+    var visible by remember(compact) { mutableStateOf(compact) }
+    LaunchedEffect(compact) {
+        if (compact) return@LaunchedEffect
         kotlinx.coroutines.delay(AtlasQuietState.LoadingQuietMillis)
         visible = true
     }
@@ -952,7 +965,7 @@ fun AtlasGalleryLoading(
     val line = atlasLoadingLine(message, count)
     val fraction = if (count != null) done!!.toFloat() / total!! else null
     Column(
-        modifier.fillMaxSize()
+        modifier.then(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
             .padding(bottom = bottomInset)
             .padding(horizontal = AtlasQuietState.SideMargin)
             .semantics { stateDescription = line }
@@ -972,6 +985,34 @@ fun AtlasGalleryLoading(
                     modifier = Modifier.weight(1f, fill = false)
                         .testTag("atlas-quiet-loading-line"))
             }
+        }
+    }
+}
+
+/**
+ * EDITORIAL.md §2 day lede: the day number large and light (Funnel Display
+ * 300, 44 sp, brand-text) beside two lines, the weekday (and place, when one
+ * is known; never invented) in Funnel Sans 600 14 sp, and a plain count line.
+ * One TalkBack stop that reads the whole date and count.
+ */
+@Composable
+fun AtlasDayLede(
+    dayNumber: String,
+    weekdayLine: String,
+    countLine: String,
+    modifier: Modifier = Modifier
+) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
+        .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(dayNumber, fontFamily = funnelDisplay, fontWeight = FontWeight.Light,
+            fontSize = 44.sp, lineHeight = 48.sp, color = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(weekdayLine, fontFamily = funnelSans, fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onBackground)
+            Text(countLine, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
