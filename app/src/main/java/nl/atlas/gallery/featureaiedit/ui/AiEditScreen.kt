@@ -208,7 +208,7 @@ internal fun AiEditScreen(
         }
     }
     val profileKind = environment.settings.profiles().firstOrNull { it.id == vm.ui.providerId }?.kind
-    BackHandler { back() }
+    BackHandler(enabled = !settingsOpen) { back() }
     val selectedUri = vm.ui.selectedCandidate?.let { ref ->
         runCatching { Uri.fromFile(store.candidateFile(ref.fileName)) }.getOrNull()
     }
@@ -302,7 +302,7 @@ internal fun AiEditScreenContent(
     var promptsPage by rememberSaveable { mutableStateOf(false) }
     var promptsSection by rememberSaveable { mutableStateOf(0) }
     var confirmClearHistory by remember { mutableStateOf(false) }
-    BackHandler(enabled = promptsPage) { promptsPage = false }
+    BackHandler(enabled = promptsPage && !confirmClearHistory) { promptsPage = false }
     AiEditResizeWindowForIme()
     val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val hasPreview = selectedCandidateUri != null && state.phase in
@@ -318,7 +318,7 @@ internal fun AiEditScreenContent(
     // Leaving the result (refine, start over, saving) ends compare; zoom and focus stay.
     LaunchedEffect(hasPreview) { if (!hasPreview) { viewer.endCompare(); viewer.pinnedOriginal = false } }
 
-    BoxWithConstraints(
+    if (!promptsPage) BoxWithConstraints(
         Modifier.fillMaxSize().background(AiEditColors.Ground)
             // safeDrawing already includes IME; consume the union once.
             .windowInsetsPadding(WindowInsets.safeDrawing)
