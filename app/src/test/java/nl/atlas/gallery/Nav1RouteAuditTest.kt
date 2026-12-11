@@ -32,6 +32,7 @@ class Nav1RouteAuditTest {
             GalleryPage.Viewer("person:1", "media:101", true), "viewer:101"),
             GalleryPage.Person("native:2"), "person:2"),
             GalleryPage.Viewer("person:2", "media:202", true), "viewer:202")
+        )
         assertEquals(GalleryPage.Person("native:2"), back(nav).current.page)
         assertEquals(GalleryPage.Viewer("person:1", "media:101", true),
             back(back(nav)).current.page)
