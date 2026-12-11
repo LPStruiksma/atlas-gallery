@@ -35,7 +35,7 @@ internal fun AiEditPromptsPage(
 ) {
     val section = initialSection.coerceIn(0, 2)
     val listState = rememberLazyListState()
-    val hasTrail = hasResult && trail.steps.size > 1
+    val hasTrail = hasResult
     val thisEditIndex = 0
     val suggestionIndex = if (hasTrail) 2 + trail.steps.size + (if (trail.broken) 1 else 0) else 0
     LaunchedEffect(section, hasTrail) {
