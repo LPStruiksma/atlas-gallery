@@ -19,6 +19,22 @@ class CarryForwardTest(unittest.TestCase):
         self.assertTrue(eligible, reason)
         self.assertEqual(paths, ["app/src/androidTest/X.kt", "docs/x.md"])
 
+    def test_deleted_android_test_forces_full_suite(self):
+        # A removed test identity cannot be inherited from prior JUnit XML.
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="app/src/androidTest/RemovedTest.kt\\0")]):
+            eligible, paths, reason = classify("old", "new")
+        self.assertFalse(eligible)
+        self.assertEqual(paths, ["app/src/androidTest/RemovedTest.kt"])
+        self.assertIn("deleted Android test", reason)
+
+    def test_deleted_documentation_remains_eligible(self):
+        # A removed document cannot invalidate a carried test identity.
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="docs/removed.md\\0"), result(stdout="D\\0docs/removed.md\\0")]):
+            eligible, _, reason = classify("old", "new")
+        self.assertTrue(eligible, reason)
+
     def test_main_change_forces_full_suite(self):
         with patch("ci_emulator_carry_forward.git", side_effect=[
                 result(), result(stdout="app/src/main/X.kt\0")]):
