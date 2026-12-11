@@ -45,8 +45,8 @@ test("LAND-1: landscape viewer has one measured bottom control band, no elevated
   // but the same existing overflow remains available from top chrome.
   assert.match(viewer, /useTopLandscapeOverflow = landscapeChrome && actionCount > 0 && !showBandSlab/);
   assert.match(viewer, /atlas-viewer-landscape-top-overflow/);
-  assert.match(viewer, /if \(showFallbackFavourite\) DropdownMenuItem/);
-  assert.match(viewer, /showFallbackTrash\) DropdownMenuItem/);
+  assert.match(viewer, /if \(showFallbackFavourite\) add\(ViewerMoreRow/);
+  assert.match(viewer, /if \(showFallbackTrash\) add\(ViewerMoreRow/);
   assert.match(viewer, /bandSlabWidth = if \(overflowOnly\)/);
   assert.match(viewer, /coerceIn\(0\.dp, 156\.dp\)/);
   assert.doesNotMatch(viewer, /val transportWidth = if \(landscapeChrome && current\.isVideo\) 156\.dp/);

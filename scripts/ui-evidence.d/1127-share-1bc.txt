@@ -1,0 +1,33 @@
+# SHARE-1BC (#1127): Set as wallpaper and Copy image in the viewer More menu. Share1bcViewer*EvidenceTest drives
+# the real MainActivity at S24+ size with synthetic MediaStore PNGs; Share1bcDialog*EvidenceTest renders each
+# Atlas-owned error dialog. menu-scrolled: 200% landscape after swiping the rows (when they scroll).
+share-1127-menu-light-100
+share-1127-after-wallpaper-light-100
+share-1127-menu-dark-100
+share-1127-after-wallpaper-dark-100
+share-1127-menu-light-200
+share-1127-after-wallpaper-light-200
+share-1127-menu-dark-200
+share-1127-after-wallpaper-dark-200
+share-1127-menu-light-200-landscape
+share-1127-after-wallpaper-light-200-landscape
+share-1127-menu-dark-200-landscape
+share-1127-after-wallpaper-dark-200-landscape
+share-1127-dialog-wallpaper-no-handler-light-100
+share-1127-dialog-wallpaper-no-handler-dark-100
+share-1127-dialog-wallpaper-no-handler-light-200
+share-1127-dialog-wallpaper-no-handler-dark-200
+share-1127-dialog-wallpaper-unsupported-light-100
+share-1127-dialog-wallpaper-unsupported-dark-100
+share-1127-dialog-wallpaper-unsupported-light-200
+share-1127-dialog-wallpaper-unsupported-dark-200
+share-1127-dialog-copy-revoked-light-100
+share-1127-dialog-copy-revoked-dark-100
+share-1127-dialog-copy-revoked-light-200
+share-1127-dialog-copy-revoked-dark-200
+share-1127-dialog-copy-unconfirmed-light-100
+share-1127-dialog-copy-unconfirmed-dark-100
+share-1127-dialog-copy-unconfirmed-light-200
+share-1127-dialog-copy-unconfirmed-dark-200
+share-1127-menu-scrolled-light-200-landscape
+share-1127-menu-scrolled-dark-200-landscape
