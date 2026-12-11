@@ -594,7 +594,11 @@ internal object SamePersonQueueCommits {
                         QueueNameResult.Saved(post?.sourceGeneration?.takeIf { own }, action)
                     } else QueueNameResult.Refused
                 }
-            } catch (_: RuntimeException) { QueueNameResult.Refused }
+            } catch (e: RuntimeException) {
+                // Keep the full original failure (type, message, stack) in logcat.
+                android.util.Log.e("ATLAS_PEOPLE", "event=same_person_queue_naming_failed", e)
+                QueueNameResult.Refused
+            }
             main.post { done(result) }
         }
     }
