@@ -80,6 +80,15 @@ import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.scopedNameMatches
+import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.SearchAlbumLocation
+import nl.atlas.gallery.featuresearch.SearchSuggestionKind
+import nl.atlas.gallery.featuresearch.SearchSuggestionSource
+import nl.atlas.gallery.featuresearch.planLocalSearchSuggestions
+import nl.atlas.gallery.featuresearch.ScopedFacetPanel
+import nl.atlas.gallery.featuresearch.hasScopedChips
+import nl.atlas.gallery.featuresearch.withSuggestion
+import nl.atlas.gallery.featurealbums.albumDisplayName
 import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeopleui.PeopleSortChoice
@@ -197,6 +206,23 @@ fun PeopleHomeScreen(
     val discovery = state.discovery.restrictedToGrant(currentPermissionEpoch)
     val locale = LocalConfiguration.current.locales[0]
     var searchText by remember(currentPermissionEpoch) { mutableStateOf("") }
+    var scopedChips by remember(currentPermissionEpoch) { mutableStateOf(LocalSearchFacets()) }
+    val scopedAlbumSources = remember(importedPhotoRows, nativePhotoRows, currentPermissionEpoch) {
+        if (currentPermissionEpoch.isNullOrBlank()) emptyList() else
+            (importedPhotoRows.values.asSequence().flatten() +
+                nativePhotoRows.values.asSequence().flatten())
+                .filter { it.volumeName.isNotBlank() && it.relativePath.isNotBlank() }
+                .distinctBy { it.volumeName to it.relativePath }
+                .map { SearchSuggestionSource(SearchSuggestionKind.ALBUM,
+                    albumDisplayName(it.relativePath), albumRelativePath = it.relativePath,
+                    albumVolume = it.volumeName) }.toList()
+    }
+    val albumSuggestions = remember(scopedAlbumSources, searchText, scopedChips) {
+        if (searchText.isBlank()) emptyList() else planLocalSearchSuggestions(
+            scopedAlbumSources.filter { source ->
+                SearchAlbumLocation(source.albumVolume!!, source.albumRelativePath!!) !in scopedChips.albumLocations
+            }, searchText, 6)
+    }
     // The native review snapshot is grant-scoped and never mixed with imported
     // V4 numeric IDs. Its confirmed names appear in the same People grid.
     val currentNative = nativePeopleReview?.takeIf {
@@ -251,15 +277,38 @@ fun PeopleHomeScreen(
         }
         orderPeopleEntries(keyed, sortChoice).map { all[it.id] }
     }
+    // Precompute album membership once per projection rather than scanning every
+    // person's photos at each text keystroke. Keep imported/native identity
+    // domains separate; each uses its own authorized current-grant rows.
+    val albumMembership = remember(importedPhotoRows, nativePhotoRows, scopedChips) {
+        val wanted = scopedChips.albumLocations
+        if (wanted.isEmpty()) Pair(emptySet<Long>(), emptySet<PersonKey>())
+        else {
+            val imported = importedPhotoRows.filterValues { photos ->
+                photos.any { photo -> photo.volumeName.isNotBlank() &&
+                    SearchAlbumLocation(photo.volumeName, photo.relativePath) in wanted }
+            }.keys
+            val native = nativePhotoRows.filterValues { photos ->
+                photos.any { photo -> photo.volumeName.isNotBlank() &&
+                    SearchAlbumLocation(photo.volumeName, photo.relativePath) in wanted }
+            }.keys
+            imported to native
+        }
+    }
     val filteredTiles = tiles.filter { tile ->
-        if (searchText.isBlank()) true
-        else when (tile) {
+        val nameMatches = searchText.isBlank() || when (tile) {
             is PeopleGridTile.Imported -> tile.profile.name.isNotBlank() &&
                 scopedNameMatches(tile.profile.name, searchText)
             is PeopleGridTile.Native -> tile.tile.name.isNotBlank() &&
                 scopedNameMatches(tile.tile.name, searchText)
             is PeopleGridTile.Unnamed -> false
         }
+        val albumMatches = if (!scopedChips.hasScopedChips()) true else when (tile) {
+            is PeopleGridTile.Imported -> tile.profile.personId in albumMembership.first
+            is PeopleGridTile.Native -> tile.tile.person in albumMembership.second
+            is PeopleGridTile.Unnamed -> false
+        }
+        nameMatches && albumMatches
     }
     val scan = peopleScanControls(discovery, actions, onStartDiscovery,
         onPauseDiscovery, onResumeDiscovery, onOpenReview)
@@ -286,6 +335,17 @@ fun PeopleHomeScreen(
             actions = {
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                     historyScope = SearchHistoryScope.PEOPLE,
+                    onClosed = { scopedChips = LocalSearchFacets() },
+                    suggestionsTool = {
+                        if (scopedChips.hasScopedChips() || albumSuggestions.isNotEmpty()) {
+                            ScopedFacetPanel(scopedChips, emptyList(), albumSuggestions,
+                                onFacetsChange = { scopedChips = it },
+                                onPick = { source ->
+                                    scopedChips = scopedChips.withSuggestion(source)
+                                    searchText = ""
+                                })
+                        }
+                    },
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                     })

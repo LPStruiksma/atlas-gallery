@@ -32,7 +32,8 @@ assert.match(main, /AtlasSearch\(/); // Pictures, album, person, Search destinat
 assert.match(main, /selectedScope = overviewScope/);
 // NAV-1 (#1808): a jump pushes on the one back stack, so Back returns to the origin.
 assert.match(main, /onSearchWholeLibrary = \{ vm\.jumpNav\(\); tab = 3 \}/);
-assert.match(main, /val scopedActive = overviewQuery\.isNotBlank\(\) &&\s*\(tab == 0 \|\| personFilter != null\)/);
+// FIND-COMBO-3: a selected chip remains active after the typed suggestion is consumed.
+assert.match(main, /val scopedActive = \(overviewQuery\.isNotBlank\(\) \|\| overviewFacets\.hasScopedChips\(\)\) &&\s*\(tab == 0 \|\| personFilter != null\)/);
 assert.match(main, /if \(searchActive\) key\(CatalogSourceKey\(visible\)\)/);
 assert.match(albums, /AtlasSearch\(/); // Albums list
 assert.match(albums, /scope == AtlasSearchScope\.LIBRARY\) onSearchWholeLibrary\?\.invoke\(\)/);
