@@ -119,9 +119,55 @@ java -cp /tmp AtlasThumbs /tmp/edit15-source.jpg app/src/main/assets/editor/luts
 NODE_PATH=/root/.nvm/versions/node/v20.20.2/lib/node_modules node /tmp/render-filters.js docs/design/editor-panels/filters.svg /tmp/filters-render
 ```
 
+**Takeover repair (claude/dev, 2026-12-11, Review [7632622834](https://github.com/LPStruiksma/atlas-gallery/pull/1759#issuecomment-7632622834)).** The `/tmp` helper above was not committed, so it was rebuilt from `AtlasLut.kt` (source below) and run on `picsum-10.jpg`. It reproduces the three recorded JPEG hashes byte for byte, which confirms the recorded hashes were right and only the embedded Linen and Amber bytes (hand-copied from a Codex patch comment) were wrong. All three tiles are now embedded straight from the helper's output files by script (`base64.b64encode(file bytes)`, regex replace of each `href`), never by hand. Checks on the embedded bytes: strict base64 (`b64decode(validate=True)`, length a multiple of 4), JPEG SOI `FFD8` and EOI `FFD9`, full decode at 72 × 62 by Pillow (no flat-grey rows), Java ImageIO and ImageMagick `identify -regard-warnings` (no warnings), and decoded SHA-256 equal to the values below.
+
+<details><summary>AtlasThumbs.java (JDK 21; <code>javac AtlasThumbs.java && java AtlasThumbs picsum-10.jpg atlas-coast.lut 64 coast.jpg atlas-linen.lut 66 linen.jpg atlas-amber.lut 48 amber.jpg</code>)</summary>
+
+```java
+import javax.imageio.*; import javax.imageio.stream.*; import java.awt.*; import java.awt.image.*; import java.io.*; import java.nio.file.*;
+public class AtlasThumbs {
+  static int W=72,H=62;
+  public static void main(String[] a) throws Exception {
+    BufferedImage src=ImageIO.read(new File(a[0]));
+    int sw=src.getWidth(), sh=src.getHeight(); int cw=sw, ch=(int)Math.round(sw*H/(double)W);
+    if (ch>sh){ ch=sh; cw=(int)Math.round(sh*W/(double)H);} int cx=(sw-cw)/2, cy=(sh-ch)/2;
+    BufferedImage crop=src.getSubimage(cx,cy,cw,ch);
+    BufferedImage small=new BufferedImage(W,H,BufferedImage.TYPE_INT_RGB);
+    Graphics2D g=small.createGraphics(); g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+    g.drawImage(crop,0,0,W,H,null); g.dispose();
+    for (int i=1;i+2<a.length;i+=3){
+      byte[] b=Files.readAllBytes(Paths.get(a[i])); int strength=Integer.parseInt(a[i+1]);
+      String magic=new String(b,0,9,"US-ASCII"); if(!magic.equals("ATLASLUT1")) throw new RuntimeException("magic");
+      int n=b[9]&0xff; if (b.length!=10+n*n*n*3) throw new RuntimeException("dims");
+      double[] s=new double[n*n*n*3]; for(int k=0;k<s.length;k++) s[k]=(b[k+10]&0xff)/255.0;
+      BufferedImage out=new BufferedImage(W,H,BufferedImage.TYPE_INT_RGB);
+      for(int y=0;y<H;y++) for(int x=0;x<W;x++){
+        int rgb=small.getRGB(x,y); double[] in={((rgb>>16)&255)/255.0,((rgb>>8)&255)/255.0,(rgb&255)/255.0};
+        double[] o=sample(n,s,in,strength/100.0); int r=(int)Math.round(o[0]*255), gg=(int)Math.round(o[1]*255), bb=(int)Math.round(o[2]*255);
+        out.setRGB(x,y,(clamp(r)<<16)|(clamp(gg)<<8)|clamp(bb));
+      }
+      ImageWriter w=ImageIO.getImageWritersByFormatName("jpeg").next(); ImageWriteParam p=w.getDefaultWriteParam();
+      p.setCompressionMode(ImageWriteParam.MODE_EXPLICIT); p.setCompressionQuality(0.90f);
+      try(ImageOutputStream os=ImageIO.createImageOutputStream(new File(a[i+2]))){ w.setOutput(os); w.write(null,new IIOImage(out,null,null),p);} w.dispose();
+    }
+  }
+  static int clamp(int v){return Math.max(0,Math.min(255,v));}
+  static double[] sample(int size,double[] samples,double[] input,double strength){
+    if(strength==0) return input; double[] p=new double[3]; int[] lo=new int[3]; double[] f=new double[3];
+    for(int i=0;i<3;i++){p[i]=Math.min(1,Math.max(0,input[i]))*(size-1); lo[i]=Math.min((int)Math.floor(p[i]),size-2); f[i]=p[i]-lo[i];}
+    double[] filt=new double[3];
+    for(int z=0;z<2;z++)for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+      double w=(x==0?1-f[0]:f[0])*(y==0?1-f[1]:f[1])*(z==0?1-f[2]:f[2]); int off=(((lo[2]+z)*size+lo[1]+y)*size+lo[0]+x)*3;
+      for(int c=0;c<3;c++) filt[c]+=samples[off+c]*w; }
+    double[] r=new double[3]; for(int c=0;c<3;c++) r[c]=input[c]+(filt[c]-input[c])*strength; return r;
+  }
+}
+```
+</details>
+
 The inspectable transformed assets are embedded in `filters.svg` as `edit15Coast64`, `edit15Linen66` and `edit15Amber48`; their decoded byte SHA-256 values are respectively `763bcb1f600990e5bb757164d23fd23512b625fcaae44862dfddcce68408b201`, `11253ef7ff37d5b6781f22f2990b1c34d5fc28dd7da9037bc202a2383b805f6a` and `9fc210aaaa87b5c7d1ff0a123f01d1376f0f1185bf0509c2627944736c8c6ba3`. Chromium 1194 produced and the Dev visually inspected these deterministic exports: full film `ba65de902cc9dfdd191652721f3abf63b4dabd3edd1b269094e20e15dbd0b5a1` (2240 × 4240), light `24f1b366545d0fce4b08c2b1db425e190948d3eb6d35594af7affe9cc2d52553` (1080 × 2340), dark `b67010bf96fb1175484c7da30ebc8501bacfa0c3837f9774a7663065d736a7f3` (1080 × 2340), and picker/recipe states `91157aac9ce3a330e27e2efbd7a682146a000d096991e1819eccaff15b7ddb8c` (2240 × 630). Inspection covered paired native-size frames, picker open/empty/large/cancel/corrupt, disabled Paste, held-sphere halo, absent rectangular selection, retained ≥48 dp annotations, and focus/IME/inset/no-change/Undo notes. These exported PNGs are reproducible review outputs, not committed Android or S24+ evidence.
 
-**Keyboard, insets and focus:** shell Back → Undo → Redo → Compare → Save → photo → From photo → film → Strength/Reset → overflow → category slab; overflow opens Copy �� Paste → dismiss. At 200% font, reflow rather than shrink below legibility. IME first dismisses on Back; the photo stage refits above it and no action sits under gesture/navigation or cutout insets. These remain geometry intentions pending Compose accessibility, hit-region, IME and device validation. Independent Review must assess this evidence; this supplement does **not** grant Design PASS.
+**Keyboard, insets and focus:** shell Back → Undo → Redo → Compare → Save → photo → From photo → film → Strength/Reset → overflow → category slab; overflow opens Copy → Paste → dismiss. At 200% font, reflow rather than shrink below legibility. IME first dismisses on Back; the photo stage refits above it and no action sits under gesture/navigation or cutout insets. These remain geometry intentions pending Compose accessibility, hit-region, IME and device validation. Independent Review must assess this evidence; this supplement does **not** grant Design PASS.
 
 ### Decorate — M4
 
