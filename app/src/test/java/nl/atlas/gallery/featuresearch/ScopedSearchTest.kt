@@ -356,6 +356,40 @@ class ScopedSearchTest {
             facets = filters).isEmpty())
     }
 
+    @Test fun mixedNativeAndReviewedEitherPeopleRespectAlbumKindAndScreenScope() {
+        val reviewedPhoto = photo(1501, "Pictures/Holiday/", "reviewed.jpg")
+        val nativePhoto = photo(1502, "Pictures/Holiday/", "native.jpg")
+        val otherAlbum = photo(1503, "Pictures/Winter/", "other-album.jpg")
+        val outsideScreen = photo(1504, "Pictures/Holiday/", "outside.jpg")
+        val clip = MediaRecord(1505, "content://media/external/video/media/1505",
+            "clip.mp4", "Pictures/Holiday/", 100, 42, true)
+        val screen = listOf(nativePhoto, otherAlbum, reviewedPhoto, clip)
+        val roster = listOf(PersonEntry(51L, "Reviewed",
+            setOf(reviewedPhoto.absolutePath, otherAlbum.absolutePath)))
+        val native = mapOf("native-person" to setOf(
+            nativePhoto.uri, outsideScreen.uri, clip.uri))
+        val filters = LocalSearchFacets(
+            anyConfirmedPersonIds = setOf(51L),
+            anyNativePersonKeys = setOf("native-person"),
+            albumPaths = setOf("Pictures/Holiday/"),
+            kind = SearchMediaKind.PHOTOS
+        )
+
+        assertEquals(listOf(nativePhoto, reviewedPhoto), scopedMediaMatches(
+            screen, screen + outsideScreen, roster, "", facets = filters,
+            nativePersonUris = native))
+        // Removing the reviewed chip keeps native selection, album, kind and scope.
+        assertEquals(listOf(nativePhoto), scopedMediaMatches(
+            screen, screen + outsideScreen, roster, "",
+            facets = filters.copy(anyConfirmedPersonIds = emptySet()),
+            nativePersonUris = native))
+        // Removing the native chip must not bring back other albums or videos.
+        assertEquals(listOf(reviewedPhoto), scopedMediaMatches(
+            screen, screen + outsideScreen, roster, "",
+            facets = filters.copy(anyNativePersonKeys = emptySet()),
+            nativePersonUris = native))
+    }
+
     @Test fun scopedSnapshotRejectsChangedSourceAndPermission() {
         val screen = arrayListOf<MediaRecord>()
         val library = arrayListOf<MediaRecord>()
