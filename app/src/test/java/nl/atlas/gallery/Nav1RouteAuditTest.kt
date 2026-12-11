@@ -37,7 +37,7 @@ class Nav1RouteAuditTest {
         assertEquals(GalleryPage.Person("native:2"), back(nav).current.page)
         assertEquals(GalleryPage.Viewer("person:1", "media:101", true),
             back(back(nav)).current.page)
-        assertEquals(GalleryPage.Person("native:1"), back(back(back(nav)).current.page)
+        assertEquals(GalleryPage.Person("native:1"), back(back(back(nav))).current.page)
     }
 
     @Test fun findPersonResultRetainsStartingPhoto() {
