@@ -26,9 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
@@ -77,6 +75,7 @@ import androidx.compose.ui.semantics.selected
 import nl.atlas.gallery.featureorganization.DragSelectRange
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 import kotlin.coroutines.coroutineContext
+import nl.atlas.gallery.featuredesign.AtlasMotion
 
 /**
  * Original-proportion preview, deliberately independent of Lane M's unmerged record API.
@@ -274,9 +273,7 @@ fun AtlasRatioGallery(
             fun springBack() {
                 pinchJob[0]?.cancel()
                 pinchJob[0] = pinchScope.launch {
-                    animate(pinchZoom, 1f, animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow)) { v, _ -> pinchZoom = v }
+                    animate(pinchZoom, 1f, animationSpec = AtlasMotion.elastic()) { v, _ -> pinchZoom = v }
                     pinching = false
                 }
             }
@@ -296,6 +293,9 @@ fun AtlasRatioGallery(
                 return true
             }
             val currentStop = if (dayMode) checkNotNull(dayStop) else GalleryZoomStop.ORIGINAL
+            // A spread can only land somewhere when a larger day stop exists.
+            val largerStopExists = dayMode &&
+                GalleryZoomStop.entries.getOrNull(currentStop.ordinal - 1)?.isDayStop() == true
             // #494: original rows are the most zoomed-in stop of the same ladder;
             // pinching in walks back down it (LARGE, or further on a big pinch).
             // #1681: bound here, called by the detector on the BoxWithConstraints
@@ -306,7 +306,10 @@ fun AtlasRatioGallery(
                     pinchJob[0]?.cancel()
                     pinching = true
                     pinchFocus = focus
-                    pinchZoom = zoom
+                    // FEEL-1 (#1803): past the largest level the rows give a
+                    // little with resistance (Elastic), then spring back.
+                    pinchZoom = AtlasMotion.pinchPastEnd(zoom, canGrow = largerStopExists,
+                        canShrink = true)
                 }, onCancelled = { springBack() }) { next, focus ->
                     if (dayMode && next.isDayStop()) {
                         changeDayStop(next, focus.x, focus.y)

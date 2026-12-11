@@ -61,19 +61,19 @@ class PeopleSortJourneyTest {
                 }
             }
         }
-        compose.onNodeWithTag("atlas-people-sort-open").performClick()
-        compose.onNodeWithTag("atlas-people-sort-sheet").assertExists()
-        // Each selection dismisses; the icon opens the next sheet.
+        // SORT-UI #1797: the key comes from the order line's dropdown; the
+        // direction flips on the line itself, so every former choice is reachable.
         PeopleSortKey.entries.forEach { key ->
-            compose.onNodeWithTag("atlas-people-sort-${key.name}-asc")
-                .performScrollTo().performClick()
-            compose.runOnIdle { assertEquals(PeopleSortChoice(key, false), chosen) }
             compose.onNodeWithTag("atlas-people-sort-open").performClick()
-            compose.onNodeWithTag("atlas-people-sort-${key.name}-desc")
-                .performScrollTo().performClick()
-            compose.runOnIdle { assertEquals(PeopleSortChoice(key, true), chosen) }
-            if (key != PeopleSortKey.RANDOM)
-                compose.onNodeWithTag("atlas-people-sort-open").performClick()
+            compose.onNodeWithTag("atlas-people-sort-menu").assertExists()
+            compose.onNodeWithTag("atlas-people-sort-${key.name}").performClick()
+            compose.onNodeWithTag("atlas-people-sort-menu").assertDoesNotExist()
+            compose.runOnIdle { assertEquals(key, chosen.key) }
+            val before = chosen.descending
+            compose.onNodeWithTag("atlas-people-sort-direction").performClick()
+            compose.runOnIdle { assertEquals(PeopleSortChoice(key, !before), chosen) }
+            compose.onNodeWithTag("atlas-people-sort-direction").performClick()
+            compose.runOnIdle { assertEquals(PeopleSortChoice(key, before), chosen) }
         }
         compose.onNodeWithTag("atlas-people-sort-open").assertExists()
     }
