@@ -5658,6 +5658,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         onPick = { source ->
                                             overviewFacets = overviewFacets.withSuggestion(source)
                                             overviewQuery = ""
+                                        },
+                                        scopeLabel = when {
+                                            album != null -> "this album"
+                                            personFilter != null -> "this person"
+                                            else -> "Pictures"
                                         }
                                     )
                                 }
