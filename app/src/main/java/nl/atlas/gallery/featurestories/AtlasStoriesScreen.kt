@@ -51,7 +51,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import androidx.compose.runtime.Composable
@@ -642,7 +641,7 @@ private fun StoryPlayback(
                 if (day != null) {
                     val travel = remember(index) { Animatable(if (reduceMotion) 1f else 0f) }
                     LaunchedEffect(index) {
-                        if (!reduceMotion) travel.animateTo(1f, tween((betweenMillis * 3 / 4).toInt()))
+                        if (!reduceMotion) travel.animateTo(1f, AtlasMotion.rigid((betweenMillis * 3 / 4).toInt()))
                     }
                     // A tap skips the between-days moment.
                     TripBetweenDays(trip, day, travel.value, rememberCoastline(), DefaultTripPhoto,
