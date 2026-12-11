@@ -2003,7 +2003,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // genuinely settled page stored in the configuration-only ViewModel.
     var viewerUri by remember(vm) { vm.rotationViewerUri }
     val viewerEntryUri = remember(vm) {
-        vm.rotationViewerSettledUri.value ?: vm.rotationViewerUri.value
+        val entry = vm.rotationViewerSettledUri.value
+        val deck = vm.rotationViewerItems.value
+        if (entry != null && deck != null && deck.any { it.uri == entry }) entry
+        else vm.rotationViewerUri.value
     }
     var detailsFolderRoute by remember { mutableStateOf<AlbumRoute?>(null) }
     // Opening a different tile suspends the folder layer, not the originating viewer.
