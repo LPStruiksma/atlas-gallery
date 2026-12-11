@@ -56,6 +56,7 @@ Flings keep the platform spline decay (`rememberSplineBasedDecay`), as Samsung's
 | Pinch-to-close cancelled | `GalleryViewer.kt` | Elastic | 200 ms tween → `elastic()` |
 | Filmstrip fling landing | `GalleryViewer.kt` | Elastic | MediumLow spring → `elasticSnap()` |
 | Filmstrip thumbnail tap | `GalleryViewer.kt` | Rigid | same values, now a token |
+| Video seeker open and fold (#961, #1809) | `ViewerVideoScrubber.kt` | Rigid | same 260 ms strip ease, now the filmstrip token |
 | Double-tap zoom | `GalleryViewer.kt` | Rigid | same values, now a token |
 | Grid ↔ viewer shared element | `SharedPhotoTransition.kt` | Rigid | same values, now a token |
 | Viewer chrome show/hide | `GalleryViewer.kt` | Quick | 200 ms both ways → 150 in / 120 out |
