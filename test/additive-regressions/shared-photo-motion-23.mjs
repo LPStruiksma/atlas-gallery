@@ -91,7 +91,7 @@ test("idle settled photo prepositions without committing or freezing viewer inpu
 
 test("FLOW-3 committed measured return exposes the grid without altering drag readiness", () => {
   assert.match(main, /val committedRevealUri = revealTargetUri \?: measuredReturnOrigin\?\.media\?\.uri\?\.takeIf/);
-  assert.match(main, /viewerExitShared && returnAuthorized && preparation\?\.measured\?\.bounds == measuredReturnOrigin\?\.bounds/);
+  assert.match(main, /viewerExitShared && returnAuthorized &&\s+preparation\?\.measured\?\.bounds == measuredReturnOrigin\?\.bounds/);
   assert.match(main, /allowUnderlay = committedRevealUri != null/);
   assert.match(main, /returnRevealUri = committedRevealUri/);
   const journey = readFileSync(new URL("../../app/src/androidTest/java/nl/atlas/gallery/GalleryViewerSharedTransitionJourneyTest.kt", import.meta.url), "utf8");
@@ -103,8 +103,8 @@ test("FLOW-3 committed measured return exposes the grid without altering drag re
 test("direct manipulation reveals only a measured settled return and fades chrome separately from the image", () => {
   const viewer = readFileSync(new URL("../../app/src/main/java/nl/atlas/gallery/GalleryViewer.kt", import.meta.url), "utf8");
   assert.match(main, /val revealTargetUri = preparation\?\.measured\?\.media\?\.uri\?\.takeIf/);
-  assert.match(main, /allowUnderlay = revealTargetUri != null/);
-  assert.match(main, /returnRevealUri = revealTargetUri/);
+  assert.match(main, /allowUnderlay = committedRevealUri != null/);
+  assert.match(main, /returnRevealUri = committedRevealUri/);
   assert.match(viewer, /returnRevealUri == items\[pagerState\.settledPage\.coerceIn\(items\.indices\)\]\.uri/);
   assert.match(viewer, /drawBehind \{ drawRect\(Color\.Black\.copy\(alpha = exitBackdropAlpha\(\)\)\) \}/);
   assert.equal((viewer.match(/graphicsLayer \{ alpha = exitBackdropAlpha\(\) \}/g) || []).length, 2);
