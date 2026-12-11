@@ -2557,7 +2557,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
 
     // Transient only: search text must not enter Android saved instance state.
     // ROT-1 (#1192): a rotation keeps them (configuration-only, via the ViewModel).
-    val restoredSearch = remember(vm) { vm.rotation.search }
+    val restoredSearch = remember(vm) {
+        vm.rotation.search.also { Log.i("ROT1", "search restore found=${it?.query?.length}") }
+    }
     var searchRestore by remember { mutableStateOf(restoredSearch) }
     var overviewQuery by remember { mutableStateOf(restoredSearch?.query ?: "") }
     var overviewScope by remember {
@@ -2940,6 +2942,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val mirroredScope = overviewScope
     SideEffect {
         val kept = vm.rotation.search
+        if (mirroredQuery.isNotEmpty() || kept != null) {
+            Log.i("ROT1", "search mirror run chars=${mirroredQuery.length} grantNull=${searchGrant == null} " +
+                "kept=${kept?.query?.length} routeSame=${kept?.route == overviewRoute} grantsSame=${kept?.grants == grants}")
+        }
         // Not showable (grant flicker while the Activity goes away): keep what the user had typed.
         if (searchGrant == null) {
             // leave the kept route alone
