@@ -56,7 +56,7 @@ Run 2026-12-11 on a Claude cloud container (x86_64, 4 vCPU, 15.7 GB RAM, JDK 21,
 | Kotlin | 5.51 % (28/3/5) | 22.56 % (116/17/24) | 23.99 % | 1116 MB |
 | Python reference | 5.67 % | 23.56 % | 25.44 % | 829 MB |
 
-Kotlin matches the Python reference on every error count. Gates: EN ≤ 7.8 % pass, NL ≤ 25.6 % pass, same-artifact difference ≤ 2 points pass. Warmed host RTF (4 vCPU, not a phone): Kotlin EN 0.072 / NL 0.084. Aggregate report (counts, timings, hashes only): [`host_speech1_kotlin_own_export.json`](../../tools/speech_bench/results/host_speech1_kotlin_own_export.json). The host smoke checks (missing encoder, corrupt decoder after valid encoder, digital-zero input, idempotent close) all passed.
+Kotlin differs from the Python reference by -0.16 points EN and -1.00 point NL micro WER (fewer errors; EN 28/3/5 vs 28/4/5 S/D/I, NL 116/17/24 vs 119/17/28). Per-clip causes of the difference were not analysed (most likely small log-mel or numeric differences between the implementations); the direction is not a claim of better quality. Gates: EN ≤ 7.8 % pass, NL ≤ 25.6 % pass, same-artifact difference ≤ 2 points pass. Warmed host RTF (4 vCPU, not a phone): Kotlin EN 0.072 / NL 0.084. Aggregate report (counts, timings, hashes only): [`host_speech1_kotlin_own_export.json`](../../tools/speech_bench/results/host_speech1_kotlin_own_export.json). The host smoke checks (missing encoder, corrupt decoder after valid encoder, digital-zero input, idempotent close) all passed.
 
 Local-run notes: the committed host build asks for a JDK 17 toolchain; the container only had JDK 21, so the run used a local, uncommitted toolchain edit. `compare_host.py` needs `/usr/bin/time` (GNU time).
 
