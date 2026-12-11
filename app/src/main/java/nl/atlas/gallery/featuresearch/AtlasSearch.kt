@@ -61,6 +61,8 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -263,9 +265,20 @@ fun AtlasSearch(
         DpOffset(0.dp, 0.dp)
     }
     val queryField: @Composable (Modifier) -> Unit = { fieldModifier ->
+        var field by remember { mutableStateOf(TextFieldValue(query, selection = TextRange(query.length))) }
+        var lastEmitted by remember { mutableStateOf<String?>(null) }
+        // Parent echoes must not reset a user-placed caret or selection.
+        if (field.text != query && (query != lastEmitted || query.isEmpty())) {
+            field = TextFieldValue(query, selection = TextRange(query.length))
+        }
         OutlinedTextField(
-            value = query,
-            onValueChange = { onQueryChange(boundSearchQueryInput(it)) },
+            value = field,
+            onValueChange = { next ->
+                field = next
+                val bounded = boundSearchQueryInput(next.text)
+                lastEmitted = bounded
+                onQueryChange(bounded)
+            },
             singleLine = true,
             placeholder = { Text("Search") },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
@@ -487,6 +500,11 @@ internal fun AtlasHeaderSearchBar(
         focus.requestFocus()
         keyboard?.show()
     }
+    var field by remember { mutableStateOf(TextFieldValue(query, selection = TextRange(query.length))) }
+    var lastEmitted by remember { mutableStateOf<String?>(null) }
+    if (field.text != query && (query != lastEmitted || query.isEmpty())) {
+        field = TextFieldValue(query, selection = TextRange(query.length))
+    }
     val colors = MaterialTheme.colorScheme
     // The header may sit on a bare background (no Surface): set the icon colour here.
     CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
@@ -506,8 +524,12 @@ internal fun AtlasHeaderSearchBar(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close search")
             }
             BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
+                value = field,
+                onValueChange = { next ->
+                    field = next
+                    lastEmitted = next.text
+                    onQueryChange(next.text)
+                },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
                 cursorBrush = SolidColor(colors.primary),
@@ -528,7 +550,13 @@ internal fun AtlasHeaderSearchBar(
             )
             if (query.isNotEmpty()) {
                 IconButton(
-                    onClick = { onQueryChange(""); focus.requestFocus(); keyboard?.show() },
+                    onClick = {
+                        field = TextFieldValue("", selection = TextRange.Zero)
+                        lastEmitted = ""
+                        onQueryChange("")
+                        focus.requestFocus()
+                        keyboard?.show()
+                    },
                     modifier = Modifier.testTag("atlas-search-clear")
                 ) { Icon(Icons.Filled.Close, contentDescription = "Clear search") }
             } else {
