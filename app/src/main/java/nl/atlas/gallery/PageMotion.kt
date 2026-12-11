@@ -1,10 +1,13 @@
 package nl.atlas.gallery
 
 import androidx.activity.BackEventCompat
+import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -12,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -117,7 +121,14 @@ internal class PageMotion(private val vm: GalleryViewModel, private val reduced:
         l.alpha = 1f
         l.translationX = 0f
         var shot: ImageBitmap? = null
-        GlobalScope.launch(start = CoroutineStart.UNDISPATCHED) { shot = runCatching { l.toImageBitmap() }.getOrNull() }
+        GlobalScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            shot = runCatching { l.toImageBitmap() }.onFailure {
+                // The move then cuts; keep why, with what was being copied.
+                Log.w("AtlasPageMotion", "page capture failed: layer ${l.size}, frame $frame, " +
+                    "nav depth ${vm.navView.value.depth}, page ${vm.navView.value.current.page}", it)
+            }.getOrNull()
+        }
+        if (shot == null) Log.w("AtlasPageMotion", "page capture gave no image (layer ${l.size}, frame $frame)")
         leaving = shot
         leavingOrigin = layerOrigin
     }
@@ -254,10 +265,26 @@ internal fun rememberPageMotion(vm: GalleryViewModel): PageMotion {
     return motion
 }
 
+/** The page motion a stack page's own Back belongs to (set by [PageLayer]). */
+internal val LocalPageMotion = staticCompositionLocalOf<PageMotion?> { null }
+
 /** The shown page, drawn through [motion]'s layer. Its content stays one live page. */
 @Composable
 internal fun PageLayer(motion: PageMotion, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(modifier.fillMaxSize().pageLayer(motion)) { content() }
+    Box(modifier.fillMaxSize().pageLayer(motion)) {
+        CompositionLocalProvider(LocalPageMotion provides motion) { content() }
+    }
+}
+
+/**
+ * Back that leaves a stack page from inside it (Find similar, Face search):
+ * predictive like the root handler when [preview], a plain handler outside a
+ * [PageLayer]. An internal step that stays on the same page passes preview = false.
+ */
+@Composable
+internal fun PageBack(enabled: Boolean = true, preview: Boolean = true, onBack: () -> Unit) {
+    val motion = LocalPageMotion.current
+    if (motion == null) BackHandler(enabled, onBack) else PageBackHandler(motion, enabled, preview, onBack)
 }
 
 /** [PageLayer] as a modifier, for a page root that is already a layout. */

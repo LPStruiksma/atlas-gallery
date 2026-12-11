@@ -1,6 +1,6 @@
 package nl.atlas.gallery.featuresearch.face
 
-import androidx.activity.compose.BackHandler
+import nl.atlas.gallery.PageBack
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -110,7 +110,7 @@ fun FaceSearchRoute(
         .testTag("atlas-face-search")) {
         when (step) {
             FaceSearchStep.ChooseReference -> {
-                BackHandler { close() }
+                PageBack { close() }
                 when (epoch) {
                     null -> Busy("Checking face search…")
                     NO_EPOCH -> StateScreen(FaceSearchState.NotIndexed, onOpenPeople, onClose)
@@ -123,7 +123,7 @@ fun FaceSearchRoute(
                 val back = {
                     if (step.fromChooser) onStep(FaceSearchStep.ChooseReference) else onClose()
                 }
-                BackHandler { back() }
+                PageBack(preview = !step.fromChooser) { back() }
                 val prepared by produceState<FaceReferencePreparation>(
                     FaceReferencePreparation.Loading, port, epoch, step.photo
                 ) {
@@ -149,7 +149,7 @@ fun FaceSearchRoute(
                 }
             }
             FaceSearchStep.Results -> {
-                BackHandler { close() }
+                PageBack { close() }
                 val state by session.state.collectAsState()
                 FaceSearchResultsScreen(state,
                     onOpen = { records, record ->
