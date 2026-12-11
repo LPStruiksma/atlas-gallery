@@ -44,7 +44,8 @@ test('the held sphere marks fast scroll, selection, filmstrip and loading', () =
   assert.match(scrub, /sphereLabel/);
   assert.match(selection, /AtlasSelectionSphere\(modifier, size\.dp, order\)/);
   assert.match(sphere, /border\(AtlasTokens\.Sphere\.Halo, Color\.White, CircleShape\)/);
-  assert.match(viewer, /atlas-filmstrip-sphere/);
+  // #961 (Lukas 2026-12-10, "I prefer the outline"): the ring alone marks the current strip item.
+  assert.doesNotMatch(viewer, /atlas-filmstrip-sphere/);
   assert.match(viewer, /atlas-filmstrip-ring/);
   assert.match(viewer, /private val STRIP_ITEM_WIDTH = 48\.dp/);
   assert.match(people, /AtlasLoadingArc\(progress, size = 28\.dp, tag = "atlas-people-progress"\)/);

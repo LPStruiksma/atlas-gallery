@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -77,10 +78,12 @@ class UnknownFacesReviewScreenStateTest {
                 }
             }
         }
-        val message = "Faces aren't ready to review yet. Check face discovery in People."
+        // ONE-6A (#1806): the shared loading state, and no explainer paragraph.
+        val message = "Getting faces ready"
         compose.onNodeWithText(message).assertExists()
-        // #357: the safety line shows even before any face is ready.
-        compose.onNodeWithTag("atlas-unknown-faces-safety-note").assertExists()
+        compose.onNodeWithTag("atlas-review-loading-arc", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("atlas-unknown-faces-safety-note").assertDoesNotExist()
+        compose.onNodeWithText("Check face discovery", substring = true).assertDoesNotExist()
         compose.onNodeWithText(
             "Review is unavailable until the current photo selection and face index are confirmed."
         ).assertDoesNotExist()
@@ -103,7 +106,8 @@ class UnknownFacesReviewScreenStateTest {
         compose.onNodeWithTag("atlas-review-scope-pending").assertExists()
         compose.waitForIdle()
         saveUiEvidence("people-260-pending-dark.png")
-        compose.onNodeWithText("Back to People").performClick()
+        compose.onNodeWithText("Back to People").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back to People").performClick()
         compose.runOnIdle { assertTrue(backedOut) }
     }
 
@@ -185,7 +189,7 @@ class UnknownFacesReviewScreenStateTest {
             }
         }
         compose.onNodeWithText(
-            "0 faces to review. Their identities aren't confirmed."
+            "0 faces to review"
         ).assertExists()
         compose.onNodeWithText(
             "No unknown-face observations are awaiting review."
@@ -198,7 +202,7 @@ class UnknownFacesReviewScreenStateTest {
             )
         }
         compose.onNodeWithText(
-            "5 faces to review. Their identities aren't confirmed."
+            "5 faces to review"
         ).assertExists()
         compose.onNodeWithText("No more unknown faces on this page.").assertExists()
         compose.onNodeWithText(
@@ -230,15 +234,15 @@ class UnknownFacesReviewScreenStateTest {
                 }
             }
         }
-        val count = "123456 faces to review. Their identities aren't confirmed."
+        val count = "123456 faces to review"
         val unavailable = "More faces to review, but you can't view them right now."
         val list = compose.onNodeWithTag("atlas-unknown-face-review-screen")
         for (theme in listOf(false, true)) {
             for (scale in listOf(1f, 2f)) {
                 compose.runOnIdle { dark = theme; fontScale = scale }
                 val suffix = "${if (theme) "dark" else "light"}-${(scale * 100).toInt()}"
-                list.performScrollToNode(hasText("Unknown faces"))
-                compose.onNodeWithTag("atlas-unknown-faces-safety-note").assertExists()
+                compose.onNodeWithText("New faces").assertIsDisplayed()
+                compose.onNodeWithTag("atlas-unknown-faces-safety-note").assertDoesNotExist()
                 list.performScrollToNode(hasText(count))
                 compose.onNodeWithText(count).assertIsDisplayed()
                 compose.onNodeWithTag("atlas-review-read-only").assertIsDisplayed()
