@@ -1215,7 +1215,11 @@ fun AtlasTimelineGallery(
         }
         if (header != null) {
             Box(Modifier.fillMaxWidth()
-                .onSizeChanged { shellHeaderPx = it.height }
+                // #1797: keep the open height while the header is folded, so
+                // the grid does not jump when the order line folds away.
+                .onSizeChanged {
+                    if (!(headerCollapsed && !pinHeader) || it.height > shellHeaderPx) shellHeaderPx = it.height
+                }
                 .testTag("atlas-scrolling-header")) {
                 Column {
                     CompositionLocalProvider(
