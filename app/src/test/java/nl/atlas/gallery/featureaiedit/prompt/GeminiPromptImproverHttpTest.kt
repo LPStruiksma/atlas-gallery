@@ -2,16 +2,18 @@ package nl.atlas.gallery.featureaiedit.prompt
 
 import nl.atlas.gallery.featureaiedit.provider.hosted.FakeProviderServer
 import nl.atlas.gallery.featureaiedit.provider.hosted.FakeResponse
-import nl.atlas.gallery.featureaiedit.provider.hosted.HostedJson
-import nl.atlas.gallery.featureaiedit.provider.hosted.obj
-import nl.atlas.gallery.featureaiedit.provider.hosted.arr
-import nl.atlas.gallery.featureaiedit.provider.hosted.str
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** The real transport/adapter on loopback; a synthetic instruction, never photo bytes. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class GeminiPromptImproverHttpTest {
     private val input = PromptImproveInput(
         prompt = "Remove the red sign; keep the bridge",
@@ -33,17 +35,17 @@ class GeminiPromptImproverHttpTest {
             assertEquals("/v1beta/models/gemini-2.5-flash:generateContent", sent.path)
             assertEquals("generativelanguage.googleapis.com", sent.host)
             assertEquals("synthetic-gemini-key", sent.headers["x-goog-api-key"])
-            val request = HostedJson.parse(sent.text).obj()!!
-            val userText = request["contents"].arr()!!.first().obj()!!
-                .get("parts").arr()!!.first().obj()!!.get("text").str()!!
+            val request = JSONObject(sent.text)
+            val userText = request.getJSONArray("contents").getJSONObject(0)
+                .getJSONArray("parts").getJSONObject(0).getString("text")
             assertTrue(userText.contains(input.prompt))
             assertTrue(userText.contains(input.targetModel))
             assertTrue(userText.contains(input.targetKind))
             assertTrue(userText.contains(input.language))
-            assertEquals("TEXT", request["generationConfig"].obj()!!
-                .get("responseModalities").arr()!!.first().str())
-            assertFalse(request.containsKey("inlineData"))
-            assertFalse(request.containsKey("fileData"))
+            assertEquals("TEXT", request.getJSONObject("generationConfig")
+                .getJSONArray("responseModalities").getString(0))
+            assertFalse(request.has("inlineData"))
+            assertFalse(request.has("fileData"))
             assertFalse(sent.text.contains("image/png"))
             assertFalse(sent.text.contains("data:image"))
         }
