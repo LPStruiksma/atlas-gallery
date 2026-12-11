@@ -575,19 +575,21 @@ private fun StoryPlayback(
         dayOfItem[index] != dayOfItem[index - 1]
     SideEffect { previousIndex[0] = index }
     val betweenMillis = if (reduceMotion) 1_000L else 1_600L
-    var betweenFor by remember(story.key) { mutableStateOf(-1) }
+    // Decided when this moment is first composed (previousIndex still holds the
+    // last one), so a video never starts under the overlay.
+    var betweenShown by remember(story.key, index) { mutableStateOf(enteringDay) }
     LaunchedEffect(story.key, index) {
-        if (enteringDay) {
-            betweenFor = index
+        if (betweenShown) {
             delay(betweenMillis)
-            if (betweenFor == index) betweenFor = -1
-        } else if (betweenFor != index) {
-            betweenFor = -1
+            betweenShown = false
         }
     }
-    LaunchedEffect(generation) {
-        if (playing && !item.isVideo) {
-            delay(5_000L + if (enteringDay) betweenMillis else 0L)
+    // The moment's own time starts once the between-days overlay is gone (or skipped):
+    // a photo's 5 s timer, and a video's playback and completion.
+    val momentPlaying = playing && !betweenShown
+    LaunchedEffect(generation, momentPlaying) {
+        if (momentPlaying && !item.isVideo) {
+            delay(5_000L)
             complete()
         }
     }
@@ -615,7 +617,7 @@ private fun StoryPlayback(
                 key(story, index) {
                     StoryVideoStage(
                         uri = item.uri,
-                        playing = playing,
+                        playing = momentPlaying,
                         onPaused = {
                             if (playing) generation.commit { latestPositionChange(index, false) }
                         },
@@ -635,7 +637,7 @@ private fun StoryPlayback(
                 )
                 tapLayer()
             }
-            if (trip != null && betweenFor == index) {
+            if (trip != null && betweenShown) {
                 val day = trip.dayOf(item.uri)
                 if (day != null) {
                     val travel = remember(index) { Animatable(if (reduceMotion) 1f else 0f) }
@@ -644,7 +646,7 @@ private fun StoryPlayback(
                     }
                     // A tap skips the between-days moment.
                     TripBetweenDays(trip, day, travel.value, rememberCoastline(), DefaultTripPhoto,
-                        Modifier.clickable { betweenFor = -1 })
+                        Modifier.clickable { betweenShown = false })
                 }
             }
             // The video surface has no platform controller: the same accessible
@@ -694,7 +696,7 @@ private fun StoryPlayback(
                 IconButton(onClick = previous, enabled = index > 0, modifier = Modifier.testTag("atlas-story-previous")) {
                     Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous moment", tint = Color.White)
                 }
-                if (betweenFor != index) TextButton(onClick = {
+                if (!betweenShown) TextButton(onClick = {
                     // The optional Viewer route never leaves a playing video behind.
                     val open = {
                         latestPositionChange(index, false)
