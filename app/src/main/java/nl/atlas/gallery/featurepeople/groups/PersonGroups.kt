@@ -128,6 +128,9 @@ data class PersonGroupChange(
      * Other people's independently updated memberships are left untouched.
      */
     fun undo(current: PersonGroupState): PersonGroupState {
+        // A later merge or delete may have removed the entry. In that case an
+        // earlier edit token must not restore a person that no longer exists.
+        if (personKey !in current.members) return current
         if (current.members[personKey] != after.members[personKey]) return current
         return current.copy(members = if (previous == null) current.members - personKey
             else current.members + (personKey to previous))
