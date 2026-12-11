@@ -452,7 +452,7 @@ private fun GalleryViewerSnapshot(
             }
             is FileRenameOutcome.Consent -> {
                 renameError = "Android consent is required again"
-                android.util.Log.w("AtlasFileRename", renameError)
+                android.util.Log.w("AtlasFileRename", "Android consent is required again")
             }
         }
     }
