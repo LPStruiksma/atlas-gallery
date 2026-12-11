@@ -47,23 +47,36 @@ class PinchContinuityEvidenceTest {
             .getSharedPreferences("atlas_featuregrid_density", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
-    private class Sample(val atMillis: Long, val blank: Boolean, val png: ByteArray?)
+    private class Sample(val atMillis: Long, val blank: Boolean, val photoPixels: Int, val png: ByteArray?)
 
-    /** True when the body band (below the header, above the nav pill) is one flat colour. */
-    private fun bodyIsBlank(shot: Bitmap): Boolean {
+    /**
+     * Sampled coloured pixels between the header and the navigation pill. The fixtures are
+     * saturated colour tiles, so grey text (the "Arranging original proportions" placeholder),
+     * the page ground and the header never count as photos; the scrub handle (~100 samples) stays
+     * under [MIN_PHOTO_PIXELS], a year mosaic of the fixtures is above it.
+     */
+    private fun photoPixels(shot: Bitmap): Int {
         val top = (shot.height * 0.14f).toInt()
         val bottom = (shot.height * 0.80f).toInt()
-        val reference = shot.getPixel(shot.width / 2, top + 4)
-        var y = top
-        while (y < bottom) {
+        val width = shot.width
+        val rows = bottom - top
+        val pixels = IntArray(width * rows)
+        shot.getPixels(pixels, 0, width, 0, top, width, rows)
+        var count = 0
+        var y = 0
+        while (y < rows) {
             var x = 0
-            while (x < shot.width) {
-                if (shot.getPixel(x, y) != reference) return false
-                x += 6
+            while (x < width) {
+                val c = pixels[y * width + x]
+                val r = (c shr 16) and 0xFF
+                val g = (c shr 8) and 0xFF
+                val b = c and 0xFF
+                if (maxOf(r, g, b) - minOf(r, g, b) > 70) count++
+                x += 4
             }
-            y += 6
+            y += 4
         }
-        return true
+        return count
     }
 
     private fun sampling(block: () -> Unit): List<Sample> {
@@ -73,10 +86,11 @@ class PinchContinuityEvidenceTest {
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
             while (running.get()) {
                 val shot = automation.takeScreenshot() ?: continue
-                val blank = bodyIsBlank(shot)
+                val photos = photoPixels(shot)
+                val blank = photos < MIN_PHOTO_PIXELS
                 val png = if (blank || samples.isEmpty()) ByteArrayOutputStream().also {
                     shot.compress(Bitmap.CompressFormat.PNG, 90, it) }.toByteArray() else null
-                samples += Sample(android.os.SystemClock.uptimeMillis(), blank, png)
+                samples += Sample(android.os.SystemClock.uptimeMillis(), blank, photos, png)
                 shot.recycle()
             }
         }
@@ -86,12 +100,16 @@ class PinchContinuityEvidenceTest {
 
     private fun report(name: String, samples: List<Sample>) {
         val blanks = samples.filter { it.blank }
-        android.util.Log.i("ATLAS_PINCH", "#1836 $name samples=${samples.size} blank=${blanks.size}")
+        val t0 = samples.firstOrNull()?.atMillis ?: 0L
+        // Full record: every sample with its time and photo-pixel count, every blank frame saved.
+        samples.forEach { android.util.Log.i("ATLAS_PINCH",
+            "#1836 $name t=${it.atMillis - t0}ms photoPixels=${it.photoPixels} blank=${it.blank}") }
         samples.firstOrNull { it.png != null }?.png?.let { writeUiEvidenceFile("pinch-continuity-$name-first.png", it) }
-        blanks.take(3).forEachIndexed { i, s ->
-            s.png?.let { writeUiEvidenceFile("pinch-continuity-$name-blank-$i.png", it) } }
-        assertTrue("$name: ${blanks.size} of ${samples.size} screenshots showed an empty Pictures body " +
-            "during the pinch (#1836)", blanks.isEmpty())
+        blanks.forEach { s ->
+            s.png?.let { writeUiEvidenceFile("pinch-continuity-$name-blank-t${s.atMillis - t0}ms.png", it) } }
+        assertTrue("$name: ${blanks.size} of ${samples.size} screenshots showed no photos between the header " +
+            "and the navigation pill during the pinch (#1836); blank at t=" +
+            blanks.joinToString { "${it.atMillis - t0}ms" }, blanks.isEmpty())
         assertTrue("$name: the sampler took no screenshots", samples.isNotEmpty())
     }
 
@@ -123,5 +141,9 @@ class PinchContinuityEvidenceTest {
             Thread.sleep(1_200L)
         }
         report("rows-to-timeline", toTimeline)
+    }
+
+    private companion object {
+        const val MIN_PHOTO_PIXELS = 300
     }
 }
