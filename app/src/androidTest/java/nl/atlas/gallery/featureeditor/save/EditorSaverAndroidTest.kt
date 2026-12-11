@@ -148,22 +148,33 @@ class EditorSaverAndroidTest {
         var previous: FixtureSnapshot? = null
         val observations = ArrayList<String>()
         val expectedSha = EditorSaveStore.sha256(expected)
+        var hadProbeFailure = false
         while (true) {
             val snapshot = runCatching { fixtureSnapshot(uri) }
             val value = snapshot.getOrNull()
+            val error = snapshot.exceptionOrNull()
+            if (error != null) hadProbeFailure = true
             observations += "elapsed_ms=${android.os.SystemClock.elapsedRealtime() - start} " +
-                (value?.toString() ?: "error=${snapshot.exceptionOrNull()?.stackTraceToString()}")
+                (value?.toString() ?: "error=${error?.stackTraceToString()}")
             if (value != null && previous == value && value.size == expected.size.toLong() &&
                 value.readableSize == expected.size && value.sha == expectedSha
-            ) return
+            ) {
+                if (hadProbeFailure) {
+                    // A recovered provider exception still belongs in the durable test record.
+                    android.util.Log.w("ATLAS_FIXTURE_READY",
+                        "Recovered MediaStore fixture probe failure: uri=$uri expected_size=${expected.size} " +
+                            "expected_sha=$expectedSha observations=\\n" + observations.joinToString("\\n"))
+                }
+                return
+            }
             previous = value
             if (android.os.SystemClock.elapsedRealtime() - start >= timeoutMs) {
                 fail("Synthetic MediaStore fixture failed readiness: uri=$uri expected_size=${expected.size} " +
-                    "expected_sha=$expectedSha observations=\n" +
-                    observations.joinToString("\n"))
+                    "expected_sha=$expectedSha observations=\\n" +
+                    observations.joinToString("\\n"))
             }
-            // Yield only while observing a provider-owned publication, never around editor calls.
-            android.os.SystemClock.sleep(50L)
+            // Yield to the provider while repeatedly checking a real readiness condition.
+            Thread.yield()
         }
     }
 
