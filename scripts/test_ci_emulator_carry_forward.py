@@ -57,6 +57,19 @@ class CarryForwardTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "package"):
             classes_in_source("class NewTest", "NewTest.kt")
 
+    def test_previous_baseline_rejects_incomplete_discovery(self):
+        from ci_emulator_carry_forward import previous_baseline
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            results, evidence = root / "results", root / "evidence"
+            for index in range(4):
+                directory = results / f"shard-{index}"
+                directory.mkdir(parents=True)
+                (directory / "TEST-x.xml").write_text(
+                    f'<testsuite><testcase classname="n.X{index}" name="passes"/></testsuite>')
+            with self.assertRaises(FileNotFoundError):
+                previous_baseline(results, evidence)
+
     def test_validate_previous_roots_rejects_empty_shard(self):
         from ci_emulator_carry_forward import validate_previous_result_roots
         with tempfile.TemporaryDirectory() as tmp:
