@@ -166,33 +166,43 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
     @Test fun recreatingTheActivityKeepsTheScrollPlace() {
         seedPeople()
         compose.awaitScreenStill("people-nav-1646")
-        val topBefore = tileNames()
         scrollListBy(2200f)
         scrollListBy(61f)
         compose.awaitScreenStill("people-nav-1646")
         val before = place()
-        val shownBefore = tileNames()
 
         compose.activityRule.scenario.recreate()
         compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
         compose.awaitThat("the people tiles are back", 30_000L) { tileNames().isNotEmpty() }
-        // The place is put back once the people have loaded: sample it while it settles, then judge it.
-        val trace = StringBuilder()
-        runCatching {
-            compose.awaitThat("the settle trace is collected", 12_000L) {
-                trace.append(runCatching { place().let { "${it.name}@${it.offsetPx.toInt()}" } }.getOrDefault("?"))
-                    .append(' ')
-                false
-            }
-        }
         compose.awaitScreenStill("people-nav-1646")
 
         val after = place()
-        assertEquals("the same first tile after recreate (was ${before.name}; top before $topBefore; shown before $shownBefore; " +
-            "shown after ${tileNames()}; samples: $trace)",
-            before.name, after.name)
+        assertEquals("the same first tile after recreate", before.name, after.name)
         assertTrue("the same pixel offset after recreate (was ${before.offsetPx}, is ${after.offsetPx})",
             kotlin.math.abs(before.offsetPx - after.offsetPx) <= 2f)
+    }
+
+    @Test fun recreatingTheActivityKeepsTheSearchAndItsResults() {
+        seedPeople()
+        val unfiltered = tileNames()
+        compose.tap(hasTestTag("atlas-search-expand"))
+        compose.typeText(hasTestTag("atlas-scoped-search-field"), QUERY, KeyboardAfter.Hidden)
+        compose.awaitThat("the list is filtered by \"$QUERY\"", 30_000L) {
+            tileNodes().isNotEmpty() && tileNames() != unfiltered
+        }
+        compose.awaitScreenStill("people-nav-1646")
+        val before = place()
+        val beforeShown = wholeNames()
+
+        compose.activityRule.scenario.recreate()
+        compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
+        compose.awaitThat("the filtered people are back", 30_000L) { tileNames().isNotEmpty() }
+        compose.awaitScreenStill("people-nav-1646")
+
+        assertTrue("the search field shows the kept query after recreate",
+            compose.exists(androidx.compose.ui.test.hasText(QUERY), useUnmergedTree = true))
+        assertEquals("the same filtered results after recreate", beforeShown, wholeNames())
+        assertEquals("the same first result after recreate", before.name, place().name)
     }
 
     // ---- People list reads -------------------------------------------------
@@ -214,8 +224,10 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         val listTop = compose.onNodeWithTag("atlas-people-home", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.top
         // positionInRoot is the tile's real top; boundsInRoot is clipped to the list and would hide the offset.
+        // A tile composed just past the viewport can report a stale position (not yet placed), so the
+        // first tile is the lowest name among those reaching into view: names ascend down the list.
         val first = tileNodes().filter { it.positionInRoot.y + it.size.height > listTop }
-            .minByOrNull { it.positionInRoot.y }
+            .minByOrNull { nameOf(it).orEmpty() }
         checkNotNull(first) { "no person tile reaches into the list" }
         return Place(checkNotNull(nameOf(first)) { "tile without a name" },
             first.positionInRoot.y - listTop)
