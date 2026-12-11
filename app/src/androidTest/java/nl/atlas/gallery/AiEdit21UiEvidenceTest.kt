@@ -304,6 +304,9 @@ class AiEdit21UiEvidenceTest {
             compose.onNodeWithTag("atlas-ai-edit-recent").performClick()
             shot("a-recent-empty")
             compose.onNodeWithTag("atlas-ai-edit-history-sheet").assertExists()
+            compose.onNodeWithTag("atlas-ai-edit-prompts-list").assertExists()
+            compose.onNodeWithTag("atlas-ai-edit-prompts-list").performScrollToNode(
+                hasText("No recent prompts"))
             compose.runOnIdle { extras = extras.copy(recentPrompts = listOf("Brighten the sky", "Remove object")) }
             compose.waitForIdle()
             shot("a-recent-list")
@@ -341,6 +344,8 @@ class AiEdit21UiEvidenceTest {
             compose.onNodeWithTag("atlas-ai-edit-prompts-back").performClick()
             compose.onNodeWithTag("atlas-ai-edit-more-suggestions").performClick()
             compose.onNodeWithTag("atlas-ai-edit-suggestion-sheet").assertExists()
+            compose.onNodeWithTag("atlas-ai-edit-prompts-list").performScrollToNode(
+                hasTestTag("atlas-ai-edit-suggestion-sheet-0"))
             compose.onNodeWithTag("atlas-ai-edit-suggestion-sheet-0").assertExists()
             compose.onNodeWithTag("atlas-ai-edit-prompts-back").performClick()
             compose.onNodeWithTag("atlas-ai-edit-history").performClick()
