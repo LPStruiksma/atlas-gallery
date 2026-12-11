@@ -177,6 +177,7 @@ fun GalleryViewer(
     access: ViewerAccess = ViewerAccess.LIBRARY,
     motionProbe: ViewerFilmstripMotionProbe? = null,
     onViewerTimingUpdated: (() -> Unit)? = null,
+    onGesturePerformed: ((GestureTips.Kind) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -187,7 +188,8 @@ fun GalleryViewer(
     key(CatalogSourceKey(items), startUri) {
         GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
-            favouriteOverrides, photoPeople, swapPerson, access, motionProbe, onViewerTimingUpdated, onBack)
+            favouriteOverrides, photoPeople, swapPerson, access, motionProbe, onViewerTimingUpdated,
+            onGesturePerformed, onBack)
     }
 }
 
@@ -210,6 +212,7 @@ private fun GalleryViewerSnapshot(
     access: ViewerAccess,
     motionProbe: ViewerFilmstripMotionProbe?,
     onViewerTimingUpdated: (() -> Unit)?,
+    onGesturePerformed: ((GestureTips.Kind) -> Unit)?,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -735,11 +738,15 @@ private fun GalleryViewerSnapshot(
         when (viewerVerticalRelease(dragOffset.floatValue, velocityY, dragThresholdPx,
                 flingThresholdPx, currentZoom.floatValue, gateOpen)) {
             ViewerVerticalSwipe.CLOSE -> {
+                onGesturePerformed?.invoke(GestureTips.Kind.VIEWER_CLOSE)
                 returnToGallery()
             }
             ViewerVerticalSwipe.DETAILS -> {
                 dragOffset.floatValue = 0f
-                if (access.details) openDetails() else cancelViewerDrag()
+                if (access.details) {
+                    openDetails()
+                    onGesturePerformed?.invoke(GestureTips.Kind.VIEWER_DETAILS)
+                } else cancelViewerDrag()
             }
             ViewerVerticalSwipe.NONE -> cancelViewerDrag()
         }
