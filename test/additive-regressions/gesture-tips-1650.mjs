@@ -51,3 +51,10 @@ test('range-select completion requires an extended drag accepted by the host', (
   const host = main.slice(main.indexOf('AtlasTimelineGallery('), main.indexOf('AtlasFeatureGrid(', main.indexOf('AtlasTimelineGallery(')));
   assert.match(host, /onRangeDragSelection\s*=\s*\{ dragUris ->[\s\S]*?accepted\.isCurrentFor\(visible, publishedGallery\.epoch, true\)[\s\S]*?accepted\.uris == dragUris[\s\S]*?completeGesture\(GestureTips\.Kind\.RANGE_SELECT\)/);
 });
+
+// A restored STARTED lifecycle may not dispatch ON_START again. The same
+// monotonic timestamp must feed both the state store and the deferred cue.
+test('already-started foreground restores the tip delay anchor', () => {
+  const lifecycle = main.slice(main.indexOf('val tipLifecycle ='), main.indexOf('LaunchedEffect(settingsOpen)'));
+  assert.match(lifecycle, /if \(tipLifecycle\.lifecycle\.currentState\.isAtLeast\(Lifecycle\.State\.STARTED\)\)\s*\{\s*foregroundTipStartMs\s*=\s*SystemClock\.elapsedRealtime\(\)\s*gestureTips\.foreground\(foregroundTipStartMs\)/);
+});
