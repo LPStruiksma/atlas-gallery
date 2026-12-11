@@ -46,8 +46,8 @@ class NavBackHistoryJourneyTest {
     private fun runJourney(recreateOnSearch: Boolean) {
         compose.waitForNode(hasTestTag("atlas-nav-albums"))
         compose.tap(hasTestTag("atlas-nav-albums"))
-        compose.waitForNode(hasTestTag("atlas-collections-albums"))
-        compose.tap(hasTestTag("atlas-collections-albums"))
+        compose.waitForNode(hasTestTag("atlas-collections-category-albums"))
+        compose.tap(hasTestTag("atlas-collections-category-albums"))
         compose.waitForNode(albumCard)
         compose.tap(albumCard)
         awaitAlbumOpen()
