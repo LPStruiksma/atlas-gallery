@@ -70,6 +70,45 @@ def failed_methods(results: Path) -> set[str]:
         raise ValueError("empty previous shard JUnit XML")
     return selectors
 
+def validate_previous_result_roots(results: Path) -> dict[str, set[tuple[str, str]]]:
+    """Fail closed on incomplete or duplicate identities across four previous shards.
+
+    These are the previous raw results, *not* proof of complete discovery; the
+    caller must also compare against the unfiltered discovery inventory.
+    """
+    actual_shards = {p.name for p in results.iterdir() if p.is_dir()}
+    expected_shards = {f"shard-{index}" for index in range(4)}
+    if actual_shards != expected_shards:
+        raise ValueError(f"missing or unexpected prior shards: expected {sorted(expected_shards)}, found {sorted(actual_shards)}")
+    identities: Counter[tuple[str, str]] = Counter()
+    by_shard: dict[str, set[tuple[str, str]]] = {}
+    for shard in sorted(expected_shards):
+        files = sorted((results / shard).rglob("TEST-*.xml"))
+        if not files:
+            raise ValueError(f"missing previous shard JUnit XML: {shard}")
+        items: set[tuple[str, str]] = set()
+        for path in files:
+            try:
+                root = ET.parse(path).getroot()
+            except (ET.ParseError, OSError) as exc:
+                raise ValueError(f"cannot read {path}: {exc}") from exc
+            if root.tag not in {"testsuite", "testsuites"}:
+                raise ValueError(f"unexpected previous shard JUnit root in {path}: {root.tag!r}")
+            for case in root.iter("testcase"):
+                cls, method = case.get("classname", ""), case.get("name", "")
+                if not cls or not method or any(c.isspace() or c in ",#" for c in cls + method):
+                    raise ValueError(f"ambiguous test method in {path}: {cls!r}#{method!r}")
+                item = (cls, method)
+                identities[item] += 1
+                if identities[item] != 1:
+                    raise ValueError(f"duplicate previous shard test identity: {cls}#{method} in {path}")
+                items.add(item)
+        if not items:
+            raise ValueError(f"empty previous shard JUnit XML: {shard}")
+        by_shard[shard] = items
+    return by_shard
+
+
 def classes_in_source(text: str, path: str) -> set[str]:
     package = re.search(r"(?m)^\s*package\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)", text)
     if not package:
