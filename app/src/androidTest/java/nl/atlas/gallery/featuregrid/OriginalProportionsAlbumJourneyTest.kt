@@ -335,8 +335,17 @@ private fun checkVisibleTiles(
                 } catch (slice: ComposeTimeoutException) {
                     if (nudges >= 5) throw slice
                     nudges++
+                    // Keep the full record of every mixed frame, also when a
+                    // later nudge recovers it: pixels, geometry and the timeout.
+                    val record = try {
+                        captureOneColourTimeout(compose, step, "nudge$nudges")
+                    } catch (diagnosticError: Throwable) {
+                        android.util.Log.e("ATLAS_RATIO_556", "diagnostic capture failed", diagnosticError)
+                        "diagnostic capture failed: $diagnosticError"
+                    }
                     android.util.Log.w("ATLAS_RATIO_556",
-                        "IMG_HEADER_FIXTURE_$step frame still mixed; 1 px scroll nudge $nudges")
+                        "IMG_HEADER_FIXTURE_$step frame still mixed before 1 px scroll nudge " +
+                            "$nudges: $record", slice)
                     nudgeGalleryFrame(compose)
                 }
             }
@@ -408,7 +417,11 @@ private fun alignTileTop(compose: ComposeTestRule, step: Int) {
 }
 
 /** #556: preserve the timed-out rendered pixels and their exact chrome/scroll geometry. */
-private fun captureOneColourTimeout(compose: ComposeTestRule, step: Int): String {
+private fun captureOneColourTimeout(
+    compose: ComposeTestRule,
+    step: Int,
+    attempt: String = "timeout"
+): String {
     val stableTile = fixtureTile and
         hasContentDescription("IMG_HEADER_FIXTURE_$step.", substring = true)
     val tile = compose.onNode(stableTile).fetchSemanticsNode()
@@ -422,8 +435,8 @@ private fun captureOneColourTimeout(compose: ComposeTestRule, step: Int): String
 
     val tileCapture = compose.onNode(stableTile).captureTimeoutViewport()
     val galleryCapture = compose.onNodeWithTag("atlas-ratio-gallery").captureTimeoutViewport()
-    saveCapture("ratio-556-timeout-tile-$step.png", tileCapture.asAndroidBitmap())
-    saveCapture("ratio-556-timeout-gallery-$step.png", galleryCapture.asAndroidBitmap())
+    saveCapture("ratio-556-$attempt-tile-$step.png", tileCapture.asAndroidBitmap())
+    saveCapture("ratio-556-$attempt-gallery-$step.png", galleryCapture.asAndroidBitmap())
 
     // Advance one Compose frame to see whether a fling is still changing scroll offset.
     compose.mainClock.advanceTimeByFrame()
@@ -432,7 +445,7 @@ private fun captureOneColourTimeout(compose: ComposeTestRule, step: Int): String
     val after = afterAxis?.value()
     val pixels = tileCapture.toPixelMap()
     val mismatch = firstOneColourMismatch(pixels)
-    val detail = "timeout tile=IMG_HEADER_FIXTURE_$step " +
+    val detail = "$attempt tile=IMG_HEADER_FIXTURE_$step " +
         "tileBounds=${tile.boundsInRoot} tileSize=${tile.size} galleryBounds=${gallery.boundsInRoot} " +
         "pillBounds=${pill?.boundsInRoot ?: "absent"} pillTop=${pill?.boundsInRoot?.top ?: "absent"} " +
         "stickyDateHeaderBounds=${sticky?.boundsInRoot ?: "absent"} " +
