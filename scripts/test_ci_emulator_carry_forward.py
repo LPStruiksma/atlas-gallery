@@ -100,6 +100,25 @@ class CarryForwardTest(unittest.TestCase):
         self.assertFalse(eligible)
         self.assertIn("fatal: bad object old", reason)
 
+    def test_select_rejects_tracked_test_source_with_no_declared_class(self):
+        # A changed .kt file without a recognizable class must not silently
+        # produce an empty selector and inherit stale coverage.
+        from ci_emulator_carry_forward import select_methods
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for index in range(4):
+                shard = root / f"shard-{index}"
+                shard.mkdir()
+                (shard / "TEST-x.xml").write_text(
+                    f'<testsuite><testcase classname="n.X{index}" name="passes"/></testsuite>')
+            with patch("ci_emulator_carry_forward.git", side_effect=[
+                    result(), result(stdout="app/src/androidTest/Changed.kt\\0"),
+                    result(stdout="M\\0app/src/androidTest/Changed.kt\\0"),
+                    result(stdout="app/src/androidTest/Changed.kt\\0"),
+                    result(stdout="package nl.atlas.gallery\\nfun changed() {}\\n")]):
+                with self.assertRaisesRegex(ValueError, "declares no class"):
+                    select_methods("old", "new", root)
+
     def test_select_rejects_nonexistent_prior_head_even_with_complete_shards(self):
         # The select command must never trust an unverified ancestor merely
         # because four parseable JUnit shard trees were downloaded.
