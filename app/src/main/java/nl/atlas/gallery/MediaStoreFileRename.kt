@@ -73,9 +73,13 @@ internal object MediaStoreFileRename {
 
     private fun needsConsent(context: Context, source: MediaRecord): Boolean {
         if (Build.VERSION.SDK_INT < 30) return false
-        val own = context.contentResolver.query(Uri.parse(source.uri),
-            arrayOf(MediaStore.MediaColumns.OWNER_PACKAGE_NAME), null, null, null)
-            ?.use { cursor -> cursor.moveToFirst() && cursor.getString(0) == context.packageName } == true
+        val own = try {
+            context.contentResolver.query(Uri.parse(source.uri),
+                arrayOf(MediaStore.MediaColumns.OWNER_PACKAGE_NAME), null, null, null)
+                ?.use { cursor -> cursor.moveToFirst() && cursor.getString(0) == context.packageName } == true
+        } catch (_: RuntimeException) {
+            false // Without proof of ownership require Android consent.
+        }
         return !own
     }
 
