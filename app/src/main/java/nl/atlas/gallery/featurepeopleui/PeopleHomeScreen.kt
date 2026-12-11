@@ -798,10 +798,13 @@ private fun KeepListPlace(state: LazyListState) {
             Triple(state.layoutInfo.totalItemsCount, state.firstVisibleItemIndex,
                 state.firstVisibleItemScrollOffset)
         }.collect { (count, index, offset) ->
+            val atTop = index == 0 && offset == 0
             when {
                 count == 0 -> Unit
-                index == 0 && offset == 0 && count > lastCount && keptIndex > 0 && count > keptIndex ->
-                    state.scrollToItem(keptIndex, keptOffset)
+                // Reset to the top while the list is still too short to hold the kept place: wait.
+                atTop && keptIndex > 0 && count <= keptIndex -> Unit
+                // The list grew and sits at the top: put the kept place back.
+                atTop && keptIndex > 0 && count > lastCount -> state.scrollToItem(keptIndex, keptOffset)
                 else -> { keptIndex = index; keptOffset = offset }
             }
             if (count > 0) lastCount = count
