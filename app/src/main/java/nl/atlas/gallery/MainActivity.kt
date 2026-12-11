@@ -4378,6 +4378,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             val freeUpSpace: () -> Unit = {
                 createStorageDetour = true
                 settingsOpen = true
+                // NAV-1: two pages, two steps: Back closes Insights, then Settings.
+                vm.settleNav()
                 insightsOpen = true
             }
             createPageState.SaveableStateProvider(createStateKey) {
