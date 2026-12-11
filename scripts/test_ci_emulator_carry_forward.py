@@ -22,7 +22,8 @@ class CarryForwardTest(unittest.TestCase):
     def test_deleted_android_test_forces_full_suite(self):
         # A removed test identity cannot be inherited from prior JUnit XML.
         with patch("ci_emulator_carry_forward.git", side_effect=[
-                result(), result(stdout="app/src/androidTest/RemovedTest.kt\\0")]):
+                result(), result(stdout="app/src/androidTest/RemovedTest.kt\\0"),
+                result(stdout="D\\0app/src/androidTest/RemovedTest.kt\\0")]):
             eligible, paths, reason = classify("old", "new")
         self.assertFalse(eligible)
         self.assertEqual(paths, ["app/src/androidTest/RemovedTest.kt"])
@@ -32,37 +33,37 @@ class CarryForwardTest(unittest.TestCase):
         # --no-renames is mandatory: a changed test class name cannot
         # borrow the prior test identity as if nothing was removed.
         with patch("ci_emulator_carry_forward.git", side_effect=[
-                result(), result(stdout="app/src/androidTest/New.kt\\0"),
-                result(stdout="R100\\0app/src/androidTest/New.kt\\0")]):
+                result(), result(stdout="app/src/androidTest/New.kt\0"),
+                result(stdout="R100\0app/src/androidTest/New.kt\0")]):
             eligible, _, reason = classify("old", "new")
         self.assertFalse(eligible)
         self.assertIn("rename or copy", reason)
 
     def test_status_query_accepts_added_test(self):
         with patch("ci_emulator_carry_forward.git", side_effect=[
-                result(), result(stdout="app/src/androidTest/New.kt\\0"),
-                result(stdout="A\\0app/src/androidTest/New.kt\\0")]):
+                result(), result(stdout="app/src/androidTest/New.kt\0"),
+                result(stdout="A\0app/src/androidTest/New.kt\0")]):
             eligible, _, reason = classify("old", "new")
         self.assertTrue(eligible, reason)
 
     def test_status_query_rejects_malformed_pairs(self):
         with patch("ci_emulator_carry_forward.git", side_effect=[
-                result(), result(stdout="docs/x.md\\0"),
-                result(stdout="D\\0")]):
+                result(), result(stdout="docs/x.md\0"),
+                result(stdout="D\0")]):
             eligible, _, reason = classify("old", "new")
         self.assertFalse(eligible)
         self.assertIn("malformed changed statuses", reason)
 
     def test_unknown_diff_status_forces_full_suite(self):
         with patch("ci_emulator_carry_forward.git", side_effect=[
-                result(), result(stdout="docs/x.md\\0"), result(stdout="Z\\0docs/x.md\\0")]):
+                result(), result(stdout="docs/x.md\0"), result(stdout="Z\0docs/x.md\0")]):
             eligible, _, reason = classify("old", "new")
         self.assertFalse(eligible)
         self.assertIn("unknown changed status", reason)
 
     def test_status_query_failure_reports_original_diagnostic(self):
         with patch("ci_emulator_carry_forward.git", side_effect=[
-                result(), result(stdout="docs/x.md\\0"),
+                result(), result(stdout="docs/x.md\0"),
                 result(code=128, stderr="fatal: missing tree old")]):
             eligible, _, reason = classify("old", "new")
         self.assertFalse(eligible)
@@ -71,7 +72,7 @@ class CarryForwardTest(unittest.TestCase):
     def test_deleted_documentation_remains_eligible(self):
         # A removed document cannot invalidate a carried test identity.
         with patch("ci_emulator_carry_forward.git", side_effect=[
-                result(), result(stdout="docs/removed.md\\0"), result(stdout="D\\0docs/removed.md\\0")]):
+                result(), result(stdout="docs/removed.md\0"), result(stdout="D\0docs/removed.md\0")]):
             eligible, _, reason = classify("old", "new")
         self.assertTrue(eligible, reason)
 
