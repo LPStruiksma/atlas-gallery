@@ -53,11 +53,17 @@ internal fun HoldLeavingScreen(
     // the Pictures header is inside the timeline but above the rows (#1836 review), so the body's
     // origin moves with the layout and the held frame is drawn back at its own screen position.
     val origin = remember { FloatArray(4) }
+    // A layout that is ready has not drawn photos yet: its tiles load a moment later (run
+    // 48798725925, two blank frames after the swap). Wait for one tile to draw after the switch.
+    val baseline = remember(screen) { PhotoDrawSignal.count }
     LaunchedEffect(screen, arrived) {
         if (shown == screen) return@LaunchedEffect
         if (!arrived) {
             delay(HOLD_MAX_MS)
         } else {
+            val start = withFrameNanos { it }
+            while (PhotoDrawSignal.count == baseline &&
+                withFrameNanos { it } - start < PHOTO_WAIT_MAX_MS * 1_000_000L) { /* next frame */ }
             withFrameNanos { }
             withFrameNanos { }
         }
@@ -91,3 +97,18 @@ internal fun HoldLeavingScreen(
 }
 
 internal const val HOLD_MAX_MS = 1_500L
+
+/** Longest wait, after the arriving layout is ready, for its first photo tile to draw. */
+internal const val PHOTO_WAIT_MAX_MS = 600L
+
+/**
+ * Counts photo tiles that have a picture to draw (main thread only, plain Int: nothing reads it
+ * during composition, so a tile drawing never recomposes anything). [HoldLeavingScreen] compares
+ * it before and after a layout switch.
+ */
+internal object PhotoDrawSignal {
+    var count = 0
+        private set
+
+    fun drawn() { count++ }
+}

@@ -7193,6 +7193,7 @@ private fun GridTilePreview(
     Box(modifier) {
         val shown = fallback ?: micro
         if (shown != null) {
+            SideEffect { nl.atlas.gallery.featuregrid.PhotoDrawSignal.drawn() }
             val image = remember(shown) { shown.asImageBitmap() }
             Image(image, contentDescription = null, contentScale = scale,
                 modifier = Modifier.matchParentSize())
@@ -7203,6 +7204,7 @@ private fun GridTilePreview(
                 onState = { state ->
                     probe?.record(media.uri, isMicroLayer = false, hasImage = state.painter != null)
                     if (state is AsyncImagePainter.State.Success) {
+                        nl.atlas.gallery.featuregrid.PhotoDrawSignal.drawn()
                         val image = state.result.image
                         if (image.width > 0 && image.height > 0) currentOnImageSize?.invoke(image.width, image.height)
                     }
