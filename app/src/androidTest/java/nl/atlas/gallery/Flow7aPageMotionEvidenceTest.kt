@@ -55,7 +55,7 @@ class Flow7aPageMotionEvidenceTest(private val dark: Boolean) {
         .around(DisplayPrefsRule(dark)).around(fixtures).around(compose)
 
     private val albumCard = hasTestTag("atlas-album-card") and hasText(FOLDER, substring = true) and
-        hasContentDescription("Pictures, 12 photos", substring = true)
+        hasContentDescription("$FOLDER, 12 photos", substring = true)
 
     @Test fun pageMotion() = withAnimatorScale("1") {
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
