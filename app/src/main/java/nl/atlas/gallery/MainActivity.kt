@@ -1578,8 +1578,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val failedInventoryEpoch by vm.failedInventoryEpoch.collectAsState()
     // Primary destinations: Photos=0, Albums=1, People=2, Search=3.
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    // NAV-1: the source of Back history and slab origin. Existing host flags
-    // are still rendering adapters while their route sites are migrated.
+    // NAV-1: semantic stack is being connected to rendering callbacks.
+    // The existing flags are not yet fully replaced; this is a draft migration.
     val navigation = rememberGalleryNavigation()
     fun pushNav(page: GalleryPage, underlay: String) {
         navigation.value = reduceGalleryNavigation(navigation.value,
