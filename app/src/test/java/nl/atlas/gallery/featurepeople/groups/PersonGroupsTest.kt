@@ -50,6 +50,26 @@ class PersonGroupsTest {
             setOf("uri:shared", "uri:b")).isEmpty())
     }
 
+    @Test fun mergeRemovesSourceEvenWhenItHasNoGroupEntry() {
+        val original = PersonGroupState(mapOf(
+            "destination" to PersonGroups(groups = setOf("Alumni"))
+        ))
+        val after = original.merge("source", "destination")
+        assertEquals(original, after)
+        assertFalse("source" in after.members)
+    }
+
+    @Test fun suggestionsDeduplicateCaseInsensitiveLabelsWithAuthorizedMembersOnly() {
+        val state = PersonGroupState(mapOf(
+            "a" to PersonGroups(groups = setOf("University")),
+            "b" to PersonGroups(groups = setOf("university")),
+            "c" to PersonGroups(groups = setOf("UNIVERSITY"))
+        ))
+        assertEquals(listOf("University"), state.groupSuggestions("uni", setOf("a", "b")))
+        assertEquals(listOf("university"), state.groupSuggestions("uni", setOf("b")))
+        assertEquals(listOf("UNIVERSITY"), state.groupSuggestions("uni", setOf("c")))
+    }
+
     @Test fun renameDoesNotChangeIdentityMembershipAndInvalidLabelsReject() {
         val state = PersonGroupState().edit("opaque-person-key", PersonGroups("Friend")).after
         assertEquals(setOf("opaque-person-key"), state.peopleIn("friend", state.members.keys))
