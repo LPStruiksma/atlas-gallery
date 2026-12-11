@@ -128,8 +128,9 @@ class PeopleVisualResumeRetentionTest {
     private val prepare = object : TestRule {
         override fun apply(base: Statement, description: Description) = object : Statement() {
             override fun evaluate() {
-                val resumeTest = phase == null &&
-                    description.methodName == "recentsResumeKeepsPeopleVisualAndLibrary"
+                val resumeTest = phase == null && description.methodName in setOf(
+                    "recentsResumeKeepsPeopleVisualAndLibrary",
+                    "leaveAndRotateWhileTheLibraryIsBusyKeepsPeopleAndPreviews")
                 val grantPhase = phase != null && description.methodName == mapOf(
                     "seed" to "grantLossSeed", "verify" to "grantLossVerify",
                     "cleanup" to "grantLossCleanup")[phase]
@@ -658,35 +659,61 @@ class PeopleVisualResumeRetentionTest {
 
     /** The named person's recent-photo strip shows at least one drawn fixture. */
     private fun assertPeoplePreviews(label: String, busy: BusyLibrary) {
-        compose.awaitThat(busy, "$label: named person with a drawn preview", 30_000L) {
-            has("atlas-native-person-album") && anyDrawn(fixturePreview)
+        try {
+            compose.awaitThat(busy, "$label: named person with a drawn preview", 30_000L) {
+                has("atlas-native-person-album") && anyDrawn(fixturePreview)
+            }
+        } catch (timeout: AssertionError) {
+            throw AssertionError("${timeout.message}; ${captureFailureReport()}", timeout)
         }
     }
 
     /** The person page is open and shows at least one drawn fixture tile. */
     private fun assertPersonPagePreviews(label: String, busy: BusyLibrary) {
-        compose.awaitThat(busy, "$label: person page with a drawn photo", 30_000L) {
-            has("atlas-person-page") && specs.keys.any { id ->
-                anyDrawn(hasTestTag("atlas-timeline-media-$id"))
+        try {
+            compose.awaitThat(busy, "$label: person page with a drawn photo", 30_000L) {
+                has("atlas-person-page") && specs.keys.any { id ->
+                    anyDrawn(hasTestTag("atlas-timeline-media-$id"))
+                }
             }
+        } catch (timeout: AssertionError) {
+            throw AssertionError("${timeout.message}; ${captureFailureReport()}", timeout)
         }
     }
 
     /** A node matching [matcher] that is whole on screen and not one flat colour (a drawn face). */
+    /** The last capture refusal per preview, kept whole for the timeout message and the log. */
+    private val captureFailures = linkedMapOf<String, String>()
+
     private fun anyDrawn(matcher: androidx.compose.ui.test.SemanticsMatcher): Boolean {
         val nodes = compose.onAllNodes(matcher, useUnmergedTree = true)
         val count = nodes.fetchSemanticsNodes(atLeastOneRootRequired = false).size
-        return (0 until count).any { drawn(nodes[it]) }
+        return (0 until count).any { drawn(nodes[it], "${matcher.description}[$it]") }
     }
 
-    private fun drawn(node: SemanticsNodeInteraction): Boolean = runCatching {
+    /**
+     * Whether the node shows a drawn face (three or more colours on an 8x8
+     * sample). A capture that throws (cut off, gone mid-capture) is retried by
+     * the caller's wait; its full exception is logged and kept for the timeout.
+     */
+    private fun drawn(node: SemanticsNodeInteraction, what: String): Boolean = try {
         val pixels = node.captureWhole().toPixelMap()
         val colours = HashSet<Int>()
         for (y in 0 until pixels.height step maxOf(1, pixels.height / 8))
             for (x in 0 until pixels.width step maxOf(1, pixels.width / 8))
                 colours += pixels[x, y].hashCode()
+        captureFailures.remove(what)
         colours.size >= 3
-    }.getOrDefault(false)
+    } catch (failure: Throwable) {
+        val trace = android.util.Log.getStackTraceString(failure)
+        if (captureFailures[what] != trace) android.util.Log.w(TAG, "preview capture $what failed: $trace")
+        captureFailures[what] = trace
+        false
+    }
+
+    private fun captureFailureReport(): String =
+        if (captureFailures.isEmpty()) "no capture failures"
+        else "capture failures: " + captureFailures.entries.joinToString(" || ") { (k, v) -> "$k: $v" }
 
     // (c) True Android grant loss across `adb shell pm revoke` (see class doc).
 

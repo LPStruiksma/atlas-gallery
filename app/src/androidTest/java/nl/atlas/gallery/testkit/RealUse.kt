@@ -81,6 +81,8 @@ class BusyLibrary internal constructor(private val started: Long) {
     internal val batches = AtomicInteger()
     internal val writerFailure = Collections.synchronizedList(mutableListOf<String>())
     internal val states = Collections.synchronizedMap(linkedMapOf<String, MutableList<String>>())
+    internal val ownIds = Collections.synchronizedMap(mutableMapOf<String, Set<java.util.UUID>>())
+    internal val cleanupFailures = Collections.synchronizedList(mutableListOf<String>())
 
     /** MediaStore rows this block has written so far (inserts plus churn writes). */
     val mediaStoreWrites: Int get() = inserted.get() + churned.get()
@@ -103,6 +105,7 @@ class BusyLibrary internal constructor(private val started: Long) {
         "busy library: ${inserted.get()} synthetic rows inserted in ${batches.get()} batches, " +
             "${churned.get()} churn writes" +
             (if (writerFailure.isEmpty()) "" else ", writer failed: ${writerFailure.joinToString()}") +
+            (if (cleanupFailures.isEmpty()) "" else ", cleanup failed: ${cleanupFailures.joinToString(" || ")}") +
             "; work: " + states.entries.joinToString { (name, seen) -> "$name ${seen.joinToString(" ")}" }
     }
 
@@ -132,6 +135,7 @@ fun <T> busyLibrary(
     val busy = BusyLibrary(SystemClock.uptimeMillis())
     val rows = Collections.synchronizedList(mutableListOf<Uri>())
     val stop = AtomicBoolean(false)
+    var bodyFailure: Throwable? = null
     testShell("dumpsys battery set ac 1")
     testShell("dumpsys battery set status 2")
     val writer = Thread({ writeBusyLibrary(context, busy, rows, stop, items, batch, churnMs, folder) },
@@ -139,7 +143,6 @@ fun <T> busyLibrary(
     val watcher = Thread({ watchWork(context, busy, stop) }, "atlas-busy-library-watcher")
     try {
         writer.start()
-        watcher.start()
         // Work an earlier test left behind (a 5-minute hold retry, say) would make
         // KEEP a no-op; record it, cancel it, and start both now.
         val manager = WorkManager.getInstance(context.applicationContext)
@@ -153,19 +156,47 @@ fun <T> busyLibrary(
         MicroThumbnailWarmScheduler.cancel(context)
         PeopleScanWorkScheduler.enqueueAfterVerifiedOptIn(context)
         MicroThumbnailWarmScheduler.enqueue(context)
+        // Only this block's own executions count: earlier, cancelled ones are left out by id.
+        for (name in listOf(BusyLibrary.PEOPLE_SCAN, BusyLibrary.THUMBNAIL_WARM)) {
+            val ids = runCatching { manager.getWorkInfosForUniqueWork(name).get(2, TimeUnit.SECONDS) }
+                .getOrDefault(emptyList()).filter { !it.state.isFinished }.map { it.id }.toSet()
+            busy.ownIds[name] = ids
+        }
+        watcher.start()
         Log.i(REAL_USE_TAG, "busy library started: $items rows in batches of $batch into $folder")
         return body(busy)
+    } catch (failure: Throwable) {
+        bodyFailure = failure
+        throw failure
     } finally {
         stop.set(true)
         writer.join(10_000L)
         watcher.join(5_000L)
-        Log.i(REAL_USE_TAG, busy.report())
-        runCatching { PeopleScanWorkScheduler.cancel(context) }
-        runCatching { MicroThumbnailWarmScheduler.cancel(context) }
-        synchronized(rows) { rows.toList() }.forEach {
-            runCatching { context.contentResolver.delete(it, null, null) }
+        cleanup(busy, "cancel People scan") { PeopleScanWorkScheduler.cancel(context) }
+        cleanup(busy, "cancel thumbnail warm") { MicroThumbnailWarmScheduler.cancel(context) }
+        synchronized(rows) { rows.toList() }.forEach { row ->
+            cleanup(busy, "delete $row") {
+                val deleted = context.contentResolver.delete(row, null, null)
+                check(deleted == 1) { "MediaStore deleted $deleted rows for $row" }
+            }
         }
-        testShell("dumpsys battery reset")
+        cleanup(busy, "battery reset") { testShell("dumpsys battery reset") }
+        Log.i(REAL_USE_TAG, busy.report())
+        if (busy.cleanupFailures.isNotEmpty()) {
+            val cleanupFailure = AssertionError(
+                "busy library cleanup failed: ${busy.cleanupFailures.joinToString(" || ")}")
+            bodyFailure?.addSuppressed(cleanupFailure) ?: throw cleanupFailure
+        }
+    }
+}
+
+/** Runs one cleanup step; a failure is kept whole and the remaining steps still run. */
+private fun cleanup(busy: BusyLibrary, step: String, action: () -> Unit) {
+    try {
+        action()
+    } catch (failure: Throwable) {
+        Log.e(REAL_USE_TAG, "busy library cleanup '$step' failed", failure)
+        busy.cleanupFailures += "$step: ${Log.getStackTraceString(failure)}"
     }
 }
 
@@ -190,7 +221,7 @@ private fun writeBusyLibrary(
             pause(stop, churnMs)
         }
     } catch (failure: Throwable) {
-        busy.writerFailure += "${failure.javaClass.simpleName}: ${failure.message} at row $step"
+        busy.writerFailure += "at row $step: ${Log.getStackTraceString(failure)}"
         Log.e(REAL_USE_TAG, "busy library writer failed at row $step", failure)
     }
 }
@@ -224,10 +255,12 @@ private fun watchWork(context: Context, busy: BusyLibrary, stop: AtomicBoolean) 
     val manager = WorkManager.getInstance(context.applicationContext)
     while (!stop.get()) {
         for (name in listOf(BusyLibrary.PEOPLE_SCAN, BusyLibrary.THUMBNAIL_WARM)) {
+            val own = busy.ownIds[name].orEmpty()
             val infos = runCatching { manager.getWorkInfosForUniqueWork(name).get(2, TimeUnit.SECONDS) }
             val state = infos.fold({ list ->
-                list.map { it.state }.distinct().joinToString("+").ifEmpty { "none" }
-            }, { "unreadable(${it.javaClass.simpleName}: ${it.message})" })
+                list.filter { it.id in own }.map { it.state }.distinct().joinToString("+")
+                    .ifEmpty { if (own.isEmpty()) "none-enqueued" else "none" }
+            }, { "unreadable(${Log.getStackTraceString(it)})" })
             busy.record(name, state)
         }
         pause(stop, 40L)
