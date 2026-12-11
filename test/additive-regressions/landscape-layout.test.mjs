@@ -29,7 +29,11 @@ test("LAND-1: landscape viewer has one measured bottom control band, no elevated
   assert.match(viewer, /atlas-filmstrip-ring/);
   assert.match(viewer, /transportWidth = if/);
   assert.match(viewer, /availableBandWidth = \(maxWidth - 16\.dp\)/);
-  assert.match(viewer, /availableBandWidth - slabWidth - actionGap/);
+  assert.match(viewer, /availableBandWidth - actualSlabWidth - actualActionGap/);
+  assert.match(viewer, /val compactActions = landscapeChrome/);
+  assert.match(viewer, /val videoMinimum = if \(landscapeChrome && current\.isVideo\) VIEWER_TARGET/);
+  assert.match(viewer, /atlas-viewer-landscape-overflow/);
+  assert.match(viewer, /showBandSlab/);
   assert.match(viewer, /coerceIn\(0\.dp, 156\.dp\)/);
   assert.doesNotMatch(viewer, /val transportWidth = if \(landscapeChrome && current\.isVideo\) 156\.dp/);
   const scrubber = source("app/src/main/java/nl/atlas/gallery/ViewerVideoScrubber.kt");

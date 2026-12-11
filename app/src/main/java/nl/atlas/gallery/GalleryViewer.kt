@@ -379,6 +379,7 @@ private fun GalleryViewerSnapshot(
     var detailsJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val detailsShown by remember { derivedStateOf { detailsShownMedia != null } }
     var aiEditMenuOpen by remember { mutableStateOf(false) }
+    var landscapeActionMenuOpen by remember { mutableStateOf(false) }
     // Pending consent requests survive activity recreation while Android's dialog is open.
     var pendingFavouriteUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingFavouriteValue by rememberSaveable { mutableStateOf(false) }
@@ -1098,17 +1099,29 @@ private fun GalleryViewerSnapshot(
                 viewerCanChangeInMediaStore(current.uri, Build.VERSION.SDK_INT)
             val showTrash = showFavourite && onTrashed != null
             val actionCount = listOf(showFavourite, showEdit, showShare, showTrash).count { it }
-            val slabWidth = if (actionCount > 0)
-                8.dp + (VIEWER_TARGET + VIEWER_TARGET_GAP) * actionCount else 0.dp
-            // Layout is bounded by the measured safeDrawing width. Never reserve a
-            // transport/strip width that would push the existing action slab offscreen.
+            // Keep the 48 dp video play target, then prefer the existing actions
+            // over the optional strip. Compact non-primary commands only when
+            // the measured safe width cannot hold their full 48 dp targets.
             val availableBandWidth = (maxWidth - 16.dp).coerceAtLeast(0.dp)
+            val actionSlot = VIEWER_TARGET + VIEWER_TARGET_GAP
+            val fullSlabWidth = if (actionCount > 0) 8.dp + actionSlot * actionCount else 0.dp
+            val videoMinimum = if (landscapeChrome && current.isVideo) VIEWER_TARGET else 0.dp
             val actionGap = if (actionCount > 0) 8.dp else 0.dp
+            val compactActions = landscapeChrome && actionCount > 1 &&
+                availableBandWidth < fullSlabWidth + actionGap + videoMinimum
+            val slabWidth = if (actionCount > 0)
+                8.dp + actionSlot * (if (compactActions) 2 else actionCount) else 0.dp
+            // In an impossibly narrow inset window the video play control wins;
+            // other actions remain accessible through the existing top overflow.
+            val showBandSlab = actionCount > 0 &&
+                (!landscapeChrome || availableBandWidth >= slabWidth + videoMinimum + actionGap)
+            val actualSlabWidth = if (showBandSlab) slabWidth else 0.dp
+            val actualActionGap = if (showBandSlab) actionGap else 0.dp
             val transportWidth = if (landscapeChrome && current.isVideo)
-                (availableBandWidth - slabWidth - actionGap).coerceIn(0.dp, 156.dp)
+                (availableBandWidth - actualSlabWidth - actualActionGap).coerceIn(0.dp, 156.dp)
                 else 0.dp
             val stripWidth = if (landscapeChrome)
-                (availableBandWidth - slabWidth - transportWidth - actionGap).coerceAtLeast(0.dp)
+                (availableBandWidth - actualSlabWidth - transportWidth - actualActionGap).coerceAtLeast(0.dp)
                 else maxWidth
             ViewerChromeBand(landscapeChrome, Modifier.fillMaxWidth().then(
                 if (landscapeChrome) Modifier.padding(horizontal = 8.dp, vertical = 8.dp) else Modifier)) {
@@ -1222,11 +1235,11 @@ private fun GalleryViewerSnapshot(
                     modifier = Modifier.width(transportWidth)
                 )
             }
-            if (landscapeChrome) Spacer(Modifier.width(8.dp))
-            else Spacer(Modifier.height(10.dp))
+            if (landscapeChrome && showBandSlab) Spacer(Modifier.width(8.dp))
+            else if (!landscapeChrome) Spacer(Modifier.height(10.dp))
             // Samsung order: favourite · edit · share · delete. BRAND-V01 (#785):
             // 48 dp targets 4 dp apart on the one #3448E0 slab (24 dp radius).
-            if (showFavourite || showEdit || showShare || showTrash)
+            if (showBandSlab)
                 ViewerPill(Modifier.padding(bottom = if (landscapeChrome) 0.dp else 10.dp)
                     .testTag("atlas-viewer-action-slab")) {
                 if (showFavourite) {
@@ -1257,7 +1270,7 @@ private fun GalleryViewerSnapshot(
                             tint = AtlasTokens.Colors.Viewer.FilmstripRing)
                     }
                 }
-                if (showEdit) IconButton(
+                if (showEdit && (!compactActions || !showFavourite)) IconButton(
                     onClick = {
                         val launched = onEdit!!(current)
                         editorReturn = editorReturn.launched(current.uri, launched)
@@ -1268,7 +1281,7 @@ private fun GalleryViewerSnapshot(
                 }
                 // A selected MediaStore photo or video can be shared without copying
                 // files or granting album-wide access. The OS owns target selection.
-                if (showShare) IconButton(
+                if (showShare && (!compactActions || (!showFavourite && !showEdit))) IconButton(
                     onClick = {
                         if (ViewerShareHandoff.launch(context, current) !=
                             ViewerShareHandoff.Result.STARTED
@@ -1284,7 +1297,7 @@ private fun GalleryViewerSnapshot(
                 }
                 // Trash is always Android's own consent dialog (createTrashRequest);
                 // ATLAS never deletes directly. Only RESULT_OK changes anything.
-                if (showTrash) IconButton(
+                if (showTrash && !compactActions) IconButton(
                     onClick = {
                         try {
                             val request = MediaStore.createTrashRequest(
@@ -1301,6 +1314,45 @@ private fun GalleryViewerSnapshot(
                     modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-viewer-trash")
                 ) {
                     Icon(Icons.Outlined.Delete, "Move to Trash", tint = Color.White)
+                }
+                if (compactActions) Box {
+                    IconButton(onClick = { landscapeActionMenuOpen = true },
+                        modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2)
+                            .size(VIEWER_TARGET).testTag("atlas-viewer-landscape-overflow")) {
+                        Icon(Icons.Filled.MoreVert, "More viewer actions", tint = Color.White)
+                    }
+                    DropdownMenu(expanded = landscapeActionMenuOpen,
+                        onDismissRequest = { landscapeActionMenuOpen = false },
+                        modifier = Modifier.testTag("atlas-viewer-landscape-overflow-menu")) {
+                        if (showEdit && showFavourite) DropdownMenuItem(
+                            text = { Text("Edit") },
+                            onClick = {
+                                landscapeActionMenuOpen = false
+                                val launched = onEdit!!(current)
+                                editorReturn = editorReturn.launched(current.uri, launched)
+                            })
+                        if (showShare && (showFavourite || showEdit)) DropdownMenuItem(
+                            text = { Text("Share") },
+                            onClick = {
+                                landscapeActionMenuOpen = false
+                                if (ViewerShareHandoff.launch(context, current) != ViewerShareHandoff.Result.STARTED)
+                                    Toast.makeText(context, "Sharing unavailable for this item", Toast.LENGTH_SHORT).show()
+                            })
+                        if (showTrash) DropdownMenuItem(
+                            text = { Text("Move to Trash") },
+                            onClick = {
+                                landscapeActionMenuOpen = false
+                                try {
+                                    val request = MediaStore.createTrashRequest(
+                                        context.contentResolver, listOf(Uri.parse(current.uri)), true)
+                                    pendingTrashUri = current.uri
+                                    trashLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+                                } catch (_: Exception) {
+                                    pendingTrashUri = null
+                                    Toast.makeText(context, "Couldn't move this item to Trash", Toast.LENGTH_SHORT).show()
+                                }
+                            })
+                    }
                 }
             } else if (!landscapeChrome) Spacer(Modifier.height(10.dp))
             }
