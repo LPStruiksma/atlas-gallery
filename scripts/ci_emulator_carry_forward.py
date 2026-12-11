@@ -55,6 +55,8 @@ def validate_previous_result_roots(results: Path) -> dict[str, set[tuple[str, st
     These are the previous raw results, *not* proof of complete discovery; the
     caller must also compare against the unfiltered discovery inventory.
     """
+    if not results.is_dir():
+        raise ValueError(f"prior results root is missing or not a directory: {results}")
     actual_shards = {p.name for p in results.iterdir() if p.is_dir()}
     expected_shards = {f"shard-{index}" for index in range(4)}
     if actual_shards != expected_shards:
@@ -97,19 +99,24 @@ def previous_baseline(results: Path, evidence: Path) -> set[tuple[str, str]]:
     """
     from ci_suite_partition import SHARD_COUNT, ISOLATED_1040, inventory, partition
 
+    if not evidence.is_dir():
+        raise ValueError(f"previous evidence root is missing or not a directory: {evidence}")
     roots = validate_previous_result_roots(results)
     discovered: set[tuple[str, str]] | None = None
     for index in range(SHARD_COUNT):
         shard = f"shard-{index}"
         discovered_path = evidence / shard / "suite-discovery.txt"
         selector_path = evidence / shard / "suite-selector.txt"
-        observed = inventory(discovered_path.read_text())
+        try:
+            observed = inventory(discovered_path.read_text())
+            selector = selector_path.read_text().strip()
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"{shard}: previous discovery/selector unreadable or invalid: {exc}") from exc
         if discovered is None:
             discovered = observed
         elif observed != discovered:
             raise ValueError(f"{shard}: previous discovery identity mismatch")
         expected_classes = partition(discovered)[index]
-        selector = selector_path.read_text().strip()
         if selector != ",".join(sorted(expected_classes)):
             raise ValueError(f"{shard}: previous selector mismatch: {selector!r}")
         if index == SHARD_COUNT - 1:
