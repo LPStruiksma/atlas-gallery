@@ -68,3 +68,14 @@ test('viewer performed state follows accepted vertical swipe actions', () => {
   assert.match(viewer, /ViewerVerticalSwipe\.DETAILS\s*->\s*\{[\s\S]*?if \(access\.details\)\s*\{\s*openDetails\(\)\s*onGesturePerformed\?\.invoke\(GestureTips\.Kind\.VIEWER_DETAILS\)/);
   assert.match(main, /onGesturePerformed\s*=\s*::completeGesture/);
 });
+
+// A double-tap counts only if it resolves to an actual zoom pose change.
+// Toolbar/accessibility zoom and inert double taps must not mark performed.
+test('viewer zoom completion follows a successful double-tap pose transition', () => {
+  const viewer = read('app/src/main/java/nl/atlas/gallery/GalleryViewer.kt');
+  assert.match(viewer, /onZoomGesturePerformed:\s*\(\(\) -> Unit\)\? = null/);
+  assert.match(viewer, /val latestZoomGesturePerformed by rememberUpdatedState\(onZoomGesturePerformed\)/);
+  const doubleTap = viewer.slice(viewer.indexOf('onDoubleTap = { tap ->'), viewer.indexOf('.pointerInput(media.uri, imageRevision, focused)', viewer.indexOf('onDoubleTap = { tap ->'));
+  assert.match(doubleTap, /if \(to != from\) latestZoomGesturePerformed\?\.invoke\(\)/);
+  assert.match(viewer, /onZoomGesturePerformed\s*=\s*\{\s*if \(focused\) onGesturePerformed\?\.invoke\(GestureTips\.Kind\.VIEWER_ZOOM\)/);
+});
