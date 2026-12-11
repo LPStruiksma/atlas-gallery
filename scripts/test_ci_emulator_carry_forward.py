@@ -28,6 +28,16 @@ class CarryForwardTest(unittest.TestCase):
         self.assertEqual(paths, ["app/src/androidTest/RemovedTest.kt"])
         self.assertIn("deleted Android test", reason)
 
+    def test_status_rename_requires_full_suite(self):
+        # --no-renames is mandatory: a changed test class name cannot
+        # borrow the prior test identity as if nothing was removed.
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="app/src/androidTest/New.kt\\0"),
+                result(stdout="R100\\0app/src/androidTest/New.kt\\0")]):
+            eligible, _, reason = classify("old", "new")
+        self.assertFalse(eligible)
+        self.assertIn("rename or copy", reason)
+
     def test_unknown_diff_status_forces_full_suite(self):
         with patch("ci_emulator_carry_forward.git", side_effect=[
                 result(), result(stdout="docs/x.md\\0"), result(stdout="Z\\0docs/x.md\\0")]):
