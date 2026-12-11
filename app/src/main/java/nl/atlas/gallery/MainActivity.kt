@@ -51,6 +51,8 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
+import nl.atlas.gallery.featuredesign.GalleryNavigationCodec
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.Color
@@ -199,6 +201,11 @@ import nl.atlas.gallery.featureorganization.AlbumTransferPlan
 import nl.atlas.gallery.featureorganization.AlbumTransferResult
 import nl.atlas.gallery.featureorganization.AlbumTransferTarget
 import nl.atlas.gallery.featureorganization.MediaStoreAlbumTransfer
+import nl.atlas.gallery.featureorganization.AlbumKeyedPreferences
+import nl.atlas.gallery.featureorganization.FolderRenameSheet
+import nl.atlas.gallery.featureorganization.rekeyAlbumPreferences
+import nl.atlas.gallery.featureorganization.rememberFolderRenameAvailability
+import nl.atlas.gallery.featureorganization.rememberFolderRenameFlow
 import nl.atlas.gallery.featureorganization.SelectionMoreAction
 import nl.atlas.gallery.featureorganization.HiddenUndoMessages
 import nl.atlas.gallery.featureorganization.HiddenUndoSnackbarHost
@@ -1512,6 +1519,52 @@ private fun rememberAsyncAlbumCoverPage(
     }
 }
 
+/** NAV-1 (#1808): process-death copy of the one back stack, and its settling. */
+@Composable
+private fun NavStackHost(vm: GalleryViewModel) {
+    val navHost = remember { Any() }
+    rememberSaveable(saver = Saver<Unit, List<String>>(
+        save = { GalleryNavigationCodec.encode(vm.navView.value) },
+        restore = { saved ->
+            if (!vm.navRestoreChecked) restoredNavigation(saved)
+                .onSuccess { vm.navBase.value = it }
+                .onFailure { cause ->
+                    // Raw diagnostics: the decoder's own reason and trace, then Pictures.
+                    android.util.Log.w("AtlasNav", "NAV-1 saved back stack not restored (" +
+                        saved.size + " routes); starting at Pictures", cause)
+                }
+            Unit
+        })) { }
+    vm.adoptNavHost(navHost)
+    LaunchedEffect(vm) { snapshotFlow { vm.navDraft.value to vm.navHow.value }.collect { vm.settleNav() } }
+}
+
+/** A new People roster clears every entry's person filter, not just the shown one. */
+@Composable
+private fun NavRosterReset(vm: GalleryViewModel, peopleGeneration: Any?) {
+    val seen = remember { arrayOfNulls<Any>(1) }
+    LaunchedEffect(peopleGeneration) {
+        if (seen[0] != null && seen[0] != peopleGeneration) {
+            vm.settleNav()
+            vm.navBase.value = vm.navBase.value.mapEntries { it.copy(personFilter = null) }
+        }
+        seen[0] = peopleGeneration
+    }
+}
+
+/** A search session is released once no stack entry can return to its results. */
+@Composable
+private fun NavSessionRelease(
+    navigation: nl.atlas.gallery.featuredesign.GalleryNavigation,
+    clearFace: () -> Unit,
+    clearSimilar: () -> Unit
+) {
+    val faceKept = navigation.pages.any { it.pageState.faceStep != null }
+    val similarKept = navigation.pages.any { it.pageState.similarStep != null }
+    LaunchedEffect(faceKept) { if (!faceKept) clearFace() }
+    LaunchedEffect(similarKept) { if (!similarKept) clearSimilar() }
+}
+
 @Composable
 private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val context = LocalContext.current
@@ -1633,33 +1686,43 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
 
     val failedInventoryEpoch by vm.failedInventoryEpoch.collectAsState()
     // Primary destinations: Photos=0, Albums=1, People=2, Search=3.
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // NAV-1 (#1808): ONE back stack for the whole app (NavPageState.kt). The
+    // page flags below are views of its current entry: an open pushes, a
+    // close pops back to the entry under it exactly as it was, a slab tap
+    // starts over at that root. The ViewModel keeps it across rotation; this
+    // saved copy brings back its route flags after process death (a person,
+    // results or a deck are in memory only and never saved).
+    NavStackHost(vm)
+    val navFlags = remember(vm) { NavFlags(vm) }
+    val navigation = vm.navView.value
+    var tab by navFlags.tab
+
     // Host-owned scroll state survives category and member detail navigation.
-    var collectionsLandingOpen by rememberSaveable { mutableStateOf(false) }
+    var collectionsLandingOpen by navFlags.collectionsLandingOpen
     val collectionsScrollStates = rememberCollectionsScrollStates()
     // Only monotonic start ticks are retained, never query text or identities.
     var peopleTabStartNs by remember { mutableLongStateOf(0L) }
     var searchTabStartNs by remember { mutableLongStateOf(0L) }
-    var statusOpen by rememberSaveable { mutableStateOf(false) }
-    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var statusOpen by navFlags.statusOpen
+    var settingsOpen by navFlags.settingsOpen
     BackHandler(enabled = statusOpen) { statusOpen = false }
     // INSIGHT-1 (#587): Library insights opens over Settings; Back returns to Settings.
-    var insightsOpen by rememberSaveable { mutableStateOf(false) }
+    var insightsOpen by navFlags.insightsOpen
     // A row's grid was opened from Insights: Back returns there, scroll position kept.
-    var insightsReturn by rememberSaveable { mutableStateOf(false) }
+    var insightsReturn by navFlags.insightsReturn
     var insightsSortBefore by rememberSaveable { mutableStateOf<String?>(null) }
     val insightsListState = rememberLazyListState()
     BackHandler(enabled = insightsOpen && !statusOpen) { insightsOpen = false }
     BackHandler(enabled = settingsOpen && !statusOpen && !insightsOpen) { settingsOpen = false }
     LaunchedEffect(settingsOpen) { if (!settingsOpen) insightsOpen = false }
-    var albumReturnToAlbums by rememberSaveable { mutableStateOf(false) }
+    var albumReturnToAlbums by navFlags.albumReturnToAlbums
     val host = context as? MainActivity
     val requestedShortcut = host?.pendingShortcut
     val shortcutGeneration = host?.shortcutGeneration ?: 0
     // E2a (#439): Stories open over the Albums tab; no new primary destination.
-    var storiesOpen by rememberSaveable { mutableStateOf(false) }
+    var storiesOpen by navFlags.storiesOpen
     // E2b (#442): Photo DNA also opens over the Albums tab.
-    var photoDnaOpen by rememberSaveable { mutableStateOf(false) }
+    var photoDnaOpen by navFlags.photoDnaOpen
     // Keep the list position while the full-screen viewer temporarily replaces it.
     val photoDnaListState = key(photoDnaOpen) { rememberLazyListState() }
     var photoDnaVerifying by remember { mutableStateOf(false) }
@@ -1719,10 +1782,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         mutableStateOf(HiddenAlbums.read(albumOrderStore))
     }
     val latestHiddenAlbums = rememberUpdatedState(hiddenAlbums)
-    var hideAlbumsOpen by rememberSaveable { mutableStateOf(false) }
+    var hideAlbumsOpen by navFlags.hideAlbumsOpen
     // HIDE-1 (#585): the Hidden collection route, and whether the open viewer
     // belongs to it (More then offers Unhide instead of Hide).
-    var hiddenOpen by rememberSaveable { mutableStateOf(false) }
+    var hiddenOpen by navFlags.hiddenOpen
     var hiddenViewer by remember { mutableStateOf(false) }
     val hiddenItems: List<MediaRecord>? = remember(CatalogSourceKey(allMedia), hiddenKeys, hiddenOpen) {
         val hidden = hiddenKeys
@@ -1748,9 +1811,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var retryLocationRequestInFlight by rememberSaveable { mutableStateOf(false) }
     var retryLocationSettingsChoice by rememberSaveable { mutableStateOf(false) }
     var albumMediaFilter by rememberSaveable { mutableStateOf(AlbumMediaFilter.ALL) }
-    var album by rememberSaveable { mutableStateOf<String?>(null) }
-    var albumVolume by rememberSaveable { mutableStateOf<String?>(null) }
-    var albumSelectedFilter by rememberSaveable { mutableStateOf(AlbumMediaFilter.ALL) }
+    var album by navFlags.album
+    var albumVolume by navFlags.albumVolume
+    var albumSelectedFilter by navFlags.albumSelectedFilter
     val albumRoute = if (album != null && albumVolume != null)
         AlbumRoute(album!!, albumSelectedFilter, albumVolume!!) else null
     // User-selected covers are ephemeral and conservatively scoped to one
@@ -2082,19 +2145,19 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 diagnosticPeople.processed, diagnosticPeople.eligible)
         }
     }
-    var peopleReviewOpen by rememberSaveable { mutableStateOf(false) }
+    var peopleReviewOpen by navFlags.peopleReviewOpen
     BackHandler(enabled = tab == 2 && peopleReviewOpen) { peopleReviewOpen = false }
     // #584: People ⋮ → Hidden (Samsung). A person opened from it returns here.
-    var hiddenPeopleOpen by rememberSaveable { mutableStateOf(false) }
-    var needsSplittingOpen by rememberSaveable { mutableStateOf(false) }
-    var hiddenNeedsSplittingOpen by rememberSaveable { mutableStateOf(false) }
+    var hiddenPeopleOpen by navFlags.hiddenPeopleOpen
+    var needsSplittingOpen by navFlags.needsSplittingOpen
+    var hiddenNeedsSplittingOpen by navFlags.hiddenNeedsSplittingOpen
     // #643: People maintenance tools live in Settings.
     var visualIndexOpen by remember { mutableStateOf(false) }
     var provenanceDetailsOpen by remember { mutableStateOf(false) }
-    var peopleNumbersOpen by remember { mutableStateOf(false) }
+    var peopleNumbersOpen by navFlags.peopleNumbersOpen
     // A retained ViewModel owns the person route across Activity rotation.
     // Its key and name never enter saved instance state; process death drops it.
-    var nativePersonAlbum by remember(vm) { vm.nativePersonAlbumState }
+    var nativePersonAlbum by navFlags.nativePersonAlbum
     val nativePersonGridState = rememberLazyGridState()
     // An old render must NEVER expose old Person IDs/terms while LaunchedEffect
     // is still adopting the new grant or People identity.
@@ -2114,11 +2177,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // Search by face (VS-F2b, #468): in memory only, scoped to the live face
     // epoch AND the current gallery grant (read at every port call).
-    var faceStep by remember { mutableStateOf<FaceSearchStep?>(null) }
+    var faceStep by navFlags.faceStep
     // The viewer list and photo "Find this person" started from; Back returns there.
-    var faceOrigin by remember {
-        mutableStateOf<Pair<List<MediaRecord>, String>?>(null, referentialEqualityPolicy())
-    }
+    var faceOrigin by navFlags.faceOrigin
     val faceHostVersion by discoveryHost.changes.collectAsState()
     val latestFaceMedia = rememberUpdatedState(media)
     val facePort = remember(discoveryHost) { discoveryHost.faceSearchPort { latestSearchGrant.value } }
@@ -2142,10 +2203,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // Find similar (VS-S2b, #468): same scope rules as face search; the
     // visual index rides on the live face epoch and the current grant.
-    var similarStep by remember { mutableStateOf<FindSimilarStep?>(null) }
-    var similarOrigin by remember {
-        mutableStateOf<Pair<List<MediaRecord>, String>?>(null, referentialEqualityPolicy())
-    }
+    var similarStep by navFlags.similarStep
+    var similarOrigin by navFlags.similarOrigin
     val similarPort = remember(facePort) {
         AppFindSimilarPort(context, facePort) { faceEpoch -> visualSearchSource(discoveryHost, faceEpoch) }
     }
@@ -2165,6 +2224,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         similarOrigin = null
         similarSession.clear()
     }
+    /** NAV-1: go somewhere else from results, keeping them for Back. */
+    fun leaveFaceResults() {
+        vm.jumpNav()
+        faceStep = null
+        faceOrigin = null
+    }
+    fun leaveSimilarResults() {
+        vm.jumpNav()
+        similarStep = null
+        similarOrigin = null
+    }
+    NavSessionRelease(navigation, faceSession::clear, similarSession::clear)
     // Back from Find similar returns to the photo it started from, if that
     // gallery list is still the one shown (same identity, same grant).
     var similarReturn by remember {
@@ -2173,7 +2244,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // A V4 CSV replacement may reuse numeric Person IDs for different names.
     // Never restore an old selected Person into a newly confirmed roster.
     // In-memory per-roster state intentionally does not survive process death.
-    var personFilter by remember(peopleGeneration) { mutableStateOf<Long?>(null) }
+    var personFilter by navFlags.personFilter
+    NavRosterReset(vm, peopleGeneration)
     var personEntryStartNs by remember { mutableLongStateOf(0L) }
     var personBwFolderOnly by remember(peopleGeneration) { mutableStateOf(false) }
     // These are immutable gallery generations, NOT value-equal collections.
@@ -2305,18 +2377,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
 
     // Only a transient deck, never persisted as an unattended delete job.
-    var declutterFolder by remember { mutableStateOf<String?>(null) }
-    var declutterSource by remember {
-        mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
-    }
-    var declutterItems by remember {
-        mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
-    }
-    var declutterSourceKind by remember { mutableStateOf<String?>(null) }
-    var declutterSourceId by remember { mutableStateOf<String?>(null) }
-    var declutterSourceFilter by remember { mutableStateOf("") }
-    var declutterSourceSort by remember { mutableStateOf("source-order") }
-    var declutterPersistentScope by remember { mutableStateOf<String?>(null) }
+    // NAV-1: the deck is part of its stack entry, so Back from a jump returns to it.
+    var declutterFolder by navFlags.declutterFolder
+    var declutterSource by navFlags.declutterSource
+    var declutterItems by navFlags.declutterItems
+    var declutterSourceKind by navFlags.declutterSourceKind
+    var declutterSourceId by navFlags.declutterSourceId
+    var declutterSourceFilter by navFlags.declutterSourceFilter
+    var declutterSourceSort by navFlags.declutterSourceSort
+    var declutterPersistentScope by navFlags.declutterPersistentScope
     var trashPreflightPending by remember { mutableStateOf(false) }
     var declutterTrashError by remember { mutableStateOf<String?>(null) }
     // The owner deck and exact submitted rows survive until the OS result.
@@ -3773,6 +3842,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // results, not just future queries over the newly filtered list.
             if (faceStep != null) closeFaceSearch()
             if (similarStep != null) closeFindSimilar()
+            vm.settleNav()
+            vm.navBase.value = vm.navBase.value.mapEntries {
+                it.copy(faceStep = null, faceOrigin = null, similarStep = null, similarOrigin = null)
+            }
             val changedRecords = changed.mapNotNull { byKey[it] }
             val what = if (changed.size == 1) (if (changedRecords.first().isVideo) "Video" else "Photo")
                 else "${changed.size} items"
@@ -3955,6 +4028,30 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }
     }
+    // #1853 Rename folder: Android's write consent, then every item verified.
+    // A completed rename carries the folder's order and hidden flag to the
+    // new name and keeps the folder page open on it.
+    val folderRename = rememberFolderRenameFlow(selectionResults, hiddenKeys) { result ->
+        vm.refresh()
+        if (result.complete) {
+            val moved = rekeyAlbumPreferences(
+                AlbumKeyedPreferences(albumCustomOrder, hiddenAlbums), result.source, result.destination)
+            if (moved.order != albumCustomOrder) {
+                albumCustomOrder = moved.order
+                persistAlbumCustomOrder(moved.order)
+                albumOrderRevision++
+            }
+            if (moved.hidden != hiddenAlbums) {
+                hiddenAlbums = moved.hidden
+                HiddenAlbums.write(albumOrderStore, moved.hidden)
+            }
+            if (album == result.source.relativePath && albumVolume == result.source.volumeName) {
+                album = result.destination.relativePath
+                albumVolume = result.destination.volumeName
+            }
+        }
+    }
+    folderRename?.let { FolderRenameSheet(it) }
     // Samsung "Unfavourite": every selected item is already a favourite.
     val selectionForFavourite = batchSelection
     val selectionAllFavourite by produceState(false, selectionForFavourite) {
@@ -3985,6 +4082,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // A row opens the existing grid scoped to exactly what the row counted, largest first.
     fun openInsightsRow(row: InsightsRow) {
+        // NAV-1: a row's grid replaces Settings → Insights on screen, but it is
+        // a page on top of them: Back returns to Insights.
+        vm.jumpNav()
         if (insightsSortBefore == null) insightsSortBefore = "${sort.key.name}|${sort.direction.name}"
         sort = MediaSort(MediaSortKey.SIZE, SortDirection.DESCENDING)
         when (val scope = row.scope) {
@@ -4000,6 +4100,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         albumSelectedFilter = AlbumMediaFilter.ALL
         albumReturnToAlbums = false
         insightsReturn = true
+        // Close both in this event, so a later effect can't read as a close.
+        insightsOpen = false
         settingsOpen = false
         tab = 0
     }
@@ -4021,7 +4123,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // before modifying any of the originating tab's background state.
     BackHandler(enabled = settingsOpen || coverSession != null || declutterFolder != null ||
         viewerUri != null || batchSelection != null || statusOpen ||
-        personFilter != null || album != null || tab != 0) {
+        personFilter != null || album != null || tab != 0 || navigation.depth > 0) {
         when {
             statusOpen -> statusOpen = false
             insightsOpen -> insightsOpen = false
@@ -4033,6 +4135,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 batchSelection = null
                 pendingSelectionRestore = null
             }
+            // NAV-1: back to the entry under this one, exactly as it was.
+            vm.popNav() -> Unit
             personFilter != null -> personFilter = null
             tab == 0 && album != null && insightsReturn -> closeAlbumRoute()
             tab == 0 && album != null -> {
@@ -4045,6 +4149,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             tab == 1 && photoDnaOpen -> photoDnaOpen = false
             tab == 1 && storiesOpen -> storiesOpen = false
             tab == 1 && !collectionsLandingOpen -> collectionsLandingOpen = true
+            // People is a Collections category, not a slab place: its Back is
+            // the landing (a People opened from the landing pops there anyway).
             tab == 2 -> { tab = 1; collectionsLandingOpen = true }
             else -> tab = 0
         }
@@ -4194,6 +4300,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 onSearchWholeLibrary = {
                     // Leave the transient review route without submitting Trash.
                     // The global Search destination starts with its own query.
+                    // NAV-1: Back from Search returns to this deck.
+                    vm.jumpNav()
                     closeDeclutter()
                     overviewQuery = ""
                     overviewScope = AtlasSearchScope.LIBRARY
@@ -4305,6 +4413,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             val freeUpSpace: () -> Unit = {
                 createStorageDetour = true
                 settingsOpen = true
+                // NAV-1: two pages, two steps: Back closes Insights, then Settings.
+                vm.settleNav()
                 insightsOpen = true
             }
             createPageState.SaveableStateProvider(createStateKey) {
@@ -4907,7 +5017,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 closeFindSimilar()
             },
             facetPeople = people,
-            onSearchWholeLibrary = { closeFindSimilar(); tab = 3 },
+            onSearchWholeLibrary = { leaveSimilarResults(); tab = 3 },
             thumbnail = { record ->
                 withContext(Dispatchers.IO) {
                     AppFindSimilarPort.thumbnail(context, record.uri)?.asImageBitmap()
@@ -4937,13 +5047,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             },
             onOpenAlbum = { person, name ->
-                closeFaceSearch()
+                leaveFaceResults()
                 tab = 2
                 personFilter = null
                 nativePersonAlbum = NativePersonAlbumRequest(person, name)
             },
             onOpenPeople = {
-                closeFaceSearch()
+                leaveFaceResults()
                 tab = 2
                 personFilter = null
                 nativePersonAlbum = null
@@ -4957,7 +5067,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 if (origin != null && origin.first === visible) openViewer(origin.first, origin.second)
             },
             facetPeople = people,
-            onSearchWholeLibrary = { closeFaceSearch(); tab = 3 }
+            onSearchWholeLibrary = { leaveFaceResults(); tab = 3 }
         )
         return
     }
@@ -5053,6 +5163,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // BRAND-L5: categories retain their existing screens.
     val onSelectCollectionsSection: (AtlasCollectionsSection) -> Unit = { section ->
         UsageRecorder.count(UsageAction.A15)
+        // NAV-1: a category opened from the Collections landing (People too)
+        // is a page on it, so Back returns to the landing.
+        vm.jumpNav()
         if (section != AtlasCollectionsSection.STORIES) collectionsLandingOpen = false
         when (section) {
             AtlasCollectionsSection.ALBUMS -> { tab = 1; storiesOpen = false }
@@ -5222,7 +5335,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 )
             } else {
                 AtlasGalleryNavigation(
-                selected = when (tab) {
+                // NAV-1: the place the shown entry belongs to (a Collections
+                // album lights Collections, not Pictures).
+                selected = when (navigation.state.slabTab) {
                     1 -> AtlasDestination.ALBUMS
                     2 -> AtlasDestination.PEOPLE
                     3 -> AtlasDestination.SEARCH
@@ -5234,6 +5349,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     UsageRecorder.count(UsageAction.A15)
                     if (destination == AtlasDestination.PEOPLE) peopleTabStartNs = entryNs
                     if (destination == AtlasDestination.SEARCH) searchTabStartNs = entryNs
+                    // NAV-1: a slab tap starts over at that place's root.
+                    vm.resetNav()
                     // The slab opens the L5 landing, not the Albums category.
                     collectionsLandingOpen = destination == AtlasDestination.ALBUMS
                     tab = when (destination) {
@@ -5348,6 +5465,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 !sortPending && !albumSelectionPending
             // Albums supplies its own photographic heading; other routes share one shell.
             val albumDetailOpen = photosControls && album != null && albumReturnToAlbums
+            // #1853: a physical folder page (not a list album or an Insights scope).
+            val renameFolderKey = albumRoute?.takeIf {
+                photosControls && openListAlbum == null && folderRename != null &&
+                    !it.relativePath.startsWith(INSIGHTS_ROUTE_PREFIX) && it.relativePath.endsWith('/')
+            }?.let { AlbumBucketKey(it.volumeName, it.relativePath) }
+            val renameFolderAvailability = rememberFolderRenameAvailability(renameFolderKey, hiddenKeys, publishedGallery.epoch)
             val galleryHeader: @Composable () -> Unit = {
                 AtlasGalleryHeader(
                     title = when {
@@ -5422,7 +5545,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     sourceSort = "${sort.key.name}:${sort.direction.name}"
                                 )
                             }
-                        }
+                        },
+                        folderRename = renameFolderAvailability,
+                        onRenameFolder = { renameFolderKey?.let { folderRename?.open(it) } }
                     ) else emptyList(),
                     actions = {
                         if ((photosControls || personFilter != null) && !settingsOpen && !statusOpen) AtlasSearch(
@@ -5438,6 +5563,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 if (requested == AtlasSearchScope.LIBRARY) {
                                     // A folder/person header cannot silently turn into a library viewer.
                                     // The existing Search tab owns library-wide facets and suggestions.
+                                    vm.jumpNav()
                                     personFilter = null
                                     album = null
                                     albumVolume = null
@@ -6009,7 +6135,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             hidden = hiddenAlbums,
                             onToggle = ::toggleHiddenAlbum,
                             onClose = { hideAlbumsOpen = false },
-                            onSearchWholeLibrary = { hideAlbumsOpen = false; tab = 3 },
+                            onSearchWholeLibrary = { vm.jumpNav(); hideAlbumsOpen = false; tab = 3 },
                             coverRenderer = { record, modifier ->
                                 MediaPreview(record, modifier, ContentScale.Crop, 512)
                             }
@@ -6261,7 +6387,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onOpenHideAlbums = { hideAlbumsOpen = true },
                             onOpenHidden = { hiddenOpen = true },
                             hiddenCount = hiddenKeys?.let { allMedia.size - media.size },
-                            onSearchWholeLibrary = { tab = 3 },
+                            onSearchWholeLibrary = { vm.jumpNav(); tab = 3 },
                             onOpenAlbum = { route ->
                                 album = route.relativePath
                                 albumVolume = route.volumeName
@@ -6396,6 +6522,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             personPhotoCounts = searchPeopleCounts,
                             quickMedia = searchQuickSummary?.available.orEmpty(),
                             onAllPeople = {
+                                vm.jumpNav()
                                 tab = 2
                                 personFilter = null
                                 nativePersonAlbum = null
@@ -6497,7 +6624,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 onBack = ::closeNativeAlbum,
                                 onOpen = { items, record -> openViewer(items, record.uri) },
                                 facetPeople = people,
-                                onSearchWholeLibrary = { nativePersonAlbum = null; tab = 3 },
+                                onSearchWholeLibrary = { vm.jumpNav(); nativePersonAlbum = null; tab = 3 },
                                 // #551: a merge or first name follows the surviving person.
                                 onRetarget = { nativePersonAlbum = it },
                                 // SELECT-P1 (#1747): the same selection, bar and actions as Photos.
@@ -6584,7 +6711,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 people = discovery.status?.people,
                                 onBack = { hiddenPeopleOpen = false },
                                 onOpen = { nativePersonAlbum = it },
-                                onSearchWholeLibrary = { hiddenPeopleOpen = false; tab = 3 },
+                                onSearchWholeLibrary = { vm.jumpNav(); hiddenPeopleOpen = false; tab = 3 },
                                 onOpenNeedsSplitting = { hiddenNeedsSplittingOpen = true }
                             )
                         } else if (people.isNotEmpty() && permittedCovers == null) {
@@ -6697,7 +6824,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 menuItems = peopleMenu,
                                 helpQueues = peopleHelp,
                                 onOpenLibraryStatus = { settingsOpen = true },
-                                onSearchWholeLibrary = { tab = 3 },
+                                onSearchWholeLibrary = { vm.jumpNav(); tab = 3 },
                                 portrait = { profile ->
                                     val record = profile.coverUri?.let {
                                         permittedCovers?.authorizedCoversByUri?.get(it)
