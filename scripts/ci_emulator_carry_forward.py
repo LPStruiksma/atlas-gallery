@@ -102,6 +102,19 @@ def previous_baseline(results: Path, evidence: Path) -> set[tuple[str, str]]:
     if not evidence.is_dir():
         raise ValueError(f"previous evidence root is missing or not a directory: {evidence}")
     roots = validate_previous_result_roots(results)
+    # Until a verified failed-method replay and XML overlay exists, carrying a
+    # red previous run must refuse rather than reuse its failing identities.
+    for path in sorted(results.rglob("TEST-*.xml")):
+        try:
+            root = ET.parse(path).getroot()
+        except (ET.ParseError, OSError) as exc:
+            raise ValueError(f"cannot read {path}: {exc}") from exc
+        for case in root.iter("testcase"):
+            if any(child.tag.rsplit("}", 1)[-1] in {"failure", "error"} for child in case):
+                raise ValueError(
+                    f"previous failure cannot be carried without verified replay: "
+                    f"{case.get('classname', '')}#{case.get('name', '')} in {path}"
+                )
     discovered: set[tuple[str, str]] | None = None
     for index in range(SHARD_COUNT):
         shard = f"shard-{index}"
