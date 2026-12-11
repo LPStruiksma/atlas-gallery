@@ -253,8 +253,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 addAll(listOf(.40f, .52f, .64f).map { (shot.height * it).toInt() })
             }
             val coordinates = gutters.flatMap { x ->
-                rows.filter { y -> y < movingPhoto.top || y > movingPhoto.bottom }
-                    .map { y -> x to y }
+                rows.map { y -> x to y }
             } + if (gutters.isEmpty()) rows.filter { y ->
                 y < movingPhoto.top || y > movingPhoto.bottom
             }.map { y -> (shot.width / 2) to y } else emptyList()
