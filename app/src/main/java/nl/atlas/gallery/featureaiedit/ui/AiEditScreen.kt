@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import nl.atlas.gallery.featuredesign.AtlasPageSystemBars
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -216,6 +217,9 @@ internal fun AiEditScreen(
         runCatching { Uri.fromFile(store.candidateFile(ref.fileName)) }.getOrNull()
     }
     val viewer = remember(sessionId) { AiEditViewerState() }
+    // Keep both pages in the same composition as the editor so prompt/candidate and viewer
+    // state are not reset by navigation. The visible page alone receives pointer events.
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     AiEditScreenContent(
         state = vm.ui,
         extras = AiEditExtras(vm.services, vm.costLine, vm.sizeNotice, vm.gate, !hintSeen, vm.toast, recentPrompts,
@@ -265,7 +269,11 @@ internal fun AiEditScreen(
             }
         )
     )
-    if (settingsOpen) AiEditSettingsDialog(onClose = { settingsOpen = false })
+    if (settingsOpen) {
+        AtlasPageSystemBars()
+        AiEditSettingsDialog(onClose = { settingsOpen = false })
+    }
+    }
     if (confirmDiscard) AlertDialog(
         onDismissRequest = { confirmDiscard = false },
         title = { Text("Discard AI edits?") },
@@ -567,6 +575,7 @@ internal fun AiEditScreenContent(
         }
     }
     if (promptsPage) {
+        AtlasPageSystemBars()
         AiEditPromptsPage(
             trail = trail,
             hasResult = state.candidates.isNotEmpty(),
