@@ -38,6 +38,13 @@ class CarryForwardTest(unittest.TestCase):
         self.assertFalse(eligible)
         self.assertIn("rename or copy", reason)
 
+    def test_status_query_accepts_added_test(self):
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="app/src/androidTest/New.kt\\0"),
+                result(stdout="A\\0app/src/androidTest/New.kt\\0")]):
+            eligible, _, reason = classify("old", "new")
+        self.assertTrue(eligible, reason)
+
     def test_unknown_diff_status_forces_full_suite(self):
         with patch("ci_emulator_carry_forward.git", side_effect=[
                 result(), result(stdout="docs/x.md\\0"), result(stdout="Z\\0docs/x.md\\0")]):
