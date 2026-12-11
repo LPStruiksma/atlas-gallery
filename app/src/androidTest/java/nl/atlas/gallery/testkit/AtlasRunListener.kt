@@ -77,8 +77,12 @@ class AtlasRunListener : RunListener() {
         // ExternalPickerJourneyTest to one. Press Wait before the test starts.
         val first = DeviceBaseline.now()
         if (first.anrDialog) {
-            val cleared = runCatching { withInteractiveWindows { clearSystemAnrDialogs(attempts = 2) } }
-                .getOrDefault(0)
+            val cleared = try {
+                withInteractiveWindows { clearSystemAnrDialogs(attempts = 2) }
+            } catch (t: Throwable) {
+                Log.w(BASELINE_LOG_TAG, "clearing the system 'isn't responding' dialog failed", t)
+                0
+            }
             Log.w(BASELINE_LOG_TAG, "drift system 'isn't responding' dialog (cleared $cleared) " +
                 "left by $previousTest")
             val owner = previousTest.substringBefore('#')
@@ -94,7 +98,7 @@ class AtlasRunListener : RunListener() {
         }
     }
 
-    override fun testFinished(description: Description) {
+    override fun testFinished(description: Description) = guarded("testFinished") {
         previousTest = description.name()
     }
 
@@ -227,8 +231,8 @@ class AtlasRunListener : RunListener() {
         try {
             body()
         } catch (t: Throwable) {
-            Log.w(BASELINE_LOG_TAG, "listener $callback skipped: ${t.javaClass.simpleName}: ${t.message}" +
-                (t.cause?.let { " caused by ${it.javaClass.simpleName}: ${it.message}" } ?: ""))
+            // The Throwable itself, so logcat keeps the full stack and every cause.
+            Log.w(BASELINE_LOG_TAG, "listener $callback skipped: ${t.javaClass.name}: ${t.message}", t)
         }
     }
 

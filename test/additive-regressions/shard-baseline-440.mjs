@@ -109,3 +109,13 @@ test('API35 visibility is tri-state, display scoped and shares the focus snapsho
   assert.match(selfTest, /com\.android\.settings/);
   assert.match(selfTest, /independentIme\(/);
 });
+
+test('a thrown listener callback keeps its full stack trace, and every callback is guarded', () => {
+  const listener = readFileSync(new URL('../../app/src/androidTest/java/nl/atlas/gallery/testkit/AtlasRunListener.kt', import.meta.url), 'utf8');
+  const guarded = listener.slice(listener.indexOf('private inline fun guarded'));
+  assert.match(guarded.slice(0, guarded.indexOf('private companion')), /Log\.w\(BASELINE_LOG_TAG, "listener \$callback skipped: [^\n]*, t\)/,
+    'the Throwable is passed to Log.w so the stack and causes stay readable');
+  for (const cb of ['testRunStarted', 'testStarted', 'testFinished', 'testFailure', 'testRunFinished']) {
+    assert.match(listener, new RegExp(`override fun ${cb}\\([^)]*\\) = guarded\\("${cb}"\\)`), `${cb} is guarded`);
+  }
+});
