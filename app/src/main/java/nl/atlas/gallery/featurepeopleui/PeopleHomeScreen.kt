@@ -277,6 +277,24 @@ fun PeopleHomeScreen(
         }
         orderPeopleEntries(keyed, sortChoice).map { all[it.id] }
     }
+    // Precompute album membership once per projection rather than scanning every
+    // person's photos at each text keystroke. Keep imported/native identity
+    // domains separate; each uses its own authorized current-grant rows.
+    val albumMembership = remember(importedPhotoRows, nativePhotoRows, scopedChips) {
+        val wanted = scopedChips.albumLocations
+        if (wanted.isEmpty()) Pair(emptySet<Long>(), emptySet<PersonKey>())
+        else {
+            val imported = importedPhotoRows.filterValues { photos ->
+                photos.any { photo -> photo.volumeName.isNotBlank() &&
+                    SearchAlbumLocation(photo.volumeName, photo.relativePath) in wanted }
+            }.keys
+            val native = nativePhotoRows.filterValues { photos ->
+                photos.any { photo -> photo.volumeName.isNotBlank() &&
+                    SearchAlbumLocation(photo.volumeName, photo.relativePath) in wanted }
+            }.keys
+            imported to native
+        }
+    }
     val filteredTiles = tiles.filter { tile ->
         val nameMatches = searchText.isBlank() || when (tile) {
             is PeopleGridTile.Imported -> tile.profile.name.isNotBlank() &&
@@ -285,16 +303,10 @@ fun PeopleHomeScreen(
                 scopedNameMatches(tile.tile.name, searchText)
             is PeopleGridTile.Unnamed -> false
         }
-        val albumMatches = if (!scopedChips.hasScopedChips()) true else {
-            val rowPhotos = when (tile) {
-                is PeopleGridTile.Imported -> importedPhotoRows[tile.profile.personId].orEmpty()
-                is PeopleGridTile.Native -> nativePhotoRows[tile.tile.person].orEmpty()
-                is PeopleGridTile.Unnamed -> emptyList()
-            }
-            rowPhotos.any { photo ->
-                photo.volumeName.isNotBlank() &&
-                    SearchAlbumLocation(photo.volumeName, photo.relativePath) in scopedChips.albumLocations
-            }
+        val albumMatches = if (!scopedChips.hasScopedChips()) true else when (tile) {
+            is PeopleGridTile.Imported -> tile.profile.personId in albumMembership.first
+            is PeopleGridTile.Native -> tile.tile.person in albumMembership.second
+            is PeopleGridTile.Unnamed -> false
         }
         nameMatches && albumMatches
     }
