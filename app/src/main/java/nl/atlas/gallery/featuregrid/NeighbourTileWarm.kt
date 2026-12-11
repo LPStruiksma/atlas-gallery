@@ -59,6 +59,27 @@ internal fun neighbourMicroWarmIndices(
     return neighbourWarmOrder(first, last, extra, count)
 }
 
+/**
+ * Load the shown media first, then the union of neighbouring micro windows.
+ * The far larger 28-column window must not exhaust the six IO slots before
+ * the photos under the fingers are ready. Each index still appears once.
+ */
+internal fun neighbourMicroWarmPriority(
+    first: Int, last: Int, viewportHeightPx: Int,
+    levels: List<NeighbourWarmLevel>, count: Int
+): List<Int> {
+    val ordered = neighbourMicroWarmIndices(first, last, viewportHeightPx, levels, count)
+    if (ordered.isEmpty()) return ordered
+    val lo = first.coerceIn(0, count - 1)
+    val hi = last.coerceIn(lo, count - 1)
+    val shown = ArrayList<Int>(hi - lo + 1)
+    val neighbours = ArrayList<Int>()
+    for (index in ordered) {
+        if (index in lo..hi) shown.add(index) else neighbours.add(index)
+    }
+    return shown + neighbours
+}
+
 /** Cells of one screen of a level [columns] wide with square [cellSidePx] cells, plus one partial row each side. */
 internal fun cellsPerScreen(columns: Int, cellSidePx: Int, viewportHeightPx: Int): Int =
     columns * (viewportHeightPx / cellSidePx.coerceAtLeast(1) + 2)
@@ -103,7 +124,7 @@ internal suspend fun warmNeighbourLevels(
     // window once, rather than repeatedly queueing the same expensive source.
     if (micro) {
         val candidates = intArrayOf(shownPixels)
-        for (index in neighbourMicroWarmIndices(
+        for (index in neighbourMicroWarmPriority(
             firstShown, lastShown, viewportHeightPx, levels, items.size
         )) {
             val media = items[index]
