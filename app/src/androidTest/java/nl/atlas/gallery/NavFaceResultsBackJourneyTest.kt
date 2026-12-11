@@ -54,6 +54,14 @@ class NavFaceResultsBackJourneyTest : NavFaceResultsBackJourney()
 abstract class NavFaceResultsBackJourney {
     private val dark = false
     private val fontScale = 1f
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val target = instrumentation.targetContext
+    private val specs = HashMap<Long, SyntheticFace.Spec>()
+    private val ids = mutableListOf<Long>()
+    private val names = HashMap<Long, String>()
+    private lateinit var store: FaceIndexStore
+    private lateinit var host: PeopleDiscoveryHost
+
     /** Six cartoon faces of one invented person, dated ahead so they lead Pictures. */
     private val fixtures = object : TestRule {
         override fun apply(base: Statement, description: Description): Statement = object : Statement() {
