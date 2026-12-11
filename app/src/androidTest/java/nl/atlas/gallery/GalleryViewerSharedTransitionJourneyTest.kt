@@ -155,6 +155,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         // Reopen, move to a different settled photo, and Back. The original
         // thumbnail must not be reused for a different MediaStore URI.
         val reopenA3Before = actionSamples(3)
+        captureReturnGridReference()
         compose.onNodeWithTag(tileTag, useUnmergedTree = true).performClick()
         compose.waitForNode(hasTestTag("atlas-photo-counter"))
         compose.awaitThat("reopened focused preview is a Coil memory cache hit") {
@@ -180,6 +181,8 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             compose.mainClock.autoAdvance = true
         }
         awaitClosed()
+        returnGridReference?.recycle()
+        returnGridReference = null
         saveUiEvidence("shared-23-far-scrub-$mode.png")
     }
 
@@ -198,6 +201,10 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 val exit = compose.onNodeWithTag("atlas-shared-photo-exit")
                     .fetchSemanticsNode().boundsInRoot
                 saveUiEvidence(shot)
+                if (shot.startsWith("flow3-paged-back-mid-") ||
+                    shot.startsWith("flow3-ratio-back-mid-")) {
+                    assertMeasuredReturnGridGround(shot, exit)
+                }
                 compose.mainClock.advanceTimeBy(48L)
                 compose.waitForIdle()
                 val later = compose.onAllNodes(hasTestTag("atlas-shared-photo-exit"))
@@ -209,6 +216,70 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             }
         }
         throw AssertionError("Settled synthetic photo did not start a measured return")
+    }
+
+    // #1633: a motion-only assertion missed the opaque-black midpoint. Compare
+    // exposed pixels against this journey's already-rendered grid, rather than
+    // accepting any bright overlay (or relying on a fixed paper colour).
+    private var returnGridReference: android.graphics.Bitmap? = null
+
+    private fun captureReturnGridReference() {
+        returnGridReference?.recycle()
+        returnGridReference = requireNotNull(InstrumentationRegistry.getInstrumentation()
+            .uiAutomation.takeScreenshot()) { "no grid screenshot before Back" }
+    }
+
+    private fun assertMeasuredReturnGridGround(shotName: String, movingPhoto: androidx.compose.ui.geometry.Rect) {
+        if (dark) return
+        val reference = requireNotNull(returnGridReference) {
+            "$shotName: no pre-open grid reference"
+        }
+        val shot = requireNotNull(InstrumentationRegistry.getInstrumentation()
+            .uiAutomation.takeScreenshot()) { "no midpoint screenshot for $shotName" }
+        try {
+            assertTrue("$shotName: reference and midpoint dimensions differ",
+                reference.width == shot.width && reference.height == shot.height)
+            var paperCandidates = 0
+            var detailCandidates = 0
+            var paperMatches = 0
+            var detailMatches = 0
+            // Search the already visible grid, not the current image. A sample
+            // inside a moving full-width ratio photo cannot certify its underlay.
+            for (y in 120 until shot.height - 160 step 24) {
+                for (x in 12 until shot.width - 12 step 24) {
+                    if (x >= movingPhoto.left - 24f && x <= movingPhoto.right + 24f &&
+                        y >= movingPhoto.top - 24f && y <= movingPhoto.bottom + 24f) continue
+                    val before = reference.getPixel(x, y)
+                    val red = android.graphics.Color.red(before)
+                    val green = android.graphics.Color.green(before)
+                    val blue = android.graphics.Color.blue(before)
+                    val paper = red >= 240 && green >= 240 && blue >= 235
+                    val detail = red < 225 || green < 225 || blue < 225
+                    if (!paper && !detail) continue
+                    val now = shot.getPixel(x, y)
+                    val distance = kotlin.math.abs(android.graphics.Color.red(now) - red) +
+                        kotlin.math.abs(android.graphics.Color.green(now) - green) +
+                        kotlin.math.abs(android.graphics.Color.blue(now) - blue)
+                    if (paper) {
+                        paperCandidates++
+                        if (distance < 15) paperMatches++
+                    } else {
+                        detailCandidates++
+                        if (distance < 15) detailMatches++
+                    }
+                }
+            }
+            // Paper plus a non-white grid/header detail rules out a generic
+            // white flash while allowing both white and off-white paper.
+            assertTrue("$shotName: no exposed paper/detail outside $movingPhoto " +
+                "(paper=$paperCandidates detail=$detailCandidates)",
+                paperCandidates >= 3 && detailCandidates >= 1)
+            assertTrue("$shotName: current grid missing at Back midpoint " +
+                "(paper=$paperMatches/$paperCandidates, detail=$detailMatches/$detailCandidates)",
+                paperMatches >= 3 && detailMatches >= 1)
+        } finally {
+            shot.recycle()
+        }
     }
 
     private fun awaitClosed() {
@@ -506,6 +577,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             .first().config[SemanticsProperties.TestTag]
         compose.onNodeWithTag(tileTag).assertIsDisplayed()
         saveUiEvidence("flow3-ratio-before-$mode.png")
+        captureReturnGridReference()
 
         compose.mainClock.autoAdvance = false
         try {
@@ -531,6 +603,8 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         compose.onNodeWithTag("atlas-ratio-gallery").assertIsDisplayed()
         compose.onNodeWithTag(tileTag).assertIsDisplayed()
         saveUiEvidence("flow3-ratio-returned-$mode.png")
+        returnGridReference?.recycle()
+        returnGridReference = null
     }
 
     // Stories remains on the Albums tab (no mounted return grid). Exercise

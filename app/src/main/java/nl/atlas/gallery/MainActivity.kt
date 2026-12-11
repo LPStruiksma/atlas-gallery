@@ -4658,6 +4658,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         returnAuthorized && pendingViewerReturn == null && pendingRatioReturn == null &&
             pendingRatioAnchor == null
     }
+    // A quick Back may skip the settled sharp-decode preparation; after the
+    // requested tile has actually been measured, the committed motion can
+    // expose that same authorized grid without altering gesture readiness.
+    // The target cannot be stale: it belongs to this route's measured
+    // request and the current grant. The Back path only starts drawing it once
+    // that measurement is committed, so first-open decode stays unchanged.
+    val committedRevealUri = revealTargetUri ?: measuredReturnOrigin?.media?.uri?.takeIf {
+        viewerExitShared && returnAuthorized &&
+            preparation?.measured?.bounds == measuredReturnOrigin?.bounds &&
+            pendingViewerReturn == null && pendingRatioReturn == null &&
+            pendingRatioAnchor == null
+    }
     // DETAILS-TAPS rev 2 / DETAILS-PEOPLE: opening a place from Details. Each
     // check runs at tap time against the live grant and publication, like the
     // viewer itself; a stale tap opens nothing.
@@ -4816,6 +4828,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     if (contextItems != null && currentUri != null) {
       // DETAILS-TAPS: the phone's theme, for the folder page opened from Details.
       val phoneDark = LocalAtlasDark.current
+      // Only a committed, route/epoch-verified tile can clear the dark viewer ground.
+      val committedReturnOrigin = measuredReturnOrigin?.takeIf {
+          returnAuthorized && preparation?.measured?.bounds == it.bounds &&
+              (committedGestureFrame == null ||
+                  (committedGestureFrame?.first == it.media.uri &&
+                      committedGestureFrame?.second != null))
+      }
       // HIDE-1 (#585): the viewer covers the Scaffold, so its Hide/Unhide
       // result and Undo are drawn here, above the filmstrip.
       Box(Modifier.fillMaxSize()) {
@@ -4831,13 +4850,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     it.media.uri == currentUri
             },
             exiting = viewerExitShared,
-            allowUnderlay = revealTargetUri != null,
+            allowUnderlay = committedRevealUri != null,
             exitWithoutUnderlay = returnCommitted && preparation == null,
-            returnOrigin = measuredReturnOrigin?.takeIf {
-                returnAuthorized && preparation?.measured?.bounds == it.bounds &&
-                    (committedGestureFrame == null ||
-                        (committedGestureFrame?.first == it.media.uri && committedGestureFrame?.second != null))
-            },
+            returnOrigin = committedReturnOrigin,
             gestureFrame = committedGestureFrame?.second,
             onExitFinished = { if (viewerRoute === renderedRoute && viewerUri != null) closeViewer() }
         ) {
@@ -4909,7 +4924,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 launchResult != PhotoEditorHandoff.Result.UNAVAILABLE
             },
             onPrepareSettledUri = { uri -> prepareViewerReturn(uri) },
-            returnRevealUri = revealTargetUri,
+            returnRevealUri = committedRevealUri,
+            sharedReturnCommitted = viewerExitShared && committedReturnOrigin != null &&
+                committedRevealUri == committedReturnOrigin.media.uri,
             onCommitGestureFrame = { uri, frame ->
                 if (!returnCommitted && !viewerExitShared) committedGestureFrame = uri to frame
             },
