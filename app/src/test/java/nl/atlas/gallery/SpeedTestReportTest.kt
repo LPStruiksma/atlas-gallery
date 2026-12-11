@@ -105,7 +105,8 @@ class SpeedTestReportTest {
     }
 
     @Test fun everyStepHasAStableIdAndLabel() {
-        assertEquals(11, SpeedTestSteps.labels.size)
+        // 11 timed steps, then the five FEEL-1 smoothness journeys (#1861).
+        assertEquals(16, SpeedTestSteps.labels.size)
         SpeedTestSteps.labels.forEach { (id, label) ->
             assertTrue(id, id.matches(Regex("[a-z_]+")))
             assertTrue(label.isNotBlank())
