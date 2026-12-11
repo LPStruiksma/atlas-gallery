@@ -1610,6 +1610,8 @@ private fun GalleryViewerSnapshot(
                 modifier = Modifier.testTag("atlas-viewer-landscape-overflow-menu")) {
                         if (showFallbackFavourite) DropdownMenuItem(
                             text = { Text("Favourite") },
+                            modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
+                                .testTag("atlas-viewer-landscape-menu-favourite"),
                             onClick = {
                                 landscapeActionMenuOpen = false
                                 val favourite = favouriteOverrides[current.uri] ?: current.isFavorite
@@ -1628,6 +1630,8 @@ private fun GalleryViewerSnapshot(
                             })
                         if (showFallbackEdit) DropdownMenuItem(
                             text = { Text("Edit") },
+                            modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
+                                .testTag("atlas-viewer-landscape-menu-edit"),
                             onClick = {
                                 landscapeActionMenuOpen = false
                                 val launched = onEdit!!(current)
@@ -1635,6 +1639,8 @@ private fun GalleryViewerSnapshot(
                             })
                         if (showFallbackShare) DropdownMenuItem(
                             text = { Text("Share") },
+                            modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
+                                .testTag("atlas-viewer-landscape-menu-share"),
                             onClick = {
                                 landscapeActionMenuOpen = false
                                 if (ViewerShareHandoff.launch(context, current) != ViewerShareHandoff.Result.STARTED)
@@ -1642,6 +1648,8 @@ private fun GalleryViewerSnapshot(
                             })
                         if (showFallbackTrash) DropdownMenuItem(
                             text = { Text("Move to Trash") },
+                            modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
+                                .testTag("atlas-viewer-landscape-menu-trash"),
                             onClick = {
                                 landscapeActionMenuOpen = false
                                 try {
