@@ -1998,7 +1998,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Configuration-only: retain the exact opened list, not a Bundle URI. The
     // admission below checks the *current* Android grant before mounting pixels.
     var viewerItems by remember(vm) { vm.rotationViewerItems }
+    // The active entry must stay fixed during pager swipes, since GalleryViewer
+    // keys its subtree on startUri. A recreated Activity instead reads the last
+    // genuinely settled page stored in the configuration-only ViewModel.
     var viewerUri by remember(vm) { vm.rotationViewerUri }
+    val viewerEntryUri = remember(vm) {
+        vm.rotationViewerSettledUri.value ?: vm.rotationViewerUri.value
+    }
     var detailsFolderRoute by remember { mutableStateOf<AlbumRoute?>(null) }
     // Opening a different tile suspends the folder layer, not the originating viewer.
     // Back from that tile restores the same indexed folder and its grid scroll.
@@ -4061,7 +4067,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         ) {
         Box(Modifier.fillMaxSize()) {
         GalleryViewer(
-            contextItems, currentUri,
+            contextItems, viewerEntryUri?.takeIf { uri ->
+                viewerAllowed && contextItems.any { it.uri == uri }
+            } ?: currentUri,
             timingProbe = PerformanceSession.viewerProbe(),
             onViewerTimingUpdated = PerformanceSession::updateViewer,
             onOpenDetailsFolder = { photo ->
