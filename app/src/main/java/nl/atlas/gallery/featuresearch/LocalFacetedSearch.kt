@@ -7,6 +7,9 @@ import java.util.TimeZone
 
 enum class SearchMediaKind { ALL, PHOTOS, VIDEOS }
 
+/** Existing Search quick destinations must remain available with combined chips. */
+enum class SearchQuickFacet { FAVOURITES, SCREENSHOTS, THIS_MONTH_EARLIER_YEARS, LARGEST_FILES }
+
 const val MAX_SEARCH_QUERY_CHARS = 160
 const val MAX_SEARCH_QUERY_TERMS = 12
 
@@ -52,8 +55,16 @@ data class LocalSearchFacets(
     val anyNativePersonKeys: Set<String> = emptySet(),
     /** Reserved extension slots, empty until real group/category sources land. */
     val groupIds: Set<String> = emptySet(),
-    val categoryIds: Set<String> = emptySet()
+    val categoryIds: Set<String> = emptySet(),
+    /** Search quick destination, independently intersected with selected chips. */
+    val quickFacet: SearchQuickFacet? = null
 )
+
+/** Folder-based screenshot evidence, not a filename guess or unbounded substring. */
+fun isScreenshotLocation(relativePath: String): Boolean =
+    relativePath.trimEnd('/').split('/').any {
+        it.equals("Screenshots", ignoreCase = true) || it.equals("Screenshot", ignoreCase = true)
+    }
 
 /** A facet is active independently of the entered lexical search words. */
 fun LocalSearchFacets.hasActiveFilterFacets(): Boolean =
@@ -61,7 +72,7 @@ fun LocalSearchFacets.hasActiveFilterFacets(): Boolean =
         albumPaths.isNotEmpty() || albumLocations.isNotEmpty() ||
         onlyTheseIndexedFaces || dateWindow != null || nativePersonKeys.isNotEmpty() ||
         anyConfirmedPersonIds.isNotEmpty() || anyNativePersonKeys.isNotEmpty() ||
-        groupIds.isNotEmpty() || categoryIds.isNotEmpty()
+        groupIds.isNotEmpty() || categoryIds.isNotEmpty() || quickFacet != null
 
 /** Explicit date clear must keep the query and every other chosen facet. */
 fun LocalSearchFacets.clearDateFilter(): LocalSearchFacets = copy(dateWindow = null)
@@ -99,7 +110,9 @@ fun searchWithFacets(
      */
     nativePersonUris: Map<String, Set<String>> = emptyMap(),
     /** Calendar zone for year/month words ("2019", "june"). */
-    timeZone: TimeZone = TimeZone.getDefault()
+    timeZone: TimeZone = TimeZone.getDefault(),
+    /** Caller-proven byte floor for Largest files, absent means no results. */
+    largestFileFloorBytes: Long? = null
 ): List<MediaRecord> {
     // Until the group/category catalogues are connected, an opaque selection
     // must not be interpreted as All photos.
@@ -210,8 +223,25 @@ fun searchWithFacets(
         .groupBy { it.relativePath }
         .mapValues { (_, locations) -> locations.map { it.volumeName }.toHashSet() }
     val output = ArrayList<MediaRecord>()
+    val calendar = java.util.Calendar.getInstance(timeZone)
+    val today = java.util.Calendar.getInstance(timeZone)
+    val currentYear = today.get(java.util.Calendar.YEAR)
+    val currentMonth = today.get(java.util.Calendar.MONTH)
     media.forEachIndexed { index, item ->
         if ((index and 511) == 0) cancellationCheckpoint()
+        when (filters.quickFacet) {
+            SearchQuickFacet.FAVOURITES -> if (!item.favoriteKnown || !item.isFavorite) return@forEachIndexed
+            SearchQuickFacet.SCREENSHOTS -> if (!isScreenshotLocation(item.relativePath)) return@forEachIndexed
+            SearchQuickFacet.THIS_MONTH_EARLIER_YEARS -> {
+                if (item.takenAtMillis <= 0L) return@forEachIndexed
+                calendar.timeInMillis = item.takenAtMillis
+                if (calendar.get(java.util.Calendar.MONTH) != currentMonth ||
+                    calendar.get(java.util.Calendar.YEAR) >= currentYear) return@forEachIndexed
+            }
+            SearchQuickFacet.LARGEST_FILES -> if (largestFileFloorBytes == null ||
+                item.sizeBytes < largestFileFloorBytes || item.sizeBytes <= 0L) return@forEachIndexed
+            null -> Unit
+        }
         if (!matchesSearchDateFacet(item.takenAtMillis, filters.dateWindow)) return@forEachIndexed
         if (pickedPersonUris.any { item.uri !in it }) return@forEachIndexed
         // Either-People is one OR across reviewed and native identities, not
