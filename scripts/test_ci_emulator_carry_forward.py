@@ -28,6 +28,21 @@ class CarryForwardTest(unittest.TestCase):
         self.assertEqual(paths, ["app/src/androidTest/RemovedTest.kt"])
         self.assertIn("deleted Android test", reason)
 
+    def test_unknown_diff_status_forces_full_suite(self):
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="docs/x.md\\0"), result(stdout="Z\\0docs/x.md\\0")]):
+            eligible, _, reason = classify("old", "new")
+        self.assertFalse(eligible)
+        self.assertIn("unknown changed status", reason)
+
+    def test_status_query_failure_reports_original_diagnostic(self):
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="docs/x.md\\0"),
+                result(code=128, stderr="fatal: missing tree old")]):
+            eligible, _, reason = classify("old", "new")
+        self.assertFalse(eligible)
+        self.assertIn("fatal: missing tree old", reason)
+
     def test_deleted_documentation_remains_eligible(self):
         # A removed document cannot invalidate a carried test identity.
         with patch("ci_emulator_carry_forward.git", side_effect=[
