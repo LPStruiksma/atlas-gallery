@@ -37,7 +37,7 @@ internal fun AiEditPromptsPage(
     val listState = rememberLazyListState()
     val hasTrail = hasResult
     val thisEditIndex = 0
-    val suggestionIndex = if (hasTrail) 2 + trail.steps.size + (if (trail.broken) 1 else 0) else 0
+    val suggestionIndex = if (hasTrail) 3 + trail.steps.size + (if (trail.broken) 1 else 0) else 0
     LaunchedEffect(section, hasTrail) {
         when (section) {
             1 -> listState.scrollToItem(thisEditIndex)
