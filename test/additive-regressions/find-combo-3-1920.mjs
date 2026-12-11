@@ -24,6 +24,6 @@ console.log("FIND-COMBO-3 source-bound chip integration contracts present.");
 
 // Fixed-scope context must be explicit, not an unlabelled generic chip tray.
 const panel = readFileSync("app/src/main/java/nl/atlas/gallery/featuresearch/ScopedFacetSearch.kt", "utf8");
-assert.match(panel, /Inside \\$scopeLabel, also matching/);
-assert.match(main, /scopeLabel = when \\{/);
+assert.ok(panel.includes("Inside $scopeLabel, also matching"));
+assert.ok(main.includes("scopeLabel = when {"));
 assert.match(people, /scopeLabel = "People"/);
