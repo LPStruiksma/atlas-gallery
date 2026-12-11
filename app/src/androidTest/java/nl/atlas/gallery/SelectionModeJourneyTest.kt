@@ -402,9 +402,13 @@ class SelectionModeJourneyTest {
             compose.waitForIdle()
 
             // 2. Hold the first photo, then drag to the fourth without lifting.
-            val box = compose.onNodeWithTag(container).fetchSemanticsNode().boundsInRoot
+            // SORT-UI #1797: read the container where it is now. The bars
+            // swapping in move it (more with the order line in the header),
+            // and touch input is relative to its current position.
+            fun box() = compose.onNodeWithTag(container).fetchSemanticsNode().boundsInRoot
             fun centre(id: Long): Offset =
-                compose.onNodeWithTag(tile(id)).fetchSemanticsNode().boundsInRoot.center - box.topLeft
+                compose.onNodeWithTag(tile(id)).fetchSemanticsNode().boundsInRoot.center - box().topLeft
+            val startBox = box()
             val from = centre(ids[0])
             compose.onNodeWithTag(container).performTouchInput {
                 down(from)
@@ -413,8 +417,10 @@ class SelectionModeJourneyTest {
             }
             waitFor(hasTestTag("atlas-selection-count") and hasText("1 selected"))
             compose.waitForIdle()
-            // Read the target after the bars swapped, as the user sees it.
-            val held = from + Offset(1f, 0f)
+            // Read the target after the bars swapped, as the user sees it. The
+            // finger has not moved on screen, so the hold point shifts by the
+            // container's move.
+            val held = from + Offset(1f, 0f) - (box().topLeft - startBox.topLeft)
             val to = centre(ids[3])
             compose.onNodeWithTag(container).performTouchInput {
                 val steps = 12
