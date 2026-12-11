@@ -175,11 +175,12 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         compose.awaitThat("the people tiles are back", 30_000L) { tileNames().isNotEmpty() }
         // The place is put back once the people have loaded: sample it while it settles, then judge it.
         val trace = StringBuilder()
-        val t0 = System.currentTimeMillis()
-        while (System.currentTimeMillis() - t0 < 12_000L) {
-            trace.append(runCatching { place().let { "${it.name}@${it.offsetPx.toInt()}" } }.getOrDefault("?"))
-                .append(' ')
-            Thread.sleep(400)
+        runCatching {
+            compose.awaitThat("the settle trace is collected", 12_000L) {
+                trace.append(runCatching { place().let { "${it.name}@${it.offsetPx.toInt()}" } }.getOrDefault("?"))
+                    .append(' ')
+                false
+            }
         }
         compose.awaitScreenStill("people-nav-1646")
 
