@@ -14,7 +14,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import nl.atlas.gallery.featureaiedit.prompt.PromptImproveResult
 import nl.atlas.gallery.featureaiedit.ui.AiEditActions
 import nl.atlas.gallery.featureaiedit.ui.AiEditExtras
 import nl.atlas.gallery.featureaiedit.ui.AiEditPhase
@@ -81,16 +80,16 @@ class AiEditPromptImproveEvidenceTest {
                     prompt = original
                 }
                 compose.onNodeWithTag("atlas-ai-edit-improve-switch").assertExists()
-                saveUiEvidence("aie-prompt-$theme-switch-off.png") { compose.waitForIdle() }
+                saveUiEvidence("aie-prompt-$theme-switch-off.png")
                 compose.onNodeWithTag("atlas-ai-edit-improve-switch").performClick()
                 compose.runOnIdle { assertEquals(true, enabled) }
-                saveUiEvidence("aie-prompt-$theme-switch-on.png") { compose.waitForIdle() }
+                saveUiEvidence("aie-prompt-$theme-switch-on.png")
                 compose.runOnIdle { improvement = PromptImproveUi.Working }
                 compose.onNodeWithTag("atlas-ai-edit-improve-working").assertExists()
-                saveUiEvidence("aie-prompt-$theme-working.png") { compose.waitForIdle() }
+                saveUiEvidence("aie-prompt-$theme-working.png")
                 compose.runOnIdle { improvement = PromptImproveUi.Preview(original, rewritten) }
                 compose.onNodeWithTag("atlas-ai-edit-rewritten").assertExists()
-                saveUiEvidence("aie-prompt-$theme-preview.png") { compose.waitForIdle() }
+                saveUiEvidence("aie-prompt-$theme-preview.png")
                 compose.onNodeWithTag("atlas-ai-edit-edit-improved").performClick()
                 compose.runOnIdle { assertEquals(rewritten, prompt) }
                 compose.runOnIdle { improvement = PromptImproveUi.Preview(original, rewritten) }
@@ -98,7 +97,7 @@ class AiEditPromptImproveEvidenceTest {
                 compose.runOnIdle { assertEquals(rewritten, prompt) }
                 compose.runOnIdle { improvement = PromptImproveUi.Error(original, reason) }
                 compose.onNodeWithTag("atlas-ai-edit-improve-error").assertExists()
-                saveUiEvidence("aie-prompt-$theme-error.png") { compose.waitForIdle() }
+                saveUiEvidence("aie-prompt-$theme-error.png")
                 compose.onNodeWithTag("atlas-ai-edit-use-mine").performClick()
                 compose.runOnIdle {
                     assertEquals(original, prompt)
