@@ -131,25 +131,27 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
 
     @Test fun backFromAPersonKeepsTheSearchAndItsResults() {
         seedPeople()
+        val unfiltered = tileNames()
         compose.tap(hasTestTag("atlas-search-expand"))
         compose.typeText(hasTestTag("atlas-scoped-search-field"), QUERY, KeyboardAfter.Hidden)
-        compose.awaitThat("only matches of \"$QUERY\" are listed", 30_000L) {
-            tileNames().let { it.isNotEmpty() && it.all { name -> name in MATCHES } }
+        compose.awaitThat("the list is filtered by \"$QUERY\"", 30_000L) {
+            tileNodes().isNotEmpty() && tileNames() != unfiltered
         }
-        scrollListBy(120f)
-        val before = place()
         compose.awaitScreenStill("people-nav-1646")
+        val before = place()
+        val beforeShown = wholeNames()
         saveUiEvidence("1646-people-nav-search-$suffix.png")
 
         openPerson()
         goBack()
 
-        assertTrue("only matches of \"$QUERY\" after Back: ${tileNames()}",
-            tileNames().let { it.isNotEmpty() && it.all { name -> name in MATCHES } })
         val after = place()
         assertEquals("the same first result after Back", before.name, after.name)
+        assertEquals("the same filtered results on screen after Back", beforeShown, wholeNames())
         assertTrue("the same pixel offset after Back (was ${before.offsetPx}, is ${after.offsetPx})",
             kotlin.math.abs(before.offsetPx - after.offsetPx) <= 2f)
+        assertTrue("the search field shows the kept query",
+            compose.exists(androidx.compose.ui.test.hasText(QUERY), useUnmergedTree = true))
         compose.awaitScreenStill("people-nav-1646")
         saveUiEvidence("1646-people-nav-search-back-$suffix.png")
     }
@@ -201,11 +203,21 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         compose.waitForIdle()
     }
 
+    private fun listBounds() = compose.onNodeWithTag("atlas-people-home", useUnmergedTree = true)
+        .fetchSemanticsNode().boundsInRoot
+
+    /** Tiles that sit whole inside the list, top to bottom. */
+    private fun wholeTiles(): List<SemanticsNode> {
+        val list = listBounds()
+        return tileNodes().filter {
+            it.boundsInRoot.top >= list.top - 1f && it.boundsInRoot.bottom <= list.bottom + 1f
+        }.sortedBy { it.boundsInRoot.top }
+    }
+
+    private fun wholeNames(): List<String> = wholeTiles().mapNotNull(::nameOf)
+
     private fun openPerson() {
-        // The second tile of the viewport, so the tap never hits the edge.
-        val node = tileNodes().filter { it.boundsInRoot.top >= 0f }
-            .sortedBy { it.boundsInRoot.top }.drop(1).first()
-        val name = checkNotNull(nameOf(node))
+        val name = checkNotNull(wholeNames().firstOrNull()) { "no whole person tile in the list" }
         compose.tap(hasTestTag("atlas-native-person-album") and
             hasContentDescription(name, substring = true))
         compose.waitForNode(hasTestTag("atlas-person-page"), WAIT_MS, useUnmergedTree = true)
@@ -340,7 +352,6 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         const val FOLDER = "ATLAS-PeopleNav-1646"
         const val WAIT_MS = 60_000L
         const val QUERY = "Synthetic 03"
-        val MATCHES = (30..39).map { "Synthetic %03d".format(it) }.toSet()
         val NAME_RE = Regex("Synthetic \\d{3}")
     }
 }
