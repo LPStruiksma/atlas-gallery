@@ -1364,7 +1364,7 @@ private fun GalleryViewerSnapshot(
             DropdownMenu(expanded = landscapeActionMenuOpen,
                 onDismissRequest = { landscapeActionMenuOpen = false },
                 modifier = Modifier.testTag("atlas-viewer-landscape-overflow-menu")) {
-                        if (showFallbackFavourite && (useTopLandscapeOverflow || overflowOnly)) DropdownMenuItem(
+                        if (showFallbackFavourite && (useTopLandscapeOverflow || true)) DropdownMenuItem(
                             text = { Text("Favourite") },
                             onClick = {
                                 landscapeActionMenuOpen = false
@@ -1381,14 +1381,14 @@ private fun GalleryViewerSnapshot(
                                     Toast.makeText(context, "Couldn't change favourite", Toast.LENGTH_SHORT).show()
                                 }
                             })
-                        if (showFallbackEdit && (useTopLandscapeOverflow || showFallbackFavourite || overflowOnly)) DropdownMenuItem(
+                        if (showFallbackEdit && (useTopLandscapeOverflow || showFallbackFavourite || true)) DropdownMenuItem(
                             text = { Text("Edit") },
                             onClick = {
                                 landscapeActionMenuOpen = false
                                 val launched = onEdit!!(current)
                                 editorReturn = editorReturn.launched(current.uri, launched)
                             })
-                        if (showFallbackShare && (useTopLandscapeOverflow || showFallbackFavourite || showFallbackEdit || overflowOnly)) DropdownMenuItem(
+                        if (showFallbackShare && (useTopLandscapeOverflow || showFallbackFavourite || showFallbackEdit || true)) DropdownMenuItem(
                             text = { Text("Share") },
                             onClick = {
                                 landscapeActionMenuOpen = false
