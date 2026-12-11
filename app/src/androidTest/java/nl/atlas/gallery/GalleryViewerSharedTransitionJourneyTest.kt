@@ -198,6 +198,10 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 val exit = compose.onNodeWithTag("atlas-shared-photo-exit")
                     .fetchSemanticsNode().boundsInRoot
                 saveUiEvidence(shot)
+                if (shot.startsWith("flow3-paged-back-mid-") ||
+                    shot.startsWith("flow3-ratio-back-mid-")) {
+                    assertMeasuredReturnGridGround(shot, exit)
+                }
                 compose.mainClock.advanceTimeBy(48L)
                 compose.waitForIdle()
                 val later = compose.onAllNodes(hasTestTag("atlas-shared-photo-exit"))
@@ -209,6 +213,41 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             }
         }
         throw AssertionError("Settled synthetic photo did not start a measured return")
+    }
+
+    // #1633: a motion-only assertion missed the opaque-black midpoint. The
+    // exposed band must be the current light editorial paper, not the viewer
+    // black nor a hardcoded pure-white substitute. Dark keeps its own captures.
+    private fun assertMeasuredReturnGridGround(shotName: String, movingPhoto: androidx.compose.ui.geometry.Rect) {
+        if (dark) return
+        val shot = requireNotNull(InstrumentationRegistry.getInstrumentation()
+            .uiAutomation.takeScreenshot()) { "no midpoint screenshot for $shotName" }
+        try {
+            // The moving photo is centered on the measured return trajectory;
+            // sample side gutters only when the image does not cover them.
+            // Sample several scanlines to avoid text/icon pixels.
+            val left = movingPhoto.left.toInt().coerceIn(0, shot.width)
+            val right = movingPhoto.right.toInt().coerceIn(0, shot.width)
+            val gutters = buildList {
+                if (left > 36) add((left / 2).coerceIn(2, shot.width - 3))
+                if (right < shot.width - 36) add(((right + shot.width) / 2).coerceIn(2, shot.width - 3))
+            }
+            assertTrue("$shotName: no exposed gutter beside returning photo $movingPhoto",
+                gutters.isNotEmpty())
+            val rows = listOf(.40f, .52f, .64f).map { (shot.height * it).toInt() }
+            val samples = gutters.flatMap { x -> rows.map { y -> shot.getPixel(x, y) } }
+            // Editorial ground #FBFBF8; sample must visibly differ from opaque
+            // black and from a pure white flash. Anti-aliasing permits tolerance.
+            assertTrue("$shotName: grid paper not visible at Back midpoint: " +
+                samples.joinToString { Integer.toHexString(it) },
+                samples.any { color ->
+                    android.graphics.Color.red(color) in 235..254 &&
+                        android.graphics.Color.green(color) in 235..254 &&
+                        android.graphics.Color.blue(color) in 225..252
+                })
+        } finally {
+            shot.recycle()
+        }
     }
 
     private fun awaitClosed() {
