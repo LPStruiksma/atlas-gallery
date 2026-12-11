@@ -3593,6 +3593,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             android.content.Context.MODE_PRIVATE))
                 },
                 onExit = ::closeDeclutter,
+                onSwipePerformed = { completeGesture(GestureTips.Kind.CLEAN_UP) },
                 onSearchWholeLibrary = {
                     // Leave the transient review route without submitting Trash.
                     // The global Search destination starts with its own query.
