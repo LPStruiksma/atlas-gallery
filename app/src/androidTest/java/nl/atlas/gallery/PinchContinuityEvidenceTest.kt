@@ -112,8 +112,8 @@ class PinchContinuityEvidenceTest {
                 if (shot != null) {
                     val photos = photoPixels(shot)
                     val blank = photos < MIN_PHOTO_PIXELS
-                    val png = if (blank || samples.isEmpty()) ByteArrayOutputStream().also {
-                        shot.compress(Bitmap.CompressFormat.PNG, 90, it) }.toByteArray() else null
+                    val png = ByteArrayOutputStream().also {
+                        shot.compress(Bitmap.CompressFormat.PNG, 80, it) }.toByteArray()
                     samples += Sample(t, blank, photos, png)
                     shot.recycle()
                     t += STEP_MS
@@ -137,9 +137,16 @@ class PinchContinuityEvidenceTest {
         // Full record: every sample with its time and photo-pixel count, every blank frame saved.
         samples.forEach { android.util.Log.i("ATLAS_PINCH",
             "#1836 $name t=${it.atMillis - t0}ms photoPixels=${it.photoPixels} blank=${it.blank}") }
-        samples.firstOrNull { it.png != null }?.png?.let { writeUiEvidenceFile("pinch-continuity-$name-first.png", it) }
+        // Rendered proof: EVIDENCE_FRAMES evenly spaced frames of the film (declared in
+        // scripts/ui-evidence.d/1836-pinch-continuity.txt), then every blank frame.
+        for (i in 0 until EVIDENCE_FRAMES) {
+            val at = if (samples.size <= 1) 0 else i * (samples.size - 1) / (EVIDENCE_FRAMES - 1)
+            samples.getOrNull(at)?.png?.let {
+                writeUiEvidenceFile(uiEvidenceDisplayName("pinch-continuity-$name-f$i.png"), it) }
+        }
         blanks.forEach { s ->
-            s.png?.let { writeUiEvidenceFile("pinch-continuity-$name-blank-t${s.atMillis - t0}ms.png", it) } }
+            s.png?.let { writeUiEvidenceFile(
+                uiEvidenceDisplayName("pinch-continuity-$name-blank-t${s.atMillis}ms.png"), it) } }
         assertTrue("$name: ${blanks.size} of ${samples.size} screenshots showed no photos between the header " +
             "and the navigation pill during the pinch (#1836); blank at t=" +
             blanks.joinToString { "${it.atMillis - t0}ms" }, blanks.isEmpty())
@@ -179,5 +186,6 @@ class PinchContinuityEvidenceTest {
     private companion object {
         const val MIN_PHOTO_PIXELS = 120
         const val STEP_MS = 40L
+        const val EVIDENCE_FRAMES = 8
     }
 }
