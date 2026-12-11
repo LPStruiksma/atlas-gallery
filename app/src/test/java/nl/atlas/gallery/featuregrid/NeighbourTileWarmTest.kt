@@ -41,7 +41,7 @@ class NeighbourTileWarmTest {
         // Each candidate belongs to one shared micro tier, not two copies
         // of the same original decode when the level windows overlap.
         assertEquals(indices.size, indices.toSet().size)
-        assertTrue(indices.containsAll(20..33))
+        assertTrue(indices.containsAll((20..33).toList()))
         assertTrue(indices.contains(34))
         assertTrue(indices.contains(19))
         assertTrue(indices.all { it in 0 until 5000 })
