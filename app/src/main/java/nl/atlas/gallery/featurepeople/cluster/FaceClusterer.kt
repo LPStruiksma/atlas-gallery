@@ -141,8 +141,8 @@ object FaceClusterer {
                 it in faces && it !in reviews.confirmed && it !in matched
             } && !work.containsCannotLinkPair(group)
         }) { "Approved group conflicts with review facts or matched members" }
-        // Seed the sides after automatic placement below to prevent a free
-        // face from joining an approved side before its whole membership exists.
+        // Seed sides after ordinary placement so unrelated faces cannot
+        // slip into an approved group before its membership is established.
 
         // Carry surviving unknown clusters over, applying removals and reviews.
         for (cluster in state.unknownClusters) {
