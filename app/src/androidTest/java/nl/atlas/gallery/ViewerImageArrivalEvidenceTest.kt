@@ -167,7 +167,13 @@ class ViewerImageArrivalEvidenceTest {
         // player's first-frame poster (V0-V3, tag below), then live (V4).
         var posterSeenAt = -1L
         var posterGoneAt = -1L
+        // Compose's clock only moves when the test moves it: one frame per shot,
+        // so the page's 180 ms settle and the 200 ms dissolve run, while
+        // Media3 decodes in real time between shots.
+        rule.mainClock.autoAdvance = false
         while (SystemClock.uptimeMillis() - start < 25_000L) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
             val shot = automation.takeScreenshot() ?: continue
             val copy = shot.copy(Bitmap.Config.ARGB_8888, false).also { shot.recycle() }
             val ms = SystemClock.uptimeMillis() - start
@@ -184,6 +190,7 @@ class ViewerImageArrivalEvidenceTest {
             // Keep pixels for the last 40 shots only (a full frame is ~10 MB).
             shots.getOrNull(shots.size - 41)?.let { it.bitmap?.recycle(); it.bitmap = null }
         }
+        rule.mainClock.autoAdvance = true
         assertTrue("the player's first-frame poster never showed in 25 s", posterSeenAt >= 0)
         assertTrue("the video's first frame never replaced the poster in 25 s", posterGoneAt >= 0)
         // From the first frame showing the poster (a cold poster decode first
