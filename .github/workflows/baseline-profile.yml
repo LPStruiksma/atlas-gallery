@@ -9,11 +9,12 @@ on:
     types: [created]
 permissions:
   contents: read
-concurrency:
-  group: atlas-baseline-profile-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   generate:
+    # Job-level, so a comment that fails the gate below never joins the group and cancels a capture.
+    concurrency:
+      group: atlas-baseline-profile-${{ github.ref }}
+      cancel-in-progress: true
     # `/run baseline-profile.yml` comment from the shared seat login also starts it (autodev#2316).
     if: >-
       (github.event_name != 'issue_comment' ||
