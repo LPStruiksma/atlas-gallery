@@ -1046,7 +1046,10 @@ class PersonPageJourneyTest {
      * recommended timeout would); expiry is the host's own tested timer.
      */
     @Test fun everyPageActionConfirmsWithAWorkingUndoAndTheFaceOpensTheChooser() {
-        val grant = "gallery-1"
+        // Matches the route's catalogueEpoch (1L): the page's selection fence
+        // needs grant == epoch, else selection never opens (CI runs 48784606672
+        // and 48781394085 timed out on "1 selected" with "gallery-1").
+        val grant = "1"
         val host = host()
         drain(host, grant)
         val epoch = host.displayEpoch(grant)!!
@@ -1136,17 +1139,9 @@ class PersonPageJourneyTest {
         // 2. Remove two photos, then Undo: the count comes back.
         compose.waitForNode(hasText("$count photos"), WAIT_MS)
         ids.forEach { compose.waitForNode(hasTestTag("atlas-timeline-media-$it"), WAIT_MS, useUnmergedTree = true) }
-        // The page has just retargeted to the named person and reloads its
-        // list; a long-press during that swap can land on a replaced tile
-        // (seen on CI run 48784606672). Let it settle, then press until the
-        // selection opens (each try names a lost press, max 3).
         compose.awaitScreenStill("person-feedback-1649-before-select")
-        for (attempt in 1..3) {
-            compose.onNodeWithTag("atlas-timeline-media-${ids[0]}").performTouchInput { longClick() }
-            if (runCatching { compose.waitForNode(hasText("1 selected"), 5_000L) }.isSuccess) break
-            check(attempt < 3) { "long-press on tile ${ids[0]} never opened selection (3 tries)" }
-            android.util.Log.w("PersonPageJourneyTest", "long-press $attempt lost; pressing again")
-        }
+        compose.onNodeWithTag("atlas-timeline-media-${ids[0]}").performTouchInput { longClick() }
+        compose.waitForNode(hasText("1 selected"), WAIT_MS)
         compose.tap(hasTestTag("atlas-timeline-media-${ids[1]}"))
         compose.waitForNode(hasText("2 selected"), WAIT_MS)
         compose.onNodeWithTag("atlas-person-portrait-edit").assertDoesNotExist()
