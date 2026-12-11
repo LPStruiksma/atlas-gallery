@@ -337,6 +337,13 @@ class AiEdit21UiEvidenceTest {
             shot("c-trail-deep")
             compose.onNodeWithTag("atlas-ai-edit-history").performClick()
             compose.onNodeWithTag("atlas-ai-edit-lineage-sheet").assertExists()
+            // With a non-empty trail, More must land at Suggestions rather than its divider.
+            compose.onNodeWithTag("atlas-ai-edit-prompts-back").performClick()
+            compose.onNodeWithTag("atlas-ai-edit-more-suggestions").performClick()
+            compose.onNodeWithTag("atlas-ai-edit-suggestion-sheet").assertExists()
+            compose.onNodeWithTag("atlas-ai-edit-suggestion-sheet-0").assertExists()
+            compose.onNodeWithTag("atlas-ai-edit-prompts-back").performClick()
+            compose.onNodeWithTag("atlas-ai-edit-history").performClick()
             shot("c-history-sheet")
             compose.onNodeWithTag("atlas-ai-edit-history-original").performClick()
 
