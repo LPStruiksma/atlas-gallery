@@ -9,7 +9,8 @@ Format (big-endian), read by featurestories/TripCoastline.kt:
   int32  magic 0x41544C31 ("ATL1")
   int32  ring count
   per ring:
-    int32 x4  bounding box minLon, minLat, maxLon, maxLat in 1e-4 degrees
+    int32 x4  bounding box minLon, minLat, maxLon, maxLat in 1e-4 degrees (a ring cut at the
+              antimeridian is unwrapped to one continuous ring, so lon may pass +-180)
     varint    point count
     per point: zigzag varint delta of lon, then lat, in 1e-4 degrees (first from 0)
 
@@ -75,13 +76,24 @@ def main(src, dst):
     count = 0
     for r in rings:
         q = []
+        prev = None
         for lon, lat in r:
+            # Rings cut at the antimeridian (Afro-Eurasia with Chukotka, Fiji) are made
+            # continuous, so no chord crosses the whole map; maxLon may then pass 180.
+            if prev is not None:
+                while lon - prev > 180: lon -= 360
+                while lon - prev < -180: lon += 360
+            prev = lon
             p = (round(lon * 1e4), round(lat * 1e4))
             if not q or q[-1] != p:
                 q.append(p)
         if len(q) < 4:
             continue
         lons = [p[0] for p in q]; lats = [p[1] for p in q]
+        if abs(q[-1][0] - q[0][0]) > 1_800_000:
+            # A ring that circles the pole (Antarctica) closes along the pole, not across the map.
+            q += [(q[-1][0], -900_000), (q[0][0], -900_000)]
+            lons = [p[0] for p in q]; lats = [p[1] for p in q]
         body += struct.pack(">iiii", min(lons), min(lats), max(lons), max(lats))
         body += varint(len(q))
         px = py = 0

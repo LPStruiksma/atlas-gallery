@@ -22,7 +22,7 @@ class TripPlannerTest {
     @Test fun tripWithTwoPlacesGetsARoute() {
         val items = home(0, 6) + day(start.plusDays(6), 64.14, -21.94) + day(start.plusDays(7), 63.42, -19.01) + home(8, 3)
         val trip = plan(items).cards.single { it.kind == StoryKind.TRIP }
-        assertEquals("7 – 8 March", trip.title)
+        assertEquals("7 – 8\u00A0March", trip.title)
         assertEquals("2 days · 2 stops · 6 photos", trip.caption)
         assertNotNull(trip.route)
         assertEquals(6, trip.items.size)

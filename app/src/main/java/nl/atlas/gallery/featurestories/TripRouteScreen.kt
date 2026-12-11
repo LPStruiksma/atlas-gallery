@@ -177,13 +177,16 @@ fun TripRoutePage(
                     TripHeader(card.title, route, c, sub = false)
                     Spacer(Modifier.height(16.dp))
                     DayStrip(route, selectedDay, c, onOpenDay, photo)
-                    Spacer(Modifier.height(96.dp))
+                    Spacer(Modifier.height(16.dp))
                     Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
                 }
-                RouteMap(route, coastline, c, selectedDay, onOpenDay, photo,
-                    Modifier.weight(0.54f).fillMaxHeight().statusBarsPadding())
+                // The route and "Play the trip" share the right pane, so the strip is never covered.
+                Box(Modifier.weight(0.54f).fillMaxHeight()) {
+                    RouteMap(route, coastline, c, selectedDay, onOpenDay, photo,
+                        Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 72.dp))
+                    PlayButton(c, onPlay, Modifier.align(Alignment.BottomCenter).fillMaxWidth())
+                }
             }
-            PlayButton(c, onPlay, Modifier.align(Alignment.BottomStart).fillMaxWidth(0.46f))
         } else {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()) {
                 BackRow(c, onBack)
@@ -216,7 +219,7 @@ private fun BackRow(c: TripColors, onBack: () -> Unit) {
  * own line. Sub-pages use 32 sp.
  */
 @Composable
-internal fun TripHeader(title: String, route: TripRoute, c: TripColors, sub: Boolean, meta: Boolean = !sub) {
+internal fun TripHeader(fullTitle: String, route: TripRoute, c: TripColors, sub: Boolean, meta: Boolean = !sub) {
     val titleStyle = displayStyle(if (sub) 32 else 52).copy(color = c.ink)
     val sideStyle = displayStyle(22, FontWeight.Light, -0.01f).copy(color = c.ink2)
     val side = if (sub) route.firstDate.year.toString() else tripMonthLine(route.firstDate, route.lastDate)
@@ -225,8 +228,17 @@ internal fun TripHeader(title: String, route: TripRoute, c: TripColors, sub: Boo
         .semantics(mergeDescendants = true) { heading() }) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val maxPx = constraints.maxWidth
-            val titleLayout = remember(title, titleStyle, maxPx) {
-                measurer.measure(title, titleStyle, maxLines = 2, constraints = Constraints(maxWidth = maxPx))
+            // N3: up to two lines at full size, wrapping only between words. When the full
+            // month names would split a word ("28 Septembe|r"), the short ones are used.
+            val (title, titleLayout) = remember(fullTitle, titleStyle, maxPx) {
+                fun layout(t: String) = measurer.measure(t, titleStyle, maxLines = 2,
+                    constraints = Constraints(maxWidth = maxPx))
+                val full = layout(fullTitle)
+                if (wrapsBetweenWords(fullTitle, full)) return@remember fullTitle to full
+                val short = tripDateTitle(route.firstDate, route.lastDate, shortMonths = true)
+                val shortLayout = layout(short)
+                if (fullTitle == tripDateTitle(route.firstDate, route.lastDate) &&
+                    wrapsBetweenWords(short, shortLayout)) short to shortLayout else fullTitle to full
             }
             val sideLayout = remember(side, sideStyle) { measurer.measure(side, sideStyle) }
             val gap = with(LocalDensity.current) { 16.dp.roundToPx() }
@@ -253,6 +265,17 @@ internal fun TripHeader(title: String, route: TripRoute, c: TripColors, sub: Boo
         Spacer(Modifier.height(14.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.rule))
     }
+}
+
+/** True when [layout] fits its lines and every line break falls between words. */
+private fun wrapsBetweenWords(text: String, layout: androidx.compose.ui.text.TextLayoutResult): Boolean {
+    if (layout.hasVisualOverflow) return false
+    for (line in 0 until layout.lineCount - 1) {
+        val end = layout.getLineEnd(line)
+        if (end <= 0 || end >= text.length) continue
+        if (!text[end - 1].isWhitespace() && !text[end].isWhitespace()) return false
+    }
+    return true
 }
 
 @Composable

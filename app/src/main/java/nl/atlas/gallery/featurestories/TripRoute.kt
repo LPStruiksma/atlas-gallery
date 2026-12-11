@@ -172,23 +172,30 @@ internal fun pickForDay(day: TripDay, perDay: Int): List<StoryMedia> {
 
 const val TRIP_PLAY_PER_DAY = 4
 
-/** "7 – 12 March", "28 February – 3 March", "30 December 2025 – 2 January 2026". */
-fun tripDateTitle(first: LocalDate, last: LocalDate, locale: Locale = Locale.getDefault()): String {
-    fun month(d: LocalDate) = d.month.getDisplayName(TextStyle.FULL_STANDALONE, locale)
+/**
+ * "7 – 12 March", "28 February – 3 March", "30 December – 2 January" (the
+ * years are on the month line). Day and month are joined by a no-break space,
+ * so a long title wraps at the dash (N3).
+ */
+fun tripDateTitle(
+    first: LocalDate, last: LocalDate, locale: Locale = Locale.getDefault(),
+    /** "28 Sep – 3 Oct", for a headline where the full names would split a word. */
+    shortMonths: Boolean = false
+): String {
+    fun month(d: LocalDate) = d.month.getDisplayName(
+        if (shortMonths) TextStyle.SHORT_STANDALONE else TextStyle.FULL_STANDALONE, locale)
         .replaceFirstChar { it.titlecase(locale) }
     return when {
-        first == last -> "${first.dayOfMonth} ${month(first)}"
-        first.year != last.year ->
-            "${first.dayOfMonth} ${month(first)} ${first.year} – ${last.dayOfMonth} ${month(last)} ${last.year}"
-        first.month == last.month -> "${first.dayOfMonth} – ${last.dayOfMonth} ${month(last)}"
-        else -> "${first.dayOfMonth} ${month(first)} – ${last.dayOfMonth} ${month(last)}"
+        first == last -> "${first.dayOfMonth}\u00A0${month(first)}"
+        first.month == last.month && first.year == last.year -> "${first.dayOfMonth} – ${last.dayOfMonth}\u00A0${month(last)}"
+        else -> "${first.dayOfMonth}\u00A0${month(first)} – ${last.dayOfMonth}\u00A0${month(last)}"
     }
 }
 
 /** "March 2026" or "December 2025 – January 2026": the headline's baseline companion. */
 fun tripMonthLine(first: LocalDate, last: LocalDate, locale: Locale = Locale.getDefault()): String {
     fun my(d: LocalDate) = d.month.getDisplayName(TextStyle.FULL_STANDALONE, locale)
-        .replaceFirstChar { it.titlecase(locale) } + " " + d.year
+        .replaceFirstChar { it.titlecase(locale) } + "\u00A0" + d.year
     return if (first.year == last.year && first.month == last.month) my(first) else "${my(first)} – ${my(last)}"
 }
 

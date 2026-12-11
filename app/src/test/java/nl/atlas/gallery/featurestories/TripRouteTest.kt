@@ -113,8 +113,12 @@ class TripRouteTest {
 
     @Test fun titlesAndCountLines() {
         val en = Locale.ENGLISH
-        assertEquals("7 – 12 March", tripDateTitle(d1, LocalDate.of(2025, 3, 12), en))
-        assertEquals("28 February – 3 March", tripDateTitle(LocalDate.of(2025, 2, 28), LocalDate.of(2025, 3, 3), en))
+        assertEquals("7 – 12 March", tripDateTitle(d1, LocalDate.of(2025, 3, 12), en).replace("\u00A0", " "))
+        assertEquals("28 February – 3 March", tripDateTitle(LocalDate.of(2025, 2, 28), LocalDate.of(2025, 3, 3), en).replace("\u00A0", " "))
+        // Across new year the title keeps to day and month; the years are on the month line.
+        val nye = LocalDate.of(2025, 12, 30) to LocalDate.of(2026, 1, 2)
+        assertEquals("30 December – 2 January", tripDateTitle(nye.first, nye.second, en).replace("\u00A0", " "))
+        assertEquals("December 2025 – January 2026", tripMonthLine(nye.first, nye.second, en).replace("\u00A0", " "))
         val route = buildTripRoute(listOf(at(d1, 10, 64.14, -21.94), at(d1, 11, 64.14, -21.94, video = true),
             at(d1.plusDays(1), 10, 63.42, -19.01)), zone)!!
         assertEquals("2 days · 2 stops · 2 photos · 1 video", tripMetaLine(route))
