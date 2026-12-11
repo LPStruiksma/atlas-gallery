@@ -196,6 +196,7 @@ import nl.atlas.gallery.featureorganization.AlbumTransferTarget
 import nl.atlas.gallery.featureorganization.MediaStoreAlbumTransfer
 import nl.atlas.gallery.featureorganization.SelectionMoreAction
 import nl.atlas.gallery.featureorganization.SELECTION_ADD_TO_ALBUM_TAG
+import nl.atlas.gallery.featureorganization.SELECTION_REMOVE_FROM_PERSON_TAG
 import nl.atlas.gallery.featureorganization.SELECTION_REMOVE_FROM_ALBUM_TAG
 import nl.atlas.gallery.featurecollections.AddToAlbumSheet
 import nl.atlas.gallery.featurecollections.AlbumActions
@@ -1794,6 +1795,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var batchOperating by remember { mutableStateOf(false) }
     var selectionAlbumRoute by remember { mutableStateOf<AlbumRoute?>(null) }
+    // SELECT-P1 (#1747): a person page hosts the same selection. The opening it
+    // started on fences it to that page, as selectionAlbumRoute does for albums;
+    // the page reports the exact list it shows and its "Remove from this person".
+    var selectionPersonOpening by remember { mutableStateOf<Long?>(null) }
+    var personPageShown by remember {
+        mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
+    }
+    var personPageRemover by remember {
+        mutableStateOf<PersonPageRemover?>(null, referentialEqualityPolicy())
+    }
     val selectionGrantBits = "${grants.images}:${grants.videos}:${grants.selected}"
     // A live selection is mirrored for Activity recreation. A restored
     // snapshot is only a pending request until reconciled with the publication.
@@ -1801,7 +1812,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val live = batchSelection
         if (live != null) {
             val snapshot = SelectionRotationState.capture(live,
-                selectionAlbumRoute?.relativePath, selectionAlbumRoute?.volumeName,
+                selectionPersonOpening?.let(::personSelectionScopePath)
+                    ?: selectionAlbumRoute?.relativePath, selectionAlbumRoute?.volumeName,
                 selectionAlbumRoute?.mediaFilter?.name, selectionGrantBits)
             if (pendingSelectionRestore != snapshot) pendingSelectionRestore = snapshot
         }
@@ -2631,8 +2643,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         overviewQuery = ""
         overviewScope = if (tab == 3) AtlasSearchScope.LIBRARY else AtlasSearchScope.THIS_SCREEN
     }
+    // SELECT-P1 (#1747): an open person page selects over the list it shows.
+    val personPageOpening = nativePersonAlbum?.opening?.takeIf {
+        tab == 2 && !peopleReviewOpen && personFilter == null
+    }
     val overviewBase = when {
         personFilter != null -> selectedPersonPhotos.orEmpty()
+        personPageOpening != null -> personPageShown.orEmpty()
         tab == 3 -> if (!searchActive) sorted else searched.orEmpty()
         else -> albumItems
     }
@@ -2735,9 +2752,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     LaunchedEffect(CatalogSourceKey(visible), publishedGallery.epoch, tab,
         originalProportions, timelineEnabled, personFilter, albumRoute,
         pendingSelectionRestore, grants, busy, sortPending, albumSelectionPending,
-        scopedPending) {
-        // Every Photos layout (timeline, plain grid, original rows) selects.
-        val invalidScope = tab != 0 ||
+        scopedPending, personPageOpening, personPageShown == null) {
+        // Every Photos layout (timeline, plain grid, original rows) selects,
+        // and so does an open person page (SELECT-P1 #1747).
+        val invalidScope = (tab != 0 && personPageOpening == null) ||
             personFilter != null || !grants.hasAny ||
             !publishedGallery.showable(grants) || publishedGallery.epoch < 0L
         if (invalidScope) {
@@ -2745,11 +2763,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             pendingSelectionRestore = null
             return@LaunchedEffect
         }
+        // The person page is still resolving its list: keep the selection on
+        // its own list until the page shows one again (like sortPending below).
+        val personPagePending = personPageOpening != null && personPageShown == null
         val selection = batchSelection
         if (selection != null) {
-            if (selectionAlbumRoute != albumRoute) {
+            if (selectionAlbumRoute != albumRoute ||
+                selectionPersonOpening != personPageOpening) {
                 batchSelection = null
                 pendingSelectionRestore = null
+            } else if (personPagePending) {
+                return@LaunchedEffect
             } else if (selection.source !== visible ||
                 selection.epoch != publishedGallery.epoch) {
                 // #783: right after a republication the async sort, hidden-album
@@ -2780,11 +2804,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // Async sorting and album filtering may publish empty placeholders.
             // Do not consume a pending save until the exact scope has loaded.
             if (busy || sortPending || albumSelectionPending || scopedPending ||
-                visible.isEmpty()) return@LaunchedEffect
+                personPagePending || visible.isEmpty()) return@LaunchedEffect
             val restored = withContext(Dispatchers.Default) {
                 val worker = currentCoroutineContext()
                 saved.restore(visible, publishedGallery.epoch, selectionGrantBits,
-                    albumRoute?.relativePath, albumRoute?.volumeName,
+                    personPageOpening?.let(::personSelectionScopePath)
+                        ?: albumRoute?.relativePath, albumRoute?.volumeName,
                     albumRoute?.mediaFilter?.name,
                     authorized = readGalleryMediaGrant(context) == grants &&
                         publishedGallery.matchesGrantedScope(grants)
@@ -2797,6 +2822,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 pendingSelectionRestore = null
                 if (restored != null) {
                     selectionAlbumRoute = albumRoute
+                    selectionPersonOpening = personPageOpening
                     batchSelection = restored
                 }
             }
@@ -4743,7 +4769,19 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         bottomBar = {
             if (!settingsOpen && !statusOpen) {
             val photosSelection = batchSelection?.takeIf {
-                tab == 0 && personFilter == null && !statusOpen
+                ((tab == 0 && personFilter == null) ||
+                    (personPageOpening != null && selectionPersonOpening == personPageOpening)) &&
+                    !statusOpen
+            }
+            // SELECT-P1 (#1747): on a person page the same pill adds one action,
+            // "Remove from this person", offered only when the chosen photos can
+            // leave the person (not none, not every one).
+            val personRemover = personPageRemover?.takeIf {
+                photosSelection != null && personPageOpening != null
+            }
+            val personRemovable = remember(personRemover, photosSelection?.uris) {
+                val chosen = photosSelection?.uris
+                personRemover != null && !chosen.isNullOrEmpty() && personRemover.canRemove(chosen)
             }
             // #556: Samsung swaps the tab bar for the selection actions.
             if (photosSelection != null) {
@@ -4802,7 +4840,20 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 createSheetUris = picked.map { it.uri }
                             })
                         } ?: emptyList()
-                    ) + (
+                    ) + (if (personRemover != null && personRemovable) listOf(
+                        // SELECT-P1 (#1747): the person page's own action.
+                        SelectionMoreAction("Remove from this person",
+                            SELECTION_REMOVE_FROM_PERSON_TAG) {
+                            val selection = batchSelection
+                            if (selection != null && !batchOperating) {
+                                personRemover.remove(selection.uris) {
+                                    if (batchSelection === selection) {
+                                        batchSelection = null
+                                        pendingSelectionRestore = null
+                                    }
+                                }
+                            }
+                        }) else emptyList()) + (
                         singleSelectedPhoto?.let { photo ->
                             listOf(SelectionMoreAction("AI Edit", "atlas-selection-ai-edit") {
                                 openAiEdit(photo)
@@ -5010,8 +5061,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     menuItems = if (photosControls && !settingsOpen && !statusOpen && openListAlbum != null) listOf(
                         // C2: Select, Rename album, Delete album (photos stay on the phone; Undo, no dialog).
                         AtlasHeaderMenuItem("Select", "atlas-list-album-select", onClick = {
-                            if (visible.isNotEmpty() && !batchOperating)
+                            if (visible.isNotEmpty() && !batchOperating) {
+                                selectionPersonOpening = null
                                 batchSelection = GalleryBatchSelection.empty(visible, publishedGallery.epoch)
+                            }
                         }),
                         AtlasHeaderMenuItem("Rename album", "atlas-list-album-rename",
                             onClick = { renameAlbumOpen = true }),
@@ -5388,6 +5441,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         if (!batchOperating && galleryAccessCurrent()) {
                                             if (selection == null) {
                                                 selectionAlbumRoute = albumRoute
+                                                selectionPersonOpening = null
                                                 batchSelection = GalleryBatchSelection.of(
                                                     visible, publishedGallery.epoch, uris)
                                             } else if (selection.isCurrentFor(visible,
@@ -5510,6 +5564,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         if (!batchOperating && galleryAccessCurrent()) {
                                             if (selection == null) {
                                                 selectionAlbumRoute = albumRoute
+                                                selectionPersonOpening = null
                                                 batchSelection = GalleryBatchSelection.of(
                                                     visible, publishedGallery.epoch, uris)
                                             } else if (selection.isCurrentFor(visible,
@@ -5565,6 +5620,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         if (!batchOperating && galleryAccessCurrent()) {
                                             if (selection == null) {
                                                 selectionAlbumRoute = albumRoute
+                                                selectionPersonOpening = null
                                                 batchSelection = GalleryBatchSelection.of(
                                                     visible, publishedGallery.epoch, uris)
                                             } else if (selection.isCurrentFor(visible,
@@ -6074,8 +6130,48 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 facetPeople = people,
                                 onSearchWholeLibrary = { nativePersonAlbum = null; tab = 3 },
                                 // #551: a merge or first name follows the surviving person.
-                                onRetarget = { nativePersonAlbum = it }
+                                onRetarget = { nativePersonAlbum = it },
+                                // SELECT-P1 (#1747): the same selection, bar and actions as Photos.
+                                hostedSelection = PersonPageHostedSelection(
+                                    selectedUris = batchSelection?.takeIf {
+                                        selectionPersonOpening == nativeAlbum.opening
+                                    }?.uris,
+                                    onSelectionChange = { uris ->
+                                        val selection = batchSelection
+                                        val source = visible
+                                        if (uris == null) {
+                                            batchSelection = null
+                                            pendingSelectionRestore = null
+                                        } else if (!batchOperating && galleryAccessCurrent()) {
+                                            if (selection == null ||
+                                                selectionPersonOpening != nativeAlbum.opening) {
+                                                // Bind to the exact list the page shows.
+                                                if (personPageOpening == nativeAlbum.opening &&
+                                                    source === personPageShown && source.isNotEmpty()) {
+                                                    selectionAlbumRoute = albumRoute
+                                                    selectionPersonOpening = nativeAlbum.opening
+                                                    batchSelection = if (uris.isEmpty())
+                                                        GalleryBatchSelection.empty(source,
+                                                            publishedGallery.epoch)
+                                                    else GalleryBatchSelection.of(source,
+                                                        publishedGallery.epoch, uris)
+                                                }
+                                            } else if (selection.isCurrentFor(source,
+                                                    publishedGallery.epoch, true)) {
+                                                batchSelection = selection.replaced(uris)
+                                            }
+                                        }
+                                    },
+                                    onShownMedia = { personPageShown = it },
+                                    onRemover = { personPageRemover = it }
+                                )
                             )
+                            // Registered after the page's Back, so Back ends selection first.
+                            BackHandler(enabled = batchSelection != null &&
+                                selectionPersonOpening == nativeAlbum.opening) {
+                                batchSelection = null
+                                pendingSelectionRestore = null
+                            }
                         } else if (needsSplittingOpen || hiddenNeedsSplittingOpen) {
                             val hiddenOnly = hiddenNeedsSplittingOpen
                             BackHandler {
