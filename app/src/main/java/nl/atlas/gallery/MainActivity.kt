@@ -3759,6 +3759,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             contextItems, currentUri,
             timingProbe = PerformanceSession.viewerProbe(),
             onViewerTimingUpdated = PerformanceSession::updateViewer,
+            onGesturePerformed = ::completeGesture,
             // Trash went through Android's own consent dialog; only RESULT_OK lands here.
             // Drop the photo from this viewer and show its neighbour, like Samsung does.
             onTrashed = { gone ->
