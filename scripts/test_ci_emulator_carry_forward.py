@@ -52,6 +52,24 @@ class CarryForwardTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "package"):
             classes_in_source("class NewTest", "NewTest.kt")
 
+    def test_select_rejects_duplicate_previous_test_identity(self):
+        xml = '<testsuite><testcase classname="n.X" name="same"/><testcase classname="n.X" name="same"/></testsuite>'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "shard-0" / "TEST-x.xml"
+            path.parent.mkdir()
+            path.write_text(xml)
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                failed_methods(Path(tmp))
+
+    def test_select_rejects_previous_missing_shard(self):
+        xml = '<testsuite><testcase classname="n.X" name="passes"/></testsuite>'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "shard-0" / "TEST-x.xml"
+            path.parent.mkdir()
+            path.write_text(xml)
+            with self.assertRaisesRegex(ValueError, "missing"):
+                failed_methods(Path(tmp))
+
 
 if __name__ == "__main__":
     unittest.main()
