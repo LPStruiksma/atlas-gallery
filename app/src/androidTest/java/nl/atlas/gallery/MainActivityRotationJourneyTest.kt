@@ -234,6 +234,13 @@ class MainActivityRotationJourneyTest {
             .fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull()
             ?.config?.getOrNull(SemanticsProperties.ProgressBarRangeInfo)
             ?.let { return (it.current / 1000f).toInt() }
+        compose.onAllNodesWithTag("atlas-video-play-pill", useUnmergedTree = true)
+            .fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull()
+            ?.config?.getOrNull(SemanticsProperties.StateDescription)
+            ?.let { label ->
+                val parts = label.substringBefore(" of").trim().split(':').map { it.toIntOrNull() ?: return null }
+                if (parts.size == 2) return parts[0] * 60 + parts[1]
+            }
         val text = compose.onAllNodesWithTag("atlas-video-time", useUnmergedTree = true)
             .fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull()
             ?.config?.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
