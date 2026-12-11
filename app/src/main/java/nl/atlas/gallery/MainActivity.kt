@@ -2813,6 +2813,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val overviewRoute = "$tab:$album:$albumVolume:$personFilter:$nativePersonAlbum:$storiesOpen:$photoDnaOpen"
     LaunchedEffect(overviewRoute, searchGrant) {
         val pending = searchRestore
+        Log.i("ROT1", "search effect route=$overviewRoute grant=$searchGrant query=${overviewQuery.length} " +
+            "pending=${pending?.route} sameGrants=${pending?.grants == grants}")
         if (pending != null) {
             // After a rotation the text stays on the route and permission it was typed on, even when
             // the recreated Activity republishes the same catalogue under a new epoch. A route
@@ -2825,7 +2827,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     SideEffect {
         val kept = vm.rotation.search
-        if (overviewQuery.isEmpty()) {
+        // Not showable (grant flicker while the Activity goes away): keep what the user had typed.
+        if (searchGrant == null) {
+            // leave the kept route alone
+        } else if (overviewQuery.isEmpty()) {
             if (kept != null) vm.rotation.search = null
         } else if (kept == null || kept.route != overviewRoute || kept.query != overviewQuery ||
             kept.scope != overviewScope || kept.grants != grants) {
