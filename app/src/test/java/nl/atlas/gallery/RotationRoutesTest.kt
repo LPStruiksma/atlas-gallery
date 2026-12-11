@@ -2,6 +2,7 @@ package nl.atlas.gallery
 
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -47,6 +48,14 @@ class RotationRoutesTest {
             AtlasSearchScope.LIBRARY, full)
         assertEquals("beach", search.query)
         assertEquals(AtlasSearchScope.LIBRARY, search.scope)
+    }
+
+    @Test fun peopleGenerationIsKeptForTheSameListAndRenewedForAnother() {
+        val routes = RotationRoutes()
+        val first = listOf("a")
+        val token = routes.peopleGeneration(first)
+        assertEquals(token, routes.peopleGeneration(first))
+        assertNotEquals(token, routes.peopleGeneration(listOf("a")))
     }
 
     @Test fun playIntentIsCarriedOnceAndOnlyAfterARestore() {

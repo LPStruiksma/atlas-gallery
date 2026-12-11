@@ -2063,9 +2063,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // O(1) reference-identity generation: even replacing confirmed People with
     // an equal-count/different-label roster creates a new anonymous token.
     val peopleGeneration = remember(CatalogSourceKey(people)) {
-        UUID.randomUUID().toString()
+        vm.rotation.peopleGeneration(people)
     }
-    var searchSession by remember { mutableStateOf(GrantScopedSearchSession()) }
+    // ROT-1 (#1192): the Search tab's text and facets survive a rotation on the same grant and People list.
+    var searchSession by remember {
+        mutableStateOf(vm.rotation.searchSession ?: GrantScopedSearchSession())
+    }
+    SideEffect { if (vm.rotation.searchSession !== searchSession) vm.rotation.searchSession = searchSession }
     // Native face discovery (#433): one process-scoped host. It is bound
     // outside the People tab so that a revoked or changed grant reaches a
     // running scan even while another tab is shown. Nothing starts here.
@@ -2229,7 +2233,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val latestGrants = rememberUpdatedState(grants)
     val latestDiscoveryStatus = rememberUpdatedState(discovery.status)
     LaunchedEffect(searchGrant, peopleGeneration) {
-        searchSession = searchSession.enterScope(searchGrant, peopleGeneration)
+        // No grant yet on a recreated Activity: keep what was typed until the grant is known.
+        if (searchGrant != null || searchSession.photoScopeEpoch == null) {
+            searchSession = searchSession.enterScope(searchGrant, peopleGeneration)
+        }
     }
     // Search by face (VS-F2b, #468): in memory only, scoped to the live face
     // epoch AND the current gallery grant (read at every port call).

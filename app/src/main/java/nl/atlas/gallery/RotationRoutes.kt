@@ -1,6 +1,7 @@
 package nl.atlas.gallery
 
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
 
 /**
  * ROT-1 (#1192): what a configuration change (rotation) keeps of the open routes.
@@ -33,6 +34,18 @@ internal class RotationRoutes {
 
     var viewer: ViewerRoute? = null
     var search: SearchRoute? = null
+
+    /** The Search tab's own state (text, facets, recents), scoped to a grant and a People generation. */
+    var searchSession: GrantScopedSearchSession? = null
+    private var generationFor: Any? = null
+    private var generation: String? = null
+
+    /** Same People list object (by identity) keeps the same generation token across a recreation. */
+    fun peopleGeneration(people: Any): String {
+        val kept = generation
+        if (kept != null && generationFor === people) return kept
+        return java.util.UUID.randomUUID().toString().also { generationFor = people; generation = it }
+    }
 
     /** The grant and publication an open Declutter deck was first seen on. */
     class DeclutterGate(val grants: GalleryMediaGrant, val epoch: Long)
