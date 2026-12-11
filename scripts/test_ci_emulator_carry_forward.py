@@ -83,6 +83,39 @@ class CarryForwardTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing previous shard JUnit XML: shard-2"):
                 validate_previous_result_roots(root)
 
+    def test_missing_results_root_reports_explicit_reason(self):
+        from ci_emulator_carry_forward import validate_previous_result_roots
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ValueError, "prior results root is missing"):
+                validate_previous_result_roots(Path(tmp) / "missing")
+
+    def test_missing_evidence_root_reports_explicit_reason(self):
+        from ci_emulator_carry_forward import previous_baseline
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            results = root / "results"
+            for index in range(4):
+                shard = results / f"shard-{index}"
+                shard.mkdir(parents=True)
+                (shard / "TEST-x.xml").write_text(
+                    f'<testsuite><testcase classname="n.X{index}" name="passes"/></testsuite>')
+            with self.assertRaisesRegex(ValueError, "previous evidence root is missing"):
+                previous_baseline(results, root / "missing-evidence")
+
+    def test_missing_discovery_reports_shard_and_original_path(self):
+        from ci_emulator_carry_forward import previous_baseline
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            results, evidence = root / "results", root / "evidence"
+            evidence.mkdir()
+            for index in range(4):
+                shard = results / f"shard-{index}"
+                shard.mkdir(parents=True)
+                (shard / "TEST-x.xml").write_text(
+                    f'<testsuite><testcase classname="n.X{index}" name="passes"/></testsuite>')
+            with self.assertRaisesRegex(ValueError, "shard-0: previous discovery/selector unreadable"):
+                previous_baseline(results, evidence)
+
     def test_select_rejects_duplicate_previous_test_identity(self):
         xml = '<testsuite><testcase classname="n.X" name="same"/><testcase classname="n.X" name="same"/></testsuite>'
         with tempfile.TemporaryDirectory() as tmp:
