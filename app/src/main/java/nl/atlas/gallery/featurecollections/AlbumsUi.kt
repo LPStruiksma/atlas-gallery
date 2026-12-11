@@ -387,7 +387,12 @@ fun NameSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() })
-            AlbumNameField(typed, { typed = it }, check(typed), confirmLabel, placeholder) {
+            AlbumNameField(typed, { next ->
+                // A failed destination check leaves this sheet open. A different
+                // name is a new attempt; keep the one-shot guard for the same text.
+                if (next != typed) submitted = false
+                typed = next
+            }, check(typed), confirmLabel, placeholder) {
                 submit()
             }
         }
