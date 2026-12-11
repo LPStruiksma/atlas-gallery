@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WORLD-ZOOM #1784: nine synthetic 1080x2340 photo-frame SVG prototypes.
+"""WORLD-ZOOM #1784: ten synthetic 1080x2340 photo-frame SVG prototypes.
 
 Reuses the WORLD-START land lattice, photo assets and orthographic projection.
 This is design evidence only, not Android implementation or emulator proof.
@@ -73,13 +73,13 @@ def globe(t,small=False,empty=False,america=False):
     offsets={"Amsterdam":(9,-42),"Lisbon":(-128,28),"Lake Garda":(9,14),"Santorini":(9,45),"New York":(10,-22)}
     for name,x,y,count,pid in pins:
         if name not in names:continue
-        dx,dy=offsets[name]; bx=max(6,min(228,x+dx)); by=max(210,min(480,y+dy))
+        dx,dy=offsets[name]; bx=max(16,min(218,x+dx)); by=max(210,min(480,y+dy))
         o.append(f'<rect x="{bx:.1f}" y="{by:.1f}" width="126" height="43" rx="21.5" fill="{t["chip"]}" opacity=".96"/>')
         o.append(photo(pid,round(bx+4,2),round(by+4,2),35,35,18))
         o.append(txt(round(bx+44,2),round(by+27,2),name,12,t["ink"],600))
     return ''.join(o)
 
-def frame(name,theme="light",sheet=False,america=False,empty=False,year=False,big=False):
+def frame(name,theme="light",sheet=False,america=False,empty=False,year=False,big=False,long_name=False):
     t=LIGHT if theme=="light" else DARK
     o=[f'<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 360 780">',
        f'<title>{html.escape(name)} · WORLD-ZOOM #1784 design study</title>',
@@ -113,27 +113,27 @@ def frame(name,theme="light",sheet=False,america=False,empty=False,year=False,bi
         o.append(globe(t,small=big,empty=empty,america=america))
         if big and not sheet:
             o.append('</g>')
-        if america:o.append(txt(22,557,"Drag to turn your world",14,t["sub"]))
     if sheet:
         y=388 if not big else 212
         o.extend([f'<rect x="0" y="{y}" width="360" height="{684-y}" rx="28" fill="{t["bg"]}"/>',
                   f'<rect x="155" y="{y+12}" width="50" height="4" rx="2" fill="{t["sub"]}"/>',
-                  txt(20,y+(86 if big else 51),"Amsterdam",60 if big else 32,t["ink"],700),
-                  txt(20,y+(138 if big else 79),"2,140 photos",32 if big else 16,t["sub"])])
+                  txt(20,y+(86 if big else 51),"Amster…" if big else ("Sant Julià de" if long_name else "Amsterdam"),60 if big else (24 if long_name else 32),t["ink"],700)])
+        if big:
+            o.append(txt(20,y+138,"2,140 photos",32,t["sub"]))
+        elif long_name:
+            o.append(txt(20,y+77,"Lòria, Andorra",24,t["ink"],700))
+            o.append(txt(20,y+99,"2,140 photos",16,t["sub"]))
+        else:
+            o.append(txt(20,y+79,"2,140 photos",16,t["sub"]))
         if not big:
-            for j,pid in enumerate(["164","308","116"]):o.append(photo(pid,20+108*j,y+93,100,72))
-            btny=y+184
+            for j,pid in enumerate(["164","308","116"]):o.append(photo(pid,20+108*j,y+(119 if long_name else 93),100,52 if long_name else 72))
+            btny=y+(198 if long_name else 184)
         else:
             o.append(txt(20,y+183,"Latest photos",30,t["ink"],600))
             o.append(photo("164",20,y+197,150,70))
             btny=y+306
         o.append(f'<rect x="20" y="{btny}" width="320" height="58" rx="24" fill="{t["blue"]}"/>')
         o.append(txt(180,btny+36,"Open",28 if big else 18,"#FFFFFF",600,"middle"))
-        if big:
-            o.append(txt(20,btny+91,"Swipe down or Back",24,t["sub"]))
-            o.append(txt(20,btny+119,"to close",24,t["sub"]))
-        else:
-            o.append(txt(20,btny+88,"Swipe down or Back to close",13,t["sub"]))
     if not sheet:
         y=595 if big else 585
         if big:
@@ -168,5 +168,6 @@ for filename,options in [
     ("07-place-sheet-dark",{"theme":"dark","sheet":True}),
     ("08-world-idle-font200",{"big":True}),
     ("09-place-sheet-font200",{"sheet":True,"big":True}),
+    ("10-place-sheet-long-name",{"sheet":True,"long_name":True}),
 ]: frame(filename,**options)
-print("Wrote 9 SVG phone frames to",OUT)
+print("Wrote 10 SVG phone frames to",OUT)
