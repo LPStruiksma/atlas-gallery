@@ -35,6 +35,9 @@ object TripCoastline {
     private val lock = Mutex()
     @Volatile private var cached: List<CoastRing>? = null
 
+    /** The rings when already decoded in this process, else null; never blocks. */
+    fun cachedOrNull(): List<CoastRing>? = cached
+
     /** The rings, decoded once per process. Throws the decoder's own error on a bad asset. */
     suspend fun load(context: Context): List<CoastRing> {
         cached?.let { return it }

@@ -137,7 +137,10 @@ private fun displayStyle(size: Int, weight: FontWeight = FontWeight.Bold, tracki
 @Composable
 internal fun rememberCoastline(): List<CoastRing>? {
     val context = LocalContext.current
-    val rings by produceState<List<CoastRing>?>(null, context) {
+    // Once decoded, the land is there from the first frame (the player's between-days
+    // moment would otherwise flash without it).
+    val rings by produceState(TripCoastline.cachedOrNull(), context) {
+        if (value != null) return@produceState
         value = runCatching { TripCoastline.load(context) }
             .onFailure { android.util.Log.w("AtlasTripRoute", "Coastline asset not loaded", it) }
             .getOrNull()
