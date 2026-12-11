@@ -58,3 +58,13 @@ test('already-started foreground restores the tip delay anchor', () => {
   const lifecycle = main.slice(main.indexOf('val tipLifecycle ='), main.indexOf('LaunchedEffect(settingsOpen)'));
   assert.match(lifecycle, /if \(tipLifecycle\.lifecycle\.currentState\.isAtLeast\(Lifecycle\.State\.STARTED\)\)\s*\{\s*foregroundTipStartMs\s*=\s*SystemClock\.elapsedRealtime\(\)\s*gestureTips\.foreground\(foregroundTipStartMs\)/);
 });
+
+// Viewer gestures must be recorded only from the accepted vertical-release
+// path, not from toolbar Back/Details, composition, or a cancelled drag.
+test('viewer performed state follows accepted vertical swipe actions', () => {
+  const viewer = read('app/src/main/java/nl/atlas/gallery/GalleryViewer.kt');
+  assert.match(viewer, /onGesturePerformed:\s*\(\(GestureTips\.Kind\) -> Unit\)\? = null/);
+  assert.match(viewer, /ViewerVerticalSwipe\.CLOSE\s*->\s*\{\s*onGesturePerformed\?\.invoke\(GestureTips\.Kind\.VIEWER_CLOSE\)\s*returnToGallery\(\)/);
+  assert.match(viewer, /ViewerVerticalSwipe\.DETAILS\s*->\s*\{[\s\S]*?if \(access\.details\)\s*\{\s*openDetails\(\)\s*onGesturePerformed\?\.invoke\(GestureTips\.Kind\.VIEWER_DETAILS\)/);
+  assert.match(main, /onGesturePerformed\s*=\s*::completeGesture/);
+});
