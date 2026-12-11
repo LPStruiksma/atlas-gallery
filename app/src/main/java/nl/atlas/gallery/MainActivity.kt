@@ -3010,6 +3010,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         committedGestureFrame = null
         PerformanceSession.viewerOpened()
         viewerItems = items
+        vm.rotationViewerSettledUri.value = uri
         vm.rotationViewerGrant.value = grants
         viewerAccessEpoch = publishedGallery.epoch
         viewerUri = uri
@@ -3025,6 +3026,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         detailsFolderRoute = null
         detailsFolderPhotoUri = null
         viewerItems = null
+        vm.rotationViewerSettledUri.value = null
         vm.rotationViewerGrant.value = null
         viewerAccessEpoch = -1L
         sharedPhotoOrigin = null
@@ -4083,6 +4085,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 } else {
                     viewerItems = rest
                     viewerUri = rest[index.coerceIn(0, rest.lastIndex)].uri
+                    vm.rotationViewerSettledUri.value = viewerUri
                 }
                 vm.refresh()
             },
@@ -4110,13 +4113,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 if (!returnCommitted && !viewerExitShared) committedGestureFrame = uri to frame
             },
             onSettledUri = { settledUri ->
-                // Only an actually settled item becomes the configuration-restored
-                // entry. A transient scrub frame must not change this anchor.
+                // Only the settled page becomes the configuration-restored entry.
+                // Pager changes do not replace the entry while this Activity is
+                // mounted: changing startUri would re-key the viewer subtree.
                 if (viewerAllowed && viewerItems === contextItems &&
                     viewerAccessEpoch == publishedGallery.epoch &&
                     readGalleryMediaGrant(context) == grants &&
                     contextItems.any { it.uri == settledUri }) {
-                    vm.rotationViewerUri.value = settledUri
+                    vm.rotationViewerSettledUri.value = settledUri
                 }
             },
             onExitSettledUri = { lastViewedUri ->
