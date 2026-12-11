@@ -8,8 +8,10 @@ import nl.atlas.gallery.featureaiedit.network.EditHttpRequest
 import nl.atlas.gallery.featureaiedit.network.EditHttpResult
 import nl.atlas.gallery.featureaiedit.network.EditHttpTransport
 import nl.atlas.gallery.featureaiedit.provider.hosted.gemini.GeminiImageEditProvider
-import org.json.JSONArray
-import org.json.JSONObject
+import nl.atlas.gallery.featureaiedit.provider.hosted.HostedJson
+import nl.atlas.gallery.featureaiedit.provider.hosted.obj
+import nl.atlas.gallery.featureaiedit.provider.hosted.arr
+import nl.atlas.gallery.featureaiedit.provider.hosted.str
 import java.util.Locale
 
 /** Only these text fields cross the rewrite boundary. Never supply an image, URI or media loader. */
@@ -39,21 +41,18 @@ class GeminiPromptImprover(
     override fun improve(input: PromptImproveInput): PromptImproveResult {
         val secret = key()?.takeIf { it.isNotBlank() }
             ?: return PromptImproveResult.Failed("NO_GEMINI_TEXT_KEY")
-        val body = JSONObject().apply {
-            put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put(
-                "text", "Rewrite the user's photo editing instruction for the named target model. " +
-                    "Preserve every concrete detail and requested action, including exclusions. " +
-                    "Only clarify what must stay unchanged, lighting, and style matching when helpful. " +
-                    "Never add or remove any content restriction or moral filter. " +
-                    "Return only the improved instruction, in the user's language."
-            ))))
-            put("contents", JSONArray().put(JSONObject().put("role", "user").put(
-                "parts", JSONArray().put(JSONObject().put("text",
-                    "Target model: ${input.targetModel}\nTarget task: ${input.targetKind}\n" +
-                    "Language: ${input.language}\nInstruction: ${input.prompt}"))
-            )))
-            put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("TEXT")))
-        }.toString().toByteArray(Charsets.UTF_8)
+        // JDK unit tests use Android's org.json stubs; the existing hosted encoder is
+        // portable and quotes all user-authored text without changing its meaning.
+        val instruction = "Rewrite the user's photo editing instruction for the named target model. " +
+            "Preserve every concrete detail and requested action, including exclusions. " +
+            "Only clarify what must stay unchanged, lighting, and style matching when helpful. " +
+            "Never add or remove any content restriction or moral filter. " +
+            "Return only the improved instruction, in the user's language."
+        val userText = "Target model: ${input.targetModel}\nTarget task: ${input.targetKind}\n" +
+            "Language: ${input.language}\nInstruction: ${input.prompt}"
+        val body = ("""{"systemInstruction":{"parts":[{"text":""" + HostedJson.quote(instruction) +
+            """}]},"contents":[{"role":"user","parts":[{"text":""" + HostedJson.quote(userText) +
+            """}]}],"generationConfig":{"responseModalities":["TEXT"]}}""").toByteArray(Charsets.UTF_8)
         return when (val response = transport.execute(
             EditHttpConfig(GeminiImageEditProvider.API_BASE,
                 setOf(GeminiImageEditProvider.API_HOST), maxAttempts = 1),
@@ -62,18 +61,17 @@ class GeminiPromptImprover(
         )) {
             is EditHttpResult.Success -> {
                 try {
-                    val json = JSONObject(String(response.bytes, Charsets.UTF_8))
-                    val refusal = json.optJSONObject("promptFeedback")?.optString("blockReason")
+                    val json = HostedJson.parse(String(response.bytes, Charsets.UTF_8)).obj()
+                        ?: throw IllegalArgumentException("Expected Gemini JSON object")
+                    val refusal = json["promptFeedback"].obj()?.get("blockReason").str()
                         ?.takeIf { it.isNotBlank() }
                     if (refusal != null) PromptImproveResult.Failed("GEMINI_PROMPT_BLOCKED: $refusal")
                     else {
-                        val candidate = json.optJSONArray("candidates")?.optJSONObject(0)
-                        val reason = candidate?.optString("finishReason").orEmpty()
-                        val parts = candidate?.optJSONObject("content")?.optJSONArray("parts")
+                        val candidate = json["candidates"].arr()?.firstOrNull().obj()
+                        val reason = candidate?.get("finishReason").str().orEmpty()
+                        val parts = candidate?.get("content").obj()?.get("parts").arr()
                         val rewritten = buildString {
-                            if (parts != null) for (i in 0 until parts.length()) {
-                                parts.optJSONObject(i)?.optString("text")?.let { append(it) }
-                            }
+                            parts?.forEach { part -> part.obj()?.get("text").str()?.let { append(it) } }
                         }.trim()
                         when {
                             reason in setOf("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII") ->
