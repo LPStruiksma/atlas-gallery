@@ -1111,7 +1111,7 @@ class PersonPageJourneyTest {
 
         // 1. First name, then Undo: the page returns to the same unnamed group.
         compose.waitForNode(hasText("Add name"), WAIT_MS)
-        compose.onNodeWithTag("atlas-person-portrait-edit").assertDoesNotExist()
+        compose.onNodeWithTag("atlas-person-portrait-edit", useUnmergedTree = true).assertDoesNotExist()
         compose.tap(hasTestTag("atlas-person-name"))
         compose.typeText(hasTestTag("atlas-person-name-field"), "Synthetic Ada")
         compose.tap(hasTestTag("atlas-person-name-save"))
@@ -1149,7 +1149,7 @@ class PersonPageJourneyTest {
         compose.waitForNode(hasText("1 selected"), WAIT_MS)
         compose.tap(hasTestTag("atlas-timeline-media-${ids[1]}"))
         compose.waitForNode(hasText("2 selected"), WAIT_MS)
-        compose.onNodeWithTag("atlas-person-portrait-edit").assertDoesNotExist()
+        compose.onNodeWithTag("atlas-person-portrait-edit", useUnmergedTree = true).assertDoesNotExist()
         compose.tap(hasTestTag("atlas-person-remove-confirm"))
         line("Removed 2 photos from Synthetic Ada")
         compose.waitForNode(hasText("${count - 2} photos"), WAIT_MS)
@@ -1169,7 +1169,7 @@ class PersonPageJourneyTest {
         capture("person-feedback-1649-removed-undone-light")
 
         // 3. The face opens Change profile picture; its pencil marks it.
-        compose.onNodeWithTag("atlas-person-portrait-edit").assertExists()
+        compose.onNodeWithTag("atlas-person-portrait-edit", useUnmergedTree = true).assertExists()
         capture("person-feedback-1649-face-edit-light")
         compose.onNodeWithContentDescription("Change profile picture").assertHeightIsAtLeast(48.dp)
         compose.tap(hasTestTag("atlas-person-portrait-target"))
