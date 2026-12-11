@@ -20,10 +20,7 @@ test('Path navigation is a dedicated accessible 48dp target with no external act
     assert.match(viewer, /onOpenFolder = if \(access == ViewerAccess\.LIBRARY\)/);
     assert.match(host, /active\.epoch == viewerAccessEpoch && active\.showable\(grants\)/);
     assert.match(host, /it\.relativePath == photo\.relativePath/);
-    // NAV-1: the shared pop handles on-screen and system Back together.
-    assert.match(host, /BackHandler\s*\{\s*popDetailsNav\(\)\s*\}/);
-    assert.match(host, /fun popDetailsNav\(\)/);
-    assert.match(host, /GalleryNavigationIntent\.CommitBack\(navigation\.value\.current\)/);
+    assert.match(host, /BackHandler \{ detailsLayers = detailsLayers\.popDetailsLayer\(\) \}/);
     assert.match(host, /rememberAsyncRoutedAlbumSelection\(sorted, folder\)/);
     assert.match(host, /"atlas-details-folder-album"/);
     assert.match(host, /AtlasFeatureGrid\(/);

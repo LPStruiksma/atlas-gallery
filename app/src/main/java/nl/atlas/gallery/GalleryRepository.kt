@@ -19,6 +19,8 @@ import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import nl.atlas.gallery.featureorganization.SelectionRotationState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -484,9 +486,60 @@ private const val V4_NOT_LINKED = "No V4 live export linked"
 private const val V4_LINKED = "V4 live export linked"
 
 class GalleryViewModel(application: Application): AndroidViewModel(application) {
-    // Configuration-change only: neither the person key nor name is copied to
-    // saved instance state, preferences or process-death restoration.
-    internal val nativePersonAlbumState = mutableStateOf<NativePersonAlbumRequest?>(null)
+    // NAV-1 (#1808): the app's one back stack (NavPageState.kt). Kept here
+    // across rotation; MainActivity saves its route flags for process death.
+    // A person, results and a deck stay in memory only: never saved state.
+    internal val navBase = mutableStateOf(navRootOf(NavPageState()))
+    /** Flags written since the last settle; null when none are pending. */
+    internal val navDraft = mutableStateOf<NavPageState?>(null)
+    internal val navHow = mutableStateOf(NavCommit.FOLLOW)
+    /** What the app shows: the stack with the pending writes committed. */
+    internal val navView = derivedStateOf {
+        navDraft.value?.let { navBase.value.commit(it, navHow.value) } ?: navBase.value
+    }
+    internal var navRestoreChecked = false
+    private var navHost: Any? = null
+    internal fun <T> navField(get: (NavPageState) -> T, set: (NavPageState, T) -> NavPageState) =
+        NavField(this, get, set)
+    internal fun editNav(change: (NavPageState) -> NavPageState) {
+        val from = navDraft.value ?: navBase.value.state
+        val to = change(from)
+        if (to != from) navDraft.value = to
+    }
+    /** Ends one event's batch of writes: the stack takes what it shows. */
+    internal fun settleNav() {
+        if (navDraft.value == null && navHow.value == NavCommit.FOLLOW) return
+        val shown = navView.value
+        Snapshot.withMutableSnapshot {
+            navBase.value = shown
+            navDraft.value = null
+            navHow.value = NavCommit.FOLLOW
+        }
+    }
+    /** Back: the entry under the current one, exactly as it was. */
+    internal fun popNav(): Boolean {
+        settleNav()
+        val popped = navBase.value.popped() ?: return false
+        navBase.value = popped
+        return true
+    }
+    /** The writes that follow go to another place: Back comes back here. */
+    internal fun jumpNav() { settleNav(); navHow.value = NavCommit.JUMP; navDraft.value = navBase.value.state }
+    /** The writes that follow start over at a slab root. */
+    internal fun resetNav() { settleNav(); navHow.value = NavCommit.RESET; navDraft.value = navBase.value.state }
+    /**
+     * A new Activity took over (rotation). What used to live in its
+     * `remember` (person filter, face and similar results, a Declutter deck)
+     * still ends with it; the person page, as before, carries over.
+     */
+    internal fun adoptNavHost(host: Any) {
+        if (navHost != null) {
+            settleNav()
+            navBase.value = navBase.value.mapEntries { it.withoutComposeOnly() }
+        }
+        navHost = host
+        navRestoreChecked = true
+    }
     // Pending photo/album selection only survives configuration changes; never Bundle saves.
     internal val pendingSelectionRotationState = mutableStateOf<SelectionRotationState?>(null)
     // Person selections share that configuration-only lifetime, never Android saved state.

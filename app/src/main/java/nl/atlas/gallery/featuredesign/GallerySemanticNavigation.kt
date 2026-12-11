@@ -36,8 +36,17 @@ sealed interface GalleryPage {
     data class SearchResults(val key: String) : GalleryPage
 }
 
-/** Caller-owned stable ID identifies the retained scroll/query underlay. */
-data class GalleryRoute(val page: GalleryPage, val underlayId: String) {
+/**
+ * Caller-owned stable ID identifies the retained scroll/query underlay.
+ * [saved] is the host's own saved-state form of the page (round-tripped by
+ * [GalleryNavigationCodec]); [live] is its in-memory form, never saved.
+ */
+data class GalleryRoute(
+    val page: GalleryPage,
+    val underlayId: String,
+    val saved: List<String> = emptyList(),
+    val live: Any? = null
+) {
     init { require(underlayId.isNotBlank()) { "route underlayId must be stable and nonblank" } }
 }
 
@@ -212,7 +221,8 @@ object GalleryNavigationCodec {
             is GalleryPage.SearchResults -> { tag = "search"; args = listOf(page.key) }
         }
         // Length-prefixed fields are unambiguous for arbitrary keys and URIs.
-        (listOf(tag, route.underlayId) + args).joinToString("") { "${it.length}:$it" }
+        (listOf(tag, route.underlayId, args.size.toString()) + args + route.saved)
+            .joinToString("") { "${it.length}:$it" }
     }
 
     fun decode(encoded: List<String>): GalleryNavigation {
@@ -227,8 +237,11 @@ object GalleryNavigationCodec {
                 values += entry.substring(colon + 1, colon + 1 + len)
                 index = colon + 1 + len
             }
-            require(values.size >= 2) { "missing route tag/underlay" }
-            val args = values.drop(2)
+            require(values.size >= 3) { "missing route tag/underlay/arity" }
+            val arity = values[2].toInt()
+            require(arity >= 0 && values.size >= 3 + arity) { "missing route args" }
+            val args = values.subList(3, 3 + arity)
+            val saved = values.drop(3 + arity)
             fun arg(i: Int) = args.getOrElse(i) { throw IllegalArgumentException("missing route arg $i") }
             val page: GalleryPage = when (values[0]) {
                 "root" -> GalleryPage.Root(GalleryTab.valueOf(arg(0)))
@@ -253,7 +266,7 @@ object GalleryNavigationCodec {
                 "search" -> GalleryPage.SearchResults(arg(0))
                 else -> throw IllegalArgumentException("unknown route tag ${values[0]}")
             }
-            GalleryRoute(page, values[1])
+            GalleryRoute(page, values[1], saved)
         }
         return GalleryNavigation(pages)
     }
