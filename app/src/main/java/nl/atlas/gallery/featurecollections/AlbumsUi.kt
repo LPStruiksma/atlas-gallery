@@ -378,7 +378,7 @@ fun NameSheet(
     fun submit() {
         if (submitted || check(typed) != AlbumNameCheck.Ok) return
         submitted = true
-        if (typed.trim() == initial.trim() && confirmLabel.startsWith("Rename")) onDismiss()
+        if (typed.trim() == initial.trim() && title.startsWith("Rename")) onDismiss()
         else onConfirm(typed.trim())
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state,
