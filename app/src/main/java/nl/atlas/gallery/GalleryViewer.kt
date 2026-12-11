@@ -478,6 +478,7 @@ private fun GalleryViewerSnapshot(
             renameError = "Android rename consent was canceled"
         } else if (source == null || oldName == null || target == null || source.name != oldName || !viewerCanChangeInMediaStore(source.uri, Build.VERSION.SDK_INT)) {
             renameBusy = false
+            renameSource = null
             renameError = "Selected file changed while Android consent was open"
         } else {
             renameScope.launch {
