@@ -123,13 +123,11 @@ class ScopedSearchTest {
         assertEquals(50_000, filtered.size)
         assertEquals(screen.filter { it.relativePath == "Pictures/Holiday/" }, filtered)
         assertFalse(filtered.contains(libraryOnly))
+        // The live search-box text (4th argument) is authoritative, not facets.text.
         assertEquals(listOf(libraryOnly), scopedMediaMatches(
-            screen, screen + libraryOnly, emptyList(), "",
+            screen, screen + libraryOnly, emptyList(), "outside",
             scope = AtlasSearchScope.LIBRARY,
-            facets = LocalSearchFacets(
-                albumPaths = setOf("Pictures/Holiday/"),
-                text = "outside"
-            )
+            facets = LocalSearchFacets(albumPaths = setOf("Pictures/Holiday/"))
         ))
     }
 
@@ -310,11 +308,13 @@ class ScopedSearchTest {
         val reviewed = PersonEntry(31L, "Alex", setOf(
             reviewedPhoto.absolutePath, secondaryPhoto.absolutePath, video.absolutePath,
             outside.absolutePath))
+        // These fixture URIs live in the legacy "external" collection, so the
+        // provider volume must be the matching legacy alias to be attributable.
         val volumes = mapOf(
-            reviewedPhoto.uri to "external_primary",
+            reviewedPhoto.uri to "external",
             secondaryPhoto.uri to "external_secondary",
-            video.uri to "external_primary",
-            outside.uri to "external_primary"
+            video.uri to "external",
+            outside.uri to "external"
         )
         val filters = LocalSearchFacets(anyConfirmedPersonIds = setOf(31L))
         assertEquals(listOf(reviewedPhoto), scopedMediaMatches(
