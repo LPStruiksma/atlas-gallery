@@ -3073,6 +3073,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 actual == grants && grants.hasAny &&
                     publishedGallery.showable(grants)
             }
+        // Never commit a semantic viewer route for a rejected or superseded
+        // publication, even if a stale click still has its rendered URI.
+        if (actual != grants || !grants.hasAny ||
+            !publishedGallery.showable(grants) ||
+            items.none { it.uri == uri }) return
         lastSettledViewerUri = null
         viewerExitShared = false
         returnPreparation = null
