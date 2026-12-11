@@ -1,6 +1,5 @@
 package nl.atlas.gallery.featureaiedit.ui
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,7 +36,7 @@ internal fun AiEditPromptsPage(
     val listState = rememberLazyListState()
     val hasTrail = hasResult && trail.steps.size > 1
     val thisEditIndex = 0
-    val suggestionIndex = if (hasTrail) 1 + trail.steps.size + (if (trail.broken) 1 else 0) else 0
+    val suggestionIndex = if (hasTrail) 2 + trail.steps.size + (if (trail.broken) 1 else 0) else 0
     LaunchedEffect(section, hasTrail) {
         when (section) {
             1 -> listState.scrollToItem(thisEditIndex)
