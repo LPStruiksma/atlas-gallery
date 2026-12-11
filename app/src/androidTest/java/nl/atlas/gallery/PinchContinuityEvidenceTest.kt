@@ -98,6 +98,14 @@ class PinchContinuityEvidenceTest {
         return samples
     }
 
+    /** Keeps the sampler running through the settle after the new layout is found. */
+    private fun keepSampling(millis: Long) {
+        val until = android.os.SystemClock.uptimeMillis() + millis
+        compose.awaitThat("the sampler to cover the settle", millis + 10_000L) {
+            android.os.SystemClock.uptimeMillis() >= until
+        }
+    }
+
     private fun report(name: String, samples: List<Sample>) {
         val blanks = samples.filter { it.blank }
         val t0 = samples.firstOrNull()?.atMillis ?: 0L
@@ -126,7 +134,7 @@ class PinchContinuityEvidenceTest {
             compose.awaitThat("the original-ratio rows", 30_000L) {
                 compose.onAllNodesWithTag("atlas-ratio-gallery").fetchSemanticsNodes().isNotEmpty()
             }
-            Thread.sleep(1_200L)
+            keepSampling(1_200L)
         }
         report("timeline-to-rows", toRows)
         val toTimeline = sampling {
@@ -138,7 +146,7 @@ class PinchContinuityEvidenceTest {
             compose.awaitThat("the square timeline", 30_000L) {
                 compose.onAllNodesWithTag("atlas-timeline-grid").fetchSemanticsNodes().isNotEmpty()
             }
-            Thread.sleep(1_200L)
+            keepSampling(1_200L)
         }
         report("rows-to-timeline", toTimeline)
     }
