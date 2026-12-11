@@ -295,7 +295,8 @@ private fun TopBar(title: String, onBack: () -> Unit) {
         title = title,
         variant = nl.atlas.gallery.featuredesign.AtlasHeaderVariant.Page,
         onNavigate = onBack,
-        modifier = Modifier.testTag("aie-title")
+        modifier = Modifier.testTag("aie-title"),
+        navigateModifier = Modifier.testTag("aie-back")
     )
 }
 
