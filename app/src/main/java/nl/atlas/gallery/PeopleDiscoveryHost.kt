@@ -149,6 +149,11 @@ import nl.atlas.gallery.featurepeopleui.ReviewReferenceKey
 import nl.atlas.gallery.featurepeopleui.applyCurrentPeopleReviewCommand
 import nl.atlas.gallery.featurepeopleui.presentNativeFaceScan
 import nl.atlas.gallery.featurepeopleui.reviewTally
+import nl.atlas.gallery.featurepeople.identity.ReviewTap
+import nl.atlas.gallery.featurepeople.identity.ReviewTally
+import nl.atlas.gallery.featurepersistence.PendingPeopleUndo
+import nl.atlas.gallery.featurepersistence.PeopleUndoJournal
+import nl.atlas.gallery.featurepersistence.PeopleUndoToken
 import nl.atlas.gallery.featurepeople.identity.PeopleNumbers
 import nl.atlas.gallery.featureidentity.profile.FaceIndexStorePeopleReads
 import nl.atlas.gallery.featureidentity.profile.PeopleFaceReads
@@ -162,6 +167,21 @@ import nl.atlas.gallery.featurepeople.social.CoOccurrenceResult
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceStoreAdapter
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceToken
 import nl.atlas.gallery.featurepersistence.CoOccurrenceStoreProjection
+
+/**
+ * The complete operation outcome for a single People message. An inverse is
+ * advertised only when a durable, generation-bound token was committed.
+ * [Refused.error] retains the original throwable and its full stack/cause;
+ * UI callers should show an appropriate explanation without losing the log.
+ */
+sealed interface PeopleReviewOutcome {
+    data class Accepted(
+        val generation: String, val undo: PeopleUndoToken?
+    ) : PeopleReviewOutcome
+    data class Refused(
+        val code: String, val detail: String, val error: Throwable? = null
+    ) : PeopleReviewOutcome
+}
 
 /** Battery and storage facts for [FaceScanConditions]; injectable for tests. */
 internal data class PeoplePowerState(
@@ -2535,38 +2555,130 @@ internal class PeopleDiscoveryHost(
     fun liveHomePeopleForHidden(epoch: String?, expected: Any?): PeopleHomeSummary? =
         currentCachedHome(epoch)?.takeIf { expected != null && it.hiddenGeneration === expected }?.state
 
+    /** Existing Boolean compatibility API; new feedback uses [reviewWithResult]. */
+    fun review(command: PeopleClusterReviewCommand): Boolean =
+        reviewWithResult(command) is PeopleReviewOutcome.Accepted
+
     /**
-     * Apply one identity-review command and persist it atomically. Refused
-     * (false, nothing written) unless the command was computed from the live
-     * snapshot of the live scope and the store generation is unchanged; a
-     * refused commit drops the cache so the screen reloads from the store.
-     * Blocking; IO only.
+     * One typed, durable review result. The host checks object identity; SQLite
+     * independently fences the permission epoch and generation at write time.
+     * The same transaction replaces any earlier inverse (one message/action).
+     * Unsupported operations succeed with undo=null, never an inert button.
      */
-    fun review(command: PeopleClusterReviewCommand): Boolean {
+    fun reviewWithResult(command: PeopleClusterReviewCommand): PeopleReviewOutcome {
         val epoch = command.expectedState.permissionEpoch
-        if (!scopeCurrent(epoch)) return false
-        val committed = synchronized(reviewLock) {
+        if (!scopeCurrent(epoch)) return PeopleReviewOutcome.Refused(
+            "SCOPE_REPLACED", "People permission or repository scope is no longer current")
+        val result = synchronized(reviewLock) {
             val live = liveReview?.takeIf { it.state === command.expectedState }
-                ?: return@synchronized false
-            val next = applyCurrentPeopleReviewCommand(live.state, command)
-                ?: return@synchronized false
+                ?: return@synchronized PeopleReviewOutcome.Refused(
+                    "STALE_SNAPSHOT", "People review snapshot was replaced before the action")
+            val next = try { applyCurrentPeopleReviewCommand(live.state, command) }
+                catch (error: Exception) {
+                    Log.e("PeopleDiscoveryHost", "People review reducer failed", error)
+                    return@synchronized PeopleReviewOutcome.Refused(
+                        "REDUCER_EXCEPTION", error.toString(), error)
+                } ?: return@synchronized PeopleReviewOutcome.Refused(
+                    "INVALID_ACTION", "Review reducer refused " +
+                        command.action.javaClass.name + " at " + live.storeGeneration)
+            val originalTally = reviewTally(live.state, command.action)
+            val delta = PeopleUndoJournal.capture(live.state, next, command.action)
+            val pending = delta?.let {
+                PendingPeopleUndo(UUID.randomUUID().toString(),
+                    command.action.javaClass.simpleName, it, originalTally)
+            }
             val generation = try {
                 store.commitPeopleReview(epoch, live.storeGeneration, next.clusters,
-                    next.names, next.hidden, reviewTally(live.state, command.action))
-            } catch (_: SQLException) { null } catch (_: IllegalArgumentException) { null }
+                    next.names, next.hidden, originalTally, pendingUndo = pending)
+            } catch (error: Exception) {
+                Log.e("PeopleDiscoveryHost", "People review commit failed", error)
+                return@synchronized PeopleReviewOutcome.Refused(
+                    "COMMIT_EXCEPTION", error.toString(), error)
+            }
             if (generation == null) {
                 liveReview = null
                 liveHome = null
-                false
+                PeopleReviewOutcome.Refused("COMMIT_STALE",
+                    "Store rejected changed People epoch, model, publication or review generation")
             } else {
                 liveReview = LiveReview(
-                    next.copy(sourceGeneration = "$epoch|$generation"), generation)
+                    next.copy(sourceGeneration = epoch + "|" + generation), generation)
                 liveHome = null
-                true
+                PeopleReviewOutcome.Accepted(generation,
+                    pending?.let { PeopleUndoToken(epoch, generation, it.id) })
             }
         }
         changed()
-        return committed
+        return result
+    }
+
+    /**
+     * Cold-cache reconstruction can still retrieve the exact inverse from the
+     * private store. No token is exposed after a later write or permission
+     * change; the message host owns the one displayed token, not a closure.
+     */
+    fun availableReviewUndo(epoch: String): PeopleUndoToken? {
+        if (!scopeCurrent(epoch)) return null
+        return try { store.peopleUndo(epoch)?.token }
+        catch (error: Exception) {
+            Log.e("PeopleDiscoveryHost", "People Undo token lookup failed", error)
+            null
+        }
+    }
+
+    /** Undo only the operation identified by [token]; repeated taps refuse. */
+    fun undoReview(token: PeopleUndoToken): PeopleReviewOutcome {
+        if (!scopeCurrent(token.epoch)) return PeopleReviewOutcome.Refused(
+            "SCOPE_REPLACED", "People permission or repository scope changed before Undo")
+        val result = synchronized(reviewLock) {
+            val live = try { currentReview(token.epoch) }
+                catch (error: Exception) {
+                    Log.e("PeopleDiscoveryHost", "People Undo snapshot reload failed", error)
+                    return@synchronized PeopleReviewOutcome.Refused(
+                        "RELOAD_EXCEPTION", error.toString(), error)
+                } ?: return@synchronized PeopleReviewOutcome.Refused(
+                    "REVIEW_UNAVAILABLE", "Current People review is not available")
+            val saved = try { store.peopleUndo(token.epoch) }
+                catch (error: Exception) {
+                    Log.e("PeopleDiscoveryHost", "People Undo journal read failed", error)
+                    return@synchronized PeopleReviewOutcome.Refused(
+                        "JOURNAL_EXCEPTION", error.toString(), error)
+                } ?: return@synchronized PeopleReviewOutcome.Refused(
+                    "UNDO_EXPIRED", "No current committed Undo operation remains")
+            if (saved.token != token || live.storeGeneration != token.generation)
+                return@synchronized PeopleReviewOutcome.Refused(
+                    "UNDO_REPLACED", "Undo token no longer identifies the current write")
+            val restored = try { PeopleUndoJournal.restore(live.state, saved.delta) }
+                catch (error: Exception) {
+                    Log.e("PeopleDiscoveryHost", "People Undo inverse rejected", error)
+                    return@synchronized PeopleReviewOutcome.Refused(
+                        "INVERSE_EXCEPTION", error.toString(), error)
+                } ?: return@synchronized PeopleReviewOutcome.Refused(
+                    "INVERSE_MISMATCH", "Committed People facts differ from Undo journal")
+            val tally = ReviewTally(ReviewTap.UNDONE, 0, undoes = saved.tally)
+            val generation = try {
+                store.commitPeopleReview(token.epoch, live.storeGeneration,
+                    restored.clusters, restored.names, restored.hidden, tally,
+                    requiredUndoId = token.id)
+            } catch (error: Exception) {
+                Log.e("PeopleDiscoveryHost", "People Undo commit failed", error)
+                return@synchronized PeopleReviewOutcome.Refused(
+                    "UNDO_COMMIT_EXCEPTION", error.toString(), error)
+            }
+            if (generation == null) {
+                liveReview = null
+                liveHome = null
+                PeopleReviewOutcome.Refused("UNDO_STALE",
+                    "People revision or operation token changed before Undo committed")
+            } else {
+                liveReview = LiveReview(restored.copy(
+                    sourceGeneration = token.epoch + "|" + generation), generation)
+                liveHome = null
+                PeopleReviewOutcome.Accepted(generation, undo = null)
+            }
+        }
+        changed()
+        return result
     }
 
     /**

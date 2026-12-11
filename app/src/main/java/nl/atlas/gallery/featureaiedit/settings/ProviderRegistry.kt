@@ -3,8 +3,11 @@ package nl.atlas.gallery.featureaiedit.settings
 import nl.atlas.gallery.featureaiedit.network.FailureCode
 import nl.atlas.gallery.featureaiedit.provider.ImageEditProvider
 import nl.atlas.gallery.featureaiedit.provider.hosted.SourceImageLoader
+import nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalCatalog
 import nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalImageEditProvider
 import nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalModel
+import nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalResolution
+import nl.atlas.gallery.featureaiedit.provider.hosted.fal.UnavailableFalProvider
 import nl.atlas.gallery.featureaiedit.provider.hosted.gemini.GeminiImageEditProvider
 import nl.atlas.gallery.featureaiedit.provider.hosted.gemini.GeminiModel
 import java.io.File
@@ -68,7 +71,8 @@ sealed interface ProviderRuntime {
 class HostedInputs(
     val apiKey: () -> String?,
     val images: SourceImageLoader,
-    val outputDirectory: File
+    val outputDirectory: File,
+    val falCatalog: FalCatalog = FalCatalog(File(outputDirectory.parentFile ?: outputDirectory, "fal-catalog"), key = apiKey)
 ) {
     override fun toString(): String = "HostedInputs(${outputDirectory.name})"
 }
@@ -151,12 +155,17 @@ class ProviderRegistry(private val runtimes: Map<ProviderKind, ProviderRuntime>)
             )
         }
 
-        /** fal with the profile's endpoint, or Qwen Image Edit when none (or an unknown one) is stored. */
+        /** Resolve exactly the saved endpoint; never substitute another billable model. */
         val FAL_RUNTIME = ProviderRuntime.Adapter { profile, inputs ->
-            FalImageEditProvider(
-                model = FalModel.CATALOG.firstOrNull { it.endpoint == profile.modelId } ?: FalModel.DEFAULT,
-                apiKey = inputs.apiKey, images = inputs.images, outputDirectory = inputs.outputDirectory
-            )
+            val chosen = profile.modelId?.ifBlank { null } ?: FalModel.DEFAULT.endpoint
+            when (val found = inputs.falCatalog.resolve(chosen)) {
+                is FalResolution.Found -> FalImageEditProvider(
+                    model = found.model, apiKey = inputs.apiKey, images = inputs.images,
+                    outputDirectory = inputs.outputDirectory
+                )
+                is FalResolution.Unsupported -> UnavailableFalProvider(chosen, found.reason)
+                is FalResolution.Unavailable -> UnavailableFalProvider(chosen, found.reason)
+            }
         }
 
         /**

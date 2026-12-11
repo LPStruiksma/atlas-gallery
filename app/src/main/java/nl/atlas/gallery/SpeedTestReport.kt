@@ -1,6 +1,8 @@
 package nl.atlas.gallery
 
 import java.util.Locale
+import nl.atlas.gallery.featureperf.FrameBudgetJourneys
+import nl.atlas.gallery.featureperf.FrameStats
 
 /**
  * BENCH-PHONE-0: the "Run speed test" report. Pure Kotlin so JVM tests pin the
@@ -8,7 +10,8 @@ import java.util.Locale
  * fixed strings from [SpeedTestSteps], never a name, path, URI or search text.
  */
 internal object SpeedTestReport {
-    const val VERSION = 1
+    // v2: five smoothness rows (FEEL-1-PHONE #1861) after the timed steps.
+    const val VERSION = 2
     const val HEADER = "ATLAS speed test v$VERSION (numbers only)"
 
     /** One finished step: wall-clock ms per round, items handled per round, or why it did not run. */
@@ -22,7 +25,11 @@ internal object SpeedTestReport {
         val failed: String? = null,
         /** Photos the step could not read, over all its rounds; [firstMiss] is the first one's whole record. */
         val missed: Int = 0,
-        val firstMiss: String? = null
+        val firstMiss: String? = null,
+        /** A smoothness journey's frame numbers (FEEL-1-PHONE #1861) instead of timed rounds. */
+        val frames: FrameStats? = null,
+        /** What the numbers alone don't say about how the step ran. */
+        val note: String? = null
     )
 
     data class Stats(val min: Double, val median: Double, val max: Double)
@@ -67,6 +74,7 @@ internal object SpeedTestReport {
     fun line(r: Result): String {
         val head = "${r.id} · ${r.label}: "
         if (r.skipped != null) return head + "skipped (${r.skipped})"
+        r.frames?.let { return head + FrameStats.line(it) + (r.note?.let { n -> " · $n" } ?: "") }
         val s = stats(r.roundsMs)
         val body = if (s == null) "no rounds" else buildString {
             append("median ").append(ms(s.median))
@@ -118,6 +126,7 @@ internal object SpeedTestReport {
 /** Fixed step ids and labels, in run order. The ids are stable across builds so reports compare. */
 internal object SpeedTestSteps {
     const val LIBRARY = "library_read"
+    const val INCREMENTAL_RELOAD = "library_incremental_reload"
     const val SEARCH = "search_year"
     const val THUMBS = "thumbnails"
     const val FULL_PHOTO = "full_photo"
@@ -128,11 +137,20 @@ internal object SpeedTestSteps {
     const val PHOTO_PEOPLE = "photo_people"
     const val SWAP_REFS = "swap_person_photos"
     const val FACE_FIND = "face_find"
+    // FEEL-1-PHONE (#1861): the five FEEL-1 journeys, measured on screen after the timed steps.
+    const val FEEL_GRID_FLING = FrameBudgetJourneys.GRID_FLING
+    const val FEEL_GRID_PINCH = FrameBudgetJourneys.GRID_PINCH
+    const val FEEL_VIEWER_SWIPE = FrameBudgetJourneys.VIEWER_SWIPE
+    const val FEEL_DETAILS = FrameBudgetJourneys.DETAILS
+    const val FEEL_FILMSTRIP = FrameBudgetJourneys.FILMSTRIP
 
     val peopleSteps = setOf(PEOPLE_READY, PEOPLE_STATUS, PEOPLE_REBUILD, PERSON_OPEN, PHOTO_PEOPLE, SWAP_REFS)
+    /** Run last, in this order, on screen: they open Pictures and the viewer. */
+    val feelSteps = listOf(FEEL_GRID_FLING, FEEL_GRID_PINCH, FEEL_VIEWER_SWIPE, FEEL_DETAILS, FEEL_FILMSTRIP)
 
     val labels = linkedMapOf(
         LIBRARY to "Read photo library (cold full scan)",
+        INCREMENTAL_RELOAD to "Reload photo library (previous inventory reuse)",
         SEARCH to "Search a year over all photos",
         THUMBS to "Make 30 thumbnails",
         FULL_PHOTO to "Open 3 photos at full size",
@@ -142,6 +160,11 @@ internal object SpeedTestSteps {
         PERSON_OPEN to "Open the biggest person",
         PHOTO_PEOPLE to "Who is in 20 photos",
         SWAP_REFS to "Swap person: find a person's photos",
-        FACE_FIND to "Find faces in 3 photos"
+        FACE_FIND to "Find faces in 3 photos",
+        FEEL_GRID_FLING to "Smoothness: fling the Pictures grid",
+        FEEL_GRID_PINCH to "Smoothness: pinch the Pictures grid out and back",
+        FEEL_VIEWER_SWIPE to "Smoothness: swipe to the next 10 photos",
+        FEEL_DETAILS to "Smoothness: open and close photo details",
+        FEEL_FILMSTRIP to "Smoothness: scrub the viewer filmstrip"
     )
 }

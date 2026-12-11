@@ -184,6 +184,7 @@ import nl.atlas.gallery.featuredesign.AtlasSystemBarIcons
 import nl.atlas.gallery.featuredesign.LocalAtlasDark
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.ReadOnlyComposable
+import nl.atlas.gallery.featuregrid.HoldLeavingScreen
 import nl.atlas.gallery.featuregrid.AtlasFeatureGrid
 import nl.atlas.gallery.featuregrid.awaitReadyUnlessUserDrags
 import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
@@ -396,18 +397,20 @@ internal fun PeopleCsvApprovalDialog(
         shape = LapisDialogShape,
         title = { Text("Replace ATLAS People assignments?") },
         text = {
-            Text(
-                "This replaces every locally saved confirmed face assignment " +
-                    "in ATLAS (currently ${existingProfiles} named People profiles) with " +
-                    "the selected V4 CSV. Previously imported assignments are not " +
-                    "automatically recoverable. Verify your People/settings backup first. " +
-                    "The original V4 database and photos will not be changed.\n\n" +
-                    if (linking)
-                        "Live link: future app resumes may replace ATLAS assignments " +
-                            "again when the linked CSV changes."
-                    else
-                        "One-time import: the existing automatic V4 link will be disabled."
-            )
+            LapisDialogBody("atlas-people-csv-body") {
+                Text(
+                    "This replaces every locally saved confirmed face assignment " +
+                        "in ATLAS (currently ${existingProfiles} named People profiles) with " +
+                        "the selected V4 CSV. Previously imported assignments are not " +
+                        "automatically recoverable. Verify your People/settings backup first. " +
+                        "The original V4 database and photos will not be changed.\n\n" +
+                        if (linking)
+                            "Live link: future app resumes may replace ATLAS assignments " +
+                                "again when the linked CSV changes."
+                        else
+                            "One-time import: the existing automatic V4 link will be disabled."
+                )
+            }
         },
         confirmButton = {
             LapisDialogAction(
@@ -443,6 +446,18 @@ internal fun PeopleCsvApprovalDialog(
  * not Material's 28 dp default.
  */
 internal val LapisDialogShape = RoundedCornerShape(22.dp)
+
+/**
+ * CSV-200 (#1889): a dialog body that scrolls when it does not fit (200% font,
+ * landscape) so the text is never cut off and the action slab stays visible.
+ */
+@Composable
+internal fun LapisDialogBody(tag: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()).testTag(tag),
+        content = content
+    )
+}
 
 /**
  * BRAND-V16 (#802): a dialog's one next step on the lapis action slab (brand
@@ -1933,6 +1948,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var ratioLayout by remember { mutableStateOf<RatioLayout?>(null, referentialEqualityPolicy()) }
     var ratioEpoch by remember { mutableLongStateOf(-1L) }
+    // #1836: the mounted original-ratio rows have a layout to draw (reset when they leave).
+    var ratioArrived by remember { mutableStateOf(false) }
+    LaunchedEffect(originalProportions) { if (!originalProportions) ratioArrived = false }
     var pendingRatioAnchor by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var pendingRatioReturn by remember {
         mutableStateOf<PendingViewerReturn?>(null, referentialEqualityPolicy())
@@ -2601,7 +2619,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             onDismissRequest = { confirmNamesExport = false },
             shape = LapisDialogShape,
             title = { Text("Export People names?") },
-            text = { Text(PeopleSafBackupIO.NAMES_EXPORT_WARNING) },
+            text = { LapisDialogBody("atlas-names-export-body") { Text(PeopleSafBackupIO.NAMES_EXPORT_WARNING) } },
             confirmButton = {
                 LapisDialogAction(onClick = {
                     confirmNamesExport = false
@@ -2620,10 +2638,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             shape = LapisDialogShape,
             title = { Text("Import People names?") },
             text = {
-                Text("${selected.second.names} names and " +
-                    "${selected.second.reviewDecisions} review decisions. " +
-                    "SHA-256: ${selected.second.checksum}\n\n" +
-                    PeopleSafBackupIO.NAMES_IMPORT_WARNING)
+                LapisDialogBody("atlas-names-import-body") {
+                    Text("${selected.second.names} names and " +
+                        "${selected.second.reviewDecisions} review decisions. " +
+                        "SHA-256: ${selected.second.checksum}\n\n" +
+                        PeopleSafBackupIO.NAMES_IMPORT_WARNING)
+                }
             },
             confirmButton = {
                 LapisDialogAction(onClick = {
@@ -5624,9 +5644,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 }
                             }
                         )
-                        if (photosControls && !settingsOpen) PhotosSortAction(
+                    },
+                    // SORT-UI #1797: sort is the order line under the title, not a sheet.
+                    orderLine = if (photosControls && !settingsOpen) ({
+                        PhotosOrderLine(
                             sort = sort, onSort = { updatePicturesSort(it) }, onShuffle = { randomSeed++ })
-                    }
+                    }) else null
                 )
             }
             // #514/#506: on the Photos grid the header is drawn over the grid and
@@ -5889,7 +5912,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val perfA1PhotosContent: @Composable () -> Unit = {
                         val photosSelecting = batchSelection != null && !originalProportions &&
                             timelineEnabled
-                        if (originalProportions) {
+                        // #1836: the leaving layout stays drawn until the arriving one can draw.
+                        HoldLeavingScreen(
+                            screen = if (originalProportions) 0 else if (timelineEnabled) 1 else 2,
+                            arrived = if (originalProportions) ratioArrived
+                                else if (timelineEnabled) timelineDisplayed != null else true
+                        ) { shownScreen, leaving ->
+                        if (shownScreen == 0) {
                             // Source-reference key avoids Compose's 150k List.equals
                             // inside G's remember(items)/LaunchedEffect(items).
                             key(CatalogSourceKey(visible)) {
@@ -5974,10 +6003,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         ratioLayout = ready
                                         ratioCatalog = visible
                                         ratioEpoch = publishedGallery.epoch
+                                        ratioArrived = true
                                     }
                                 )
                             }
-                        } else if (timelineEnabled) {
+                        } else if (shownScreen == 1) {
+                            // #1836: a held timeline keeps the header it was drawn with.
+                            val hostHeaderScrolls = headerScrollsWithGrid
+                            @Suppress("NAME_SHADOWING")
+                            val headerScrollsWithGrid = hostHeaderScrolls || leaving
                             // The timeline's own publication key fences stale
                             // plans. Keep this composable mounted across deltas
                             // so it can preserve the visible media scroll anchor.
@@ -6148,6 +6182,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 )
                             }
                         }
+                        } // HoldLeavingScreen
                         } // Photos subtree
                         if (perfA1Probe != null) {
                             Box(Modifier.fillMaxSize().drawWithContent {
@@ -7186,6 +7221,8 @@ private fun GridTilePreview(
     Box(modifier) {
         val shown = fallback ?: micro
         if (shown != null) {
+            // Once per tile instance when its picture first exists (not per recomposition).
+            LaunchedEffect(shown) { nl.atlas.gallery.featuregrid.PhotoDrawSignal.drawn() }
             val image = remember(shown) { shown.asImageBitmap() }
             Image(image, contentDescription = null, contentScale = scale,
                 modifier = Modifier.matchParentSize())
@@ -7196,6 +7233,7 @@ private fun GridTilePreview(
                 onState = { state ->
                     probe?.record(media.uri, isMicroLayer = false, hasImage = state.painter != null)
                     if (state is AsyncImagePainter.State.Success) {
+                        nl.atlas.gallery.featuregrid.PhotoDrawSignal.drawn()
                         val image = state.result.image
                         if (image.width > 0 && image.height > 0) currentOnImageSize?.invoke(image.width, image.height)
                     }

@@ -62,7 +62,10 @@ abstract class ParityAdditionalThemeJourney(private val dark: Boolean) {
         compose.waitUntil(10_000L) {
             compose.onAllNodesWithTag("atlas-header-subtitle").fetchSemanticsNodes().isEmpty()
         }
-        compose.onNodeWithTag("atlas-photos-sort").assertExists()
+        // SORT-UI #1797: the order line folds away with the count line.
+        compose.waitUntil(5_000L) {
+            compose.onAllNodesWithTag("atlas-photos-sort").fetchSemanticsNodes().isEmpty()
+        }
         compose.onNodeWithTag("atlas-header-more").assertExists()
         compose.waitForIdle()
         saveUiEvidence("parity-24-header-away-$mode.png")

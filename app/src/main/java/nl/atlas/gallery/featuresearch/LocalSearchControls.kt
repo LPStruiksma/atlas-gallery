@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.ImageSearch
@@ -51,6 +52,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.PersonEntry
@@ -112,6 +115,12 @@ fun LocalSearchControls(
     quickMedia: Set<SearchStartChoice> = emptySet(),
     onAllPeople: (() -> Unit)? = null
 ) {
+    // #1919: Either resets to Together once fewer than two people are picked,
+    // on every path that changes the facets (chip ✕, Clear people, recents).
+    @Suppress("NAME_SHADOWING")
+    val onFiltersChange: (LocalSearchFacets) -> Unit = { next ->
+        onFiltersChange(next.normalizedPeopleMode())
+    }
     val submitted: (LocalSearchFacets) -> Unit = { next ->
         onSubmittedQuery(personSearchLabel(namedPeople, next))
         onSubmittedSearch?.invoke(
@@ -190,7 +199,7 @@ fun LocalSearchControls(
         val pickedPeople = remember(namedPeople, filters.nativePersonKeys) {
             filters.nativePersonKeys.mapNotNull { key -> namedPeople.firstOrNull { it.key == key } }
         }
-        if (pickedPeople.isNotEmpty()) {
+        if (pickedPeople.isNotEmpty() || filters.dateWindow != null) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -215,6 +224,33 @@ fun LocalSearchControls(
                         modifier = Modifier.testTag("atlas-search-person-chip")
                     )
                 }
+                // #1919: the picked date sits with the people, one removable chip.
+                filters.dateWindow?.let { window ->
+                    item {
+                        val label = describeSearchDateWindow(window)
+                        InputChip(
+                            selected = true,
+                            onClick = { onFiltersChange(filters.clearDateFilter()) },
+                            label = { Text(label, maxLines = 1) },
+                            leadingIcon = {
+                                Icon(Icons.Filled.CalendarMonth, null,
+                                    Modifier.size(InputChipDefaults.IconSize))
+                            },
+                            trailingIcon = {
+                                Icon(Icons.Filled.Close, "Remove date $label",
+                                    Modifier.size(InputChipDefaults.IconSize))
+                            },
+                            shape = SearchChipShape,
+                            modifier = Modifier.testTag("atlas-search-date-chip")
+                        )
+                    }
+                }
+            }
+        }
+        // #1919: two or more people (native chips and reviewed picks alike).
+        if (filters.offersPeopleModeSwitch()) {
+            SearchPeopleModeSwitch(filters.peopleMode, Modifier.padding(horizontal = 16.dp)) {
+                onFiltersChange(filters.withPeopleMode(it))
             }
         }
         // #554: name suggestions, face circle plus name, above everything else.
@@ -413,9 +449,24 @@ fun LocalSearchControls(
         val atRest = filters == LocalSearchFacets() && personMatches.isEmpty()
         val showFace = atRest && onSearchByFace != null
         val showSimilar = atRest && onFindSimilar != null
-        if (suggestions.isNotEmpty() || showFace || showSimilar) {
+        // #1919: the same date parser as every scoped bar; one Date suggestion.
+        val datePhrase = remember(filters.text, filters.dateWindow, dateNowMillis / 60_000L) {
+            scopedDateSuggestion(filters, filters.text, dateNowMillis)
+        }
+        if (suggestions.isNotEmpty() || showFace || showSimilar || datePhrase != null) {
             SearchSectionHeader("Suggestions")
             SearchChipFlow {
+                if (datePhrase != null) {
+                    AssistChip(
+                        onClick = { onFiltersChange(filters.withDatePhrase(datePhrase)
+                            .copy(text = datePhrase.remainder)) },
+                        label = { Text(datePhrase.label, maxLines = 1) },
+                        leadingIcon = { Icon(Icons.Filled.CalendarMonth, null) },
+                        shape = SearchChipShape,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Date ${datePhrase.label}, add as filter"
+                        }.testTag("atlas-search-date-suggestion"))
+                }
                 // Stateless chips without keys: a SearchSuggestionSource key is
                 // not Bundle-saveable and could write private album paths into
                 // saved state.
@@ -516,7 +567,7 @@ fun LocalSearchControls(
             // unfiltered state without offering a way to clear that interval.
             if (dateOptions.none { it.window == filters.dateWindow }) {
                 Text(
-                    "An earlier date selection is still active.",
+                    "Date · ${describeSearchDateWindow(filters.dateWindow)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp)
@@ -588,7 +639,8 @@ fun LocalSearchControls(
         if (people.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("People together · all selected", style = MaterialTheme.typography.labelMedium)
+                Text(if (filters.peopleMode == SearchPeopleMode.EITHER) "People · any selected"
+                    else "People together · all selected", style = MaterialTheme.typography.labelMedium)
                 if (filters.confirmedPersonIds.isNotEmpty()) {
                     TextButton(onClick = {
                         onFiltersChange(filters.copy(confirmedPersonIds = emptySet(),
@@ -645,7 +697,8 @@ fun LocalSearchControls(
                 }
             }
         }
-        if (filters.confirmedPersonIds.isNotEmpty()) {
+        if (filters.confirmedPersonIds.isNotEmpty() &&
+            (filters.peopleMode == SearchPeopleMode.TOGETHER || filters.onlyTheseIndexedFaces)) {
             Column(Modifier.padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 FilterChip(
