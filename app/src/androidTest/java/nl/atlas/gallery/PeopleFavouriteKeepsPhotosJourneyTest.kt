@@ -189,6 +189,7 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
             compose.onNodeWithTag("atlas-viewer-details-open").performClick()
         }
         shown("Details", hasTestTag("atlas-viewer-details"))
+        shown("the named person in Details", hasText(PERSON_NAME))
         compose.onNodeWithTag("atlas-details-people").performScrollTo()
         compose.onNodeWithTag("atlas-details-person-1").performClick()
         shown("person page layer", hasTestTag("atlas-details-layer-person"))
