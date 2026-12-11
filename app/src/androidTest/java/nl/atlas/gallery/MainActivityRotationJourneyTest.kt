@@ -229,6 +229,11 @@ class MainActivityRotationJourneyTest {
 
     /** Whole seconds shown in "m:ss / m:ss", or null while the row is not up. */
     private fun videoSeconds(): Int? {
+        // The scrubber's own position survives layouts that hide the timecode (narrow landscape).
+        compose.onAllNodesWithTag("atlas-video-frame-strip", useUnmergedTree = true)
+            .fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull()
+            ?.config?.getOrNull(SemanticsProperties.ProgressBarRangeInfo)
+            ?.let { return (it.current / 1000f).toInt() }
         val text = compose.onAllNodesWithTag("atlas-video-time", useUnmergedTree = true)
             .fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull()
             ?.config?.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
