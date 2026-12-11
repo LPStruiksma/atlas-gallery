@@ -30,6 +30,21 @@ def classify(parent: str, head: str) -> tuple[bool, list[str], str]:
     ineligible = [path for path in paths if not path.startswith(ELIGIBLE_PREFIXES)]
     if ineligible:
         return False, paths, f"full suite: ineligible path: {ineligible[0]}"
+    # Deletions of instrumentation tests invalidate the prior discovery
+    # inventory. The current head cannot execute a removed class, so stale
+    # JUnit identities must never be treated as carried coverage.
+    status = git("diff", "--name-status", "--no-renames", "-z", parent, head, "--")
+    if status.returncode:
+        detail = status.stderr.strip() or status.stdout.strip() or f"exit {status.returncode}"
+        return False, paths, f"full suite: changed statuses unavailable: {detail}"
+    entries = [item for item in status.stdout.split("\\0") if item]
+    if len(entries) % 2:
+        return False, paths, f"full suite: malformed changed statuses: {status.stdout!r}"
+    for code, path in zip(entries[::2], entries[1::2]):
+        if not re.fullmatch(r"[ACDMRTUXB][0-9]*", code):
+            return False, paths, f"full suite: unknown changed status {code!r} for {path}"
+        if code.startswith("D") and path.startswith("app/src/androidTest/"):
+            return False, paths, f"full suite: deleted Android test: {path}"
     return True, paths, f"carry eligible: {len(paths)} changed paths"
 
 
