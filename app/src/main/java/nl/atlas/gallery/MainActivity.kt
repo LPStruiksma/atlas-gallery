@@ -267,6 +267,10 @@ import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
+import nl.atlas.gallery.featuresearch.ScopedFacetPanel
+import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
+import nl.atlas.gallery.featuresearch.hasScopedChips
+import nl.atlas.gallery.featuresearch.withSuggestion
 import nl.atlas.gallery.featuresearch.LocalSearchControls
 import nl.atlas.gallery.featuresearch.personSearchLabel
 import nl.atlas.gallery.featuresearch.face.FaceSearchRoute
@@ -2512,6 +2516,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Transient only: search text must not enter Android saved instance state.
     var overviewQuery by remember { mutableStateOf("") }
     var overviewScope by remember { mutableStateOf(AtlasSearchScope.THIS_SCREEN) }
+    var overviewFacets by remember { mutableStateOf(LocalSearchFacets()) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -2871,6 +2876,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val overviewRoute = "$tab:$album:$albumVolume:$personFilter:$nativePersonAlbum:$storiesOpen:$photoDnaOpen"
     LaunchedEffect(overviewRoute, searchGrant) {
         overviewQuery = ""
+        overviewFacets = LocalSearchFacets()
         overviewScope = if (tab == 3) AtlasSearchScope.LIBRARY else AtlasSearchScope.THIS_SCREEN
     }
     // SELECT-P1 (#1747): an open person page selects over the list it shows.
@@ -2886,27 +2892,33 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var scopedResult by remember {
         mutableStateOf<ScopedMediaSearchSnapshot?>(null, referentialEqualityPolicy())
     }
-    val scopedActive = overviewQuery.isNotBlank() &&
+    val scopedActive = (overviewQuery.isNotBlank() || overviewFacets.hasScopedChips()) &&
         (tab == 0 || personFilter != null)
     LaunchedEffect(CatalogSourceKey(overviewBase), CatalogSourceKey(sorted),
         CatalogSourceKey(people), publishedGallery.epoch, overviewQuery,
-        overviewScope, scopedActive) {
+        overviewScope, scopedActive, overviewFacets) {
         scopedResult = null
         if (scopedActive && searchGrant != null) {
             val worker = currentCoroutineContext()
             val matches = withContext(Dispatchers.Default) {
                 scopedMediaMatches(overviewBase, sorted, people, overviewQuery,
-                    AtlasSearchScope.THIS_SCREEN, cancellationCheckpoint = { worker.ensureActive() })
+                    AtlasSearchScope.THIS_SCREEN, cancellationCheckpoint = { worker.ensureActive() },
+                    facets = overviewFacets)
             }
             worker.ensureActive()
             scopedResult = ScopedMediaSearchSnapshot(overviewBase, sorted, people,
-                publishedGallery.epoch.toString(), overviewQuery, overviewScope, matches)
+                publishedGallery.epoch.toString(), overviewQuery, overviewScope, matches,
+                overviewFacets)
         }
     }
     val currentScopedResult = currentScopedMediaSearchOrNull(scopedResult,
-        overviewBase, sorted, people, publishedGallery.epoch.toString(), overviewQuery, overviewScope)
+        overviewBase, sorted, people, publishedGallery.epoch.toString(), overviewQuery,
+        overviewScope, overviewFacets)
     val scopedVisible = if (!scopedActive) overviewBase else currentScopedResult.orEmpty()
     val scopedPending = scopedActive && currentScopedResult == null
+    val scopedSuggestions by rememberScopedFacetSuggestions(
+        overviewBase.takeIf { searchGrant != null && (tab == 0 || personFilter != null) },
+        people, overviewFacets, overviewQuery)
     val visible = when {
         // Face search results are the viewer's list while that route is open.
         faceStep == FaceSearchStep.Results -> faceResults?.records.orEmpty()
@@ -5629,9 +5641,25 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     albumVolume = null
                                     albumReturnToAlbums = false
                                     overviewQuery = ""
+                                    overviewFacets = LocalSearchFacets()
                                     tab = 3
                                 } else {
                                     overviewScope = AtlasSearchScope.THIS_SCREEN
+                                }
+                            },
+                            onClosed = { overviewFacets = LocalSearchFacets() },
+                            suggestionsTool = {
+                                if (overviewFacets.hasScopedChips() || scopedSuggestions.isNotEmpty()) {
+                                    ScopedFacetPanel(
+                                        facets = overviewFacets,
+                                        people = people,
+                                        suggestions = scopedSuggestions,
+                                        onFacetsChange = { overviewFacets = it },
+                                        onPick = { source ->
+                                            overviewFacets = overviewFacets.withSuggestion(source)
+                                            overviewQuery = ""
+                                        }
+                                    )
                                 }
                             }
                         )
