@@ -92,7 +92,6 @@ def frame(name,theme="light",sheet=False,america=False,empty=False,year=False,bi
         for i,pid in enumerate(photo_ids):
             x=16+(i%3)*110;y=219+(i//3)*110
             o.append(photo(pid,x,y,104,104))
-        o.append(txt(20,585,"Your position is preserved",14,t["sub"]))
     else:
         if big:
             # Large text is reflowed, not merely enlarged inside the normal layout.
