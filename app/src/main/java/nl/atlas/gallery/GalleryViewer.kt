@@ -992,6 +992,14 @@ private fun GalleryViewerSnapshot(
         val current = items[pagerState.currentPage.coerceIn(items.indices)]
         val landscapeChrome = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
             android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val showFallbackFavourite = access == ViewerAccess.LIBRARY &&
+            viewerCanChangeInMediaStore(current.uri, Build.VERSION.SDK_INT)
+        val showFallbackEdit = onEdit != null && PhotoEditorHandoff.eligible(current)
+        val showFallbackShare = access == ViewerAccess.LIBRARY && ViewerShareHandoff.eligible(current)
+        val showFallbackTrash = showFallbackFavourite && onTrashed != null
+        val fallbackActionCount = listOf(showFallbackFavourite, showFallbackEdit,
+            showFallbackShare, showFallbackTrash).count { it }
+        var useTopLandscapeOverflow by remember { mutableStateOf(false) }
         // While Details is on screen the photo and its facts own the screen,
         // as in Samsung Gallery; the chrome fades out with the same 200 ms.
         AnimatedVisibility(chromeVisible && !detailsShown, Modifier.align(Alignment.TopCenter),
@@ -1077,6 +1085,15 @@ private fun GalleryViewerSnapshot(
                             onClick = { aiEditMenuOpen = false; swapPort.open(current) })
                     }
                 }
+                // When the measured bottom band can fit video play but no
+                // action target, the same existing overflow moves to the top.
+                if (landscapeChrome && useTopLandscapeOverflow && fallbackActionCount > 0) Box {
+                    IconButton(onClick = { landscapeActionMenuOpen = true },
+                        modifier = Modifier.size(VIEWER_TARGET)
+                            .testTag("atlas-viewer-landscape-top-overflow")) {
+                        Icon(Icons.Filled.MoreVert, "More viewer actions", tint = Color.White)
+                    }
+                }
                 if (access.details) IconButton(
                     onClick = ::openDetails,
                     modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-details-open")
@@ -1118,6 +1135,7 @@ private fun GalleryViewerSnapshot(
             val showBandSlab = actionCount > 0 &&
                 (!landscapeChrome || availableBandWidth >= 8.dp + actionSlot +
                     videoMinimum + actionGap)
+            SideEffect { useTopLandscapeOverflow = landscapeChrome && actionCount > 0 && !showBandSlab }
             val bandSlabWidth = if (overflowOnly) 8.dp + actionSlot else slabWidth
             val actualSlabWidth = if (showBandSlab) bandSlabWidth else 0.dp
             val actualActionGap = if (showBandSlab) actionGap else 0.dp
@@ -1325,10 +1343,22 @@ private fun GalleryViewerSnapshot(
                             .size(VIEWER_TARGET).testTag("atlas-viewer-landscape-overflow")) {
                         Icon(Icons.Filled.MoreVert, "More viewer actions", tint = Color.White)
                     }
-                    DropdownMenu(expanded = landscapeActionMenuOpen,
-                        onDismissRequest = { landscapeActionMenuOpen = false },
-                        modifier = Modifier.testTag("atlas-viewer-landscape-overflow-menu")) {
-                        if (showFavourite && overflowOnly) DropdownMenuItem(
+                }
+            } else if (!landscapeChrome) Spacer(Modifier.height(10.dp))
+            }
+        } }
+        // One overflow popup is anchored to the viewer root so both the normal
+        // narrow slab and the extreme-width top fallback retain the same actions.
+        if (landscapeChrome && (useTopLandscapeOverflow || fallbackActionCount > 0)) Box(
+            Modifier.align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(top = VIEWER_TARGET)
+        ) {
+            DropdownMenu(expanded = landscapeActionMenuOpen,
+                onDismissRequest = { landscapeActionMenuOpen = false },
+                modifier = Modifier.testTag("atlas-viewer-landscape-overflow-menu")) {
+                        if (showFallbackFavourite && (useTopLandscapeOverflow || overflowOnly)) DropdownMenuItem(
                             text = { Text("Favourite") },
                             onClick = {
                                 landscapeActionMenuOpen = false
@@ -1345,21 +1375,21 @@ private fun GalleryViewerSnapshot(
                                     Toast.makeText(context, "Couldn't change favourite", Toast.LENGTH_SHORT).show()
                                 }
                             })
-                        if (showEdit && (showFavourite || overflowOnly)) DropdownMenuItem(
+                        if (showFallbackEdit && (useTopLandscapeOverflow || showFallbackFavourite || overflowOnly)) DropdownMenuItem(
                             text = { Text("Edit") },
                             onClick = {
                                 landscapeActionMenuOpen = false
                                 val launched = onEdit!!(current)
                                 editorReturn = editorReturn.launched(current.uri, launched)
                             })
-                        if (showShare && (showFavourite || showEdit || overflowOnly)) DropdownMenuItem(
+                        if (showFallbackShare && (useTopLandscapeOverflow || showFallbackFavourite || showFallbackEdit || overflowOnly)) DropdownMenuItem(
                             text = { Text("Share") },
                             onClick = {
                                 landscapeActionMenuOpen = false
                                 if (ViewerShareHandoff.launch(context, current) != ViewerShareHandoff.Result.STARTED)
                                     Toast.makeText(context, "Sharing unavailable for this item", Toast.LENGTH_SHORT).show()
                             })
-                        if (showTrash) DropdownMenuItem(
+                        if (showFallbackTrash) DropdownMenuItem(
                             text = { Text("Move to Trash") },
                             onClick = {
                                 landscapeActionMenuOpen = false
@@ -1373,11 +1403,8 @@ private fun GalleryViewerSnapshot(
                                     Toast.makeText(context, "Couldn't move this item to Trash", Toast.LENGTH_SHORT).show()
                                 }
                             })
-                    }
-                }
-            } else if (!landscapeChrome) Spacer(Modifier.height(10.dp))
             }
-        } }
+        }
         // #details-motion: the ONE details surface, present from the first
         // pixel of a swipe-up (or the Info tap) until it has fully closed.
         // Its position is the shared progress, applied in the layer only, so
