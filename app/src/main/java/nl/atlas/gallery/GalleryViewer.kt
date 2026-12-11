@@ -1575,11 +1575,11 @@ private fun GalleryViewerSnapshot(
                 onOpenFolder = if (access == ViewerAccess.LIBRARY) onOpenDetailsFolder else null,
                 onOpenDay = if (access == ViewerAccess.LIBRARY) onOpenDetailsDay else null,
                 onRename = if (access == ViewerAccess.LIBRARY && onFileRenamed != null)
-                    { photo ->
+                    ({ photo ->
                         renameSource = photo
                         renameBase = fileRenameStem(renamedNames[photo.uri] ?: photo.name)
                         renameError = null
-                    } else null
+                    }) else null
             )
         }
         val sourceToRename = renameSource
