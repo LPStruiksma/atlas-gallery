@@ -3,3 +3,10 @@ find-combo-1757-person-album-chip
 find-combo-1757-person-album-chip-light
 find-combo-1757-person-album-suggestion
 find-combo-1757-person-album-suggestion-light
+# FIND-COMBO-3 (#1920): required synthetic album/Pictures/People coverage on exact head.
+# These names declare planned evidence; they do not prove any emulator job ran.
+find-combo-1920-album-person-chip
+find-combo-1920-pictures-album-chip
+find-combo-1920-people-album-chip
+find-combo-1920-scoped-empty
+find-combo-1920-scoped-chip-removal
