@@ -143,11 +143,9 @@ import nl.atlas.gallery.featurepeopleui.PeopleHomePerson
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
 import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceSnapshot
 import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptancePlanner
-import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceGroup
 import nl.atlas.gallery.featurepeople.splitplan.SplitPlanResult
 import nl.atlas.gallery.featurepeople.splitplan.SplitFactCounts
 import nl.atlas.gallery.featurepeople.splitinput.SplitSubject
-import nl.atlas.gallery.featurepeople.cluster.FacePair
 import nl.atlas.gallery.featurepeopleui.ReviewReferenceKey
 import nl.atlas.gallery.featurepeopleui.applyCurrentPeopleReviewCommand
 import nl.atlas.gallery.featurepeopleui.presentNativeFaceScan
