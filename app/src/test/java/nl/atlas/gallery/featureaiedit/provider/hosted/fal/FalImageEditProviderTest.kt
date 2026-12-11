@@ -210,6 +210,7 @@ class FalImageEditProviderTest {
             // #464: every submit asks fal to expire its public result objects after one hour.
             assertEquals("""{"expiration_duration_seconds":3600}""",
                 submit.headers["x-fal-object-lifecycle-preference"])
+            assertEquals("0", submit.headers["x-fal-store-io"])
             val input = HostedJson.parse(submit.text).obj()!!
             assertEquals("Remove the synthetic lamp post", input["prompt"].str())
             val uri = input["image_urls"].arr()!!.single().str()!!
@@ -225,6 +226,7 @@ class FalImageEditProviderTest {
                 assertEquals("Key $FAKE_KEY", it.headers["authorization"])
             }
             assertTrue(gets.none { it.headers.containsKey("x-fal-object-lifecycle-preference") })
+            assertTrue(gets.none { it.headers.containsKey("x-fal-store-io") })
             val download = gets.single { it.path == "/files/synthetic/out.png" }
             assertEquals("v3b.fal.media", download.host)
             assertNull("key never sent to the media host", download.headers["authorization"])

@@ -126,6 +126,7 @@ internal object SpeedTestReport {
 /** Fixed step ids and labels, in run order. The ids are stable across builds so reports compare. */
 internal object SpeedTestSteps {
     const val LIBRARY = "library_read"
+    const val INCREMENTAL_RELOAD = "library_incremental_reload"
     const val SEARCH = "search_year"
     const val THUMBS = "thumbnails"
     const val FULL_PHOTO = "full_photo"
@@ -149,6 +150,7 @@ internal object SpeedTestSteps {
 
     val labels = linkedMapOf(
         LIBRARY to "Read photo library (cold full scan)",
+        INCREMENTAL_RELOAD to "Reload photo library (previous inventory reuse)",
         SEARCH to "Search a year over all photos",
         THUMBS to "Make 30 thumbnails",
         FULL_PHOTO to "Open 3 photos at full size",

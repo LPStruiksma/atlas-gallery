@@ -105,8 +105,10 @@ class SpeedTestReportTest {
     }
 
     @Test fun everyStepHasAStableIdAndLabel() {
-        // 11 timed steps, then the five FEEL-1 smoothness journeys (#1861).
-        assertEquals(16, SpeedTestSteps.labels.size)
+        // 12 timed steps, then the five FEEL-1 smoothness journeys (#1861).
+        assertEquals(17, SpeedTestSteps.labels.size)
+        assertEquals("Reload photo library (previous inventory reuse)",
+            SpeedTestSteps.labels.getValue(SpeedTestSteps.INCREMENTAL_RELOAD))
         SpeedTestSteps.labels.forEach { (id, label) ->
             assertTrue(id, id.matches(Regex("[a-z_]+")))
             assertTrue(label.isNotBlank())

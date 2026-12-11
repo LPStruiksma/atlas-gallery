@@ -60,6 +60,13 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.CornerRadius
@@ -73,6 +80,11 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import nl.atlas.gallery.featureorganization.MediaAction
+import nl.atlas.gallery.featureorganization.MediaActionContext
+import nl.atlas.gallery.featureorganization.MediaActionKind
+import nl.atlas.gallery.featureorganization.MediaActionPlace
+import nl.atlas.gallery.featureorganization.mediaActionSet
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuremedia.AnimatedViewerImage
@@ -423,6 +435,23 @@ private fun GalleryViewerSnapshot(
     var detailsJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val detailsShown by remember { derivedStateOf { detailsShownMedia != null } }
     var aiEditMenuOpen by remember { mutableStateOf(false) }
+    // SHARE-1BC (#1127): counts More opens so B/C eligibility is re-read on each
+    // open; the error (if any) of the last B/C activation, shown over the same item.
+    var moreOpens by remember { mutableIntStateOf(0) }
+    var imageActionError by rememberSaveable { mutableStateOf<ViewerImageActionError?>(null) }
+    val moreFocus = remember { FocusRequester() }
+    val inputModes = LocalInputModeManager.current
+    // The More menu keeps 8 dp / 48 dp from this safe window (insets counted once).
+    val safeInsets = WindowInsets.safeDrawing
+    val windowSize = LocalWindowInfo.current.containerSize
+    val safeDensity = LocalDensity.current
+    val safeDirection = LocalLayoutDirection.current
+    val safeWindow = IntRect(safeInsets.getLeft(safeDensity, safeDirection), safeInsets.getTop(safeDensity),
+        windowSize.width - safeInsets.getRight(safeDensity, safeDirection),
+        windowSize.height - safeInsets.getBottom(safeDensity))
+    imageActionError?.let { error ->
+        ViewerImageActionErrorDialog(error) { imageActionError = null }
+    }
     // Pending consent requests survive activity recreation while Android's dialog is open.
     var pendingFavouriteUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingFavouriteValue by rememberSaveable { mutableStateOf(false) }
@@ -1211,55 +1240,67 @@ private fun GalleryViewerSnapshot(
                     Icon(Icons.Outlined.ImageSearch, "Find similar", tint = Color.White)
                 }
                 // AI Edit is inside the viewer overflow, never another permanent pencil.
-                // Printing is an explicit platform handoff from the existing viewer menu;
-                // the overflow must not disappear merely because AI Edit is unavailable.
-                val aiEditShown = onAiEdit != null && !current.isVideo &&
-                    PhotoEditorHandoff.eligible(current)
-                // BRAND-V01 (#785): a video shows no More; videos hide from selection.
-                val hideShown = onHideToggle != null && access == ViewerAccess.LIBRARY &&
-                    !current.isVideo
-                val printShown = onPrint != null && access == ViewerAccess.LIBRARY &&
-                    !current.isVideo
-                if (aiEditShown || hideShown || printShown) Box {
-                    IconButton(onClick = { aiEditMenuOpen = true },
-                        modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-more")) {
+                // SHARE-1BC (#1127): More also opens for Set as wallpaper / Copy image,
+                // each shown only when the #1153 helper finds the current LIBRARY still
+                // eligible; a video, EXTERNAL or SECURE viewer gets neither.
+                // SYS-1 (#1680): Print is an explicit platform handoff for a LIBRARY still.
+                val aiEditOk = onAiEdit != null && !current.isVideo && PhotoEditorHandoff.eligible(current)
+                val printOk = onPrint != null && access == ViewerAccess.LIBRARY && !current.isVideo
+                // HIDE-1 (#585): Hide/Unhide for a LIBRARY still; a video shows no Hide.
+                val hideOk = onHideToggle != null && access == ViewerAccess.LIBRARY && !current.isVideo
+                val imageActions by rememberViewerImageActions(current, access, moreOpens)
+                // An item or access change closes the menu with no action.
+                LaunchedEffect(current.uri, access) { aiEditMenuOpen = false }
+                if (aiEditOk || printOk || hideOk || imageActions.any) Box {
+                    IconButton(onClick = { moreOpens++; aiEditMenuOpen = true },
+                        modifier = Modifier.size(VIEWER_TARGET).focusRequester(moreFocus)
+                            .testTag("atlas-viewer-more")) {
                         Icon(Icons.Filled.MoreVert, "More photo actions", tint = Color.White)
                     }
-                    // BRAND-V01 (#785): the theme's mist secondary surface with
-                    // 22 dp corners and 56 dp rows; at 200% text rows grow.
-                    DropdownMenu(expanded = aiEditMenuOpen,
-                        onDismissRequest = { aiEditMenuOpen = false },
-                        shape = RoundedCornerShape(VIEWER_MENU_RADIUS),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.testTag("atlas-viewer-more-menu")) {
-                        if (aiEditShown && onAiEdit != null) DropdownMenuItem(
-                            text = { Text("AI Edit") },
-                            modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
-                                .testTag("atlas-viewer-ai-edit"),
-                            onClick = { aiEditMenuOpen = false; onAiEdit?.invoke(current) })
-                        // IDS-11 (#478): directly under AI Edit, only for a supported
-                        // still image (hidden, never greyed out, until that is known).
-                        val swapPort = swapPerson
-                        val swapOk by produceState(false, current.uri, swapPort) {
-                            value = false
-                            value = swapPort?.eligible?.invoke(current) == true
+                    // IDS-11 (#478): Swap person directly under AI Edit, only for a
+                    // supported still image (hidden, never greyed out, until known).
+                    val swapPort = swapPerson
+                    // #1127 review: decided per shown item, not per menu open, so the
+                    // menu never opens one row short while eligibility is re-read.
+                    val swapOk by produceState(false, current.uri, swapPort) {
+                        value = false
+                        value = swapPort?.eligible?.invoke(current) == true
+                    }
+                    // BRAND-V01 (#785): the theme's mist secondary surface with 22 dp
+                    // corners and 56 dp rows; at 200% text rows grow, then scroll.
+                    if (aiEditMenuOpen) {
+                        val latestCurrent by rememberUpdatedState(current)
+                        val rows = buildList {
+                            if (aiEditOk) add(ViewerMoreRow("atlas-viewer-ai-edit", "AI Edit") {
+                                aiEditMenuOpen = false; onAiEdit(current) })
+                            if (aiEditOk && swapPort != null && swapOk)
+                                add(ViewerMoreRow("atlas-viewer-swap-person", "Swap person") {
+                                    aiEditMenuOpen = false; swapPort.open(current) })
+                            if (printOk && onPrint != null) add(ViewerMoreRow("atlas-viewer-print", "Print") {
+                                aiEditMenuOpen = false; onPrint(current) })
+                            if (hideOk && onHideToggle != null) add(ViewerMoreRow(
+                                if (hiddenMode) "atlas-viewer-unhide" else "atlas-viewer-hide",
+                                if (hiddenMode) "Unhide" else "Hide") {
+                                aiEditMenuOpen = false; onHideToggle(current) })
+                            imageActions.wallpaper?.let { selection ->
+                                add(ViewerMoreRow("atlas-viewer-set-wallpaper", "Set as wallpaper") {
+                                    aiEditMenuOpen = false
+                                    imageActionError = runViewerImageAction(context, selection, access, latestCurrent)
+                                })
+                            }
+                            imageActions.copy?.let { selection ->
+                                add(ViewerMoreRow("atlas-viewer-copy-image", "Copy image") {
+                                    aiEditMenuOpen = false
+                                    imageActionError = runViewerImageAction(context, selection, access, latestCurrent)
+                                })
+                            }
                         }
-                        if (aiEditShown && swapPort != null && swapOk) DropdownMenuItem(
-                            text = { Text("Swap person") },
-                            modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
-                                .testTag("atlas-viewer-swap-person"),
-                            onClick = { aiEditMenuOpen = false; swapPort.open(current) })
-                        if (printShown && onPrint != null)
-                            DropdownMenuItem(
-                                text = { Text("Print") },
-                                modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
-                                    .testTag("atlas-viewer-print"),
-                                onClick = { aiEditMenuOpen = false; onPrint(current) })
-                        if (hideShown && onHideToggle != null) DropdownMenuItem(
-                            text = { Text(if (hiddenMode) "Unhide" else "Hide") },
-                            modifier = Modifier.heightIn(min = VIEWER_MENU_ROW).testTag(
-                                if (hiddenMode) "atlas-viewer-unhide" else "atlas-viewer-hide"),
-                            onClick = { aiEditMenuOpen = false; onHideToggle(current) })
+                        if (rows.isEmpty()) LaunchedEffect(Unit) { aiEditMenuOpen = false }
+                        else ViewerMoreMenu(current, rows, safeWindow, onDismiss = {
+                            aiEditMenuOpen = false
+                            // Keyboard users land back on More; touch shows no focus ring.
+                            if (inputModes.inputMode == InputMode.Keyboard) runCatching { moreFocus.requestFocus() }
+                        })
                     }
                 }
                 if (access.details) IconButton(
@@ -1433,11 +1474,21 @@ private fun GalleryViewerSnapshot(
             val showFavourite = access == ViewerAccess.LIBRARY &&
                 viewerCanChangeInMediaStore(current.uri, Build.VERSION.SDK_INT)
             val showTrash = showFavourite && onTrashed != null
-            // Samsung order: favourite · edit · share · delete. BRAND-V01 (#785):
-            // 48 dp targets 4 dp apart on the one #3448E0 slab (24 dp radius).
-            if (showFavourite || showEdit || showShare || showTrash)
+            // QUICK-1: the focused item is the selection. Only callable actions
+            // enter the shared ordering; MediaStore consent remains at click time.
+            val actionSet = mediaActionSet(MediaActionContext(
+                MediaActionPlace.VIEWER,
+                if (current.isVideo) MediaActionKind.VIDEO else MediaActionKind.PHOTO
+            ), buildSet {
+                if (showShare) add(MediaAction.SHARE)
+                if (showEdit) add(MediaAction.EDIT)
+                if (showTrash) add(MediaAction.DELETE)
+                if (showFavourite) add(MediaAction.FAVOURITE)
+            })
+            val viewerActions = actionSet.visible + actionSet.more
+            if (viewerActions.isNotEmpty())
                 ViewerPill(Modifier.padding(bottom = 10.dp).testTag("atlas-viewer-action-slab")) {
-                if (showFavourite) {
+                if (MediaAction.FAVOURITE in viewerActions) {
                     val favourite = favouriteOverrides[current.uri] ?: current.isFavorite
                     IconButton(
                         onClick = {
@@ -1465,7 +1516,7 @@ private fun GalleryViewerSnapshot(
                             tint = AtlasTokens.Colors.Viewer.FilmstripRing)
                     }
                 }
-                if (showEdit) IconButton(
+                if (MediaAction.EDIT in viewerActions) IconButton(
                     onClick = {
                         val launched = onEdit!!(current)
                         editorReturn = editorReturn.launched(current.uri, launched)
@@ -1476,7 +1527,7 @@ private fun GalleryViewerSnapshot(
                 }
                 // A selected MediaStore photo or video can be shared without copying
                 // files or granting album-wide access. The OS owns target selection.
-                if (showShare) IconButton(
+                if (MediaAction.SHARE in viewerActions) IconButton(
                     onClick = {
                         if (ViewerShareHandoff.launch(context, current) !=
                             ViewerShareHandoff.Result.STARTED
@@ -1492,7 +1543,7 @@ private fun GalleryViewerSnapshot(
                 }
                 // Trash is always Android's own consent dialog (createTrashRequest);
                 // ATLAS never deletes directly. Only RESULT_OK changes anything.
-                if (showTrash) IconButton(
+                if (MediaAction.DELETE in viewerActions) IconButton(
                     onClick = {
                         try {
                             val request = MediaStore.createTrashRequest(
