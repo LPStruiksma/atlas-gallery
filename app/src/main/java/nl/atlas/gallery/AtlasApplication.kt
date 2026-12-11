@@ -18,6 +18,14 @@ import nl.atlas.gallery.featureaiedit.save.AiEditSaver
 import nl.atlas.gallery.featureidentity.install.IdentityModelInstaller
 
 class AtlasApplication : Application() {
+    internal val editFeedback = UserEditFeedback()
+    internal val userEdits = UserEditScope(report = editFeedback::show)
+
+    override fun onTerminate() {
+        userEdits.close()
+        super.onTerminate()
+    }
+
     override fun onCreate() {
         super.onCreate()
         Trace.beginSection("atlas.startup.critical")

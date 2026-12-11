@@ -269,19 +269,18 @@ internal fun NativePersonAlbumRoute(
             withContext(Dispatchers.IO) { host.currentPersonDisplayCover(galleryGrant, person) }
         }
     }
-    val scope = rememberCoroutineScope()
+    val userEdits = LocalUserEdits.current
+    val editFeedback = (androidx.compose.ui.platform.LocalContext.current.applicationContext as? AtlasApplication)?.editFeedback
 
     /** Build the action from the live snapshot now; commit it on IO. */
     fun commit(build: (PeopleClusterReviewState) -> PeopleReviewAction?,
                after: (PeopleReviewAction) -> Unit = {}) {
         val live = epoch?.let { host.liveReview(it) } ?: return
         val action = build(live) ?: return
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                host.review(PeopleClusterReviewCommand(live, action))
-            }
+        userEdits.submit("People review", { host.review(PeopleClusterReviewCommand(live, action)) }, completed = { ok ->
             if (ok) after(action)
-        }
+            else editFeedback?.show("People review wasn't saved: stale or rejected review state")
+        })
     }
     fun mergeInto(into: NativePersonAlbum) {
         dialog = null
@@ -588,20 +587,20 @@ internal fun NativePersonAlbumRoute(
             selectedUid = chosenCover,
             portrait = { portrait(it) },
             onChoose = { face ->
-                scope.launch {
-                    val saved = withContext(Dispatchers.IO) {
-                        host.choosePersonCover(galleryGrant, coverPerson, face.localHex)
-                    }
+                userEdits.submit("Person cover", {
+                    host.choosePersonCover(galleryGrant, coverPerson, face.localHex)
+                }, completed = { saved ->
                     if (saved) choosingCover = false
-                }
+                    else editFeedback?.show("Person cover wasn't saved: stale or rejected cover choice")
+                })
             },
             onAutomatic = if (chosenCover != null) ({
-                scope.launch {
-                    val cleared = withContext(Dispatchers.IO) {
-                        host.choosePersonCover(galleryGrant, coverPerson, null)
-                    }
+                userEdits.submit("Automatic person cover", {
+                    host.choosePersonCover(galleryGrant, coverPerson, null)
+                }, completed = { cleared ->
                     if (cleared) choosingCover = false
-                }
+                    else editFeedback?.show("Automatic person cover wasn't saved: stale or rejected cover choice")
+                })
             }) else null,
             onDismiss = { choosingCover = false }
         )
