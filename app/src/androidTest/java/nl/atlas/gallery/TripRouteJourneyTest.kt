@@ -149,8 +149,10 @@ class TripRouteJourneyTest {
         }
 
     private fun evidence(state: String, mode: String) {
-        if (compose.mainClock.autoAdvance) compose.awaitScreenStill("trip route $state")
-        else compose.waitForIdle()
+        // Also with the clock held: the window draws on the real vsync after composition, so
+        // wait until the screen itself has caught up and holds still (it cannot move meanwhile).
+        compose.waitForIdle()
+        compose.awaitScreenStill("trip route $state")
         saveUiEvidence("trip-route-1786-$state-$mode.png")
     }
 }
