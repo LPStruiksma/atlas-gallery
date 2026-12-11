@@ -54,6 +54,12 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import nl.atlas.gallery.featuredesign.GalleryPage
+import nl.atlas.gallery.featuredesign.GalleryRoute
+import nl.atlas.gallery.featuredesign.GalleryTab
+import nl.atlas.gallery.featuredesign.GalleryNavigationIntent
+import nl.atlas.gallery.featuredesign.rememberGalleryNavigation
+import nl.atlas.gallery.featuredesign.reduceGalleryNavigation
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuredesign.AtlasTabPillHeight
 import androidx.compose.ui.graphics.asImageBitmap
@@ -1572,6 +1578,24 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val failedInventoryEpoch by vm.failedInventoryEpoch.collectAsState()
     // Primary destinations: Photos=0, Albums=1, People=2, Search=3.
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    // NAV-1: the source of Back history and slab origin. Existing host flags
+    // are still rendering adapters while their route sites are migrated.
+    val navigation = rememberGalleryNavigation()
+    fun pushNav(page: GalleryPage, underlay: String) {
+        navigation.value = reduceGalleryNavigation(navigation.value,
+            GalleryNavigationIntent.Push(GalleryRoute(page, underlay))).navigation
+    }
+    fun switchNav(tab: GalleryTab) {
+        navigation.value = reduceGalleryNavigation(navigation.value,
+            GalleryNavigationIntent.SwitchTab(GalleryRoute(GalleryPage.Root(tab),
+                when (tab) {
+                    GalleryTab.PICTURES -> "pictures-root"
+                    GalleryTab.ALBUMS -> "collections-root"
+                    GalleryTab.PEOPLE -> "people-root"
+                    GalleryTab.SEARCH -> "search-root"
+                }))).navigation
+    }
+
     // Host-owned scroll state survives category and member detail navigation.
     var collectionsLandingOpen by rememberSaveable { mutableStateOf(false) }
     val collectionsScrollStates = rememberCollectionsScrollStates()
@@ -3040,6 +3064,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     LaunchedEffect(personFilter, personBwFolderOnly) { personGridState.scrollToItem(0) }
 
     fun openViewer(items: List<MediaRecord>, uri: String) {
+        pushNav(GalleryPage.Viewer("tab:$tab", uri), "grid:tab:$tab")
         // A click can be delivered while a scoped-grant refresh is pending.
         // Do not animate its decoded thumbnail across an access boundary.
         val actual = readGalleryMediaGrant(context)
@@ -3069,6 +3094,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerUri = null
         detailsLayers = emptyList()
         viewerItems = null
+        if (navigation.value.current.page is GalleryPage.Viewer) {
+            navigation.value = reduceGalleryNavigation(navigation.value,
+                GalleryNavigationIntent.CommitBack(navigation.value.current)).navigation
+        }
         viewerAccessEpoch = -1L
         sharedPhotoOrigin = null
         lastSettledViewerUri = null
@@ -4069,7 +4098,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             active.epoch == viewerAccessEpoch && active.showable(grants)
     }
     fun openDetailsLayer(layer: DetailsLayer) {
-        if (detailsLayerAllowed()) detailsLayers = detailsLayers.pushDetailsLayer(layer)
+        if (detailsLayerAllowed()) {
+            detailsLayers = detailsLayers.pushDetailsLayer(layer)
+            val page = when (layer) {
+                is DetailsLayer.Folder -> GalleryPage.Album(layer.route.toString())
+                is DetailsLayer.Day -> GalleryPage.Album("day:${layer.epochDay}")
+                is DetailsLayer.Person -> GalleryPage.Person(layer.request.target.toString())
+                is DetailsLayer.Photo -> GalleryPage.Viewer("details-layer", layer.uri)
+            }
+            pushNav(page, "details:${detailsLayers.size}")
+        }
     }
     fun openDetailsFolder(photo: MediaRecord) {
         if (photo.relativePath.isNotBlank() &&
@@ -4355,7 +4393,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 // Registered after the viewer below and BEFORE the layers, so
                 // a layer's own Back (a viewer's Details, a person page's
                 // selection) still wins while it is active.
-                BackHandler { detailsLayers = detailsLayers.popDetailsLayer() }
+                BackHandler {
+                    detailsLayers = detailsLayers.popDetailsLayer()
+                    if (navigation.value.depth > 0) navigation.value = reduceGalleryNavigation(
+                        navigation.value, GalleryNavigationIntent.CommitBack(navigation.value.current)).navigation
+                }
                 val barsDark = layers.detailsBarsDark(phoneDark)
                 layers.forEachIndexed { index, layer ->
                     key(index, layer.stableKey) {
@@ -4688,11 +4730,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 )
             } else {
                 AtlasGalleryNavigation(
-                selected = when (tab) {
-                    1 -> AtlasDestination.ALBUMS
-                    2 -> AtlasDestination.PEOPLE
-                    3 -> AtlasDestination.SEARCH
-                    else -> AtlasDestination.PHOTOS
+                selected = when (navigation.value.originTab) {
+                    GalleryTab.ALBUMS -> AtlasDestination.ALBUMS
+                    GalleryTab.PEOPLE -> AtlasDestination.PEOPLE
+                    GalleryTab.SEARCH -> AtlasDestination.SEARCH
+                    GalleryTab.PICTURES -> AtlasDestination.PHOTOS
                 },
                 onSelect = { destination ->
                     // Start only an anonymous monotonic tab-entry timer.
@@ -4708,6 +4750,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         AtlasDestination.PEOPLE -> 2
                         AtlasDestination.SEARCH -> 3
                     }
+                    switchNav(when (destination) {
+                        AtlasDestination.PHOTOS -> GalleryTab.PICTURES
+                        AtlasDestination.ALBUMS -> GalleryTab.ALBUMS
+                        AtlasDestination.PEOPLE -> GalleryTab.PEOPLE
+                        AtlasDestination.SEARCH -> GalleryTab.SEARCH
+                    })
                     statusOpen = false
                     settingsOpen = false
                     storiesOpen = false
@@ -5572,6 +5620,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             albumVolume = row.volumeName
                                             albumSelectedFilter = renderedAlbumFilter
                                             albumReturnToAlbums = true
+                                            pushNav(GalleryPage.Album("collection:${row.volumeName}:${row.relativePath}"),
+                                                "collections-row:${row.relativePath}")
                                             tab = 0
                                         }
                                     })
@@ -5706,6 +5756,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 albumVolume = route.volumeName
                                 albumSelectedFilter = route.mediaFilter
                                 albumReturnToAlbums = true
+                                pushNav(GalleryPage.Album("album:${route.volumeName}:${route.relativePath}"),
+                                    "collections-album:${route.relativePath}")
                                 tab = 0
                             },
                             mediaFilter = albumMediaFilter,
@@ -5737,6 +5789,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         albumVolume = COLLECTION_ROUTE_VOLUME
                                         albumSelectedFilter = AlbumMediaFilter.ALL
                                         albumReturnToAlbums = true
+                                        pushNav(GalleryPage.Album("list:${entry.uid}"),
+                                            "collections-list:${entry.uid}")
                                         tab = 0
                                     },
                                     onNewAlbum = { newAlbumOpen = true },
