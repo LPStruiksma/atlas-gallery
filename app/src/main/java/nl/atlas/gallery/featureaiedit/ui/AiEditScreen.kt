@@ -318,7 +318,6 @@ internal fun AiEditScreenContent(
     // Leaving the result (refine, start over, saving) ends compare; zoom and focus stay.
     LaunchedEffect(hasPreview) { if (!hasPreview) { viewer.endCompare(); viewer.pinnedOriginal = false } }
 
-    if (!promptsPage) {
     BoxWithConstraints(
         Modifier.fillMaxSize().background(AiEditColors.Ground)
             // safeDrawing already includes IME; consume the union once.
@@ -565,7 +564,6 @@ internal fun AiEditScreenContent(
                     .testTag("atlas-ai-edit-toast"))
             LaunchedEffect(message) { kotlinx.coroutines.delay(4_000); actions.onToastShown() }
         }
-    }
     }
     extras.gate?.let { GateDialog(it, service, actions) }
     if (promptsPage) {
