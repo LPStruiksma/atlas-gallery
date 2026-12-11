@@ -14,6 +14,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +51,7 @@ internal fun HoldLeavingScreen(
     screen: Int,
     arrived: Boolean,
     modifier: Modifier = Modifier,
-    content: @Composable (screen: Int) -> Unit
+    content: @Composable (screen: Int, leaving: Boolean) -> Unit
 ) {
     var shown by remember { mutableIntStateOf(screen) }
     val holding = shown != screen
@@ -75,22 +80,42 @@ internal fun HoldLeavingScreen(
     }
     // One stable slot per screen, so the leaving screen keeps its composition (and its plan,
     // scroll and loaded tiles) while it is held: the same screen drawn at another call site
-    // would start from nothing and be blank itself (run 48817179291).
-    Box(modifier) {
+    // would start from nothing and be blank itself (run 48817179291). The leaving slot also
+    // keeps the size and screen position it had (the Pictures header sits inside the timeline
+    // but above the rows, so the body's bounds move with the switch; a new size would replan
+    // the timeline and blank it again, run 48823158318).
+    val density = LocalDensity.current
+    val slots = remember { FloatArray(HOLD_SCREENS * 4) }   // x, y, width, height per screen
+    val outer = remember { FloatArray(2) }
+    Box(modifier.onGloballyPositioned {
+        val p = it.positionInRoot()
+        outer[0] = p.x; outer[1] = p.y
+    }) {
         for (id in 0 until HOLD_SCREENS) key(id) {
             val leaving = holding && id == shown
             if (id == screen || leaving) {
-                Box(Modifier.fillMaxSize().zIndex(if (leaving) 1f else 0f)
-                    .then(if (!leaving) Modifier else Modifier
-                        .background(MaterialTheme.colorScheme.background)
-                        .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    awaitPointerEvent(PointerEventPass.Initial)
-                                        .changes.forEach { it.consume() }
-                                }
+                val slot = if (!leaving) Modifier.fillMaxSize().onGloballyPositioned {
+                    val p = it.positionInRoot()
+                    slots[id * 4] = p.x; slots[id * 4 + 1] = p.y
+                    slots[id * 4 + 2] = it.size.width.toFloat(); slots[id * 4 + 3] = it.size.height.toFloat()
+                } else Modifier
+                    .requiredSize(with(density) { slots[id * 4 + 2].toDp() },
+                        with(density) { slots[id * 4 + 3].toDp() })
+                    .graphicsLayer {
+                        translationX = slots[id * 4] - outer[0]
+                        translationY = slots[id * 4 + 1] - outer[1]
+                    }
+                    .zIndex(1f)
+                    .background(MaterialTheme.colorScheme.background)
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Initial)
+                                    .changes.forEach { it.consume() }
                             }
-                        })) { content(id) }
+                        }
+                    }
+                Box(slot) { content(id, leaving) }
             }
         }
     }

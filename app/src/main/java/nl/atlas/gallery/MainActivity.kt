@@ -5893,7 +5893,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             screen = if (originalProportions) 0 else if (timelineEnabled) 1 else 2,
                             arrived = if (originalProportions) ratioArrived
                                 else if (timelineEnabled) timelineDisplayed != null else true
-                        ) { shownScreen ->
+                        ) { shownScreen, leaving ->
                         if (shownScreen == 0) {
                             // Source-reference key avoids Compose's 150k List.equals
                             // inside G's remember(items)/LaunchedEffect(items).
@@ -6020,7 +6020,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             readGalleryMediaGrant(context) == grants
                                     }) else null,
                                     onDisplayedSlots = { timelineDisplayed = it },
-                                    header = if (headerScrollsWithGrid) ({
+                                    header = if (headerScrollsWithGrid || leaving) ({
                                         Box(Modifier.fillMaxWidth().background(DeepBg)) {
                                             val selecting = batchSelection
                                             // #556: the selection top bar takes the header's place.
