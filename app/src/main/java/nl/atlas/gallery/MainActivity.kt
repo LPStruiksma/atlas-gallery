@@ -4284,6 +4284,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     photoPeople = detailsPhotoPeople,
                     onOpenDetailsFolder = ::openDetailsFolder,
                     onOpenDetailsDay = ::openDetailsDay,
+                    onFileRenamed = { _, _ -> vm.refresh() },
                     onBack = { detailsLayers = detailsLayers.popDetailsLayer() })
             }
             is DetailsLayer.Person -> AtlasPhoneThemeLayer(phoneDark, darkBars = barsDark) {
@@ -4401,6 +4402,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             onViewerTimingUpdated = PerformanceSession::updateViewer,
             onOpenDetailsFolder = ::openDetailsFolder,
             onOpenDetailsDay = ::openDetailsDay,
+            onFileRenamed = { _, _ -> vm.refresh() },
             // Trash went through Android's own consent dialog; only RESULT_OK lands here.
             // Drop the photo from this viewer and show its neighbour, like Samsung does.
             onTrashed = { gone ->
