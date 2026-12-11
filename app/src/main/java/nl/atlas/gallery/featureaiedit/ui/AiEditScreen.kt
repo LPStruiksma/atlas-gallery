@@ -463,6 +463,10 @@ internal fun AiEditScreenContent(
                     Switch(checked = extras.improveEnabled, onCheckedChange = actions.onImproveToggle,
                         modifier = Modifier.testTag("atlas-ai-edit-improve-switch"))
                 }
+                Text("Sends only your prompt text to Gemini for a metered rewrite.",
+                    style = Secondary, color = AiEditColors.InkSecondary,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                        .testTag("atlas-ai-edit-improve-disclosure"))
             }
             if (!noService && extras.improveState !is PromptImproveUi.Idle) {
                 val improving = extras.improveState
