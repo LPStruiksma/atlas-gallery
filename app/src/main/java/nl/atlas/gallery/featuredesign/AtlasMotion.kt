@@ -85,6 +85,18 @@ object AtlasMotion {
     /** Rigid large: a sheet or a list re-placing its rows (Atlas choice, below the 350 ms layout settle). */
     const val RIGID_LARGE_MS = 250
 
+    /**
+     * FLOW-6 (#715): a sharper photo layer (the 2400 px base) fading in once
+     * over the opaque preview underneath, with [SineInOut70] (brief: ≤120 ms).
+     */
+    const val IMAGE_ARRIVAL_MS = 120
+
+    /**
+     * FLOW-6 (#715): a video's poster dissolving over its first live frame
+     * (VIEW:V17; Samsung's 200 ms viewer length, brief cap 350 ms), [SineInOut70].
+     */
+    const val VIDEO_FIRST_FRAME_MS = 200
+
     /** Quick fade in (brief: ≤150 ms). */
     const val QUICK_IN_MS = 150
 

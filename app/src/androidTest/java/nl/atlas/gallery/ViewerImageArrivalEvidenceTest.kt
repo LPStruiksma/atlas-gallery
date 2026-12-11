@@ -1,0 +1,405 @@
+package nl.atlas.gallery
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Shader
+import android.media.Image
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import coil3.SingletonImageLoader
+import coil3.memory.MemoryCache
+import kotlinx.coroutines.runBlocking
+import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import nl.atlas.gallery.featuredesign.AtlasMotion
+import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.captureWhole
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlin.math.abs
+
+/**
+ * FLOW-6 (#715): frame strips of image arrival in the real viewer, from a
+ * warmed grid tile (the photo the user just tapped) through the 800 px
+ * preview to the 2400 px base, frame by frame on the paused test clock, and
+ * a video's poster giving way to its first live frame. Each frame's photo
+ * area must stay lit (no blank or grey frame) and keep its Fit bounds R (no
+ * scale pop). Invented pictures only (gradient + grid, solid-colour video);
+ * no MediaStore, no user media. Strips and numbers go to the UI evidence and
+ * the ATLAS_FLOW6 log.
+ */
+@RunWith(AndroidJUnit4::class)
+class ViewerImageArrivalEvidenceTest {
+    private val rule = createComposeRule()
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(rule)
+
+    private class Frame(val ms: Long, val arrival: String, val bounds: Rect?, val lum: Double, var bitmap: Bitmap?)
+
+    @Test fun warmPhotoSharpensWithoutABlinkOrSizePopLight() = warmPhoto(dark = false)
+
+    @Test fun warmPhotoSharpensWithoutABlinkOrSizePopDark() = warmPhoto(dark = true)
+
+    private fun warmPhoto(dark: Boolean) {
+        val theme = if (dark) "dark" else "light"
+        for ((shape, w, h) in listOf(Triple("landscape", 4032, 3024), Triple("panorama", 6000, 1200))) {
+            val photo = syntheticPhoto("flow6-$shape", w, h)
+            val epoch = 1L
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val loader = SingletonImageLoader.get(context)
+            val memory = loader.memoryCache!!
+            memory.clear()
+            // The tapped grid tile is in memory, nothing else (as after a tap).
+            runBlocking { loader.execute(mediaPreviewRequest(context, photo, GRID_PIXELS, epoch)) }
+            check(memory[MemoryCache.Key(photo.presentationCacheKeyOrNull(GRID_PIXELS, epoch)!!)] != null) {
+                "grid tile not cached"
+            }
+            val frames = captureOpen(photo, epoch, dark)
+            val lit = frames.dropWhile { it.bounds == null }
+            assertTrue("$shape/$theme: the photo never appeared", lit.isNotEmpty())
+            val final = lit.last()
+            val arrivedAt = lit.indexOfFirst { it.arrival.isNotEmpty() }
+            assertTrue("$shape/$theme: the 2400 px base never arrived", arrivedAt >= 0)
+            assertEquals("$shape/$theme: a warm open dissolves the base over the preview",
+                "dissolve", lit[arrivedAt].arrival)
+            // P0: the borrowed tile is on screen within the first frames (the
+            // test clock's first frame may precede Coil's synchronous placeholder).
+            val blankLead = frames.size - lit.size
+            assertTrue("$shape/$theme: $blankLead blank frames before the photo showed", blankLead <= 2)
+            val fb = requireNotNull(final.bounds)
+            for (f in lit) {
+                val b = requireNotNull(f.bounds) { "$shape/$theme: blank frame at +${f.ms} ms after the photo showed" }
+                assertTrue("$shape/$theme: frame +${f.ms} ms dimmed to ${"%.1f".format(f.lum)} " +
+                    "(final ${"%.1f".format(final.lum)})", f.lum >= final.lum * 0.9)
+                assertTrue("$shape/$theme: frame +${f.ms} ms bounds $b differ from final $fb",
+                    abs(b.left - fb.left) <= 3 && abs(b.right - fb.right) <= 3 &&
+                        abs(b.top - fb.top) <= 3 && abs(b.bottom - fb.bottom) <= 3)
+            }
+            Log.i("ATLAS_FLOW6", "photo $shape $theme: ${frames.size} frames ($blankLead blank first), base arrived at " +
+                "+${lit[arrivedAt].ms} ms (${lit[arrivedAt].arrival}); per frame ms/arrival/bounds/lum: " +
+                frames.joinToString { "${it.ms}/${it.arrival.ifEmpty { "-" }}/${it.bounds?.toShortString()}/" +
+                    "%.1f".format(it.lum) })
+            // Strip: the frame before the base, each fade frame, and the settled frame.
+            val strip = (listOf(lit[(arrivedAt - 1).coerceAtLeast(0)]) +
+                lit.drop(arrivedAt).take(AtlasMotion.IMAGE_ARRIVAL_MS / 16 + 2) + listOf(final)).distinct()
+            saveStrip("flow6-715-photo-$shape-$theme", strip, fb)
+            frames.forEach { it.bitmap?.recycle() }
+        }
+    }
+
+    /** A cold open (nothing cached) never fades from black: the base cuts in once ready. */
+    @Test fun coldPhotoCutsInOnceReady() {
+        val photo = syntheticPhoto("flow6-cold", 4032, 3024)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        SingletonImageLoader.get(context).memoryCache!!.clear()
+        rule.setContent {
+            AtlasGalleryTheme(dark = true) {
+                CompositionLocalProvider(LocalGalleryPublicationEpoch provides 2L,
+                    LocalViewerInstantOpen provides false) {
+                    GalleryViewer(listOf(photo), photo.uri, onBack = {})
+                }
+            }
+        }
+        rule.mainClock.autoAdvance = true
+        rule.awaitThat("the cold page's 2400 px base arrived", 30_000L) {
+            !stamp(ViewerPhotoArrivalKey).isNullOrEmpty()
+        }
+        val arrival = stamp(ViewerPhotoArrivalKey) ?: ""
+        Log.i("ATLAS_FLOW6", "cold open arrival: '$arrival'")
+        assertTrue("cold open: expected a cut or a dissolve over the decoded preview, got '$arrival'",
+            arrival == "cut" || arrival == "dissolve")
+    }
+
+    /** V0-V4: the poster stays until the first live frame, then dissolves over it; never black between. */
+    @Test fun videoPosterDissolvesOverTheFirstLiveFrame() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File(context.cacheDir, "flow6-715-video.mp4")
+        encodeSolidVideo(file)
+        val video = MediaRecord(9715L, Uri.fromFile(file).toString(), "synthetic-flow6.mp4",
+            "DCIM/ATLAS-SYNTHETIC/", file.length(), 1_700_000_000_000L, isVideo = true)
+        rule.setContent {
+            AtlasGalleryTheme(dark = true) { GalleryViewer(listOf(video), video.uri, onBack = {}) }
+        }
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val shots = mutableListOf<Frame>()
+        val start = SystemClock.uptimeMillis()
+        var posterGoneAt = -1L
+        while (SystemClock.uptimeMillis() - start < 25_000L) {
+            val shot = automation.takeScreenshot() ?: continue
+            val copy = shot.copy(Bitmap.Config.ARGB_8888, false).also { shot.recycle() }
+            val ms = SystemClock.uptimeMillis() - start
+            shots += Frame(ms, "", photoBounds(copy), centreLum(copy), copy)
+            if (posterGoneAt < 0 && shots.size > 3 && rule.onAllNodes(posterMatcher, useUnmergedTree = true)
+                    .fetchSemanticsNodes().isEmpty() && shots.any { it.bounds != null }) posterGoneAt = ms
+            if (posterGoneAt >= 0 && ms - posterGoneAt > 600) break
+            // Keep pixels for the last 40 shots only (a full frame is ~10 MB).
+            shots.getOrNull(shots.size - 41)?.let { it.bitmap?.recycle(); it.bitmap = null }
+        }
+        assertTrue("the video's first frame never replaced the poster in 25 s", posterGoneAt >= 0)
+        val lit = shots.dropWhile { it.bounds == null }
+        val final = lit.last()
+        Log.i("ATLAS_FLOW6", "video: poster removed at +$posterGoneAt ms; per shot ms/bounds/lum: " +
+            lit.joinToString { "${it.ms}/${it.bounds?.toShortString()}/" + "%.1f".format(it.lum) })
+        for (f in lit) {
+            assertTrue("video: black frame at +${f.ms} ms after the poster showed (lum ${"%.1f".format(f.lum)}, " +
+                "final ${"%.1f".format(final.lum)})", f.bounds != null && f.lum >= final.lum * 0.6)
+        }
+        val around = lit.filter { it.ms >= posterGoneAt - AtlasMotion.VIDEO_FIRST_FRAME_MS - 250 }
+        saveStrip("flow6-715-video-dark", (around.take(9) + listOf(final)).distinct(), requireNotNull(final.bounds))
+        shots.forEach { it.bitmap?.recycle() }
+    }
+
+    private val posterMatcher = SemanticsMatcher("video first-frame poster") {
+        it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag) ==
+            "atlas-viewer-video-first-frame-poster"
+    }
+
+    private var shown by mutableStateOf<MediaRecord?>(null)
+    private var contentSet = false
+
+    /** Opens [photo] on the paused clock and grabs every frame until the base has settled. */
+    private fun captureOpen(photo: MediaRecord, epoch: Long, dark: Boolean): List<Frame> {
+        rule.mainClock.autoAdvance = false
+        if (!contentSet) {
+            contentSet = true
+            rule.setContent {
+                AtlasGalleryTheme(dark = dark) {
+                    CompositionLocalProvider(LocalGalleryPublicationEpoch provides epoch) {
+                        shown?.let { media ->
+                            androidx.compose.runtime.key(media.uri) {
+                                GalleryViewer(listOf(media), media.uri, onBack = {})
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // One frame with nothing open, so each open starts as a fresh viewer.
+        shown = null
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        shown = photo
+        val frames = mutableListOf<Frame>()
+        val deadline = SystemClock.uptimeMillis() + 30_000L
+        var settledFrames = 0
+        var ms = 0L
+        while (SystemClock.uptimeMillis() < deadline) {
+            rule.mainClock.advanceTimeByFrame()
+            ms += 16
+            val image = rule.onRoot().captureWhole().asAndroidBitmap()
+            val bitmap = image.copy(Bitmap.Config.ARGB_8888, false)
+            val arrival = stamp(ViewerPhotoArrivalKey) ?: ""
+            // Before the base arrives keep pixels for the first and latest frame only.
+            frames.lastOrNull()?.takeIf { frames.size > 1 && it.arrival.isEmpty() }
+                ?.let { it.bitmap?.recycle(); it.bitmap = null }
+            frames += Frame(ms, arrival, photoBounds(bitmap), centreLum(bitmap), bitmap)
+            if (arrival.isNotEmpty() && ++settledFrames > AtlasMotion.IMAGE_ARRIVAL_MS / 16 + 6) break
+        }
+        rule.mainClock.autoAdvance = true
+        check(frames.isNotEmpty())
+        return frames
+    }
+
+    private fun <T> stamp(key: SemanticsPropertyKey<T>): T? = rule.onAllNodes(
+        SemanticsMatcher("$key") { it.config.getOrNull(key) != null }).fetchSemanticsNodes()
+        .firstOrNull()?.config?.getOrNull(key)
+
+    /** The lit photo rectangle, walking out from the centre until the black ground; null when the centre is dark. */
+    private fun photoBounds(b: Bitmap): Rect? {
+        val cx = b.width / 2
+        val cy = b.height / 2
+        fun lit(x: Int, y: Int) = b.getPixel(x, y).let { Color.red(it) + Color.green(it) + Color.blue(it) > 45 }
+        if (!lit(cx, cy)) return null
+        fun walk(dx: Int, dy: Int): Int {
+            var x = cx
+            var y = cy
+            var dark = 0
+            while (x + dx in 0 until b.width && y + dy in 0 until b.height) {
+                x += dx; y += dy
+                if (lit(x, y)) dark = 0 else if (++dark >= 4) return if (dx != 0) x - 4 * dx else y - 4 * dy
+            }
+            return if (dx != 0) x else y
+        }
+        return Rect(walk(-1, 0), walk(0, -1), walk(1, 0), walk(0, 1))
+    }
+
+    /** Mean brightness (0-255) of the middle third of the screen. */
+    private fun centreLum(b: Bitmap): Double {
+        var sum = 0.0
+        var n = 0
+        for (y in b.height / 3 until b.height * 2 / 3 step 9) for (x in b.width / 3 until b.width * 2 / 3 step 9) {
+            val c = b.getPixel(x, y)
+            sum += (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000.0
+            n++
+        }
+        return sum / n
+    }
+
+    /** One 1080 px wide sheet: each frame cropped to the photo bounds, labelled with its time. */
+    private fun saveStrip(name: String, all: List<Frame>, bounds: Rect) {
+        val frames = all.filter { it.bitmap != null }
+        check(frames.isNotEmpty()) { "$name: no frame pixels kept" }
+        val crop = Rect(bounds).apply { inset(-24, -24) }
+        crop.intersect(0, 0, frames.first().bitmap!!.width, frames.first().bitmap!!.height)
+        val cols = 2
+        val cellW = 540
+        val cellH = (cellW * crop.height() / crop.width().toFloat()).toInt().coerceAtLeast(40) + 44
+        val rows = (frames.size + cols - 1) / cols
+        val sheet = Bitmap.createBitmap(cellW * cols, cellH * rows, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sheet)
+        canvas.drawColor(Color.rgb(24, 24, 28))
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 28f }
+        frames.forEachIndexed { i, f ->
+            val left = (i % cols) * cellW
+            val top = (i / cols) * cellH
+            canvas.drawBitmap(f.bitmap!!, crop, Rect(left, top + 44, left + cellW, top + cellH), null)
+            canvas.drawText("+${f.ms} ms ${f.arrival.ifEmpty { "" }} lum ${"%.0f".format(f.lum)}",
+                left + 12f, top + 32f, text)
+        }
+        val png = ByteArrayOutputStream().also { check(sheet.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        sheet.recycle()
+        writeUiEvidenceFile(uiEvidenceDisplayName("$name.png"), png.toByteArray())
+    }
+
+    private fun syntheticPhoto(name: String, w: Int, h: Int): MediaRecord {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File(context.cacheDir, "$name-${w}x$h.jpg")
+        if (!file.exists() || file.length() == 0L) {
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
+            val canvas = Canvas(bitmap)
+            val paint = Paint()
+            paint.shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(),
+                Color.rgb(60, 130, 210), Color.rgb(235, 175, 70), Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+            paint.shader = null
+            paint.color = Color.WHITE
+            paint.strokeWidth = 6f
+            for (x in 0 until w step 96) canvas.drawLine(x.toFloat(), 0f, x.toFloat(), h.toFloat(), paint)
+            for (y in 0 until h step 96) canvas.drawLine(0f, y.toFloat(), w.toFloat(), y.toFloat(), paint)
+            val partial = File(file.path + ".part")
+            partial.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            bitmap.recycle()
+            check(partial.renameTo(file))
+        }
+        return MediaRecord(name.hashCode().toLong() and 0xFFFFFFL, Uri.fromFile(file).toString(), "Synthetic $name",
+            "DCIM/", file.length(), 1_700_000_000_000L, isVideo = false,
+            modifiedAtSeconds = 1_700_000_000L, providerVersion = "synthetic-flow6",
+            generationModified = 1L, widthPixels = w, heightPixels = h)
+    }
+
+    /** 2 s of solid teal H.264 at 12 fps (poster and live frames look the same). */
+    private fun encodeSolidVideo(file: File) {
+        val width = 320
+        val height = 240
+        val fps = 12
+        val frameCount = 24
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
+        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+        format.setInteger(MediaFormat.KEY_BIT_RATE, 400_000)
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+        val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        val muxer = MediaMuxer(file.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        var encoderStarted = false
+        var muxerStarted = false
+        var track = -1
+        val info = MediaCodec.BufferInfo()
+        fun drain(expectEnd: Boolean) {
+            var attempts = 0
+            while (attempts++ < 500) {
+                when (val index = encoder.dequeueOutputBuffer(info, 20_000L)) {
+                    MediaCodec.INFO_TRY_AGAIN_LATER -> if (!expectEnd) return
+                    MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        track = muxer.addTrack(encoder.outputFormat)
+                        muxer.start()
+                        muxerStarted = true
+                    }
+                    else -> if (index >= 0) {
+                        val encoded = requireNotNull(encoder.getOutputBuffer(index))
+                        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
+                        if (info.size > 0) {
+                            check(muxerStarted && track >= 0)
+                            encoded.position(info.offset)
+                            encoded.limit(info.offset + info.size)
+                            muxer.writeSampleData(track, encoded, info)
+                        }
+                        val end = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                        encoder.releaseOutputBuffer(index, false)
+                        if (end) return
+                    }
+                }
+            }
+            error("Synthetic video encoder did not reach EOS")
+        }
+        try {
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            encoder.start()
+            encoderStarted = true
+            for (frame in 0 until frameCount) {
+                var slot = encoder.dequeueInputBuffer(100_000L)
+                while (slot < 0) {
+                    drain(false)
+                    slot = encoder.dequeueInputBuffer(100_000L)
+                }
+                requireNotNull(encoder.getInputImage(slot)).use { fillTeal(it) }
+                encoder.queueInputBuffer(slot, 0, width * height * 3 / 2, frame.toLong() * 1_000_000L / fps, 0)
+                drain(false)
+            }
+            var eos = encoder.dequeueInputBuffer(100_000L)
+            while (eos < 0) {
+                drain(false)
+                eos = encoder.dequeueInputBuffer(100_000L)
+            }
+            encoder.queueInputBuffer(eos, 0, 0, frameCount.toLong() * 1_000_000L / fps,
+                MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+            drain(true)
+        } finally {
+            if (muxerStarted) muxer.stop()
+            muxer.release()
+            if (encoderStarted) encoder.stop()
+            encoder.release()
+        }
+    }
+
+    /** YUV for a mid teal (about RGB 40, 170, 160). */
+    private fun fillTeal(image: Image) {
+        val values = listOf(125, 145, 80)
+        image.planes.forEachIndexed { index, plane ->
+            val columns = if (index == 0) image.width else image.width / 2
+            val rows = if (index == 0) image.height else image.height / 2
+            val buffer = plane.buffer
+            for (row in 0 until rows) for (column in 0 until columns) {
+                buffer.put(row * plane.rowStride + column * plane.pixelStride, values[index].toByte())
+            }
+        }
+    }
+
+    private companion object {
+        const val GRID_PIXELS = 352
+    }
+}
