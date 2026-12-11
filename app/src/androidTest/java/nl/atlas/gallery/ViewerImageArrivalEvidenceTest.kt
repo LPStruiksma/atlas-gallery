@@ -163,18 +163,28 @@ class ViewerImageArrivalEvidenceTest {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val shots = mutableListOf<Frame>()
         val start = SystemClock.uptimeMillis()
+        // Phases: the page's still poster (before the player mounts), the
+        // player's first-frame poster (V0-V3, tag below), then live (V4).
+        var posterSeenAt = -1L
         var posterGoneAt = -1L
         while (SystemClock.uptimeMillis() - start < 25_000L) {
             val shot = automation.takeScreenshot() ?: continue
             val copy = shot.copy(Bitmap.Config.ARGB_8888, false).also { shot.recycle() }
             val ms = SystemClock.uptimeMillis() - start
-            shots += Frame(ms, "", photoBounds(copy), centreLum(copy), copy)
-            if (posterGoneAt < 0 && shots.size > 3 && rule.onAllNodes(posterMatcher, useUnmergedTree = true)
-                    .fetchSemanticsNodes().isEmpty() && shots.any { it.bounds != null }) posterGoneAt = ms
+            val posterNode = rule.onAllNodes(posterMatcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            if (posterNode && posterSeenAt < 0) posterSeenAt = ms
+            if (!posterNode && posterSeenAt >= 0 && posterGoneAt < 0) posterGoneAt = ms
+            val phase = when {
+                posterSeenAt < 0 -> "still"
+                posterGoneAt < 0 -> "player-poster"
+                else -> "live"
+            }
+            shots += Frame(ms, phase, photoBounds(copy), centreLum(copy), copy)
             if (posterGoneAt >= 0 && ms - posterGoneAt > 600) break
             // Keep pixels for the last 40 shots only (a full frame is ~10 MB).
             shots.getOrNull(shots.size - 41)?.let { it.bitmap?.recycle(); it.bitmap = null }
         }
+        assertTrue("the player's first-frame poster never showed in 25 s", posterSeenAt >= 0)
         assertTrue("the video's first frame never replaced the poster in 25 s", posterGoneAt >= 0)
         // From the first frame showing the poster (a cold poster decode first
         // shows only the play icon on black, which is not this unit's arrival).
@@ -182,8 +192,9 @@ class ViewerImageArrivalEvidenceTest {
         val lit = shots.dropWhile { it.bounds == null || it.lum < finalLum * 0.6 }
         assertTrue("video: the poster never showed", lit.isNotEmpty())
         val final = lit.last()
-        Log.i("ATLAS_FLOW6", "video: poster removed at +$posterGoneAt ms; per shot ms/bounds/lum: " +
-            lit.joinToString { "${it.ms}/${it.bounds?.toShortString()}/" + "%.1f".format(it.lum) })
+        Log.i("ATLAS_FLOW6", "video: player poster from +$posterSeenAt ms, removed at +$posterGoneAt ms; " +
+            "per shot ms/phase/bounds/lum: " +
+            lit.joinToString { "${it.ms}/${it.arrival}/${it.bounds?.toShortString()}/" + "%.1f".format(it.lum) })
         for (f in lit) {
             assertTrue("video: black frame at +${f.ms} ms after the poster showed (lum ${"%.1f".format(f.lum)}, " +
                 "final ${"%.1f".format(final.lum)})", f.bounds != null && f.lum >= final.lum * 0.6)
