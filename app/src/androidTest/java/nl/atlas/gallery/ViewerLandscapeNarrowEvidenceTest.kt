@@ -216,7 +216,9 @@ class ViewerLandscapeNarrowEvidenceTest {
             android.util.Log.i("ATLAS_LAND1", "video top overflow bounds=" +
                 rule.onNodeWithTag("atlas-viewer-landscape-top-overflow").fetchSemanticsNode().boundsInRoot)
             saveUiEvidence("land-1-landscape-video-top-overflow.png")
-            h.menuReachable("atlas-viewer-landscape-top-overflow", "land-1-landscape-video-top-menu", menuTags,
+            h.menuReachable("atlas-viewer-landscape-top-overflow", "land-1-landscape-video-top-menu",
+                // A video has no Edit handoff: Favourite, Share and Trash are its actions.
+                menuTags.filterNot { it.endsWith("-edit") },
                 bySemantics = true)
         } finally {
             uri?.let { resolver.delete(it, null, null) }
