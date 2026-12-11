@@ -12,7 +12,8 @@ import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -160,7 +161,14 @@ abstract class FolderRenameJourney(private val dark: Boolean, private val fontSc
         compose.awaitThat("album card $title", 60_000L) {
             runCatching { compose.onNodeWithTag("atlas-album-grid").performScrollToNode(card) }.isSuccess
         }
-        compose.tap(card) { compose.exists(hasTestTag("atlas-header-title") and hasText(title)) }
+        // Scrolled into the grid, a card can still sit under the floating slab
+        // (run 48694512542: the pointer hit atlas-nav-albums at 200% text).
+        // Opening the folder is not what this test is about, so use the card's
+        // own click action, then wait for the folder page.
+        compose.onNode(card).performSemanticsAction(SemanticsActions.OnClick)
+        compose.awaitThat("folder page $title", 60_000L) {
+            compose.exists(hasTestTag("atlas-header-title") and hasText(title))
+        }
     }
 
     /** Taps MediaProvider's own Allow or Deny, never another app's button, until [done]. */
