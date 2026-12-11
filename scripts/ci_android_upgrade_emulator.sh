@@ -857,11 +857,11 @@ emulator_profile_1635() {
     sleep 2
   done
 }
-emulator_profile_1635
 # Run only after U4 unfiltered discovery, before any normal selected tests.
 keyboard_health_440 || exit 1
 # Register baseline on every shard, retaining the #1354 observer on shard 1.
 shard_args+=(-Pandroid.testInstrumentationRunnerArguments.listener="$LISTENER")
+emulator_profile_1635
 display_boundary_1354_start
 display_startup_1354 before-set
 s24_display_968 set

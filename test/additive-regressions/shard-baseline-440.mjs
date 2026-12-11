@@ -58,7 +58,7 @@ test('U4 partition preserves discovery, selected suites, and both listeners', ()
   assert.match(script, /^LISTENER=nl\.atlas\.gallery\.testkit\.AtlasRunListener$/m);
   assert.match(script, /shard_args\+=\(-Pandroid\.testInstrumentationRunnerArguments\.listener="\$LISTENER"\)/);
   assert.match(script, /\$LISTENER,nl\.atlas\.gallery\.ShardDisplayBoundaryListener/);
-  const discovery = script.indexOf('-e log true "$RUNNER"');
+  const discovery = script.indexOf('-e log true -e notAnnotation nl.atlas.gallery.MediaLocationProbeOnly "$RUNNER"');
   const healthCall = script.indexOf('keyboard_health_440 || exit 1');
   const suite = script.indexOf('gradle :app:connectedDebugAndroidTest');
   const dump = script.indexOf('adb logcat -d -v brief -s ATLAS_BASELINE:V ATLAS_DIAG:V');
