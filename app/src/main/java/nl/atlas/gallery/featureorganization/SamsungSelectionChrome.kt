@@ -139,6 +139,8 @@ data class SelectionMoreAction(val label: String, val testTag: String, val onCli
 /** ORG-2 (#1568): list actions that take the pill's direct place and never sit in More. */
 const val SELECTION_ADD_TO_ALBUM_TAG = "atlas-selection-add-to-album"
 const val SELECTION_REMOVE_FROM_ALBUM_TAG = "atlas-selection-remove-from-album"
+/** SELECT-P1 (#1747): a person page's extra action, first in More. */
+const val SELECTION_REMOVE_FROM_PERSON_TAG = "atlas-selection-remove-from-person"
 private val DIRECT_ONLY_TAGS = setOf(SELECTION_ADD_TO_ALBUM_TAG, SELECTION_REMOVE_FROM_ALBUM_TAG)
 
 /**
