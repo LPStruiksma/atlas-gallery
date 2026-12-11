@@ -4141,6 +4141,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 NativePersonAlbumRequest(person.person, person.name)))
         }
     }
+    fun popDetailsNav() {
+        detailsLayers = detailsLayers.popDetailsLayer()
+        if (navigation.value.depth > 0) navigation.value = reduceGalleryNavigation(
+            navigation.value, GalleryNavigationIntent.CommitBack(navigation.value.current)).navigation
+    }
     /** One layer of [detailsLayers]: an album-style page or a viewer. */
     @Composable
     fun DetailsLayerPage(layer: DetailsLayer, phoneDark: Boolean, barsDark: Boolean) {
@@ -4158,7 +4163,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     photoPeople = detailsPhotoPeople,
                     onOpenDetailsFolder = ::openDetailsFolder,
                     onOpenDetailsDay = ::openDetailsDay,
-                    onBack = { detailsLayers = detailsLayers.popDetailsLayer() })
+                    onBack = ::popDetailsNav)
             }
             is DetailsLayer.Person -> AtlasPhoneThemeLayer(phoneDark, darkBars = barsDark) {
                 Box(Modifier.fillMaxSize().background(DeepBg)
@@ -4172,7 +4177,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         sorted = sorted,
                         gridState = rememberLazyGridState(),
                         catalogueEpoch = viewerAccessEpoch,
-                        onBack = { detailsLayers = detailsLayers.popDetailsLayer() },
+                        onBack = ::popDetailsNav,
                         onOpen = { items, record -> openPhoto(items, record) },
                         onRetarget = { detailsLayers = detailsLayers.retargetTopPerson(it) }
                     )
@@ -4199,7 +4204,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         .testTag("atlas-details-layer-day")) {
                         AtlasGalleryHeader(
                             title = parts.month, subtitle = parts.year,
-                            onBack = { detailsLayers = detailsLayers.popDetailsLayer() },
+                            onBack = ::popDetailsNav,
                             backDescription = "Back")
                         AtlasDayLede(parts.number, parts.weekday,
                             if (dayItems == null) "Loading…" else detailsDayCountLine(items),
@@ -4231,7 +4236,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             subtitle = if (loaded == null) "Loading…" else
                                 NumberFormat.getIntegerInstance().format(items.size) +
                                     (if (items.size == 1) " item" else " items"),
-                            onBack = { detailsLayers = detailsLayers.popDetailsLayer() },
+                            onBack = ::popDetailsNav,
                             backDescription = "Back")
                         AtlasFeatureGrid(
                             items = items, state = gridState, busy = loaded == null,
@@ -4406,9 +4411,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 // a layer's own Back (a viewer's Details, a person page's
                 // selection) still wins while it is active.
                 BackHandler {
-                    detailsLayers = detailsLayers.popDetailsLayer()
-                    if (navigation.value.depth > 0) navigation.value = reduceGalleryNavigation(
-                        navigation.value, GalleryNavigationIntent.CommitBack(navigation.value.current)).navigation
+                    popDetailsNav()
                 }
                 val barsDark = layers.detailsBarsDark(phoneDark)
                 layers.forEachIndexed { index, layer ->
