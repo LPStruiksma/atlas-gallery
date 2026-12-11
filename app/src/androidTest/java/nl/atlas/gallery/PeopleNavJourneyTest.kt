@@ -209,7 +209,9 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
     private fun wholeNames(): List<String> = wholeTiles().mapNotNull(::nameOf)
 
     private fun openPerson() {
-        val name = checkNotNull(wholeNames().firstOrNull()) { "no whole person tile in the list" }
+        // A tile composed just past the viewport can report a stale position, so the one to tap is the
+        // first whole tile by name (names ascend down the list), which is always drawn on screen.
+        val name = checkNotNull(wholeNames().minOrNull()) { "no whole person tile in the list" }
         compose.tap(hasTestTag("atlas-native-person-album") and
             hasContentDescription(name, substring = true))
         compose.waitForNode(hasTestTag("atlas-person-page"), WAIT_MS, useUnmergedTree = true)
