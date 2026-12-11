@@ -858,6 +858,7 @@ strictmode_baseline_417() {
 lapis_cold_start_splash_986() {
   local pkg=nl.atlas.gallery remote=/data/local/tmp/atlas-ui-evidence
   local original density theme night launch frame start_out start_pid selected note
+  local diag_file diag_pid
   local launch_failed=0 splash_failed=0
 
   adb install -r "$NEW" >/dev/null
@@ -942,10 +943,19 @@ cx, cy, radius, white = w // 2, h // 2, w // 6, 0
 for y in range(cy - radius, cy + radius, 6):
     for x in range(cx - radius, cx + radius, 6):
         white += near(rgb(x, y), (255, 255, 255))
-glyphs, band = 0, int(48 * density)
-for y in range(h - band, h, 2):
-    for x in range(0, w, 2): glyphs += min(rgb(x, y)) >= 190
-print(f"lapis={lapis}/{samples} white={white} nav_glyphs={glyphs}")
+# #997: Preserve the full nav-band pixel distribution; the starting window may
+# use dark glyphs even though the app requests light glyphs in its theme.
+from collections import Counter
+band = int(48 * density)
+colours = Counter(rgb(x, y) for y in range(h - band, h, 2) for x in range(0, w, 2))
+glyphs = sum(count for colour, count in colours.items() if min(colour) >= 190)
+nav_lapis = sum(count for colour, count in colours.items() if near(colour, (38, 57, 201)))
+nav_dark = sum(count for colour, count in colours.items() if max(colour) < 110)
+nav_mid = sum(colours.values()) - glyphs - nav_lapis - nav_dark
+top = ",".join("#%02X%02X%02X:%d" % (*colour, count) for colour, count in colours.most_common(6))
+print(f"lapis={lapis}/{samples} white={white} nav_dark={nav_dark} "
+      f"nav_lapis={nav_lapis} nav_mid={nav_mid} nav_light={glyphs} "
+      f"nav_top6={top} nav_glyphs={glyphs}")
 # Blocking: the splash is present (Lapis field + white mark). Nav-bar glyph contrast is reported
 # separately and is non-blocking until #997 is fixed (decision on #995, 2026-11-22).
 raise SystemExit(0 if lapis * 10 >= samples * 7 and white > 20 else 1)
@@ -962,6 +972,21 @@ PY
       start_out="/tmp/atlas-lapis-$theme-$launch-start.txt"
       adb shell am start -W -n "$pkg/.MainActivity" >"$start_out" 2>&1 &
       start_pid=$!
+      # Capture window flags during the actual launch, not after Activity takeover.
+      # Keep the entire raw output, command failures and API/navigation-mode data
+      # in the shard artifact. The asynchronous probe must not replace screenshot
+      # capture or turn its observational failures into an app test verdict.
+      diag_file="ui-evidence/diag-997-splash-$theme-$launch.txt"
+      mkdir -p ui-evidence
+      printf 'U2 #997 theme=%s launch=%s/3 density=%s\n' "$theme" "$launch" "$density" > "$diag_file"
+      (
+        diag_full_1110 "$diag_file" "window state during cold start" adb shell dumpsys window
+        diag_full_1110 "$diag_file" "navigation_mode" adb shell settings get secure navigation_mode
+        diag_full_1110 "$diag_file" "navigation overlay list" adb shell cmd overlay list
+        diag_full_1110 "$diag_file" "system night mode" adb shell cmd uimode night
+        diag_full_1110 "$diag_file" "Android API" adb shell getprop ro.build.version.sdk
+      ) &
+      diag_pid=$!
       mkdir -p "/tmp/atlas-lapis-$theme-$launch"
       # Capture immediately and concurrently with am start -W while the platform owns the window.
       for frame in $(seq 1 16); do
@@ -969,9 +994,17 @@ PY
       done
       launch_failed=0
       wait "$start_pid" || launch_failed=1
+      wait "$diag_pid" || true
       if [[ "$launch_failed" == 0 ]] && ! grep -Fq 'Status: ok' "$start_out"; then launch_failed=1; fi
+      {
+        echo "===== am start -W (exit_failed=$launch_failed) ====="
+        cat "$start_out"
+        echo "===== selected frame will be recorded below ====="
+      } >> "$diag_file"
       selected=
+      note=
       frame_notes=
+
       if [[ "$launch_failed" == 0 ]]; then
         for frame in $(seq 1 16); do
           frame="/tmp/atlas-lapis-$theme-$launch/$frame.png"
@@ -979,6 +1012,11 @@ PY
           frame_notes+=" ${frame##*/}:[${note:-unreadable}]"
         done
       fi
+      {
+        printf 'selected_frame=%s metrics=%s\n' "${selected:-none}" "${note:-none}"
+        printf 'rejected_frames=%s\n' "${frame_notes:-none}"
+      } >> "$diag_file"
+      echo "U2 #997 raw window/navigation diagnostic: $diag_file"
       if [[ -n "$selected" ]]; then
         echo "PASS: U2 splash $theme launch $launch/3 ($note)"
         nav_glyphs="${note##*nav_glyphs=}"
@@ -988,6 +1026,7 @@ PY
           echo "::warning::U2 NAV-CONTRAST $theme launch $launch/3: FAIL (nav_glyphs=${nav_glyphs:-?} < 40 near-white pixels in the nav band; non-blocking, #997)"
         fi
         adb push "$selected" "$remote/IMG_20010101_000000_lapis656-splash-$theme.png" >/dev/null
+        adb push "$selected" "$remote/IMG_20010101_000000_lapis997-nav-$theme-$launch.png" >/dev/null
       else
         echo "FAIL: U2 splash $theme launch $launch/3 (no qualifying frame; am-start status=$launch_failed)"
         echo "U2 splash $theme launch $launch frames (capture order):$frame_notes"
@@ -1354,6 +1393,15 @@ if [[ "$run_upgrade" == "1" && "${ATLAS_SYNTHETIC_MISMATCH:-0}" != "1" ]]; then
   adb install -r "$NEW"
   adb install -r "$TEST"
   run_perf_a1_cached_frame
+  # #1195: SystemUI overlay must not change in the shared connected suite.
+  # The isolated test verifies its original navigation mode is restored.
+  gesture1195_out=/tmp/atlas-declutter-gesture1195.txt
+  adb shell am instrument -w -r -e class nl.atlas.gallery.DeclutterGesture1195Test "$RUNNER" \
+    > "$gesture1195_out" 2>&1 || true
+  cat "$gesture1195_out"
+  if ! grep -Fq 'OK (1 test)' "$gesture1195_out"; then
+    echo "::error::#1195 isolated edge Back journey failed"; exit 1
+  fi
 fi
 
 # #31: the two real-process People/visual/grid/Albums phases cannot run in

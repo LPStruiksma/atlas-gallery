@@ -3517,7 +3517,11 @@ class FaceIndexStore(
      * keyframes); faces reviewed NOT_A_FACE are left out. Empty while revoked,
      * superseded, at another revision or not yet processed.
      */
-    fun photoFaces(epoch: String, key: String, revision: String): List<IndexedPhotoFace> =
+    fun photoFaces(
+        epoch: String, key: String, revision: String,
+        /** #1802: a video's faces are stored per keyframe (frame_ms set). */
+        includeVideoFrames: Boolean = false
+    ): List<IndexedPhotoFace> =
         authorizedEmbeddingRead(epoch, emptyList()) { db, version ->
             val published = clusterGenerationClean(db)
             db.rawQuery("""SELECT f.face_uid,f.l,f.t,f.r,f.b,m.anchor_uid,p.person_key,n.name,
@@ -3533,9 +3537,10 @@ class FaceIndexStore(
                 LEFT JOIN people_matched pm ON pm.face_uid=f.face_uid
                 LEFT JOIN people_names mn ON mn.person_key=pm.person_key
                 LEFT JOIN face_reviews r ON r.media_key=f.media_key AND r.ordinal=f.ordinal
-                WHERE f.media_key=? AND f.frame_ms IS NULL
+                WHERE f.media_key=? AND (f.frame_ms IS NULL OR ?='1')
                     AND (r.decision IS NULL OR r.decision<>'NOT_A_FACE')
-                ORDER BY f.ordinal""", arrayOf(revision, version, key)).use { c ->
+                ORDER BY f.ordinal""", arrayOf(revision, version, key,
+                    if (includeVideoFrames) "1" else "0")).use { c ->
                 buildList {
                     while (c.moveToNext()) {
                         // #580: a face grouping showed under a named person on
@@ -3553,5 +3558,18 @@ class FaceIndexStore(
                     }
                 }
             }
+        }
+
+    /**
+     * #1802: whether the face scan has looked at this medium at [revision]
+     * (processed or failed). False while it is queued, running or not in the
+     * catalogue yet, so Details can say "People not checked yet" instead of
+     * showing nothing. Null when the scope is not readable.
+     */
+    fun mediaChecked(epoch: String, key: String, revision: String): Boolean? =
+        authorizedEmbeddingRead<Boolean?>(epoch, null) { db, _ ->
+            db.rawQuery("""SELECT 1 FROM catalog WHERE media_key=? AND revision=?
+                AND state IN ('processed','failed') LIMIT 1""", arrayOf(key, revision))
+                .use { it.moveToFirst() }
         }
 }

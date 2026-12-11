@@ -3,6 +3,7 @@ package nl.atlas.gallery.featuredesign
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +52,8 @@ internal fun CollectionsLanding(
     hiddenCount: Int? = null,
     onOpenHidden: (() -> Unit)? = null,
     onRequestAccess: (() -> Unit)? = null,
+    albumsState: CollectionSourceState = CollectionSourceState.READY,
+    peopleState: CollectionSourceState = CollectionSourceState.READY,
     preview: @Composable (MediaRecord, Modifier) -> Unit
 ) {
     Column(modifier.fillMaxSize().testTag("atlas-collections-landing")) {
@@ -92,10 +95,14 @@ internal fun CollectionsLanding(
                     }
                 }
                 when (load) {
-                    CollectionLoad.LOADING -> item {
-                        Text("Loading collections…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(vertical = 12.dp))
+                    CollectionLoad.LOADING -> {
+                        item {
+                            Text("Loading collections…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(vertical = 12.dp))
+                        }
+                        // A source that already failed says so while another still loads.
+                        sourceLines(albumsState, peopleState, failedOnly = true, onRetry)
                     }
                     CollectionLoad.FAILED -> item {
                         Column {
@@ -105,7 +112,9 @@ internal fun CollectionsLanding(
                         }
                     }
                     CollectionLoad.READY -> {
-                        if (members.isEmpty()) item {
+                        val settled = albumsState == CollectionSourceState.READY &&
+                            peopleState == CollectionSourceState.READY
+                        if (members.isEmpty() && settled) item {
                             Text("No named collections available",
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(vertical = 12.dp))
@@ -121,6 +130,8 @@ internal fun CollectionsLanding(
                                 preview = preview
                             )
                         }
+                        // COLL-LOAD-1 (#1798): a late or failed source speaks for itself only.
+                        sourceLines(albumsState, peopleState, failedOnly = false, onRetry)
                     }
                 }
             }
@@ -156,6 +167,43 @@ internal fun CollectionsLanding(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+        }
+    }
+}
+
+/**
+ * One quiet line per source that is not ready: "Loading people…" while it
+ * loads, "People could not load" with Retry when it failed. Never a page-wide
+ * message for one source.
+ */
+private fun LazyListScope.sourceLines(
+    albums: CollectionSourceState,
+    people: CollectionSourceState,
+    failedOnly: Boolean,
+    onRetry: () -> Unit
+) {
+    listOf("albums" to albums, "people" to people).forEach { (source, state) ->
+        if (state == CollectionSourceState.READY) return@forEach
+        if (failedOnly && state != CollectionSourceState.FAILED) return@forEach
+        val noun = if (source == "albums") "Albums" else "People"
+        item(key = "collections-source-$source") {
+            if (state == CollectionSourceState.FAILED) {
+                Row(Modifier.fillMaxWidth().testTag("atlas-collections-source-failed-$source"),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("$noun could not load",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f))
+                    TextButton(onClick = onRetry,
+                        modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)) {
+                        Text("Retry")
+                    }
+                }
+            } else {
+                Text("Loading ${noun.lowercase()}…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(vertical = 12.dp)
+                        .testTag("atlas-collections-source-loading-$source"))
             }
         }
     }
