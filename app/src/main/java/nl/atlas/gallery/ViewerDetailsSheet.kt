@@ -144,7 +144,8 @@ internal fun ViewerDetailsContent(
     /** Only the settled full-screen details evidence surface needs the top inset. */
     fullScreen: Boolean = false,
     /** #1653 rev 2: the date headline opens that day; null keeps it plain text. */
-    onOpenDay: ((MediaRecord) -> Unit)? = null
+    onOpenDay: ((MediaRecord) -> Unit)? = null,
+    onRename: ((MediaRecord) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val dimensionsReader = LocalViewerDimensionsReader.current
@@ -243,7 +244,9 @@ internal fun ViewerDetailsContent(
                 }
                 Spacer(Modifier.height(16.dp))
             }
-            ViewerDetailRow("Name", facts.filename, actionsEnabled, ::copyValue)
+            ViewerDetailRow("Name", facts.filename, actionsEnabled, ::copyValue,
+                onOpen = if (actionsEnabled && onRename != null) { { onRename(media) } } else null,
+                openLabel = "Rename file", openTag = "atlas-details-rename-file")
             if (aiEdit?.editedWithAi == true) ViewerAiEditedRow()
             aiEdit?.group?.let { group ->
                 if (group.originalUri == media.uri) {
@@ -332,7 +335,8 @@ internal fun ViewerDetailsSurface(
     actionsEnabled: Boolean = true,
     onOpenFolder: ((MediaRecord) -> Unit)? = null,
     fullScreen: Boolean = false,
-    onOpenDay: ((MediaRecord) -> Unit)? = null
+    onOpenDay: ((MediaRecord) -> Unit)? = null,
+    onRename: ((MediaRecord) -> Unit)? = null
 ) {
     MaterialTheme(colorScheme = darkGalleryColors, typography = MaterialTheme.typography,
         shapes = MaterialTheme.shapes) {
@@ -343,7 +347,7 @@ internal fun ViewerDetailsSurface(
                     modifier = Modifier.graphicsLayer { alpha = contentAlpha() }
                         .testTag("atlas-details-content"),
                     actionsEnabled = actionsEnabled, onOpenFolder = onOpenFolder,
-                    fullScreen = fullScreen, onOpenDay = onOpenDay)
+                    fullScreen = fullScreen, onOpenDay = onOpenDay, onRename = onRename)
             }
         }
     }
