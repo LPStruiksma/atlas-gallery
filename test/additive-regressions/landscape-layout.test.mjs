@@ -29,6 +29,14 @@ test("LAND-1: landscape viewer has one measured bottom control band, no elevated
   assert.match(viewer, /atlas-filmstrip-ring/);
   assert.match(viewer, /transportWidth = if/);
   assert.match(viewer, /availableBandWidth = \(maxWidth - 16\.dp\)/);
+  // One measured geometry budget must govern both filmstrip and video transport.
+  // A minimum 48 dp play target cannot disappear behind the slab on narrow windows.
+  assert.match(viewer, /val availableBandWidth = \(maxWidth - 16\\.dp\)/);
+  assert.match(viewer, /val videoMinimum = if \(landscapeChrome && current\\.isVideo\) VIEWER_TARGET/);
+  assert.match(viewer, /val transportWidth = if \(landscapeChrome && current\\.isVideo\)/);
+  assert.match(viewer, /useTopLandscapeOverflow = landscapeChrome && actionCount > 0 && !showBandSlab/);
+  assert.match(viewer, /Modifier\\.align\\(Alignment\\.TopEnd\\)/);
+
   assert.match(viewer, /availableBandWidth - actualSlabWidth - actualActionGap/);
   assert.match(viewer, /val compactActions = landscapeChrome/);
   assert.match(viewer, /val videoMinimum = if \(landscapeChrome && current\.isVideo\) VIEWER_TARGET/);
