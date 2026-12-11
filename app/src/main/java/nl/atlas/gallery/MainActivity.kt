@@ -183,7 +183,6 @@ import nl.atlas.gallery.featuredesign.LocalAtlasDark
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.ReadOnlyComposable
 import nl.atlas.gallery.featuregrid.HoldLeavingScreen
-import nl.atlas.gallery.featuregrid.rememberHoldState
 import nl.atlas.gallery.featuregrid.AtlasFeatureGrid
 import nl.atlas.gallery.featuregrid.awaitReadyUnlessUserDrags
 import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
@@ -5631,14 +5630,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
             // #514/#506: on the Photos grid the header is drawn over the grid and
             // scrolls away with it (Samsung); the grid then uses the full height.
-            // #1836: the Pictures body being switched (timeline <-> rows) is held by this state;
-            // a held timeline keeps its own header and the rows' header waits, so the two never
-            // draw at once and the held body keeps its size.
-            val photosScreen = if (originalProportions) 0 else if (timelineEnabled) 1 else 2
-            val photosHold = rememberHoldState(photosScreen)
-            val headerScrollsWithGrid = photosControls && !settingsOpen && !statusOpen &&
-                ((timelineEnabled && !originalProportions) ||
-                    (photosHold.holding(photosScreen) && photosHold.shown == 1))
+            val headerScrollsWithGrid = photosControls && timelineEnabled && !originalProportions &&
+                !settingsOpen && !statusOpen
             // #644: Search is one field with its own ⋮ (Samsung), no title bar.
             val searchOwnsTop = tab == 3 && personFilter == null && !statusOpen && !settingsOpen
             if (((tab != 1 && tab != 2) || personFilter != null || statusOpen || settingsOpen) &&
@@ -5897,11 +5890,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             timelineEnabled
                         // #1836: the leaving layout stays drawn until the arriving one can draw.
                         HoldLeavingScreen(
-                            state = photosHold,
-                            screen = photosScreen,
+                            screen = if (originalProportions) 0 else if (timelineEnabled) 1 else 2,
                             arrived = if (originalProportions) ratioArrived
                                 else if (timelineEnabled) timelineDisplayed != null else true
-                        ) { shownScreen ->
+                        ) { shownScreen, leaving ->
                         if (shownScreen == 0) {
                             // Source-reference key avoids Compose's 150k List.equals
                             // inside G's remember(items)/LaunchedEffect(items).
@@ -5992,6 +5984,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 )
                             }
                         } else if (shownScreen == 1) {
+                            // #1836: a held timeline keeps the header it was drawn with.
+                            val hostHeaderScrolls = headerScrollsWithGrid
+                            @Suppress("NAME_SHADOWING")
+                            val headerScrollsWithGrid = hostHeaderScrolls || leaving
                             // The timeline's own publication key fences stale
                             // plans. Keep this composable mounted across deltas
                             // so it can preserve the visible media scroll anchor.

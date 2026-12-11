@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
@@ -47,32 +46,20 @@ import kotlinx.coroutines.withContext
  * whether that screen has a layout ready to draw. [content] draws the screen
  * it is given.
  */
-@Stable
-internal class HoldState(initial: Int) {
-    /** The screen last shown at rest; differs from the wanted screen while one is held. */
-    var shown by mutableIntStateOf(initial)
-
-    fun holding(screen: Int) = shown != screen
-}
-
-@Composable
-internal fun rememberHoldState(screen: Int) = remember { HoldState(screen) }
-
 @Composable
 internal fun HoldLeavingScreen(
-    state: HoldState,
     screen: Int,
     arrived: Boolean,
     modifier: Modifier = Modifier,
-    content: @Composable (screen: Int) -> Unit
+    content: @Composable (screen: Int, leaving: Boolean) -> Unit
 ) {
-    val shown = state.shown
-    val holding = state.holding(screen)
+    var shown by remember { mutableIntStateOf(screen) }
+    val holding = shown != screen
     // Tiles load a moment after their layout is ready (run 48798725925, two blank frames
     // after the swap): wait for one tile to draw after the switch.
     val baseline = remember(screen) { PhotoDrawSignal.count }
     LaunchedEffect(screen, arrived) {
-        if (state.shown == screen) return@LaunchedEffect
+        if (shown == screen) return@LaunchedEffect
         val start = android.os.SystemClock.uptimeMillis()
         android.util.Log.i("ATLAS_HOLD", "#1836 holding $shown -> $screen arrived=$arrived " +
             "photos=${PhotoDrawSignal.count} baseline=$baseline")
@@ -89,7 +76,7 @@ internal fun HoldLeavingScreen(
         android.util.Log.i("ATLAS_HOLD", "#1836 release -> $screen arrived=$arrived " +
             "photos=${PhotoDrawSignal.count} baseline=$baseline " +
             "after=${android.os.SystemClock.uptimeMillis() - start}ms")
-        state.shown = screen
+        shown = screen
     }
     // One stable slot per screen, so the leaving screen keeps its composition (and its plan,
     // scroll and loaded tiles) while it is held: the same screen drawn at another call site
@@ -128,7 +115,7 @@ internal fun HoldLeavingScreen(
                             }
                         }
                     }
-                Box(slot) { content(id) }
+                Box(slot) { content(id, leaving) }
             }
         }
     }
