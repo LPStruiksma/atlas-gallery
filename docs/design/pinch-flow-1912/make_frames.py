@@ -11,7 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "out"); os.makedirs(OUT, exist_ok=True)
 DP = 3; W, H = 1080, 2340
 TOP, BOTTOM = 96 * DP, 84 * DP       # page header and bottom bar heights
-GAP = 3 * DP; DAYGAP = 2 * DP; PAD = 3 * DP
+GAP = 2 * DP; DAYGAP = 2 * DP; PAD = 2 * DP
 BG = (0, 0, 0); FG = (236, 236, 240); LAPIS = (52, 86, 214); SURF = (22, 26, 44)
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 FB = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
@@ -90,7 +90,7 @@ def layout(level):
             y += math.ceil(len(items) / cols) * (side + g) + 8 * DP
     _cache[level] = (rects, heads); return rects, heads
 
-def draw_layer(level, anchor, focus, anchor_rect_now, alpha, canvas):
+def draw_layer(level, anchor, focus, anchor_rect_now, alpha, canvas, head_alpha=None):
     """Draw [level] posed so its anchor rect lands on anchor_rect_now (FLOW-1 poseOnto)."""
     rects, heads = layout(level)
     ax, ay, aw, ah, _ = rects[anchor]
@@ -100,7 +100,7 @@ def draw_layer(level, anchor, focus, anchor_rect_now, alpha, canvas):
     f = font(int(15 * DP * min(1.0, max(0.6, s))), True)
     for (hy, hh, text) in heads:
         y = oy + hy * s
-        if TOP - 60 < y < H - BOTTOM: dr.text((ox + 10 * DP * s, y + hh * s * 0.3), text, fill=FG + (255,), font=f)
+        if TOP - 60 < y < H - BOTTOM: dr.text((ox + 10 * DP * s, y + hh * s * 0.3), text, fill=FG + (int(255 * (1 if head_alpha is None else head_alpha / max(alpha, 1e-3))),), font=f)
     for idx, (x, y, w, h, keep) in rects.items():
         X, Y, Wd, Hd = ox + x * s, oy + y * s, w * s, h * s
         if Y > H - BOTTOM or Y + Hd < TOP or X > W or X + Wd < 0 or Wd < 2: continue
@@ -130,11 +130,13 @@ def phone(lo, hi, t, anchor, focus, caption):
     e = ease(t)
     order = [(lo, 1 - e), (hi, e)] if e >= 0.5 else [(hi, e), (lo, 1 - e)]
     for lv, a in order:
-        if a > 0.01: draw_layer(lv, anchor, focus, now, a, c)
+        # leaving layer's headers fade over the first half of the step (calmer than double headers)
+        ha = min(a, max(0.0, 1 - 2 * e)) if lv == lo else min(a, max(0.0, 2 * e - 1))
+        if a > 0.01: draw_layer(lv, anchor, focus, now, a, c, head_alpha=ha)
     dr = ImageDraw.Draw(c)
     dr.rounded_rectangle([now[0] - 6, now[1] - 6, now[0] + now[2] + 6, now[1] + now[3] + 6], 10, outline=LAPIS + (255,), width=6)
-    for dx in (-1, 1):
-        fx = now[0] + now[2] / 2 + dx * max(now[2], 120) * 0.7
+    for dx in (-1, 1):  # fingers stay where they are; only the ring travels
+        fx = focus[0] + dx * 110
         dr.ellipse([fx - 30, focus[1] - 30, fx + 30, focus[1] + 30], outline=(255, 255, 255, 200), width=5)
     dr.rectangle([0, 0, W, TOP], fill=BG + (255,))
     dr.text((14 * DP, 40 * DP), "Pictures", fill=FG + (255,), font=font(26 * DP, True))
@@ -144,24 +146,29 @@ def phone(lo, hi, t, anchor, focus, caption):
     return c.convert("RGB"), caption
 
 def sheet(lo, hi, anchor, name, note, ts=(0, 0.4, 0.6, 1.0)):
-    focus = (W * 0.42, TOP + (H - TOP - BOTTOM) * 0.45)
+    x, y, w, h, _ = layout(lo)[0][anchor]
+    focus = (x + w / 2, TOP + (H - TOP - BOTTOM) * 0.45)  # pinch starts on the anchor photo
     phones = [phone(lo, hi, t, anchor, focus, f"{LEVELS[lo]} → {LEVELS[hi]}  ·  {int(t*100)} %") for t in ts]
     sc = 0.36; pw, ph = int(W * sc), int(H * sc); m = 30
-    sh = Image.new("RGB", (m + len(phones) * (pw + m), ph + 230), (245, 245, 247)); dr = ImageDraw.Draw(sh)
+    sh = Image.new("RGB", (m + len(phones) * (pw + m), ph + 260), (245, 245, 247)); dr = ImageDraw.Draw(sh)
     dr.text((m, 14), f"PINCH-FLOW-1 #1912 · {LEVELS[lo]} ↔ {LEVELS[hi]}", fill=(10, 10, 20), font=font(34, True))
     for n, (p, cap) in enumerate(phones):
         x = m + n * (pw + m); sh.paste(p.resize((pw, ph)), (x, 66))
         dr.text((x, 66 + ph + 10), cap, fill=(30, 30, 40), font=font(22, True))
     y = 66 + ph + 50
+    note = [p for l in note for p in ([l[:l.index('. Leaving')+1], l[l.index('. Leaving')+2:]] if '. Leaving' in l else [l])]
     for line in note: dr.text((m, y), line, fill=(40, 40, 50), font=font(20)); y += 28
     sh.save(os.path.join(OUT, name + ".png"))
 
 ANCHOR = 1100
-common = "Ring = photo under the fingers (same photo in both layers). Circles = finger contacts. Leaving layer fades out, entering fades in (sine), both posed on the anchor."
+common = "Ring = the pinched photo (same photo in both layers). Circles = fingers, held still. Vertical: photo stays in the fingers' row; horizontal: it glides to its column. Leaving layer fades out, entering fades in (sine), both posed on the anchor."
 sheet(0, 1, ANCHOR, "a-1up-to-3", [common, "Real shapes on both sides: no crop. Day headers ride with their layer; page header and bottom bar stay still."])
 sheet(1, 2, ANCHOR, "b-3-to-4", [common, "Day rows re-justify: same day, more photos per row. No re-plan cut, no black border."])
 sheet(2, 3, ANCHOR, "c-4-to-7", [common, "Real-shape rows → 7 squares: leaving keeps shapes, entering is square-cropped. No per-tile shape morph in this unit."])
 sheet(3, 4, ANCHOR, "d-7-to-12", [common, "Day headers → month headers. This is where today's route cuts through 'Arranging original proportions…' (removed)."])
 sheet(4, 5, ANCHOR, "e-12-to-28", [common, "Month → year (already crossfades on main, FLOW-1). Tiles must show photos (PINCH-FLOW-2 #1913)."])
+# edge-column anchor at 12 month (pre-merge proof case asked by preflight)
+_r = layout(4)[0]; EDGE = next(i for i in range(900, N) if _r[i][0] < PAD + 1)
+sheet(4, 5, EDGE, "g-12-to-28-edge", [common, "Anchor starts in the left edge column at 12: it glides to its column at 28, never off screen, no jump."])
 sheet(1, 2, ANCHOR, "f-revert-15", [common, "Release at 15 %: below the 0.2 rule, settles back to ~3 rows in ≤350 ms on the same photo."], ts=(0, 0.15, 0.08, 0))
 print("ok", sorted(os.listdir(OUT)))
