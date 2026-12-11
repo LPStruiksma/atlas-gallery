@@ -26,8 +26,12 @@ internal sealed interface DetailsLayer {
     /** A person from the People row: that person's page. */
     data class Person(val request: NativePersonAlbumRequest) : DetailsLayer
 
-    /** A photo opened from a layer below, shown in its own viewer. */
-    data class Photo(val items: List<MediaRecord>, val uri: String) : DetailsLayer
+    /**
+     * A photo opened from a layer below, shown in its own viewer. With
+     * [sameSpot] the items are the visits to one spot (SAME-SPOT #1774): that
+     * viewer is labelled "Same spot" and never offers a further same-spot set.
+     */
+    data class Photo(val items: List<MediaRecord>, val uri: String, val sameSpot: Boolean = false) : DetailsLayer
 }
 
 /** Back from the top layer. */

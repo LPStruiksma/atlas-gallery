@@ -113,6 +113,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.request.CachePolicy
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.*
+import nl.atlas.gallery.featureplaces.SameSpotResult
+import nl.atlas.gallery.featureplaces.sameSpotQuietly
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
@@ -165,6 +167,7 @@ fun GalleryViewer(
     timingProbe: ViewerTimingProbe? = null,
     onEdit: ((MediaRecord) -> Boolean)? = null,
     onAiEdit: ((MediaRecord) -> Unit)? = null,
+    onPrint: ((MediaRecord) -> Unit)? = null,
     // Optional immutable catalogue-scoped return anchor. Keep onBack LAST
     // so all existing GalleryViewer(items, uri) { ... } callers retain meaning.
     onExitSettledUri: ((String) -> Unit)? = null,
@@ -187,14 +190,23 @@ fun GalleryViewer(
     // BENCH-2 (#573): who handed us these items. EXTERNAL/SECURE hide every
     // library or write action; SECURE also drops Details (lock-screen review).
     access: ViewerAccess = ViewerAccess.LIBRARY,
+    // HIDE-1 (#585): More → Hide (or Unhide when [hiddenMode]); null hides it.
+    // Only a stored key changes; the file is never touched. Library access only.
+    onHideToggle: ((MediaRecord) -> Unit)? = null,
+    hiddenMode: Boolean = false,
     motionProbe: ViewerFilmstripMotionProbe? = null,
     onPrepareSettledUri: ((String) -> Unit)? = null,
     returnRevealUri: String? = null,
     onCommitGestureFrame: ((String, Rect?) -> Unit)? = null,
     onViewerTimingUpdated: (() -> Unit)? = null,
+    onFocusedUriChanged: ((String) -> Unit)? = null,
     onOpenDetailsFolder: ((MediaRecord) -> Unit)? = null,
     /** #1653 rev 2: the Details date headline opens that day (library viewers only). */
     onOpenDetailsDay: ((MediaRecord) -> Unit)? = null,
+    /** SAME-SPOT (#1774): earlier visits at this photo's spot; null hides it. */
+    sameSpot: ViewerSameSpot? = null,
+    /** SAME-SPOT (#1774): a quiet two-line label beside Back ("Same spot", "August 2019"). */
+    topLabel: ((MediaRecord) -> Pair<String, String>?)? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -203,10 +215,11 @@ fun GalleryViewer(
     // until the next library refresh brings fresh isFavorite values.
     val favouriteOverrides = remember { mutableStateMapOf<String, Boolean>() }
     key(CatalogSourceKey(items), startUri) {
-        GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onExitSettledUri,
+        GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onPrint, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
-            favouriteOverrides, photoPeople, swapPerson, access, motionProbe, onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
-            onOpenDetailsFolder, onOpenDetailsDay, onBack)
+            favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
+            onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
+            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, sameSpot, topLabel, onBack)
     }
 }
 
@@ -217,6 +230,7 @@ private fun GalleryViewerSnapshot(
     timingProbe: ViewerTimingProbe?,
     onEdit: ((MediaRecord) -> Boolean)?,
     onAiEdit: ((MediaRecord) -> Unit)?,
+    onPrint: ((MediaRecord) -> Unit)?,
     onExitSettledUri: ((String) -> Unit)?,
     faceSearch: ViewerFaceSearch?,
     faceHighlights: Map<String, List<IndexedFaceBox>>,
@@ -227,13 +241,18 @@ private fun GalleryViewerSnapshot(
     photoPeople: ViewerPhotoPeople?,
     swapPerson: ViewerSwapPerson?,
     access: ViewerAccess,
+    onHideToggle: ((MediaRecord) -> Unit)?,
+    hiddenMode: Boolean,
     motionProbe: ViewerFilmstripMotionProbe?,
     onPrepareSettledUri: ((String) -> Unit)?,
     returnRevealUri: String?,
     onCommitGestureFrame: ((String, Rect?) -> Unit)?,
     onViewerTimingUpdated: (() -> Unit)?,
+    onFocusedUriChanged: ((String) -> Unit)?,
     onOpenDetailsFolder: ((MediaRecord) -> Unit)?,
     onOpenDetailsDay: ((MediaRecord) -> Unit)?,
+    sameSpot: ViewerSameSpot?,
+    topLabel: ((MediaRecord) -> Pair<String, String>?)?,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -249,6 +268,7 @@ private fun GalleryViewerSnapshot(
     val start = entry.initialPage
     val pagerState = rememberPagerState(initialPage = start, pageCount = { items.size })
     val latestExitCallback by rememberUpdatedState(onExitSettledUri)
+    val latestFocusCallback by rememberUpdatedState(onFocusedUriChanged)
     val latestBackCallback by rememberUpdatedState(onBack)
     val latestFaceSearch by rememberUpdatedState(faceSearch)
     // Catalog generations compare by reference: rememberUpdatedState uses
@@ -567,6 +587,7 @@ private fun GalleryViewerSnapshot(
     // PERF-3 (#124): true until the pager first leaves the page it opened on.
     var onEntryPage by remember(CatalogSourceKey(items)) { mutableStateOf(true) }
     LaunchedEffect(pagerState.currentPage) {
+        latestFocusCallback?.invoke(items[pagerState.currentPage.coerceIn(items.indices)].uri)
         if (pagerState.currentPage != start) onEntryPage = false
         timingProbe?.pageEntered(pagerState.currentPage)
         onViewerTimingUpdated?.invoke()
@@ -1116,17 +1137,34 @@ private fun GalleryViewerSnapshot(
         // lookup or rebuild the pills on every frame. Details resolves the
         // photo the held scrub overlay shows at tap time instead.
         val current = items[pagerState.currentPage.coerceIn(items.indices)]
+        // SAME-SPOT (#1774): earlier visits at this photo's spot, asked off
+        // main once the page settles and again whenever more positions are known.
+        val sameSpotAnswer by produceState<SameSpotResult?>(null, current.uri, sameSpot) {
+            val port = sameSpot ?: return@produceState
+            if (current.isVideo) return@produceState
+            port.revision.collectLatest {
+                value = sameSpotQuietly { port.find(current) }
+            }
+        }
+        // Details shows the answer known when it opened and never inserts it later.
+        val detailsSameSpot = remember(detailsShownMedia) {
+            sameSpotAnswer?.takeIf { it.currentUri == detailsShownMedia?.uri }
+        }
+        val topLabelText = topLabel?.invoke(current)
+        val largeChromeText = LocalDensity.current.fontScale > 1.3f
         // While Details is on screen the photo and its facts own the screen,
         // as in Samsung Gallery; the chrome fades out with the same 200 ms.
         AnimatedVisibility(chromeVisible && !detailsShown, Modifier.align(Alignment.TopCenter)
             .graphicsLayer { alpha = exitBackdropAlpha() },
-            enter = CHROME_ENTER, exit = CHROME_EXIT) { Row(
+            enter = CHROME_ENTER, exit = CHROME_EXIT) { Column(
             Modifier.fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(AtlasTokens.Colors.Viewer.ChromeScrimTop, Color.Transparent)))
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(
                     WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(horizontal = 12.dp, vertical = 8.dp)
-                .testTag("atlas-viewer-top-chrome"),
+                .testTag("atlas-viewer-top-chrome")
+        ) { Row(
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // BRAND-V01 (#785): top chrome is plain white glyphs on the black
@@ -1134,6 +1172,9 @@ private fun GalleryViewerSnapshot(
             IconButton(onClick = ::returnToGallery, modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-back")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBackIos, access.backDescription,
                     tint = Color.White, modifier = Modifier.padding(start = 6.dp))
+            }
+            if (topLabelText != null && !largeChromeText) {
+                ViewerTopLabel(topLabelText, Modifier.padding(start = 4.dp).weight(1f, fill = false))
             }
             Spacer(Modifier.weight(1f))
             val showFindPerson = faceSearch != null && !current.isVideo && run {
@@ -1170,8 +1211,16 @@ private fun GalleryViewerSnapshot(
                     Icon(Icons.Outlined.ImageSearch, "Find similar", tint = Color.White)
                 }
                 // AI Edit is inside the viewer overflow, never another permanent pencil.
-                if (onAiEdit != null && !current.isVideo &&
-                    PhotoEditorHandoff.eligible(current)) Box {
+                // Printing is an explicit platform handoff from the existing viewer menu;
+                // the overflow must not disappear merely because AI Edit is unavailable.
+                val aiEditShown = onAiEdit != null && !current.isVideo &&
+                    PhotoEditorHandoff.eligible(current)
+                // BRAND-V01 (#785): a video shows no More; videos hide from selection.
+                val hideShown = onHideToggle != null && access == ViewerAccess.LIBRARY &&
+                    !current.isVideo
+                val printShown = onPrint != null && access == ViewerAccess.LIBRARY &&
+                    !current.isVideo
+                if (aiEditShown || hideShown || printShown) Box {
                     IconButton(onClick = { aiEditMenuOpen = true },
                         modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-more")) {
                         Icon(Icons.Filled.MoreVert, "More photo actions", tint = Color.White)
@@ -1183,11 +1232,11 @@ private fun GalleryViewerSnapshot(
                         shape = RoundedCornerShape(VIEWER_MENU_RADIUS),
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.testTag("atlas-viewer-more-menu")) {
-                        DropdownMenuItem(
+                        if (aiEditShown && onAiEdit != null) DropdownMenuItem(
                             text = { Text("AI Edit") },
                             modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
                                 .testTag("atlas-viewer-ai-edit"),
-                            onClick = { aiEditMenuOpen = false; onAiEdit(current) })
+                            onClick = { aiEditMenuOpen = false; onAiEdit?.invoke(current) })
                         // IDS-11 (#478): directly under AI Edit, only for a supported
                         // still image (hidden, never greyed out, until that is known).
                         val swapPort = swapPerson
@@ -1195,11 +1244,22 @@ private fun GalleryViewerSnapshot(
                             value = false
                             value = swapPort?.eligible?.invoke(current) == true
                         }
-                        if (swapPort != null && swapOk) DropdownMenuItem(
+                        if (aiEditShown && swapPort != null && swapOk) DropdownMenuItem(
                             text = { Text("Swap person") },
                             modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
                                 .testTag("atlas-viewer-swap-person"),
                             onClick = { aiEditMenuOpen = false; swapPort.open(current) })
+                        if (printShown && onPrint != null)
+                            DropdownMenuItem(
+                                text = { Text("Print") },
+                                modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
+                                    .testTag("atlas-viewer-print"),
+                                onClick = { aiEditMenuOpen = false; onPrint(current) })
+                        if (hideShown && onHideToggle != null) DropdownMenuItem(
+                            text = { Text(if (hiddenMode) "Unhide" else "Hide") },
+                            modifier = Modifier.heightIn(min = VIEWER_MENU_ROW).testTag(
+                                if (hiddenMode) "atlas-viewer-unhide" else "atlas-viewer-hide"),
+                            onClick = { aiEditMenuOpen = false; onHideToggle(current) })
                     }
                 }
                 if (access.details) IconButton(
@@ -1209,6 +1269,11 @@ private fun GalleryViewerSnapshot(
                     Icon(Icons.Outlined.Info, "Photo or video details", tint = Color.White)
                 }
             }
+        }
+        // At large text the label moves below the buttons so they never collide.
+        if (topLabelText != null && largeChromeText) {
+            ViewerTopLabel(topLabelText, Modifier.padding(start = 8.dp, top = 4.dp))
+        }
         } }
         AnimatedVisibility(chromeVisible && !detailsShown, Modifier.align(Alignment.BottomCenter)
             .graphicsLayer { alpha = exitBackdropAlpha() },
@@ -1220,6 +1285,14 @@ private fun GalleryViewerSnapshot(
                 .testTag("atlas-viewer-bottom-chrome"),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // SAME-SPOT (#1774): one more line of this chrome, above the strip.
+            // Gone from the first frame of a zoom, and with the chrome itself.
+            sameSpotAnswer?.takeIf {
+                it.currentUri == current.uri && zoomAllowsPaging && access == ViewerAccess.LIBRARY
+            }?.let { spot ->
+                SameSpotChromeRow(spot, onOpenDetails = ::openDetails,
+                    onOpenVisit = { visit -> sameSpot?.openVisit(spot, visit) })
+            }
             // #573: one caller-granted item has no strip (never a lone filmstrip tile).
             // VIDEO-V2 (#961): a lone video still gets its frame strip (no tiles).
             val loneVideoStrip = !(access == ViewerAccess.LIBRARY || items.size > 1) && current.isVideo
@@ -1460,7 +1533,10 @@ private fun GalleryViewerSnapshot(
                 contentAlpha = { viewerDetailsContentAlpha(detailsProgress.floatValue) },
                 actionsEnabled = access == ViewerAccess.LIBRARY,
                 onOpenFolder = if (access == ViewerAccess.LIBRARY) onOpenDetailsFolder else null,
-                onOpenDay = if (access == ViewerAccess.LIBRARY) onOpenDetailsDay else null
+                onOpenDay = if (access == ViewerAccess.LIBRARY) onOpenDetailsDay else null,
+                sameSpot = detailsSameSpot,
+                onOpenSameSpotVisit = sameSpot?.takeIf { access == ViewerAccess.LIBRARY }
+                    ?.let { port -> { result, visit -> port.openVisit(result, visit) } }
             )
         }
         // Registered after the viewer's own Back, so it wins while shown.
@@ -3844,5 +3920,17 @@ private fun FaceHighlightOverlay(boxes: List<IndexedFaceBox>, image: IntSize) {
             drawRoundRect(AtlasTokens.Colors.Viewer.SelectionAccent, topLeft = r.topLeft, size = r.size,
                 cornerRadius = CornerRadius(stroke * 2), style = Stroke(width = stroke))
         }
+    }
+}
+
+/** SAME-SPOT (#1774): "Same spot" over the visit's month, white and ink-secondary. */
+@Composable
+private fun ViewerTopLabel(label: Pair<String, String>, modifier: Modifier = Modifier) {
+    Column(modifier.semantics(mergeDescendants = true) {}.testTag("atlas-viewer-top-label")) {
+        Text(label.first, color = Color.White, maxLines = 2,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
+        Text(label.second, color = AtlasTokens.Colors.Dark.InkSecondary, maxLines = 2,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp))
     }
 }
