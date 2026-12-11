@@ -97,7 +97,8 @@ class FalCatalog(
         FalModel.CATALOG.firstOrNull { it.endpoint == endpoint }?.let { builtIn ->
             val cached = cachedList(File(dir, LIST_FILE), fresh = false)
             return if (cached != null && cached.none { it.endpoint == endpoint })
-                FalResolution.Unavailable("fal no longer lists $endpoint") else FalResolution.Found(builtIn)
+                FalResolution.Unavailable("fal no longer lists $endpoint").also { diagnostics(it.reason) }
+            else FalResolution.Found(builtIn)
         }
         if (!ENDPOINT.matches(endpoint)) return FalResolution.Unavailable("Not a fal endpoint id: $endpoint")
         val file = File(dir, SCHEMA_PREFIX + endpoint.replace('/', '_') + ".json")
@@ -107,19 +108,19 @@ class FalCatalog(
         } catch (e: Exception) {
             diagnostics("model description for $endpoint failed: ${e.javaClass.name}: ${e.message}")
             if (file.isFile) file.readText()
-            else return FalResolution.Unavailable("Could not load $endpoint from fal: ${e.message}")
+            else return FalResolution.Unavailable("Could not load $endpoint from fal: " + shown(e.message))
         }
         return try { parseFound(endpoint, body) }
         catch (e: Exception) {
             diagnostics("model description for $endpoint is not usable: ${e.javaClass.name}: ${e.message}")
-            FalResolution.Unavailable("Could not read fal's description of $endpoint: ${e.message}")
+            FalResolution.Unavailable("Could not read fal's description of $endpoint: " + shown(e.message))
         }
     }
 
     private fun parseFound(endpoint: String, body: String): FalResolution {
         val models = HostedJson.parse(body).obj()?.get("models").arr() ?: error("Missing models array")
         val entry = models.mapNotNull { it.obj() }.firstOrNull { it["endpoint_id"].str() == endpoint }
-            ?: return FalResolution.Unavailable("fal does not list $endpoint")
+            ?: return FalResolution.Unavailable("fal does not list $endpoint").also { diagnostics(it.reason) }
         val label = entry["metadata"].obj()?.get("display_name").str() ?: endpoint
         return when (val parsed = parseModel(endpoint, label, entry["openapi"].obj())) {
             is Parsed.Ok -> FalResolution.Found(parsed.model)
@@ -146,6 +147,12 @@ class FalCatalog(
         }
     }
 
+    /** Display copy only; [diagnostics] always received the whole text (the transport bounds a body at 64 KB). */
+    private fun shown(text: String?): String {
+        val t = text ?: return "no message"
+        return if (t.length <= SHOWN_MAX) t else t.take(SHOWN_MAX) + " …[truncated at $SHOWN_MAX of ${t.length} characters; full text in the diagnostics log]"
+    }
+
     private fun write(file: File, text: String) {
         try {
             file.parentFile?.mkdirs()
@@ -168,7 +175,7 @@ class FalCatalog(
             is EditHttpResult.Success -> result.bytes.toString(Charsets.UTF_8)
             is EditHttpResult.Failed ->
                 error("fal model search failed: ${result.code} status=${result.status} body=" +
-                    result.errorBody.toString(Charsets.UTF_8).take(2_000))
+                    result.errorBody.toString(Charsets.UTF_8))
             EditHttpResult.Cancelled -> error("cancelled")
         }
     }
@@ -274,6 +281,7 @@ class FalCatalog(
         private const val SCHEMA_PREFIX = "model-"
         private const val CACHE_MS = 24 * 60 * 60 * 1000L
         private const val MAX_PAGES = 10
+        private const val SHOWN_MAX = 500
         private val ENDPOINT = Regex("[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*){1,4}")
         private fun builtIns() = FalModel.CATALOG.map { FalListing(it.endpoint, it.displayName, true) }
     }

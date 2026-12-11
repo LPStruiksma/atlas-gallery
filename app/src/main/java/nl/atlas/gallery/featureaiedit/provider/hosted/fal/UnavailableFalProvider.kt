@@ -6,11 +6,17 @@ import nl.atlas.gallery.featureaiedit.provider.*
 class UnavailableFalProvider(private val endpoint: String, private val reason: String) : ImageEditProvider {
     override val id: String = "fal:$endpoint"
     override val displayName: String = "fal.ai · $endpoint (unavailable)"
+    /**
+     * Deliberately plannable (non-empty formats, real pixel bounds): a request must get past
+     * output planning and admission so [submit] can report the specific reason, instead of the
+     * editor showing a generic failure. Nothing is ever sent.
+     */
     override fun capabilities(): ProviderCapabilities = ProviderCapabilities(
-        supportsInstructionEdit = false, supportsMaskEdit = false, maxReferences = 0,
+        supportsInstructionEdit = true, supportsMaskEdit = false, maxReferences = 0,
         maxCandidates = 1, supportsMultiTurn = false, supportsSeed = false,
-        maxInputPixels = 1, maxOutputPixels = 1, aspectRange = null,
-        inputFormats = emptySet(), outputFormats = emptySet(),
+        maxInputPixels = 2048L * 2048L, maxOutputPixels = 2048L * 2048L, aspectRange = null,
+        inputFormats = setOf(ImageFormat.PNG, ImageFormat.JPEG),
+        outputFormats = setOf(ImageFormat.PNG, ImageFormat.JPEG),
         supportsAsync = false, supportsStreaming = false
     )
     override fun submit(request: ImageEditRequest): EditJob = object : EditJob {

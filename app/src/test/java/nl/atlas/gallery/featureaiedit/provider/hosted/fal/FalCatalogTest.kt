@@ -195,4 +195,20 @@ class FalCatalogTest {
         assertEquals(FalResolution.Unavailable("fal no longer lists fal-ai/flux-pro/kontext"),
             catalog.resolve("fal-ai/flux-pro/kontext"))
     }
+
+    @Test fun longErrorBodyIsKeptWholeInDiagnosticsAndMarkedWhenShortened() = withDir { dir ->
+        val diag = ArrayList<String>()
+        val big = "x".repeat(5_000)
+        val r = FalCatalog(dir, FakeFal {
+            EditHttpResult.Failed(nl.atlas.gallery.featureaiedit.network.FailureCode.SERVER, true, 500, big.toByteArray())
+        }, diagnostics = diag::add).resolve("acme/long") as FalResolution.Unavailable
+        assertTrue(diag.single().contains(big))
+        assertTrue(r.reason.contains("truncated at 500 of") && r.reason.contains("diagnostics log"))
+    }
+
+    @Test fun absenceIsLoggedWithItsReason() = withDir { dir ->
+        val diag = ArrayList<String>()
+        FalCatalog(dir, FakeFal { ok("""{"models":[],"has_more":false}""") }, diagnostics = diag::add).resolve("acme/gone")
+        assertEquals(listOf("fal does not list acme/gone"), diag)
+    }
 }

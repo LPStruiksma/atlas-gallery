@@ -53,6 +53,8 @@ class ProviderRegistryTest {
         val provider = ProviderRegistry.FAL_RUNTIME.create(fal, inputs)
         assertEquals("fal:acme/not-cached", provider.id)
         assertTrue(provider.displayName.contains("unavailable"))
+        // The editor must be able to plan a request, so submit() reports the specific reason.
+        org.junit.Assert.assertNotNull(nl.atlas.gallery.featureaiedit.engine.OutputPlanner.plan(4000, 3000, provider.capabilities()))
         dir.deleteRecursively()
     }
 
