@@ -51,7 +51,8 @@ internal fun AiEditPromptsPage(
         color = MaterialTheme.colorScheme.background
     ) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            AtlasPageHeader(title = "Prompts", variant = AtlasHeaderVariant.Page, onNavigate = onBack)
+            AtlasPageHeader(title = "Prompts", variant = AtlasHeaderVariant.Page, onNavigate = onBack,
+                navigateModifier = Modifier.testTag("atlas-ai-edit-prompts-back"))
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
