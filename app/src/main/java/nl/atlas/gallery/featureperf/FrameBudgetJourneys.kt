@@ -454,9 +454,11 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
     private class FrameRecorder(private val act: Activity) {
         private val window: Window = act.window
         private val thread = HandlerThread("atlas-speed-test-frames")
-        private val totals = ArrayList<Double>()
-        private val deadlines = ArrayList<Double>()
+        private lateinit var handler: Handler
+        /** Every reported frame since [begin], by its intended vsync; touched only on [thread]. */
+        private val samples = ArrayList<FrameSample>()
         @Volatile private var lastFrameAt = 0L
+        @Volatile private var beginNs = Long.MAX_VALUE
         @Volatile var measuring = false
 
         private val fallbackDeadlineMs: Double = run {
@@ -468,17 +470,21 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
         private val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
             lastFrameAt = SystemClock.uptimeMillis()
             // The first frame after a window change includes layout of the whole tree.
-            if (!measuring || metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) return@OnFrameMetricsAvailableListener
+            if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) return@OnFrameMetricsAvailableListener
+            val vsync = metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP)
+            // Cheap early drop; the window in end() is what decides.
+            if (vsync < beginNs) return@OnFrameMetricsAvailableListener
             val total = metrics.getMetric(FrameMetrics.TOTAL_DURATION) / 1_000_000.0
             val deadline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
                 metrics.getMetric(FrameMetrics.DEADLINE) / 1_000_000.0 else fallbackDeadlineMs
-            synchronized(totals) { totals += total; deadlines += deadline }
+            samples += FrameSample(vsync, total, deadline)
         }
 
         fun attach() {
             thread.start()
+            handler = Handler(thread.looper)
             lastFrameAt = SystemClock.uptimeMillis()
-            window.addOnFrameMetricsAvailableListener(listener, Handler(thread.looper))
+            window.addOnFrameMetricsAvailableListener(listener, handler)
         }
 
         fun detach() {
@@ -487,16 +493,42 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
             thread.quitSafely()
         }
 
-        fun begin() {
-            synchronized(totals) { totals.clear(); deadlines.clear() }
+        /**
+         * Opens the window at now (System.nanoTime, the FrameMetrics vsync
+         * clock). A frame is in the journey by when its vsync was intended,
+         * not by when its metrics arrive: a setup frame reported after this
+         * call stays out, wherever the callback lands.
+         */
+        suspend fun begin() {
+            val at = System.nanoTime()
+            onMetricsThread { samples.clear(); beginNs = at }
             lastFrameAt = SystemClock.uptimeMillis()
             measuring = true
         }
 
-        fun end(): Pair<DoubleArray, DoubleArray> {
+        /**
+         * Closes the window at now, then waits for every metrics callback
+         * already queued on the metrics thread (the caller has waited for a
+         * still screen first, so the journey's frames have been rendered), and
+         * keeps the frames whose vsync falls inside [begin, end].
+         */
+        suspend fun end(): Pair<DoubleArray, DoubleArray> {
+            val at = System.nanoTime()
             measuring = false
-            return synchronized(totals) { totals.toDoubleArray() to deadlines.toDoubleArray() }
+            val picked = onMetricsThread {
+                val inside = FrameSample.window(samples, beginNs, at)
+                beginNs = Long.MAX_VALUE
+                samples.clear()
+                inside
+            }
+            return picked.map { it.totalMs }.toDoubleArray() to picked.map { it.deadlineMs }.toDoubleArray()
         }
+
+        /** Runs [block] on the metrics thread after the callbacks queued before it. */
+        private suspend fun <T> onMetricsThread(block: () -> T): T =
+            kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                handler.post { cont.resumeWith(runCatching(block)) }
+            }
 
         /** True once no frame has been drawn for [ms]: the movement has settled. */
         fun quietFor(ms: Long) = SystemClock.uptimeMillis() - lastFrameAt >= ms

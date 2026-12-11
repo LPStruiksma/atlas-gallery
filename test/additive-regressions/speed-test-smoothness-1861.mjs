@@ -21,6 +21,9 @@ test("journeys are measured with platform FrameMetrics, never while recording th
   assert.match(journeys, /addOnFrameMetricsAvailableListener/);
   assert.match(journeys, /FrameMetrics\.DEADLINE/);
   assert.match(journeys, /FrameMetrics\.TOTAL_DURATION/);
+  // Review on 03753d4: a frame belongs to a journey by its intended vsync, after a drained callback boundary.
+  assert.match(journeys, /FrameMetrics\.INTENDED_VSYNC_TIMESTAMP/);
+  assert.match(journeys, /FrameSample\.window\(samples, beginNs, at\)/);
   assert.doesNotMatch(journeys, /executeShellCommand|"screenrecord|MediaProjectionManager/);
 });
 

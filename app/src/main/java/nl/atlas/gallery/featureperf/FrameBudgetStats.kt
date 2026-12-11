@@ -70,3 +70,15 @@ internal data class FrameStats(
                 if (s.overBudget) " · over the ${BUDGET_PCT.toInt()} % budget" else ""
     }
 }
+
+/** One reported frame: its intended vsync (System.nanoTime clock), duration and deadline. */
+internal data class FrameSample(val vsyncNs: Long, val totalMs: Double, val deadlineMs: Double) {
+    companion object {
+        /**
+         * The frames of a journey: those whose intended vsync falls in
+         * [beginNs, endNs], whatever order or time their metrics arrived in.
+         */
+        fun window(samples: List<FrameSample>, beginNs: Long, endNs: Long): List<FrameSample> =
+            samples.filter { it.vsyncNs in beginNs..endNs }.sortedBy { it.vsyncNs }
+    }
+}

@@ -87,4 +87,21 @@ class FrameStatsTest {
         assertEquals(listOf("feel_grid_fling", "feel_grid_pinch", "feel_viewer_swipe", "feel_details",
             "feel_filmstrip"), SpeedTestSteps.feelSteps)
     }
+
+    @Test fun journeyWindowIsByVsyncNotByArrival() {
+        // Delivered in this order: a setup frame that arrives after begin, the journey frames
+        // out of order, and a frame from after end that arrives before the snapshot.
+        val delivered = listOf(
+            FrameSample(vsyncNs = 900, totalMs = 50.0, deadlineMs = 8.3),   // setup frame, reported late
+            FrameSample(vsyncNs = 1_200, totalMs = 7.0, deadlineMs = 8.3),
+            FrameSample(vsyncNs = 1_100, totalMs = 6.0, deadlineMs = 8.3),  // arrives after a later frame
+            FrameSample(vsyncNs = 2_000, totalMs = 12.0, deadlineMs = 8.3), // the last journey frame, on the edge
+            FrameSample(vsyncNs = 2_100, totalMs = 40.0, deadlineMs = 8.3)  // after end
+        )
+        val inside = FrameSample.window(delivered, beginNs = 1_000, endNs = 2_000)
+        assertEquals(listOf(1_100L, 1_200L, 2_000L), inside.map { it.vsyncNs })
+        val s = FrameStats.of(inside.map { it.totalMs }.toDoubleArray(), inside.map { it.deadlineMs }.toDoubleArray())!!
+        assertEquals(3, s.frames)
+        assertEquals(1, s.jankyFrames)
+    }
 }
