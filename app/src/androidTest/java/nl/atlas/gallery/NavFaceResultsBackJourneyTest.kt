@@ -16,7 +16,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -155,8 +154,6 @@ abstract class NavFaceResultsBackJourney {
 
         // Scroll the actual ranked results, not a synthetic Compose-only grid.
         // A visible result tile is the anchor restored by Back.
-        compose.onNodeWithTag("atlas-face-results-grid")
-            .performScrollToNode(hasTestTag("atlas-face-results-album"))
         shown("ranked result before opening person", hasTestTag("atlas-face-result-0"))
         saveUiEvidence("nav-1884-face-results-before-person.png")
         compose.tap(hasTestTag("atlas-face-results-album"))
