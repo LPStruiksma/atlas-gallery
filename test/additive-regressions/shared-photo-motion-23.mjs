@@ -94,6 +94,9 @@ test("FLOW-3 committed measured return exposes the grid without altering drag re
   assert.match(main, /viewerExitShared && returnAuthorized &&\s+preparation\?\.measured\?\.bounds == measuredReturnOrigin\?\.bounds/);
   assert.match(main, /allowUnderlay = committedRevealUri != null/);
   assert.match(main, /returnRevealUri = committedRevealUri/);
+  assert.match(main, /sharedReturnCommitted = viewerExitShared && committedReturnOrigin != null/);
+  const viewer = readFileSync(new URL("../../app/src/main/java/nl/atlas/gallery/GalleryViewer.kt", import.meta.url), "utf8");
+  assert.match(viewer, /if \(sharedReturnCommitted && returnRevealUri != null/);
   const journey = readFileSync(new URL("../../app/src/androidTest/java/nl/atlas/gallery/GalleryViewerSharedTransitionJourneyTest.kt", import.meta.url), "utf8");
   assert.match(journey, /assertMeasuredReturnGridGround\(shot, exit\)/);
   assert.match(journey, /flow3-paged-back-mid/);
