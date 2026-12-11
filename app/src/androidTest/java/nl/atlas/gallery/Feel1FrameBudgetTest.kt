@@ -269,7 +269,6 @@ class Feel1FrameBudgetTest {
             while (done.count > 0L && SystemClock.uptimeMillis() < gestureDeadline) {
                 val tickAt = SystemClock.uptimeMillis()
                 compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
                 val remaining = frameMs - (SystemClock.uptimeMillis() - tickAt)
                 if (remaining > 0L) done.await(remaining, TimeUnit.MILLISECONDS)
             }
@@ -295,11 +294,10 @@ class Feel1FrameBudgetTest {
         var quietSince = 0L
         var lastCount = -1
         while (SystemClock.uptimeMillis() < deadline) {
-            // Always drive another frame before evaluating settle, including
-            // after a quiet window. The idle synchronizer then dispatches the
-            // pending Compose animation work for this frame.
+            // Drive the test clock continuously, but never call Espresso's
+            // waitForIdle while real-uptime frame callbacks are arriving:
+            // Espresso can time out on an active Choreographer frame stream.
             compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
             val now = SystemClock.uptimeMillis()
             val count = recorder.frameCount()
             if (count != lastCount || !recorder.quietFor(400L)) {
@@ -309,10 +307,8 @@ class Feel1FrameBudgetTest {
                 if (quietSince == 0L) quietSince = now
                 if (now - quietSince >= 400L) return
             }
-            // Pace virtual frames against uptime so each frame has a chance
-            // to be drawn on the real display before the next advance.
             val remaining = deadline - SystemClock.uptimeMillis()
-            if (remaining > 0) {
+            if (remaining > 0L) {
                 java.util.concurrent.locks.LockSupport.parkNanos(
                     minOf(frameMs, remaining) * 1_000_000L
                 )
