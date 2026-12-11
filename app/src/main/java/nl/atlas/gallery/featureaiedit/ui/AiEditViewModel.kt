@@ -306,12 +306,28 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
         handle[CHARGE_RISK] = ArrayList(chargeRisk)
     }
 
-    fun promptChanged(text: String) { if (machine.compose(text)) {
-        val keepApproved = improvementApproved
-        clearRewrite()
-        improvementApproved = keepApproved
+    fun promptChanged(text: String) {
+        if (machine.compose(text)) {
+            // An accepted suggestion becomes user-authored text: editing it must not
+            // silently trigger another metered rewrite before Generate.
+            val keepApproved = improvementApproved
+            clearRewrite()
+            improvementApproved = keepApproved
+            publish()
+        }
+    }
+
+    /** Test-only seam for the real choice handlers; no environment or provider request is needed. */
+    internal fun stagePromptImprovementForTest(original: String, result: PromptImproveResult) {
+        check(env == null) { "Synthetic staging must not replace a live request" }
+        check(machine.compose(original))
         publish()
-    } }
+        improveEnabled = true
+        improveState = when (result) {
+            is PromptImproveResult.Rewritten -> PromptImproveUi.Preview(original, result.text)
+            is PromptImproveResult.Failed -> PromptImproveUi.Error(original, result.reason)
+        }
+    }
     fun selectCandidate(id: String) { if (machine.selectCandidate(id)) { publish(); refreshEstimate() } }
     fun selectBranch(id: String?) { if (machine.selectBranch(id)) { publish(); refreshEstimate() } }
     fun changePrompt() { if (machine.compose()) { clearRewrite(); journal?.clear(); publish() } }
