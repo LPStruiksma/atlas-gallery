@@ -23,8 +23,8 @@ data class SearchDatePhrase(
     val remainder: String
 )
 
-/** Longest phrase tried; "from 12 may 2019 to 3 june 2020" is 8 words. */
-private const val MAX_DATE_PHRASE_WORDS = 8
+/** Longest phrase tried; "van 12 mei 2019 tot en met 3 juni 2020" is 9 words. */
+private const val MAX_DATE_PHRASE_WORDS = 10
 private const val MIN_CHIP_YEAR = 1970
 private const val MAX_CHIP_YEAR = 2099
 
@@ -113,7 +113,8 @@ private fun dayOf(word: String): Int? {
     val w = word.removeSuffix("st").removeSuffix("nd").removeSuffix("rd").removeSuffix("th")
         .removeSuffix("e")
     if (w.isEmpty() || w.length > 2 || !w.all { it in '0'..'9' }) return null
-    return w.toInt().takeIf { it in 1..31 }
+    // 0 is kept as a day shape so "0 may 2023" is a typo (no chip), not "May 2023".
+    return w.toInt().takeIf { it in 0..31 }
 }
 
 private fun anyMonth(word: String): Int? = fullMonths[word] ?: shortMonths[word]
@@ -124,7 +125,7 @@ private val shortTwoYear = Regex("(\\d{4})/(\\d{2}|\\d{4})")
 /** Exactly [w] (already folded) as one period, or null. [today] is local. */
 private fun parsePeriod(w: List<String>, today: Ymd): Period? {
     fun validDay(y: Int, m: Int, d: Int): Period? =
-        if (y in MIN_CHIP_YEAR..MAX_CHIP_YEAR && d <= daysIn(y, m)) dayPeriod(y, m, d) else null
+        if (y in MIN_CHIP_YEAR..MAX_CHIP_YEAR && d >= 1 && d <= daysIn(y, m)) dayPeriod(y, m, d) else null
     when (w.size) {
         1 -> {
             yearOf(w[0])?.let { return yearPeriod(it) }
@@ -241,13 +242,13 @@ private fun completeLeft(left: List<String>, right: List<String>, today: Ymd): P
             r.kind == Period.Kind.SEASON -> seasonPeriod(seasons.getValue(left[0]), r.start.y)
         left.size == 1 && dayOf(left[0]) != null && r.kind == Period.Kind.DAY -> {
             val d = dayOf(left[0])!!
-            if (d <= daysIn(r.start.y, r.start.m)) dayPeriod(r.start.y, r.start.m, d) else null
+            if (d >= 1 && d <= daysIn(r.start.y, r.start.m)) dayPeriod(r.start.y, r.start.m, d) else null
         }
         left.size == 2 && dayOf(left[0]) != null && anyMonth(left[1]) != null &&
             r.kind == Period.Kind.DAY -> {
             val d = dayOf(left[0])!!
             val m = anyMonth(left[1])!!
-            if (d <= daysIn(r.start.y, m)) dayPeriod(r.start.y, m, d) else null
+            if (d >= 1 && d <= daysIn(r.start.y, m)) dayPeriod(r.start.y, m, d) else null
         }
         else -> null
     }

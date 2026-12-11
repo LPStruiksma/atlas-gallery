@@ -66,6 +66,11 @@ class SearchDatePhraseTest {
         assertWindow("May 2019 to June 2020", at(2019, 5, 1), at(2020, 7, 1), "May 2019 – Jun 2020")
         assertWindow("may to june 2023", at(2023, 5, 1), at(2023, 7, 1), "May 2023 – Jun 2023")
         assertWindow("12 to 18 may 2023", at(2023, 5, 12), at(2023, 5, 19), "12 May 2023 – 18 May 2023")
+        // Codex P2 on #1922: both full Dutch day endpoints with "tot en met" fit.
+        assertWindow("van 12 mei 2019 tot en met 3 juni 2020", at(2019, 5, 12), at(2020, 6, 4),
+            "12 May 2019 – 3 Jun 2020")
+        assertWindow("Mila van 12 mei 2019 tot en met 3 juni 2020", at(2019, 5, 12), at(2020, 6, 4),
+            "12 May 2019 – 3 Jun 2020", "Mila")
     }
 
     @Test fun relativeWordsResolveOnceToAbsoluteWindows() {
@@ -98,7 +103,7 @@ class SearchDatePhraseTest {
     @Test fun ambiguousOrUnparseableWordsStayText() {
         listOf("may", "mei", "summer", "jan", "5/6/2023", "12-05-2023", "1899", "1969", "2100",
             "beach", "IMG_2023", "2021 to 2019", "Holiday 2021 to 2019", "31 june 2023",
-            "2023-13-01", "", "   ").forEach { assertNull(it, parse(it)) }
+            "2023-13-01", "2023-05-00", "0 may 2023", "", "   ").forEach { assertNull(it, parse(it)) }
     }
 
     @Test fun leapDayIsADayOnlyInLeapYears() {
