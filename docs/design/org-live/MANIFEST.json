@@ -1,0 +1,5541 @@
+{
+ "unit": "https://github.com/LPStruiksma/atlas-gallery/issues/1788",
+ "generator": "docs/design/org-live/make_frames.py + render.js",
+ "note": "Sheet = 1080x2340 phone (360x780 dp at 3x, S24+) at x 0-1080, notes column at x 1080-2020. Pre-build design, not an app capture.",
+ "frames": [
+  {
+   "file": "frames/01-albums-new-dark-font200.png",
+   "state": "01-albums-new",
+   "name": "Albums, More open",
+   "route": "Collections \u2192 Albums \u2192 More (\u22ee) \u2192 New album",
+   "theme": "dark",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "bo",
+     "picsum_id": 237
+    },
+    {
+     "file": "garda",
+     "picsum_id": 128
+    },
+    {
+     "file": "s-bay",
+     "picsum_id": 10
+    },
+    {
+     "file": "s-pebbles",
+     "picsum_id": 13
+    },
+    {
+     "file": "santorini",
+     "picsum_id": 49
+    }
+   ],
+   "sha256": "d950d61ee46667716d164981b0dc02b75bf79ada0c4d40da4a0ab75a4744b3d1",
+   "targets_dp": [
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     260,
+     36,
+     48,
+     48
+    ],
+    [
+     20.0,
+     275.5,
+     156.0,
+     241.2
+    ],
+    [
+     184.0,
+     275.5,
+     156.0,
+     241.2
+    ],
+    [
+     20.0,
+     528.7,
+     156.0,
+     241.2
+    ],
+    [
+     152,
+     86.0,
+     200,
+     60.3
+    ],
+    [
+     152,
+     146.3,
+     200,
+     60.3
+    ],
+    [
+     152,
+     206.5,
+     200,
+     60.3
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/01-albums-new-dark.png",
+   "state": "01-albums-new",
+   "name": "Albums, More open",
+   "route": "Collections \u2192 Albums \u2192 More (\u22ee) \u2192 New album",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "bo",
+     "picsum_id": 237
+    },
+    {
+     "file": "garda",
+     "picsum_id": 128
+    },
+    {
+     "file": "mila-sun",
+     "picsum_id": 778
+    },
+    {
+     "file": "s-bay",
+     "picsum_id": 10
+    },
+    {
+     "file": "s-pebbles",
+     "picsum_id": 13
+    },
+    {
+     "file": "santorini",
+     "picsum_id": 49
+    }
+   ],
+   "sha256": "e912284cf335cbe4ba7a9896ed2a7c6bbd67e0e21876e162d28e1a6342773cab",
+   "targets_dp": [
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     260,
+     36,
+     48,
+     48
+    ],
+    [
+     20.0,
+     190,
+     101.3,
+     150.9
+    ],
+    [
+     129.3,
+     190,
+     101.3,
+     150.9
+    ],
+    [
+     238.7,
+     190,
+     101.3,
+     150.9
+    ],
+    [
+     152,
+     86,
+     200,
+     48
+    ],
+    [
+     152,
+     134,
+     200,
+     48
+    ],
+    [
+     152,
+     182,
+     200,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/01-albums-new-light-font200.png",
+   "state": "01-albums-new",
+   "name": "Albums, More open",
+   "route": "Collections \u2192 Albums \u2192 More (\u22ee) \u2192 New album",
+   "theme": "light",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "bo",
+     "picsum_id": 237
+    },
+    {
+     "file": "garda",
+     "picsum_id": 128
+    },
+    {
+     "file": "s-bay",
+     "picsum_id": 10
+    },
+    {
+     "file": "s-pebbles",
+     "picsum_id": 13
+    },
+    {
+     "file": "santorini",
+     "picsum_id": 49
+    }
+   ],
+   "sha256": "1a394ed0cf0557aee6ae9c16ad38a4b6045895210a8ae5756aff79164b26dd6c",
+   "targets_dp": [
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     260,
+     36,
+     48,
+     48
+    ],
+    [
+     20.0,
+     275.5,
+     156.0,
+     241.2
+    ],
+    [
+     184.0,
+     275.5,
+     156.0,
+     241.2
+    ],
+    [
+     20.0,
+     528.7,
+     156.0,
+     241.2
+    ],
+    [
+     152,
+     86.0,
+     200,
+     60.3
+    ],
+    [
+     152,
+     146.3,
+     200,
+     60.3
+    ],
+    [
+     152,
+     206.5,
+     200,
+     60.3
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/01-albums-new-light.png",
+   "state": "01-albums-new",
+   "name": "Albums, More open",
+   "route": "Collections \u2192 Albums \u2192 More (\u22ee) \u2192 New album",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "bo",
+     "picsum_id": 237
+    },
+    {
+     "file": "garda",
+     "picsum_id": 128
+    },
+    {
+     "file": "mila-sun",
+     "picsum_id": 778
+    },
+    {
+     "file": "s-bay",
+     "picsum_id": 10
+    },
+    {
+     "file": "s-pebbles",
+     "picsum_id": 13
+    },
+    {
+     "file": "santorini",
+     "picsum_id": 49
+    }
+   ],
+   "sha256": "26330ce91c1128da631a046a9c70f79a99b03e33464a8f24bbd1949248a3d6d9",
+   "targets_dp": [
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     260,
+     36,
+     48,
+     48
+    ],
+    [
+     20.0,
+     190,
+     101.3,
+     150.9
+    ],
+    [
+     129.3,
+     190,
+     101.3,
+     150.9
+    ],
+    [
+     238.7,
+     190,
+     101.3,
+     150.9
+    ],
+    [
+     152,
+     86,
+     200,
+     48
+    ],
+    [
+     152,
+     134,
+     200,
+     48
+    ],
+    [
+     152,
+     182,
+     200,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/02-new-album-kind-dark-font200.png",
+   "state": "02-new-album-kind",
+   "name": "New album sheet: name and kind",
+   "route": "tap New album",
+   "theme": "dark",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "bo",
+     "picsum_id": 237
+    },
+    {
+     "file": "garda",
+     "picsum_id": 128
+    },
+    {
+     "file": "s-bay",
+     "picsum_id": 10
+    },
+    {
+     "file": "s-pebbles",
+     "picsum_id": 13
+    },
+    {
+     "file": "santorini",
+     "picsum_id": 49
+    }
+   ],
+   "sha256": "8d58b2e641fb8ade3b4dad7d5ca673c9bbb76343285abe5c0f83dde8427de308",
+   "targets_dp": [
+    [
+     20,
+     135.6,
+     320,
+     56
+    ],
+    [
+     16,
+     203.6,
+     328,
+     98.1
+    ],
+    [
+     16,
+     301.7,
+     328,
+     98.1
+    ],
+    [
+     20,
+     411.7,
+     320,
+     60.3
+    ]
+   ],
+   "min_target_dp": 56
+  },
+  {
+   "file": "frames/02-new-album-kind-dark.png",
+   "state": "02-new-album-kind",
+   "name": "New album sheet: name and kind",
+   "route": "tap New album",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "bo",
+     "picsum_id": 237
+    },
+    {
+     "file": "garda",
+     "picsum_id": 128
+    },
+    {
+     "file": "mila-sun",
+     "picsum_id": 778
+    },
+    {
+     "file": "s-bay",
+     "picsum_id": 10
+    },
+    {
+     "file": "s-pebbles",
+     "picsum_id": 13
+    },
+    {
+     "file": "santorini",
+     "picsum_id": 49
+    }
+   ],
+   "sha256": "2b58434f139ab131174ada1c3afefcd07029d50f96d5def58d69c6ffc5eb0daf",
+   "targets_dp": [
+    [
+     20,
+     216.0,
+     320,
+     56
+    ],
+    [
+     16,
+     284.0,
+     328,
+     64
+    ],
+    [
+     16,
+     348.0,
+     328,
+     64
+    ],
+    [
+     211.3,
+     424.0,
+     128.7,
+     48
+    ],
+    [
+     116.9,
+     424.0,
+     86.4,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/02-new-album-kind-light-font200.png",
+   "state": "02-new-album-kind",
+   "name": "New album sheet: name and kind",
+   "route": "tap New album",
+   "theme": "light",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "bo",
+     "picsum_id": 237
+    },
+    {
+     "file": "garda",
+     "picsum_id": 128
+    },
+    {
+     "file": "s-bay",
+     "picsum_id": 10
+    },
+    {
+     "file": "s-pebbles",
+     "picsum_id": 13
+    },
+    {
+     "file": "santorini",
+     "picsum_id": 49
+    }
+   ],
+   "sha256": "da7de8616cbc42f6acf626383e97a9ae44ee2a22fa28b35c2f2668123c5fdc5e",
+   "targets_dp": [
+    [
+     20,
+     135.6,
+     320,
+     56
+    ],
+    [
+     16,
+     203.6,
+     328,
+     98.1
+    ],
+    [
+     16,
+     301.7,
+     328,
+     98.1
+    ],
+    [
+     20,
+     411.7,
+     320,
+     60.3
+    ]
+   ],
+   "min_target_dp": 56
+  },
+  {
+   "file": "frames/02-new-album-kind-light.png",
+   "state": "02-new-album-kind",
+   "name": "New album sheet: name and kind",
+   "route": "tap New album",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "bo",
+     "picsum_id": 237
+    },
+    {
+     "file": "garda",
+     "picsum_id": 128
+    },
+    {
+     "file": "mila-sun",
+     "picsum_id": 778
+    },
+    {
+     "file": "s-bay",
+     "picsum_id": 10
+    },
+    {
+     "file": "s-pebbles",
+     "picsum_id": 13
+    },
+    {
+     "file": "santorini",
+     "picsum_id": 49
+    }
+   ],
+   "sha256": "f157af56a61d65b96be821cf52f6ffe92cb2f3592bd712f3eaa432b674c60bf8",
+   "targets_dp": [
+    [
+     20,
+     216.0,
+     320,
+     56
+    ],
+    [
+     16,
+     284.0,
+     328,
+     64
+    ],
+    [
+     16,
+     348.0,
+     328,
+     64
+    ],
+    [
+     211.3,
+     424.0,
+     128.7,
+     48
+    ],
+    [
+     116.9,
+     424.0,
+     86.4,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/03-rules-none-dark-font200.png",
+   "state": "03-rules-none",
+   "name": "Draft, no rules: Choose a rule",
+   "route": "Choose rules",
+   "theme": "dark",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "mila",
+     "picsum_id": 64
+    }
+   ],
+   "sha256": "b2e9bccbe4d1e72478607a133f192507d14f77354271f8a77ac2d18558d8a681",
+   "targets_dp": [
+    [
+     20,
+     187.5,
+     320,
+     48
+    ],
+    [
+     18,
+     291.5,
+     80,
+     116.5
+    ],
+    [
+     104,
+     291.5,
+     80,
+     116.5
+    ],
+    [
+     190,
+     291.5,
+     80,
+     116.5
+    ],
+    [
+     20,
+     495.1,
+     143.2,
+     52.4
+    ],
+    [
+     20,
+     555.5,
+     205.6,
+     52.4
+    ],
+    [
+     20,
+     615.9,
+     222.8,
+     52.4
+    ],
+    [
+     20,
+     676.3,
+     225.1,
+     52.4
+    ],
+    [
+     20,
+     782.7,
+     191.0,
+     52.4
+    ],
+    [
+     20,
+     843.1,
+     162.9,
+     52.4
+    ],
+    [
+     190.9,
+     843.1,
+     143.7,
+     52.4
+    ],
+    [
+     20,
+     903.5,
+     114.7,
+     52.4
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/03-rules-none-dark.png",
+   "state": "03-rules-none",
+   "name": "Draft, no rules: Choose a rule",
+   "route": "Choose rules",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "mila",
+     "picsum_id": 64
+    },
+    {
+     "file": "mumdad",
+     "picsum_id": 129
+    }
+   ],
+   "sha256": "64fbede5e7150e5d3d83edd24fa395805b2caac7eea96890718033758a7941f7",
+   "targets_dp": [
+    [
+     20,
+     312.8,
+     320,
+     48
+    ],
+    [
+     18,
+     403.8,
+     66,
+     86.2
+    ],
+    [
+     90,
+     403.8,
+     66,
+     86.2
+    ],
+    [
+     162,
+     403.8,
+     66,
+     86.2
+    ],
+    [
+     234,
+     403.8,
+     66,
+     86.2
+    ],
+    [
+     20,
+     525.0,
+     85.6,
+     48
+    ],
+    [
+     113.6,
+     525.0,
+     116.8,
+     48
+    ],
+    [
+     20,
+     569.0,
+     125.4,
+     48
+    ],
+    [
+     153.4,
+     569.0,
+     126.5,
+     48
+    ],
+    [
+     20,
+     646.0,
+     109.5,
+     48
+    ],
+    [
+     137.5,
+     646.0,
+     95.5,
+     48
+    ],
+    [
+     241.0,
+     646.0,
+     85.9,
+     48
+    ],
+    [
+     20,
+     690.0,
+     71.4,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/03-rules-none-light-font200.png",
+   "state": "03-rules-none",
+   "name": "Draft, no rules: Choose a rule",
+   "route": "Choose rules",
+   "theme": "light",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "mila",
+     "picsum_id": 64
+    }
+   ],
+   "sha256": "865a2958710226a5bf46a4a79191884f4bafcb721a4211d2547529d578085253",
+   "targets_dp": [
+    [
+     20,
+     187.5,
+     320,
+     48
+    ],
+    [
+     18,
+     291.5,
+     80,
+     116.5
+    ],
+    [
+     104,
+     291.5,
+     80,
+     116.5
+    ],
+    [
+     190,
+     291.5,
+     80,
+     116.5
+    ],
+    [
+     20,
+     495.1,
+     143.2,
+     52.4
+    ],
+    [
+     20,
+     555.5,
+     205.6,
+     52.4
+    ],
+    [
+     20,
+     615.9,
+     222.8,
+     52.4
+    ],
+    [
+     20,
+     676.3,
+     225.1,
+     52.4
+    ],
+    [
+     20,
+     782.7,
+     191.0,
+     52.4
+    ],
+    [
+     20,
+     843.1,
+     162.9,
+     52.4
+    ],
+    [
+     190.9,
+     843.1,
+     143.7,
+     52.4
+    ],
+    [
+     20,
+     903.5,
+     114.7,
+     52.4
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/03-rules-none-light.png",
+   "state": "03-rules-none",
+   "name": "Draft, no rules: Choose a rule",
+   "route": "Choose rules",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "mila",
+     "picsum_id": 64
+    },
+    {
+     "file": "mumdad",
+     "picsum_id": 129
+    }
+   ],
+   "sha256": "df87f63fa33579e9290ee50ebf562e079acb43a310f58b9335fbb53e309f4afd",
+   "targets_dp": [
+    [
+     20,
+     312.8,
+     320,
+     48
+    ],
+    [
+     18,
+     403.8,
+     66,
+     86.2
+    ],
+    [
+     90,
+     403.8,
+     66,
+     86.2
+    ],
+    [
+     162,
+     403.8,
+     66,
+     86.2
+    ],
+    [
+     234,
+     403.8,
+     66,
+     86.2
+    ],
+    [
+     20,
+     525.0,
+     85.6,
+     48
+    ],
+    [
+     113.6,
+     525.0,
+     116.8,
+     48
+    ],
+    [
+     20,
+     569.0,
+     125.4,
+     48
+    ],
+    [
+     153.4,
+     569.0,
+     126.5,
+     48
+    ],
+    [
+     20,
+     646.0,
+     109.5,
+     48
+    ],
+    [
+     137.5,
+     646.0,
+     95.5,
+     48
+    ],
+    [
+     241.0,
+     646.0,
+     85.9,
+     48
+    ],
+    [
+     20,
+     690.0,
+     71.4,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/04-rule-search-keyboard-dark-font200.png",
+   "state": "04-rule-search-keyboard",
+   "name": "Rule search, keyboard open",
+   "route": "tap the search field, type 'da'",
+   "theme": "dark",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "s-steps",
+     "picsum_id": 199
+    },
+    {
+     "file": "together-pier",
+     "picsum_id": 596
+    }
+   ],
+   "sha256": "18e83742eb70ea99e737a231b84b6b230b756236b261fb87046c1a8eec675907",
+   "targets_dp": [
+    [
+     20,
+     122,
+     320,
+     48
+    ],
+    [
+     16,
+     188,
+     328,
+     96.1
+    ],
+    [
+     16,
+     284.1,
+     328,
+     129.9
+    ],
+    [
+     16,
+     413.9,
+     328,
+     96.1
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/04-rule-search-keyboard-dark.png",
+   "state": "04-rule-search-keyboard",
+   "name": "Rule search, keyboard open",
+   "route": "tap the search field, type 'da'",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "s-steps",
+     "picsum_id": 199
+    },
+    {
+     "file": "together-pier",
+     "picsum_id": 596
+    }
+   ],
+   "sha256": "36245b2cdb1306049c566fd7b0a083544a73c90931b9ecc8e85260009e636f4d",
+   "targets_dp": [
+    [
+     20,
+     238,
+     320,
+     48
+    ],
+    [
+     16,
+     304,
+     328,
+     64
+    ],
+    [
+     16,
+     368,
+     328,
+     64
+    ],
+    [
+     16,
+     432,
+     328,
+     64
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/04-rule-search-keyboard-light-font200.png",
+   "state": "04-rule-search-keyboard",
+   "name": "Rule search, keyboard open",
+   "route": "tap the search field, type 'da'",
+   "theme": "light",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "s-steps",
+     "picsum_id": 199
+    },
+    {
+     "file": "together-pier",
+     "picsum_id": 596
+    }
+   ],
+   "sha256": "932f9b0531db8a66714544e9dec3163828a788a34e345c7a5999dda3074b402b",
+   "targets_dp": [
+    [
+     20,
+     122,
+     320,
+     48
+    ],
+    [
+     16,
+     188,
+     328,
+     96.1
+    ],
+    [
+     16,
+     284.1,
+     328,
+     129.9
+    ],
+    [
+     16,
+     413.9,
+     328,
+     96.1
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/04-rule-search-keyboard-light.png",
+   "state": "04-rule-search-keyboard",
+   "name": "Rule search, keyboard open",
+   "route": "tap the search field, type 'da'",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "s-steps",
+     "picsum_id": 199
+    },
+    {
+     "file": "together-pier",
+     "picsum_id": 596
+    }
+   ],
+   "sha256": "191d0c02f7ec2034c2bd13730acacb6857d649cc94315660252e6748569cb1f3",
+   "targets_dp": [
+    [
+     20,
+     238,
+     320,
+     48
+    ],
+    [
+     16,
+     304,
+     328,
+     64
+    ],
+    [
+     16,
+     368,
+     328,
+     64
+    ],
+    [
+     16,
+     432,
+     328,
+     64
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/05-preview-one-rule-dark-font200.png",
+   "state": "05-preview-one-rule",
+   "name": "Preview, one rule",
+   "route": "tap Daan",
+   "theme": "dark",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-mist",
+     "picsum_id": 473
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    }
+   ],
+   "sha256": "ccdc1e4314b2c9adea67338740c706f76fd9a6ecda20f4da327b441f78d6a980",
+   "targets_dp": [
+    [
+     20,
+     295.2,
+     119.2,
+     52.4
+    ],
+    [
+     147.2,
+     295.2,
+     110.8,
+     52.4
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     268.4,
+     36,
+     87.6,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/05-preview-one-rule-dark.png",
+   "state": "05-preview-one-rule",
+   "name": "Preview, one rule",
+   "route": "tap Daan",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-mist",
+     "picsum_id": 473
+    },
+    {
+     "file": "daan-reflect",
+     "picsum_id": 883
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    }
+   ],
+   "sha256": "90663ef1b6b18bdae135682ca89d4ced97063a593810b5745ce013a746e9b9ac",
+   "targets_dp": [
+    [
+     20,
+     233.0,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     233.0,
+     69.4,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     299.6,
+     36,
+     56.4,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/05-preview-one-rule-light-font200.png",
+   "state": "05-preview-one-rule",
+   "name": "Preview, one rule",
+   "route": "tap Daan",
+   "theme": "light",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-mist",
+     "picsum_id": 473
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    }
+   ],
+   "sha256": "8dc15800dfae56311510bbc4cd1dae2852673d905b3c162a21660fffdb2e26a1",
+   "targets_dp": [
+    [
+     20,
+     295.2,
+     119.2,
+     52.4
+    ],
+    [
+     147.2,
+     295.2,
+     110.8,
+     52.4
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     268.4,
+     36,
+     87.6,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/05-preview-one-rule-light.png",
+   "state": "05-preview-one-rule",
+   "name": "Preview, one rule",
+   "route": "tap Daan",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-mist",
+     "picsum_id": 473
+    },
+    {
+     "file": "daan-reflect",
+     "picsum_id": 883
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    }
+   ],
+   "sha256": "de9b0a6358ac65accbdf80e56eacac303cd9035376ac4bb910daf183099c9b2a",
+   "targets_dp": [
+    [
+     20,
+     233.0,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     233.0,
+     69.4,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     299.6,
+     36,
+     56.4,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/06-album-saved-dark-font200.png",
+   "state": "06-album-saved",
+   "name": "Living album page",
+   "route": "Save, then Collections \u2192 Albums \u2192 Daan at the sea",
+   "theme": "dark",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    }
+   ],
+   "sha256": "6659bd7eab1a7ea32f0bebabf8da2327767dd425217353e3f9536e184ec0dcf3",
+   "targets_dp": [
+    [
+     20,
+     342.4,
+     119.2,
+     52.4
+    ],
+    [
+     147.2,
+     342.4,
+     191.0,
+     52.4
+    ],
+    [
+     20,
+     402.8,
+     110.8,
+     52.4
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     158.3,
+     36,
+     149.7,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/06-album-saved-dark.png",
+   "state": "06-album-saved",
+   "name": "Living album page",
+   "route": "Save, then Collections \u2192 Albums \u2192 Daan at the sea",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-child-beach",
+     "picsum_id": 1001
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-mist",
+     "picsum_id": 473
+    },
+    {
+     "file": "daan-reflect",
+     "picsum_id": 883
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    },
+    {
+     "file": "s-shore",
+     "picsum_id": 16
+    }
+   ],
+   "sha256": "3a8f7b0a17d6a8b845984a3cdae8d0bd86513401ff2a64cb9d336b843ecd9a25",
+   "targets_dp": [
+    [
+     20,
+     260.6,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     260.6,
+     109.5,
+     48
+    ],
+    [
+     232.1,
+     260.6,
+     69.4,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/06-album-saved-light-font200.png",
+   "state": "06-album-saved",
+   "name": "Living album page",
+   "route": "Save, then Collections \u2192 Albums \u2192 Daan at the sea",
+   "theme": "light",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    }
+   ],
+   "sha256": "2b11e02729b5c4d956f86b53496d06a1fe818863fbdb0a11ce697a202c447a84",
+   "targets_dp": [
+    [
+     20,
+     342.4,
+     119.2,
+     52.4
+    ],
+    [
+     147.2,
+     342.4,
+     191.0,
+     52.4
+    ],
+    [
+     20,
+     402.8,
+     110.8,
+     52.4
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     158.3,
+     36,
+     149.7,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/06-album-saved-light.png",
+   "state": "06-album-saved",
+   "name": "Living album page",
+   "route": "Save, then Collections \u2192 Albums \u2192 Daan at the sea",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-child-beach",
+     "picsum_id": 1001
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-mist",
+     "picsum_id": 473
+    },
+    {
+     "file": "daan-reflect",
+     "picsum_id": 883
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    },
+    {
+     "file": "s-shore",
+     "picsum_id": 16
+    }
+   ],
+   "sha256": "ce711142a57a7f2da6c260f91c134d16f2759aec45932ee5209fc1156d8be0d0",
+   "targets_dp": [
+    [
+     20,
+     260.6,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     260.6,
+     109.5,
+     48
+    ],
+    [
+     232.1,
+     260.6,
+     69.4,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/07-edit-rules-three-dark-font200.png",
+   "state": "07-edit-rules-three",
+   "name": "Edit rules, three kinds",
+   "route": "tap Edit rules",
+   "theme": "dark",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    },
+    {
+     "file": "mila",
+     "picsum_id": 64
+    },
+    {
+     "file": "mila-canoe",
+     "picsum_id": 1011
+    },
+    {
+     "file": "mila-lake",
+     "picsum_id": 777
+    }
+   ],
+   "sha256": "523a27b5b2203bf2fe821314b0bed65651ba6342ed36fe56e6644b6bff84ed09",
+   "targets_dp": [
+    [
+     20,
+     147.5,
+     320,
+     48
+    ],
+    [
+     20,
+     249.5,
+     119.2,
+     52.4
+    ],
+    [
+     147.2,
+     249.5,
+     107.6,
+     52.4
+    ],
+    [
+     20,
+     309.9,
+     141.4,
+     52.4
+    ],
+    [
+     20,
+     376.5,
+     160.0,
+     48
+    ],
+    [
+     180.0,
+     376.5,
+     160.0,
+     48
+    ],
+    [
+     20,
+     484.7,
+     191.0,
+     52.4
+    ],
+    [
+     20,
+     545.1,
+     228.8,
+     52.4
+    ],
+    [
+     20,
+     653.5,
+     190.4,
+     52.4
+    ],
+    [
+     20,
+     713.9,
+     126.0,
+     52.4
+    ],
+    [
+     20,
+     683.7,
+     320,
+     60.3
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/07-edit-rules-three-dark.png",
+   "state": "07-edit-rules-three",
+   "name": "Edit rules, three kinds",
+   "route": "tap Edit rules",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-child-beach",
+     "picsum_id": 1001
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-mist",
+     "picsum_id": 473
+    },
+    {
+     "file": "daan-reflect",
+     "picsum_id": 883
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    },
+    {
+     "file": "mila",
+     "picsum_id": 64
+    },
+    {
+     "file": "mila-canoe",
+     "picsum_id": 1011
+    },
+    {
+     "file": "mila-lake",
+     "picsum_id": 777
+    },
+    {
+     "file": "s-shore",
+     "picsum_id": 16
+    }
+   ],
+   "sha256": "07431aeed7ab05a9702ecfe35fc01175fb3f2c7dd0375d539b5940d651cca2dd",
+   "targets_dp": [
+    [
+     20,
+     208.8,
+     320,
+     48
+    ],
+    [
+     20,
+     291.8,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     291.8,
+     80.8,
+     48
+    ],
+    [
+     203.4,
+     291.8,
+     84.7,
+     48
+    ],
+    [
+     20,
+     341.8,
+     160.0,
+     48
+    ],
+    [
+     180.0,
+     341.8,
+     160.0,
+     48
+    ],
+    [
+     20,
+     424.8,
+     109.5,
+     48
+    ],
+    [
+     137.5,
+     424.8,
+     128.4,
+     48
+    ],
+    [
+     20,
+     503.8,
+     109.2,
+     48
+    ],
+    [
+     137.2,
+     503.8,
+     77.0,
+     48
+    ],
+    [
+     20,
+     696,
+     320,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/07-edit-rules-three-light-font200.png",
+   "state": "07-edit-rules-three",
+   "name": "Edit rules, three kinds",
+   "route": "tap Edit rules",
+   "theme": "light",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    },
+    {
+     "file": "mila",
+     "picsum_id": 64
+    },
+    {
+     "file": "mila-canoe",
+     "picsum_id": 1011
+    },
+    {
+     "file": "mila-lake",
+     "picsum_id": 777
+    }
+   ],
+   "sha256": "5b1615d5fc5f0a639efae1b99e9b3b94cfda93625faf5c6e560ae3691840c9c6",
+   "targets_dp": [
+    [
+     20,
+     147.5,
+     320,
+     48
+    ],
+    [
+     20,
+     249.5,
+     119.2,
+     52.4
+    ],
+    [
+     147.2,
+     249.5,
+     107.6,
+     52.4
+    ],
+    [
+     20,
+     309.9,
+     141.4,
+     52.4
+    ],
+    [
+     20,
+     376.5,
+     160.0,
+     48
+    ],
+    [
+     180.0,
+     376.5,
+     160.0,
+     48
+    ],
+    [
+     20,
+     484.7,
+     191.0,
+     52.4
+    ],
+    [
+     20,
+     545.1,
+     228.8,
+     52.4
+    ],
+    [
+     20,
+     653.5,
+     190.4,
+     52.4
+    ],
+    [
+     20,
+     713.9,
+     126.0,
+     52.4
+    ],
+    [
+     20,
+     683.7,
+     320,
+     60.3
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/07-edit-rules-three-light.png",
+   "state": "07-edit-rules-three",
+   "name": "Edit rules, three kinds",
+   "route": "tap Edit rules",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-child-beach",
+     "picsum_id": 1001
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-mist",
+     "picsum_id": 473
+    },
+    {
+     "file": "daan-reflect",
+     "picsum_id": 883
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    },
+    {
+     "file": "mila",
+     "picsum_id": 64
+    },
+    {
+     "file": "mila-canoe",
+     "picsum_id": 1011
+    },
+    {
+     "file": "mila-lake",
+     "picsum_id": 777
+    },
+    {
+     "file": "s-shore",
+     "picsum_id": 16
+    }
+   ],
+   "sha256": "d48915affb4a61a98c209bc1de34712995389f8b96c4164894bc49b3925d3bf3",
+   "targets_dp": [
+    [
+     20,
+     208.8,
+     320,
+     48
+    ],
+    [
+     20,
+     291.8,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     291.8,
+     80.8,
+     48
+    ],
+    [
+     203.4,
+     291.8,
+     84.7,
+     48
+    ],
+    [
+     20,
+     341.8,
+     160.0,
+     48
+    ],
+    [
+     180.0,
+     341.8,
+     160.0,
+     48
+    ],
+    [
+     20,
+     424.8,
+     109.5,
+     48
+    ],
+    [
+     137.5,
+     424.8,
+     128.4,
+     48
+    ],
+    [
+     20,
+     503.8,
+     109.2,
+     48
+    ],
+    [
+     137.2,
+     503.8,
+     77.0,
+     48
+    ],
+    [
+     20,
+     696,
+     320,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/08-no-matches-yet-dark-font200.png",
+   "state": "08-no-matches-yet",
+   "name": "One rule, no matches yet",
+   "route": "a trip album made in advance",
+   "theme": "dark",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [],
+   "sha256": "5aecfa415f4710d4fac944ec19e11eaa0e6e4b1e42659b696300750aea1e0d48",
+   "targets_dp": [
+    [
+     20,
+     295.2,
+     248.4,
+     52.4
+    ],
+    [
+     20,
+     355.6,
+     110.8,
+     52.4
+    ],
+    [
+     20,
+     579.8,
+     169.7,
+     60.3
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     158.3,
+     36,
+     149.7,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/08-no-matches-yet-dark.png",
+   "state": "08-no-matches-yet",
+   "name": "One rule, no matches yet",
+   "route": "a trip album made in advance",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [],
+   "sha256": "cc0e5afa91e7305c63eccda7c178162d521f8d21e99a0f8592f8ca5adc447ff4",
+   "targets_dp": [
+    [
+     20,
+     233.0,
+     138.2,
+     48
+    ],
+    [
+     166.2,
+     233.0,
+     69.4,
+     48
+    ],
+    [
+     20,
+     383.4,
+     108.1,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/08-no-matches-yet-light-font200.png",
+   "state": "08-no-matches-yet",
+   "name": "One rule, no matches yet",
+   "route": "a trip album made in advance",
+   "theme": "light",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [],
+   "sha256": "c6a594101d8270db9b42d66c5d71db823ff0b5211297fe29aad1bb55c6a34ad6",
+   "targets_dp": [
+    [
+     20,
+     295.2,
+     248.4,
+     52.4
+    ],
+    [
+     20,
+     355.6,
+     110.8,
+     52.4
+    ],
+    [
+     20,
+     579.8,
+     169.7,
+     60.3
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     158.3,
+     36,
+     149.7,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/08-no-matches-yet-light.png",
+   "state": "08-no-matches-yet",
+   "name": "One rule, no matches yet",
+   "route": "a trip album made in advance",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [],
+   "sha256": "e39675730796862aaa5a9d26a589c2151859e2335cd045698bcf12539cd9a76d",
+   "targets_dp": [
+    [
+     20,
+     233.0,
+     138.2,
+     48
+    ],
+    [
+     166.2,
+     233.0,
+     69.4,
+     48
+    ],
+    [
+     20,
+     383.4,
+     108.1,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/09-ten-thousand-dark.png",
+   "state": "09-ten-thousand",
+   "name": "10.248 matches",
+   "route": "rule 'June to August, any year'",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "s-arches",
+     "picsum_id": 1050
+    },
+    {
+     "file": "s-cliff",
+     "picsum_id": 849
+    },
+    {
+     "file": "s-coast",
+     "picsum_id": 851
+    },
+    {
+     "file": "s-falls",
+     "picsum_id": 1039
+    },
+    {
+     "file": "s-fjord",
+     "picsum_id": 1015
+    },
+    {
+     "file": "s-hills",
+     "picsum_id": 1018
+    },
+    {
+     "file": "s-river",
+     "picsum_id": 1044
+    },
+    {
+     "file": "s-steps",
+     "picsum_id": 199
+    },
+    {
+     "file": "s-valley",
+     "picsum_id": 1043
+    }
+   ],
+   "sha256": "c9f35ab43cf2726a0f6e962d7055ccfbdc67697113a77faace6942b49a6a91e6",
+   "targets_dp": [
+    [
+     20,
+     260.6,
+     122.6,
+     48
+    ],
+    [
+     150.6,
+     260.6,
+     83.4,
+     48
+    ],
+    [
+     242.0,
+     260.6,
+     69.4,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/09-ten-thousand-light.png",
+   "state": "09-ten-thousand",
+   "name": "10.248 matches",
+   "route": "rule 'June to August, any year'",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "s-arches",
+     "picsum_id": 1050
+    },
+    {
+     "file": "s-cliff",
+     "picsum_id": 849
+    },
+    {
+     "file": "s-coast",
+     "picsum_id": 851
+    },
+    {
+     "file": "s-falls",
+     "picsum_id": 1039
+    },
+    {
+     "file": "s-fjord",
+     "picsum_id": 1015
+    },
+    {
+     "file": "s-hills",
+     "picsum_id": 1018
+    },
+    {
+     "file": "s-river",
+     "picsum_id": 1044
+    },
+    {
+     "file": "s-steps",
+     "picsum_id": 199
+    },
+    {
+     "file": "s-valley",
+     "picsum_id": 1043
+    }
+   ],
+   "sha256": "b5a2f447f1d64280774745144009edb1e01bd53887d5c3426b922cc47f104a8b",
+   "targets_dp": [
+    [
+     20,
+     260.6,
+     122.6,
+     48
+    ],
+    [
+     150.6,
+     260.6,
+     83.4,
+     48
+    ],
+    [
+     242.0,
+     260.6,
+     69.4,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/10-pinned-added-dark.png",
+   "state": "10-pinned-added",
+   "name": "Pinned photo (added by hand)",
+   "route": "viewer or selection \u2192 Add to album \u2192 Daan at the sea",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-child-beach",
+     "picsum_id": 1001
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-mist",
+     "picsum_id": 473
+    },
+    {
+     "file": "daan-reflect",
+     "picsum_id": 883
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    },
+    {
+     "file": "s-shore",
+     "picsum_id": 16
+    }
+   ],
+   "sha256": "10b150e3c3619b50ded908a5d00568448d0a0edbe2b73a94744d56b330315c38",
+   "targets_dp": [
+    [
+     20,
+     60.6,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     60.6,
+     109.5,
+     48
+    ],
+    [
+     232.1,
+     60.6,
+     69.4,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/10-pinned-added-light.png",
+   "state": "10-pinned-added",
+   "name": "Pinned photo (added by hand)",
+   "route": "viewer or selection \u2192 Add to album \u2192 Daan at the sea",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-child-beach",
+     "picsum_id": 1001
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-mist",
+     "picsum_id": 473
+    },
+    {
+     "file": "daan-reflect",
+     "picsum_id": 883
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    },
+    {
+     "file": "s-shore",
+     "picsum_id": 16
+    }
+   ],
+   "sha256": "6a2bc9ac8627e9f139636c284455440f9540ec510817d05a58e8a38d32fdf5ed",
+   "targets_dp": [
+    [
+     20,
+     60.6,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     60.6,
+     109.5,
+     48
+    ],
+    [
+     232.1,
+     60.6,
+     69.4,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/11-remove-selected-dark.png",
+   "state": "11-remove-selected",
+   "name": "Select a matching photo to remove",
+   "route": "long-press a photo (or More \u2192 Select)",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-child-beach",
+     "picsum_id": 1001
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-mist",
+     "picsum_id": 473
+    },
+    {
+     "file": "daan-reflect",
+     "picsum_id": 883
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    },
+    {
+     "file": "s-shore",
+     "picsum_id": 16
+    }
+   ],
+   "sha256": "f6545e8e8faf496d93b5e2776edfac825d021c1c6fb6f3e5d0e445b56d4d13ca",
+   "targets_dp": [
+    [
+     20,
+     60.6,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     60.6,
+     109.5,
+     48
+    ],
+    [
+     232.1,
+     60.6,
+     69.4,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     12.0,
+     676,
+     84.0,
+     72
+    ],
+    [
+     96.0,
+     676,
+     84.0,
+     72
+    ],
+    [
+     180.0,
+     676,
+     84.0,
+     72
+    ],
+    [
+     264.0,
+     676,
+     84.0,
+     72
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/11-remove-selected-light.png",
+   "state": "11-remove-selected",
+   "name": "Select a matching photo to remove",
+   "route": "long-press a photo (or More \u2192 Select)",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-child-beach",
+     "picsum_id": 1001
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-mist",
+     "picsum_id": 473
+    },
+    {
+     "file": "daan-reflect",
+     "picsum_id": 883
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    },
+    {
+     "file": "s-shore",
+     "picsum_id": 16
+    }
+   ],
+   "sha256": "e84b736a1acda522aa3bede31875173a38e48e3916de977c0fef90741d953f09",
+   "targets_dp": [
+    [
+     20,
+     60.6,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     60.6,
+     109.5,
+     48
+    ],
+    [
+     232.1,
+     60.6,
+     69.4,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     12.0,
+     676,
+     84.0,
+     72
+    ],
+    [
+     96.0,
+     676,
+     84.0,
+     72
+    ],
+    [
+     180.0,
+     676,
+     84.0,
+     72
+    ],
+    [
+     264.0,
+     676,
+     84.0,
+     72
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/12-removed-undo-dark-font200.png",
+   "state": "12-removed-undo",
+   "name": "Removed, with Undo",
+   "route": "tap Remove",
+   "theme": "dark",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    }
+   ],
+   "sha256": "f11c6e533f42916fdf955ac6e04dde02db91dbfbcc8adb11f064724c968da00c",
+   "targets_dp": [
+    [
+     20,
+     342.4,
+     119.2,
+     52.4
+    ],
+    [
+     147.2,
+     342.4,
+     191.0,
+     52.4
+    ],
+    [
+     20,
+     402.8,
+     110.8,
+     52.4
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     158.3,
+     36,
+     149.7,
+     48
+    ],
+    [
+     248.1,
+     602.8,
+     95.9,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/12-removed-undo-dark.png",
+   "state": "12-removed-undo",
+   "name": "Removed, with Undo",
+   "route": "tap Remove",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-mist",
+     "picsum_id": 473
+    },
+    {
+     "file": "daan-reflect",
+     "picsum_id": 883
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    },
+    {
+     "file": "s-shore",
+     "picsum_id": 16
+    }
+   ],
+   "sha256": "3c362000e5db730780f6640987a636c5ecb84cc24e467beaee763728e2005ab2",
+   "targets_dp": [
+    [
+     20,
+     260.6,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     260.6,
+     109.5,
+     48
+    ],
+    [
+     232.1,
+     260.6,
+     69.4,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ],
+    [
+     282.1,
+     630.0,
+     61.9,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/12-removed-undo-light-font200.png",
+   "state": "12-removed-undo",
+   "name": "Removed, with Undo",
+   "route": "tap Remove",
+   "theme": "light",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    }
+   ],
+   "sha256": "d447bffc4707ab586ece7506dc336af203f4a62892bcea40e0164540c831801d",
+   "targets_dp": [
+    [
+     20,
+     342.4,
+     119.2,
+     52.4
+    ],
+    [
+     147.2,
+     342.4,
+     191.0,
+     52.4
+    ],
+    [
+     20,
+     402.8,
+     110.8,
+     52.4
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     158.3,
+     36,
+     149.7,
+     48
+    ],
+    [
+     248.1,
+     602.8,
+     95.9,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/12-removed-undo-light.png",
+   "state": "12-removed-undo",
+   "name": "Removed, with Undo",
+   "route": "tap Remove",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-mist",
+     "picsum_id": 473
+    },
+    {
+     "file": "daan-reflect",
+     "picsum_id": 883
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    },
+    {
+     "file": "s-shore",
+     "picsum_id": 16
+    }
+   ],
+   "sha256": "1902b5cb99a6f83e8b53088c03d2bd406f74734b80f6381981b1cccf537c52e8",
+   "targets_dp": [
+    [
+     20,
+     260.6,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     260.6,
+     109.5,
+     48
+    ],
+    [
+     232.1,
+     260.6,
+     69.4,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ],
+    [
+     282.1,
+     630.0,
+     61.9,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/13-rule-unavailable-dark-font200.png",
+   "state": "13-rule-unavailable",
+   "name": "A rule is unavailable",
+   "route": "category index missing or failed",
+   "theme": "dark",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    }
+   ],
+   "sha256": "be1d6c11f1cb75419f8c6e0ee083feaf478f5f1d89c15fecdbed42815f2cdc59",
+   "targets_dp": [
+    [
+     20,
+     95.2,
+     119.2,
+     52.4
+    ],
+    [
+     20,
+     155.6,
+     227.4,
+     52.4
+    ],
+    [
+     20,
+     216.0,
+     110.8,
+     52.4
+    ],
+    [
+     20,
+     610.9,
+     117.2,
+     60.3
+    ],
+    [
+     147.2,
+     610.9,
+     169.7,
+     60.3
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     158.3,
+     36,
+     149.7,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/13-rule-unavailable-dark.png",
+   "state": "13-rule-unavailable",
+   "name": "A rule is unavailable",
+   "route": "category index missing or failed",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    }
+   ],
+   "sha256": "22cd19316db243f313586fa4278ee4e34b5fd23e88173cc85b29140aa9284846",
+   "targets_dp": [
+    [
+     20,
+     233.0,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     233.0,
+     127.7,
+     48
+    ],
+    [
+     250.3,
+     233.0,
+     69.4,
+     48
+    ],
+    [
+     20,
+     426.9,
+     81.3,
+     48
+    ],
+    [
+     111.3,
+     426.9,
+     108.1,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/13-rule-unavailable-light-font200.png",
+   "state": "13-rule-unavailable",
+   "name": "A rule is unavailable",
+   "route": "category index missing or failed",
+   "theme": "light",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    }
+   ],
+   "sha256": "3e9b8f41bde49b271d7dcd1c175fed2ea685fb4fd9706fae97cc3113a85b73c5",
+   "targets_dp": [
+    [
+     20,
+     95.2,
+     119.2,
+     52.4
+    ],
+    [
+     20,
+     155.6,
+     227.4,
+     52.4
+    ],
+    [
+     20,
+     216.0,
+     110.8,
+     52.4
+    ],
+    [
+     20,
+     610.9,
+     117.2,
+     60.3
+    ],
+    [
+     147.2,
+     610.9,
+     169.7,
+     60.3
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     158.3,
+     36,
+     149.7,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/13-rule-unavailable-light.png",
+   "state": "13-rule-unavailable",
+   "name": "A rule is unavailable",
+   "route": "category index missing or failed",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    }
+   ],
+   "sha256": "79fe576e0b2c8d1856be5c4d1bfb83d705fac545f90a95055bca5c363adbc3a8",
+   "targets_dp": [
+    [
+     20,
+     233.0,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     233.0,
+     127.7,
+     48
+    ],
+    [
+     250.3,
+     233.0,
+     69.4,
+     48
+    ],
+    [
+     20,
+     426.9,
+     81.3,
+     48
+    ],
+    [
+     111.3,
+     426.9,
+     108.1,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/14-limited-access-dark.png",
+   "state": "14-limited-access",
+   "name": "Limited photo access",
+   "route": "Android 14 'Allow limited access'",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    }
+   ],
+   "sha256": "072c7ce60412c936a05859681054f05900e114089cfca971f788aac1d58ced74",
+   "targets_dp": [
+    [
+     20,
+     233.0,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     233.0,
+     109.5,
+     48
+    ],
+    [
+     232.1,
+     233.0,
+     69.4,
+     48
+    ],
+    [
+     20,
+     435.3,
+     184.9,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/14-limited-access-light.png",
+   "state": "14-limited-access",
+   "name": "Limited photo access",
+   "route": "Android 14 'Allow limited access'",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    }
+   ],
+   "sha256": "6edaa2268ed57c036d5c0b8f4b3aea82ceb7c474851ebbf4134fff4d478e0c81",
+   "targets_dp": [
+    [
+     20,
+     233.0,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     233.0,
+     109.5,
+     48
+    ],
+    [
+     232.1,
+     233.0,
+     69.4,
+     48
+    ],
+    [
+     20,
+     435.3,
+     184.9,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/15-no-access-dark.png",
+   "state": "15-no-access",
+   "name": "No photo access",
+   "route": "permission denied or revoked",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    }
+   ],
+   "sha256": "fefc9059d017de026e3904f62a8dc68825d4d85c4b522b9d34ac29a1616426f5",
+   "targets_dp": [
+    [
+     20,
+     233.0,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     233.0,
+     109.5,
+     48
+    ],
+    [
+     232.1,
+     233.0,
+     69.4,
+     48
+    ],
+    [
+     20,
+     405.1,
+     131.7,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/15-no-access-light.png",
+   "state": "15-no-access",
+   "name": "No photo access",
+   "route": "permission denied or revoked",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    }
+   ],
+   "sha256": "a4b1e54ae5a8e3a0f7452162ad540363dd8825de79c9317c68f88b54cd2756d9",
+   "targets_dp": [
+    [
+     20,
+     233.0,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     233.0,
+     109.5,
+     48
+    ],
+    [
+     232.1,
+     233.0,
+     69.4,
+     48
+    ],
+    [
+     20,
+     405.1,
+     131.7,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/16-updating-dark.png",
+   "state": "16-updating",
+   "name": "Updating",
+   "route": "first build, rescan, or rule change",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-mist",
+     "picsum_id": 473
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    }
+   ],
+   "sha256": "504820247776517b64df4f45705af01a4095321004f8c376edfa8be032a78b04",
+   "targets_dp": [
+    [
+     20,
+     233.0,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     233.0,
+     109.5,
+     48
+    ],
+    [
+     232.1,
+     233.0,
+     69.4,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/16-updating-light.png",
+   "state": "16-updating",
+   "name": "Updating",
+   "route": "first build, rescan, or rule change",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-bo",
+     "picsum_id": 1012
+    },
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "daan-lake",
+     "picsum_id": 447
+    },
+    {
+     "file": "daan-mist",
+     "picsum_id": 473
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "daan-swim",
+     "picsum_id": 1009
+    }
+   ],
+   "sha256": "4f3fe0617ecf27d32982e266577c7c2beea858a183a88f561d446c18ace6ff5b",
+   "targets_dp": [
+    [
+     20,
+     233.0,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     233.0,
+     109.5,
+     48
+    ],
+    [
+     232.1,
+     233.0,
+     69.4,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/17-update-failed-dark.png",
+   "state": "17-update-failed",
+   "name": "Update failed",
+   "route": "resolver or index error",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    }
+   ],
+   "sha256": "cc476353c743b552339198d3abc8546b240ff83006d85846814f62d3caf66a23",
+   "targets_dp": [
+    [
+     20,
+     233.0,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     233.0,
+     109.5,
+     48
+    ],
+    [
+     232.1,
+     233.0,
+     69.4,
+     48
+    ],
+    [
+     20,
+     402.9,
+     81.3,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/17-update-failed-light.png",
+   "state": "17-update-failed",
+   "name": "Update failed",
+   "route": "resolver or index error",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    }
+   ],
+   "sha256": "97ce69873785457606dc29b0c1d17111cace0c1f1e0c46520979a867dc456452",
+   "targets_dp": [
+    [
+     20,
+     233.0,
+     86.6,
+     48
+    ],
+    [
+     114.6,
+     233.0,
+     109.5,
+     48
+    ],
+    [
+     232.1,
+     233.0,
+     69.4,
+     48
+    ],
+    [
+     20,
+     402.9,
+     81.3,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/18-long-name-dark-font200.png",
+   "state": "18-long-name",
+   "name": "Long name, three rules",
+   "route": "a long album name",
+   "theme": "dark",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "mila",
+     "picsum_id": 64
+    },
+    {
+     "file": "mila-lake",
+     "picsum_id": 777
+    }
+   ],
+   "sha256": "3735edf8e567a2cca7e1dc4e7e33c71b41c2234ec8faa00d6a6fe1e17e59162f",
+   "targets_dp": [
+    [
+     20,
+     721.8,
+     213.1,
+     52.4
+    ],
+    [
+     20,
+     782.2,
+     191.0,
+     52.4
+    ],
+    [
+     20,
+     842.6,
+     190.4,
+     52.4
+    ],
+    [
+     218.4,
+     842.6,
+     110.8,
+     52.4
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     158.3,
+     36,
+     149.7,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/18-long-name-dark.png",
+   "state": "18-long-name",
+   "name": "Long name, three rules",
+   "route": "a long album name",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "mila",
+     "picsum_id": 64
+    },
+    {
+     "file": "mila-canoe",
+     "picsum_id": 1011
+    },
+    {
+     "file": "mila-lake",
+     "picsum_id": 777
+    }
+   ],
+   "sha256": "617d04392917fd759933bc1172475faff5a60ec2aaaa7af249de0b46027e9223",
+   "targets_dp": [
+    [
+     20,
+     395.0,
+     133.5,
+     48
+    ],
+    [
+     161.5,
+     395.0,
+     109.5,
+     48
+    ],
+    [
+     20,
+     439.0,
+     109.2,
+     48
+    ],
+    [
+     137.2,
+     439.0,
+     69.4,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/18-long-name-light-font200.png",
+   "state": "18-long-name",
+   "name": "Long name, three rules",
+   "route": "a long album name",
+   "theme": "light",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "mila",
+     "picsum_id": 64
+    },
+    {
+     "file": "mila-lake",
+     "picsum_id": 777
+    }
+   ],
+   "sha256": "29d2a14e0563616864233a78277c0424d90a7c8e8d6120015da7691e8dd115e1",
+   "targets_dp": [
+    [
+     20,
+     721.8,
+     213.1,
+     52.4
+    ],
+    [
+     20,
+     782.2,
+     191.0,
+     52.4
+    ],
+    [
+     20,
+     842.6,
+     190.4,
+     52.4
+    ],
+    [
+     218.4,
+     842.6,
+     110.8,
+     52.4
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     158.3,
+     36,
+     149.7,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/18-long-name-light.png",
+   "state": "18-long-name",
+   "name": "Long name, three rules",
+   "route": "a long album name",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "daan-dusk",
+     "picsum_id": 661
+    },
+    {
+     "file": "mila",
+     "picsum_id": 64
+    },
+    {
+     "file": "mila-canoe",
+     "picsum_id": 1011
+    },
+    {
+     "file": "mila-lake",
+     "picsum_id": 777
+    }
+   ],
+   "sha256": "69582a67a1d9da25d66285dbb6ec89a83934f1ffa159c850316e0c5a8a9599b8",
+   "targets_dp": [
+    [
+     20,
+     395.0,
+     133.5,
+     48
+    ],
+    [
+     161.5,
+     395.0,
+     109.5,
+     48
+    ],
+    [
+     20,
+     439.0,
+     109.2,
+     48
+    ],
+    [
+     137.2,
+     439.0,
+     69.4,
+     48
+    ],
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     219.9,
+     36,
+     88.1,
+     48
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/19-albums-after-save-dark-font200.png",
+   "state": "19-albums-after-save",
+   "name": "Albums after Save",
+   "route": "Back from the album page",
+   "theme": "dark",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "bo",
+     "picsum_id": 237
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "garda",
+     "picsum_id": 128
+    },
+    {
+     "file": "s-bay",
+     "picsum_id": 10
+    },
+    {
+     "file": "s-pebbles",
+     "picsum_id": 13
+    },
+    {
+     "file": "santorini",
+     "picsum_id": 49
+    }
+   ],
+   "sha256": "ce8729e71bc0e8bb672f1b5418b1249f8fef794149cf6ac7e8207ec45e5487a8",
+   "targets_dp": [
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     260,
+     36,
+     48,
+     48
+    ],
+    [
+     20.0,
+     275.5,
+     156.0,
+     312.4
+    ],
+    [
+     184.0,
+     275.5,
+     156.0,
+     241.2
+    ],
+    [
+     20.0,
+     599.9,
+     156.0,
+     241.2
+    ],
+    [
+     184.0,
+     599.9,
+     156.0,
+     241.2
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/19-albums-after-save-dark.png",
+   "state": "19-albums-after-save",
+   "name": "Albums after Save",
+   "route": "Back from the album page",
+   "theme": "dark",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "bo",
+     "picsum_id": 237
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "garda",
+     "picsum_id": 128
+    },
+    {
+     "file": "mila-sun",
+     "picsum_id": 778
+    },
+    {
+     "file": "s-bay",
+     "picsum_id": 10
+    },
+    {
+     "file": "s-pebbles",
+     "picsum_id": 13
+    },
+    {
+     "file": "santorini",
+     "picsum_id": 49
+    }
+   ],
+   "sha256": "c3252207427c9e708d7040c297207dee18111c1795ab7cc48405ee46665b78ad",
+   "targets_dp": [
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     260,
+     36,
+     48,
+     48
+    ],
+    [
+     20.0,
+     190,
+     101.3,
+     168.3
+    ],
+    [
+     129.3,
+     190,
+     101.3,
+     150.9
+    ],
+    [
+     238.7,
+     190,
+     101.3,
+     150.9
+    ],
+    [
+     20.0,
+     370.3,
+     101.3,
+     150.9
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/19-albums-after-save-light-font200.png",
+   "state": "19-albums-after-save",
+   "name": "Albums after Save",
+   "route": "Back from the album page",
+   "theme": "light",
+   "font_scale": 2.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "bo",
+     "picsum_id": 237
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "garda",
+     "picsum_id": 128
+    },
+    {
+     "file": "s-bay",
+     "picsum_id": 10
+    },
+    {
+     "file": "s-pebbles",
+     "picsum_id": 13
+    },
+    {
+     "file": "santorini",
+     "picsum_id": 49
+    }
+   ],
+   "sha256": "8015a2454c8515d15a81f5e50e0d568c7f0dfa4710a797dd29acc4167e4d3d41",
+   "targets_dp": [
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     260,
+     36,
+     48,
+     48
+    ],
+    [
+     20.0,
+     275.5,
+     156.0,
+     312.4
+    ],
+    [
+     184.0,
+     275.5,
+     156.0,
+     241.2
+    ],
+    [
+     20.0,
+     599.9,
+     156.0,
+     241.2
+    ],
+    [
+     184.0,
+     599.9,
+     156.0,
+     241.2
+    ]
+   ],
+   "min_target_dp": 48
+  },
+  {
+   "file": "frames/19-albums-after-save-light.png",
+   "state": "19-albums-after-save",
+   "name": "Albums after Save",
+   "route": "Back from the album page",
+   "theme": "light",
+   "font_scale": 1.0,
+   "px": [
+    2020,
+    2340
+   ],
+   "phone_px": [
+    1080,
+    2340
+   ],
+   "dp": [
+    360,
+    780
+   ],
+   "density": 3,
+   "photos": [
+    {
+     "file": "bo",
+     "picsum_id": 237
+    },
+    {
+     "file": "daan-scarf",
+     "picsum_id": 1005
+    },
+    {
+     "file": "garda",
+     "picsum_id": 128
+    },
+    {
+     "file": "mila-sun",
+     "picsum_id": 778
+    },
+    {
+     "file": "s-bay",
+     "picsum_id": 10
+    },
+    {
+     "file": "s-pebbles",
+     "picsum_id": 13
+    },
+    {
+     "file": "santorini",
+     "picsum_id": 49
+    }
+   ],
+   "sha256": "4c7f4d7e2701cbc005f35282d1491c82ab03e669a783c2e925145fb8e0ef0e82",
+   "targets_dp": [
+    [
+     0,
+     36,
+     48,
+     48
+    ],
+    [
+     308,
+     36,
+     48,
+     48
+    ],
+    [
+     260,
+     36,
+     48,
+     48
+    ],
+    [
+     20.0,
+     190,
+     101.3,
+     168.3
+    ],
+    [
+     129.3,
+     190,
+     101.3,
+     150.9
+    ],
+    [
+     238.7,
+     190,
+     101.3,
+     150.9
+    ],
+    [
+     20.0,
+     370.3,
+     101.3,
+     150.9
+    ]
+   ],
+   "min_target_dp": 48
+  }
+ ]
+}

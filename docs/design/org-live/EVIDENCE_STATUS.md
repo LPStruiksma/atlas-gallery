@@ -1,5 +1,7 @@
 # ORG-LIVE — pre-build evidence status
 
+> **Update 2026-12-11 (claude/dev):** the rendered frame package now exists: 62 sheets in [`frames/`](frames/), overviews, [`MANIFEST.json`](MANIFEST.json) (sizes, photos, targets, sha256) and [`README.md`](README.md) (state matrix, decisions, token map, references). The table below records the state before that package and is kept as history.
+
 Refs: [unit #1788](https://github.com/LPStruiksma/atlas-gallery/issues/1788), [PR #1882](https://github.com/LPStruiksma/atlas-gallery/pull/1882), [corrective brief](https://github.com/LPStruiksma/atlas-gallery/issues/1788#issuecomment-7608139191), [existing design finding](https://github.com/LPStruiksma/atlas-gallery/issues/1788#issuecomment-7595530166).
 
 **Status: source approximation only; no preflight approval.** `editorial-c-evidence.html` contains fourteen 324×702 CSS mock phones with annotations. Their proportions represent 360×780 dp, but they are **not** actual rendered 1080×2340 PNGs, font-scale screenshots, Android captures or realistic photographic assets. CSS radial/linear gradients depict fictional scenes; these do not meet Editorial C's photographic craft bar K. Do not equate opening or printing the HTML with having met the visual evidence gate.
