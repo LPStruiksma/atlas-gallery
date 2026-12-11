@@ -1,102 +1,86 @@
 package nl.atlas.gallery.featuregrid
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * #1836: the Pictures layout switch (original-ratio rows <-> square timeline,
  * a separate composable each) disposed the leaving screen at once, and the
- * arriving one drew nothing until its own plan was built: a white body under
- * the Pictures header for several frames in the middle of a pinch.
+ * arriving one drew nothing until its plan was built and its first photo
+ * decoded: a white body under the Pictures header for several frames in the
+ * middle of a pinch.
  *
- * This keeps the last frame the leaving screen drew (a recorded graphics layer,
- * so nothing of the old screen stays composed or alive) on top until the
- * arriving screen reports [arrived], then lets go after two frames so the
- * arriving screen has drawn. Purely visual: the arriving screen is composed
- * and measured underneath from the first frame, and the held frame swallows
- * pointer input only for that short time. A screen that never reports is let
- * go after [HOLD_MAX_MS], so a stuck plan shows the real (possibly empty) state
- * rather than a frozen picture.
+ * This keeps the leaving screen composed, on top and not touchable, until the
+ * arriving screen (composed and measured underneath from the first frame)
+ * reports [arrived] and has drawn a photo tile, then lets go after two frames.
+ * (A recorded graphics layer of the leaving screen does not work: it only
+ * references the screen's own layers, which are released when it leaves the
+ * composition; run 48811070013 drew nothing.) A screen that never reports is
+ * let go after [HOLD_MAX_MS] so a stuck plan shows its real state, not a
+ * frozen picture. Waits use real time: Compose tests pump frames and skip
+ * delays much faster than a device draws.
  *
- * [screen] identifies which screen [content] currently shows; [arrived] says
- * whether that screen has a layout ready to draw.
+ * [screen] identifies which screen [content] shows now; [arrived] says
+ * whether that screen has a layout ready to draw. [content] draws the screen
+ * it is given.
  */
 @Composable
 internal fun HoldLeavingScreen(
     screen: Int,
     arrived: Boolean,
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
+    content: @Composable (screen: Int) -> Unit
 ) {
-    val layer = rememberGraphicsLayer()
     var shown by remember { mutableIntStateOf(screen) }
     val holding = shown != screen
-    // Where this body sits on screen now [0,1] and where it sat when the held frame was drawn [2,3]:
-    // the Pictures header is inside the timeline but above the rows (#1836 review), so the body's
-    // origin moves with the layout and the held frame is drawn back at its own screen position.
-    val origin = remember { FloatArray(4) }
-    // A layout that is ready has not drawn photos yet: its tiles load a moment later (run
-    // 48798725925, two blank frames after the swap). Wait for one tile to draw after the switch.
+    // Tiles load a moment after their layout is ready (run 48798725925, two blank frames
+    // after the swap): wait for one tile to draw after the switch.
     val baseline = remember(screen) { PhotoDrawSignal.count }
     LaunchedEffect(screen, arrived) {
         if (shown == screen) return@LaunchedEffect
+        val start = android.os.SystemClock.uptimeMillis()
         android.util.Log.i("ATLAS_HOLD", "#1836 holding $shown -> $screen arrived=$arrived " +
-            "photos=${PhotoDrawSignal.count} baseline=$baseline layer=${layer.size} " +
-            "origin=${origin.toList()}")
+            "photos=${PhotoDrawSignal.count} baseline=$baseline")
         if (!arrived) {
-            delay(HOLD_MAX_MS)
+            withContext(Dispatchers.Default) { delay(HOLD_MAX_MS) }
         } else {
-            val start = withFrameNanos { it }
             while (PhotoDrawSignal.count == baseline &&
-                withFrameNanos { it } - start < PHOTO_WAIT_MAX_MS * 1_000_000L) { /* next frame */ }
+                android.os.SystemClock.uptimeMillis() - start < PHOTO_WAIT_MAX_MS) {
+                withFrameNanos { }
+            }
             withFrameNanos { }
             withFrameNanos { }
         }
         android.util.Log.i("ATLAS_HOLD", "#1836 release -> $screen arrived=$arrived " +
-            "photos=${PhotoDrawSignal.count} baseline=$baseline origin=${origin.toList()}")
+            "photos=${PhotoDrawSignal.count} baseline=$baseline " +
+            "after=${android.os.SystemClock.uptimeMillis() - start}ms")
         shown = screen
     }
-    Box(modifier.onGloballyPositioned {
-        val p = it.positionInRoot()
-        origin[0] = p.x; origin[1] = p.y
-        if (!holding) { origin[2] = p.x; origin[3] = p.y }
-    }) {
-        Box(Modifier.fillMaxSize().drawWithContent {
-            if (holding) drawContent() else {
-                layer.record { this@drawWithContent.drawContent() }
-                drawLayer(layer)
-            }
-        }) { content() }
+    Box(modifier) {
+        Box(Modifier.fillMaxSize()) { content(screen) }
         if (holding) {
-            Box(Modifier.fillMaxSize()
-                .drawBehind {
-                    translate(origin[2] - origin[0], origin[3] - origin[1]) { drawLayer(layer) }
-                }
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-                        }
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
                     }
-                })
+                }
+            }) { content(shown) }
         }
     }
 }

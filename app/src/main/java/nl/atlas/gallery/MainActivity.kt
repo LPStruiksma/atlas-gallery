@@ -5893,8 +5893,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             screen = if (originalProportions) 0 else if (timelineEnabled) 1 else 2,
                             arrived = if (originalProportions) ratioArrived
                                 else if (timelineEnabled) timelineDisplayed != null else true
-                        ) {
-                        if (originalProportions) {
+                        ) { shownScreen ->
+                        if (shownScreen == 0) {
                             // Source-reference key avoids Compose's 150k List.equals
                             // inside G's remember(items)/LaunchedEffect(items).
                             key(CatalogSourceKey(visible)) {
@@ -5983,7 +5983,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     }
                                 )
                             }
-                        } else if (timelineEnabled) {
+                        } else if (shownScreen == 1) {
                             // The timeline's own publication key fences stale
                             // plans. Keep this composable mounted across deltas
                             // so it can preserve the visible media scroll anchor.
