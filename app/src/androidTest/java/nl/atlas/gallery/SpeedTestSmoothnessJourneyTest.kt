@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.content.Context
 import android.util.Log
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -7,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -15,6 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
@@ -40,7 +43,21 @@ class SpeedTestSmoothnessJourneyTest {
     )
     private val compose = createAndroidComposeRule<MainActivity>()
 
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(fixtures).around(compose)
+    // The pinch journey can change the saved Pictures density; the next test in the shard
+    // would start there (as Feel1FrameBudgetTest found, #1817). Clear it and the sort around this test.
+    private val freshPicturesPrefs = object : ExternalResource() {
+        private fun clear() {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            for (name in listOf("atlas_featuregrid_density", "atlas_media_sort")) {
+                context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+            }
+        }
+        override fun before() = clear()
+        override fun after() = clear()
+    }
+
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(freshPicturesPrefs)
+        .around(fixtures).around(compose)
 
     @Test fun speedTestReportsFiveSmoothnessRows() = withAnimatorScale("1") {
         compose.runOnIdle { SpeedTestSession.resetForTest() }

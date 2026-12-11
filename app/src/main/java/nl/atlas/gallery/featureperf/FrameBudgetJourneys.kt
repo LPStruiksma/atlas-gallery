@@ -197,7 +197,9 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
                     val details = awaitNode(TAG_DETAILS, 3_000L) ?: throw Skip("details did not open")
                     awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
                     swipe(details, from = .2f, to = .9f, vertical = true, durationMs = 250L)
-                    if (!awaitGone(TAG_DETAILS, 3_000L)) throw Skip("details did not close")
+                    // The close animation can take seconds on a slow device: settle first, then look.
+                    awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    if (!awaitGone(setOf(TAG_DETAILS, TAG_DETAILS_DRAG), SETTLE_TIMEOUT_MS)) throw Skip("details did not close")
                 }
             }
             FILMSTRIP -> {
@@ -253,8 +255,12 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
     }
 
     /** The viewer on the first photo of Pictures, or the viewer already open. */
+    /**
+     * The viewer freshly opened on the first photo on screen, as each FEEL-1
+     * viewer journey starts (its chrome and filmstrip shown, details closed).
+     */
     private suspend fun openViewer(act: Activity, rec: FrameRecorder): Node {
-        node(TAG_PAGER)?.let { return it }
+        closeViewer(act)
         val grid = showPictures(act)
         awaitQuiet(rec, SETTLE_MS, 5_000L)
         // A whole tile inside the grid, so the tap never lands on the header above it.
@@ -269,12 +275,17 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
         return awaitNode(TAG_PAGER, 5_000L) ?: throw Skip("viewer did not open")
     }
 
-    private suspend fun returnToSettings(act: Activity): String {
-        repeat(3) {
-            if (node(TAG_PAGER) == null && node(TAG_DETAILS) == null) return@repeat
+    /** Back until neither the viewer nor its details are on screen (Back closes details first). */
+    private suspend fun closeViewer(act: Activity) {
+        repeat(4) {
+            if (nodeOf(setOf(TAG_PAGER, TAG_DETAILS, TAG_DETAILS_DRAG)) == null) return
             (act as ComponentActivity).onBackPressedDispatcher.onBackPressed()
             delay(400L)
         }
+    }
+
+    private suspend fun returnToSettings(act: Activity): String {
+        closeViewer(act)
         val more = awaitNode(TAG_HEADER_MORE, 2_000L) ?: return "could not reopen Settings: $TAG_HEADER_MORE not found"
         tap(more)
         val item = awaitNode(TAG_SETTINGS_ITEM, 2_000L) ?: return "could not reopen Settings: $TAG_SETTINGS_ITEM not found"
@@ -319,9 +330,9 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
         }
     }
 
-    private suspend fun awaitGone(tag: String, timeoutMs: Long): Boolean {
+    private suspend fun awaitGone(tags: Set<String>, timeoutMs: Long): Boolean {
         val until = SystemClock.uptimeMillis() + timeoutMs
-        while (node(tag) != null) {
+        while (nodeOf(tags) != null) {
             if (SystemClock.uptimeMillis() >= until) return false
             delay(POLL_MS)
         }
@@ -476,6 +487,8 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
         private const val TAG_NAV_PHOTOS = "atlas-nav-photos"
         private const val TAG_PAGER = "atlas-main-pager"
         private const val TAG_DETAILS = "atlas-viewer-details"
+        // The same surface while a drag has not committed (opening or closing).
+        private const val TAG_DETAILS_DRAG = "atlas-details-drag-preview"
         private const val TAG_FILMSTRIP = "atlas-filmstrip"
         private const val TAG_HEADER_MORE = "atlas-header-more"
         private const val TAG_SETTINGS_ITEM = "atlas-library-status"
