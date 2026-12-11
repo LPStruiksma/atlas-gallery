@@ -40,6 +40,15 @@ class CarryForwardTest(unittest.TestCase):
         self.assertFalse(eligible)
         self.assertIn("rename or copy", reason)
 
+    def test_deleted_android_test_directory_forces_full_suite(self):
+        # Even if the path is eligible, deleted classes cannot be replayed.
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="app/src/androidTest/Old.java\0"),
+                result(stdout="D\0app/src/androidTest/Old.java\0")]):
+            eligible, _, reason = classify("old", "new")
+        self.assertFalse(eligible)
+        self.assertIn("deleted Android test", reason)
+
     def test_status_query_accepts_added_test(self):
         with patch("ci_emulator_carry_forward.git", side_effect=[
                 result(), result(stdout="app/src/androidTest/New.kt\0"),
