@@ -89,6 +89,17 @@ test("idle settled photo prepositions without committing or freezing viewer inpu
   assert.match(main, /existing\.uri == uri &&\s*viewerReturnMatchesCurrentRoute/);
 });
 
+test("FLOW-3 committed measured return exposes the grid without altering drag readiness", () => {
+  assert.match(main, /val committedRevealUri = revealTargetUri \?: measuredReturnOrigin\?\.media\?\.uri\?\.takeIf/);
+  assert.match(main, /viewerExitShared && returnAuthorized && preparation\?\.measured\?\.bounds == measuredReturnOrigin\?\.bounds/);
+  assert.match(main, /allowUnderlay = committedRevealUri != null/);
+  assert.match(main, /returnRevealUri = committedRevealUri/);
+  const journey = readFileSync(new URL("../../app/src/androidTest/java/nl/atlas/gallery/GalleryViewerSharedTransitionJourneyTest.kt", import.meta.url), "utf8");
+  assert.match(journey, /assertMeasuredReturnGridGround\(shot, exit\)/);
+  assert.match(journey, /flow3-paged-back-mid/);
+  assert.match(journey, /flow3-ratio-back-mid/);
+});
+
 test("direct manipulation reveals only a measured settled return and fades chrome separately from the image", () => {
   const viewer = readFileSync(new URL("../../app/src/main/java/nl/atlas/gallery/GalleryViewer.kt", import.meta.url), "utf8");
   assert.match(main, /val revealTargetUri = preparation\?\.measured\?\.media\?\.uri\?\.takeIf/);
