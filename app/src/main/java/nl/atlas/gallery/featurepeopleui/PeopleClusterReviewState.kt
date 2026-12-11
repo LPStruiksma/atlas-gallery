@@ -435,9 +435,9 @@ fun reviewPeopleCluster(
                 selected.isEmpty() || selected.size != flat.size ||
                 flat.toSet() != selected) return null
             val sourceMembers = when (val person = action.sourcePerson) {
-                null -> state.unknown(FaceClusterId(selected.minBy { it.localHex }))?.members?.toSet()
-                    ?: state.clusters.unknownClusters.singleOrNull { it.members.toSet() == selected }
-                        ?.members?.toSet()
+                null -> state.clusters.unknownClusters.singleOrNull {
+                    it.members.toSet() == selected
+                }?.members?.toSet()
                 else -> {
                     if (person !in names) return null
                     (confirmed.filterValues { it == person }.keys +
