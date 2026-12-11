@@ -450,7 +450,6 @@ internal fun PersonNameDialog(
         if (candidate == initial) onDismiss() else onSave(candidate)
     }
     val focus = remember { FocusRequester() }
-    val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val shown = suggestions(text).filterNot { it.name == text.trim() }
     AlertDialog(
