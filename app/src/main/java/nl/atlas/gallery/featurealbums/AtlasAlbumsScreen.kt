@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
@@ -56,6 +58,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.featuredesign.AtlasEmptyState
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
@@ -179,6 +182,7 @@ fun AtlasAlbumCard(
     coverIllustration: (@Composable (AlbumSummary) -> Unit)? = null,
     coverRenderer: (@Composable (MediaRecord, Modifier) -> Unit)? = null,
     onChooseCover: ((AlbumRoute) -> Unit)? = null,
+    onPinAlbum: ((AlbumSummary) -> Unit)? = null,
     /** Non-null when the grid owns long press (drag to reorder); the card then only opens. */
     externalCoverMenu: Boolean? = null,
     onExternalCoverMenuDismiss: () -> Unit = {},
@@ -196,7 +200,7 @@ fun AtlasAlbumCard(
     var ownCoverMenu by remember { mutableStateOf(false) }
     val gridOwnsLongPress = externalCoverMenu != null
     val coverMenuOpen = if (gridOwnsLongPress) externalCoverMenu == true else ownCoverMenu
-    val longPressLabel = if (onChooseCover == null) null else "Album cover options"
+    val longPressLabel = if (onChooseCover != null || onPinAlbum != null) "Album actions" else null
     val coverCorner = RoundedCornerShape(AtlasSpace.CoverCorner)
     Box(modifier = modifier) {
         // Independent sibling targets: the album's Open action cannot swallow
@@ -212,7 +216,7 @@ fun AtlasAlbumCard(
                     onClick = { onOpen(route) },
                     // When the grid owns long press (hold to drag, hold-and-release
                     // for the cover menu) the card must not race it with its own.
-                    onLongClick = if (onChooseCover == null || gridOwnsLongPress) null
+                    onLongClick = if (longPressLabel == null || gridOwnsLongPress) null
                         else ({ ownCoverMenu = true }),
                     onClickLabel = "Open album",
                     onLongClickLabel = if (gridOwnsLongPress) null else longPressLabel,
@@ -276,7 +280,7 @@ fun AtlasAlbumCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 2.dp)
             )
         }
-        if (onChooseCover != null) {
+        if (onChooseCover != null || onPinAlbum != null) {
             // Contextual edit is available through the card long press.
             // The album cover stays unobstructed until the user requests it.
             DropdownMenu(
@@ -286,7 +290,7 @@ fun AtlasAlbumCard(
                     onExternalCoverMenuDismiss()
                 }
             ) {
-                DropdownMenuItem(
+                if (onChooseCover != null) DropdownMenuItem(
                     text = { Text("Choose cover") },
                     onClick = {
                         ownCoverMenu = false
@@ -294,6 +298,15 @@ fun AtlasAlbumCard(
                         onChooseCover(route)
                     },
                     modifier = Modifier.testTag("atlas-cover-picker-open")
+                )
+                if (onPinAlbum != null) DropdownMenuItem(
+                    text = { Text("Add to Home screen") },
+                    onClick = {
+                        ownCoverMenu = false
+                        onExternalCoverMenuDismiss()
+                        onPinAlbum(album)
+                    },
+                    modifier = Modifier.testTag("atlas-album-pin-shortcut")
                 )
             }
         }
@@ -398,17 +411,32 @@ fun AtlasAlbumsScreen(
     loadIssue: AlbumLoadIssue? = null,
     onRetry: (() -> Unit)? = null,
     onChooseCover: ((AlbumRoute) -> Unit)? = null,
+    onPinAlbum: ((AlbumSummary) -> Unit)? = null,
     onOpenStories: (() -> Unit)? = null,
     onOpenPhotoDna: (() -> Unit)? = null,
     /** Samsung's "Hide albums" screen (#568, parity research GRID:A7). */
     onOpenHideAlbums: (() -> Unit)? = null,
+    /** HIDE-1 (#585): the Hidden utility row (label and count only, no covers). */
+    onOpenHidden: (() -> Unit)? = null,
+    /** Number of hidden items; null shows the row without a count (also when zero). */
+    hiddenCount: Int? = null,
     /** Explicit whole-library search belongs to the host Search destination. */
     onSearchWholeLibrary: (() -> Unit)? = null,
     /**
      * Receives the whole new display order after a drag (or a TalkBack move).
      * Pinned albums never move; the caller switches the sort to Custom.
      */
-    onReorderAlbums: ((List<AlbumSummary>) -> Unit)? = null
+    onReorderAlbums: ((List<AlbumSummary>) -> Unit)? = null,
+    /**
+     * ORG-2 (#1568): grid items drawn before the folder cards (the Albums
+     * section and the Folders heading). [leadingCount] must equal the number
+     * of items [leadingItems] emits, so drag-to-reorder keeps folder indices.
+     */
+    leadingCount: Int = 0,
+    leadingItems: (LazyGridScope.() -> Unit)? = null,
+    /** ORG-2: "New album" as an action in the header More (ONE-3: actions only). */
+    onNewAlbum: (() -> Unit)? = null,
+    columnsMinSize: Dp = 96.dp
 ) {
     var searchText by remember { mutableStateOf("") }
     val displayedAlbums = remember(AlbumPresentationListKey(albums), searchText) {
@@ -421,6 +449,8 @@ fun AtlasAlbumsScreen(
             modifier = Modifier.background(MaterialTheme.colorScheme.background),
             onOpenLibraryStatus = onOpenLibraryStatus,
             menuItems = buildList {
+                if (onNewAlbum != null) add(AtlasHeaderMenuItem(
+                    "New album", "atlas-albums-menu-new-album", onClick = onNewAlbum))
                 if (onOpenStories != null) add(AtlasHeaderMenuItem(
                     "Stories", "atlas-albums-menu-stories", onClick = onOpenStories))
                 if (onOpenPhotoDna != null) add(AtlasHeaderMenuItem(
@@ -431,6 +461,7 @@ fun AtlasAlbumsScreen(
             actions = {
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                     historyScope = SearchHistoryScope.ALBUMS,
+                    noMatchText = if (displayedAlbums.isEmpty()) "No albums match “${searchText.trim()}”" else null,
                     onScopeChange = { scope ->
                         if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                     })
@@ -476,6 +507,8 @@ fun AtlasAlbumsScreen(
                 },
                 modifier = Modifier.testTag("atlas-albums-quiet")
             )
+            // Hiding everything empties Albums; Unhide must stay one tap away.
+            if (onOpenHidden != null) HiddenUtilityRow(hiddenCount, onOpenHidden)
             return@Column
         }
         AlbumGrid(
@@ -486,8 +519,43 @@ fun AtlasAlbumsScreen(
             coverIllustration = coverIllustration,
             coverRenderer = coverRenderer,
             onChooseCover = onChooseCover,
-            onReorderAlbums = onReorderAlbums
+            onPinAlbum = onPinAlbum,
+            onReorderAlbums = onReorderAlbums,
+            onOpenHidden = onOpenHidden,
+            hiddenCount = hiddenCount,
+            leadingCount = if (leadingItems == null) 0 else leadingCount,
+            leadingItems = leadingItems,
+            columnsMinSize = columnsMinSize
         )
+    }
+}
+
+/**
+ * HIDE-1 (#585): Collections utility row for the Hidden collection. Label and
+ * count only: no thumbnail is shown before the user enters it. One tap, no
+ * auth sheet; hidden media stay in MediaStore (app-only filter).
+ */
+@Composable
+private fun HiddenUtilityRow(count: Int?, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val label = if (count == null || count <= 0) "Hidden" else
+        "Hidden, " + if (count == 1) "1 item" else "$count items"
+    Row(
+        modifier.fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClickLabel = "Open Hidden", onClick = onOpen)
+            .padding(horizontal = AtlasSpace.Gutter, vertical = 12.dp)
+            .semantics(mergeDescendants = true) { contentDescription = label }
+            .testTag("atlas-albums-hidden-row"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Hidden", style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f))
+        if (count != null && count > 0) {
+            Text(if (count == 1) "1 item" else "$count items",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -508,7 +576,13 @@ private fun AlbumGrid(
     coverIllustration: (@Composable (AlbumSummary) -> Unit)?,
     coverRenderer: (@Composable (MediaRecord, Modifier) -> Unit)?,
     onChooseCover: ((AlbumRoute) -> Unit)?,
-    onReorderAlbums: ((List<AlbumSummary>) -> Unit)?
+    onPinAlbum: ((AlbumSummary) -> Unit)?,
+    onReorderAlbums: ((List<AlbumSummary>) -> Unit)?,
+    onOpenHidden: (() -> Unit)? = null,
+    hiddenCount: Int? = null,
+    leadingCount: Int = 0,
+    leadingItems: (LazyGridScope.() -> Unit)? = null,
+    columnsMinSize: Dp = 96.dp
 ) {
     // Scroll position survives a reorder (a new list) but holds no album data.
     val gridState = rememberLazyGridState()
@@ -538,7 +612,7 @@ private fun AlbumGrid(
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val start = gridState.layoutInfo.visibleItemsInfo
                     .firstOrNull { it.containsPoint(down.position) } ?: return@awaitEachGesture
-                val album = currentAlbums.getOrNull(start.index) ?: return@awaitEachGesture
+                val album = currentAlbums.getOrNull(start.index - leadingCount) ?: return@awaitEachGesture
                 if (!awaitHold(down)) return@awaitEachGesture
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 val movable = albumPinRank(album.title) == UNPINNED_RANK
@@ -562,7 +636,9 @@ private fun AlbumGrid(
                     val over = gridState.layoutInfo.visibleItemsInfo
                         .firstOrNull { it.containsPoint(change.position) } ?: continue
                     val from = order.indexOfFirst { it === album }
-                    val next = moveUnpinnedAlbum(order, from, over.index)
+                    val overIndex = over.index - leadingCount
+                    if (overIndex < 0) continue
+                    val next = moveUnpinnedAlbum(order, from, overIndex)
                     if (next !== order) {
                         dragOrder = next
                         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -576,7 +652,7 @@ private fun AlbumGrid(
                     currentOnReorder?.invoke(finalOrder)
                 } else {
                     dragOrder = null
-                    if (!moved && onChooseCover != null) coverMenuFor = album
+                    if (!moved && (onChooseCover != null || onPinAlbum != null)) coverMenuFor = album
                 }
             }
         }
@@ -591,7 +667,7 @@ private fun AlbumGrid(
     LazyVerticalGrid(
         // 360dp S24 width minus two 18dp gutters leaves 324dp: three
         // 96dp covers plus two 12dp gaps fit (112dp silently fell to two).
-        columns = GridCells.Adaptive(minSize = 96.dp),
+        columns = GridCells.Adaptive(minSize = columnsMinSize),
         state = gridState,
         contentPadding = PaddingValues(
             start = AtlasSpace.Gutter,
@@ -603,6 +679,7 @@ private fun AlbumGrid(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxSize().then(reorderGesture).testTag("atlas-album-grid")
     ) {
+        leadingItems?.invoke(this)
         itemsIndexed(shown, key = { index, album -> originalIndex[album] ?: (-1 - index) }) {
                 index, album ->
             val lifted = album === dragged
@@ -618,14 +695,18 @@ private fun AlbumGrid(
                         onReorderAlbums?.invoke(moveUnpinnedAlbum(shown, index, index + 1)); true
                     })
                 }
-            } + if (onChooseCover != null && onReorderAlbums != null) listOf(
+            } + (if (onChooseCover != null && onReorderAlbums != null) listOf(
                 CustomAccessibilityAction("Choose cover") {
                     onChooseCover(AlbumRoute(album.relativePath, mediaFilter, album.volumeName)); true
-                }) else emptyList()
+                }) else emptyList()) + (if (onPinAlbum != null && onReorderAlbums != null) listOf(
+                CustomAccessibilityAction("Add to Home screen") {
+                    onPinAlbum(album); true
+                }) else emptyList())
             AtlasAlbumCard(
                 album, onOpen = onOpenAlbum, mediaFilter = mediaFilter,
                 coverIllustration = coverIllustration, coverRenderer = coverRenderer,
                 onChooseCover = onChooseCover,
+                onPinAlbum = onPinAlbum,
                 externalCoverMenu = if (onReorderAlbums == null) null else coverMenuFor === album,
                 onExternalCoverMenuDismiss = { coverMenuFor = null },
                 accessibilityActions = actions,
@@ -637,7 +718,7 @@ private fun AlbumGrid(
                         if (lifted) {
                             // Read per frame only here (draw phase), never in composition.
                             val slot = gridState.layoutInfo.visibleItemsInfo
-                                .firstOrNull { it.index == index }?.offset?.toOffset() ?: Offset.Zero
+                                .firstOrNull { it.index == index + leadingCount }?.offset?.toOffset() ?: Offset.Zero
                             val at = pointer - grab - slot
                             translationX = at.x
                             translationY = at.y
@@ -649,6 +730,11 @@ private fun AlbumGrid(
                         }
                     }
             )
+        }
+        if (onOpenHidden != null) {
+            item(key = "atlas-hidden-row", span = { GridItemSpan(maxLineSpan) }) {
+                HiddenUtilityRow(hiddenCount, onOpenHidden)
+            }
         }
     }
     }

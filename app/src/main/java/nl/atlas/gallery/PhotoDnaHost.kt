@@ -1,5 +1,8 @@
 package nl.atlas.gallery
 
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.net.Uri
@@ -1259,6 +1262,7 @@ internal fun PhotoDnaRoute(
     verifying: Boolean,
     onBack: () -> Unit,
     onOpenPhoto: (String) -> Unit,
+    onDeclutterSource: (String, List<MediaRecord>) -> Unit = { _, _ -> },
     onReviewRequested: (CurationReviewRequest) -> Unit,
     modifier: Modifier = Modifier,
     accessible: Boolean = true,
@@ -1270,7 +1274,9 @@ internal fun PhotoDnaRoute(
     unchanged: (Context, List<MediaRecord>) -> Boolean = { context, records ->
         DeclutterTrashPreflight.unchanged(context.contentResolver, records)
     },
-    keepStore: (Context) -> CurationKeepStore = PhotoDnaKeepStore::get
+    keepStore: (Context) -> CurationKeepStore = PhotoDnaKeepStore::get,
+    onComparePhotos: (String, String) -> Unit = { _, _ -> },
+    listState: LazyListState = rememberLazyListState()
 ) {
     // System Back closes Photo DNA and lands on the Albums tab itself.
     BackHandler(onBack = onBack)
@@ -1410,8 +1416,15 @@ internal fun PhotoDnaRoute(
                     }
                 },
                 onReviewRequested = { if (!verifying) onReviewRequested(it) },
-                // A visual pair only opens a photo; it never stages anything.
-                onComparePair = { onOpenPhoto(it.left.uri) },
+                onDeclutterSource = { sourceId, uris ->
+                    val records = uris.mapNotNull { shown.records[it] }
+                    if (!verifying && records.size == uris.size && records.isNotEmpty()) {
+                        onDeclutterSource("${shown.plan.scopeEpoch}:$sourceId", records)
+                    }
+                },
+                // A visual pair opens exactly its two photos; it never stages anything.
+                onComparePair = { onComparePhotos(it.left.uri, it.right.uri) },
+                listState = listState,
                 modifier = Modifier.weight(1f),
                 onKeeperChosen = { group, keeper ->
                     if (!verifying) keep(group, keeper) else resetKeeper(group)

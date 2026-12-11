@@ -60,5 +60,45 @@ project(":app") {
                 }
             }
         })
+
+        // #1506: expose complete raw JUnit XML reports for named synthetic Shared Albums JVM classes
+        // in existing :app:testDebugUnitTest CI logs, distinguishing execution vs UP-TO-DATE/FROM-CACHE.
+        // Do not fail unrelated builds when the classes are absent on main before the consumer lands.
+        if (testTaskPath == ":app:testDebugUnitTest") {
+            val xmlTargetClasses = listOf(
+                "nl.atlas.gallery.featuresharedalbums.adapter.RealProviderAdapterTest",
+                "nl.atlas.gallery.featuresharedalbums.adapter.SelectedContentTest"
+            )
+            val junitXmlDir = reports.junitXml.outputLocation
+            project.gradle.taskGraph.afterTask(org.gradle.api.Action<org.gradle.api.Task> {
+                if (this.path != testTaskPath) return@Action
+                val taskState = this.state
+                val executionMode = when {
+                    taskState.failure != null -> "FAILED"
+                    taskState.skipped -> taskState.skipMessage ?: "SKIPPED"
+                    taskState.didWork -> "EXECUTED"
+                    else -> "NO-WORK"
+                }
+                testLogger.lifecycle(
+                    "[$testTaskPath] JUNIT_XML_TASK_STATE executionMode=$executionMode didWork=${taskState.didWork} skipped=${taskState.skipped} skipMessage=${taskState.skipMessage} failure=${taskState.failure?.javaClass?.name}"
+                )
+                val reportDir = junitXmlDir.get().asFile
+                for (targetClass in xmlTargetClasses) {
+                    val xmlFile = reportDir.resolve("TEST-$targetClass.xml")
+                    if (!xmlFile.isFile) {
+                        testLogger.lifecycle(
+                            "[$testTaskPath] JUNIT_XML_ABSENT class=$targetClass path=${xmlFile.path} executionMode=$executionMode"
+                        )
+                        continue
+                    }
+                    val rawXml = xmlFile.readText(Charsets.UTF_8).trimEnd()
+                    testLogger.lifecycle(
+                        "[$testTaskPath] BEGIN_JUNIT_XML class=$targetClass path=${xmlFile.path} executionMode=$executionMode\n" +
+                            "$rawXml\n" +
+                            "[$testTaskPath] END_JUNIT_XML class=$targetClass"
+                    )
+                }
+            })
+        }
     }
 }

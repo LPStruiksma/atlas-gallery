@@ -110,9 +110,15 @@ class ExternalPickerPeopleJourneyTest(private val dark: Boolean) {
         compose.tap(hasTestTag(ExternalPickerPeopleTags.PERSON_BACK))
         compose.awaitThat("the people list again") { compose.exists(hasTestTag(ExternalPickerPeopleTags.row("ada"))) }
 
+        // Tap completion is asynchronous. ActivityScenario.result itself waits 45 s with
+        // no picker screen/device diagnostics, so first observe the actual lifecycle outcome.
         compose.tap(hasTestTag(ExternalPickerTags.DONE))
-        assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
-        assertSameItem(media.second, scenario.result.resultData!!.data)
+        compose.awaitThat("People picker Done to finish the activity ($theme)", timeoutMs = 30_000L) {
+            !media.anyMainActivityAlive()
+        }
+        val result = scenario.result
+        assertEquals(Activity.RESULT_OK, result.resultCode)
+        assertSameItem(media.second, result.resultData!!.data)
     }
 
     @Test fun noPeopleYetExplainsWhereTheyComeFrom() {

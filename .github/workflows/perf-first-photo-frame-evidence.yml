@@ -21,12 +21,13 @@ jobs:
     env:
       DIAGNOSTIC_SHA: ${{ inputs.diagnostic_sha }}
       EVIDENCE_MODE: ${{ inputs.mode }}
-      EVIDENCE_DIR: ${{ runner.temp }}/first-photo-frame-evidence
     steps:
       - name: Validate dispatch input
         shell: bash
         run: |
           set -euo pipefail
+          export EVIDENCE_DIR="$RUNNER_TEMP/first-photo-frame-evidence"
+          echo "EVIDENCE_DIR=$EVIDENCE_DIR" >> "$GITHUB_ENV"
           mkdir -p "$EVIDENCE_DIR"
           {
             printf 'workflow_ref=%s\nworkflow_sha=%s\nrequested_sha=%s\nmode=%s\n' "$GITHUB_REF" "$GITHUB_SHA" "$DIAGNOSTIC_SHA" "$EVIDENCE_MODE"

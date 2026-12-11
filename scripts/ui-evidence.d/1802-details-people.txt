@@ -1,0 +1,25 @@
+# #1802 DETAILS-PEOPLE: unscanned photo says "People not checked yet" (dark and light).
+1802-details-people-not-checked-dark
+1802-details-people-not-checked-light
+# #1802 brief states on the Details surface, and the owner journey (person -> Back).
+details-people-1802-light-100-two-named
+details-people-1802-light-100-one-unnamed
+details-people-1802-light-100-video-one
+details-people-1802-light-100-not-checked
+details-people-1802-light-100-people-off
+details-people-1802-light-100-person-row
+details-people-1802-light-100-person-page
+details-people-1802-dark-100-two-named
+details-people-1802-dark-100-one-unnamed
+details-people-1802-dark-100-video-one
+details-people-1802-dark-100-not-checked
+details-people-1802-dark-100-people-off
+details-people-1802-dark-100-person-row
+details-people-1802-dark-100-person-page
+details-people-1802-dark-200-two-named
+details-people-1802-dark-200-one-unnamed
+details-people-1802-dark-200-video-one
+details-people-1802-dark-200-not-checked
+details-people-1802-dark-200-people-off
+details-people-1802-dark-200-person-row
+details-people-1802-dark-200-person-page

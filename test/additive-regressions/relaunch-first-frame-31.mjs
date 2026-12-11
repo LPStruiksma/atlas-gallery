@@ -24,7 +24,11 @@ const revoke = host.split('fun revoke() {')[1].split('\n    }\n')[0];
 assert.match(revoke, /optInMemory\.savePublished\(null\)/);
 // The scan worker holds while a catalogue stages behind the readable one.
 assert.match(host, /scopeEpoch = \{ if \(stagingEpoch == null\) liveEpoch else null \}/);
-// A restoring opt-in never shows the first-run empty page.
-assert.match(people, /if \(restoring\) \{\s*Box\(Modifier\.fillMaxSize\(\)\.testTag\("atlas-people-restoring"\)\)/);
+// A restoring opt-in shows its own accessible status before scanner progress,
+// then returns before the first-run empty page can be composed.
+assert.match(people, /if \(restoring && tiles\.isEmpty\(\)\) PeopleRestorationProgress\(\)\s+PeopleScanLine\(discovery,/);
+assert.match(people, /if \(restoring && tiles\.isEmpty\(\)\) return@Column/);
+assert.match(people, /private fun PeopleRestorationProgress\(\)[\s\S]*?AtlasLoadingArc\(null, size = 28\.dp/);
+assert.match(people, /stateDescription = "Restoring people"/);
 
 console.log('relaunch-first-frame-31: source contracts pass');
