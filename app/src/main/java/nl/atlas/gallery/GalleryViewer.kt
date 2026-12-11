@@ -1323,7 +1323,10 @@ private fun GalleryViewerSnapshot(
                         Icon(Icons.Filled.MoreVert, "More viewer actions", tint = Color.White)
                     }
                 }
-                if (access.details) IconButton(
+                // In the top-More fallback the row cannot hold a third 48 dp target,
+                // so Details moves into that same menu instead of being squeezed out.
+                val detailsInTopMore = landscapeChrome && useTopLandscapeOverflow && fallbackActionCount > 0
+                if (access.details && !detailsInTopMore) IconButton(
                     onClick = ::openDetails,
                     modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-details-open")
                 ) {
@@ -1660,6 +1663,10 @@ private fun GalleryViewerSnapshot(
         // viewer More menu's surface, 56 dp rows and safe-window placement.
         if (landscapeChrome && fallbackActionCount > 0 && landscapeActionMenuOpen) {
             val rows = buildList {
+                if (access.details && useTopLandscapeOverflow) add(ViewerMoreRow("atlas-viewer-landscape-menu-details", "Details") {
+                    landscapeActionMenuOpen = false
+                    openDetails()
+                })
                 if (showFallbackFavourite) add(ViewerMoreRow("atlas-viewer-landscape-menu-favourite", "Favourite") {
                     landscapeActionMenuOpen = false
                     val favourite = favouriteOverrides[current.uri] ?: current.isFavorite

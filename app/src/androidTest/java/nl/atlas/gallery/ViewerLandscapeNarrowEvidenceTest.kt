@@ -43,6 +43,8 @@ class ViewerLandscapeNarrowEvidenceTest {
     @get:Rule val rules: RuleChain = RuleChain.outerRule(S24DisplayRule()).around(rule)
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    // In the top-More fallback the Details control lives in the same menu.
+    private val detailsMenuTag = "atlas-viewer-landscape-menu-details"
     private val menuTags = listOf("favourite", "edit", "share", "trash").map { "atlas-viewer-landscape-menu-$it" }
 
     private class Harness(val rule: androidx.compose.ui.test.junit4.ComposeContentTestRule) {
@@ -158,11 +160,13 @@ class ViewerLandscapeNarrowEvidenceTest {
             h.showSafe(70f, 1f)
             rule.onAllNodesWithTag("atlas-viewer-action-slab").assertCountEquals(0)
             rule.onNodeWithTag("atlas-viewer-landscape-top-overflow").assertExists()
+            // Details is folded into that menu, never squeezed out of a too-narrow row.
+            rule.onAllNodesWithTag("atlas-viewer-details-open").assertCountEquals(0)
             android.util.Log.i("ATLAS_LAND1", "top overflow bounds=" +
                 rule.onNodeWithTag("atlas-viewer-landscape-top-overflow").fetchSemanticsNode().boundsInRoot +
                 " viewer=" + rule.onNodeWithTag("atlas-viewer").fetchSemanticsNode().boundsInRoot)
             saveUiEvidence("land-1-landscape-top-overflow.png")
-            h.menuReachable("atlas-viewer-landscape-top-overflow", "land-1-landscape-top-overflow-menu", menuTags,
+            h.menuReachable("atlas-viewer-landscape-top-overflow", "land-1-landscape-top-overflow-menu", menuTags + detailsMenuTag,
                 bySemantics = true)
 
             // 200% font: the chrome is dp-sized; nothing clips or leaves the viewer.
@@ -218,7 +222,7 @@ class ViewerLandscapeNarrowEvidenceTest {
             saveUiEvidence("land-1-landscape-video-top-overflow.png")
             h.menuReachable("atlas-viewer-landscape-top-overflow", "land-1-landscape-video-top-menu",
                 // A video has no Edit handoff: Favourite, Share and Trash are its actions.
-                menuTags.filterNot { it.endsWith("-edit") },
+                menuTags.filterNot { it.endsWith("-edit") } + detailsMenuTag,
                 bySemantics = true)
         } finally {
             uri?.let { resolver.delete(it, null, null) }
