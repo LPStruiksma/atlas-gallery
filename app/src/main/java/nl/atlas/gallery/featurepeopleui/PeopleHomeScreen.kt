@@ -207,11 +207,11 @@ fun PeopleHomeScreen(
     val locale = LocalConfiguration.current.locales[0]
     var searchText by remember(currentPermissionEpoch) { mutableStateOf("") }
     var scopedChips by remember(currentPermissionEpoch) { mutableStateOf(LocalSearchFacets()) }
-    val sourceRows = importedPhotoRows.values.asSequence().flatten() +
-        nativePhotoRows.values.asSequence().flatten()
     val scopedAlbumSources = remember(importedPhotoRows, nativePhotoRows, currentPermissionEpoch) {
         if (currentPermissionEpoch.isNullOrBlank()) emptyList() else
-            sourceRows.filter { it.volumeName.isNotBlank() && it.relativePath.isNotBlank() }
+            (importedPhotoRows.values.asSequence().flatten() +
+                nativePhotoRows.values.asSequence().flatten())
+                .filter { it.volumeName.isNotBlank() && it.relativePath.isNotBlank() }
                 .distinctBy { it.volumeName to it.relativePath }
                 .map { SearchSuggestionSource(SearchSuggestionKind.ALBUM,
                     albumDisplayName(it.relativePath), albumRelativePath = it.relativePath,
