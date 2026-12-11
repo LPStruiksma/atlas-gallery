@@ -97,6 +97,7 @@ class DayCrossPinchJvmTest {
 
     @Test fun aSmallSpreadDrawsBothStopsThenSettlesBack() {
         stop = GalleryZoomStop.MEDIUM
+        compose.mainClock.autoAdvance = false
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalGalleryPublicationEpoch provides 1912L) {

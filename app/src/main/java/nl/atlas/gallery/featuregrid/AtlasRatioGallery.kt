@@ -62,7 +62,9 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.runtime.derivedStateOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import kotlinx.coroutines.ensureActive
@@ -216,11 +218,9 @@ fun AtlasRatioGallery(
         }
         LaunchedEffect(catalogEpoch) {
             // Batch a screenful of decodes into one re-plan, not one per tile.
-            snapshotFlow { learned.size }.collectLatest { size ->
-                if (size == 0) return@collectLatest
-                delay(RATIO_RELEARN_BATCH_MS)
-                learnedGeneration = size
-            }
+            // #1912 (review on #1914): never re-plan under a day-stop pinch.
+            relearnWhenIdle(snapshotFlow { learned.size },
+                snapshotFlow { dayCross == null && dayCommit == null }) { learnedGeneration = it }
         }
         LaunchedEffect(catalogEpoch, planInputs, learnedGeneration) {
             // #1912: a day stop a pinch already planned (and committed) is reused as is.
@@ -377,7 +377,7 @@ fun AtlasRatioGallery(
                 val baseRect = runCatching { ready.dayCrossAnchorRect(anchor.itemIndex, liveScrollTop()) }
                     .getOrNull() ?: return null
                 return DayCrossPinch(currentStop.ordinal, ready, anchor.itemIndex, anchor.mediaKey,
-                    anchor.fractionX, anchor.fractionY, focus, baseRect)
+                    anchor.fractionX, anchor.fractionY, focus, baseRect, dayPlans.toMap())
             }
             val crossNow = dayCross
             val crossPair by remember {
@@ -385,14 +385,16 @@ fun AtlasRatioGallery(
                     if (dayCross == null) null else dayCrossFrame(dayCrossPos.floatValue).let { it.lower to it.upper }
                 }
             }
-            val dayGhosts: Map<Int, DayCrossGhost> = remember(crossNow, crossPair, dayPlans.size) {
+            // Built from the plans the pinch started with (review on #1914): a
+            // re-plan elsewhere can never swap a layer's geometry mid-pinch.
+            val dayGhosts: Map<Int, DayCrossGhost> = remember(crossNow, crossPair) {
                 val c = crossNow
                 val pair = crossPair
                 if (c == null || pair == null) emptyMap() else buildMap {
                     for (level in listOf(pair.first, pair.second).distinct()) {
                         if (level == c.baseLevel) continue
                         val stop = GalleryZoomStop.entries[level]
-                        val levelPlan = dayPlans[stop] ?: continue
+                        val levelPlan = c.plans[stop] ?: continue
                         if (items.getOrNull(c.anchorIndex)?.uri != c.anchorKey) continue
                         levelPlan.dayCrossGhost(c.anchorIndex, c.fractionY, c.focus.y)?.let { put(level, it) }
                     }
@@ -448,7 +450,7 @@ fun AtlasRatioGallery(
                 val stop = GalleryZoomStop.entries[target]
                 val sink = dayStopChangeCurrent
                 val ghost = if (target == c.baseLevel) null else dayGhosts[target]
-                    ?: dayPlans[stop]?.dayCrossGhost(c.anchorIndex, c.fractionY, c.focus.y)
+                    ?: c.plans[stop]?.dayCrossGhost(c.anchorIndex, c.fractionY, c.focus.y)
                 if (target == c.baseLevel || sink == null) {
                     dayCross = null
                     return
@@ -825,6 +827,21 @@ fun AtlasRatioGallery(
 internal const val RATIO_RELEARN_BATCH_MS = 150L
 
 /**
+ * Hands the learned-ratio count to [apply] one batch at a time, and only while
+ * [idle] says no day-stop pinch is running (#1912, review on #1914): the live
+ * rows and the pinch layers keep the geometry they started with, and the
+ * ratios learned meanwhile apply once the pinch has settled.
+ */
+internal suspend fun relearnWhenIdle(sizes: Flow<Int>, idle: Flow<Boolean>, apply: (Int) -> Unit) {
+    sizes.collectLatest { size ->
+        if (size == 0) return@collectLatest
+        delay(RATIO_RELEARN_BATCH_MS)
+        idle.first { it }
+        apply(size)
+    }
+}
+
+/**
  * A decoded preview's size is already EXIF-oriented by the image loader, so
  * no MediaStore ORIENTATION is applied here. Nonsense sizes learn nothing.
  */
@@ -952,7 +969,9 @@ internal class DayCrossPinch(
     /** Finger centre when the pinch started; the photo keeps this row (brief rev 2). */
     val focus: Offset,
     /** The pinched photo's rectangle in the live rows at the start. */
-    val baseAnchor: Rect
+    val baseAnchor: Rect,
+    /** The day stops' plans when the pinch started; its layers use only these. */
+    val plans: Map<GalleryZoomStop, RatioLayout>
 ) {
     var settling: Boolean = false
 }
