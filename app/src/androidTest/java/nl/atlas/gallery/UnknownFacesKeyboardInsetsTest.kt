@@ -630,7 +630,7 @@ class UnknownFacesKeyboardInsetsTest {
             Log.i(LOG_TAG, "1057 $label $phase native t=${SystemClock.uptimeMillis()} " +
                 "softInputMode=0x${window.attributes.softInputMode.toString(16)} " +
                 "decor=${nativeViewGeometry(decor)} root=${nativeViewGeometry(decor.rootView)}")
-        }.onFailure { Log.w(LOG_TAG, ""1057 $label $phase native unavailable", it) }
+        }.onFailure { Log.w(LOG_TAG, "1057 $label $phase native unavailable", it) }
     }
 
     // Accessibility window bounds are independently reported by the system,
@@ -650,7 +650,7 @@ class UnknownFacesKeyboardInsetsTest {
                 Log.i(LOG_TAG, "1057 $label $phase systemWindow id=${w.id} type=${w.type} " +
                     "layer=${w.layer} focused=${w.isFocused} active=${w.isActive} screen=$bounds")
             }
-        }.onFailure { Log.w(LOG_TAG, ""1057 $label $phase physical unavailable", it) }
+        }.onFailure { Log.w(LOG_TAG, "1057 $label $phase physical unavailable", it) }
     }
 
     private fun observeDisplacement(label: String, phase: String) {
@@ -668,7 +668,7 @@ class UnknownFacesKeyboardInsetsTest {
                     Log.i(LOG_TAG, "1057 $label $phase composeHost[$index] ${nativeViewGeometry(view)}")
                 }
             }
-        }.onFailure { Log.w(LOG_TAG, ""1057 $label $phase hosts unavailable", it) }
+        }.onFailure { Log.w(LOG_TAG, "1057 $label $phase hosts unavailable", it) }
         val matchers = listOf(
             "root" to isRoot(),
             "list" to hasTestTag("atlas-unknown-face-review-screen"),
@@ -691,7 +691,7 @@ class UnknownFacesKeyboardInsetsTest {
                         "unclippedWindow=$whole visibleWindow=${node.boundsInWindow} " +
                         "visibleRoot=${node.boundsInRoot} size=${node.size}")
                 }
-            }.onFailure { Log.w(LOG_TAG, ""1057 $label $phase $name unavailable", it) }
+            }.onFailure { Log.w(LOG_TAG, "1057 $label $phase $name unavailable", it) }
         }
     }
 
