@@ -489,7 +489,7 @@ fun reviewPeopleCluster(
                 rejected.add(RejectedPerson(release.observation, release.expectedOwner))
             }
             cannotLink.addAll(newBarriers)
-            // Membership change retires only exact mixed marks of this source.
+            // A changed source membership retires its exact mixed mark.
             mixed.removeAll { it.matches(selected) }
             if (cannotLink.size > ClusterReviewFacts.MAX_FACTS ||
                 rejected.size > ClusterReviewFacts.MAX_FACTS) return null
