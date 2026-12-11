@@ -9,7 +9,7 @@ const unit = read("app/src/test/java/nl/atlas/gallery/FaceOriginReturnTest.kt");
 
 test("#1935 Back from face results resolves the origin against the live authorized source", () => {
   assert.match(main, /resolveFaceOriginReturn\(/);
-  assert.match(main, /onClose = \{\s*val origin = faceOrigin[\s\S]*?closeFaceSearch\(\)/);
+  assert.match(main, /onClose = \\{\\s*\\/\\/ The visible list while this route is open[\\s\\S]*?val returnTo = resolveFaceOriginReturn\\([\\s\\S]*?closeFaceSearch\\(\\)/);
   assert.doesNotMatch(main, /origin\.first === visible/);
   assert.match(resolver, /source\.firstOrNull \{ it\.uri == origin\.second \}/);
   assert.match(resolver, /origin\.first\.firstOrNull \{ it\.uri == origin\.second \}/);
