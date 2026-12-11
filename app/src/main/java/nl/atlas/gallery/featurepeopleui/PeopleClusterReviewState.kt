@@ -458,7 +458,8 @@ fun reviewPeopleCluster(
                         it.observation in plan.unsureStayWithSource
                 } || plan.baselineFactCounts != SplitFactCounts(
                     prior.confirmed.size.toLong(), prior.cannotLink.size.toLong(),
-                    prior.rejectedPeople.size.toLong(), prior.sameUnknown.size.toLong()))
+                    prior.rejectedPeople.size.toLong(), prior.sameUnknown.size.toLong(),
+                    prior.mixedGroups.size.toLong()))
                 return null
             val assignedTo = HashMap<NativeFaceObservationId, PersonKey>()
             for ((owner, members) in kept) for (face in members) {

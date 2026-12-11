@@ -2534,6 +2534,7 @@ internal class PeopleDiscoveryHost(
             val localRejected = facts.rejectedPeople.filterTo(LinkedHashSet()) {
                 it.observation in source
             }
+            val localMixed = facts.mixedGroups.filterTo(LinkedHashSet()) { it.matches(source) }
             val current = approval.copy(
                 sourceRevision = state.sourceGeneration,
                 confirmed = localConfirmed,
@@ -2542,8 +2543,10 @@ internal class PeopleDiscoveryHost(
                 existingRejectedPeople = localRejected,
                 factCounts = SplitFactCounts(
                     facts.confirmed.size.toLong(), facts.cannotLink.size.toLong(),
-                    facts.rejectedPeople.size.toLong(), facts.sameUnknown.size.toLong()
-                )
+                    facts.rejectedPeople.size.toLong(), facts.sameUnknown.size.toLong(),
+                    facts.mixedGroups.size.toLong()
+                ),
+                existingMixedGroups = localMixed
             )
             // Do not turn an obsolete preview into an approval by replacing its
             // facts: every fact and source fence must match what the owner saw.

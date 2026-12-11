@@ -108,7 +108,8 @@ class SplitCommitPersistenceTest {
             facts.rejectedPeople,
             SplitFactCounts(facts.confirmed.size.toLong(),
                 facts.cannotLink.size.toLong(), facts.rejectedPeople.size.toLong(),
-                facts.sameUnknown.size.toLong()), explicitlyApproved = true
+                facts.sameUnknown.size.toLong(), facts.mixedGroups.size.toLong()),
+            explicitlyApproved = true, existingMixedGroups = facts.mixedGroups
         ))
         val action = PeopleReviewAction.AcceptSplit(
             (planned as SplitPlanResult.Ready).plan, faces.toSet())

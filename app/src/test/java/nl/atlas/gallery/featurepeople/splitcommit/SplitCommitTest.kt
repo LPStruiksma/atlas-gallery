@@ -6,6 +6,7 @@ import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
 import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
 import nl.atlas.gallery.featurepeople.cluster.FaceEmbedding
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.cluster.MixedGroup
 import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceGroup
 import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptancePlanner
 import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceSnapshot
@@ -50,9 +51,25 @@ class SplitCommitTest {
             all.sameUnknown,
             all.rejectedPeople,
             SplitFactCounts(all.confirmed.size.toLong(), all.cannotLink.size.toLong(),
-                all.rejectedPeople.size.toLong(), all.sameUnknown.size.toLong()),
-            explicitlyApproved = true
+                all.rejectedPeople.size.toLong(), all.sameUnknown.size.toLong(),
+                all.mixedGroups.size.toLong()),
+            explicitlyApproved = true,
+            existingMixedGroups = all.mixedGroups
         ))
+    }
+
+    @Test fun acceptedSplitRetiresItsMixedSourceAndUndoRestoresIt() {
+        val state = source()
+        val sourceFaces = (1..6).map(::id)
+        val mixed = MixedGroup.of(sourceFaces)
+        val marked = state.copy(clusters = FaceClusterer.update(state.clusters,
+            reviews = state.clusters.reviews.copy(mixedGroups = setOf(mixed))))
+        val ready = approved(marked) as SplitPlanResult.Ready
+        val result = reviewPeopleCluster(marked, PeopleReviewAction.AcceptSplit(
+            ready.plan, sourceFaces.toSet()))!!
+        assertTrue(result.clusters.reviews.mixedGroups.isEmpty())
+        assertEquals(setOf(mixed), reviewPeopleCluster(result,
+            PeopleReviewAction.Undo)!!.clusters.reviews.mixedGroups)
     }
 
     @Test fun approvedNamedSplitIsOneCheckpointAndUndoRestoresEveryFact() {
