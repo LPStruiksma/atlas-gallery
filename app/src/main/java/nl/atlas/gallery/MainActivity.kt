@@ -4690,6 +4690,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     visit.uri, sameSpot = true))
             })
     }
+    val detailsPersonResults = remember { SelectionResultMessages() }
     /** One layer of [detailsLayers]: an album-style page or a viewer. */
     @Composable
     fun DetailsLayerPage(layer: DetailsLayer, phoneDark: Boolean, barsDark: Boolean) {
@@ -4728,7 +4729,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         catalogueEpoch = viewerAccessEpoch,
                         onBack = { detailsLayers = detailsLayers.popDetailsLayer() },
                         onOpen = { items, record -> openPhoto(items, record) },
-                        onRetarget = { detailsLayers = detailsLayers.retargetTopPerson(it) }
+                        onRetarget = { detailsLayers = detailsLayers.retargetTopPerson(it) },
+                        // #1649: drawn above the layer stack, so Hide's line and
+                        // Undo stay up after the person layer closes.
+                        messages = detailsPersonResults
                     )
                 }
             }
@@ -5005,6 +5009,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
       }
       HiddenUndoSnackbarHost(hiddenResults,
           Modifier.align(Alignment.BottomCenter).padding(bottom = 188.dp))
+      // #1649: person-page lines from a Details layer, above every layer.
+      SelectionResultSnackbarHost(detailsPersonResults,
+          Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
       }
     }
     }

@@ -22,6 +22,9 @@ test('#1649 Undo is the exact durable token, run outside the page scope', () => 
   assert.match(route, /personFeedbackScope\.launch/);
   assert.match(route, /SelectionResultAction\("Undo", "atlas-person-undo"\)/);
   assert.match(main, /messages = selectionResults/);
+  // A Details-layer person page closes on Hide: its line lives above the layers.
+  assert.match(main, /messages = detailsPersonResults/);
+  assert.match(main, /SelectionResultSnackbarHost\(detailsPersonResults,/);
 });
 
 test('#1649 the face is the Change profile picture target, only when a chooser exists', () => {
