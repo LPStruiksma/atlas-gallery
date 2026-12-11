@@ -80,6 +80,11 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import nl.atlas.gallery.featureorganization.MediaAction
+import nl.atlas.gallery.featureorganization.MediaActionContext
+import nl.atlas.gallery.featureorganization.MediaActionKind
+import nl.atlas.gallery.featureorganization.MediaActionPlace
+import nl.atlas.gallery.featureorganization.mediaActionSet
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuremedia.AnimatedViewerImage
@@ -1340,11 +1345,28 @@ private fun GalleryViewerSnapshot(
                     WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                 .testTag("atlas-viewer-bottom-chrome")
         ) {
-            val showEdit = onEdit != null && PhotoEditorHandoff.eligible(current)
-            val showShare = access == ViewerAccess.LIBRARY && ViewerShareHandoff.eligible(current)
-            val showFavourite = access == ViewerAccess.LIBRARY &&
+            val offeredEdit = onEdit != null && PhotoEditorHandoff.eligible(current)
+            // #573: a caller's grant is read-only and not ours to pass on.
+            val offeredShare = access == ViewerAccess.LIBRARY && ViewerShareHandoff.eligible(current)
+            val offeredFavourite = access == ViewerAccess.LIBRARY &&
                 viewerCanChangeInMediaStore(current.uri, Build.VERSION.SDK_INT)
-            val showTrash = showFavourite && onTrashed != null
+            val offeredTrash = offeredFavourite && onTrashed != null
+            // QUICK-1: the focused item is the selection. Only callable actions
+            // enter the shared ordering; MediaStore consent remains at click time.
+            val actionSet = mediaActionSet(MediaActionContext(
+                MediaActionPlace.VIEWER,
+                if (current.isVideo) MediaActionKind.VIDEO else MediaActionKind.PHOTO
+            ), buildSet {
+                if (offeredShare) add(MediaAction.SHARE)
+                if (offeredEdit) add(MediaAction.EDIT)
+                if (offeredTrash) add(MediaAction.DELETE)
+                if (offeredFavourite) add(MediaAction.FAVOURITE)
+            })
+            val viewerActions = actionSet.visible + actionSet.more
+            val showEdit = MediaAction.EDIT in viewerActions
+            val showShare = MediaAction.SHARE in viewerActions
+            val showFavourite = MediaAction.FAVOURITE in viewerActions
+            val showTrash = MediaAction.DELETE in viewerActions
             val actionCount = listOf(showFavourite, showEdit, showShare, showTrash).count { it }
             // Keep the 48 dp video play target, then prefer the existing actions
             // over the optional strip. Compact non-primary commands only when
