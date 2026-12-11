@@ -76,6 +76,9 @@ import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.peopleScanLine
 import nl.atlas.gallery.peopleStatusLine
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.AtlasOrderDirection
+import nl.atlas.gallery.featuredesign.AtlasOrderKey
+import nl.atlas.gallery.featuredesign.AtlasOrderLine
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
@@ -205,7 +208,6 @@ fun PeopleHomeScreen(
     var localSearchText by remember(currentPermissionEpoch) { mutableStateOf("") }
     val searchText = searchQuery ?: localSearchText
     val updateSearch: (String) -> Unit = onSearchQueryChange ?: { localSearchText = it }
-    var sortSheetOpen by rememberSaveable { mutableStateOf(false) }
     // The native review snapshot is grant-scoped and never mixed with imported
     // V4 numeric IDs. Its confirmed names appear in the same People grid.
     val currentNative = nativePeopleReview?.takeIf {
@@ -290,11 +292,9 @@ fun PeopleHomeScreen(
             title = "People",
             menuItems = overflow,
             onOpenLibraryStatus = onOpenLibraryStatus,
+            // SORT-UI #1797: the shared order line under the title, not a sheet.
+            orderLine = { PeopleOrderLine(sortChoice, onSortChoice) },
             actions = {
-                IconButton(onClick = { sortSheetOpen = true },
-                    modifier = Modifier.size(48.dp).testTag("atlas-people-sort-open")) {
-                    Icon(Icons.Filled.Sort, contentDescription = "Sort people")
-                }
                 AtlasSearch(query = searchText, onQueryChange = updateSearch,
                     historyScope = SearchHistoryScope.PEOPLE,
                     onScopeChange = { scope ->
@@ -302,7 +302,6 @@ fun PeopleHomeScreen(
                     })
             }
         )
-        if (sortSheetOpen) PeopleSortSheet(sortChoice, onSortChoice) { sortSheetOpen = false }
         if (restoring && tiles.isEmpty()) PeopleRestorationProgress()
         PeopleScanLine(discovery, locale,
             onTurnOn = scan.start.takeIf { tiles.isNotEmpty() })
@@ -363,50 +362,45 @@ fun PeopleHomeScreen(
     }
 }
 
-/** Compact sheet; the sort icon is in the header, not the overflow menu. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-private fun PeopleSortSheet(
-    selected: PeopleSortChoice,
-    onSelect: (PeopleSortChoice) -> Unit,
-    onDismiss: () -> Unit
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("atlas-people-sort-sheet")) {
-        Text("Sort people", style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            PeopleSortKey.entries.forEach { key ->
-                listOf(false, true).forEach { descending ->
-                    val option = PeopleSortChoice(key, descending)
-                    val label = when (key) {
-                        PeopleSortKey.MEDIA_COUNT -> if (descending)
-                            "Media count, most first" else "Media count, fewest first"
-                        PeopleSortKey.NAME -> if (descending) "Name, Z–A" else "Name, A–Z"
-                        PeopleSortKey.MOST_RECENT -> if (descending)
-                            "Most recent, newest first" else "Most recent, oldest first"
-                        PeopleSortKey.FIRST_APPEARANCE -> if (descending)
-                            "First appearance, newest first" else "First appearance, oldest first"
-                        PeopleSortKey.RANDOM -> if (descending) "Random, reverse" else "Random"
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            onSelect(option)
-                            onDismiss()
-                        }.testTag("atlas-people-sort-${key.name}-${if (descending) "desc" else "asc"}")
-                            .padding(horizontal = 24.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = selected == option, onClick = null)
-                        Text(label, modifier = Modifier.padding(start = 12.dp),
-                            style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-        }
-    }
+internal fun peopleSortLabel(key: PeopleSortKey): String = when (key) {
+    PeopleSortKey.MEDIA_COUNT -> "Media count"
+    PeopleSortKey.NAME -> "Name"
+    PeopleSortKey.MOST_RECENT -> "Most recent"
+    PeopleSortKey.FIRST_APPEARANCE -> "First appearance"
+    PeopleSortKey.RANDOM -> "Random"
 }
+
+internal fun peopleSortDirection(key: PeopleSortKey): AtlasOrderDirection = when (key) {
+    PeopleSortKey.MEDIA_COUNT -> AtlasOrderDirection.COUNT
+    PeopleSortKey.NAME -> AtlasOrderDirection.NAME
+    PeopleSortKey.MOST_RECENT, PeopleSortKey.FIRST_APPEARANCE -> AtlasOrderDirection.TIME
+    PeopleSortKey.RANDOM -> AtlasOrderDirection.SHUFFLE
+}
+
+/**
+ * SORT-UI #1797: People sorts on the shared order line. Picking a key keeps
+ * the direction; the direction tap flips it. On Random the tap flips the
+ * stable shuffle, which shows a new arrangement ("Shuffled", shuffle again)
+ * and keeps both former Random choices reachable.
+ */
+@Composable
+private fun PeopleOrderLine(selected: PeopleSortChoice, onSelect: (PeopleSortChoice) -> Unit) =
+    AtlasOrderLine(
+        keys = PeopleSortKey.entries.map {
+            AtlasOrderKey(it.name, peopleSortLabel(it), peopleSortDirection(it),
+                "atlas-people-sort-" + it.name)
+        },
+        selectedId = selected.key.name,
+        descending = selected.descending,
+        onSelectKey = { id ->
+            PeopleSortKey.entries.firstOrNull { it.name == id }
+                ?.let { onSelect(selected.copy(key = it)) }
+        },
+        onDirection = { onSelect(selected.copy(descending = !selected.descending)) },
+        keyTag = "atlas-people-sort-open",
+        directionTag = "atlas-people-sort-direction",
+        menuTag = "atlas-people-sort-menu"
+    )
 
 private data class NativePersonTile(
     val person: PersonKey,

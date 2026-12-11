@@ -192,17 +192,16 @@ internal fun PersonPageScreen(
                     SelectionBar(selectedUris.orEmpty().size) { onSelectionChange(null) }
                 } else {
                     AtlasGalleryHeader(title = "", onBack = onBack, menuItems = menu,
-                        actions = {
-                            searchAction?.invoke()
-                            // The same shared control as Pictures (SORT-UI #1797 restyles it).
-                            if (onSort != null && !items.isNullOrEmpty()) {
-                                PhotosSortAction(sort = sort, onSort = onSort, onShuffle = onShuffle)
-                            }
-                        })
+                        actions = { searchAction?.invoke() })
                 }
                 PersonHeader(ui, title, items, portrait,
                     onName = if (selecting) null else ({ onDialog(PersonPageDialog.EditName) }),
                     compact = compactSelectionHeader)
+                // SORT-UI #1797: the same order line as Pictures, under the
+                // person's name and count (no separate sort popup).
+                if (!selecting && onSort != null && !items.isNullOrEmpty()) {
+                    PhotosOrderLine(sort = sort, onSort = onSort, onShuffle = onShuffle)
+                }
                 if (!selecting) samePerson?.invoke()
             }
         }

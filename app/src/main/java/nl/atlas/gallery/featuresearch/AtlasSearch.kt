@@ -204,7 +204,9 @@ fun AtlasSearch(
      * #1599: shown under the open bar when the caller's results are empty for
      * a non-blank query, e.g. "No albums match “x”". Null shows nothing.
      */
-    noMatchText: String? = null
+    noMatchText: String? = null,
+    /** FIND-COMBO: Close also drops the caller's facet chips, never leaving a hidden filter. */
+    onClosed: () -> Unit = {}
 ) {
     val history = LocalSearchHistory.current.takeIf { historyScope != null }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -221,6 +223,7 @@ fun AtlasSearch(
     val close = {
         expanded = persistentInline
         onQueryChange("")
+        onClosed()
         if (scope != initialScope) {
             selectScope(initialScope)
         }
