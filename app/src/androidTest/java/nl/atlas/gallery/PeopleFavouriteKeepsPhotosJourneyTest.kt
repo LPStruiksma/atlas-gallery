@@ -167,8 +167,9 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
         assertEquals("every confirmed face is kept", 6,
             requireNotNull(store.peopleReview(epoch)).clusters.reviews.confirmed.size)
 
-        // Back on the Details of the same photo: open the person page again.
-        openPersonPage(viewerOpen = true)
+        // Re-enter through Pictures after the catalogue republish. The MediaStore
+        // change can rebuild the viewer and dismiss its old Details sheet.
+        openPersonPage()
         shown("six photos after favouriting", hasText("6 photos"))
         saveUiEvidence("people-fav-1765-$suffix-after.png")
 
@@ -177,17 +178,17 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
         assertEquals(queuedBefore, queuedPhotos())
     }
 
-    private fun openPersonPage(viewerOpen: Boolean = false) {
-        if (!viewerOpen) {
-            compose.tap(hasTestTag("atlas-nav-photos"))
-            val first = ids.first()
-            shown("fixture in Pictures", hasTestTag("atlas-timeline-media-$first"))
-            compose.onNodeWithTag("atlas-timeline-grid")
-                .performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
-            compose.onNodeWithTag("atlas-timeline-media-$first").performClick()
-            shown("viewer", hasTestTag("atlas-viewer-details-open"))
-            compose.onNodeWithTag("atlas-viewer-details-open").performClick()
-        }
+    private fun openPersonPage() {
+        // The person page is not guaranteed to preserve its viewer across a
+        // MediaStore inventory refresh. Start from the stable Pictures route.
+        compose.tap(hasTestTag("atlas-nav-photos"))
+        val first = ids.first()
+        shown("fixture in Pictures", hasTestTag("atlas-timeline-media-$first"))
+        compose.onNodeWithTag("atlas-timeline-grid")
+            .performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
+        compose.onNodeWithTag("atlas-timeline-media-$first").performClick()
+        shown("viewer", hasTestTag("atlas-viewer-details-open"))
+        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
         shown("Details", hasTestTag("atlas-viewer-details"))
         shown("the named person in Details", hasText(PERSON_NAME))
         compose.onNodeWithTag("atlas-details-people").performScrollTo()
