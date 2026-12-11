@@ -31,3 +31,17 @@ PNG of the same name while untouched prior screenshots remain. `verify` still
 checks the final union against the declarations. Artifact trust, branch/head
 matching, download, and workflow wiring remain deferred to the authorized Dev
 change to `.github/workflows/build-apk.yml`.
+
+## Dev recovery checkpoint (2026-12-11)
+
+The five-file Codex patch was recovered onto this PR at commit `5912d11fdf0362835b89b985662b8cd3491c1f83` after the apply bot refused the original reply solely because `scripts/ci_emulator_carry_forward.py` was outside its writable prefixes. The helper is deliberately **not enabled** by the workflow: the four-shard aggregate currently requires an unfiltered discovery, complete per-shard identities and screenshots, so calling `select` without carrying and verifying all the untouched identities would silently discard coverage. Existing full-suite behavior is unchanged.
+
+### Remaining integration work
+
+1. Add `carry_from_run` as an explicit workflow dispatch input, and verify the referenced Actions run is this exact workflow on the same repository and PR branch, with a matching recorded prior head, before downloading artifacts. Retain the API response, artifact paths and exact refusal if trust or download fails; run the full suite in that case.
+2. Fetch ancestry and compare old/new paths using the helper. Full-suite fallback must handle non-ancestor heads, missing objects, any change outside the four named eligible prefixes (including changes to the helper or workflow itself), deletions/renames involving another prefix, missing/malformed XML, and incomplete prior shard results. Never infer green from an earlier red run.
+3. For eligible heads, validate the prior complete unfiltered discovery and four-shard JUnit identity union; rerun every changed Android-test class and every previously failed method (do not skip unchanged failed methods). Handle zero-rerun changes without accidentally invoking all tests. Preserve the prior initial failure reports unmodified, overlay current XML by unique test identity, and prove no missing/duplicate test identities against discovery. In particular, reconcile `ci_suite_partition.py verify`, isolated `#1040` classes, and the existing U3 retry path.
+4. Merge old and new screenshot inputs in that order using `ci_ui_evidence.sh merge` so newer files win; keep the existing declaration/parity verifier. The aggregate needs to report carried run/head/count, carried and re-run selectors, and exact-head evidence artifacts. Do not let a successful partial-run status replace a prior failed method that was not actually rerun.
+5. Update `docs/testing/EMULATOR_TESTS.md`, add host tests for artifact trust and carry aggregate verification, and provide **two distinct exact-head runs**: a test-only descendant that carries a previous result, and an `app/src/main/**` descendant that runs the entire suite. Only then make this draft ready for independent Review; protected `.github/workflows/build-apk.yml` requires Lukas to merge after CLEAN.
+
+Tests in this Dev turn: not executed (this ChatGPT seat has no permitted local test execution). Codex's earlier PASS report is not an exact-head CI result for the recovered commit.
