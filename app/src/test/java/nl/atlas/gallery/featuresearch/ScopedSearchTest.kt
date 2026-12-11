@@ -410,6 +410,33 @@ class ScopedSearchTest {
             facets = facets.copy(quickFacet = null)))
     }
 
+    @Test fun manyNativeEitherPeopleRemainCancellableAndBoundToTheScreen() {
+        val inScope = photo(1801, "Pictures/Holiday/", "allowed.jpg")
+        val unrelated = photo(1802, "Pictures/Other/", "unrelated.jpg")
+        val outsideScreen = photo(1803, "Pictures/Holiday/", "outside.jpg")
+        val native = (1..128).associate { id ->
+            "native-$id" to (if (id == 128) setOf(inScope.uri, outsideScreen.uri)
+                else (1..512).map { index ->
+                    "content://media/external/images/media/${id * 1000 + index}"
+                }.toSet())
+        }
+        var checkpoints = 0
+        val facets = LocalSearchFacets(
+            anyNativePersonKeys = native.keys,
+            albumPaths = setOf("Pictures/Holiday/")
+        )
+        assertEquals(listOf(inScope), scopedMediaMatches(
+            listOf(unrelated, inScope), listOf(unrelated, inScope, outsideScreen),
+            emptyList(), "", facets = facets, nativePersonUris = native,
+            cancellationCheckpoint = { checkpoints++ }))
+        assertTrue("native union must be cancellable during construction",
+            checkpoints > 128)
+        assertTrue(scopedMediaMatches(listOf(inScope), listOf(inScope),
+            emptyList(), "", facets = facets.copy(
+                anyNativePersonKeys = native.keys + "not-in-grant"),
+            nativePersonUris = native).isEmpty())
+    }
+
     @Test fun largestFilesWithoutCallerFloorMustNotBecomeUnfilteredResults() {
         val item = photo(1701, "Pictures/Holiday/", "big.jpg")
         val facets = LocalSearchFacets(quickFacet = SearchQuickFacet.LARGEST_FILES)
