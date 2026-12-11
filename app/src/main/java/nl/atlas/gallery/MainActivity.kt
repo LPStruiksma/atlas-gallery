@@ -2825,17 +2825,21 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         overviewQuery = ""
         overviewScope = if (tab == 3) AtlasSearchScope.LIBRARY else AtlasSearchScope.THIS_SCREEN
     }
+    // Read in the composition body (not inside the SideEffect) so typing recomposes this scope
+    // and the mirror below sees every change.
+    val mirroredQuery = overviewQuery
+    val mirroredScope = overviewScope
     SideEffect {
         val kept = vm.rotation.search
         // Not showable (grant flicker while the Activity goes away): keep what the user had typed.
         if (searchGrant == null) {
             // leave the kept route alone
-        } else if (overviewQuery.isEmpty()) {
+        } else if (mirroredQuery.isEmpty()) {
             if (kept != null) vm.rotation.search = null
-        } else if (kept == null || kept.route != overviewRoute || kept.query != overviewQuery ||
-            kept.scope != overviewScope || kept.grants != grants) {
+        } else if (kept == null || kept.route != overviewRoute || kept.query != mirroredQuery ||
+            kept.scope != mirroredScope || kept.grants != grants) {
             vm.rotation.search = RotationRoutes.SearchRoute(
-                overviewRoute, overviewQuery, overviewScope, grants)
+                overviewRoute, mirroredQuery, mirroredScope, grants)
         }
     }
     // SELECT-P1 (#1747): an open person page selects over the list it shows.
