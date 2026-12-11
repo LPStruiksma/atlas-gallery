@@ -4065,6 +4065,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         albumSelectedFilter = AlbumMediaFilter.ALL
         albumReturnToAlbums = false
         insightsReturn = true
+        // Close both in this event, so a later effect can't read as a close.
+        insightsOpen = false
         settingsOpen = false
         tab = 0
     }

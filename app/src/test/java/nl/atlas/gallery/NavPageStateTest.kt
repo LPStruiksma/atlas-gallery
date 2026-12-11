@@ -115,6 +115,12 @@ class NavPageStateTest {
             insightsReturn = true), NavCommit.JUMP)
         assertEquals(3, row.depth)
         assertEquals(insights, row.popped()!!.state)
+        // The row leaves insightsOpen set (as openInsightsRow did before the
+        // fix): the effect clearing it later must read as a close of the row.
+        val leftOpen = nav.commit(insights.copy(settingsOpen = false, album = "DCIM/Synthetic",
+            albumVolume = "external_primary", insightsReturn = true), NavCommit.JUMP)
+        val effect = leftOpen.commit(leftOpen.state.copy(insightsOpen = false))
+        assertEquals(insights, effect.state)
     }
 
     @Test fun peopleFromTheCollectionsLandingReturnsToTheLanding() {
