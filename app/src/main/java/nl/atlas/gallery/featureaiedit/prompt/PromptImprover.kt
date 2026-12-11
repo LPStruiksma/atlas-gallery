@@ -48,8 +48,8 @@ class GeminiPromptImprover(
             "Only clarify what must stay unchanged, lighting, and style matching when helpful. " +
             "Never add or remove any content restriction or moral filter. " +
             "Return only the improved instruction, in the user's language."
-        val userText = "Target model: ${input.targetModel}\nTarget task: ${input.targetKind}\n" +
-            "Language: ${input.language}\nInstruction: ${input.prompt}"
+        val userText = "Target model: ${input.targetModel}\\nTarget task: ${input.targetKind}\\n" +
+            "Language: ${input.language}\\nInstruction: ${input.prompt}"
         val body = ("""{"systemInstruction":{"parts":[{"text":""" + HostedJson.quote(instruction) +
             """}]},"contents":[{"role":"user","parts":[{"text":""" + HostedJson.quote(userText) +
             """}]}],"generationConfig":{"responseModalities":["TEXT"]}}""").toByteArray(Charsets.UTF_8)
