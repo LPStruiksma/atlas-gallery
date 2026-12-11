@@ -33,6 +33,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
@@ -285,6 +286,8 @@ class AiEdit21UiEvidenceTest {
             set(composing)
             compose.onNodeWithTag("atlas-ai-edit-suggestion-0").assertExists()
             compose.onNodeWithTag("atlas-ai-edit-suggestion-1").assertExists()
+            compose.onNodeWithTag("atlas-ai-edit-suggestions").performScrollToNode(
+                hasTestTag("atlas-ai-edit-more-suggestions"))
             assertTarget48("atlas-ai-edit-more-suggestions"); assertTarget48("atlas-ai-edit-recent")
             assertWithinBars("atlas-ai-edit-generate")
             shot("a-compose-empty")
@@ -306,7 +309,7 @@ class AiEdit21UiEvidenceTest {
             shot("a-recent-list")
             // The new page returns through its header; the underlying editor stays alive.
             compose.onNodeWithTag("atlas-ai-edit-history-sheet").assertExists()
-            compose.onNode(hasContentDescription("Back") and hasClickAction()).performClick()
+            compose.onAllNodes(hasContentDescription("Back") and hasClickAction()).onLast().performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("atlas-ai-edit-history-sheet").assertDoesNotExist()
             set(composing)
