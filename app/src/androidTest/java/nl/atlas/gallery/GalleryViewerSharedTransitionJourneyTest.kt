@@ -155,6 +155,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         // Reopen, move to a different settled photo, and Back. The original
         // thumbnail must not be reused for a different MediaStore URI.
         val reopenA3Before = actionSamples(3)
+        captureReturnGridReference()
         compose.onNodeWithTag(tileTag, useUnmergedTree = true).performClick()
         compose.waitForNode(hasTestTag("atlas-photo-counter"))
         compose.awaitThat("reopened focused preview is a Coil memory cache hit") {
@@ -180,6 +181,8 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             compose.mainClock.autoAdvance = true
         }
         awaitClosed()
+        returnGridReference?.recycle()
+        returnGridReference = null
         saveUiEvidence("shared-23-far-scrub-$mode.png")
     }
 
@@ -561,6 +564,7 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             .first().config[SemanticsProperties.TestTag]
         compose.onNodeWithTag(tileTag).assertIsDisplayed()
         saveUiEvidence("flow3-ratio-before-$mode.png")
+        captureReturnGridReference()
 
         compose.mainClock.autoAdvance = false
         try {
@@ -586,6 +590,8 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         compose.onNodeWithTag("atlas-ratio-gallery").assertIsDisplayed()
         compose.onNodeWithTag(tileTag).assertIsDisplayed()
         saveUiEvidence("flow3-ratio-returned-$mode.png")
+        returnGridReference?.recycle()
+        returnGridReference = null
     }
 
     // Stories remains on the Albums tab (no mounted return grid). Exercise
