@@ -52,3 +52,9 @@ assert.match(test, /setOnAccessibilityEventListener\s*\{/);
 assert.match(test, /setOnAccessibilityEventListener\(null\)/);
 assert.match(test, /changes\.tryAcquire\(/);
 console.log('PASS: #1460 isolated permission probe wiring');
+// #1774: the SAME-SPOT EXIF reader is proven granted only in this isolated lane.
+const sameSpot = readFileSync('app/src/androidTest/java/nl/atlas/gallery/SameSpotJourneyTest.kt', 'utf8');
+assert.match(sameSpot, /@MediaLocationProbeOnly\s+@RunWith\(AndroidJUnit4::class\)\s+class GrantedSameSpotExifReaderTest/);
+assert.doesNotMatch(sameSpot, /grantRuntimePermission\([^)]*ACCESS_MEDIA_LOCATION/);
+assert.match(script, /-e class nl\.atlas\.gallery\.GrantedAlbumCopyMetadataTest,nl\.atlas\.gallery\.GrantedSameSpotExifReaderTest/);
+assert.ok(script.includes("OK (2 tests)"));
