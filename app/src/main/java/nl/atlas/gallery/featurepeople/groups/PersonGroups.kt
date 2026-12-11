@@ -106,9 +106,17 @@ data class PersonGroupChange(
     val personKey: String,
     val previous: PersonGroups?
 ) {
-    fun undo(current: PersonGroupState): PersonGroupState =
-        current.copy(members = if (previous == null) current.members - personKey
+    /**
+     * Undo only the edit that this token represents. If another edit or a
+     * committed lifecycle action changed this person since then, preserving
+     * the newer value is safer than resurrecting an obsolete membership.
+     * Other people's independently updated memberships are left untouched.
+     */
+    fun undo(current: PersonGroupState): PersonGroupState {
+        if (current.members[personKey] != after.members[personKey]) return current
+        return current.copy(members = if (previous == null) current.members - personKey
             else current.members + (personKey to previous))
+    }
 }
 
 /**
