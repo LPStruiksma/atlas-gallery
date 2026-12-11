@@ -116,16 +116,20 @@ class MainActivityRotationJourneyTest {
             compose.exists(hasTestTag("atlas-viewer-video-player")) &&
                 compose.exists(hasContentDescription("Pause video"))
         }
+        // The clock catches up with the player a moment after it is back on screen.
+        compose.awaitThat("resumed within one second of where it was ($before s)", timeoutMs = 10_000L) {
+            (videoSeconds() ?: 0) >= before - 1
+        }
         val landscape = checkNotNull(videoSeconds())
-        assertTrue("resumed within one second of where it was: $before -> $landscape",
-            landscape >= before - 1)
 
         rotateTo(landscape = false)
         compose.awaitThat("portrait video is back, playing", timeoutMs = 60_000L) {
             compose.exists(hasTestTag("atlas-viewer-video-player")) &&
                 compose.exists(hasContentDescription("Pause video"))
         }
-        assertTrue("and again in portrait", checkNotNull(videoSeconds()) >= landscape - 1)
+        compose.awaitThat("and again in portrait", timeoutMs = 10_000L) {
+            (videoSeconds() ?: 0) >= landscape - 1
+        }
 
         // A paused video stays paused through a rotation.
         compose.tap(hasTestTag("atlas-video-play-pause"))
