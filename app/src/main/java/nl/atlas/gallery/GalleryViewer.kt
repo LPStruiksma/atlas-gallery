@@ -1620,7 +1620,8 @@ private fun GalleryViewerSnapshot(
                                     pendingFavouriteValue = !favourite
                                     favouriteLauncher.launch(
                                         IntentSenderRequest.Builder(request.intentSender).build())
-                                } catch (_: Exception) {
+                                } catch (e: Exception) {
+                                    android.util.Log.w("AtlasViewerOverflow", "favourite request failed from the overflow menu", e)
                                     pendingFavouriteUri = null
                                     Toast.makeText(context, "Couldn't change favourite", Toast.LENGTH_SHORT).show()
                                 }
@@ -1648,7 +1649,8 @@ private fun GalleryViewerSnapshot(
                                         context.contentResolver, listOf(Uri.parse(current.uri)), true)
                                     pendingTrashUri = current.uri
                                     trashLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
-                                } catch (_: Exception) {
+                                } catch (e: Exception) {
+                                    android.util.Log.w("AtlasViewerOverflow", "trash request failed from the overflow menu", e)
                                     pendingTrashUri = null
                                     Toast.makeText(context, "Couldn't move this item to Trash", Toast.LENGTH_SHORT).show()
                                 }
