@@ -243,20 +243,34 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 if (left > 36) add((left / 2).coerceIn(2, shot.width - 3))
                 if (right < shot.width - 36) add(((right + shot.width) / 2).coerceIn(2, shot.width - 3))
             }
-            assertTrue("$shotName: no exposed gutter beside returning photo $movingPhoto",
-                gutters.isNotEmpty())
+            // A full-width ratio photo still exposes the page above/below its
+            // fitted moving frame. Sample those strips without touching it.
+            val above = movingPhoto.top.toInt().coerceIn(0, shot.height)
+            val below = movingPhoto.bottom.toInt().coerceIn(0, shot.height)
+            val rows = buildList {
+                if (above > 360) add(((above + 320) / 2).coerceIn(320, shot.height - 2))
+                if (below < shot.height - 100) add(((below + shot.height) / 2).coerceIn(1, shot.height - 2))
+                addAll(listOf(.40f, .52f, .64f).map { (shot.height * it).toInt() })
+            }
+            val coordinates = gutters.flatMap { x ->
+                rows.filter { y -> y < movingPhoto.top || y > movingPhoto.bottom }
+                    .map { y -> x to y }
+            } + if (gutters.isEmpty()) rows.filter { y ->
+                y < movingPhoto.top || y > movingPhoto.bottom
+            }.map { y -> (shot.width / 2) to y } else emptyList()
+            assertTrue("$shotName: no exposed sample outside returning photo $movingPhoto",
+                coordinates.isNotEmpty())
             // The chosen fixture stays in the same grid at this point. Require
             // the paper-coloured pixels in the screenshot to match that exact
             // grid pixel, rather than confusing a fade to white with the page.
-            val rows = listOf(.40f, .52f, .64f).map { (shot.height * it).toInt() }
-            val comparisons = gutters.flatMap { x -> rows.map { y ->
+            val comparisons = coordinates.map { (x, y) ->
                 val now = shot.getPixel(x, y)
                 val before = reference.getPixel(x, y)
                 val distance = kotlin.math.abs(android.graphics.Color.red(now) - android.graphics.Color.red(before)) +
                     kotlin.math.abs(android.graphics.Color.green(now) - android.graphics.Color.green(before)) +
                     kotlin.math.abs(android.graphics.Color.blue(now) - android.graphics.Color.blue(before))
                 distance to before
-            } }
+            }
             assertTrue("$shotName: current grid paper not visible at Back midpoint: $comparisons",
                 comparisons.any { (distance, before) ->
                     distance < 15 &&
