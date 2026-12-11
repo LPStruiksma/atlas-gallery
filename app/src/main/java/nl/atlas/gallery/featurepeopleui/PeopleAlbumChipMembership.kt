@@ -20,5 +20,5 @@ internal fun peopleAlbumChipMembership(
         item.volumeName.isNotBlank() && item.relativePath.isNotBlank() &&
             SearchAlbumLocation(item.volumeName, item.relativePath) in chosen
     }
-    return imported.filterValues(::matches).keys to native.filterValues(::matches).keys
+    return imported.filterValues { matches(it) }.keys to native.filterValues { matches(it) }.keys
 }
