@@ -130,17 +130,19 @@ object FaceClusterer {
         }
 
         val work = Work(state.dimension, faces, reviews, state.policy)
-        // Human-approved membership must be seeded before automatic grouping;
-        // exemplar cannot-links alone cannot encode the full partition.
+        // The accepted sides are authoritative for this one review update:
+        // keep each group intact while placing other unknown faces separately.
         val reserved = approvedUnknownGroups.flatten().toSet()
         require(reserved.size == approvedUnknownGroups.sumOf { it.size }) {
             "Approved unknown groups overlap"
         }
         require(approvedUnknownGroups.all { group ->
-            group.isNotEmpty() && group.all { it in faces && it !in reviews.confirmed && it !in matched } &&
-                !work.containsCannotLinkPair(group)
+            group.isNotEmpty() && group.all {
+                it in faces && it !in reviews.confirmed && it !in matched
+            } && !work.containsCannotLinkPair(group)
         }) { "Approved group conflicts with review facts or matched members" }
-        for (group in approvedUnknownGroups) work.newCluster(group, dirty = false)
+        // Seed the sides after automatic placement below to prevent a free
+        // face from joining an approved side before its whole membership exists.
 
         // Carry surviving unknown clusters over, applying removals and reviews.
         for (cluster in state.unknownClusters) {
@@ -155,9 +157,10 @@ object FaceClusterer {
         // Everything unknown and not yet in a cluster: new faces, dissolved
         // clusters, and faces whose confirmation was undone.
         val toPlace = faces.keys
-            .filter { it !in reviews.confirmed && it !in matched && !work.isPlaced(it) }
+            .filter { it !in reviews.confirmed && it !in matched && it !in reserved && !work.isPlaced(it) }
             .sortedBy { it.localHex }
         for (face in toPlace) work.place(faces.getValue(face), state.policy)
+        for (group in approvedUnknownGroups) work.newCluster(group, dirty = false)
         // #580 human "same person" answers, in a fixed order, before the
         // automatic unions (which then see the joined clusters).
         if (reviews.sameUnknown.isNotEmpty()) {
