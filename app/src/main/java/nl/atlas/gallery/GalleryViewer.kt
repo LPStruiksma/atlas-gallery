@@ -963,6 +963,9 @@ private fun GalleryViewerSnapshot(
                     onZoomChanged = { level ->
                         if (focused) currentZoom.floatValue = level
                     },
+                    onZoomGesturePerformed = {
+                        if (focused) onGesturePerformed?.invoke(GestureTips.Kind.VIEWER_ZOOM)
+                    },
                     onToggleChrome = {
                         if (detailsShownMedia != null) settleDetails(false)
                         else chromeVisible = !chromeVisible
@@ -1653,6 +1656,7 @@ private fun PhotoPage(
     forceFresh: Boolean, refreshRevision: Long,
     quickScale: ViewerQuickScaleOwner,
     onZoomChanged: (Float) -> Unit, onToggleChrome: () -> Unit,
+    onZoomGesturePerformed: (() -> Unit)? = null,
     onEdgePageRequested: (Int) -> Unit,
     onPreviewReady: (() -> Unit)?,
     openingPage: Boolean = false,
@@ -1664,6 +1668,7 @@ private fun PhotoPage(
     // Gesture loops below are deliberately NOT restarted by recomposition,
     // so they must call the latest callbacks rather than captured ones.
     val latestZoomChanged by rememberUpdatedState(onZoomChanged)
+    val latestZoomGesturePerformed by rememberUpdatedState(onZoomGesturePerformed)
     val latestToggleChrome by rememberUpdatedState(onToggleChrome)
     // Pager retains neighboring pages to keep swipes fluid. They must not
     // retain a previous zoom/pan when they stop being the focused photo:
@@ -1869,6 +1874,7 @@ private fun PhotoPage(
                                 val to = viewerDoubleTapZoom(from, tap.x, tap.y,
                                     viewport.width, viewport.height,
                                     decodedSize.width, decodedSize.height)
+                                if (to != from) latestZoomGesturePerformed?.invoke()
                                 if (to == from || AtlasMotion.animationsDisabled(context)) {
                                     // Reduced motion: cut straight to the end pose.
                                     zoomPose = to
