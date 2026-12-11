@@ -2643,7 +2643,8 @@ private fun PhotoPage(
                             .clearAndSetSemantics {},
                         onSuccess = { result ->
                             previewFailed = false
-                            if (!hqArrived) arrival = if (firstFrameAt != 0L) "dissolve" else "cut"
+                            if (!hqArrived) arrival = viewerArrival(true, firstFrameAt != 0L,
+                                AtlasMotion.animationsDisabled(context)).name.lowercase()
                             hqArrived = true
                             decodedSize = IntSize(result.result.image.width, result.result.image.height)
                             if (sharpAt == 0L) sharpAt = System.nanoTime()

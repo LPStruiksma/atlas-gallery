@@ -6,3 +6,4 @@ flow6-715-photo-panorama-light
 flow6-715-photo-landscape-dark
 flow6-715-photo-panorama-dark
 flow6-715-video-dark
+flow6-715-photo-landscape-reduced

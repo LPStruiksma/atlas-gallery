@@ -34,6 +34,7 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.captureWhole
+import nl.atlas.gallery.testkit.withAnimatorScale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -61,13 +62,23 @@ class ViewerImageArrivalEvidenceTest {
 
     private class Frame(val ms: Long, val arrival: String, val bounds: Rect?, val lum: Double, var bitmap: Bitmap?)
 
-    @Test fun warmPhotoSharpensWithoutABlinkOrSizePopLight() = warmPhoto(dark = false)
+    // CI emulators run at animator scale 0; the fade is only drawn with animations on.
+    @Test fun warmPhotoSharpensWithoutABlinkOrSizePopLight() = withAnimatorScale("1") { warmPhoto(dark = false) }
 
-    @Test fun warmPhotoSharpensWithoutABlinkOrSizePopDark() = warmPhoto(dark = true)
+    @Test fun warmPhotoSharpensWithoutABlinkOrSizePopDark() = withAnimatorScale("1") { warmPhoto(dark = true) }
 
-    private fun warmPhoto(dark: Boolean) {
-        val theme = if (dark) "dark" else "light"
-        for ((shape, w, h) in listOf(Triple("landscape", 4032, 3024), Triple("panorama", 6000, 1200))) {
+    /** Remove animations: the base cuts in, still only once decoded, with no dimmed frame. */
+    @Test fun warmPhotoCutsUnderRemoveAnimations() = withAnimatorScale("0") {
+        warmPhoto(dark = true, shapes = listOf(Triple("landscape", 4032, 3024)), expected = "cut", tag = "reduced")
+    }
+
+    private fun warmPhoto(
+        dark: Boolean,
+        shapes: List<Triple<String, Int, Int>> = listOf(Triple("landscape", 4032, 3024), Triple("panorama", 6000, 1200)),
+        expected: String = "dissolve", tag: String = if (dark) "dark" else "light"
+    ) {
+        val theme = tag
+        for ((shape, w, h) in shapes) {
             val photo = syntheticPhoto("flow6-$shape", w, h)
             val epoch = 1L
             val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -85,8 +96,8 @@ class ViewerImageArrivalEvidenceTest {
             val final = lit.last()
             val arrivedAt = lit.indexOfFirst { it.arrival.isNotEmpty() }
             assertTrue("$shape/$theme: the 2400 px base never arrived", arrivedAt >= 0)
-            assertEquals("$shape/$theme: a warm open dissolves the base over the preview",
-                "dissolve", lit[arrivedAt].arrival)
+            assertEquals("$shape/$theme: how the base arrived over the warm preview",
+                expected, lit[arrivedAt].arrival)
             // P0: the borrowed tile is on screen within the first frames (the
             // test clock's first frame may precede Coil's synchronous placeholder).
             val blankLead = frames.size - lit.size
@@ -142,6 +153,10 @@ class ViewerImageArrivalEvidenceTest {
         encodeSolidVideo(file)
         val video = MediaRecord(9715L, Uri.fromFile(file).toString(), "synthetic-flow6.mp4",
             "DCIM/ATLAS-SYNTHETIC/", file.length(), 1_700_000_000_000L, isVideo = true)
+        withAnimatorScale("1") { videoShots(video) }
+    }
+
+    private fun videoShots(video: MediaRecord) {
         rule.setContent {
             AtlasGalleryTheme(dark = true) { GalleryViewer(listOf(video), video.uri, onBack = {}) }
         }
@@ -161,7 +176,11 @@ class ViewerImageArrivalEvidenceTest {
             shots.getOrNull(shots.size - 41)?.let { it.bitmap?.recycle(); it.bitmap = null }
         }
         assertTrue("the video's first frame never replaced the poster in 25 s", posterGoneAt >= 0)
-        val lit = shots.dropWhile { it.bounds == null }
+        // From the first frame showing the poster (a cold poster decode first
+        // shows only the play icon on black, which is not this unit's arrival).
+        val finalLum = shots.last().lum
+        val lit = shots.dropWhile { it.bounds == null || it.lum < finalLum * 0.6 }
+        assertTrue("video: the poster never showed", lit.isNotEmpty())
         val final = lit.last()
         Log.i("ATLAS_FLOW6", "video: poster removed at +$posterGoneAt ms; per shot ms/bounds/lum: " +
             lit.joinToString { "${it.ms}/${it.bounds?.toShortString()}/" + "%.1f".format(it.lum) })
