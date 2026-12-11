@@ -24,6 +24,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -281,7 +283,7 @@ class AiEdit21UiEvidenceTest {
 
         for (theme in listOf(false, true)) {
             compose.runOnIdle { dark = theme; fontScale = 1f }
-            // A: composing, five static chips (two shown + More), Recent, Generate disabled.
+            // A: composing, five horizontally scrollable suggestions plus More.
             set(composing)
             compose.onNodeWithTag("atlas-ai-edit-suggestion-0").assertExists()
             compose.onNodeWithTag("atlas-ai-edit-suggestion-1").assertExists()
@@ -304,10 +306,11 @@ class AiEdit21UiEvidenceTest {
             compose.runOnIdle { extras = extras.copy(recentPrompts = listOf("Brighten the sky", "Remove object")) }
             compose.waitForIdle()
             shot("a-recent-list")
-            // Close the dialog so it does not cover every later state.
-            compose.onNode(hasText("Close") and hasClickAction()).performClick()
+            // The new page returns through its header; the underlying editor stays alive.
+            compose.onNodeWithTag("atlas-ai-edit-history-sheet").assertExists()
+            compose.onNode(hasContentDescription("Back") and hasClickAction()).performClick()
             compose.waitForIdle()
-            compose.onAllNodesWithText("Recent prompts").assertCountEquals(0)
+            compose.onNodeWithTag("atlas-ai-edit-history-sheet").assertDoesNotExist()
             set(composing)
 
             // C: one and four results; filmstrip ring + sphere; trail; Compare toggle.
