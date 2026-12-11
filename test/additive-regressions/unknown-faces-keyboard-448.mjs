@@ -140,8 +140,11 @@ test('openReview reuses the People home route instead of reopening Collections',
   const journey = read('app/src/androidTest/java/nl/atlas/gallery/UnknownFacesKeyboardInsetsTest.kt');
   const openReview = journey.slice(journey.indexOf('private fun openReview()'),
     journey.indexOf('private fun headerBounds()'));
+  // #1834: an active review is reused before any navigation; People is entered
+  // only while the People home is absent and the review is still not active.
   assert.match(openReview,
-    /if \(!compose\.exists\(hasTestTag\("atlas-people-home"\), useUnmergedTree = true\)\) openPeople\(\)/);
+    /if \(!compose\.exists\(hasTestTag\("atlas-people-home"\), useUnmergedTree = true\)\) \{[\s\S]*?if \(!reviewActive\(\)\) openPeople\(\)/);
+  assert.ok(openReview.indexOf('if (reviewActive())') < openReview.indexOf('openPeople()'));
 });
 
 test('eligible suggestion compacts the sticky header before obscuring the title', () => {
