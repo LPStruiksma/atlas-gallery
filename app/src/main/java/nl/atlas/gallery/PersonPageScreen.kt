@@ -67,11 +67,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
+import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
 import nl.atlas.gallery.featuregrid.AtlasRatioGallery
 import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
 import nl.atlas.gallery.featuregrid.GalleryZoomStop
 import nl.atlas.gallery.featuregrid.GridDensity
-import nl.atlas.gallery.featuregrid.TimelineSort
 import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
@@ -126,12 +126,23 @@ internal fun PersonPageScreen(
     onSelectionChange: (Set<String>?) -> Unit,
     /** Null when the current selection cannot be removed (none or every photo). */
     onRemoveSelected: (() -> Unit)?,
+    /**
+     * SELECT-P1 (#1747): the app hosts selection. The header shows the Photos
+     * selection top bar ("All" + count) and the app's bottom pill carries the
+     * actions, so this page draws no Remove-only bar of its own.
+     */
+    hostedSelection: Boolean = false,
     confirmMerge: @Composable (NativePersonAlbum) -> Unit,
     /** #580: the person's open "Same person?" question, drawn under the header. */
     samePerson: (@Composable () -> Unit)? = null,
     /** Only a named person with current faces may open the profile chooser. */
     onChangePortrait: (() -> Unit)? = null,
-    searchAction: (@Composable () -> Unit)? = null
+    searchAction: (@Composable () -> Unit)? = null,
+    /** SORT-1P (#1796): the page's own sort; [items] already arrive in this order. */
+    sort: MediaSort = MediaSort.default,
+    /** Null hides the sort control (tests of other header states). */
+    onSort: ((MediaSort) -> Unit)? = null,
+    onShuffle: () -> Unit = {}
 ) {
     val items = ui.items
     val selecting = selectedUris != null
@@ -164,7 +175,19 @@ internal fun PersonPageScreen(
             // Keep Back and ⋮ clear of the status bar, like the album page.
             Column(Modifier.fillMaxWidth().background(DeepBg)
                 .statusBarsPadding()) {
-                if (selecting) {
+                if (selecting && hostedSelection) {
+                    val chosen = selectedUris.orEmpty()
+                    val shown = items.orEmpty()
+                    val allSelected = shown.isNotEmpty() && chosen.size >= shown.size
+                    SamsungSelectionTopBar(
+                        count = chosen.size,
+                        allSelected = allSelected,
+                        onToggleAll = {
+                            onSelectionChange(if (allSelected) emptySet()
+                                else shown.mapTo(HashSet()) { it.uri })
+                        }
+                    )
+                } else if (selecting) {
                     SelectionBar(selectedUris.orEmpty().size) { onSelectionChange(null) }
                 } else {
                     AtlasGalleryHeader(title = "", onBack = onBack, menuItems = menu,
@@ -173,6 +196,11 @@ internal fun PersonPageScreen(
                 PersonHeader(ui, title, items, portrait,
                     onName = if (selecting) null else ({ onDialog(PersonPageDialog.EditName) }),
                     compact = compactSelectionHeader)
+                // SORT-UI #1797: the same order line as Pictures, under the
+                // person's name and count (no separate sort popup).
+                if (!selecting && onSort != null && !items.isNullOrEmpty()) {
+                    PhotosOrderLine(sort = sort, onSort = onSort, onShuffle = onShuffle)
+                }
                 if (!selecting) samePerson?.invoke()
             }
         }
@@ -183,7 +211,7 @@ internal fun PersonPageScreen(
                     CircularProgressIndicator(Modifier.size(28.dp).testTag("atlas-person-loading"))
                 }
             }
-        } else if (originalProportions && !selecting) {
+        } else if (originalProportions && (hostedSelection || !selecting)) {
             // #527 on the person page: pinching out past the largest square stop
             // enters the same bar-free real-ratio rows as Photos and albums; the
             // person header stays above them and pinching in returns to the grid.
@@ -195,6 +223,15 @@ internal fun PersonPageScreen(
                         aspectRatioOf = { it.displayAspectRatioOrNull() },
                         onOpen = onOpen,
                         catalogueEpoch = catalogueEpoch,
+                        // SELECT-P1 (#1747): real-ratio rows select like Photos' rows.
+                        selectedMediaUris = if (hostedSelection) selectedUris else null,
+                        onSelectionChange = if (hostedSelection) ({ next -> onSelectionChange(next) })
+                            else null,
+                        onMediaToggle = if (hostedSelection) ({ media ->
+                            val current = selectedUris.orEmpty()
+                            onSelectionChange(if (media.uri in current) current - media.uri
+                                else current + media.uri)
+                        }) else null,
                         onCompactGridRequested = { request ->
                             if (request.catalogueEpoch == catalogueEpoch) {
                                 returnDensity = request.destination?.squareDensityOrNull()
@@ -209,7 +246,8 @@ internal fun PersonPageScreen(
         } else {
             AtlasTimelineGallery(
                 items = items,
-                sort = TimelineSort.NEWEST,
+                sort = sort.timelineSort(),
+                mediaSort = sort,
                 gridState = gridState,
                 onOpen = onOpen,
                 busy = searching,
@@ -228,7 +266,7 @@ internal fun PersonPageScreen(
                 },
                 header = header,
                 onOriginalProportionsRequested = { request ->
-                    if (!selecting && request.catalogueEpoch == catalogueEpoch &&
+                    if ((hostedSelection || !selecting) && request.catalogueEpoch == catalogueEpoch &&
                         request.destination == GalleryZoomStop.ORIGINAL) {
                         originalProportions = true
                     }
@@ -237,7 +275,7 @@ internal fun PersonPageScreen(
                 modifier = Modifier.fillMaxSize()
             )
         }
-        if (selecting) {
+        if (selecting && !hostedSelection) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()

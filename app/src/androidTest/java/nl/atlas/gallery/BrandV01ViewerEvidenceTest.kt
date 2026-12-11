@@ -170,7 +170,7 @@ private class V01Viewer(
         compose.waitForNode(hasTestTag("atlas-nav-photos"))
         val tile = hasTestTag("atlas-timeline-media-${ContentUris.parseId(uri)}")
         compose.waitForNode(tile)
-        compose.tap(tile) { compose.exists(hasTestTag("atlas-filmstrip-sphere"), useUnmergedTree = true) }
+        compose.tap(tile) { compose.exists(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true) }
         compose.waitForNode(hasTestTag("atlas-viewer-top-chrome"))
         compose.awaitThat("the viewer to list all ${fixtures.count} items") {
             counter()?.endsWith(" of ${fixtures.count}") == true
@@ -242,7 +242,8 @@ private class V01Viewer(
 
     fun assertOneCurrentMarker() {
         compose.waitForNode(hasTestTag("atlas-filmstrip-ring"), useUnmergedTree = true)
-        assertEquals("one current-item sphere", 1,
+        // #961 (Lukas 2026-12-10): the outline alone marks the current item; no sphere above it.
+        assertEquals("no current-item sphere", 0,
             compose.onAllNodesWithTag("atlas-filmstrip-sphere", useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals("one current-item ring", 1,
             compose.onAllNodesWithTag("atlas-filmstrip-ring", useUnmergedTree = true).fetchSemanticsNodes().size)
@@ -285,7 +286,7 @@ private class V01Viewer(
 }
 
 /** Synthetic MediaStore rows, newest first: four PNG photos, then a short clip. */
-private class V01Fixtures : TestRule {
+internal class V01Fixtures : TestRule {
     lateinit var photos: List<Uri>
     lateinit var video: Uri
     val count get() = photos.size + 1

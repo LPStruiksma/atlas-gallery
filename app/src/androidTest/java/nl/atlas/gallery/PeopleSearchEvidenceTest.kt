@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasText
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -297,23 +298,30 @@ class PeopleSearchStateEvidenceTest {
         waitFor(compose, hasTestTag("atlas-people-progress"))
         compose.onNodeWithTag("atlas-people-progress-line")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
-                "Finding people · 320 of 1000"))
-        // #46 makes the active scan text visible; controls still live in ⋮.
-        compose.onNodeWithText("Finding people · 320 of 1000").assertExists()
+                "Finding faces, 320 of 1,000"))
+        // #46 makes the active scan text visible; ONE-6A (#1806): one short line.
+        compose.onNodeWithText("Finding faces, 320 of 1,000").assertExists()
         assertNoText(compose, "Pause scanning", "Review unknown faces")
+        // The review queue is a row of the help card, never a menu item.
+        compose.onNodeWithTag("atlas-people-help").assertExists()
+        compose.onNodeWithText("Help Atlas get people right").assertExists()
+        compose.onNodeWithTag("atlas-people-review").assertExists()
         compose.waitForIdle()
         saveUiEvidence("people-grid.png")
 
         compose.onNodeWithTag("atlas-header-more").performClick()
-        waitFor(compose, hasTestTag("atlas-people-review"))
-        listOf("atlas-people-hidden-open", "atlas-people-review", "atlas-library-status")
+        waitFor(compose, hasTestTag("atlas-people-hidden-open"))
+        listOf("atlas-people-hidden-open", "atlas-library-status")
             .forEach { compose.onNodeWithTag(it).assertExists() }
+        // ONE-6A: More holds actions only; the queues and Discover faces left it.
+        assertNoText(compose, "Same person?", "Show skipped", "Discover faces")
         listOf("atlas-people-pause", "atlas-people-resume",
             "atlas-people-import-v4", "atlas-people-link-v4").forEach {
             compose.onNodeWithTag(it).assertDoesNotExist()
         }
         compose.waitForIdle()
         saveUiEvidence("people-menu-scanning.png")
+        compose.onNodeWithTag("atlas-header-more").performClick()
         compose.onNodeWithTag("atlas-people-review").performClick()
         compose.runOnIdle { assertEquals(1, reviews) }
 
@@ -357,9 +365,22 @@ class PeopleSearchStateEvidenceTest {
         compose.waitForIdle()
         assertEquals(2, compose.onAllNodes(hasTestTag("atlas-native-person-album"))
             .fetchSemanticsNodes().size)
-        assertEquals(7, compose.onAllNodes(hasTestTag("atlas-people-unnamed"))
-            .fetchSemanticsNodes().size)
+        // Photo-first People is a lazy *list*, not the previous three-column
+        // grid: an offscreen group is deliberately absent from the semantics tree.
+        // Visit all seven group positions instead of expecting all to be composed.
+        (2..8).forEach { index ->
+            compose.onNodeWithTag("atlas-people-home").performScrollToIndex(index)
+            assertTrue("Unnamed group at row $index is missing",
+                compose.onAllNodes(hasTestTag("atlas-people-unnamed"))
+                    .fetchSemanticsNodes().isNotEmpty())
+        }
+        compose.waitForIdle()
         saveUiEvidence("people-unnamed.png")
+        // SORT-UI #1797: the taller header (with its order line) covers the
+        // first composed row at the end of the list; bring the first group
+        // to the top of the content before tapping it.
+        compose.onNodeWithTag("atlas-people-home").performScrollToIndex(2)
+        compose.waitForIdle()
         compose.onAllNodes(hasTestTag("atlas-people-unnamed"))[0].performClick()
         compose.runOnIdle { assertEquals(1, reviews) }
     }

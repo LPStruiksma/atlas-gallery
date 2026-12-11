@@ -26,10 +26,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import nl.atlas.gallery.SharedPhotoOrigins
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.Job
@@ -62,6 +64,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuremedia.AnimatedImageBadge
+import nl.atlas.gallery.featuremedia.isAnimatedMedia
+import androidx.compose.ui.platform.LocalContext
+import nl.atlas.gallery.measureViewerReturn
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.onLongClick
@@ -69,6 +75,7 @@ import androidx.compose.ui.semantics.selected
 import nl.atlas.gallery.featureorganization.DragSelectRange
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 import kotlin.coroutines.coroutineContext
+import nl.atlas.gallery.featuredesign.AtlasMotion
 
 /**
  * Original-proportion preview, deliberately independent of Lane M's unmerged record API.
@@ -139,7 +146,11 @@ fun AtlasRatioGallery(
     var pinching by remember { mutableStateOf(false) }
     val pinchJob = remember { arrayOfNulls<Job>(1) }
     val pinchScope = rememberCoroutineScope()
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    // #1681: one detector above the plan-ready branch and the keyed rows, so a
+    // catalogue republish mid-pinch neither restarts nor removes it.
+    val pinch = rememberGalleryPinchLadder()
+    BoxWithConstraints(modifier.fillMaxSize()
+        .then(if (onCompactGridRequested == null) Modifier else Modifier.galleryPinchLadder(pinch))) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.roundToPx() }
         val heightPx = with(density) { maxHeight.roundToPx() }
@@ -262,9 +273,7 @@ fun AtlasRatioGallery(
             fun springBack() {
                 pinchJob[0]?.cancel()
                 pinchJob[0] = pinchScope.launch {
-                    animate(pinchZoom, 1f, animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow)) { v, _ -> pinchZoom = v }
+                    animate(pinchZoom, 1f, animationSpec = AtlasMotion.elastic()) { v, _ -> pinchZoom = v }
                     pinching = false
                 }
             }
@@ -284,16 +293,23 @@ fun AtlasRatioGallery(
                 return true
             }
             val currentStop = if (dayMode) checkNotNull(dayStop) else GalleryZoomStop.ORIGINAL
+            // A spread can only land somewhere when a larger day stop exists.
+            val largerStopExists = dayMode &&
+                GalleryZoomStop.entries.getOrNull(currentStop.ordinal - 1)?.isDayStop() == true
             // #494: original rows are the most zoomed-in stop of the same ladder;
             // pinching in walks back down it (LARGE, or further on a big pinch).
-            val zoomOutModifier = if (onCompactGridRequested == null) Modifier else
-                Modifier.galleryPinchLadder(ready, state, currentStop, newTracker = { slop ->
+            // #1681: bound here, called by the detector on the BoxWithConstraints
+            // above, which no republish replaces.
+            if (onCompactGridRequested != null) pinch.Bind(GalleryPinchCallbacks(newTracker = { slop ->
                     GalleryPinchTracker(currentStop, slop)
                 }, onZoom = { zoom, focus ->
                     pinchJob[0]?.cancel()
                     pinching = true
                     pinchFocus = focus
-                    pinchZoom = zoom
+                    // FEEL-1 (#1803): past the largest level the rows give a
+                    // little with resistance (Elastic), then spring back.
+                    pinchZoom = AtlasMotion.pinchPastEnd(zoom, canGrow = largerStopExists,
+                        canShrink = true)
                 }, onCancelled = { springBack() }) { next, focus ->
                     if (dayMode && next.isDayStop()) {
                         changeDayStop(next, focus.x, focus.y)
@@ -305,7 +321,9 @@ fun AtlasRatioGallery(
                     }
                     // Back to rest if the host keeps original rows on screen.
                     springBack()
-                }.semantics {
+                })
+            val zoomOutModifier = if (onCompactGridRequested == null) Modifier else
+                Modifier.semantics {
                     if (dayMode) stateDescription = dayStopDescription(currentStop)
                     customActions = buildList {
                         // Day stops: the square grid is the 7-column stop after MEDIUM.
@@ -415,11 +433,14 @@ fun AtlasRatioGallery(
                             val isSelected = selecting && media.uri in selectedMediaUris.orEmpty()
                             val cellWidth = with(density) { row.cellWidthsPx[inRow].toDp() }
                             val cellHeight = with(density) { row.heightPx.toDp() }
+                            val sourceBounds = remember(media.uri) { arrayOf<Rect?>(null) }
                             Box(
                                 // #504: square-cornered, no placeholder box; the
                                 // photo fills its cell edge to edge (Samsung look).
                                 Modifier.width(cellWidth).height(cellHeight)
                                     .clipToBounds()
+                                    .onGloballyPositioned { sourceBounds[0] = it.boundsInWindow() }
+                                    .measureViewerReturn(media, catalogueEpoch)
                                     // The pointer long press belongs to the list's drag
                                     // detector; TalkBack gets the same start as an action.
                                     .then(if (onSelectionChange != null && !selecting) Modifier.semantics {
@@ -434,7 +455,10 @@ fun AtlasRatioGallery(
                                         // Live state at click time: never open mid-selection.
                                         val toggle = toggleCurrent
                                         if (selectionCurrent != null && toggle != null) toggle(media)
-                                        else currentOpen(media)
+                                        else {
+                                            SharedPhotoOrigins.offer(media, catalogueEpoch, sourceBounds[0])
+                                            currentOpen(media)
+                                        }
                                     }
                                     .then(if (selecting) Modifier.semantics { selected = isSelected }
                                         else Modifier)
@@ -456,6 +480,12 @@ fun AtlasRatioGallery(
                                         learnedRatioOrNull(w, h)?.let { learned[media.uri] = it }
                                     }, gridTile = true)
                                 if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd).padding(6.dp))
+                                val context = LocalContext.current
+                                val animated by androidx.compose.runtime.produceState(false, media.uri) {
+                                    value = isAnimatedMedia(context, media)
+                                }
+                                if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
+                                    availableWidthDp = cellWidth.value.toInt())
                                 // Samsung: every tile shows its circle while selecting.
                                 if (selecting) SelectionCheckCircle(isSelected,
                                     Modifier.align(Alignment.TopStart).padding(5.dp))

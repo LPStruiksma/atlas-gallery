@@ -6,7 +6,6 @@ import android.content.Context
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -70,7 +69,10 @@ import nl.atlas.gallery.featuredesign.AtlasTokens
 import androidx.compose.ui.layout.ContentScale
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuremedia.AnimatedImageBadge
+import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import nl.atlas.gallery.SharedPhotoOrigins
+import nl.atlas.gallery.measureViewerReturn
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -178,6 +180,10 @@ fun AtlasFeatureGrid(
     // In Compose effects and pointerInput keys, reference identity is O(1) and
     // distinguishes equal-looking catalogs published under different grants.
     val sourceEpoch = GridCatalogIdentity(items, catalogueEpoch)
+    // The logical density survives rotation; only the measured physical grid changes.
+    fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int = landscapeGridColumns(
+        widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(1), level.columns, gapPx)
+
     var pendingAnchor by remember { mutableStateOf<GridAnchorCommit?>(null) }
     val currentOpen by rememberUpdatedState(onOpen)
     val originalCurrent by rememberUpdatedState(onOriginalProportionsRequested)
@@ -248,7 +254,7 @@ fun AtlasFeatureGrid(
                     mediaKey = focal.mediaKey,
                     mediaIndex = resolvedIndex,
                     destination = resolveGridAnchor(
-                        focal, resolvedIndex, next.columns, geometry, focus.y)
+                        focal, resolvedIndex, columnsFor(next, geometry.widthPx, geometry.heightPx), geometry, focus.y)
                 )
             } else pendingAnchor = null
         } else pendingAnchor = null
@@ -287,6 +293,7 @@ fun AtlasFeatureGrid(
         chooseDensity(next, Offset(size.width / 2f, size.height / 2f))
     }
 
+    val pinch = rememberGalleryPinchLadder()
     Column(modifier) {
         if (showViewAs) GridViewAsControl(density, onChoose = ::chooseAtCentre)
         if (items.isEmpty()) {
@@ -300,9 +307,11 @@ fun AtlasFeatureGrid(
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val viewportWidthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
+            val actualColumns = columnsFor(density, viewportWidthPx,
+                with(LocalDensity.current) { maxHeight.roundToPx() })
             val cellPx = GridViewportGeometry(
                 viewportWidthPx.coerceAtLeast(1), 1, gapPx, gapPx, 0
-            ).cellSidePx(density.columns)
+            ).cellSidePx(actualColumns)
             val previewPixels = gridPreviewRequestPixels(cellPx, cellPx)
             val localDensity = LocalDensity.current
             val heightPx = with(localDensity) { maxHeight.roundToPx() }
@@ -312,12 +321,12 @@ fun AtlasFeatureGrid(
             val contentWidthPx = (viewportWidthPx - 2 * startPadPx).coerceAtLeast(0)
             fun levelPixels(level: Int): Int {
                 val side = GridViewportGeometry(viewportWidthPx.coerceAtLeast(1), 1, gapPx, gapPx, 0)
-                    .cellSidePx(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)].columns)
+                    .cellSidePx(columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx))
                 return gridPreviewRequestPixels(side, side)
             }
             fun levelGeometry(level: Int) = UniformGridLevel(items.size,
                 composeGridColumnSlots(contentWidthPx, tileGapPx,
-                    GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)].columns),
+                    columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx)),
                 tileGapPx, startPadPx, heightPx, bottomPadPx)
             // A tile whose own size is still decoding shows the copy a
             // neighbouring level already decoded: no grey blink at a commit.
@@ -433,7 +442,7 @@ fun AtlasFeatureGrid(
                     .let { if (it == 0 && shiftFrom != shiftTo) AtlasMotion.PINCH_SETTLE_MIN_MS else it }
                 crossJob[0]?.cancel()
                 crossJob[0] = frameScope.launch {
-                    if (ms > 0) animate(0f, 1f, animationSpec = tween(ms, easing = AtlasMotion.SineInOut80)) { t, _ ->
+                    if (ms > 0) animate(0f, 1f, animationSpec = AtlasMotion.layout(ms)) { t, _ ->
                         crossPosition.floatValue = from + (to - from) * t
                         crossShift.value = androidx.compose.ui.geometry.lerp(shiftFrom, shiftTo, t)
                     }
@@ -468,19 +477,13 @@ fun AtlasFeatureGrid(
                 }
             }
             CompositionLocalProvider(LocalGridTileFallbackPixels provides tileFallback) {
-            Box(Modifier.fillMaxSize().clipToBounds()) {
+            // #1681: the pinch detector lives on this box, outside the keyed grid,
+            // so a republish (new sourceEpoch) never drops a pinch in flight.
+            Box(Modifier.fillMaxSize().clipToBounds().galleryPinchLadder(pinch)) {
             // Position-only lazy keys may be saved by Compose. Remount the grid
             // on any new source/grant or density, never by a private URI.
-            key(sourceEpoch, density, viewKey) {
-            LazyVerticalGrid(
-            columns = GridCells.Fixed(density.columns),
-            state = state,
-            contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
-                bottom = LocalAtlasBottomChrome.current),
-            horizontalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
-            verticalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
-            modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f).fillMaxSize()
-                .galleryPinchLadder(sourceEpoch, density, state, newTracker = { slop ->
+            // #1681: the detector sits above the keyed grid; it calls these.
+            pinch.Bind(GalleryPinchCallbacks(newTracker = { slop ->
                 GalleryPinchTracker(GalleryZoomStop.forDensity(density), slop,
                     allowOriginal = originalCurrent != null, allowOverview = false)
             }, onProgress = { progress, focusPoint ->
@@ -517,7 +520,16 @@ fun AtlasFeatureGrid(
                 } else next.squareDensityOrNull()?.let {
                     if (cross != null) settleCross(it.ordinal) else chooseDensity(it, focus)
                 }
-            }
+            })
+            key(sourceEpoch, density, actualColumns, viewKey) {
+            LazyVerticalGrid(
+            columns = GridCells.Fixed(actualColumns),
+            state = state,
+            contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
+                bottom = LocalAtlasBottomChrome.current),
+            horizontalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
+            verticalArrangement = Arrangement.spacedBy(AtlasTokens.Spacing.GridGap),
+            modifier = Modifier.zIndex(if (liveOnTop) 1f else 0f).fillMaxSize()
             // Samsung long-press drag selection, as on the timeline and original rows.
             // Every slot of the plain grid is a media item at the same index.
             .gridDragSelect(
@@ -562,7 +574,7 @@ fun AtlasFeatureGrid(
                     }
                 }
                 if (actions.isNotEmpty()) customActions = actions
-                stateDescription = "${density.columns} columns"
+                stateDescription = "${actualColumns} columns"
             }.testTag("atlas-feature-grid")
             // FLOW-1: only while a pinch runs or settles. Draw-phase reads only.
             .then(if (crossNow == null) Modifier else Modifier.graphicsLayer { PinchCrossTiming.measure("pose") {
@@ -585,6 +597,7 @@ fun AtlasFeatureGrid(
                 Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(AtlasTokens.Radii.GridTile))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .onGloballyPositioned { sourceBounds[0] = it.boundsInWindow() }
+                    .measureViewerReturn(media, catalogueEpoch)
                     // The pointer long press belongs to the grid's drag
                     // detector; TalkBack gets the same start as an action.
                     .then(if (onSelectionChange != null && !selecting) Modifier.semantics {
@@ -612,6 +625,13 @@ fun AtlasFeatureGrid(
                     MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels, gridTile = true)
                     if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd)
                         .padding(6.dp), style = MaterialTheme.typography.titleMedium)
+                    val animated by androidx.compose.runtime.produceState(false, media.uri) {
+                        value = isAnimatedMedia(context, media)
+                    }
+                    // Layout-stable cell width (no layoutInfo read: scroll frames
+                    // must not recompose every visible tile), and only for GIFs.
+                    if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
+                        availableWidthDp = with(localDensity) { cellPx.toDp().value.toInt() })
                     // Samsung: every tile shows its circle while selecting.
                     if (selecting) SelectionCheckCircle(isSelected,
                         Modifier.align(Alignment.TopStart).padding(5.dp))

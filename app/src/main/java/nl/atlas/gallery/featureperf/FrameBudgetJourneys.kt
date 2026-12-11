@@ -1,0 +1,572 @@
+package nl.atlas.gallery.featureperf
+
+import android.app.Activity
+import android.app.Application
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.SystemClock
+import android.view.FrameMetrics
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
+import android.view.inspector.WindowInspector
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import androidx.lifecycle.Lifecycle
+import java.lang.ref.WeakReference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/**
+ * The Activity Atlas shows now, for the Speed test's smoothness journeys.
+ * Installed once from [nl.atlas.gallery.AtlasApplication]; holds it weakly.
+ */
+internal object ForegroundActivity {
+    @Volatile private var ref: WeakReference<Activity>? = null
+
+    val current: Activity? get() = ref?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+
+    fun install(app: Application) {
+        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) { ref = WeakReference(activity) }
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) { ref = WeakReference(activity) }
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) { if (ref?.get() === activity) ref = null }
+        })
+    }
+}
+
+/**
+ * FEEL-1-PHONE (#1861): the five FEEL-1 journeys (#1803) measured inside the
+ * app, on the real library, with the phone's own animation settings: Pictures
+ * grid fling, grid pinch, viewer swipe through the next photos, details open
+ * and close, filmstrip scrub.
+ *
+ * The journeys are driven like a finger would: touch events dispatched into
+ * Atlas's own window, at the places the screens' test tags give (the same
+ * tags `Feel1FrameBudgetTest` uses). So the real gesture code, flings,
+ * snapping and animations run, and nothing in the grid or viewer needed a
+ * speed-test hook. Each journey is measured with the platform's FrameMetrics
+ * on the Activity window ([FrameStats] has the jank rule). Nothing records the
+ * screen: `screenrecord` makes every frame late (FEEL-1 baseline, #1818).
+ *
+ * Read-only: it opens screens and scrolls, like a person would. The pinch
+ * zooms out and back. At the end it closes the viewer and reopens Settings,
+ * so the report is on screen.
+ */
+internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
+
+    /** One journey's outcome: numbers, or why it did not run, or the whole record of what stopped it. */
+    data class Outcome(
+        val stats: FrameStats? = null,
+        val skipped: String? = null,
+        val failed: String? = null,
+        /** Something the numbers alone don't say, e.g. how the journey had to end. */
+        val note: String? = null
+    )
+
+    /** Set by a journey while it runs; read into its [Outcome]. */
+    private var journeyNote: String? = null
+
+    /** A journey could not start or finish for a known reason; the reason is the report text. */
+    private class Skip(reason: String) : Exception(reason)
+
+    /** Keeps the screen on while the Speed test runs, so the journeys still find Atlas on screen. */
+    suspend fun holdScreenOn(): () -> Unit = withContext(Dispatchers.Main) {
+        val window = activity()?.window ?: return@withContext {}
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val release: () -> Unit = { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        release
+    }
+
+    /**
+     * One outcome per journey that ran, how the run left the screen ([note],
+     * one line), and when reopening Settings threw, its whole record.
+     */
+    data class Run(val outcomes: Map<String, Outcome>, val note: String, val noteFailure: String? = null)
+
+    /**
+     * Runs [ids] in order (ids from [nl.atlas.gallery.SpeedTestSteps]).
+     * [mediaCount] is what the grid shows (photos and videos).
+     */
+    suspend fun run(
+        ids: List<String>,
+        mediaCount: Int,
+        stopRequested: () -> Boolean,
+        onJourney: suspend (String) -> Unit
+    ): Run = withContext(Dispatchers.Main) {
+        val out = LinkedHashMap<String, Outcome>()
+        val act = activity()
+        val notShown = notOnScreen(act)
+        if (act == null || notShown != null) {
+            ids.forEach { out[it] = Outcome(skipped = notShown ?: "Atlas not on screen (no activity)") }
+            return@withContext Run(out, "not started")
+        }
+        val recorder = FrameRecorder(act)
+        recorder.attach()
+        try {
+            for (id in ids) {
+                if (stopRequested()) break
+                onJourney(id)
+                out[id] = try {
+                    notOnScreen(activity())?.let { throw Skip(it) }
+                    journeyNote = null
+                    Outcome(stats = journey(id, act, recorder, mediaCount), note = journeyNote)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (skip: Skip) {
+                    recorder.measuring = false
+                    Outcome(skipped = skip.message)
+                } catch (e: Throwable) {
+                    if (e is VirtualMachineError && e !is OutOfMemoryError) throw e
+                    recorder.measuring = false
+                    // Whole record: class, message and trace.
+                    Outcome(failed = e.stackTraceToString())
+                }
+            }
+        } finally {
+            recorder.detach()
+        }
+        try {
+            Run(out, returnToSettings(act))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // The line points to the whole record (class, message, trace, causes), which the report keeps.
+            val record = e.stackTraceToString()
+            Run(out, "could not reopen Settings: ${record.lineSequence().first()} (see Smoothness run record)", record)
+        }
+    }
+
+    private fun notOnScreen(act: Activity?): String? {
+        if (act == null) return "Atlas not on screen (no activity)"
+        val state = (act as? ComponentActivity)?.lifecycle?.currentState
+            ?: return "Atlas not on screen (${act.javaClass.simpleName} has no lifecycle)"
+        return if (state.isAtLeast(Lifecycle.State.RESUMED)) null
+            else "Atlas not on screen (state=$state: screen off or another app in front)"
+    }
+
+    private suspend fun journey(id: String, act: Activity, rec: FrameRecorder, mediaCount: Int): FrameStats =
+        when (id) {
+            GRID_FLING -> {
+                need(mediaCount, MIN_FLING_ITEMS)
+                val grid = showPictures(act)
+                measure(rec) {
+                    // Each throw flings and settles before the next, so the inertial scroll is measured.
+                    repeat(3) {
+                        swipe(grid, from = .8f, to = .2f, vertical = true, durationMs = 120L)
+                        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    }
+                    repeat(3) {
+                        swipe(grid, from = .2f, to = .8f, vertical = true, durationMs = 120L)
+                        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    }
+                }
+            }
+            GRID_PINCH -> {
+                need(mediaCount, 1)
+                val grid = showPictures(act)
+                measure(rec) {
+                    // Pinch in (smaller tiles), then spread back out: the grid ends where it was.
+                    pinch(grid, inward = true)
+                    awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    pinch(grid, inward = false)
+                }
+            }
+            VIEWER_SWIPE -> {
+                need(mediaCount, 2)
+                val pager = openViewer(act, rec)
+                measure(rec) {
+                    repeat(minOf(VIEWER_SWIPES, mediaCount - 1)) {
+                        swipe(pager, from = .85f, to = .15f, vertical = false, durationMs = 160L)
+                        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    }
+                }
+            }
+            DETAILS -> {
+                need(mediaCount, 1)
+                val pager = openViewer(act, rec)
+                measure(rec) {
+                    // Start above the filmstrip and action bar, as Feel1FrameBudgetTest does.
+                    swipe(pager, from = .6f, to = .2f, vertical = true, durationMs = 250L)
+                    // The open spring can take seconds on a slow device: settle first, then look.
+                    awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    val notes = ArrayList<String>()
+                    val details = awaitNode(TAG_DETAILS, 5_000L) ?: run {
+                        // Strategy (#1861, option A): the swipe stays the measured gesture; when it
+                        // leaves details shut, open with the viewer's Info button and say so on the row.
+                        val info = awaitNode(TAG_DETAILS_INFO, 2_000L)
+                            ?: throw Skip("details did not open (swipe up; Info button not shown)")
+                        tap(info)
+                        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                        notes += "swipe up left details shut; opened with Info"
+                        awaitNode(TAG_DETAILS, SETTLE_TIMEOUT_MS) ?: throw Skip("details did not open (swipe up, then Info)")
+                    }
+                    swipe(details, from = .2f, to = .9f, vertical = true, durationMs = 250L)
+                    // The close animation can take seconds on a slow device: settle first, then look.
+                    awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    val open = setOf(TAG_DETAILS, TAG_DETAILS_DRAG)
+                    if (!awaitGone(open, SETTLE_TIMEOUT_MS)) {
+                        // Keep the numbers, but say so: a swipe down that leaves details open is itself a finding.
+                        (act as ComponentActivity).onBackPressedDispatcher.onBackPressed()
+                        if (!awaitGone(open, SETTLE_TIMEOUT_MS)) throw Skip("details did not close (swipe down, then Back)")
+                        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                        notes += "swipe down left details open; closed with Back"
+                    }
+                    journeyNote = notes.joinToString("; ").ifEmpty { null }
+                }
+            }
+            FILMSTRIP -> {
+                need(mediaCount, 2)
+                openViewer(act, rec)
+                val strip = awaitNode(TAG_FILMSTRIP, 2_000L)
+                    ?: throw Skip("filmstrip not shown in the viewer")
+                measure(rec) {
+                    swipe(strip, from = .85f, to = .15f, vertical = false, durationMs = 140L)
+                    awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    swipe(strip, from = .2f, to = .8f, vertical = false, durationMs = 600L)
+                }
+            }
+            else -> throw Skip("unknown journey $id")
+        }
+
+    private fun need(have: Int, needs: Int) {
+        if (have < needs) throw Skip("too few photos ($have, needs $needs)")
+    }
+
+    private suspend fun measure(rec: FrameRecorder, gesture: suspend () -> Unit): FrameStats {
+        // Start from a still screen: thumbnails that are still loading would count otherwise.
+        awaitQuiet(rec, SETTLE_MS, 5_000L)
+        rec.begin()
+        gesture()
+        // Flings and settles are part of the journey: done when no frame has been drawn for SETTLE_MS.
+        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+        val (totals, deadlines) = rec.end()
+        return FrameStats.of(totals, deadlines) ?: throw Skip("no frames drawn")
+    }
+
+    private suspend fun awaitQuiet(rec: FrameRecorder, quietMs: Long, timeoutMs: Long) {
+        val until = SystemClock.uptimeMillis() + timeoutMs
+        while (!rec.quietFor(quietMs) && SystemClock.uptimeMillis() < until) delay(POLL_MS)
+    }
+
+    // ---- Screens -------------------------------------------------------------------------------
+
+    /** Pictures with its grid on screen, from wherever the app is (Settings, the viewer). */
+    private suspend fun showPictures(act: Activity): Node {
+        repeat(6) {
+            val nav = node(TAG_NAV_PHOTOS)
+            if (nav != null) {
+                tap(nav)
+                awaitNode(GRID_TAGS, 3_000L)?.let { return it }
+            } else {
+                nodeOf(GRID_TAGS)?.takeIf { node(TAG_PAGER) == null }?.let { return it }
+                (act as ComponentActivity).onBackPressedDispatcher.onBackPressed()
+                delay(400L)
+            }
+        }
+        throw Skip("Pictures grid not reached")
+    }
+
+    /** The viewer on the first photo of Pictures, or the viewer already open. */
+    /**
+     * The viewer freshly opened on the first photo on screen, as each FEEL-1
+     * viewer journey starts (its chrome and filmstrip shown, details closed).
+     */
+    private suspend fun openViewer(act: Activity, rec: FrameRecorder): Node {
+        closeViewer(act)
+        val grid = showPictures(act)
+        awaitQuiet(rec, SETTLE_MS, 5_000L)
+        // A whole tile inside the grid, so the tap never lands on the header above it.
+        val g = grid.bounds
+        val tile = nodes().filter {
+            it.tag.startsWith(TILE_PREFIXES) && it.bounds.width > 0f && it.bounds.height > 0f &&
+                it.bounds.left >= g.left && it.bounds.top >= g.top &&
+                it.bounds.right <= g.right && it.bounds.bottom <= g.bottom
+        }
+            .minWithOrNull(compareBy<Node>({ it.bounds.top }, { it.bounds.left }))
+            ?: throw Skip("no photo tile on screen")
+        tap(tile)
+        val pager = awaitNode(TAG_PAGER, 5_000L) ?: throw Skip("viewer did not open")
+        // Ready like Feel1FrameBudgetTest's openFirstPhoto: counter and filmstrip shown, opening settled.
+        awaitNode(TAG_COUNTER, 5_000L) ?: throw Skip("viewer chrome not shown")
+        awaitNode(TAG_FILMSTRIP, 5_000L)
+        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+        return pager
+    }
+
+    /** Back until neither the viewer nor its details are on screen (Back closes details first). */
+    private suspend fun closeViewer(act: Activity) {
+        repeat(4) {
+            if (nodeOf(setOf(TAG_PAGER, TAG_DETAILS, TAG_DETAILS_DRAG)) == null) return
+            (act as ComponentActivity).onBackPressedDispatcher.onBackPressed()
+            delay(400L)
+        }
+    }
+
+    private suspend fun returnToSettings(act: Activity): String {
+        closeViewer(act)
+        val more = awaitNode(TAG_HEADER_MORE, 2_000L) ?: return "could not reopen Settings: $TAG_HEADER_MORE not found"
+        tap(more)
+        val item = awaitNode(TAG_SETTINGS_ITEM, 2_000L) ?: return "could not reopen Settings: $TAG_SETTINGS_ITEM not found"
+        tap(item)
+        return "Settings reopened"
+    }
+
+    // ---- Semantics (the screens' test tags) ----------------------------------------------------
+
+    private class Node(val root: View, val tag: String, val bounds: Rect)
+
+    /** Every tagged node in every Atlas window (menus are their own windows). Main thread. */
+    private fun nodes(): List<Node> {
+        val out = ArrayList<Node>()
+        fun collect(v: View) {
+            if (!v.isShown) return
+            if (v is ViewRootForTest) {
+                for (n in v.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)) {
+                    val tag = n.config.getOrNull(SemanticsProperties.TestTag) ?: continue
+                    // Zero-size nodes count too: the viewer's photo counter is a 0 dp marker.
+                    out += Node(v.view.rootView, tag, n.boundsInWindow)
+                }
+                return
+            }
+            if (v is ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+        }
+        WindowInspector.getGlobalWindowViews().forEach(::collect)
+        return out
+    }
+
+    /** The largest node with the tag: a laid-out screen beats a zero-size copy of the same tag. */
+    private fun node(tag: String) = nodeOf(setOf(tag))
+    private fun nodeOf(tags: Set<String>) =
+        nodes().filter { it.tag in tags }.maxByOrNull { it.bounds.width * it.bounds.height }
+
+    private suspend fun awaitNode(tag: String, timeoutMs: Long) = awaitNode(setOf(tag), timeoutMs)
+
+    private suspend fun awaitNode(tags: Set<String>, timeoutMs: Long): Node? {
+        val until = SystemClock.uptimeMillis() + timeoutMs
+        while (true) {
+            nodeOf(tags)?.let { return it }
+            if (SystemClock.uptimeMillis() >= until) return null
+            delay(POLL_MS)
+        }
+    }
+
+    private suspend fun awaitGone(tags: Set<String>, timeoutMs: Long): Boolean {
+        val until = SystemClock.uptimeMillis() + timeoutMs
+        while (nodeOf(tags) != null) {
+            if (SystemClock.uptimeMillis() >= until) return false
+            delay(POLL_MS)
+        }
+        return true
+    }
+
+    // ---- Touch ---------------------------------------------------------------------------------
+
+    private suspend fun tap(n: Node) {
+        val at = n.bounds.center
+        val down = SystemClock.uptimeMillis()
+        send(n.root, down, MotionEvent.ACTION_DOWN, listOf(at))
+        delay(60L)
+        send(n.root, down, MotionEvent.ACTION_UP, listOf(at))
+        delay(250L)
+    }
+
+    /** One finger from [from] to [to] (fractions of the node) along its width or height. */
+    private suspend fun swipe(n: Node, from: Float, to: Float, vertical: Boolean, durationMs: Long) {
+        val b = n.bounds
+        fun at(f: Float) = if (vertical) Offset(b.center.x, b.top + b.height * f) else Offset(b.left + b.width * f, b.center.y)
+        move(n.root, listOf(at(from) to at(to)), durationMs)
+    }
+
+    /** Two fingers on the node's middle row: together ([inward]) or apart. */
+    private suspend fun pinch(n: Node, inward: Boolean) {
+        val mid = n.bounds.center
+        val reach = n.bounds.width * .4f
+        val near = 40f
+        val (a, b) = if (inward) reach to near else near to reach
+        move(n.root, listOf(
+            Offset(mid.x - a, mid.y) to Offset(mid.x - b, mid.y),
+            Offset(mid.x + a, mid.y) to Offset(mid.x + b, mid.y)
+        ), 400L)
+    }
+
+    /** Pointers move in a straight line over [durationMs], one event every [EVENT_MS], in real time. */
+    private suspend fun move(root: View, paths: List<Pair<Offset, Offset>>, durationMs: Long) {
+        val down = SystemClock.uptimeMillis()
+        val starts = paths.map { it.first }
+        send(root, down, MotionEvent.ACTION_DOWN, starts.take(1))
+        if (paths.size > 1) send(root, down, pointerAction(MotionEvent.ACTION_POINTER_DOWN, 1), starts)
+        val steps = maxOf(1, (durationMs / EVENT_MS).toInt())
+        var last = starts
+        for (i in 1..steps) {
+            val wake = down + durationMs * i / steps
+            val wait = wake - SystemClock.uptimeMillis()
+            if (wait > 0) delay(wait)
+            val t = i.toFloat() / steps
+            last = paths.map { (a, b) -> Offset(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t) }
+            send(root, down, MotionEvent.ACTION_MOVE, last)
+        }
+        if (paths.size > 1) send(root, down, pointerAction(MotionEvent.ACTION_POINTER_UP, 1), last)
+        send(root, down, MotionEvent.ACTION_UP, last.take(1))
+    }
+
+    private fun pointerAction(action: Int, index: Int) = action or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+
+    private fun send(root: View, downTime: Long, action: Int, points: List<Offset>) {
+        val props = Array(points.size) {
+            MotionEvent.PointerProperties().apply { id = it; toolType = MotionEvent.TOOL_TYPE_FINGER }
+        }
+        val coords = Array(points.size) {
+            MotionEvent.PointerCoords().apply { x = points[it].x; y = points[it].y; pressure = 1f; size = 1f }
+        }
+        val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, points.size, props, coords,
+            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        try {
+            root.dispatchTouchEvent(event)
+        } finally {
+            event.recycle()
+        }
+    }
+
+    // ---- Frames --------------------------------------------------------------------------------
+
+    /**
+     * FrameMetrics on the Activity window, on its own thread. Always notes when
+     * a frame was drawn (for the settle waits); keeps frame times only between
+     * [begin] and [end].
+     */
+    private class FrameRecorder(private val act: Activity) {
+        private val window: Window = act.window
+        private val thread = HandlerThread("atlas-speed-test-frames")
+        private lateinit var handler: Handler
+        /** Every reported frame since [begin], by its intended vsync; touched only on [thread]. */
+        private val samples = ArrayList<FrameSample>()
+        @Volatile private var lastFrameAt = 0L
+        @Volatile private var beginNs = Long.MAX_VALUE
+        @Volatile var measuring = false
+
+        private val fallbackDeadlineMs: Double = run {
+            val hz = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) act.display?.refreshRate
+                else @Suppress("DEPRECATION") act.windowManager.defaultDisplay.refreshRate
+            if (hz != null && hz > 1f) 1000.0 / hz else FrameStats.FALLBACK_DEADLINE_MS
+        }
+
+        private val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+            lastFrameAt = SystemClock.uptimeMillis()
+            // The first frame after a window change includes layout of the whole tree.
+            if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) return@OnFrameMetricsAvailableListener
+            val vsync = metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP)
+            // Cheap early drop; the window in end() is what decides.
+            if (vsync < beginNs) return@OnFrameMetricsAvailableListener
+            val total = metrics.getMetric(FrameMetrics.TOTAL_DURATION) / 1_000_000.0
+            val deadline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                metrics.getMetric(FrameMetrics.DEADLINE) / 1_000_000.0 else fallbackDeadlineMs
+            samples += FrameSample(vsync, total, deadline)
+        }
+
+        fun attach() {
+            thread.start()
+            handler = Handler(thread.looper)
+            lastFrameAt = SystemClock.uptimeMillis()
+            window.addOnFrameMetricsAvailableListener(listener, handler)
+        }
+
+        fun detach() {
+            measuring = false
+            runCatching { window.removeOnFrameMetricsAvailableListener(listener) }
+            thread.quitSafely()
+        }
+
+        /**
+         * Opens the window at now (System.nanoTime, the FrameMetrics vsync
+         * clock). A frame is in the journey by when its vsync was intended,
+         * not by when its metrics arrive: a setup frame reported after this
+         * call stays out, wherever the callback lands.
+         */
+        suspend fun begin() {
+            val at = System.nanoTime()
+            onMetricsThread { samples.clear(); beginNs = at }
+            lastFrameAt = SystemClock.uptimeMillis()
+            measuring = true
+        }
+
+        /**
+         * Closes the window at now, then waits for every metrics callback
+         * already queued on the metrics thread (the caller has waited for a
+         * still screen first, so the journey's frames have been rendered), and
+         * keeps the frames whose vsync falls inside [begin, end].
+         */
+        suspend fun end(): Pair<DoubleArray, DoubleArray> {
+            val at = System.nanoTime()
+            measuring = false
+            val picked = onMetricsThread {
+                val inside = FrameSample.window(samples, beginNs, at)
+                beginNs = Long.MAX_VALUE
+                samples.clear()
+                inside
+            }
+            return picked.map { it.totalMs }.toDoubleArray() to picked.map { it.deadlineMs }.toDoubleArray()
+        }
+
+        /** Runs [block] on the metrics thread after the callbacks queued before it. */
+        private suspend fun <T> onMetricsThread(block: () -> T): T =
+            kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                handler.post { cont.resumeWith(runCatching(block)) }
+            }
+
+        /** True once no frame has been drawn for [ms]: the movement has settled. */
+        fun quietFor(ms: Long) = SystemClock.uptimeMillis() - lastFrameAt >= ms
+    }
+
+    companion object {
+        const val GRID_FLING = "feel_grid_fling"
+        const val GRID_PINCH = "feel_grid_pinch"
+        const val VIEWER_SWIPE = "feel_viewer_swipe"
+        const val DETAILS = "feel_details"
+        const val FILMSTRIP = "feel_filmstrip"
+
+        /** Fewer items than this fill less than a few screens, so a fling has nowhere to go. */
+        const val MIN_FLING_ITEMS = 40
+        /** Spec: the pager moves to the next 10 photos. */
+        const val VIEWER_SWIPES = 10
+
+        private const val SETTLE_MS = 400L
+        private const val SETTLE_TIMEOUT_MS = 10_000L
+        private const val POLL_MS = 50L
+        /** A touchscreen reports at 120 Hz or more. */
+        private const val EVENT_MS = 8L
+
+        // The same tags Feel1FrameBudgetTest and the journey tests use.
+        private const val TAG_NAV_PHOTOS = "atlas-nav-photos"
+        private const val TAG_PAGER = "atlas-main-pager"
+        private const val TAG_DETAILS = "atlas-viewer-details"
+        // The same surface while a drag has not committed (opening or closing).
+        private const val TAG_DETAILS_DRAG = "atlas-details-drag-preview"
+        private const val TAG_FILMSTRIP = "atlas-filmstrip"
+        private const val TAG_COUNTER = "atlas-photo-counter"
+        private const val TAG_DETAILS_INFO = "atlas-viewer-details-open"
+        private const val TAG_HEADER_MORE = "atlas-header-more"
+        private const val TAG_SETTINGS_ITEM = "atlas-library-status"
+        // A pinch can leave Pictures in the original-ratio rows.
+        private val GRID_TAGS = setOf("atlas-timeline-grid", "atlas-feature-grid", "atlas-ratio-gallery")
+        private val TILE_PREFIXES = arrayOf("atlas-timeline-media-", "atlas-grid-media-", "atlas-ratio-media-")
+
+        private fun String.startsWith(prefixes: Array<String>) = prefixes.any { startsWith(it) }
+    }
+}

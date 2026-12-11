@@ -1,0 +1,595 @@
+{
+ "models": [
+  {
+   "endpoint_id": "fal-ai/flux-pro/kontext",
+   "metadata": {
+    "display_name": "FLUX.1 Kontext [pro]",
+    "category": "image-to-image",
+    "status": "active"
+   },
+   "retires_at": null,
+   "replacement": null,
+   "openapi": {
+    "openapi": "3.1.0",
+    "info": {
+     "title": "Queue OpenAPI for fal-ai/flux-pro/kontext",
+     "version": "1.0.0",
+     "description": "The OpenAPI schema for the fal-ai/flux-pro/kontext queue.",
+     "x-fal-metadata": {
+      "endpointId": "fal-ai/flux-pro/kontext",
+      "category": "image-to-image",
+      "thumbnailUrl": "https://storage.googleapis.com/fal_cdn/fal/Training-2.jpg",
+      "playgroundUrl": "https://fal.ai/models/fal-ai/flux-pro/kontext",
+      "documentationUrl": "https://fal.ai/models/fal-ai/flux-pro/kontext/api",
+      "about": "FLUX.1 Kontext [pro] -- Frontier image editing model.\n\nKontext makes editing images easy! Specify what you want to change and Kontext will follow. It is capable of\nunderstanding the context of the image, making it easier to edit them without having to describe in details what\nyou want to do."
+     }
+    },
+    "components": {
+     "securitySchemes": {
+      "apiKeyAuth": {
+       "type": "apiKey",
+       "in": "header",
+       "name": "Authorization",
+       "description": "Fal Key"
+      }
+     },
+     "schemas": {
+      "QueueStatus": {
+       "type": "object",
+       "properties": {
+        "status": {
+         "type": "string",
+         "enum": [
+          "IN_QUEUE",
+          "IN_PROGRESS",
+          "COMPLETED"
+         ]
+        },
+        "request_id": {
+         "type": "string",
+         "description": "The request id."
+        },
+        "response_url": {
+         "type": "string",
+         "description": "The response url."
+        },
+        "status_url": {
+         "type": "string",
+         "description": "The status url."
+        },
+        "cancel_url": {
+         "type": "string",
+         "description": "The cancel url."
+        },
+        "logs": {
+         "type": "object",
+         "description": "The logs.",
+         "additionalProperties": true
+        },
+        "metrics": {
+         "type": "object",
+         "description": "The metrics.",
+         "additionalProperties": true
+        },
+        "queue_position": {
+         "type": "integer",
+         "description": "The queue position."
+        }
+       },
+       "required": [
+        "status",
+        "request_id"
+       ]
+      },
+      "FluxProKontextInput": {
+       "x-fal-order-properties": [
+        "prompt",
+        "seed",
+        "guidance_scale",
+        "sync_mode",
+        "num_images",
+        "output_format",
+        "safety_tolerance",
+        "enhance_prompt",
+        "aspect_ratio",
+        "image_url"
+       ],
+       "type": "object",
+       "required": [
+        "prompt",
+        "image_url"
+       ],
+       "properties": {
+        "image_url": {
+         "title": "Image URL",
+         "type": "string",
+         "examples": [
+          "https://v3.fal.media/files/rabbit/rmgBxhwGYb2d3pl3x9sKf_output.png"
+         ],
+         "description": "Image prompt for the omni model.",
+         "minLength": 1
+        },
+        "num_images": {
+         "type": "integer",
+         "default": 1,
+         "maximum": 4,
+         "minimum": 1,
+         "description": "The number of images to generate.",
+         "title": "Num Images"
+        },
+        "guidance_scale": {
+         "type": "number",
+         "default": 3.5,
+         "maximum": 20,
+         "minimum": 1,
+         "description": "\n            The CFG (Classifier Free Guidance) scale is a measure of how close you want\n            the model to stick to your prompt when looking for a related image to show you.\n        ",
+         "title": "Guidance scale (CFG)"
+        },
+        "prompt": {
+         "type": "string",
+         "examples": [
+          "Put a donut next to the flour."
+         ],
+         "description": "The prompt to generate an image from.",
+         "title": "Prompt"
+        },
+        "seed": {
+         "description": "\n            The same seed and the same prompt given to the same version of the model\n            will output the same image every time.\n        ",
+         "anyOf": [
+          {
+           "type": "integer"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Seed"
+        },
+        "sync_mode": {
+         "type": "boolean",
+         "default": false,
+         "description": "If `True`, the media will be returned as a data URI and the output data won't be available in the request history.",
+         "title": "Sync Mode"
+        },
+        "output_format": {
+         "type": "string",
+         "default": "jpeg",
+         "description": "The format of the generated image.",
+         "enum": [
+          "jpeg",
+          "png"
+         ],
+         "title": "Output Format"
+        },
+        "enhance_prompt": {
+         "type": "boolean",
+         "default": false,
+         "description": "Whether to enhance the prompt for better results.",
+         "title": "Enhance Prompt"
+        },
+        "safety_tolerance": {
+         "type": "string",
+         "default": "2",
+         "description": "The safety tolerance level for the generated image. 1 being the most strict and 5 being the most permissive.",
+         "enum": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6"
+         ],
+         "title": "Safety Tolerance"
+        },
+        "aspect_ratio": {
+         "description": "The aspect ratio of the generated image.",
+         "anyOf": [
+          {
+           "type": "string",
+           "enum": [
+            "21:9",
+            "16:9",
+            "4:3",
+            "3:2",
+            "1:1",
+            "2:3",
+            "3:4",
+            "9:16",
+            "9:21"
+           ]
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Aspect Ratio"
+        }
+       },
+       "title": "FluxKontextInput"
+      },
+      "FluxProKontextOutput": {
+       "x-fal-order-properties": [
+        "images",
+        "timings",
+        "seed",
+        "has_nsfw_concepts",
+        "prompt"
+       ],
+       "type": "object",
+       "required": [
+        "images",
+        "timings",
+        "seed",
+        "has_nsfw_concepts",
+        "prompt"
+       ],
+       "properties": {
+        "seed": {
+         "type": "integer",
+         "description": "\n            Seed of the generated Image. It will be the same value of the one passed in the\n            input or the randomly generated that was used in case none was passed.\n        ",
+         "title": "Seed"
+        },
+        "timings": {
+         "additionalProperties": {
+          "type": "number"
+         },
+         "type": "object",
+         "title": "Timings"
+        },
+        "has_nsfw_concepts": {
+         "type": "array",
+         "items": {
+          "type": "boolean"
+         },
+         "description": "Whether the generated images contain NSFW concepts.",
+         "title": "Has Nsfw Concepts"
+        },
+        "images": {
+         "type": "array",
+         "examples": [
+          [
+           {
+            "width": 1024,
+            "height": 1024,
+            "url": "https://fal.media/files/tiger/7dSJbIU_Ni-0Zp9eaLsvR_fe56916811d84ac69c6ffc0d32dca151.jpg"
+           }
+          ]
+         ],
+         "items": {
+          "$ref": "#/components/schemas/fal__toolkit__image__image__Image"
+         },
+         "description": "The generated image files info.",
+         "title": "Images"
+        },
+        "prompt": {
+         "type": "string",
+         "description": "The prompt used for generating the image.",
+         "title": "Prompt"
+        }
+       },
+       "title": "FluxKontextOutput"
+      },
+      "fal__toolkit__image__image__Image": {
+       "x-fal-order-properties": [
+        "url",
+        "content_type",
+        "file_name",
+        "file_size",
+        "width",
+        "height"
+       ],
+       "type": "object",
+       "required": [
+        "url"
+       ],
+       "description": "Represents an image file.",
+       "properties": {
+        "file_size": {
+         "examples": [
+          4404019
+         ],
+         "description": "The size of the file in bytes.",
+         "anyOf": [
+          {
+           "type": "integer"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "File Size"
+        },
+        "width": {
+         "examples": [
+          1024
+         ],
+         "description": "The width of the image in pixels.",
+         "anyOf": [
+          {
+           "type": "integer"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Width"
+        },
+        "file_name": {
+         "examples": [
+          "z9RV14K95DvU.png"
+         ],
+         "description": "The name of the file. It will be auto-generated if not provided.",
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "File Name"
+        },
+        "content_type": {
+         "examples": [
+          "image/png"
+         ],
+         "description": "The mime type of the file.",
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Content Type"
+        },
+        "height": {
+         "examples": [
+          1024
+         ],
+         "description": "The height of the image in pixels.",
+         "anyOf": [
+          {
+           "type": "integer"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Height"
+        },
+        "url": {
+         "type": "string",
+         "description": "The URL where the file can be downloaded from.",
+         "title": "Url"
+        }
+       },
+       "title": "Image"
+      }
+     }
+    },
+    "paths": {
+     "/fal-ai/flux-pro/kontext/requests/{request_id}/status": {
+      "get": {
+       "parameters": [
+        {
+         "name": "request_id",
+         "in": "path",
+         "required": true,
+         "schema": {
+          "type": "string",
+          "description": "Request ID"
+         }
+        },
+        {
+         "name": "logs",
+         "in": "query",
+         "required": false,
+         "schema": {
+          "type": "number",
+          "description": "Whether to include logs (`1`) in the response or not (`0`)."
+         }
+        }
+       ],
+       "responses": {
+        "200": {
+         "description": "The request status.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "$ref": "#/components/schemas/QueueStatus"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "/fal-ai/flux-pro/kontext/requests/{request_id}/cancel": {
+      "put": {
+       "parameters": [
+        {
+         "name": "request_id",
+         "in": "path",
+         "required": true,
+         "schema": {
+          "type": "string",
+          "description": "Request ID"
+         }
+        }
+       ],
+       "responses": {
+        "200": {
+         "description": "The request was in the queue. fal removed it from the queue.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "type": "object",
+            "required": [
+             "status"
+            ],
+            "properties": {
+             "status": {
+              "type": "string",
+              "enum": [
+               "OK"
+              ],
+              "description": "The result of the cancel request."
+             }
+            }
+           },
+           "example": {
+            "status": "OK"
+           }
+          }
+         }
+        },
+        "202": {
+         "description": "The request is in progress. fal sent a cancellation signal to the runner.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "type": "object",
+            "required": [
+             "status"
+            ],
+            "properties": {
+             "status": {
+              "type": "string",
+              "enum": [
+               "CANCELLATION_REQUESTED"
+              ],
+              "description": "The result of the cancel request."
+             }
+            }
+           },
+           "example": {
+            "status": "CANCELLATION_REQUESTED"
+           }
+          }
+         }
+        },
+        "400": {
+         "description": "The request is already complete.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "type": "object",
+            "required": [
+             "status"
+            ],
+            "properties": {
+             "status": {
+              "type": "string",
+              "enum": [
+               "ALREADY_COMPLETED"
+              ],
+              "description": "The result of the cancel request."
+             }
+            }
+           },
+           "example": {
+            "status": "ALREADY_COMPLETED"
+           }
+          }
+         }
+        },
+        "404": {
+         "description": "The request was not found, or you do not have access to it.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "type": "object",
+            "required": [
+             "status"
+            ],
+            "properties": {
+             "status": {
+              "type": "string",
+              "enum": [
+               "NOT_FOUND"
+              ],
+              "description": "The result of the cancel request."
+             }
+            }
+           },
+           "example": {
+            "status": "NOT_FOUND"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "/fal-ai/flux-pro/kontext": {
+      "post": {
+       "requestBody": {
+        "required": true,
+        "content": {
+         "application/json": {
+          "schema": {
+           "$ref": "#/components/schemas/FluxProKontextInput"
+          }
+         }
+        }
+       },
+       "responses": {
+        "200": {
+         "description": "The request status.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "$ref": "#/components/schemas/QueueStatus"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "/fal-ai/flux-pro/kontext/requests/{request_id}": {
+      "get": {
+       "parameters": [
+        {
+         "name": "request_id",
+         "in": "path",
+         "required": true,
+         "schema": {
+          "type": "string",
+          "description": "Request ID"
+         }
+        }
+       ],
+       "responses": {
+        "200": {
+         "description": "Result of the request.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "$ref": "#/components/schemas/FluxProKontextOutput"
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "servers": [
+     {
+      "url": "https://queue.fal.run"
+     }
+    ],
+    "security": [
+     {
+      "apiKeyAuth": []
+     }
+    ]
+   }
+  }
+ ],
+ "next_cursor": null,
+ "has_more": false
+}
