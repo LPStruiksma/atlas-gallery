@@ -57,6 +57,19 @@ class CarryForwardTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "package"):
             classes_in_source("class NewTest", "NewTest.kt")
 
+    def test_validate_previous_roots_rejects_empty_shard(self):
+        from ci_emulator_carry_forward import validate_previous_result_roots
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for index in range(4):
+                directory = root / f"shard-{index}"
+                directory.mkdir()
+                if index != 2:
+                    (directory / "TEST-x.xml").write_text(
+                        f'<testsuite><testcase classname="n.X{index}" name="passes"/></testsuite>')
+            with self.assertRaisesRegex(ValueError, "missing previous shard JUnit XML: shard-2"):
+                validate_previous_result_roots(root)
+
     def test_select_rejects_duplicate_previous_test_identity(self):
         xml = '<testsuite><testcase classname="n.X" name="same"/><testcase classname="n.X" name="same"/></testsuite>'
         with tempfile.TemporaryDirectory() as tmp:
