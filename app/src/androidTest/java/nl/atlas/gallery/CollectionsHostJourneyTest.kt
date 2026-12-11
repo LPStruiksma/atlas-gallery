@@ -63,7 +63,7 @@ class CollectionsHostJourneyTest {
      * thumbnail warm work are started while Collections loads; the landing
      * must show the album and never the page-wide load error.
      */
-    @Test fun collectionsShowsItsAlbumsWhileTheLibraryIsBusy() = busyLibrary { busy ->
+    @Test fun collectionsShowsItsAlbumsWhileTheLibraryIsBusy(): Unit = busyLibrary { busy ->
         compose.waitForNode(hasTestTag("atlas-nav-albums"))
         var errorSeen = false
         compose.tap(hasTestTag("atlas-nav-albums")) {

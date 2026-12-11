@@ -271,7 +271,7 @@ class MotionTourEvidenceTest {
      * spread back. Like the tour, it asserts capture and the starting view,
      * never a pose; the grid shown before and after each pinch is logged.
      */
-    @Test fun dayRowsPinchWithRealMotion() = withRealMotion {
+    @Test fun dayRowsPinchWithRealMotion(): Unit = withRealMotion {
         context.getSharedPreferences("atlas_featuregrid_density", android.content.Context.MODE_PRIVATE)
             .edit().clear().commit()
         try {
