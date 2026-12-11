@@ -16,9 +16,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -38,7 +36,6 @@ import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -53,7 +50,6 @@ class NavFaceResultsBackJourneyTest : NavFaceResultsBackJourney()
 
 abstract class NavFaceResultsBackJourney {
     private val dark = false
-    private val fontScale = 1f
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val target = instrumentation.targetContext
     private val specs = HashMap<Long, SyntheticFace.Spec>()
@@ -128,7 +124,7 @@ abstract class NavFaceResultsBackJourney {
     private val compose = createAndroidComposeRule<MainActivity>()
 
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
-        .around(DisplayPrefsRule(dark, fontScale)).around(fixtures).around(isolatedHost).around(compose)
+        .around(DisplayPrefsRule(dark)).around(fixtures).around(isolatedHost).around(compose)
 
     /**
      * NAV-1B (#1884): real host route, real indexed synthetic faces and the
