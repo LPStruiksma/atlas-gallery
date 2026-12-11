@@ -1574,13 +1574,15 @@ private fun GalleryViewerSnapshot(
                 actionsEnabled = access == ViewerAccess.LIBRARY,
                 onOpenFolder = if (access == ViewerAccess.LIBRARY) onOpenDetailsFolder else null,
                 onOpenDay = if (access == ViewerAccess.LIBRARY) onOpenDetailsDay else null,
-                onRename = if (access == ViewerAccess.LIBRARY && onFileRenamed != null)
+                onRename = if (access == ViewerAccess.LIBRARY && onFileRenamed != null &&
+                    Build.VERSION.SDK_INT >= 29 &&
+                    viewerCanChangeInMediaStore(shown.uri, Build.VERSION.SDK_INT))
                     ({ photo: MediaRecord ->
-                        if (!renameBusy && Build.VERSION.SDK_INT >= 29 &&
-                            viewerCanChangeInMediaStore(photo.uri, Build.VERSION.SDK_INT))
+                        if (!renameBusy) {
                             renameSource = photo
-                        renameBase = fileRenameStem(renamedNames[photo.uri] ?: photo.name)
-                        renameError = null
+                            renameBase = fileRenameStem(renamedNames[photo.uri] ?: photo.name)
+                            renameError = null
+                        }
                     }) else null
             )
         }
