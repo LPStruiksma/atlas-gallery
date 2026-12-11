@@ -759,8 +759,8 @@ fun AtlasGalleryHeader(
     }
     if (orderLine != null && searchBar == null) AnimatedVisibility(
         visible = !LocalAtlasHeaderCollapsed.current,
-        enter = fadeIn(tween(200)) + expandVertically(tween(200)),
-        exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
+        enter = fadeIn(AtlasMotion.rigid(200)) + expandVertically(AtlasMotion.rigid(200)),
+        exit = fadeOut(AtlasMotion.rigid(200)) + shrinkVertically(AtlasMotion.rigid(200))
     ) { orderLine() }
     }
     searchBar?.invoke()
