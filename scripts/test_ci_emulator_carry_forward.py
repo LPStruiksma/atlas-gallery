@@ -14,7 +14,8 @@ def result(code=0, stdout="", stderr=""):
 class CarryForwardTest(unittest.TestCase):
     def test_eligible_paths_require_ancestor(self):
         with patch("ci_emulator_carry_forward.git", side_effect=[
-                result(), result(stdout="app/src/androidTest/X.kt\0docs/x.md\0")]):
+                result(), result(stdout="app/src/androidTest/X.kt\0docs/x.md\0"),
+                result(stdout="M\0app/src/androidTest/X.kt\0M\0docs/x.md\0")]):
             eligible, paths, reason = classify("old", "new")
         self.assertTrue(eligible, reason)
         self.assertEqual(paths, ["app/src/androidTest/X.kt", "docs/x.md"])
