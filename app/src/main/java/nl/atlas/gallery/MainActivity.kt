@@ -4114,8 +4114,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             tab == 1 && photoDnaOpen -> photoDnaOpen = false
             tab == 1 && storiesOpen -> storiesOpen = false
             tab == 1 && !collectionsLandingOpen -> collectionsLandingOpen = true
-            // NAV-1 Done 7: a top-level place goes back to Pictures (a People
-            // opened from the Collections landing was pushed and pops there).
+            // People is a Collections category, not a slab place: its Back is
+            // the landing (a People opened from the landing pops there anyway).
+            tab == 2 -> { tab = 1; collectionsLandingOpen = true }
             else -> tab = 0
         }
     }
