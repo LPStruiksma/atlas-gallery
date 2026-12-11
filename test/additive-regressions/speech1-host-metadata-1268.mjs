@@ -11,7 +11,7 @@ test('SPEECH-1 host proof validates successful terminal smoke checks', () => {
   assert.match(source, /model_failure_smoke/);
   assert.match(source, /digital_silence_smoke/);
   assert.match(source, /close_contract_smoke/);
-  assert.match(source, /metadata\\.get\\(key\\) != "passed"/);
+  assert.match(source, /metadata\.get\(key\) != "passed"/);
   assert.match(source, /validate_metadata\(metadata\)/);
 });
 
