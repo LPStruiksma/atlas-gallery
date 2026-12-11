@@ -182,7 +182,7 @@ internal fun AiEditScreen(
         AiEditEnvironment(app, store, ProviderSettingsStore(app), ProviderCredentialVault(app), preferences, registry)
     }
     val vm: AiEditViewModel = viewModel(key = "ai-edit:$sessionId")
-    var settingsOpen by remember { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var hintSeen by remember { mutableStateOf(preferences.getBoolean("holdHintSeen", false)) }
     val promptHistory = remember(app) {
         AiEditPromptHistory(File(app.noBackupFilesDir, AI_EDIT_PROMPT_HISTORY_FILE))
