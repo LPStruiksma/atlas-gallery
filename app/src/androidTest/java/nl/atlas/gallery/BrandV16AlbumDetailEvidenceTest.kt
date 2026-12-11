@@ -101,6 +101,20 @@ abstract class BrandV16DialogEvidence(private val dark: Boolean, private val fon
 
         saveUiEvidence("brand-v16-802-dialog-$variant-csv-replace.png")
 
+        // CSV-200 (#1889): at 200% font the body scrolls inside the dialog. After
+        // scrolling to the end the last line is inside the body and the slab is
+        // still on screen, so no sentence is cut off.
+        val body = compose.onNodeWithTag("atlas-people-csv-body")
+        repeat(3) { body.performTouchInput { swipeUp() } }
+        compose.waitForIdle()
+        val bodyBounds = body.getUnclippedBoundsInRoot()
+        val lastLine = compose.onNode(hasText("One-time import", substring = true))
+            .getUnclippedBoundsInRoot()
+        assertTrue("last line bottom ${lastLine.bottom} is below the body bottom ${bodyBounds.bottom}",
+            lastLine.bottom <= bodyBounds.bottom + 1.dp)
+        confirm.assertIsDisplayed()
+        saveUiEvidence("brand-v16-802-dialog-$variant-csv-replace-end.png")
+
         confirm.performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("atlas-people-csv-confirm").performClick()

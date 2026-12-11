@@ -93,7 +93,7 @@ class FalImageEditProvider(
         maxReferences = model.maxInputImages - 1,
         maxCandidates = model.maxImages,
         supportsMultiTurn = false,
-        supportsSeed = true,
+        supportsSeed = model.acceptsSeed,
         maxInputPixels = MAX_INPUT_PIXELS,
         maxOutputPixels = model.maxOutputPixels,
         aspectRange = model.aspectRatios?.let { list -> AspectRange(list.minOf { it.second }, list.maxOf { it.second }) },
@@ -404,7 +404,8 @@ class FalImageEditProvider(
         const val RESULT_EXPIRY_SECONDS = 3_600
         const val LIFECYCLE_HEADER = "X-Fal-Object-Lifecycle-Preference"
         internal val SUBMIT_HEADERS = mapOf(
-            LIFECYCLE_HEADER to "{\"expiration_duration_seconds\":$RESULT_EXPIRY_SECONDS}"
+            LIFECYCLE_HEADER to "{\"expiration_duration_seconds\":$RESULT_EXPIRY_SECONDS}",
+            "X-Fal-Store-IO" to "0"
         )
 
         /** fal's media CDN hosts (for example `v3b.fal.media` in the official client). */
@@ -444,7 +445,11 @@ class FalModel(
     val aspectRatios: List<Pair<String, Double>>?,
     val price: CostEstimate?,
     val options: Map<CapabilityKey, FalOption> = emptyMap(),
-    private val multiImageField: Boolean
+    val multiImageField: Boolean,
+    val acceptsNumImages: Boolean = true,
+    val acceptsOutputFormat: Boolean = true,
+    val acceptsSeed: Boolean = true,
+    val acceptsImageSize: Boolean = true
 ) {
     /** `{owner}/{alias}`: status, result and cancel live under this path, not the full id. */
     val appPath: String get() = endpoint.split('/').take(2).joinToString("/")
@@ -456,15 +461,15 @@ class FalModel(
         fields += "\"prompt\":" + HostedJson.quote(request.instruction)
         fields += if (multiImageField) "\"image_urls\":[" + uris.joinToString(",") + "]"
             else "\"image_url\":" + uris.single()
-        fields += "\"num_images\":" + request.output.candidates
-        fields += "\"output_format\":" + HostedJson.quote(formatName(request.output.format))
+        if (acceptsNumImages) fields += "\"num_images\":" + request.output.candidates
+        if (acceptsOutputFormat) fields += "\"output_format\":" + HostedJson.quote(formatName(request.output.format))
         if (aspectRatios != null) {
             val wanted = ln(request.output.width.toDouble() / request.output.height)
             fields += "\"aspect_ratio\":" + HostedJson.quote(aspectRatios.minBy { abs(ln(it.second) - wanted) }.first)
-        } else {
+        } else if (acceptsImageSize) {
             fields += "\"image_size\":{\"width\":${request.output.width},\"height\":${request.output.height}}"
         }
-        (request.options[CapabilityKey("seed")] as? OptionValue.IntegerValue)?.let { fields += "\"seed\":${it.value}" }
+        if (acceptsSeed) (request.options[CapabilityKey("seed")] as? OptionValue.IntegerValue)?.let { fields += "\"seed\":${it.value}" }
         for ((key, option) in options) {
             when (val value = request.options[key]) {
                 is OptionValue.TextValue -> fields += HostedJson.quote(option.field) + ":" + HostedJson.quote(value.value)
