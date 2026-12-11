@@ -6495,11 +6495,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     }
                     tab == 1 -> Column(Modifier.fillMaxSize()) {
                         AtlasCollectionsSections(AtlasCollectionsSection.ALBUMS, onSelectCollectionsSection)
+                        // #1855: empty folders have no photos or videos, so only All lists them.
+                        val albums = if (albumMediaFilter == AlbumMediaFilter.ALL)
+                            withEmptyFolders(albums, emptyFolders.entries) else albums
                         AtlasAlbumsScreen(
                             modifier = Modifier.weight(1f),
-                            // #1855: empty folders have no photos or videos, so only All lists them.
-                            albums = if (albumMediaFilter == AlbumMediaFilter.ALL)
-                                withEmptyFolders(albums, emptyFolders.entries) else albums,
+                            albums = albums,
                             sort = albumSort,
                             onSort = { choice ->
                                 if (choice == AlbumSort.CUSTOM && albumCustomOrder.isEmpty()) {

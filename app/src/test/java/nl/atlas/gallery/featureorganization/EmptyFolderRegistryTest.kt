@@ -135,6 +135,29 @@ class EmptyFolderRegistryTest {
         ).joinToString("\n")
         assertEquals(listOf(EmptyFolder("external_primary", "Pictures/Trips/", 5L)), decodeEmptyFolders(stored))
         assertEquals(stored.lines().first(), encodeEmptyFolders(decodeEmptyFolders(stored)))
+        // Every unused line keeps its full record and exact reason.
+        assertEquals(listOf(
+            "same-folder-as volume=external_primary path=Pictures/Trips/",
+            "absolute-path",
+            "dot-component index=1",
+            "path-without-trailing-slash",
+            "blank-volume",
+            "created-at-not-a-number value=\"soon\"",
+            "field-count=1 expected=3"
+        ), decodeEmptyFolderStore(stored).rejected.map { it.reason })
+        assertEquals(stored.lines().drop(1), decodeEmptyFolderStore(stored).rejected.map { it.line })
+    }
+
+    @Test fun laterChangesNeverEraseRejectedLines() {
+        val f = '\u0001'
+        val bad = "external_primary${f}/sdcard/Abs/${f}6"
+        val memory = MemoryStore(bad)
+        val withBad = EmptyFolderRegistry(memory) { 50L }
+        withBad.create("Trips", emptyList())
+        withBad.delete(trips)
+        withBad.reconcile(listOf(camera))
+        assertEquals(bad, memory.value)
+        assertEquals(listOf("absolute-path"), withBad.rejected().map { it.reason })
     }
 
     @Test fun foldersListShowsEmptyFoldersFirstAndNeverTwice() {

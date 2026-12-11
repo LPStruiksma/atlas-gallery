@@ -63,6 +63,9 @@ class EmptyFolderRegistry(
     /** Newest first. */
     @Synchronized fun entries(): List<EmptyFolder> = decodeEmptyFolders(store.read())
 
+    /** Stored lines that were not used, each with its exact reason; kept in the store, never erased. */
+    @Synchronized fun rejected(): List<RejectedEmptyFolderLine> = decodeEmptyFolderStore(store.read()).rejected
+
     @Synchronized fun create(
         rawName: String,
         physical: Collection<AlbumBucketKey>,
@@ -116,7 +119,11 @@ class EmptyFolderRegistry(
         return filled
     }
 
-    private fun save(entries: List<EmptyFolder>) = store.write(encodeEmptyFolders(entries))
+    /** Rejected lines are written back verbatim, so their record outlives every later change. */
+    private fun save(entries: List<EmptyFolder>) {
+        val kept = decodeEmptyFolderStore(store.read()).rejected.map { it.line }
+        store.write((listOf(encodeEmptyFolders(entries)).filter { it.isNotEmpty() } + kept).joinToString("\n"))
+    }
 
     companion object {
         const val PRIMARY_VOLUME = "external_primary"
@@ -133,31 +140,68 @@ private const val FIELD = '\u0001'
 fun encodeEmptyFolders(entries: List<EmptyFolder>): String =
     entries.joinToString("\n") { "${it.volumeName}$FIELD${it.relativePath}$FIELD${it.createdAtMillis}" }
 
+/** A stored line that is not used as an empty folder, verbatim, with the exact reason. */
+data class RejectedEmptyFolderLine(val line: String, val reason: String)
+
+data class EmptyFolderStoreContents(val entries: List<EmptyFolder>, val rejected: List<RejectedEmptyFolderLine>)
+
+/** Usable entries, newest first. Rejected lines are in [decodeEmptyFolderStore]. */
+fun decodeEmptyFolders(stored: String?): List<EmptyFolder> = decodeEmptyFolderStore(stored).entries
+
 /**
- * Malformed or unsafe lines are dropped, never guessed into another folder;
- * a second line for the same folder is ignored. Newest first.
+ * Malformed or unsafe lines are never guessed into another folder, and never
+ * silently lost: each one comes back in [EmptyFolderStoreContents.rejected]
+ * with its exact reason, and the registry writes it back unchanged.
  */
-fun decodeEmptyFolders(stored: String?): List<EmptyFolder> {
-    if (stored.isNullOrEmpty()) return emptyList()
+fun decodeEmptyFolderStore(stored: String?): EmptyFolderStoreContents {
+    if (stored.isNullOrEmpty()) return EmptyFolderStoreContents(emptyList(), emptyList())
     val kept = ArrayList<EmptyFolder>()
+    val rejected = ArrayList<RejectedEmptyFolderLine>()
     for (line in stored.split('\n')) {
+        if (line.isEmpty()) continue
         val parts = line.split(FIELD)
-        if (parts.size != 3) continue
+        if (parts.size != 3) {
+            rejected += RejectedEmptyFolderLine(line, "field-count=${parts.size} expected=3")
+            continue
+        }
         val (volume, path, created) = parts
-        val at = created.toLongOrNull() ?: continue
-        if (volume.isBlank() || !safeFolderPath(path)) continue
-        val folder = EmptyFolder(volume, path, at)
-        if (kept.none { sameFolder(it.key, folder.key) }) kept += folder
+        val at = created.toLongOrNull()
+        val reason = when {
+            at == null -> "created-at-not-a-number value=\"$created\""
+            volume.isBlank() -> "blank-volume"
+            else -> unsafeFolderPathReason(path)
+        }
+        if (reason != null) {
+            rejected += RejectedEmptyFolderLine(line, reason)
+            continue
+        }
+        val folder = EmptyFolder(volume, path, at!!)
+        val earlier = kept.firstOrNull { sameFolder(it.key, folder.key) }
+        if (earlier != null) {
+            rejected += RejectedEmptyFolderLine(line,
+                "same-folder-as volume=${earlier.volumeName} path=${earlier.relativePath}")
+            continue
+        }
+        kept += folder
     }
-    return kept.sortedByDescending { it.createdAtMillis }
+    return EmptyFolderStoreContents(kept.sortedByDescending { it.createdAtMillis }, rejected)
 }
 
-private fun safeFolderPath(path: String): Boolean {
-    if (!path.endsWith('/') || path.startsWith('/') || path.contains('\\')) return false
+/** Null when [path] is a safe relative folder path; else the exact rule it breaks. */
+private fun unsafeFolderPathReason(path: String): String? {
+    if (!path.endsWith('/')) return "path-without-trailing-slash"
+    if (path.startsWith('/')) return "absolute-path"
+    if (path.contains('\\')) return "backslash-in-path"
     val parts = path.split('/').dropLast(1)
-    return parts.isNotEmpty() && parts.all {
-        it.isNotBlank() && !it.startsWith('.') && it.none { c -> c.isISOControl() }
+    if (parts.isEmpty()) return "empty-path"
+    parts.forEachIndexed { index, part ->
+        when {
+            part.isBlank() -> return "blank-component index=$index"
+            part.startsWith('.') -> return "dot-component index=$index"
+            part.any { it.isISOControl() } -> return "control-character index=$index"
+        }
     }
+    return null
 }
 
 /** Every real folder in the inventory (volume + relative path), for name checks and reconcile. */
@@ -223,6 +267,11 @@ class PreferencesEmptyFolderStore(private val preferences: SharedPreferences) : 
 class EmptyFolders(private val registry: EmptyFolderRegistry) {
     var entries by mutableStateOf(registry.entries())
         private set
+
+    init {
+        // Unused stored lines keep their full record: the line itself and why it was not used.
+        registry.rejected().forEach { Log.w(EMPTY_FOLDER_LOG, "stored line not used: ${it.reason} line=${it.line.replace(FIELD, '|')}") }
+    }
 
     fun create(name: String, physical: Collection<AlbumBucketKey>) = apply(registry.create(name, physical))
     fun rename(folder: AlbumBucketKey, name: String, physical: Collection<AlbumBucketKey>) =
