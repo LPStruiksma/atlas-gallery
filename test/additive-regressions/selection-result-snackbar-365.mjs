@@ -56,9 +56,9 @@ test('the honest result copy is kept word for word', () => {
 test('one host lives in the Scaffold snackbar slot, above whichever bar is shown', () => {
   // HIDE-1 (#585) adds the one Undo-carrying result beside it, in a Column; TIPS-1 (#1650)
   // puts the once-only gesture tip into the same single selection-result slot.
-  assert.match(main, /snackbarHost = \{\s*Column \{\s*GestureTipInSelectionSlot\(\s*messages = selectionResults,\s*tip = tipCopy,\s*onRetryLocation = \{ retryLocationChoice = true \}[\s\S]*?HiddenUndoSnackbarHost\(hiddenResults\)\s*\}\s*\}/);
+  assert.match(main, /snackbarHost = \{\s*Column \{\s*GestureTipHost\([\s\S]*?messages = selectionResults, onRetryLocation = \{ retryLocationChoice = true \}[\s\S]*?HiddenUndoSnackbarHost\(hiddenResults\)\s*\}\s*\}/);
   assert.match(host, /SelectionResultSnackbarHost\(messages, modifier, onRetryLocation\)/);
-  assert.equal(main.match(/GestureTipInSelectionSlot\(/g).length, 1);
+  assert.equal(main.match(/messages = selectionResults/g).length, 1);
   assert.equal(main.match(/SelectionResultSnackbarHost\(/g), null);
   assert.equal(main.match(/rememberSaveable\(saver = SelectionResultMessages\.Saver\) \{ SelectionResultMessages\(\) \}/g).length, 1);
 });

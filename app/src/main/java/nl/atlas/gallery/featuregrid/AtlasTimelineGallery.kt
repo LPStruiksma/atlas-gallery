@@ -237,6 +237,8 @@ fun AtlasTimelineGallery(
     onSelectionChange: ((Set<String>) -> Unit)? = null,
     /** A pointer range drag extended beyond its anchor; ordinary taps never call this. */
     onRangeDragSelection: ((Set<String>) -> Unit)? = null,
+    /** A pinch committed a new square-tile size; never called by the layout-switch paths. */
+    onSquareResizePerformed: (() -> Unit)? = null,
     /** Fired only after the user activates a dated selection header. */
     onDayGroupSelection: (() -> Unit)? = null,
     onMediaToggle: ((MediaRecord) -> Unit)? = null,
@@ -294,6 +296,7 @@ fun AtlasTimelineGallery(
     val selectionChangeCurrent by rememberUpdatedState(onSelectionChange)
     val rangeDragSelectionCurrent by rememberUpdatedState(onRangeDragSelection)
     val dayGroupSelectionCurrent by rememberUpdatedState(onDayGroupSelection)
+    val squareResizeCurrent by rememberUpdatedState(onSquareResizePerformed)
     val haptics = LocalHapticFeedback.current
     val frameScope = rememberCoroutineScope()
     // One drag at a time; plain holder, the drag itself is not UI state.
@@ -983,6 +986,7 @@ fun AtlasTimelineGallery(
                                 val target = checkNotNull(next.squareDensityOrNull())
                                 // No photo to anchor on (empty grid): just change level.
                                 if (cross != null) settleCross(target.ordinal) else density = target
+                                squareResizeCurrent?.invoke()
                             }
                         })
                 key(sourceKey, sort, ready) {

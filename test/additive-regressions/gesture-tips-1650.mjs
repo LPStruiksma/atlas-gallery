@@ -14,6 +14,7 @@ const viewer = read(`${dir}GalleryViewer.kt`);
 const timeline = read(`${dir}featuregrid/AtlasTimelineGallery.kt`);
 const declutter = read(`${dir}DeclutterScreen.kt`);
 const scrubber = read(`${dir}ViewerVideoScrubber.kt`);
+const host = read(`${dir}GestureTipHost.kt`);
 const slot = read(`${dir}featureorganization/SelectionResultSnackbar.kt`);
 const settings = read(`${dir}AtlasSettingsScreen.kt`);
 
@@ -30,21 +31,34 @@ test('every gesture has a Gestures-page row and one tip sentence', () => {
 });
 
 test('a gesture without a button twin is reference-only, never a contextual tip', () => {
-  const candidates = main.slice(main.indexOf('fun tipCandidates()'), main.indexOf('fun tipBlocked()'));
-  assert.doesNotMatch(candidates, /ALBUM_REORDER\)/);
-  for (const kind of kinds.filter((k) => k !== 'ALBUM_REORDER')) {
+  const candidates = main.slice(main.indexOf('fun scaffoldTipCandidates()'), main.indexOf('Box(Modifier.fillMaxSize()) {\n    if (currentUri == null || returnAuthorized)')) +
+    main.slice(main.indexOf('fun viewerTipCandidates()'), main.indexOf('val renderViewer'));
+  assert.doesNotMatch(candidates, /GestureTips\.Kind\.ALBUM_REORDER\)/);
+  assert.doesNotMatch(candidates, /ALBUM_REORDER,/);
+  for (const kind of kinds.filter((k) => !['ALBUM_REORDER', 'CLEAN_UP'].includes(k))) {
     assert.match(candidates, new RegExp(`GestureTips\\.Kind\\.${kind}\\b`), `${kind} never eligible`);
   }
+  // Clean up returns before the scaffold, so it must mount its own host.
+  assert.match(main, /GestureTipHost\(\s*gestureTips, gestureTipTick, foregroundTipStartMs,\s*candidates = \{ if \(declutterItems != null\) listOf\(GestureTips\.Kind\.CLEAN_UP\)/);
 });
 
 test('a video-only tip is offered only while the focused item is a video', () => {
-  const candidates = main.slice(main.indexOf('fun tipCandidates()'), main.indexOf('fun tipBlocked()'));
+  const candidates = main.slice(main.indexOf('fun viewerTipCandidates()'), main.indexOf('val renderViewer'));
   assert.match(candidates, /viewerItems\?\.firstOrNull \{ it\.uri == viewerUri \}\?\.isVideo == true/);
 });
 
+test('viewer tips are mounted above the viewer and only while its slab shows; the scaffold never offers them', () => {
+  const scaffold = main.slice(main.indexOf('fun scaffoldTipCandidates()'), main.indexOf('Box(Modifier.fillMaxSize()) {\n    if (currentUri == null || returnAuthorized)'));
+  assert.match(scaffold, /currentUri != null \|\| viewerUri != null \|\| declutterFolder != null -> emptyList\(\)/);
+  assert.doesNotMatch(scaffold, /VIEWER_/);
+  assert.match(main, /tipOverlay = \{ slotModifier ->\s*GestureTipHost\(/);
+  assert.match(viewer, /if \(tipOverlay != null && chromeVisible && !detailsShown && scrubOverlayState\.value == null\)/);
+});
+
 test('the tip lives in the one shared result slot, never a second overlay', () => {
-  assert.equal(main.match(/GestureTipInSelectionSlot\(/g).length, 1);
-  assert.match(main, /snackbarHost = \{\s*Column \{\s*GestureTipInSelectionSlot\(/);
+  assert.equal(host.match(/GestureTipInSelectionSlot\(/g).length, 1);
+  assert.equal(main.match(/GestureTipInSelectionSlot\(/g), null);
+  assert.match(main, /snackbarHost = \{\s*Column \{\s*GestureTipHost\(/);
   assert.match(slot, /if \(messages\.current != null\) \{\s*SelectionResultSnackbarHost\(/);
   // Same Quiet Frame v3 surface as every other result in that slot.
   const tip = slot.slice(slot.indexOf('fun GestureTipInSelectionSlot'));
@@ -54,16 +68,14 @@ test('the tip lives in the one shared result slot, never a second overlay', () =
 
 test('shown state is written only when the cue was painted, never when it was enqueued', () => {
   assert.match(slot, /drawContent\(\)\s*if \(paintedGeneration == 0L\) paintedGeneration = 1L/);
-  assert.match(main, /onActuallyShown = \{[\s\S]*?gestureTips\.rendered\(/);
-  assert.equal((main.match(/gestureTips\.rendered\(/g) || []).length, 1);
-  assert.doesNotMatch(main, /gestureTips\.choose\([^)]*\)[\s\S]{0,40}rendered/);
+  assert.match(host, /onActuallyShown = \{[\s\S]*?tips\.rendered\(/);
+  assert.equal((host.match(/tips\.rendered\(/g) || []).length, 1);
 });
 
 test('tips yield to dialogs, IME and TalkBack, and wait for a 60 s foreground session', () => {
-  const blocked = main.slice(main.indexOf('fun tipBlocked()'), main.indexOf('LaunchedEffect(gestureTipTick)'));
-  assert.match(blocked, /ime\(\)/);
-  assert.match(blocked, /isTouchExplorationEnabled/);
-  assert.match(blocked, /addToAlbumOpen/);
+  assert.match(host, /ime\(\)/);
+  assert.match(host, /isTouchExplorationEnabled/);
+  assert.match(main.slice(main.indexOf('fun scaffoldTipBlocked()')), /addToAlbumOpen/);
   assert.match(tips, /nowElapsedMs - foregroundStartedAt >= 60_000L/);
   assert.match(tips, /!sessionShown/);
 });
@@ -72,6 +84,11 @@ test('reset clears shown flags only; real completions stay', () => {
   const reset = tips.slice(tips.indexOf('fun resetShown'));
   assert.match(reset, /remove\("shown_/);
   assert.doesNotMatch(reset.slice(0, reset.indexOf('companion')), /done_/);
+});
+
+test('a square-grid pinch records GRID_SIZE from the committed resize, not the layout switch only', () => {
+  assert.match(timeline, /if \(cross != null\) settleCross\(target\.ordinal\) else density = target\s*squareResizeCurrent\?\.invoke\(\)/);
+  assert.match(main, /onSquareResizePerformed = \{ completeGesture\(GestureTips\.Kind\.GRID_SIZE\) \}/);
 });
 
 test('day-select completion comes only from the day-header action', () => {

@@ -223,7 +223,6 @@ import nl.atlas.gallery.featurecollections.collectionRoutePath
 import nl.atlas.gallery.featurecollections.collectionUidOfRoute
 import nl.atlas.gallery.featureorganization.SelectionResultDuration
 import nl.atlas.gallery.featureorganization.SelectionResultMessages
-import nl.atlas.gallery.featureorganization.GestureTipInSelectionSlot
 import nl.atlas.gallery.featureorganization.SelectionResultSnackbarHost
 import nl.atlas.gallery.featureorganization.albumNameProblem
 import nl.atlas.gallery.featureorganization.albumNameProblemText
@@ -1647,11 +1646,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val gestureTips = remember(context) { GestureTips.from(context) }
     var gestureTipTick by remember { mutableLongStateOf(0L) }
     var foregroundTipStartMs by remember { mutableLongStateOf(0L) }
-    var displayedGestureTip by remember { mutableStateOf<GestureTips.Kind?>(null) }
     var galleryEntries by remember { mutableIntStateOf(0) }
     fun completeGesture(kind: GestureTips.Kind) {
         gestureTips.performed(kind)
-        if (displayedGestureTip == kind) displayedGestureTip = null
+        gestureTipTick++
     }
     val tipLifecycle = LocalLifecycleOwner.current
     DisposableEffect(tipLifecycle, gestureTips) {
@@ -1661,12 +1659,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     foregroundTipStartMs = SystemClock.elapsedRealtime()
                     gestureTips.foreground(foregroundTipStartMs)
                     galleryEntries = 0
-                    displayedGestureTip = null
                     gestureTipTick++
                 }
                 Lifecycle.Event.ON_STOP -> {
                     gestureTips.background()
-                    displayedGestureTip = null
                     gestureTipTick++
                 }
                 else -> Unit
@@ -3269,7 +3265,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // A click can be delivered while a scoped-grant refresh is pending.
         // Do not animate its decoded thumbnail across an access boundary.
         val actual = readGalleryMediaGrant(context)
-        displayedGestureTip = null
         sharedPhotoOrigin = SharedPhotoOrigins.take(uri, publishedGallery.epoch)
             ?.takeIf {
                 actual == grants && grants.hasAny &&
@@ -3302,7 +3297,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerRoute = null
         viewerFocusedUri = null
         hiddenViewer = false
-        displayedGestureTip = null
         viewerAccessEpoch = -1L
         sharedPhotoOrigin = null
         lastSettledViewerUri = null
@@ -4305,6 +4299,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             )
         }
+        // TIPS-1 (#1650): the Clean up route returns before the Pictures scaffold, so it hosts its own tip.
+        GestureTipHost(
+            gestureTips, gestureTipTick, foregroundTipStartMs,
+            candidates = { if (declutterItems != null) listOf(GestureTips.Kind.CLEAN_UP) else emptyList() },
+            blocked = { trashPreflightPending || pendingDeclutterTrash != null || completedDeclutterBatch != null },
+            messages = remember { SelectionResultMessages() },
+            modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
+        )
       } // End Declutter route.
         return
     }
@@ -4690,6 +4692,26 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }
     }
+    fun scaffoldTipBlocked(): Boolean =
+        confirmNamesExport || pendingNamesImport != null ||
+            addToAlbumOpen || newAlbumOpen || renameAlbumOpen || batchOperating ||
+            albumPicker != null || hideAlbumsOpen || storiesOpen || photoDnaOpen ||
+            insightsOpen || collectionsLandingOpen || visualIndexOpen ||
+            provenanceDetailsOpen || peopleNumbersOpen || peopleReviewOpen ||
+            hiddenPeopleOpen || needsSplittingOpen || hiddenNeedsSplittingOpen ||
+            trashPreflightPending || aiEditSourceUri != null || swapPersonSourceUri != null
+    fun viewerTipCandidates(): List<GestureTips.Kind> = when {
+        settingsOpen || statusOpen || !access || busy || error != null -> emptyList()
+        viewerUri != null && viewerItems != null -> listOf(
+            GestureTips.Kind.VIEWER_DETAILS,
+            GestureTips.Kind.VIEWER_CLOSE,
+            GestureTips.Kind.VIEWER_ZOOM) + if (viewerItems?.firstOrNull { it.uri == viewerUri }?.isVideo == true) {
+                listOf(GestureTips.Kind.VIDEO_SCRUB)
+            } else {
+                emptyList()
+            }
+        else -> emptyList()
+    }
     val renderViewer: @Composable () -> Unit = {
     if (contextItems != null && currentUri != null) {
       // DETAILS-TAPS: the phone's theme, for the folder page opened from Details.
@@ -4728,6 +4750,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             onOpenDetailsDay = ::openDetailsDay,
             sameSpot = viewerSameSpot,
             onGesturePerformed = ::completeGesture,
+            tipOverlay = { slotModifier ->
+                GestureTipHost(
+                    gestureTips, gestureTipTick, foregroundTipStartMs,
+                    candidates = { viewerTipCandidates() }, blocked = { scaffoldTipBlocked() },
+                    messages = remember { SelectionResultMessages() }, modifier = slotModifier
+                )
+            },
             // Trash went through Android's own consent dialog; only RESULT_OK lands here.
             // Drop the photo from this viewer and show its neighbour, like Samsung does.
             onTrashed = { gone ->
@@ -5121,54 +5150,17 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // and excludes both completed and previously shown gestures.
     // Local functions, not lambda values: a lambda capturing this many states is memoized
     // inline, and AtlasApp is already at the JVM 64 KB method limit (TIPS-1 #1650).
-    val tipView = androidx.compose.ui.platform.LocalView.current
-    fun tipCandidates(): List<GestureTips.Kind> =
-        when {
-            settingsOpen || statusOpen || !access || busy || error != null -> emptyList()
-            viewerUri != null && viewerItems != null -> listOf(
-                GestureTips.Kind.VIEWER_DETAILS,
-                GestureTips.Kind.VIEWER_CLOSE,
-                GestureTips.Kind.VIEWER_ZOOM) + if (viewerItems?.firstOrNull { it.uri == viewerUri }?.isVideo == true) {
-                    listOf(GestureTips.Kind.VIDEO_SCRUB)
-                } else {
-                    emptyList()
-                }
-            declutterFolder != null -> listOf(GestureTips.Kind.CLEAN_UP)
-            // ALBUM_REORDER stays reference-only: dragging has no button twin yet (brief rev 2 item 3).
-            tab == 0 && batchSelection != null -> listOf(
-                GestureTips.Kind.RANGE_SELECT, GestureTips.Kind.DAY_SELECT)
-            tab == 0 && visible.isNotEmpty() && galleryEntries >= 3 -> listOf(
-                GestureTips.Kind.GRID_SIZE, GestureTips.Kind.ORIGINAL_PROPORTIONS)
-            else -> emptyList()
-        }
-    fun tipBlocked(): Boolean =
-        confirmNamesExport || pendingNamesImport != null ||
-            addToAlbumOpen || newAlbumOpen || renameAlbumOpen || batchOperating ||
-            albumPicker != null || hideAlbumsOpen || storiesOpen || photoDnaOpen ||
-            insightsOpen || collectionsLandingOpen || visualIndexOpen ||
-            provenanceDetailsOpen || peopleNumbersOpen || peopleReviewOpen ||
-            hiddenPeopleOpen || needsSplittingOpen || hiddenNeedsSplittingOpen ||
-            trashPreflightPending || aiEditSourceUri != null || swapPersonSourceUri != null ||
-            androidx.core.view.ViewCompat.getRootWindowInsets(tipView)
-                ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true ||
-            // TalkBack announcements would contend with a transient cue: keep the Gestures page only.
-            (context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE)
-                as? android.view.accessibility.AccessibilityManager)?.isTouchExplorationEnabled == true
-    LaunchedEffect(gestureTipTick) {
-        snapshotFlow { Triple(tipCandidates(), tipBlocked(), selectionResults.current) }
-            .collectLatest { (candidates, blocked, result) ->
-                displayedGestureTip = null
-                if (candidates.isEmpty() || blocked || result != null) return@collectLatest
-                val now = SystemClock.elapsedRealtime()
-                if (gestureTips.choose(candidates, now, true, blocked) == null) {
-                    delay((60_000L - (now - foregroundTipStartMs)).coerceAtLeast(0L))
-                }
-                displayedGestureTip = gestureTips.choose(
-                    candidates, SystemClock.elapsedRealtime(), true, tipBlocked())
-            }
+    // Pictures and Albums only: the photo viewer and Clean up mount their own hosts above themselves.
+    fun scaffoldTipCandidates(): List<GestureTips.Kind> = when {
+        settingsOpen || statusOpen || !access || busy || error != null -> emptyList()
+        currentUri != null || viewerUri != null || declutterFolder != null -> emptyList()
+        // ALBUM_REORDER stays reference-only: dragging has no button twin yet (brief rev 2 item 3).
+        tab == 0 && batchSelection != null -> listOf(
+            GestureTips.Kind.RANGE_SELECT, GestureTips.Kind.DAY_SELECT)
+        tab == 0 && visible.isNotEmpty() && galleryEntries >= 3 -> listOf(
+            GestureTips.Kind.GRID_SIZE, GestureTips.Kind.ORIGINAL_PROPORTIONS)
+        else -> emptyList()
     }
-    // No contextual hint is an access-grant banner: it lives only in the shared snackbar host.
-    val tipCopy = gestureTipCopy(displayedGestureTip?.takeIf { it in tipCandidates() && !tipBlocked() })
     Box(Modifier.fillMaxSize()) {
     if (currentUri == null || returnAuthorized) {
     CompositionLocalProvider(LocalMeasuredViewerReturn provides preparation) {
@@ -5188,18 +5180,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // above the system navigation bar when neither is shown.
         snackbarHost = {
             Column {
-                GestureTipInSelectionSlot(
-                    messages = selectionResults, tip = tipCopy,
-                    onRetryLocation = { retryLocationChoice = true },
-                    onActuallyShown = {
-                        displayedGestureTip?.let { kind ->
-                            if (!gestureTips.rendered(kind, SystemClock.elapsedRealtime(),
-                                    screenReady = true, obstructed = tipBlocked())) {
-                                displayedGestureTip = null
-                            }
-                        }
-                    },
-                    onDismiss = { displayedGestureTip = null }
+                GestureTipHost(
+                    gestureTips, gestureTipTick, foregroundTipStartMs,
+                    candidates = { scaffoldTipCandidates() }, blocked = { scaffoldTipBlocked() },
+                    messages = selectionResults, onRetryLocation = { retryLocationChoice = true }
                 )
                 HiddenUndoSnackbarHost(hiddenResults)
             }
@@ -6033,6 +6017,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             completeGesture(GestureTips.Kind.RANGE_SELECT)
                                         }
                                     },
+                                    onSquareResizePerformed = { completeGesture(GestureTips.Kind.GRID_SIZE) },
                                     onDayGroupSelection = {
                                         val accepted = batchSelection
                                         if (!batchOperating && galleryAccessCurrent() &&

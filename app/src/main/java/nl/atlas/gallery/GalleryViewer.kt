@@ -209,6 +209,8 @@ fun GalleryViewer(
     topLabel: ((MediaRecord) -> Pair<String, String>?)? = null,
     /** TIPS-1 (#1650): a real, completed viewer gesture; the tip store never infers one. */
     onGesturePerformed: ((GestureTips.Kind) -> Unit)? = null,
+    /** TIPS-1 (#1650): the contextual tip, drawn above the viewer's action slab while the chrome shows. */
+    tipOverlay: (@Composable (Modifier) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -222,7 +224,7 @@ fun GalleryViewer(
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
             onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, sameSpot, topLabel,
-            onGesturePerformed, onBack)
+            onGesturePerformed, tipOverlay, onBack)
     }
 }
 
@@ -257,6 +259,7 @@ private fun GalleryViewerSnapshot(
     sameSpot: ViewerSameSpot?,
     topLabel: ((MediaRecord) -> Pair<String, String>?)?,
     onGesturePerformed: ((GestureTips.Kind) -> Unit)?,
+    tipOverlay: (@Composable (Modifier) -> Unit)?,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -1293,6 +1296,10 @@ private fun GalleryViewerSnapshot(
             ViewerTopLabel(topLabelText, Modifier.padding(start = 8.dp, top = 4.dp))
         }
         } }
+        // Only while the slab is up and nothing covers the photo: the cue never sits over the image.
+        if (tipOverlay != null && chromeVisible && !detailsShown && scrubOverlayState.value == null) {
+            tipOverlay(Modifier.align(Alignment.BottomCenter).padding(bottom = 188.dp))
+        }
         AnimatedVisibility(chromeVisible && !detailsShown, Modifier.align(Alignment.BottomCenter)
             .graphicsLayer { alpha = exitBackdropAlpha() },
             enter = CHROME_ENTER, exit = CHROME_EXIT) { Column(
