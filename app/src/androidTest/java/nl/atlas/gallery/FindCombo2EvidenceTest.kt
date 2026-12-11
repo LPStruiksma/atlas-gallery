@@ -34,6 +34,10 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import nl.atlas.gallery.featuresearch.SearchHistoryEntry
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -236,6 +240,88 @@ class FindCombo2EvidenceTest {
         }
         compose.waitForIdle()
         saveUiEvidence("find-combo-1919-global-either.png")
+    }
+
+    /**
+     * FIND-COMBO-4 (#1931): after two long person chips a newly picked Date chip
+     * is fully on screen without scrolling; a recent Either search replays as
+     * Either with the same count. Dark, light and 200% text.
+     */
+    @Test fun globalLongNamesDateChipVisibleAndRecentEitherReplays() {
+        val named = listOf(SearchPerson("k-mila", "Mila Anna Josephine van der Berg-Hoekstra"),
+            SearchPerson("k-daan", "Daan Willem Frederik de Vries van Amstel"))
+        val uris = mapOf("k-mila" to photos.filter { it.id in 1L..10L }.map { it.uri }.toSet(),
+            "k-daan" to photos.filter { it.id in 7L..16L }.map { it.uri }.toSet())
+        val recent = listOf(SearchHistoryEntry("", listOf("k-mila", "k-daan"), SearchPeopleMode.EITHER))
+        var dark by mutableStateOf(true)
+        var fontScale by mutableStateOf(1f)
+        var filters by mutableStateOf(LocalSearchFacets())
+        compose.setContent {
+            val results = remember(filters) {
+                if (filters == LocalSearchFacets()) emptyList()
+                else searchWithFacets(photos, emptyList(), filters, nativePersonUris = uris,
+                    mediaVolumeOf = { it.volumeName })
+            }
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale)) {
+                AtlasGalleryTheme(dark = dark) {
+                    Scaffold(containerColor = MaterialTheme.colorScheme.background,
+                        bottomBar = { AtlasGalleryNavigation(AtlasDestination.SEARCH, onSelect = {}) }) { padding ->
+                        Column(Modifier.fillMaxSize().padding(padding).padding(top = 12.dp).imePadding()) {
+                            LocalSearchControls(
+                                filters = filters, people = emptyList(),
+                                history = EphemeralSearchHistory(permissionEpoch = "synthetic"),
+                                onlyTheseFacesAvailable = false,
+                                onFiltersChange = { filters = it },
+                                onSubmittedQuery = {}, onClearHistory = {},
+                                currentPermissionEpoch = "synthetic",
+                                namedPeople = named, hasResults = results.isNotEmpty(),
+                                recentSearches = recent)
+                            if (filters != LocalSearchFacets()) Text("${results.size} photos",
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.padding(16.dp).testTag("evidence-count"))
+                        }
+                    }
+                }
+            }
+        }
+        // The recent pill says what it replays; picking it restores Either.
+        compose.waitForNode(hasTestTag("atlas-search-recent"), 30_000L, useUnmergedTree = true)
+        compose.waitForIdle()
+        saveUiEvidence("find-combo-1931-recent-either-pill.png")
+        compose.tap(hasTestTag("atlas-search-recent"))
+        compose.waitForNode(hasTestTag("atlas-people-mode"), 30_000L, useUnmergedTree = true)
+        compose.runOnIdle {
+            assertEquals(SearchPeopleMode.EITHER, filters.peopleMode)
+            assertEquals(16, searchWithFacets(photos, emptyList(), filters, nativePersonUris = uris,
+                mediaVolumeOf = { it.volumeName }).size)
+        }
+        compose.waitForIdle()
+        saveUiEvidence("find-combo-1931-replayed-either.png")
+
+        // Scroll the people row to its end, then pick a date: it shows first, fully on screen.
+        compose.onNodeWithTag("atlas-search-chip-row").performScrollToIndex(1)
+        compose.typeText(hasTestTag("atlas-search-field"), "summer 2023", KeyboardAfter.Hidden)
+        compose.waitForNode(hasTestTag("atlas-search-date-suggestion"), 30_000L, useUnmergedTree = true)
+        compose.tap(hasTestTag("atlas-search-date-suggestion"))
+        compose.waitForNode(hasTestTag("atlas-search-date-chip"), 30_000L, useUnmergedTree = true)
+        fun assertDateChipOnScreen() {
+            compose.waitForIdle()
+            val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+            val chip = compose.onNodeWithTag("atlas-search-date-chip", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue("date chip $chip inside screen $root",
+                chip.left >= root.left && chip.right <= root.right && chip.width > 0f)
+        }
+        assertDateChipOnScreen()
+        compose.runOnIdle { assertEquals(SearchPeopleMode.EITHER, filters.peopleMode) }
+        saveUiEvidence("find-combo-1931-date-chip-long-names.png")
+        compose.runOnIdle { dark = false }
+        assertDateChipOnScreen()
+        saveUiEvidence("find-combo-1931-date-chip-long-names-light.png")
+        compose.runOnIdle { fontScale = 2f }
+        assertDateChipOnScreen()
+        saveUiEvidence("find-combo-1931-date-chip-long-names-200.png")
     }
 }
 
