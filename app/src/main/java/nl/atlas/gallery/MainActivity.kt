@@ -6459,6 +6459,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         } else if (nativeAlbum != null) {
                             fun closeNativeAlbum() {
                                 nativePersonAlbum = null
+                                if (collectionsLandingOpen) tab = 1
                             }
                             BackHandler { closeNativeAlbum() }
                             NativePersonAlbumRoute(

@@ -208,7 +208,8 @@ fun AtlasSearch(
 ) {
     val history = LocalSearchHistory.current.takeIf { historyScope != null }
     val keyboard = LocalSoftwareKeyboardController.current
-    var expanded by remember { mutableStateOf(initialExpanded) }
+    // #1646: a screen that keeps its query across a route (People, Hidden) comes back with the bar open.
+    var expanded by remember { mutableStateOf(initialExpanded || query.isNotBlank()) }
     var localScope by remember { mutableStateOf(initialScope) }
     val scope = selectedScope ?: localScope
     val selectScope: (AtlasSearchScope) -> Unit = {
