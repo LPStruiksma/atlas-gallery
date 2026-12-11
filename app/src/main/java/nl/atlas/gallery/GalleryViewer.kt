@@ -210,6 +210,7 @@ fun GalleryViewer(
     onOpenDetailsFolder: ((MediaRecord) -> Unit)? = null,
     /** #1653 rev 2: the Details date headline opens that day (library viewers only). */
     onOpenDetailsDay: ((MediaRecord) -> Unit)? = null,
+    onFileRenamed: ((MediaRecord, String) -> Unit)? = null,
     /** SAME-SPOT (#1774): earlier visits at this photo's spot; null hides it. */
     sameSpot: ViewerSameSpot? = null,
     /** SAME-SPOT (#1774): a quiet two-line label beside Back ("Same spot", "August 2019"). */
@@ -226,7 +227,7 @@ fun GalleryViewer(
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
-            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, sameSpot, topLabel, onBack)
+            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, onFileRenamed, sameSpot, topLabel, onBack)
     }
 }
 
@@ -258,6 +259,7 @@ private fun GalleryViewerSnapshot(
     onFocusedUriChanged: ((String) -> Unit)?,
     onOpenDetailsFolder: ((MediaRecord) -> Unit)?,
     onOpenDetailsDay: ((MediaRecord) -> Unit)?,
+    onFileRenamed: ((MediaRecord, String) -> Unit)?,
     sameSpot: ViewerSameSpot?,
     topLabel: ((MediaRecord) -> Pair<String, String>?)?,
     onBack: () -> Unit
@@ -458,6 +460,118 @@ private fun GalleryViewerSnapshot(
         if (result.resultCode == android.app.Activity.RESULT_OK && uri != null)
             favouriteOverrides[uri] = pendingFavouriteValue
     }
+    // ALBUM-M1d: the existing Details Name row opens this explicit rename flow.
+    // The pending exact URI and target survive Activity recreation around Android consent.
+    var renameSource by remember { mutableStateOf<MediaRecord?>(null) }
+    var renameBase by remember { mutableStateOf("") }
+    var renameBusy by remember { mutableStateOf(false) }
+    var renameError by remember { mutableStateOf<String?>(null) }
+    val renamedNames = remember { mutableStateMapOf<String, String>() }
+    val renameScope = rememberCoroutineScope()
+    val latestFileRenamed by rememberUpdatedState(onFileRenamed)
+    var pendingRenameUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingRenameOriginal by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingRenameTarget by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun completeRename(result: FileRenameOutcome) {
+        renameBusy = false
+        when (result) {
+            is FileRenameOutcome.Confirmed -> {
+                val uri = result.source.uri
+                renamedNames[uri] = result.actualName
+                detailsShownMedia = detailsShownMedia?.takeIf { it.uri == uri }
+                    ?.copy(name = result.actualName) ?: detailsShownMedia
+                detailsMedia = detailsMedia?.takeIf { it.uri == uri }
+                    ?.copy(name = result.actualName) ?: detailsMedia
+                renameSource = null
+                renameError = null
+                latestFileRenamed?.invoke(result.source, result.actualName)
+                Toast.makeText(context, "File renamed", Toast.LENGTH_SHORT).show()
+            }
+            is FileRenameOutcome.Refused -> {
+                renameError = result.reason
+                android.util.Log.w("AtlasFileRename", result.reason, result.error)
+                Toast.makeText(context, "Couldn't rename file: ${result.reason}",
+                    Toast.LENGTH_LONG).show()
+            }
+            is FileRenameOutcome.Consent -> {
+                renameError = "Android consent is required again"
+                android.util.Log.w("AtlasFileRename", "Android consent is required again")
+            }
+        }
+    }
+
+    val renameLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val uri = pendingRenameUri
+        val oldName = pendingRenameOriginal
+        val target = pendingRenameTarget
+        pendingRenameUri = null
+        pendingRenameOriginal = null
+        pendingRenameTarget = null
+        val source = uri?.let { exact -> items.firstOrNull { it.uri == exact } }
+            ?.let { original ->
+                if (oldName == null || (original.name != oldName &&
+                    renamedNames[original.uri] != oldName)) null
+                else original.copy(name = oldName)
+            }
+        if (result.resultCode != android.app.Activity.RESULT_OK) {
+            renameBusy = false
+            renameSource = null
+            renameError = "Android rename consent was canceled"
+        } else if (source == null || oldName == null || target == null ||
+            !viewerCanChangeInMediaStore(source.uri, Build.VERSION.SDK_INT)) {
+            renameBusy = false
+            renameSource = null
+            renameError = "Selected file changed while Android consent was open"
+        } else {
+            renameScope.launch {
+                val outcome = withContext(Dispatchers.IO) {
+                    MediaStoreFileRename.apply(context, source, target)
+                }
+                completeRename(outcome)
+            }
+        }
+    }
+
+    fun startRename(source: MediaRecord, typedBase: String) {
+        val knownName = renamedNames[source.uri] ?: source.name
+        val current = if (knownName == source.name) source else source.copy(name = knownName)
+        if (renameBusy || access != ViewerAccess.LIBRARY || onFileRenamed == null ||
+            !viewerCanChangeInMediaStore(source.uri, Build.VERSION.SDK_INT)) return
+        val draft = planFileNameRename(knownName, typedBase, emptySet())
+        if (draft !is FileNameRenameDecision.Ready) {
+            renameError = (draft as FileNameRenameDecision.Refused).reason
+            return
+        }
+        renameBusy = true
+        renameError = null
+        renameScope.launch {
+            val prepared = withContext(Dispatchers.IO) {
+                MediaStoreFileRename.prepare(context, current, draft.targetName)
+            }
+            when (prepared) {
+                is FileRenameOutcome.Consent -> {
+                    pendingRenameUri = source.uri
+                    pendingRenameOriginal = knownName
+                    pendingRenameTarget = draft.targetName
+                    try {
+                        renameLauncher.launch(IntentSenderRequest.Builder(prepared.sender).build())
+                    } catch (failure: Exception) {
+                        pendingRenameUri = null
+                        pendingRenameOriginal = null
+                        pendingRenameTarget = null
+                        completeRename(FileRenameOutcome.Refused(
+                            "Android rename consent could not open: ${failure.message}", failure))
+                    }
+                }
+                is FileRenameOutcome.Confirmed -> completeRename(prepared)
+                is FileRenameOutcome.Refused -> completeRename(prepared)
+            }
+        }
+    }
+
     var pendingTrashUri by rememberSaveable { mutableStateOf<String?>(null) }
     val latestTrashed by rememberUpdatedState(onTrashed)
     val trashLauncher = rememberLauncherForActivityResult(
@@ -1556,7 +1670,7 @@ private fun GalleryViewerSnapshot(
         detailsShownMedia?.let { shown ->
             val panelDp = with(density) { detailsPanelPx().toDp() }
             ViewerDetailsSurface(
-                shown,
+                shown.let { file -> renamedNames[file.uri]?.let { file.copy(name = it) } ?: file },
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(panelDp)
                     .graphicsLayer {
                         translationY = size.height * (1f - detailsProgress.floatValue)
@@ -1570,9 +1684,51 @@ private fun GalleryViewerSnapshot(
                 actionsEnabled = access == ViewerAccess.LIBRARY,
                 onOpenFolder = if (access == ViewerAccess.LIBRARY) onOpenDetailsFolder else null,
                 onOpenDay = if (access == ViewerAccess.LIBRARY) onOpenDetailsDay else null,
+                onRename = if (access == ViewerAccess.LIBRARY && onFileRenamed != null &&
+                    Build.VERSION.SDK_INT >= 29 &&
+                    viewerCanChangeInMediaStore(shown.uri, Build.VERSION.SDK_INT))
+                    ({ photo: MediaRecord ->
+                        if (!renameBusy) {
+                            renameSource = photo
+                            renameBase = fileRenameStem(renamedNames[photo.uri] ?: photo.name)
+                            renameError = null
+                        }
+                    }) else null,
                 sameSpot = detailsSameSpot,
                 onOpenSameSpotVisit = sameSpot?.takeIf { access == ViewerAccess.LIBRARY }
                     ?.let { port -> { result, visit -> port.openVisit(result, visit) } }
+            )
+        }
+        val sourceToRename = renameSource
+        if (sourceToRename != null) {
+            val currentName = renamedNames[sourceToRename.uri] ?: sourceToRename.name
+            val draft = planFileNameRename(currentName, renameBase, emptySet())
+            AlertDialog(
+                onDismissRequest = { if (!renameBusy) renameSource = null },
+                title = { Text("Rename file") },
+                text = {
+                    Column {
+                        OutlinedTextField(
+                            value = renameBase, onValueChange = { renameBase = it; renameError = null },
+                            label = { Text("File name") }, singleLine = true,
+                            suffix = { Text(fileRenameExtension(currentName)) },
+                            modifier = Modifier.fillMaxWidth().testTag("atlas-file-rename-input")
+                        )
+                        val problem = renameError ?: (draft as? FileNameRenameDecision.Refused)?.reason
+                        if (problem != null) Text(problem,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("atlas-file-rename-error"))
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { startRename(sourceToRename, renameBase) },
+                        enabled = !renameBusy && draft is FileNameRenameDecision.Ready,
+                        modifier = Modifier.testTag("atlas-file-rename-save")) { Text("Save") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { renameSource = null }, enabled = !renameBusy) { Text("Cancel") }
+                },
+                modifier = Modifier.testTag("atlas-file-rename-dialog")
             )
         }
         // Registered after the viewer's own Back, so it wins while shown.
