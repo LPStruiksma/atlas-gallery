@@ -165,10 +165,13 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
 
     @Test fun recreatingTheActivityKeepsTheScrollPlace() {
         seedPeople()
+        compose.awaitScreenStill("people-nav-1646")
+        val topBefore = tileNames()
         scrollListBy(2200f)
         scrollListBy(61f)
         compose.awaitScreenStill("people-nav-1646")
         val before = place()
+        val shownBefore = tileNames()
 
         compose.activityRule.scenario.recreate()
         compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
@@ -185,7 +188,8 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         compose.awaitScreenStill("people-nav-1646")
 
         val after = place()
-        assertEquals("the same first tile after recreate (was ${before.name}, samples: $trace)",
+        assertEquals("the same first tile after recreate (was ${before.name}; top before $topBefore; shown before $shownBefore; " +
+            "shown after ${tileNames()}; samples: $trace)",
             before.name, after.name)
         assertTrue("the same pixel offset after recreate (was ${before.offsetPx}, is ${after.offsetPx})",
             kotlin.math.abs(before.offsetPx - after.offsetPx) <= 2f)
