@@ -323,7 +323,8 @@ fun FaceSearchResultsScreen(
             suggestionsTool = {
                 ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
                     onFacetsChange = { searchFacets = it },
-                    onPick = { searchFacets = searchFacets.withSuggestion(it); searchText = "" })
+                    onPick = { searchFacets = searchFacets.withSuggestion(it); searchText = "" },
+                        typed = searchText, onTypedChange = { searchText = it })
             })
         when (state) {
             is FaceSearchState.Results -> ResultsGrid(state, visibleRecords, onOpen, onOpenAlbum,

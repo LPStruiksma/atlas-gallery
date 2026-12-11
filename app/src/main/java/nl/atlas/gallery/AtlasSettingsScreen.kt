@@ -198,7 +198,7 @@ internal fun AtlasSettingsScreen(
                 SettingsActionRow("Run speed test", "atlas-settings-speed-test",
                     onClick = if (running) null else ({ SpeedTestSession.start(onRunSpeedTest) }),
                     value = speed.progress ?: if (speed.report != null) "Done · tap to run again"
-                        else "About 1–3 minutes · you can leave this screen")
+                        else "About 2–4 minutes · ends by scrolling Pictures and photos on its own")
                 if (running) {
                     androidx.compose.material3.LinearProgressIndicator(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp)

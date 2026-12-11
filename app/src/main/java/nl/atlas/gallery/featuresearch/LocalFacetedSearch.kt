@@ -7,6 +7,14 @@ import java.util.TimeZone
 
 enum class SearchMediaKind { ALL, PHOTOS, VIDEOS }
 
+/**
+ * FIND-COMBO-2 (#1919): how two or more picked people combine. TOGETHER =
+ * photos with all of them (the default); EITHER = photos with any of them.
+ * One mode for every picked person, reviewed and native alike, in every
+ * search bar. Albums stay OR among themselves either way; kinds AND.
+ */
+enum class SearchPeopleMode { TOGETHER, EITHER }
+
 /** SEARCH-START: exact filters for one-tap Search destinations. */
 enum class SearchQuickFacet { FAVOURITES, SCREENSHOTS, THIS_MONTH_EARLIER_YEARS, LARGEST_FILES }
 
@@ -57,8 +65,49 @@ data class LocalSearchFacets(
     val groupIds: Set<String> = emptySet(),
     val categoryIds: Set<String> = emptySet(),
     /** One mutually exclusive quick destination; never emulate it with filename words. */
-    val quickFacet: SearchQuickFacet? = null
+    val quickFacet: SearchQuickFacet? = null,
+    /**
+     * #1919: Together/Either for [confirmedPersonIds] + [nativePersonKeys].
+     * EITHER keeps the picks in those same sets (so callers resolve native
+     * URIs exactly as before) and the engine reads them as alternatives.
+     */
+    val peopleMode: SearchPeopleMode = SearchPeopleMode.TOGETHER
 )
+
+/** Every picked person, both catalogs, both modes. */
+fun LocalSearchFacets.pickedPeopleCount(): Int =
+    confirmedPersonIds.size + nativePersonKeys.size +
+        anyConfirmedPersonIds.size + anyNativePersonKeys.size
+
+/** The switch only means something with two or more people. */
+fun LocalSearchFacets.offersPeopleModeSwitch(): Boolean = pickedPeopleCount() >= 2
+
+/**
+ * Either drops "Only these detected faces" (it counts faces for an AND of
+ * people and has no Either meaning); never leave it silently ignored.
+ */
+fun LocalSearchFacets.withPeopleMode(mode: SearchPeopleMode): LocalSearchFacets =
+    if (mode == SearchPeopleMode.EITHER) copy(peopleMode = mode, onlyTheseIndexedFaces = false)
+    else copy(peopleMode = mode)
+
+/** Below two people the mode resets, so the next pick starts as Together again. */
+fun LocalSearchFacets.normalizedPeopleMode(): LocalSearchFacets =
+    if (peopleMode == SearchPeopleMode.EITHER && pickedPeopleCount() < 2)
+        copy(peopleMode = SearchPeopleMode.TOGETHER) else this
+
+/**
+ * The engine's view: in EITHER mode the Together sets join the alternatives.
+ * Pure set moves, so the Either maths stays the one already proven in
+ * [searchWithFacets] (FIND-COMBO-1).
+ */
+internal fun LocalSearchFacets.resolvedPeopleMode(): LocalSearchFacets =
+    if (peopleMode != SearchPeopleMode.EITHER) this else copy(
+        confirmedPersonIds = emptySet(),
+        nativePersonKeys = emptySet(),
+        anyConfirmedPersonIds = anyConfirmedPersonIds + confirmedPersonIds,
+        anyNativePersonKeys = anyNativePersonKeys + nativePersonKeys,
+        peopleMode = SearchPeopleMode.TOGETHER
+    )
 
 /** Folder-based screenshot evidence, not a filename guess or unbounded substring. */
 fun isScreenshotLocation(relativePath: String): Boolean =
@@ -114,6 +163,8 @@ fun searchWithFacets(
     /** The largest-file shortcut is a stable top-size selection from the current grant. */
     largestFileFloorBytes: Long? = null
 ): List<MediaRecord> {
+    @Suppress("NAME_SHADOWING")
+    val filters = filters.resolvedPeopleMode()
     // Until the group/category catalogues are connected, an opaque selection
     // must not be interpreted as All photos.
     if (filters.groupIds.isNotEmpty() || filters.categoryIds.isNotEmpty()) return emptyList()
