@@ -67,6 +67,7 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
     private val ids = mutableListOf<Long>()
     private val names = HashMap<Long, String>()
     private lateinit var store: FaceIndexStore
+    private lateinit var storeContext: Context
     private lateinit var host: PeopleDiscoveryHost
 
     /** Six cartoon faces of one invented person, dated ahead so they lead Pictures. */
@@ -77,7 +78,19 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
                     .forEach { instrumentation.uiAutomation.grantRuntimePermission(target.packageName, it) }
                 clearGalleryInventoryCacheForTest(target)
                 delete()
-                try { insert(); base.evaluate() } finally { delete() }
+                var primary: Throwable? = null
+                try {
+                    insert()
+                    base.evaluate()
+                } catch (failure: Throwable) {
+                    primary = failure
+                    throw failure
+                } finally {
+                    try { delete() } catch (cleanup: Throwable) {
+                        if (primary == null) throw cleanup
+                        else primary.addSuppressed(cleanup)
+                    }
+                }
             }
         }
     }
@@ -97,7 +110,8 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
                         SQLiteDatabase.openDatabase(file.path, factory, SQLiteDatabase.CREATE_IF_NECESSARY, errorHandler)
                 }
                 PeopleScanWorkRuntime.clear()
-                store = FaceIndexStore(context)
+                storeContext = context
+                store = FaceIndexStore(storeContext)
                 host = PeopleDiscoveryHost(
                     store = store,
                     photoGrantCurrent = { true },
@@ -173,9 +187,13 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
         shown("six photos after favouriting", hasText("6 photos"))
         saveUiEvidence("people-fav-1765-$suffix-after.png")
 
-        // Restart: a reopened store holds the same faces, none queued.
+        // Restart: a new helper against the same database must keep the six
+        // confirmed faces and leave all photos processed.
         store.close()
+        store = FaceIndexStore(storeContext)
         assertEquals(queuedBefore, queuedPhotos())
+        assertEquals("confirmed faces survive a fresh database helper", 6,
+            requireNotNull(store.peopleReview(epoch)).clusters.reviews.confirmed.size)
     }
 
     private fun openPersonPage() {
@@ -297,10 +315,10 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
     }
 
     private fun delete() {
-        runCatching {
-            target.contentResolver.delete(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(FOLDER))
-        }
+        // Propagate provider exceptions; fixture setup and teardown must not
+        // silently leave synthetic MediaStore rows behind for another test.
+        target.contentResolver.delete(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(FOLDER))
     }
 
     private fun shown(what: String, matcher: SemanticsMatcher) {
