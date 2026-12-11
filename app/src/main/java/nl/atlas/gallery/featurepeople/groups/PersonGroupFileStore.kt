@@ -1,0 +1,96 @@
+package nl.atlas.gallery.featurepeople.groups
+
+import java.io.File
+import java.io.IOException
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.Base64
+
+/**
+ * App-private, versioned storage for owner-written relationships and group memberships.
+ * The caller supplies a file within the app's private filesDir, never shared storage.
+ * No names, face embeddings or media URIs are stored here.
+ */
+class PersonGroupFileStore(private val file: File) {
+    fun read(): PersonGroupState {
+        if (!file.exists()) return PersonGroupState()
+        return PersonGroupCodec.decode(file.readText(StandardCharsets.UTF_8))
+    }
+
+    /**
+     * Replace the prior snapshot atomically on filesystems supporting atomic rename.
+     * A failed write never deletes the existing file; the caller must surface the error.
+     */
+    fun write(state: PersonGroupState) {
+        val parent = file.absoluteFile.parentFile
+            ?: throw IOException("Group file has no parent: ${file.path}")
+        if (!parent.isDirectory && !parent.mkdirs()) {
+            throw IOException("Cannot create private group directory: ${parent.path}")
+        }
+        val tmp = File.createTempFile(".person-groups-", ".tmp", parent)
+        try {
+            tmp.writeText(PersonGroupCodec.encode(state), StandardCharsets.UTF_8)
+            try {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING)
+            } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            if (tmp.exists()) tmp.delete()
+        }
+    }
+}
+
+/** Strict decoding: never turn a corrupt snapshot into an empty state and silently lose data. */
+object PersonGroupCodec {
+    private const val HEADER = "atlas-person-groups-v1"
+    private const val NONE = "-"
+    private val encoder = Base64.getUrlEncoder().withoutPadding()
+    private val decoder = Base64.getUrlDecoder()
+
+    private fun token(value: String): String =
+        encoder.encodeToString(value.toByteArray(StandardCharsets.UTF_8))
+    private fun untoken(value: String): String =
+        String(decoder.decode(value), StandardCharsets.UTF_8)
+
+    fun encode(state: PersonGroupState): String = buildString {
+        append(HEADER).append('\n')
+        for ((key, membership) in state.members.toSortedMap()) {
+            require(key.isNotBlank() && key.none(Character::isISOControl))
+            append(token(key)).append('\t')
+            append(membership.relationship?.let(::token) ?: NONE).append('\t')
+            append(membership.groups.size)
+            for (group in membership.groups.sorted()) append('\t').append(token(group))
+            append('\n')
+        }
+    }
+
+    fun decode(encoded: String): PersonGroupState {
+        val lines = encoded.split('\n')
+        require(lines.firstOrNull() == HEADER) { "Unsupported person-group file header" }
+        val result = linkedMapOf<String, PersonGroups>()
+        for ((index, line) in lines.drop(1).withIndex()) {
+            if (line.isEmpty() && index == lines.size - 2 && encoded.endsWith('\n')) continue
+            require(line.isNotEmpty()) { "Empty person-group entry at line ${index + 2}" }
+            try {
+                val fields = line.split('\t')
+                require(fields.size >= 3)
+                val count = fields[2].toInt()
+                require(count >= 0 && fields.size == count + 3)
+                val key = untoken(fields[0])
+                require(key.isNotBlank() && key.none(Character::isISOControl))
+                val relation = if (fields[1] == NONE) null else untoken(fields[1])
+                val groups = fields.drop(3).map(::untoken)
+                require(groups.size == groups.toSet().size)
+                require(result.put(key, PersonGroups(relation, groups.toSet())) == null) {
+                    "Duplicate person key"
+                }
+            } catch (e: RuntimeException) {
+                throw IllegalArgumentException("Invalid person-group entry at line ${index + 2}: ${e.message}", e)
+            }
+        }
+        return PersonGroupState(result)
+    }
+}

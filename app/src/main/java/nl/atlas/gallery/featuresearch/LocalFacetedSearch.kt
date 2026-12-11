@@ -49,6 +49,13 @@ data class LocalSearchFacets(
      * PersonKey values). AND: every picked person must be in the photo.
      */
     val nativePersonKeys: Set<String> = emptySet(),
+    /**
+     * #1756: owner-written relationship/group labels picked from a "People in
+     * [group]" suggestion. A photo matches a label when any member of that group
+     * is in it (union); several labels must all match. Opaque to this file: the
+     * caller resolves each label to grant-authorized photo URIs.
+     */
+    val groupLabels: Set<String> = emptySet(),
     /** One mutually exclusive quick destination; never emulate it with filename words. */
     val quickFacet: SearchQuickFacet? = null
 )
@@ -63,7 +70,8 @@ fun isScreenshotLocation(relativePath: String): Boolean =
 fun LocalSearchFacets.hasActiveFilterFacets(): Boolean =
     confirmedPersonIds.isNotEmpty() || kind != SearchMediaKind.ALL ||
         albumPaths.isNotEmpty() || albumLocations.isNotEmpty() ||
-        onlyTheseIndexedFaces || dateWindow != null || quickFacet != null
+        onlyTheseIndexedFaces || dateWindow != null || quickFacet != null ||
+        groupLabels.isNotEmpty()
 
 /** Explicit date clear must keep the query and every other chosen facet. */
 fun LocalSearchFacets.clearDateFilter(): LocalSearchFacets = copy(dateWindow = null)
@@ -100,6 +108,12 @@ fun searchWithFacets(
      * closed (no results) rather than ignoring that person.
      */
     nativePersonUris: Map<String, Set<String>> = emptyMap(),
+    /**
+     * #1756: authorized photo URIs per picked group label (union of the group's
+     * members, resolved by the caller under the current grant). A picked label
+     * without an entry fails closed, like a picked person.
+     */
+    groupMediaUris: Map<String, Set<String>> = emptyMap(),
     /** Calendar zone for year/month words ("2019", "june"). */
     timeZone: TimeZone = TimeZone.getDefault(),
     /** The largest-file shortcut is a stable top-size selection from the current grant. */
@@ -107,6 +121,9 @@ fun searchWithFacets(
 ): List<MediaRecord> {
     val pickedPersonUris = filters.nativePersonKeys.map {
         nativePersonUris[it] ?: return emptyList()
+    }.sortedBy { it.size }
+    val pickedGroupUris = filters.groupLabels.map {
+        groupMediaUris[it] ?: return emptyList()
     }.sortedBy { it.size }
     val personsById = people.associateBy { it.id }
     // Confirmed People IDs are identity keys, never a last-write-wins map.
@@ -218,6 +235,7 @@ fun searchWithFacets(
         }
         if (!matchesSearchDateFacet(item.takenAtMillis, filters.dateWindow)) return@forEachIndexed
         if (pickedPersonUris.any { item.uri !in it }) return@forEachIndexed
+        if (pickedGroupUris.any { item.uri !in it }) return@forEachIndexed
         if (filters.kind == SearchMediaKind.PHOTOS && item.isVideo) return@forEachIndexed
         if (filters.kind == SearchMediaKind.VIDEOS && !item.isVideo) return@forEachIndexed
         if (filters.albumPaths.isNotEmpty() || filters.albumLocations.isNotEmpty()) {

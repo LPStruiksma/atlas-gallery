@@ -1,0 +1,119 @@
+package nl.atlas.gallery.featurepeople.groups
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class PersonGroupsTest {
+    @Test fun editUndoAndDeletion() {
+        val initial = PersonGroupState()
+        val change = initial.edit("native-1", PersonGroups("Partner", setOf("University of Amsterdam")))
+        assertEquals(setOf("native-1"), change.after.peopleIn("Partner", setOf("native-1")))
+        assertEquals(initial, change.undo(change.after))
+        assertTrue(change.after.delete("native-1").members.isEmpty())
+    }
+
+    @Test fun mergeUnionsAndPreservesBothDifferentRelationshipLabels() {
+        val initial = PersonGroupState(mapOf(
+            "from" to PersonGroups("Family", setOf("Alumni")),
+            "to" to PersonGroups("Partner", setOf("Alumni", "Amsterdam"))
+        ))
+        val after = initial.merge("from", "to")
+        assertFalse("from" in after.members)
+        assertEquals("Partner", after.members["to"]?.relationship)
+        assertEquals(setOf("Alumni", "Amsterdam", "Family"), after.members["to"]?.groups)
+        assertEquals(setOf("to"), after.peopleIn("Family", setOf("to")))
+    }
+
+    @Test fun searchNeverIncludesUnauthorizedKeys() {
+        val state = PersonGroupState(mapOf(
+            "a" to PersonGroups(groups = setOf("University of Amsterdam")),
+            "b" to PersonGroups(groups = setOf("University of Amsterdam"))
+        ))
+        assertEquals(setOf("a"), state.peopleIn("University of Amsterdam", setOf("a")))
+        assertEquals(listOf("University of Amsterdam"), state.groupSuggestions("univ", setOf("a")))
+        assertTrue(state.groupSuggestions("univ", emptySet()).isEmpty())
+    }
+
+    @Test fun groupMediaUnionDeduplicatesAndRespectsCurrentGrant() {
+        val state = PersonGroupState(mapOf(
+            "a" to PersonGroups(groups = setOf("University")),
+            "b" to PersonGroups(groups = setOf("University")),
+            "c" to PersonGroups(groups = setOf("Other"))
+        ))
+        val resolved = mapOf("a" to setOf("uri:shared", "uri:expired"),
+            "b" to setOf("uri:shared", "uri:b"), "c" to setOf("uri:c"))
+        assertEquals(setOf("uri:shared", "uri:b"), state.authorizedGroupMediaUris(
+            "university", setOf("a", "b", "c"), resolved, setOf("uri:shared", "uri:b", "uri:c")))
+        assertEquals(setOf("uri:b"), state.authorizedGroupMediaUris(
+            "University", setOf("b"), resolved, setOf("uri:b")))
+        assertTrue(state.authorizedGroupMediaUris("University", emptySet(), resolved,
+            setOf("uri:shared", "uri:b")).isEmpty())
+    }
+
+    @Test fun mergeRemovesSourceEvenWhenItHasNoGroupEntry() {
+        val original = PersonGroupState(mapOf(
+            "destination" to PersonGroups(groups = setOf("Alumni"))
+        ))
+        val after = original.merge("source", "destination")
+        assertEquals(original, after)
+        assertFalse("source" in after.members)
+    }
+
+    @Test fun suggestionsDeduplicateCaseInsensitiveLabelsWithAuthorizedMembersOnly() {
+        val state = PersonGroupState(mapOf(
+            "a" to PersonGroups(groups = setOf("University")),
+            "b" to PersonGroups(groups = setOf("university")),
+            "c" to PersonGroups(groups = setOf("UNIVERSITY"))
+        ))
+        assertEquals(listOf("University"), state.groupSuggestions("uni", setOf("a", "b")))
+        assertEquals(listOf("university"), state.groupSuggestions("uni", setOf("b")))
+        assertEquals(listOf("UNIVERSITY"), state.groupSuggestions("uni", setOf("c")))
+    }
+
+    @Test fun renameDoesNotChangeIdentityMembershipAndInvalidLabelsReject() {
+        val state = PersonGroupState().edit("opaque-person-key", PersonGroups("Friend")).after
+        assertEquals(setOf("opaque-person-key"), state.peopleIn("friend", state.members.keys))
+        try {
+            PersonGroups(groups = setOf("bad\nlabel"))
+            fail("control characters must be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
+    }
+    @Test fun currentGrantSelectionAndCommittedLifecycle() {
+        val original = PersonGroupState(mapOf(
+            "source" to PersonGroups("Family", setOf("University of Amsterdam")),
+            "target" to PersonGroups("Partner")
+        ))
+        assertTrue(original.selectGroup("Family", setOf("target")).personKeys.isEmpty())
+        assertEquals(setOf("source"),
+            original.selectGroup("Family", setOf("source", "target")).personKeys)
+        val merged = original.afterCommittedLifecycle(
+            PersonGroupLifecycle.Merge("source", "target"))
+        assertEquals(setOf("target"),
+            merged.selectGroup("Family", setOf("target")).personKeys)
+        assertFalse("source" in merged.members)
+        val deleted = merged.afterCommittedLifecycle(PersonGroupLifecycle.Delete("target"))
+        assertTrue(deleted.members.isEmpty())
+        assertEquals(original,
+            deleted.afterCommittedLifecycle(PersonGroupLifecycle.Restore(original)))
+    }
+
+    @Test fun accentAndCaseFoldingGroupsOneLabel() {
+        val state = PersonGroupState(mapOf(
+            "a" to PersonGroups(groups = setOf("Universit\u00e9 de Paris")),
+            "b" to PersonGroups(groups = setOf("universite de paris"))
+        ))
+        assertEquals(setOf("a", "b"), state.peopleIn("UNIVERSITE de Paris", setOf("a", "b")))
+        assertEquals(listOf("Universit\u00e9 de Paris"), state.groupSuggestions("univ", setOf("a")))
+    }
+
+    @Test fun mergeAndWithGroupKeepOneSpellingPerLabel() {
+        val merged = PersonGroupState(mapOf(
+            "from" to PersonGroups(groups = setOf("alumni", "Chess")),
+            "to" to PersonGroups(groups = setOf("Alumni"))
+        )).merge("from", "to")
+        assertEquals(setOf("Alumni", "Chess"), merged.members["to"]?.groups)
+        assertEquals(setOf("Alumni"), PersonGroups(groups = setOf("Alumni")).withGroup("ALUMNI").groups)
+    }
+}

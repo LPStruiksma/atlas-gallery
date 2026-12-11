@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -110,7 +111,13 @@ fun LocalSearchControls(
     personPhotoCounts: Map<String, Int> = emptyMap(),
     /** Grant-bound, previously computed quick choices; never scan media in Compose. */
     quickMedia: Set<SearchStartChoice> = emptySet(),
-    onAllPeople: (() -> Unit)? = null
+    onAllPeople: (() -> Unit)? = null,
+    /**
+     * #1756: relationship/group labels the owner wrote for people who are in the
+     * current photo grant, already prepared off the main thread. Empty hides the
+     * "People in [group]" suggestion; the caller resolves a picked label to photos.
+     */
+    groupLabels: List<String> = emptyList()
 ) {
     val submitted: (LocalSearchFacets) -> Unit = { next ->
         onSubmittedQuery(personSearchLabel(namedPeople, next))
@@ -186,6 +193,28 @@ fun LocalSearchControls(
                 }
             }
         }
+        // #1756: picked groups sit as removable chips, like picked people.
+        if (filters.groupLabels.isNotEmpty()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(filters.groupLabels.toList().size) { index ->
+                    val label = filters.groupLabels.toList()[index]
+                    InputChip(
+                        selected = true,
+                        onClick = { onFiltersChange(filters.copy(groupLabels = filters.groupLabels - label)) },
+                        label = { Text(label, maxLines = 1) },
+                        trailingIcon = {
+                            Icon(Icons.Filled.Close, "Remove group $label",
+                                Modifier.size(InputChipDefaults.IconSize))
+                        },
+                        shape = SearchChipShape,
+                        modifier = Modifier.testTag("atlas-search-group-chip")
+                    )
+                }
+            }
+        }
         // #554: picked people sit as removable chips right under the field.
         val pickedPeople = remember(namedPeople, filters.nativePersonKeys) {
             filters.nativePersonKeys.mapNotNull { key -> namedPeople.firstOrNull { it.key == key } }
@@ -243,6 +272,40 @@ fun LocalSearchControls(
                             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                             contentAlignment = Alignment.Center) { personAvatar(match.person) }
                         Text(match.person.name, style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        // #1756: "People in [group]" next to the name matches; picking it shows the
+        // members and their photos together, like one named person.
+        val groupMatches = remember(groupLabels, filters.groupLabels, filters.text) {
+            matchGroupLabels(groupLabels.filter { label ->
+                filters.groupLabels.none { plainSearchText(it) == plainSearchText(label) } },
+                filters.text)
+        }
+        if (groupMatches.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().testTag("atlas-search-group-suggestions")) {
+                groupMatches.forEach { match ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable {
+                                val next = filters.copy(text = match.remainder,
+                                    groupLabels = filters.groupLabels + match.label)
+                                onFiltersChange(next)
+                                submitted(next)
+                            }
+                            .heightIn(min = 56.dp).padding(horizontal = 16.dp)
+                            .testTag("atlas-search-group-suggestion"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Box(Modifier.size(40.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                            contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.People, null, Modifier.size(24.dp))
+                        }
+                        Text("People in ${match.label}", style = MaterialTheme.typography.bodyLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -689,7 +752,7 @@ fun LocalSearchControls(
  */
 internal fun personSearchLabel(people: List<SearchPerson>, filters: LocalSearchFacets): String =
     (people.filter { it.key in filters.nativePersonKeys }.map { it.name } +
-        listOf(filters.text.trim())).filter { it.isNotEmpty() }.joinToString(" ")
+        filters.groupLabels + listOf(filters.text.trim())).filter { it.isNotEmpty() }.joinToString(" ")
 
 /** #134: Samsung-style pill. Chips stay M3's 32 dp; M3 adds the 48 dp touch area. */
 internal val SearchChipShape: Shape = CircleShape
