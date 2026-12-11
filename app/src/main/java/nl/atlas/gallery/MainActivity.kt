@@ -3065,7 +3065,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     LaunchedEffect(personFilter, personBwFolderOnly) { personGridState.scrollToItem(0) }
 
     fun openViewer(items: List<MediaRecord>, uri: String) {
-        pushNav(GalleryPage.Viewer("tab:$tab", uri), "grid:tab:$tab")
         // A click can be delivered while a scoped-grant refresh is pending.
         // Do not animate its decoded thumbnail across an access boundary.
         val actual = readGalleryMediaGrant(context)
@@ -3081,6 +3080,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         measuredReturnOrigin = null
         committedGestureFrame = null
         PerformanceSession.viewerOpened()
+        pushNav(GalleryPage.Viewer("tab:$tab", uri), "grid:tab:$tab")
         viewerItems = items
         viewerAccessEpoch = publishedGallery.epoch
         viewerUri = uri
