@@ -38,7 +38,7 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
-/** #20: render the actual Albums composable with invented albums in each app theme. */
+/** #20, SORT-UI #1797: render the actual Albums composable and its order line with invented albums in each app theme. */
 @RunWith(AndroidJUnit4::class)
 class AlbumsSortLightJourneyTest : AlbumsSortSheetJourneyTest(dark = false)
 
@@ -46,7 +46,7 @@ class AlbumsSortLightJourneyTest : AlbumsSortSheetJourneyTest(dark = false)
 class AlbumsSortDarkJourneyTest : AlbumsSortSheetJourneyTest(dark = true)
 
 /**
- * Exactly four Samsung-style radio choices, each captured at S24+ 1080x2340.
+ * Exactly four choices in the order line's dropdown, each captured at S24+ 1080x2340.
  * All album records are invented; no MediaStore permissions, photos or writes.
  */
 abstract class AlbumsSortSheetJourneyTest(private val dark: Boolean) {
@@ -86,7 +86,7 @@ abstract class AlbumsSortSheetJourneyTest(private val dark: Boolean) {
             closed()
         }
 
-        // A dismissed sheet never resets the persistent Custom choice or invokes onSort.
+        // A dismissed dropdown never resets the persistent Custom choice or invokes onSort.
         val before = callbacks.size
         open()
         rule.onNodeWithTag(AlbumSort.CUSTOM.tag()).assertIsSelected()
@@ -121,18 +121,23 @@ abstract class AlbumsSortSheetJourneyTest(private val dark: Boolean) {
                 !layout.hasVisualOverflow)
         }
         rule.onNodeWithTag(AlbumSort.COUNT.tag()).assertIsSelected()
-        // The sheet Surface's own tag sits before M3's slide offset in the modifier
-        // chain, so its bounds stay at the top; measure the content column instead.
-        val content = rule.onNodeWithTag("atlas-album-sort-sheet-content")
-            .fetchSemanticsNode().boundsInRoot
+        // SORT-UI #1797: the dropdown hangs under the order line and keeps
+        // all four choices inside itself and on screen at 200%.
+        // The dropdown is its own window: compare on-screen rectangles.
+        fun androidx.compose.ui.semantics.SemanticsNode.onScreen() =
+            androidx.compose.ui.geometry.Rect(positionOnScreen,
+                androidx.compose.ui.geometry.Size(size.width.toFloat(), size.height.toFloat()))
+        val content = rule.onNodeWithTag("atlas-album-sort-menu").fetchSemanticsNode().onScreen()
         val screen = rule.onAllNodes(isRoot()).fetchSemanticsNodes()
-            .maxOf { it.boundsInRoot.bottom }
-        val lastRow = rule.onNodeWithTag(AlbumSort.CUSTOM.tag()).fetchSemanticsNode().boundsInRoot
-        val firstRow = rule.onNodeWithTag(AlbumSort.RECENT.tag()).fetchSemanticsNode().boundsInRoot
-        val where = "content=$content first=$firstRow last=$lastRow screen=$screen"
-        assertTrue("all four choices sit inside the sheet content ($where)",
+            .maxOf { it.onScreen().bottom }
+        val lastRow = rule.onNodeWithTag(AlbumSort.CUSTOM.tag()).fetchSemanticsNode().onScreen()
+        val firstRow = rule.onNodeWithTag(AlbumSort.RECENT.tag()).fetchSemanticsNode().onScreen()
+        val line = rule.onNodeWithTag("atlas-album-sort").fetchSemanticsNode().onScreen()
+        val where = "menu=$content first=$firstRow last=$lastRow line=$line screen=$screen"
+        assertTrue("all four choices sit inside the dropdown ($where)",
             firstRow.top >= content.top - 1f && lastRow.bottom <= content.bottom + 1f)
-        assertTrue("sheet content ends on screen ($where)", content.bottom <= screen + 1f)
+        assertTrue("dropdown ends on screen ($where)", content.bottom <= screen + 1f)
+        assertTrue("dropdown opens below its line ($where)", content.top >= line.top)
         rule.waitForIdle()
         saveUiEvidence("albums-12-font200-$mode.png")
         back()
@@ -182,18 +187,18 @@ abstract class AlbumsSortSheetJourneyTest(private val dark: Boolean) {
     private fun open() {
         rule.onNodeWithTag("atlas-album-sort").performClick()
         rule.waitUntil(10_000L) {
-            rule.onAllNodesWithTag("atlas-album-sort-sheet").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithTag("atlas-album-sort-menu").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
     private fun closed() {
         rule.waitUntil(10_000L) {
-            rule.onAllNodesWithTag("atlas-album-sort-sheet").fetchSemanticsNodes().isEmpty()
+            rule.onAllNodesWithTag("atlas-album-sort-menu").fetchSemanticsNodes().isEmpty()
         }
     }
 
     private fun back() {
-        assertTrue("Android Back dismisses the Albums sort sheet",
+        assertTrue("Android Back dismisses the Albums sort dropdown",
             InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
                 AccessibilityService.GLOBAL_ACTION_BACK))
     }

@@ -1,0 +1,20 @@
+# #1786 TRIP-ROUTE: synthetic six-day trip (stock photos), S24+ 1080x2340.
+# Route page, 200 % text, day page, Back to the marked day, player photo with day line,
+# between-days with a stop and without one (N4), loading while a restored route waits, landscape (N5).
+trip-route-1786-route-light
+trip-route-1786-route-200-light
+trip-route-1786-day-light
+trip-route-1786-route-selected-light
+trip-route-1786-play-photo-light
+trip-route-1786-play-between-light
+trip-route-1786-play-no-location-light
+trip-route-1786-landscape-light
+trip-route-1786-route-dark
+trip-route-1786-route-200-dark
+trip-route-1786-day-dark
+trip-route-1786-route-selected-dark
+trip-route-1786-play-photo-dark
+trip-route-1786-play-between-dark
+trip-route-1786-play-no-location-dark
+trip-route-1786-landscape-dark
+trip-route-1786-loading-light

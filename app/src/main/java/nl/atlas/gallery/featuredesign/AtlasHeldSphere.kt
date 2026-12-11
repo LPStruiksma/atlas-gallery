@@ -1,11 +1,9 @@
 package nl.atlas.gallery.featuredesign
 
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -105,7 +103,7 @@ fun AtlasLoadingArc(
     val climb = if (progress != null || still) null else {
         val transition = rememberInfiniteTransition(label = "atlas-loading-arc")
         transition.animateFloat(0f, 1f,
-            infiniteRepeatable(tween(1_600, easing = LinearEasing), RepeatMode.Restart),
+            infiniteRepeatable(AtlasMotion.loop(1_600), RepeatMode.Restart),
             label = "atlas-loading-climb")
     }
     val fraction = (progress ?: climb?.value ?: 0.5f).coerceIn(0f, 1f)

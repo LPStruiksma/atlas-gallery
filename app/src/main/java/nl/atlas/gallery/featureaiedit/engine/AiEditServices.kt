@@ -46,7 +46,8 @@ object AiEditServices {
 
     fun modelName(profile: ProviderProfile): String? = when (profile.kind) {
         ProviderKind.GEMINI -> (GeminiModel.CATALOG.firstOrNull { it.id == profile.modelId } ?: GeminiModel.DEFAULT).displayName
-        ProviderKind.FAL -> (FalModel.CATALOG.firstOrNull { it.endpoint == profile.modelId } ?: FalModel.DEFAULT).displayName
+        ProviderKind.FAL -> FalModel.CATALOG.firstOrNull { it.endpoint == profile.modelId }?.displayName
+            ?: profile.modelId?.ifBlank { null } ?: FalModel.DEFAULT.displayName
         ProviderKind.ATLAS_PROTOCOL -> null
     }
 

@@ -1,0 +1,18 @@
+# FIND-COMBO (#1757): person page, album suggestion (keyboard open, dark and light) and chip (PersonPageJourneyTest).
+find-combo-1757-person-album-chip
+find-combo-1757-person-album-chip-light
+find-combo-1757-person-album-suggestion
+find-combo-1757-person-album-suggestion-light
+# FIND-COMBO-2 (#1919): date suggestion + chip on the person page (PersonPageJourneyTest), and
+# date chip, Together vs Either, light, 200% text, no matches, global Search (FindCombo2EvidenceTest).
+find-combo-1919-person-date-suggestion
+find-combo-1919-person-date-chip
+find-combo-1919-date-suggestion
+find-combo-1919-date-chip
+find-combo-1919-together
+find-combo-1919-either
+find-combo-1919-either-light
+find-combo-1919-either-200
+find-combo-1919-no-matches
+find-combo-1919-global-date-suggestion
+find-combo-1919-global-either

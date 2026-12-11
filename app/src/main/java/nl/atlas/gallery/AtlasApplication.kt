@@ -27,6 +27,8 @@ class AtlasApplication : Application() {
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 runCatching { PerformanceSession.restoreSaved() }
             }
+            // FEEL-1-PHONE (#1861): the Speed test's smoothness journeys need the Activity on screen.
+            nl.atlas.gallery.featureperf.ForegroundActivity.install(this)
             registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
                 override fun onActivityPaused(activity: android.app.Activity) = PerformanceSession.flushOnPause()
                 override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) = Unit

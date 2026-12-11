@@ -1,0 +1,13 @@
+# Issue #1589 LAND-1 landscape viewer chrome at narrow safe widths and 200% font.
+# Synthetic MediaStore photos, S24 landscape 2340x1080; the viewer is held to a
+# narrower box so the measured band takes each fallback.
+land-1-landscape-compact-actions
+land-1-landscape-compact-menu
+land-1-landscape-overflow-only
+land-1-landscape-top-overflow
+land-1-landscape-top-overflow-menu
+land-1-landscape-font200-full
+land-1-landscape-font200-compact
+land-1-landscape-video-compact
+land-1-landscape-video-top-overflow
+land-1-landscape-video-top-menu
