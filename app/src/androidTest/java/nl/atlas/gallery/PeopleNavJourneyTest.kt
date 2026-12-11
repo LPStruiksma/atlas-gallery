@@ -131,7 +131,7 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         val after = place()
         saveUiEvidence("1646-people-nav-after-back-$suffix.png")
         assertEquals("the same first tile after Back", before.name, after.name)
-        assertTrue("the same pixel offset after Back (was ${before.offsetPx}, is ${after.offsetPx})",
+        assertTrue("the same pixel offset after Back (was ${before.offsetPx}, is ${after.offsetPx}, tile ${before.name})",
             kotlin.math.abs(before.offsetPx - after.offsetPx) <= 2f)
     }
 
@@ -154,7 +154,7 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         val after = place()
         assertEquals("the same first result after Back", before.name, after.name)
         assertEquals("the same filtered results on screen after Back", beforeShown, wholeNames())
-        assertTrue("the same pixel offset after Back (was ${before.offsetPx}, is ${after.offsetPx})",
+        assertTrue("the same pixel offset after Back (was ${before.offsetPx}, is ${after.offsetPx}, tile ${before.name})",
             kotlin.math.abs(before.offsetPx - after.offsetPx) <= 2f)
         assertTrue("the search field shows the kept query",
             compose.exists(androidx.compose.ui.test.hasText(QUERY), useUnmergedTree = true))
@@ -196,11 +196,12 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
     private fun place(): Place {
         val listTop = compose.onNodeWithTag("atlas-people-home", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.top
-        val first = tileNodes().filter { it.boundsInRoot.bottom > listTop }
-            .minByOrNull { it.boundsInRoot.top }
+        // positionInRoot is the tile's real top; boundsInRoot is clipped to the list and would hide the offset.
+        val first = tileNodes().filter { it.positionInRoot.y + it.size.height > listTop }
+            .minByOrNull { it.positionInRoot.y }
         checkNotNull(first) { "no person tile reaches into the list" }
         return Place(checkNotNull(nameOf(first)) { "tile without a name" },
-            first.boundsInRoot.top - listTop)
+            first.positionInRoot.y - listTop)
     }
 
     private fun scrollListBy(px: Float) {
@@ -216,8 +217,8 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
     private fun wholeTiles(): List<SemanticsNode> {
         val list = listBounds()
         return tileNodes().filter {
-            it.boundsInRoot.top >= list.top - 1f && it.boundsInRoot.bottom <= list.bottom + 1f
-        }.sortedBy { it.boundsInRoot.top }
+            it.positionInRoot.y >= list.top - 1f && it.positionInRoot.y + it.size.height <= list.bottom + 1f
+        }.sortedBy { it.positionInRoot.y }
     }
 
     private fun wholeNames(): List<String> = wholeTiles().mapNotNull(::nameOf)
