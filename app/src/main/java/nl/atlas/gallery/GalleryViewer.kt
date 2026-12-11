@@ -1349,10 +1349,9 @@ private fun GalleryViewerSnapshot(
             } else if (!landscapeChrome) Spacer(Modifier.height(10.dp))
             }
         } }
-        // One overflow popup is anchored to the viewer root so both the normal
-        // narrow slab and the extreme-width top fallback retain the same actions.
-        if (landscapeChrome && fallbackActionCount > 0 &&
-            (useTopLandscapeOverflow || landscapeActionMenuOpen)) Box(
+        // Shared dropdown is a sibling of the bottom band so extremely narrow
+        // layouts can open it from the existing 48 dp top overflow target.
+        if (landscapeChrome && fallbackActionCount > 0) Box(
             Modifier.align(Alignment.TopEnd)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(
                     WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
