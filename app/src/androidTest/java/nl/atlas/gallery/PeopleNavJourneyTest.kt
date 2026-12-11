@@ -27,6 +27,7 @@ import nl.atlas.gallery.featureface.FaceFrameReader
 import nl.atlas.gallery.featureface.OnDeviceFaceLocator
 import nl.atlas.gallery.featureface.onnx.SFaceModel
 import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
+import nl.atlas.gallery.featurepersistence.FaceEmbeddingVectorCodec
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.testkit.DisplayPrefsRule
 import nl.atlas.gallery.testkit.awaitScreenStill
@@ -313,8 +314,10 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
                 db.execSQL("UPDATE catalog SET state='processed' WHERE media_key=?", arrayOf(key))
                 db.execSQL("INSERT INTO faces(media_key,ordinal,face_uid,l,t,r,b) VALUES(?,0,?,0.1,0.1,0.5,0.5)",
                     arrayOf<Any>(key, uid))
-                db.execSQL("INSERT INTO embeddings(face_uid,source_revision,model_version,vector) VALUES(?,?,?,X'00')",
-                    arrayOf<Any>(uid, revision, SFaceModel.EMBEDDER_VERSION))
+                db.execSQL("INSERT INTO embeddings(face_uid,source_revision,model_version,vector) VALUES(?,?,?,?)",
+                    arrayOf<Any>(uid, revision, SFaceModel.EMBEDDER_VERSION,
+                        FaceEmbeddingVectorCodec.encode(FloatArray(SFaceModel.DIMENSION).also {
+                            it[n % SFaceModel.DIMENSION] = 1f })))
                 db.execSQL("INSERT INTO people_confirmed(face_uid,person_key) VALUES(?,?)",
                     arrayOf<Any>(uid, person))
             }
