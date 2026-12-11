@@ -17,6 +17,21 @@ MODEL_FILES = ("onnx/encoder_model_quantized.onnx", "onnx/decoder_model_merged_q
 LIMITS = {"en": (653, .078), "nl": (696, .256)}
 
 
+def validate_metadata(metadata):
+    # The JVM host emits metadata only after its model-open rejection,
+    # silence and native-close checks. A forged, skipped or malformed
+    # terminal record must never look like completed proof.
+    for key in ("model_failure_smoke", "digital_silence_smoke", "close_contract_smoke"):
+        if metadata.get(key) != "passed":
+            raise ValueError(f"JVM host smoke check missing or unsuccessful: {key}: {metadata.get(key)!r}")
+    load = metadata.get("model_load_s")
+    if type(load) not in (int, float) or not math.isfinite(load) or load <= 0:
+        raise ValueError(f"Invalid JVM model load time: {load!r}")
+    for key in ("java", "os", "arch"):
+        if not isinstance(metadata.get(key), str) or not metadata[key].strip():
+            raise ValueError(f"Missing JVM environment metadata: {key}")
+
+
 def main():
     import numpy as np
     p = argparse.ArgumentParser(description=__doc__)
@@ -116,6 +131,7 @@ def main():
             raise RuntimeError(f"JVM inference exited {status}")
         if seen != set(lookup) or metadata is None:
             raise ValueError(f"Missing JVM clips: {set(lookup) - seen}")
+        validate_metadata(metadata)
         # GNU time reports peak RSS in KiB. Reject empty, malformed or
         # impossible measurements rather than publishing a false proof value.
         try:
