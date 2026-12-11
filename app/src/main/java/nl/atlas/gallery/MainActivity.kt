@@ -199,6 +199,11 @@ import nl.atlas.gallery.featureorganization.AlbumTransferPlan
 import nl.atlas.gallery.featureorganization.AlbumTransferResult
 import nl.atlas.gallery.featureorganization.AlbumTransferTarget
 import nl.atlas.gallery.featureorganization.MediaStoreAlbumTransfer
+import nl.atlas.gallery.featureorganization.AlbumKeyedPreferences
+import nl.atlas.gallery.featureorganization.FolderRenameSheet
+import nl.atlas.gallery.featureorganization.rekeyAlbumPreferences
+import nl.atlas.gallery.featureorganization.rememberFolderRenameAvailability
+import nl.atlas.gallery.featureorganization.rememberFolderRenameFlow
 import nl.atlas.gallery.featureorganization.SelectionMoreAction
 import nl.atlas.gallery.featureorganization.HiddenUndoMessages
 import nl.atlas.gallery.featureorganization.HiddenUndoSnackbarHost
@@ -3949,6 +3954,30 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         }
     }
+    // #1853 Rename folder: Android's write consent, then every item verified.
+    // A completed rename carries the folder's order and hidden flag to the
+    // new name and keeps the folder page open on it.
+    val folderRename = rememberFolderRenameFlow(selectionResults, hiddenKeys) { result ->
+        vm.refresh()
+        if (result.complete) {
+            val moved = rekeyAlbumPreferences(
+                AlbumKeyedPreferences(albumCustomOrder, hiddenAlbums), result.source, result.destination)
+            if (moved.order != albumCustomOrder) {
+                albumCustomOrder = moved.order
+                persistAlbumCustomOrder(moved.order)
+                albumOrderRevision++
+            }
+            if (moved.hidden != hiddenAlbums) {
+                hiddenAlbums = moved.hidden
+                HiddenAlbums.write(albumOrderStore, moved.hidden)
+            }
+            if (album == result.source.relativePath && albumVolume == result.source.volumeName) {
+                album = result.destination.relativePath
+                albumVolume = result.destination.volumeName
+            }
+        }
+    }
+    folderRename?.let { FolderRenameSheet(it) }
     // Samsung "Unfavourite": every selected item is already a favourite.
     val selectionForFavourite = batchSelection
     val selectionAllFavourite by produceState(false, selectionForFavourite) {
@@ -5342,6 +5371,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 !sortPending && !albumSelectionPending
             // Albums supplies its own photographic heading; other routes share one shell.
             val albumDetailOpen = photosControls && album != null && albumReturnToAlbums
+            // #1853: a physical folder page (not a list album or an Insights scope).
+            val renameFolderKey = albumRoute?.takeIf {
+                photosControls && openListAlbum == null && folderRename != null &&
+                    !it.relativePath.startsWith(INSIGHTS_ROUTE_PREFIX) && it.relativePath.endsWith('/')
+            }?.let { AlbumBucketKey(it.volumeName, it.relativePath) }
+            val renameFolderAvailability = rememberFolderRenameAvailability(renameFolderKey, hiddenKeys, publishedGallery.epoch)
             val galleryHeader: @Composable () -> Unit = {
                 AtlasGalleryHeader(
                     title = when {
@@ -5416,7 +5451,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     sourceSort = "${sort.key.name}:${sort.direction.name}"
                                 )
                             }
-                        }
+                        },
+                        folderRename = renameFolderAvailability,
+                        onRenameFolder = { renameFolderKey?.let { folderRename?.open(it) } }
                     ) else emptyList(),
                     actions = {
                         if ((photosControls || personFilter != null) && !settingsOpen && !statusOpen) AtlasSearch(
