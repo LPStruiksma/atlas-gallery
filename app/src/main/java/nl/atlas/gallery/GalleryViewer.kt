@@ -1353,8 +1353,8 @@ private fun GalleryViewerSnapshot(
             } else if (!landscapeChrome) Spacer(Modifier.height(10.dp))
             }
         } }
-        // Shared dropdown stays outside the bottom band so extremely narrow
-        // layouts can open it from the existing 48 dp top overflow target.
+        // Shared dropdown is outside the bottom band; both end-of-band
+        // and top fallback triggers retain access to the same commands.
         if (landscapeChrome && fallbackActionCount > 0) Box(
             Modifier.align(Alignment.TopEnd)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(
