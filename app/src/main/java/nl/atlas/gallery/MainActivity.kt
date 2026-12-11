@@ -4109,6 +4109,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             onCommitGestureFrame = { uri, frame ->
                 if (!returnCommitted && !viewerExitShared) committedGestureFrame = uri to frame
             },
+            onSettledUri = { settledUri ->
+                // Only an actually settled item becomes the configuration-restored
+                // entry. A transient scrub frame must not change this anchor.
+                if (viewerAllowed && viewerItems === contextItems &&
+                    viewerAccessEpoch == publishedGallery.epoch &&
+                    readGalleryMediaGrant(context) == grants &&
+                    contextItems.any { it.uri == settledUri }) {
+                    vm.rotationViewerUri.value = settledUri
+                }
+            },
             onExitSettledUri = { lastViewedUri ->
                 if (!returnCommitted && !viewerExitShared) {
                     // Back during an unsettled scrub still uses the last settled item.
