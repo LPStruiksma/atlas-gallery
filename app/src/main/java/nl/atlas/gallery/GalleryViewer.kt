@@ -163,6 +163,7 @@ fun GalleryViewer(
     // Optional immutable catalogue-scoped return anchor. Keep onBack LAST
     // so all existing GalleryViewer(items, uri) { ... } callers retain meaning.
     onExitSettledUri: ((String) -> Unit)? = null,
+    onSettledUri: ((String) -> Unit)? = null,
     // VS-F2b (#468): search-by-face hooks. [faceSearch] answers (off main)
     // whether a photo has indexed faces; only then "Find this person" shows.
     faceSearch: ViewerFaceSearch? = null,
@@ -196,7 +197,7 @@ fun GalleryViewer(
     // until the next library refresh brings fresh isFavorite values.
     val favouriteOverrides = remember { mutableStateMapOf<String, Boolean>() }
     key(CatalogSourceKey(items), startUri) {
-        GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onExitSettledUri,
+        GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onExitSettledUri, onSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
             favouriteOverrides, photoPeople, swapPerson, access, motionProbe, onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
             onOpenDetailsFolder, onBack)
@@ -211,6 +212,7 @@ private fun GalleryViewerSnapshot(
     onEdit: ((MediaRecord) -> Boolean)?,
     onAiEdit: ((MediaRecord) -> Unit)?,
     onExitSettledUri: ((String) -> Unit)?,
+    onSettledUri: ((String) -> Unit)?,
     faceSearch: ViewerFaceSearch?,
     faceHighlights: Map<String, List<IndexedFaceBox>>,
     findSimilar: ViewerFindSimilar?,
@@ -240,6 +242,15 @@ private fun GalleryViewerSnapshot(
     }
     val start = entry.initialPage
     val pagerState = rememberPagerState(initialPage = start, pageCount = { items.size })
+    val latestSettledCallback by rememberUpdatedState(onSettledUri)
+    LaunchedEffect(pagerState, CatalogSourceKey(items)) {
+        snapshotFlow {
+            if (pagerState.isScrollInProgress || pagerState.currentPage != pagerState.settledPage)
+                null else items.getOrNull(pagerState.settledPage)?.uri
+        }.distinctUntilChanged().collect { settled ->
+            if (settled != null) latestSettledCallback?.invoke(settled)
+        }
+    }
     val latestExitCallback by rememberUpdatedState(onExitSettledUri)
     val latestBackCallback by rememberUpdatedState(onBack)
     val latestFaceSearch by rememberUpdatedState(faceSearch)
