@@ -49,6 +49,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -318,9 +321,11 @@ fun PeopleHomeScreen(
             }
             return@Column
         }
+        val lazyState = listState ?: androidx.compose.foundation.lazy.rememberLazyListState()
+        if (listState != null) KeepListPlace(lazyState)
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("atlas-people-home"),
-            state = listState ?: androidx.compose.foundation.lazy.rememberLazyListState(),
+            state = lazyState,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
         ) {
             // Always the first item, even while it is empty: the queue counts
@@ -774,6 +779,32 @@ fun UnknownFaceReviewCard(
                     sendDecision(DetectionReviewChoice.UNREVIEWED)
                 }) { Text("Undo decision") }
             }
+        }
+    }
+}
+
+/**
+ * #1646: a recreated Activity restores the list position before the people have loaded; the list
+ * then clamps it to the few items it has and the place is lost. Keep the last non-top place in saved
+ * state and put it back when the list grows with the position reset to the top.
+ */
+@Composable
+private fun KeepListPlace(state: LazyListState) {
+    var keptIndex by rememberSaveable { mutableIntStateOf(0) }
+    var keptOffset by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(state) {
+        var lastCount = 0
+        snapshotFlow {
+            Triple(state.layoutInfo.totalItemsCount, state.firstVisibleItemIndex,
+                state.firstVisibleItemScrollOffset)
+        }.collect { (count, index, offset) ->
+            when {
+                count == 0 -> Unit
+                index == 0 && offset == 0 && count > lastCount && keptIndex > 0 && count > keptIndex ->
+                    state.scrollToItem(keptIndex, keptOffset)
+                else -> { keptIndex = index; keptOffset = offset }
+            }
+            if (count > 0) lastCount = count
         }
     }
 }
