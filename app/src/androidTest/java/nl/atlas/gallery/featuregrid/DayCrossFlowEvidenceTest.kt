@@ -147,15 +147,21 @@ class DayCrossFlowEvidenceTest {
     private fun boundsOf(tag: String): Rect? = compose.onAllNodes(SemanticsMatcher.expectValue(
         SemanticsProperties.TestTag, tag)).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
 
+    /**
+     * Two fingers one above the other around [local], [from] px from it each.
+     * The detector starts only past the touch slop (~46 px of span on the S24
+     * profile), so spans are wide enough to pass it early (CI run 48854422365:
+     * a 260 px pinch to half a stop never started).
+     */
     private inner class Pinch(private val local: Offset, private val from: Float) {
         private var span = from
-        init { list.performTouchInput { down(0, local - Offset(from, 0f)); down(1, local + Offset(from, 0f)) } }
+        init { list.performTouchInput { down(0, local - Offset(0f, from)); down(1, local + Offset(0f, from)) } }
         fun to(stops: Float, steps: Int = 8) {
             val target = from * 1.5f.pow(-stops)
             val start = span
             for (i in 1..steps) {
                 val s = start + (target - start) * i / steps
-                list.performTouchInput { moveTo(0, local - Offset(s, 0f)); moveTo(1, local + Offset(s, 0f)) }
+                list.performTouchInput { moveTo(0, local - Offset(0f, s)); moveTo(1, local + Offset(0f, s)) }
             }
             span = target
             compose.waitForIdle()
@@ -179,7 +185,7 @@ class DayCrossFlowEvidenceTest {
         // ~3 → ~4 (pinch in), held at a quarter, half and three quarters.
         val (tag, start) = tileNear(Offset(g.left + g.width * .7f, g.top + g.height * .5f))
         val focus = start.center
-        val inward = Pinch(focus - g.topLeft, 260f)
+        val inward = Pinch(focus - g.topLeft, 400f)
         inward.to(.25f); saveUiEvidence("pinchflow1912-$theme-3to4-25.png")
         inward.to(.5f); saveUiEvidence("pinchflow1912-$theme-3to4-50.png")
         assertTrue("both day stops are drawn mid-pinch", crossLayerShown())
@@ -195,10 +201,12 @@ class DayCrossFlowEvidenceTest {
             focus.y in settled.top - 1f..settled.bottom + 1f)
         assertTrue("no Arranging page after settle", !arrangingShown())
 
-        // ~4 → ~3 (spread), released at 15 %: below the 0.2 rule it settles back.
+        // ~4 → ~3 (spread), released at 19 %: below the 0.2 rule it settles back.
         awaitStopPlanned(GalleryZoomStop.MEDIUM)
-        val back = Pinch(settled.center - g.topLeft, 200f)
-        back.to(-.15f); saveUiEvidence("pinchflow1912-$theme-revert-15.png")
+        val middle = Offset(g.width / 2f, g.height / 2f)
+        val back = Pinch(middle, 650f)
+        back.to(-.19f); saveUiEvidence("pinchflow1912-$theme-revert-19.png")
+        assertTrue("the spread drew both day stops before its release", crossLayerShown())
         back.release()
         compose.waitUntil(10_000L) { !crossLayerShown() }
         assertEquals(GalleryZoomStop.MEDIUM, stop)
@@ -206,7 +214,9 @@ class DayCrossFlowEvidenceTest {
         assertEquals("revert keeps the photo put", settled.top, reverted.top, 2f)
 
         // ~4 → 1-up in one spread: passes ~3 on the way, both drawn each step.
-        val far = Pinch(reverted.center - g.topLeft, 120f)
+        awaitStopPlanned(GalleryZoomStop.MEDIUM)
+        val (farTag, farStart) = tileNear(g.topLeft + middle)
+        val far = Pinch(farStart.center - g.topLeft, 300f)
         far.to(-.5f); saveUiEvidence("pinchflow1912-$theme-4to3-50.png")
         far.to(-1.5f, 12); saveUiEvidence("pinchflow1912-$theme-3to1-50.png")
         assertTrue("both day stops are drawn on the second step", crossLayerShown())
@@ -215,8 +225,8 @@ class DayCrossFlowEvidenceTest {
         compose.waitUntil(10_000L) { stop == GalleryZoomStop.ORIGINAL && !crossLayerShown() }
         compose.waitForIdle()
         saveUiEvidence("pinchflow1912-$theme-1up-settled.png")
-        val one = checkNotNull(boundsOf(tag)) { "pinched photo $tag not shown at 1-up" }
-        assertTrue("1-up: photo $one not in the fingers' row at ${reverted.center.y}",
-            reverted.center.y in one.top - 1f..one.bottom + 1f)
+        val one = checkNotNull(boundsOf(farTag)) { "pinched photo $farTag not shown at 1-up" }
+        assertTrue("1-up: photo $one not in the fingers' row at ${farStart.center.y}",
+            farStart.center.y in one.top - 1f..one.bottom + 1f)
     }
 }
