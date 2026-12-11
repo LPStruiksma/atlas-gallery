@@ -48,6 +48,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import nl.atlas.gallery.testkit.BusyLibrary
 import nl.atlas.gallery.testkit.Recreate
+import nl.atlas.gallery.testkit.awaitSteady
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.busyLibrary
 import nl.atlas.gallery.testkit.captureWhole
@@ -634,6 +635,7 @@ class PeopleVisualResumeRetentionTest {
             assertPeoplePreviews("busy", busy)
 
             // A person page, left with Home and back from the launcher.
+            compose.awaitSteady(hasTestTag("atlas-native-person-album"))
             compose.tap(hasTestTag("atlas-native-person-album"))
             assertPersonPagePreviews("person page, busy", busy)
             val leftPerson = compose.leaveAndReturn()
@@ -650,6 +652,7 @@ class PeopleVisualResumeRetentionTest {
             log("real_use_rotate_people", snapshot(), "$rotated ${busy.report()}")
             assertPeopleFirstFrame("(real-use rotation) $rotated")
             assertPeoplePreviews("People after rotation", busy)
+            compose.awaitSteady(hasTestTag("atlas-native-person-album"))
             compose.tap(hasTestTag("atlas-native-person-album"))
             assertPersonPagePreviews("person page after rotation", busy)
         }

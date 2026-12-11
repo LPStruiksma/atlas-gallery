@@ -287,6 +287,34 @@ fun ComposeTestRule.awaitThat(
     }
 }
 
+/**
+ * A busy library republishes the catalogue, and a list can replace the row
+ * under the pointer (#1407; PR #1930 run 48894037823: "tap(): the node
+ * disappeared" on the People tile). Before tapping a row on a busy screen,
+ * wait until the node matched by [matcher] is the same node at the same place
+ * for [quietMs] of real time. Logs how long it took; a timeout names the node.
+ */
+fun ComposeTestRule.awaitSteady(matcher: SemanticsMatcher, quietMs: Long = 1_000L,
+    timeoutMs: Long = 30_000L) {
+    val start = SystemClock.uptimeMillis()
+    var last: Pair<Int, androidx.compose.ui.geometry.Rect>? = null
+    var since = start
+    var changes = 0
+    awaitThat("${matcher.description} to hold still for $quietMs ms", timeoutMs) {
+        val node = onAllNodes(matcher).fetchSemanticsNodes(atLeastOneRootRequired = false).singleOrNull()
+        val now = SystemClock.uptimeMillis()
+        val seen = node?.let { it.id to it.boundsInRoot }
+        if (seen == null || seen != last) {
+            if (last != null) changes++
+            last = seen
+            since = now
+            false
+        } else now - since >= quietMs
+    }
+    Log.i(REAL_USE_TAG, "steady ${matcher.description} after ${SystemClock.uptimeMillis() - start} ms " +
+        "($changes replacement(s) or moves)")
+}
+
 // ---------------------------------------------------------------------------
 // Leave and return, recreate
 
