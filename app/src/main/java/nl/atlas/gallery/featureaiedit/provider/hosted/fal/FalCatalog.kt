@@ -80,6 +80,9 @@ class FalCatalog(
                     next
                 } else null
             } while (cursor != null && ++pages < MAX_PAGES)
+            // A cut-off list must never be cached as complete: a saved model on a later page
+            // would then look as if fal had dropped it.
+            require(cursor == null) { "Model list still has more pages after $MAX_PAGES pages (next_cursor=$cursor)" }
             require(all.isNotEmpty()) { "Model search returned no models" }
             write(file, HostedJson.quote(all.joinToString("\n") { it.endpoint + "\t" + it.displayName.replace('\t', ' ').replace('\n', ' ') }))
             all.distinctBy { it.endpoint }
@@ -243,7 +246,15 @@ class FalCatalog(
             else diagnostics("$endpoint: option $field skipped, unsupported schema: $raw")
         }
         val required = input["required"].arr()?.mapNotNull { it.str() }.orEmpty()
-        val missing = required.filter { it !in handled && it != "sync_mode" &&
+        // Atlas always sends prompt, the image field, and (when the schema has them) num_images,
+        // output_format, and aspect_ratio or image_size. Anything else required and without a
+        // schema default (seed, sync_mode, an option the user may leave unset) would be missing.
+        val sent = setOf("prompt", if (multi) "image_urls" else "image_url") +
+            (if (count != null) setOf("num_images") else emptySet()) +
+            (if (prop("output_format") != null) setOf("output_format") else emptySet()) +
+            (if (ratios != null) setOf("aspect_ratio") else emptySet()) +
+            (if (ratios == null && sizeObject) setOf("image_size") else emptySet())
+        val missing = required.filter { it !in sent && prop(it)?.containsKey("default") != true &&
             variants(prop(it)).none { v -> v.containsKey("default") } }
         if (missing.isNotEmpty()) return Parsed.No("it requires input Atlas cannot supply: ${missing.joinToString()}")
 
@@ -280,7 +291,7 @@ class FalCatalog(
         private const val LIST_FILE = "list.json"
         private const val SCHEMA_PREFIX = "model-"
         private const val CACHE_MS = 24 * 60 * 60 * 1000L
-        private const val MAX_PAGES = 10
+        private const val MAX_PAGES = 25
         private const val SHOWN_MAX = 500
         private val ENDPOINT = Regex("[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*){1,4}")
         private fun builtIns() = FalModel.CATALOG.map { FalListing(it.endpoint, it.displayName, true) }

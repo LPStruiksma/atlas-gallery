@@ -211,4 +211,39 @@ class FalCatalogTest {
         FalCatalog(dir, FakeFal { ok("""{"models":[],"has_more":false}""") }, diagnostics = diag::add).resolve("acme/gone")
         assertEquals(listOf("fal does not list acme/gone"), diag)
     }
+
+    private fun schemaBody(endpoint: String, required: String, extra: String) =
+        """{"models":[{"endpoint_id":"$endpoint","metadata":{"display_name":"X"},
+          "openapi":{"paths":{"/$endpoint":{"post":{"requestBody":{"content":{"application/json":{"schema":{"${'$'}ref":"#/components/schemas/In"}}}}}}},
+          "components":{"schemas":{"In":{"type":"object","required":[$required],"properties":{
+            "prompt":{"type":"string"},"image_url":{"type":"string"}$extra}}}}}}]}"""
+
+    @Test fun requiredFieldsAtlasNeverSendsMakeTheModelUnsupportedUnlessTheSchemaDefaultsThem() = withDir { dir ->
+        fun r(required: String, extra: String) =
+            FalCatalog(dir, FakeFal { ok(schemaBody("acme/m", required, extra)) }).also { dir.listFiles()?.forEach { f -> f.delete() } }.resolve("acme/m")
+        // never sent: sync_mode, seed, image_size without a width/height object, aspect_ratio without an enum
+        assertTrue(r("\"prompt\",\"image_url\",\"sync_mode\"", ",\"sync_mode\":{\"type\":\"boolean\"}") is FalResolution.Unsupported)
+        assertTrue(r("\"prompt\",\"image_url\",\"seed\"", ",\"seed\":{\"type\":\"integer\"}") is FalResolution.Unsupported)
+        assertTrue(r("\"prompt\",\"image_url\",\"image_size\"", ",\"image_size\":{\"type\":\"string\"}") is FalResolution.Unsupported)
+        assertTrue(r("\"prompt\",\"image_url\",\"aspect_ratio\"", ",\"aspect_ratio\":{\"type\":\"string\"}") is FalResolution.Unsupported)
+        // a schema default makes the omission safe
+        assertTrue(r("\"prompt\",\"image_url\",\"sync_mode\"", ",\"sync_mode\":{\"type\":\"boolean\",\"default\":false}") is FalResolution.Found)
+        // sent fields are fine
+        assertTrue(r("\"prompt\",\"image_url\",\"aspect_ratio\"", ",\"aspect_ratio\":{\"type\":\"string\",\"enum\":[\"1:1\"]}") is FalResolution.Found)
+    }
+
+    @Test fun listThatNeverEndsIsNotCachedAsComplete() = withDir { dir ->
+        val diag = ArrayList<String>()
+        var n = 0
+        val endless = FakeFal {
+            n++
+            ok("""{"models":[{"endpoint_id":"acme/m$n","metadata":{"display_name":"M$n"}}],"has_more":true,"next_cursor":"c$n"}""")
+        }
+        val listing = FalCatalog(dir, endless, diagnostics = diag::add).list()
+        assertEquals("falls back to the pinned models, not a truncated list", FalModel.CATALOG.map { it.endpoint }, listing.map { it.endpoint })
+        assertTrue(diag.single().contains("still has more pages") && diag.single().contains("next_cursor=c"))
+        assertFalse("no list cache written", java.io.File(dir, "list.json").exists())
+        // a saved endpoint on a later page is therefore not declared gone
+        assertTrue(FalCatalog(dir, endless).resolve("fal-ai/flux-pro/kontext") is FalResolution.Found)
+    }
 }
