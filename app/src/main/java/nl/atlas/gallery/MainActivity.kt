@@ -4645,6 +4645,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // A quick Back may skip the settled sharp-decode preparation; after the
     // requested tile has actually been measured, the committed motion can
     // expose that same authorized grid without altering gesture readiness.
+    // The target cannot be stale: it belongs to this route's measured
+    // request and the current grant. The Back path only starts drawing it once
+    // that measurement is committed, so first-open decode stays unchanged.
     val committedRevealUri = revealTargetUri ?: measuredReturnOrigin?.media?.uri?.takeIf {
         viewerExitShared && returnAuthorized &&
             preparation?.measured?.bounds == measuredReturnOrigin?.bounds &&
