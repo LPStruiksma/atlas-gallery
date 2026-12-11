@@ -172,6 +172,7 @@ fun GalleryViewer(
     timingProbe: ViewerTimingProbe? = null,
     onEdit: ((MediaRecord) -> Boolean)? = null,
     onAiEdit: ((MediaRecord) -> Unit)? = null,
+    onPrint: ((MediaRecord) -> Unit)? = null,
     // Optional immutable catalogue-scoped return anchor. Keep onBack LAST
     // so all existing GalleryViewer(items, uri) { ... } callers retain meaning.
     onExitSettledUri: ((String) -> Unit)? = null,
@@ -210,7 +211,7 @@ fun GalleryViewer(
     // until the next library refresh brings fresh isFavorite values.
     val favouriteOverrides = remember { mutableStateMapOf<String, Boolean>() }
     key(CatalogSourceKey(items), startUri) {
-        GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onExitSettledUri,
+        GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onPrint, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
             favouriteOverrides, photoPeople, swapPerson, access, motionProbe, onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
             onOpenDetailsFolder, onOpenDetailsDay, onBack)
@@ -224,6 +225,7 @@ private fun GalleryViewerSnapshot(
     timingProbe: ViewerTimingProbe?,
     onEdit: ((MediaRecord) -> Boolean)?,
     onAiEdit: ((MediaRecord) -> Unit)?,
+    onPrint: ((MediaRecord) -> Unit)?,
     onExitSettledUri: ((String) -> Unit)?,
     faceSearch: ViewerFaceSearch?,
     faceHighlights: Map<String, List<IndexedFaceBox>>,
@@ -1197,11 +1199,13 @@ private fun GalleryViewerSnapshot(
                 // SHARE-1BC (#1127): More also opens for Set as wallpaper / Copy image,
                 // each shown only when the #1153 helper finds the current LIBRARY still
                 // eligible; a video, EXTERNAL or SECURE viewer gets neither.
+                // SYS-1 (#1680): Print is an explicit platform handoff for a LIBRARY still.
                 val aiEditOk = onAiEdit != null && !current.isVideo && PhotoEditorHandoff.eligible(current)
+                val printOk = onPrint != null && access == ViewerAccess.LIBRARY && !current.isVideo
                 val imageActions by rememberViewerImageActions(current, access, moreOpens)
                 // An item or access change closes the menu with no action.
                 LaunchedEffect(current.uri, access) { aiEditMenuOpen = false }
-                if (aiEditOk || imageActions.any) Box {
+                if (aiEditOk || printOk || imageActions.any) Box {
                     IconButton(onClick = { moreOpens++; aiEditMenuOpen = true },
                         modifier = Modifier.size(VIEWER_TARGET).focusRequester(moreFocus)
                             .testTag("atlas-viewer-more")) {
@@ -1226,6 +1230,8 @@ private fun GalleryViewerSnapshot(
                             if (aiEditOk && swapPort != null && swapOk)
                                 add(ViewerMoreRow("atlas-viewer-swap-person", "Swap person") {
                                     aiEditMenuOpen = false; swapPort.open(current) })
+                            if (printOk && onPrint != null) add(ViewerMoreRow("atlas-viewer-print", "Print") {
+                                aiEditMenuOpen = false; onPrint(current) })
                             imageActions.wallpaper?.let { selection ->
                                 add(ViewerMoreRow("atlas-viewer-set-wallpaper", "Set as wallpaper") {
                                     aiEditMenuOpen = false

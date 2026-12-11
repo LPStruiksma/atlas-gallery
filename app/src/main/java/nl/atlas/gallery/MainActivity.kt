@@ -108,6 +108,7 @@ import nl.atlas.gallery.featureidentity.ui.SwapPersonEntry
 import nl.atlas.gallery.featureidentity.ui.SwapPersonEntryPorts
 import nl.atlas.gallery.featureidentity.ui.SwapPersonMediaCheck
 import nl.atlas.gallery.featurealbums.AlbumBucketKey
+import nl.atlas.gallery.featurealbums.AlbumShortcuts
 import nl.atlas.gallery.featureinsights.InsightsRow
 import nl.atlas.gallery.featureinsights.InsightsScope
 import nl.atlas.gallery.featureinsights.InsightsUiState
@@ -221,6 +222,11 @@ import nl.atlas.gallery.featureorganization.albumNameProblemText
 import nl.atlas.gallery.featureorganization.albumTransferMessage
 import nl.atlas.gallery.featureorganization.newAlbumRelativePath
 import nl.atlas.gallery.featureorganization.planAlbumTransfer
+import nl.atlas.gallery.featureorganization.MediaLocationConsentDialog
+import nl.atlas.gallery.featureorganization.MediaLocationRetryDialog
+import nl.atlas.gallery.featureorganization.MediaLocationSettingsDialog
+import nl.atlas.gallery.featureorganization.shouldOfferMediaLocation
+import nl.atlas.gallery.featureorganization.shouldOpenMediaLocationSettings
 import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
 import nl.atlas.gallery.featureorganization.toggleAll
 import nl.atlas.gallery.featureorganization.GalleryBatchSelection
@@ -711,6 +717,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pickSession = savedInstanceState?.getInt(PICK_SESSION_KEY, 0) ?: 0
+        pendingShortcut = AlbumShortcuts.routeFrom(intent)
         if (!acceptExternalIntent(intent)) return
         // Local numeric measurements in all builds; logs only for synthetic CI.
         // Release builds and normal debug sessions never install a listener.
@@ -763,7 +770,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        pendingShortcut = AlbumShortcuts.routeFrom(intent)
+        shortcutGeneration++
         acceptExternalIntent(intent, newRequest = true)
+    }
+
+    internal var pendingShortcut by mutableStateOf<AlbumBucketKey?>(null)
+        private set
+    internal var shortcutGeneration by mutableIntStateOf(0)
+        private set
+    internal fun consumeShortcut(expected: AlbumBucketKey) {
+        if (pendingShortcut == expected) pendingShortcut = null
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1592,6 +1609,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     BackHandler(enabled = settingsOpen && !statusOpen && !insightsOpen) { settingsOpen = false }
     LaunchedEffect(settingsOpen) { if (!settingsOpen) insightsOpen = false }
     var albumReturnToAlbums by rememberSaveable { mutableStateOf(false) }
+    val host = context as? MainActivity
+    val requestedShortcut = host?.pendingShortcut
+    val shortcutGeneration = host?.shortcutGeneration ?: 0
     // E2a (#439): Stories open over the Albums tab; no new primary destination.
     var storiesOpen by rememberSaveable { mutableStateOf(false) }
     // E2b (#442): Photo DNA also opens over the Albums tab.
@@ -1665,6 +1685,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var pendingMove by remember {
         mutableStateOf<AlbumTransferPlan?>(null, referentialEqualityPolicy())
     }
+    // Never serialize media URIs or replay a lost transfer plan.
+    var pendingCopy by remember {
+        mutableStateOf<AlbumTransferPlan?>(null, referentialEqualityPolicy())
+    }
+    var copyAwaitingChoice by rememberSaveable { mutableStateOf(false) }
+    var copyRequestInFlight by rememberSaveable { mutableStateOf(false) }
+    var retryLocationChoice by rememberSaveable { mutableStateOf(false) }
+    var retryLocationRequestInFlight by rememberSaveable { mutableStateOf(false) }
+    var retryLocationSettingsChoice by rememberSaveable { mutableStateOf(false) }
     var albumMediaFilter by rememberSaveable { mutableStateOf(AlbumMediaFilter.ALL) }
     var album by rememberSaveable { mutableStateOf<String?>(null) }
     var albumVolume by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2831,6 +2860,46 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val albums = remember(allAlbums, hiddenAlbums) {
         HiddenAlbums.visibleAlbums(allAlbums.orEmpty(), hiddenAlbums)
     }
+    // Shortcut identity must not depend on the user's current Albums media filter.
+    // Rebuild using ALL media from the same grant-bound publication.
+    val shortcutAlbumCards = rememberAsyncAlbumCards(media, albumSort, AlbumMediaFilter.ALL,
+        accessEpoch = publishedGallery.epoch, enabled = requestedShortcut != null)
+    val shortcutAlbums = remember(shortcutAlbumCards?.albums, hiddenAlbums) {
+        HiddenAlbums.visibleAlbums(shortcutAlbumCards?.albums.orEmpty(), hiddenAlbums)
+    }
+    // Resolve only against the current permission-scoped album publication.
+    // A missing or no-longer-accessible folder falls back to Collections.
+    LaunchedEffect(requestedShortcut, shortcutGeneration, shortcutAlbumCards, grants,
+        hiddenAlbums, busy, awaitingScopedRefresh, publishedGallery.epoch) {
+        val key = requestedShortcut ?: return@LaunchedEffect
+        // Never consume the deep link against a stale/cached publication, an
+        // in-flight access refresh, or an unfinished async album projection.
+        // In particular an empty interim catalogue is not a deleted album.
+        if (!AlbumShortcuts.publicationIsFreshForShortcut(
+                publishedGallery.epoch, awaitingScopedRefresh) ||
+            busy || shortcutAlbumCards == null || publishedGallery.fromCache ||
+            !grants.hasAny || !publishedGallery.showable(grants) ||
+            readGalleryMediaGrant(context) != grants ||
+            vm.publishedInventory.value.epoch != publishedGallery.epoch ||
+            !vm.publishedInventory.value.matchesGrantedScope(grants))
+            return@LaunchedEffect
+        val found = shortcutAlbums.firstOrNull {
+            it.volumeName == key.volumeName && it.relativePath == key.relativePath
+        }
+        if (found != null) {
+            album = key.relativePath
+            albumVolume = key.volumeName
+            albumSelectedFilter = AlbumMediaFilter.ALL
+            albumReturnToAlbums = true
+            tab = 0
+        } else {
+            album = null
+            albumVolume = null
+            tab = 1
+            Toast.makeText(context, "Album is no longer available", Toast.LENGTH_SHORT).show()
+        }
+        host?.consumeShortcut(key)
+    }
     val pickerAlbumCards = rememberAsyncAlbumCards(media, albumSort, AlbumMediaFilter.ALL,
         accessEpoch = publishedGallery.epoch, enabled = albumPicker != null,
         customOrder = albumCustomOrder, customOrderRevision = albumOrderRevision)
@@ -3212,15 +3281,141 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
             AlbumTransferResult(done, failed, plan.alreadyThere.size, locationUnavailable)
         }
+    // Partial photo access: Android refuses ACCESS_MEDIA_LOCATION without asking twice (#1460 probe).
+    fun fullPhotoAccessNow(): Boolean = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(
+        context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
     fun finishAlbumTransfer(plan: AlbumTransferPlan, result: AlbumTransferResult) {
         Log.i(TRANSFER_LOG, "done ${plan.mode.name} ok=${result.done} failed=${result.failed} " +
             "skipped=${result.skipped}")
-        selectionResults.show(albumTransferMessage(plan.mode, plan.target.title, result))
+        selectionResults.show(albumTransferMessage(plan.mode, plan.target.title, result),
+            retryMediaLocation = plan.mode == AlbumTransferMode.COPY && result.locationUnavailable > 0 &&
+                fullPhotoAccessNow())
         if (result.done > 0) {
             batchSelection = null
             pendingSelectionRestore = null
             vm.refresh()
         }
+    }
+    fun recordMediaLocationChoice() {
+        albumOrderStore.edit().putBoolean("mediaLocationAsked", true).apply()
+    }
+    fun finishPendingCopy() {
+        val plan = pendingCopy
+        pendingCopy = null
+        copyAwaitingChoice = false
+        if (plan == null) {
+            batchOperating = false
+            selectionResults.show("Selection changed · select again")
+            return
+        }
+        atlasScope.launch {
+            try {
+                // MediaStoreAlbumTransfer rechecks the live location grant at each original read.
+                finishAlbumTransfer(plan, runAlbumTransfer(plan))
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (failure: Exception) {
+                Log.w(TRANSFER_LOG, "copy after location consent failed", failure)
+                selectionResults.show("Couldn't copy the selection")
+            } finally {
+                batchOperating = false
+            }
+        }.invokeOnCompletion { cause ->
+            if (cause != null) batchOperating = false
+        }
+    }
+    fun locationGrantedNow(): Boolean = ContextCompat.checkSelfPermission(
+        context, Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+    fun locationRationaleNow(): Boolean = (context as? Activity)?.let {
+        androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
+            it, Manifest.permission.ACCESS_MEDIA_LOCATION)
+    } ?: false
+    fun retryNeedsSettings(): Boolean = shouldOpenMediaLocationSettings(
+        albumOrderStore.getBoolean("mediaLocationRequestDenied", false),
+        locationRationaleNow(), locationGrantedNow())
+    fun openLocationSettings() {
+        try {
+            context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null)))
+        } catch (failure: Exception) {
+            Log.w(TRANSFER_LOG, "original location Settings failed", failure)
+            selectionResults.show("Couldn't open Android Settings")
+        }
+    }
+    val mediaLocationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (retryLocationRequestInFlight && !copyRequestInFlight) {
+            retryLocationRequestInFlight = false
+            albumOrderStore.edit().putBoolean("mediaLocationRequestDenied", !granted).apply()
+            Log.i(TRANSFER_LOG, "original location retry result=$granted")
+            if (!granted && retryNeedsSettings()) {
+                retryLocationSettingsChoice = true
+            } else {
+                selectionResults.show(if (granted) "Photo location access enabled for future copies"
+                    else "Location access not granted · future copies may omit location")
+            }
+        } else if (copyRequestInFlight && !retryLocationRequestInFlight) {
+            copyRequestInFlight = false
+            albumOrderStore.edit().putBoolean("mediaLocationRequestDenied", !granted).apply()
+            Log.i(TRANSFER_LOG, "original location request result=$granted")
+            finishPendingCopy()
+        }
+    }
+    fun answerCopyLocation(allow: Boolean) {
+        if (!copyAwaitingChoice) return
+        if (retryLocationRequestInFlight || copyRequestInFlight) return
+        copyAwaitingChoice = false
+        recordMediaLocationChoice()
+        if (allow && pendingCopy != null) {
+            copyRequestInFlight = true
+            try {
+                mediaLocationLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
+            } catch (failure: Exception) {
+                Log.w(TRANSFER_LOG, "original location request failed", failure)
+                copyRequestInFlight = false
+                finishPendingCopy()
+            }
+        } else {
+            finishPendingCopy()
+        }
+    }
+    LaunchedEffect(copyAwaitingChoice) {
+        // Recreation can retain the fact of a prompt, but not its plan.
+        if (copyAwaitingChoice && pendingCopy == null) answerCopyLocation(false)
+    }
+    if (copyAwaitingChoice && pendingCopy != null) {
+        MediaLocationConsentDialog(onAllow = { answerCopyLocation(true) },
+            onNotNow = { answerCopyLocation(false) })
+    }
+    // A completed copy is never replayed by retry: no transfer plan is created here.
+    if (retryLocationChoice) {
+        MediaLocationRetryDialog(settings = retryNeedsSettings(), onAllow = {
+            if (!copyRequestInFlight && !retryLocationRequestInFlight) {
+                retryLocationChoice = false
+                recordMediaLocationChoice()
+                if (locationGrantedNow()) {
+                    selectionResults.show("Photo location access enabled for future copies")
+                } else if (retryNeedsSettings()) {
+                    openLocationSettings()
+                } else {
+                    retryLocationRequestInFlight = true
+                    try {
+                        mediaLocationLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
+                    } catch (failure: Exception) {
+                        Log.w(TRANSFER_LOG, "original location retry request failed", failure)
+                        retryLocationRequestInFlight = false
+                        retryLocationSettingsChoice = true
+                    }
+                }
+            }
+        }, onNotNow = { retryLocationChoice = false })
+    }
+    if (retryLocationSettingsChoice) {
+        MediaLocationSettingsDialog(onOpenSettings = {
+            retryLocationSettingsChoice = false
+            openLocationSettings()
+        }, onNotNow = { retryLocationSettingsChoice = false })
     }
     // Move rewrites rows ATLAS may not own: only after Android's write consent.
     val batchMoveLauncher = rememberLauncherForActivityResult(
@@ -3467,7 +3662,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // while the picker was up can leave no selection (or one rebased to
         // zero items); say so with the existing snackbar and do nothing else.
         val selection = batchSelection
-        when (gateBatchTransfer(selection, batchOperating, galleryAccessCurrent(),
+        when (gateBatchTransfer(selection, batchOperating || copyRequestInFlight || retryLocationRequestInFlight || copyAwaitingChoice, galleryAccessCurrent(),
             Build.VERSION.SDK_INT >= 30)) {
             BatchTransferGate.IGNORE -> return
             BatchTransferGate.SELECTION_CHANGED -> {
@@ -3522,8 +3717,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     finishAlbumTransfer(plan, AlbumTransferResult(0, plan.otherVolume.size,
                         plan.alreadyThere.size))
                 } else if (mode == AlbumTransferMode.COPY) {
-                    // A copy only creates new rows that ATLAS owns: no consent needed.
-                    finishAlbumTransfer(plan, runAlbumTransfer(plan))
+                    // Ordinary copy never requires a grant. Ask only for optional original GPS.
+                    val granted = ContextCompat.checkSelfPermission(context,
+                        Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    if (shouldOfferMediaLocation(mode, plan.steps.any { !it.source.isVideo },
+                            albumOrderStore.getBoolean("mediaLocationAsked", false), granted,
+                            fullPhotoAccessNow())) {
+                        pendingCopy = plan
+                        copyAwaitingChoice = true
+                        handedOff = true
+                    } else {
+                        finishAlbumTransfer(plan, runAlbumTransfer(plan))
+                    }
                 } else {
                     val request = MediaStore.createWriteRequest(context.contentResolver,
                         plan.steps.map { Uri.parse(it.source.uri) })
@@ -3537,7 +3742,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 throw cancel
             } catch (failure: Exception) {
                 pendingMove = null
-                Log.w(TRANSFER_LOG, "transfer failed: ${failure.javaClass.simpleName}")
+                Log.w(TRANSFER_LOG, "transfer failed: ${failure.javaClass.simpleName}", failure)
                 selectionResults.show(if (mode == AlbumTransferMode.COPY)
                     "Couldn't copy the selection" else "Couldn't move the selection")
             } finally {
@@ -3547,7 +3752,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // A job cancelled before its body ran never reaches its finally.
             if (cause != null) {
                 Log.i(TRANSFER_LOG, "ended ${cause.javaClass.simpleName}")
-                if (pendingMove == null) batchOperating = false
+                if (pendingMove == null && pendingCopy == null) batchOperating = false
             }
         }
     }
@@ -4265,6 +4470,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 vm.refresh()
             },
             onAiEdit = { photo -> openAiEdit(photo) },
+            onPrint = { photo ->
+                val result = ViewerPrintHandoff.print(context, photo)
+                if (result != ViewerPrintHandoff.Result.STARTED)
+                    Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+            },
             swapPerson = viewerSwapPerson,
             onEdit = { photo ->
                 val launchResult = PhotoEditorHandoff.launch(context, photo)
@@ -4614,7 +4824,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         // #365: Scaffold puts this slot on top of the measured bottom bar, so the
         // result follows whichever pill is visible (selection or nav) and stays
         // above the system navigation bar when neither is shown.
-        snackbarHost = { SelectionResultSnackbarHost(selectionResults) },
+        snackbarHost = { SelectionResultSnackbarHost(selectionResults,
+            onRetryLocation = { retryLocationChoice = true }) },
         bottomBar = {
             if (!settingsOpen && !statusOpen) {
             val photosSelection = batchSelection?.takeIf {
@@ -5776,6 +5987,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             loadIssue = if (albumFailed.value && !busy)
                                 AlbumLoadIssue.READ_FAILED else null,
                             onRetry = { albumRetryEpoch++ },
+                            onPinAlbum = { selected ->
+                                // The OS owns approval; a returned request is not confirmation.
+                                if (!AlbumShortcuts.requestPin(context, selected))
+                                    Toast.makeText(context, "Home screen shortcut unavailable",
+                                        Toast.LENGTH_SHORT).show()
+                            },
                             onChooseCover = { route ->
                                 if (!busy && !albumsPending &&
                                     currentCoverSourceOrNull() === media) {

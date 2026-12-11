@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featureorganization
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -40,6 +41,7 @@ data class SelectionResultMessage(
     val duration: SelectionResultDuration,
     val generation: Long,
     val shownAtMillis: Long,
+    val retryMediaLocation: Boolean = false,
     /** ORG-2 (#1568): Undo for album changes, which have an exact inverse. Never saved across recreation. */
     val action: SelectionResultAction? = null
 )
@@ -53,6 +55,7 @@ class SelectionResultAction(val label: String, val testTag: String, val onClick:
  * at once and restarts its timer; there is never a queue or a second message.
  * Results are statements of what already happened. File operations carry no
  * Undo (no tested inverse); album list changes (ORG-2) carry an exact Undo.
+ * A location warning (#1460) offers only a future-copy consent retry.
  */
 @Stable
 class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() / 1_000_000L }) {
@@ -62,12 +65,12 @@ class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() 
             save = { messages ->
                 messages.current?.let { message ->
                     listOf(message.text, message.duration.name, message.generation,
-                        message.shownAtMillis)
+                        message.shownAtMillis, message.retryMediaLocation)
                 } ?: emptyList()
             },
             restore = { values ->
                 SelectionResultMessages().apply {
-                    if (values.size == 4) {
+                    if (values.size == 4 || values.size == 5) {
                         val text = values[0] as String
                         val duration = SelectionResultDuration.valueOf(values[1] as String)
                         val generation = values[2] as Long
@@ -75,7 +78,7 @@ class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() 
                         if (text.isNotBlank() && generation > 0 && shownAtMillis >= 0) {
                             lastGeneration = generation
                             current = SelectionResultMessage(text, duration, generation,
-                                shownAtMillis)
+                                shownAtMillis, values.getOrNull(4) == true)
                         }
                     }
                 }
@@ -90,10 +93,19 @@ class SelectionResultMessages(private val now: () -> Long = { System.nanoTime() 
     fun show(
         text: String,
         duration: SelectionResultDuration = SelectionResultDuration.LONG,
-        action: SelectionResultAction? = null
+        action: SelectionResultAction? = null,
+        retryMediaLocation: Boolean = false
     ) {
         require(text.isNotBlank()) { "A selection result needs text" }
-        current = SelectionResultMessage(text, duration, ++lastGeneration, now(), action)
+        current = SelectionResultMessage(text, duration, ++lastGeneration, now(), retryMediaLocation, action)
+    }
+
+    /** Consume only the current warning; stale or duplicate taps do nothing. */
+    fun takeLocationRetry(generation: Long): Boolean {
+        val message = current ?: return false
+        if (message.generation != generation || !message.retryMediaLocation) return false
+        current = null
+        return true
     }
 
     /** Clears [generation] only: an older timer never removes a newer result. */
@@ -121,14 +133,15 @@ private val SelectionResultSideMargin = 16.dp
 
 /** Goes in the app Scaffold's `snackbarHost` slot; draws nothing while there is no result. */
 @Composable
-fun SelectionResultSnackbarHost(messages: SelectionResultMessages, modifier: Modifier = Modifier) {
+fun SelectionResultSnackbarHost(messages: SelectionResultMessages, modifier: Modifier = Modifier,
+    onRetryLocation: () -> Unit = {}) {
     val message = messages.current ?: return
     val accessibility = LocalAccessibilityManager.current
     LaunchedEffect(message.generation) {
         // TalkBack users get Android's recommended (longer) reading time.
         val timeout = accessibility?.calculateRecommendedTimeoutMillis(
             message.duration.millis, containsIcons = false, containsText = true,
-            containsControls = message.action != null) ?: message.duration.millis
+            containsControls = message.action != null || message.retryMediaLocation) ?: message.duration.millis
         delay(messages.remainingMillis(message, timeout))
         messages.dismiss(message.generation)
     }
@@ -151,7 +164,27 @@ fun SelectionResultSnackbarHost(messages: SelectionResultMessages, modifier: Mod
             tonalElevation = 0.dp,
             shadowElevation = 3.dp
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (message.retryMediaLocation) {
+                // #1460: the retry label is long. Its action goes on its own line, so
+                // neither the result nor the action is squeezed at 200 % font.
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        message.text,
+                        Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp)
+                            .testTag("atlas-selection-result-text"),
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Start
+                    )
+                    TextButton(
+                        onClick = { if (messages.takeLocationRetry(message.generation)) onRetryLocation() },
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.padding(start = 12.dp, end = 8.dp, bottom = 4.dp)
+                            .heightIn(min = AtlasTokens.Spacing.MinimumTarget)
+                            .testTag("atlas-selection-location-retry")
+                    ) { Text("Retry location access") }
+                }
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
                 // Wraps instead of ellipsizing: a cut-off partial result could read as a full success.
                 Text(
                     message.text,

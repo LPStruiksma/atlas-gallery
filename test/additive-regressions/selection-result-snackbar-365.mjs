@@ -54,7 +54,7 @@ test('the honest result copy is kept word for word', () => {
 });
 
 test('one host lives in the Scaffold snackbar slot, above whichever bar is shown', () => {
-  assert.match(main, /snackbarHost = \{ SelectionResultSnackbarHost\(selectionResults\) \}/);
+  assert.match(main, /snackbarHost = \{ SelectionResultSnackbarHost\(selectionResults,\s*onRetryLocation = \{ retryLocationChoice = true \}\) \}/);
   assert.equal(main.match(/SelectionResultSnackbarHost\(/g).length, 1);
   assert.equal(main.match(/rememberSaveable\(saver = SelectionResultMessages\.Saver\) \{ SelectionResultMessages\(\) \}/g).length, 1);
 });
@@ -76,6 +76,8 @@ test('the host replaces instead of stacking, auto-dismisses and offers Undo only
   for (const header of flows) assert.doesNotMatch(block(main, header), /action\s*=/, `${header} offers an action`);
   const albums = read('app/src/main/java/nl/atlas/gallery/featurecollections/AlbumActions.kt');
   assert.match(albums, /SelectionResultAction\("Undo", "atlas-album-undo"\)/);
+  // #1460: a location warning offers only the future-copy consent retry.
+  assert.match(host, /if \(messages\.takeLocationRetry\(message\.generation\)\) onRetryLocation\(\)/);
 });
 
 test('Trash stays Android consent only, with its prompt captured before and after', () => {

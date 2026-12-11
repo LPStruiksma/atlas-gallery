@@ -92,9 +92,10 @@ class ViewerMoreMenuTest {
         val viewer = source("GalleryViewer.kt")
         val ai = viewer.indexOf("\"atlas-viewer-ai-edit\", \"AI Edit\"")
         val swap = viewer.indexOf("\"atlas-viewer-swap-person\", \"Swap person\"")
+        val print = viewer.indexOf("\"atlas-viewer-print\", \"Print\"")
         val wall = viewer.indexOf("\"atlas-viewer-set-wallpaper\", \"Set as wallpaper\"")
         val copy = viewer.indexOf("\"atlas-viewer-copy-image\", \"Copy image\"")
-        assertTrue("$ai $swap $wall $copy", ai in 0 until swap && swap < wall && wall < copy)
+        assertTrue("$ai $swap $print $wall $copy", ai in 0 until swap && swap < print && print < wall && wall < copy)
         val menu = source("ViewerMoreMenu.kt")
         for (banned in listOf("createChooser", "ACTION_CHOOSER", "queryIntentActivities", "resolveActivity",
             "Log.", "println(", "getPrimaryClip", "primaryClip", "FLAG_GRANT_WRITE", "FLAG_ACTIVITY_NEW_TASK",

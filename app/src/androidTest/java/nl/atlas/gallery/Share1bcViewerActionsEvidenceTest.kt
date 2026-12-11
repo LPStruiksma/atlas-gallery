@@ -60,7 +60,7 @@ import org.junit.runners.model.Statement
  * MainActivity at S24+ size with two synthetic MediaStore PNGs (no personal media, no network).
  *
  * Proven here, on the real build:
- * - More holds AI Edit (and Swap person when eligible) first, then Set as wallpaper, then Copy
+ * - More holds AI Edit (and Swap person when eligible, then Print) first, then Set as wallpaper, then Copy
  *   image; at >= 150% font the pinned "This photo" row names the item.
  * - Copy image writes exactly one URI item for the current photo with its concrete MIME, and the
  *   viewer stays on the same photo.
@@ -126,7 +126,7 @@ abstract class Share1bcViewerJourney(
 
     private var settledRows = -1
 
-    private fun menuRows() = listOf("atlas-viewer-ai-edit", "atlas-viewer-swap-person",
+    private fun menuRows() = listOf("atlas-viewer-ai-edit", "atlas-viewer-swap-person", "atlas-viewer-print",
         "atlas-viewer-set-wallpaper", "atlas-viewer-copy-image").count { tag ->
         compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     }
@@ -187,7 +187,7 @@ abstract class Share1bcViewerJourney(
 
         // a: More lists the existing actions first, then B, then C.
         openMore()
-        val order = listOf("atlas-viewer-ai-edit", "atlas-viewer-swap-person",
+        val order = listOf("atlas-viewer-ai-edit", "atlas-viewer-swap-person", "atlas-viewer-print",
             "atlas-viewer-set-wallpaper", "atlas-viewer-copy-image").mapNotNull { tag ->
             compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
                 ?.let { tag to it.positionInRoot.y }
