@@ -11,6 +11,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 import nl.atlas.gallery.featuresearch.ScopedFacetPanel
+import nl.atlas.gallery.featuresearch.SearchPeopleMode
+import nl.atlas.gallery.featuresearch.parseSearchDatePhrase
+import nl.atlas.gallery.featuresearch.withPeopleMode
 import nl.atlas.gallery.featuresearch.scopedFacetSuggestions
 import nl.atlas.gallery.featuresearch.withSuggestion
 import org.junit.Assert.assertTrue
@@ -49,6 +52,23 @@ class ScopedFacetPanelJvmScreenshotTest {
                 "suggestions" to Pair(none, sug),
                 "chips-and-suggestion" to Pair(chosen, scopedFacetSuggestions(screen, people, chosen, "dan")),
                 "chips-only" to Pair(chosen, emptyList()))
+            // FIND-COMBO-2 (#1919): Date row for typed words; date chip + Together/Either switch.
+            val dated = chosen.withSuggestion(scopedFacetSuggestions(screen, people, none, "daan").single().source)
+                .copy(dateWindow = parseSearchDatePhrase("zomer 2023", 1_765_000_000_000L)!!.window)
+            listOf(
+                Triple("find-combo-1919-date-row-$pct", none, "Holiday zomer 2023"),
+                Triple("find-combo-1919-together-$pct", dated, ""),
+                Triple("find-combo-1919-either-$pct", dated.withPeopleMode(SearchPeopleMode.EITHER), "")
+            ).forEach { (name, f, typed) ->
+                shots += jvmScreenshot(name) {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                        Box(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp)) {
+                            ScopedFacetPanel(f, people, emptyList(), onFacetsChange = {}, onPick = {},
+                                typed = typed, nowMillis = 1_765_000_000_000L)
+                        }
+                    }
+                }
+            }
             states.forEach { (name, st) ->
                 shots += jvmScreenshot("find-combo-1757-$name-$pct") {
                     CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
