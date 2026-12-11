@@ -318,7 +318,7 @@ internal fun AiEditScreenContent(
     // Leaving the result (refine, start over, saving) ends compare; zoom and focus stay.
     LaunchedEffect(hasPreview) { if (!hasPreview) { viewer.endCompare(); viewer.pinnedOriginal = false } }
 
-    if (!promptsPage) BoxWithConstraints(
+    BoxWithConstraints(
         Modifier.fillMaxSize().background(AiEditColors.Ground)
             // safeDrawing already includes IME; consume the union once.
             .windowInsetsPadding(WindowInsets.safeDrawing)
