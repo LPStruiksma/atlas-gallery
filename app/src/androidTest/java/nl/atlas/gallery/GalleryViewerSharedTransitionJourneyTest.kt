@@ -215,17 +215,25 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         throw AssertionError("Settled synthetic photo did not start a measured return")
     }
 
-    // #1633: a motion-only assertion missed the opaque-black midpoint. The
-    // exposed band must be the current light editorial paper, not the viewer
-    // black nor a hardcoded pure-white substitute. Dark keeps its own captures.
+    // #1633: a motion-only assertion missed the opaque-black midpoint. Compare
+    // exposed pixels against this journey's already-rendered grid, rather than
+    // accepting any bright overlay (or relying on a fixed paper colour).
+    private var returnGridReference: android.graphics.Bitmap? = null
+
+    private fun captureReturnGridReference() {
+        returnGridReference?.recycle()
+        returnGridReference = requireNotNull(InstrumentationRegistry.getInstrumentation()
+            .uiAutomation.takeScreenshot()) { "no grid screenshot before Back" }
+    }
+
     private fun assertMeasuredReturnGridGround(shotName: String, movingPhoto: androidx.compose.ui.geometry.Rect) {
         if (dark) return
+        val reference = requireNotNull(returnGridReference) {
+            "$shotName: no pre-open grid reference"
+        }
         val shot = requireNotNull(InstrumentationRegistry.getInstrumentation()
             .uiAutomation.takeScreenshot()) { "no midpoint screenshot for $shotName" }
         try {
-            // The moving photo is centered on the measured return trajectory;
-            // sample side gutters only when the image does not cover them.
-            // Sample several scanlines to avoid text/icon pixels.
             val left = movingPhoto.left.toInt().coerceIn(0, shot.width)
             val right = movingPhoto.right.toInt().coerceIn(0, shot.width)
             val gutters = buildList {
@@ -234,16 +242,24 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
             }
             assertTrue("$shotName: no exposed gutter beside returning photo $movingPhoto",
                 gutters.isNotEmpty())
+            // The chosen fixture stays in the same grid at this point. Require
+            // the paper-coloured pixels in the screenshot to match that exact
+            // grid pixel, rather than confusing a fade to white with the page.
             val rows = listOf(.40f, .52f, .64f).map { (shot.height * it).toInt() }
-            val samples = gutters.flatMap { x -> rows.map { y -> shot.getPixel(x, y) } }
-            // Editorial ground #FBFBF8; sample must visibly differ from opaque
-            // black and from a pure white flash. Anti-aliasing permits tolerance.
-            assertTrue("$shotName: grid paper not visible at Back midpoint: " +
-                samples.joinToString { Integer.toHexString(it) },
-                samples.any { color ->
-                    android.graphics.Color.red(color) in 235..254 &&
-                        android.graphics.Color.green(color) in 235..254 &&
-                        android.graphics.Color.blue(color) in 225..252
+            val comparisons = gutters.flatMap { x -> rows.map { y ->
+                val now = shot.getPixel(x, y)
+                val before = reference.getPixel(x, y)
+                val distance = kotlin.math.abs(android.graphics.Color.red(now) - android.graphics.Color.red(before)) +
+                    kotlin.math.abs(android.graphics.Color.green(now) - android.graphics.Color.green(before)) +
+                    kotlin.math.abs(android.graphics.Color.blue(now) - android.graphics.Color.blue(before))
+                distance to before
+            } }
+            assertTrue("$shotName: current grid paper not visible at Back midpoint: $comparisons",
+                comparisons.any { (distance, before) ->
+                    distance < 15 &&
+                        android.graphics.Color.red(before) in 240..254 &&
+                        android.graphics.Color.green(before) in 240..254 &&
+                        android.graphics.Color.blue(before) in 235..252
                 })
         } finally {
             shot.recycle()
