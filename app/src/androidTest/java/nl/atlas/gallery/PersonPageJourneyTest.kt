@@ -601,15 +601,24 @@ class PersonPageJourneyTest {
             .map { it.id }.toSet()
         val expected = before intersect secondAlbum
         assertTrue("fixture spans both albums ($before)", expected.isNotEmpty() && expected.size < before.size)
-        compose.typeText(hasTestTag("atlas-scoped-search-field"), "ATLAS-Person-Sec")
+        // Keyboard stays UP for the suggestion captures (brief: safe insets with the IME open).
+        compose.typeText(hasTestTag("atlas-scoped-search-field"), "ATLAS-Person-Sec", KeyboardAfter.Shown)
         compose.waitForNode(hasTestTag("atlas-scoped-suggestion"), WAIT_MS, useUnmergedTree = true)
         compose.awaitScreenStill("find-combo-1757-suggestion")
         saveUiEvidence("find-combo-1757-person-album-suggestion.png")
+        compose.activityRule.scenario.onActivity { applyAtlasSystemBars(it.window, dark = false) }
+        dark = false
+        compose.awaitScreenStill("find-combo-1757-suggestion-light")
+        saveUiEvidence("find-combo-1757-person-album-suggestion-light.png")
         compose.tap(hasTestTag("atlas-scoped-suggestion"))
         compose.waitForNode(hasTestTag("atlas-scoped-chip"), WAIT_MS, useUnmergedTree = true)
         compose.awaitThat("only this person's photos in the picked album remain", WAIT_MS) {
             visibleTileIds() == expected
         }
+        compose.awaitScreenStill("find-combo-1757-chip-light")
+        saveUiEvidence("find-combo-1757-person-album-chip-light.png")
+        compose.activityRule.scenario.onActivity { applyAtlasSystemBars(it.window) }
+        dark = true
         compose.awaitScreenStill("find-combo-1757-chip")
         saveUiEvidence("find-combo-1757-person-album-chip.png")
         // Removing the chip restores the person's whole set.

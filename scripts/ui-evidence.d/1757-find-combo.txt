@@ -1,3 +1,5 @@
-# FIND-COMBO (#1757): person page, album suggestion and chip (PersonPageJourneyTest).
+# FIND-COMBO (#1757): person page, album suggestion (keyboard open, dark and light) and chip (PersonPageJourneyTest).
 find-combo-1757-person-album-chip
+find-combo-1757-person-album-chip-light
 find-combo-1757-person-album-suggestion
+find-combo-1757-person-album-suggestion-light
