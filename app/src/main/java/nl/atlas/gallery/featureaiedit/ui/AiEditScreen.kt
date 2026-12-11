@@ -57,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -298,10 +299,10 @@ internal fun AiEditScreenContent(
     viewer: AiEditViewerState = remember { AiEditViewerState() }
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    var suggestionsOpen by remember { mutableStateOf(false) }
-    var recentOpen by remember { mutableStateOf(false) }
+    var promptsPage by rememberSaveable { mutableStateOf(false) }
+    var promptsSection by rememberSaveable { mutableStateOf(0) }
     var confirmClearHistory by remember { mutableStateOf(false) }
-    var historyOpen by remember { mutableStateOf(false) }
+    BackHandler(enabled = promptsPage) { promptsPage = false }
     AiEditResizeWindowForIme()
     val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val hasPreview = selectedCandidateUri != null && state.phase in
@@ -378,7 +379,7 @@ internal fun AiEditScreenContent(
                 TrailRow(trail, viewer, hasPreview,
                     onOriginal = actions.onStartOver,
                     onStep = actions.onSelectCandidate,
-                    onHistory = { historyOpen = true })
+                    onHistory = { promptsSection = 1; promptsPage = true })
             }
             if (refiningLabel != null && composingPhase && !imeOpen) {
                 TextButton(onClick = actions.onStartOver,
@@ -418,13 +419,12 @@ internal fun AiEditScreenContent(
             // Static text only: a chip changes the editable prompt but never triggers Generate.
             // Hidden while the IME is open to keep the photo and action row unobstructed.
             if (!imeOpen && composingPhase) {
-                // A: Remove object, Clean background, More (all five in the sheet). Recent sits
-                // beside the prompt in the slab, so it is never scrolled out of reach.
+                // All five fixed suggestions remain within the editor's horizontally scrolling rail.
                 LazyRow(
                     modifier = Modifier.fillMaxWidth().testTag("atlas-ai-edit-suggestions"),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    items(AiEditSuggestions.take(2)) { suggestion ->
+                    items(AiEditSuggestions) { suggestion ->
                         TextButton(
                             onClick = { actions.onPromptChanged(suggestion) },
                             modifier = Modifier.heightIn(min = 48.dp)
@@ -432,7 +432,7 @@ internal fun AiEditScreenContent(
                         ) { Text(suggestion, style = Secondary, color = AiEditColors.Ink) }
                     }
                     item {
-                        TextButton(onClick = { suggestionsOpen = true },
+                        TextButton(onClick = { promptsSection = 2; promptsPage = true },
                             modifier = Modifier.heightIn(min = 48.dp)
                                 .semantics { contentDescription = "More suggestions" }
                                 .testTag("atlas-ai-edit-more-suggestions")) {
@@ -521,7 +521,7 @@ internal fun AiEditScreenContent(
                         }
                     }
                     else -> {
-                        if (!imeOpen) IconButton(onClick = { recentOpen = true },
+                        if (!imeOpen) IconButton(onClick = { promptsSection = 0; promptsPage = true },
                             modifier = Modifier.size(48.dp).testTag("atlas-ai-edit-recent")) {
                             Icon(Icons.Outlined.History, contentDescription = "Recent prompts",
                                 tint = AiEditColors.OnBrandSecondary)
@@ -566,88 +566,34 @@ internal fun AiEditScreenContent(
         }
     }
     extras.gate?.let { GateDialog(it, service, actions) }
-    if (historyOpen) AlertDialog(
-        onDismissRequest = { historyOpen = false },
-        title = { Text("Edit history") },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                if (trail.broken) item {
-                    Text("Earlier results are no longer available.", style = Secondary,
-                        modifier = Modifier.padding(vertical = 8.dp))
-                }
-                items(trail.steps) { step ->
-                    val current = step == trail.current
-                    TextButton(onClick = {
-                        historyOpen = false
-                        if (step.candidateId == null) actions.onStartOver() else actions.onSelectCandidate(step.candidateId)
-                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .testTag("atlas-ai-edit-history-${step.candidateId ?: "original"}")) {
-                        Text(if (current) "${step.label} (shown)" else step.label)
-                    }
-                }
-            }
+    if (promptsPage) {
+        AiEditPromptsPage(
+            trail = trail,
+            hasResult = state.candidates.isNotEmpty(),
+            suggestions = AiEditSuggestions,
+            recentPrompts = extras.recentPrompts,
+            initialSection = promptsSection,
+            onBack = { promptsPage = false },
+            onSelectStep = { id ->
+                promptsPage = false
+                if (id == null) actions.onStartOver() else actions.onSelectCandidate(id)
+            },
+            onSelectPrompt = { prompt ->
+                promptsPage = false
+                actions.onPromptChanged(prompt)
+            },
+            onClear = { confirmClearHistory = true }
+        )
+    }
+    if (confirmClearHistory) nl.atlas.gallery.featuredesign.AtlasConfirm(
+        question = "Clear recent prompts?",
+        consequence = "This only removes prompts stored on this device.",
+        actionLabel = "Clear",
+        onConfirm = {
+            actions.onClearHistory()
+            confirmClearHistory = false
         },
-        confirmButton = { TextButton(onClick = { historyOpen = false }) { Text("Close") } },
-        modifier = Modifier.testTag("atlas-ai-edit-lineage-sheet")
-    )
-    if (suggestionsOpen) AlertDialog(
-        onDismissRequest = { suggestionsOpen = false },
-        title = { Text("Suggestions") },
-        text = {
-            Column(Modifier.heightIn(max = 360.dp)) {
-                AiEditSuggestions.forEachIndexed { index, suggestion ->
-                    TextButton(onClick = {
-                        suggestionsOpen = false
-                        actions.onPromptChanged(suggestion)
-                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .testTag("atlas-ai-edit-suggestion-sheet-${index}")) {
-                        Text(suggestion)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { suggestionsOpen = false }) { Text("Close") } },
-        modifier = Modifier.testTag("atlas-ai-edit-suggestion-sheet")
-    )
-    if (recentOpen) AlertDialog(
-        onDismissRequest = { recentOpen = false },
-        title = { Text("Recent prompts") },
-        text = {
-            if (extras.recentPrompts.isEmpty()) Text("No recent prompts")
-            else LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                items(extras.recentPrompts) { prompt ->
-                    TextButton(onClick = {
-                        recentOpen = false
-                        actions.onPromptChanged(prompt)
-                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text(prompt, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { recentOpen = false }) { Text("Close") } },
-        dismissButton = {
-            TextButton(onClick = { recentOpen = false; confirmClearHistory = true },
-                enabled = extras.recentPrompts.isNotEmpty(),
-                modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-ai-edit-clear-history")) {
-                Text("Clear history")
-            }
-        },
-        modifier = Modifier.testTag("atlas-ai-edit-history-sheet")
-    )
-    if (confirmClearHistory) AlertDialog(
-        onDismissRequest = { confirmClearHistory = false },
-        title = { Text("Clear recent prompts?") },
-        text = { Text("This only removes prompts stored on this device.") },
-        confirmButton = {
-            TextButton(onClick = {
-                actions.onClearHistory()
-                confirmClearHistory = false
-            }, modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-ai-edit-clear-confirm")) {
-                Text("Clear")
-            }
-        },
-        dismissButton = { TextButton(onClick = { confirmClearHistory = false }) { Text("Cancel") } }
+        onDismiss = { confirmClearHistory = false }
     )
 }
 
