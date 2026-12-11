@@ -1,7 +1,7 @@
 # SPEECH-1 engine — implementation checkpoint
 
 Unit: [#1268](https://github.com/LPStruiksma/atlas-gallery/issues/1268), specification rev 2.
-Baseline: [SPEECH-0](SPEECH_0_FEASIBILITY.md). Provenance and own-export Python benchmark: [SPEECH-1P](SPEECH_1_PROVENANCE.md), merged in #1748. This is not yet a completed Kotlin engine or a device measurement.
+Baseline: [SPEECH-0](SPEECH_0_FEASIBILITY.md). Provenance and own-export Python benchmark: [SPEECH-1P](SPEECH_1_PROVENANCE.md), merged in #1748. The Kotlin engine now has a host execution proof (below); it is still unwired and has no device measurement.
 
 ## PCM and window contract
 
@@ -41,9 +41,28 @@ The decoder's merged-cache input/output names and shapes match the community gra
 - Add a new read-only path-scoped standard-runner proof workflow in its **own protected commit**, using fixed source revisions/verified hashes and exact-head execution. Do not edit the existing Android workflow or app Gradle. Normal exact-head Android checks and independent Review remain required, and Lukas merges this protected-path PR.
 - Only after real Kotlin measurements, update the spoken-words row of `docs/product/ATLAS_VISION.md`. This engine has no wired app caller or device timing yet; SPEECH-2/3 still require separate device timing proof.
 
-No current Kotlin host run, exact-head proof workflow result, or Kotlin WER pass is claimed.
+The Kotlin host run is recorded under "Kotlin host proof (executed)". No exact-head proof workflow result and no device measurement is claimed.
 
-## Host proof scaffold (not executed)
+## Kotlin host proof (executed)
+
+Run 2026-12-11 on a Claude cloud container (x86_64, 4 vCPU, 15.7 GB RAM, JDK 21, ORT 1.23.2) from the takeover branch of #1303, head before this doc commit as merged with `main`. Nothing was uploaded; weights, audio and transcripts stayed in temp storage outside Git.
+
+1. Rebuilt the own export exactly as in [SPEECH-1P](SPEECH_1_PROVENANCE.md) (`PYTHONHASHSEED=0`, optimum 1.17.1, `quantize_dynamic` with the op types of the community `q8` block). Both quantised graphs came out **byte-identical** to the pins: encoder `a43a83f3…`, merged decoder `9b969eb7…`. This is a second, independent reproduction of the export.
+2. `prepare_speech1_fixtures.py` accepted both pinned parquet digests and produced the same 60 clips (30 EN / 30 NL, 653 / 696 reference words).
+3. `compare_host.py` ran the Kotlin launcher and the Python reference on the same PCM. `failures` is empty.
+
+| | EN micro WER (S/D/I of 653) | NL micro WER (S/D/I of 696) | NL macro | Peak RSS |
+|---|---|---|---|---|
+| Kotlin | 5.51 % (28/3/5) | 22.56 % (116/17/24) | 23.99 % | 1116 MB |
+| Python reference | 5.67 % | 23.56 % | 25.44 % | 829 MB |
+
+Kotlin matches the Python reference on every error count. Gates: EN ≤ 7.8 % pass, NL ≤ 25.6 % pass, same-artifact difference ≤ 2 points pass. Warmed host RTF (4 vCPU, not a phone): Kotlin EN 0.072 / NL 0.084. Aggregate report (counts, timings, hashes only): [`host_speech1_kotlin_own_export.json`](../../tools/speech_bench/results/host_speech1_kotlin_own_export.json). The host smoke checks (missing encoder, corrupt decoder after valid encoder, digital-zero input, idempotent close) all passed.
+
+Local-run notes: the committed host build asks for a JDK 17 toolchain; the container only had JDK 21, so the run used a local, uncommitted toolchain edit. `compare_host.py` needs `/usr/bin/time` (GNU time).
+
+Still not proven: noisy no-speech behaviour (only exact digital zeros were tested), native-leak measurement, a path-scoped proof workflow (protected path, needs Lukas), and any device timing or battery figure.
+
+## Host proof scaffold
 
 `tools/speech_bench/prepare_speech1_fixtures.py` reproduces the original seeded selection, checks all 60 IDs and 653/696 normalized reference words against the committed baseline, validates full independently supplied parquet SHA-256 pins (also cross-checking the older prefixes), and writes finite little-endian float32 PCM and references to a fresh directory outside the checkout. Only aggregate provenance is printed. The full parquet pins are established independently in the merged SPEECH-1P ledger, and must be supplied verbatim to fixture preparation.
 
@@ -57,8 +76,8 @@ gradle -p tools/speech_bench/jvm installDist --no-daemon
 python tools/speech_bench/jvm/compare_host.py --model "$MODEL_DIR" --model-pins "$MODEL_PINS" --fixtures "$RUNNER_TEMP/speech-fixtures" --fixture-report "$RUNNER_TEMP/speech-fixtures-report.json" --launcher tools/speech_bench/jvm/build/install/speech1-host/bin/speech1-host --out "$RUNNER_TEMP/speech-proof.json"
 ```
 
-Provenance is resolved in merged [SPEECH-1P #1748](https://github.com/LPStruiksma/atlas-gallery/pull/1748): verified pinned upstream MIT licence text, full model/FLEURS digests and an executed reproducible own-export decoder, distinct from the community reference. The remaining blocker is **Kotlin execution proof**, not provenance: run exact-head ORT and same-artifact 60-clip EN/NL WER, inspect noisy-silence and native cleanup, create the isolated protected proof workflow, and update the vision only with actual Kotlin measurements. No Kotlin inference or WER success is claimed.
+Provenance is resolved in merged [SPEECH-1P #1748](https://github.com/LPStruiksma/atlas-gallery/pull/1748): verified pinned upstream MIT licence text, full model/FLEURS digests and an executed reproducible own-export decoder, distinct from the community reference. The remaining blocker is **Kotlin execution proof**, not provenance: run exact-head ORT and same-artifact 60-clip EN/NL WER, inspect noisy-silence and native cleanup, create the isolated protected proof workflow, and update the vision only with actual Kotlin measurements. Kotlin inference and WER were executed on 2026-12-11 (below).
 
-## Host smoke checks (authored, not executed)
+## Host smoke checks
 
-The host launcher tests missing encoder and corrupt decoder after valid encoder opening, using temporary symbolic links. The expected ORT exceptions retain native diagnostics. It then tests repeatability, empty and digital-zero input, idempotent close and rejected inference after close. The tests are **authored but unexecuted**; a close contract alone is not measured native leak proof. Noisy no-speech remains unresolved. Follow the [merged provenance ledger](SPEECH_1_PROVENANCE.md) for all verified digests, pinned rights and own-export commands; the earlier community-conversion rights blocker is closed.
+The host launcher tests missing encoder and corrupt decoder after valid encoder opening, using temporary symbolic links. The expected ORT exceptions retain native diagnostics. It then tests repeatability, empty and digital-zero input, idempotent close and rejected inference after close. Executed 2026-12-11 (see below): all three smoke checks passed. A close contract alone is not measured native leak proof. Noisy no-speech remains unresolved. Follow the [merged provenance ledger](SPEECH_1_PROVENANCE.md) for all verified digests, pinned rights and own-export commands; the earlier community-conversion rights blocker is closed.
