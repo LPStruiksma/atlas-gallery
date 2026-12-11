@@ -36,13 +36,16 @@ internal fun AiEditPromptsPage(
     val section = initialSection.coerceIn(0, 2)
     val listState = rememberLazyListState()
     val hasTrail = hasResult
+    // Item indices include the optional lineage title, broken-lineage notice, steps
+    // and divider. Each entry point should reveal the section it names.
     val thisEditIndex = 0
-    val suggestionIndex = if (hasTrail) 3 + trail.steps.size + (if (trail.broken) 1 else 0) else 0
-    LaunchedEffect(section, hasTrail) {
+    val suggestionIndex = if (hasTrail) 2 + trail.steps.size + (if (trail.broken) 1 else 0) else 0
+    val recentIndex = suggestionIndex + 3
+    LaunchedEffect(section, hasTrail, trail.steps.size, trail.broken) {
         when (section) {
             1 -> listState.scrollToItem(thisEditIndex)
             2 -> listState.scrollToItem(suggestionIndex)
-            else -> listState.scrollToItem(0)
+            else -> listState.scrollToItem(recentIndex)
         }
     }
 
