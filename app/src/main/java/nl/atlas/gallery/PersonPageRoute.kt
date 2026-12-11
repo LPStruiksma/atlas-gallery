@@ -67,6 +67,11 @@ import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
+import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.ScopedFacetPanel
+import nl.atlas.gallery.featuresearch.hasScopedChips
+import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
+import nl.atlas.gallery.featuresearch.withSuggestion
 
 /**
  * An opened person page: a named person or an unknown group (#551), and the
@@ -378,27 +383,33 @@ internal fun NativePersonAlbumRoute(
     // Search only this grant-resolved person's ordered media, never the full catalogue.
     // Discard worker results from a changed grant, source identity or query.
     var searchText by remember(request.opening, galleryGrant) { mutableStateOf("") }
+    // FIND-COMBO (#1757): album/person chips narrow this person's own photos.
+    var searchFacets by remember(request.opening, galleryGrant) { mutableStateOf(LocalSearchFacets()) }
+    val facetsActive = searchFacets.hasScopedChips()
     val searchSnapshot by produceState<ScopedMediaSearchSnapshot?>(
-        null, media, searchText, facetPeople, galleryGrant, catalogueEpoch
+        null, media, searchText, searchFacets, facetPeople, galleryGrant, catalogueEpoch
     ) {
         value = null
         val source = media?.items
-        if (source != null && searchText.isNotBlank() && !galleryGrant.isNullOrBlank()) {
+        if (source != null && (searchText.isNotBlank() || facetsActive) && !galleryGrant.isNullOrBlank()) {
             val worker = currentCoroutineContext()
             val matches = withContext(Dispatchers.Default) {
                 scopedMediaMatches(source, source, facetPeople, searchText,
+                    facets = searchFacets,
                     cancellationCheckpoint = { worker.ensureActive() })
             }
             value = ScopedMediaSearchSnapshot(source, source, facetPeople,
-                galleryGrant, searchText, AtlasSearchScope.THIS_SCREEN, matches)
+                galleryGrant, searchText, AtlasSearchScope.THIS_SCREEN, matches, searchFacets)
         }
     }
     val visibleMedia = when {
-        media == null -> quick?.takeIf { searchText.isBlank() }
-        searchText.isBlank() -> media.items
+        media == null -> quick?.takeIf { searchText.isBlank() && !facetsActive }
+        searchText.isBlank() && !facetsActive -> media.items
         else -> currentScopedMediaSearchOrNull(searchSnapshot, media.items, media.items,
-            facetPeople, galleryGrant, searchText, AtlasSearchScope.THIS_SCREEN)
+            facetPeople, galleryGrant, searchText, AtlasSearchScope.THIS_SCREEN, searchFacets)
     }
+    val facetSuggestions by rememberScopedFacetSuggestions(
+        media?.items, facetPeople, searchFacets, searchText)
     // SORT-1P (#1796): the person's photos sort like Pictures. Samsung keeps a
     // sort per album; a person keeps their own, Newest first by default.
     val context = LocalContext.current
@@ -565,7 +576,7 @@ internal fun NativePersonAlbumRoute(
         ),
         gridState = gridState,
         catalogueEpoch = catalogueEpoch,
-        searching = media != null && searchText.isNotBlank() && visibleMedia == null,
+        searching = media != null && (searchText.isNotBlank() || facetsActive) && visibleMedia == null,
         opening = request.opening,
         portrait = { portrait(
             personPagePortraitFace(faces, chosenCover, displayCover, summaryCover)) },
@@ -651,6 +662,12 @@ internal fun NativePersonAlbumRoute(
                 historyScope = SearchHistoryScope.PERSON,
                 onScopeChange = { next ->
                     if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
+                },
+                onClosed = { searchFacets = LocalSearchFacets() },
+                suggestionsTool = {
+                    ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
+                        onFacetsChange = { searchFacets = it },
+                        onPick = { searchFacets = searchFacets.withSuggestion(it); searchText = "" })
                 })
         },
         onRemoveSelected = if (hosted != null) null else run {

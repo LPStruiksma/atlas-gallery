@@ -394,18 +394,20 @@ internal fun PeopleCsvApprovalDialog(
         shape = LapisDialogShape,
         title = { Text("Replace ATLAS People assignments?") },
         text = {
-            Text(
-                "This replaces every locally saved confirmed face assignment " +
-                    "in ATLAS (currently ${existingProfiles} named People profiles) with " +
-                    "the selected V4 CSV. Previously imported assignments are not " +
-                    "automatically recoverable. Verify your People/settings backup first. " +
-                    "The original V4 database and photos will not be changed.\n\n" +
-                    if (linking)
-                        "Live link: future app resumes may replace ATLAS assignments " +
-                            "again when the linked CSV changes."
-                    else
-                        "One-time import: the existing automatic V4 link will be disabled."
-            )
+            LapisDialogBody("atlas-people-csv-body") {
+                Text(
+                    "This replaces every locally saved confirmed face assignment " +
+                        "in ATLAS (currently ${existingProfiles} named People profiles) with " +
+                        "the selected V4 CSV. Previously imported assignments are not " +
+                        "automatically recoverable. Verify your People/settings backup first. " +
+                        "The original V4 database and photos will not be changed.\n\n" +
+                        if (linking)
+                            "Live link: future app resumes may replace ATLAS assignments " +
+                                "again when the linked CSV changes."
+                        else
+                            "One-time import: the existing automatic V4 link will be disabled."
+                )
+            }
         },
         confirmButton = {
             LapisDialogAction(
@@ -441,6 +443,18 @@ internal fun PeopleCsvApprovalDialog(
  * not Material's 28 dp default.
  */
 internal val LapisDialogShape = RoundedCornerShape(22.dp)
+
+/**
+ * CSV-200 (#1889): a dialog body that scrolls when it does not fit (200% font,
+ * landscape) so the text is never cut off and the action slab stays visible.
+ */
+@Composable
+internal fun LapisDialogBody(tag: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()).testTag(tag),
+        content = content
+    )
+}
 
 /**
  * BRAND-V16 (#802): a dialog's one next step on the lapis action slab (brand
@@ -2599,7 +2613,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             onDismissRequest = { confirmNamesExport = false },
             shape = LapisDialogShape,
             title = { Text("Export People names?") },
-            text = { Text(PeopleSafBackupIO.NAMES_EXPORT_WARNING) },
+            text = { LapisDialogBody("atlas-names-export-body") { Text(PeopleSafBackupIO.NAMES_EXPORT_WARNING) } },
             confirmButton = {
                 LapisDialogAction(onClick = {
                     confirmNamesExport = false
@@ -2618,10 +2632,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             shape = LapisDialogShape,
             title = { Text("Import People names?") },
             text = {
-                Text("${selected.second.names} names and " +
-                    "${selected.second.reviewDecisions} review decisions. " +
-                    "SHA-256: ${selected.second.checksum}\n\n" +
-                    PeopleSafBackupIO.NAMES_IMPORT_WARNING)
+                LapisDialogBody("atlas-names-import-body") {
+                    Text("${selected.second.names} names and " +
+                        "${selected.second.reviewDecisions} review decisions. " +
+                        "SHA-256: ${selected.second.checksum}\n\n" +
+                        PeopleSafBackupIO.NAMES_IMPORT_WARNING)
+                }
             },
             confirmButton = {
                 LapisDialogAction(onClick = {

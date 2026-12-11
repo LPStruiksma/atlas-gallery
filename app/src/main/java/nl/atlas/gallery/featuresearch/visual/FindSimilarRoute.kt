@@ -39,6 +39,11 @@ import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
+import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.ScopedFacetPanel
+import nl.atlas.gallery.featuresearch.hasScopedChips
+import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
+import nl.atlas.gallery.featuresearch.withSuggestion
 import nl.atlas.gallery.featuresearch.face.FaceReferenceChooser
 import nl.atlas.gallery.featurevisual.search.VisualSearchResultsScreen
 
@@ -75,6 +80,7 @@ fun FindSimilarRoute(
 ) {
     val scope = rememberCoroutineScope()
     var resultQuery by remember(step) { mutableStateOf("") }
+    var resultFacets by remember(step) { mutableStateOf(LocalSearchFacets()) }
     val close by rememberUpdatedState(onClose)
     LaunchedEffect(session, portVersion) {
         withContext(Dispatchers.IO) { session.revalidate() }
@@ -103,27 +109,33 @@ fun FindSimilarRoute(
                 } else {
                     val results = state as? FindSimilarState.Results
                     val source = results?.records
+                    val facetsActive = resultFacets.hasScopedChips()
                     val searchSnapshot by produceState<ScopedMediaSearchSnapshot?>(
-                        null, results, resultQuery, facetPeople
+                        null, results, resultQuery, resultFacets, facetPeople
                     ) {
                         value = null
-                        if (results != null && source != null && resultQuery.isNotBlank()) {
+                        if (results != null && source != null && (resultQuery.isNotBlank() || facetsActive)) {
                             val worker = currentCoroutineContext()
                             val matches = withContext(Dispatchers.Default) {
                                 scopedMediaMatches(source, source, facetPeople, resultQuery,
+                                    facets = resultFacets,
                                     cancellationCheckpoint = { worker.ensureActive() })
                             }
                             value = ScopedMediaSearchSnapshot(source, source, facetPeople,
-                                results.scope, resultQuery, AtlasSearchScope.THIS_SCREEN, matches)
+                                results.scope, resultQuery, AtlasSearchScope.THIS_SCREEN, matches,
+                                resultFacets)
                         }
                     }
                     val filteredRecords = when {
                         results == null -> null
-                        resultQuery.isBlank() -> source
+                        resultQuery.isBlank() && !facetsActive -> source
                         source == null -> null
                         else -> currentScopedMediaSearchOrNull(searchSnapshot, source, source,
-                            facetPeople, results.scope, resultQuery, AtlasSearchScope.THIS_SCREEN)
+                            facetPeople, results.scope, resultQuery, AtlasSearchScope.THIS_SCREEN,
+                            resultFacets)
                     }
+                    val facetSuggestions by rememberScopedFacetSuggestions(
+                        source, facetPeople, resultFacets, resultQuery)
                     val visibleMedia = filteredRecords?.let { records ->
                         val allowed = records.mapTo(HashSet()) { it.uri }
                         results?.hits?.filter { it.record.uri in allowed }
@@ -136,7 +148,7 @@ fun FindSimilarRoute(
                         onOpen = { media ->
                             val shown = session.state.value as? FindSimilarState.Results
                             val hit = shown?.hitFor(media) ?: return@VisualSearchResultsScreen
-                            val currentList = if (resultQuery.isBlank()) shown.records
+                            val currentList = if (resultQuery.isBlank() && !resultFacets.hasScopedChips()) shown.records
                                 else filteredRecords?.takeIf { results === shown }
                             scope.launch {
                                 // Revalidate the grant AND identity of the ranked result.
@@ -152,7 +164,14 @@ fun FindSimilarRoute(
                         onSearchQueryChange = { resultQuery = it },
                         onSearchWholeLibrary = onSearchWholeLibrary,
                         visibleMedia = visibleMedia,
-                        filtering = resultQuery.isNotBlank() && filteredRecords == null,
+                        filtering = (resultQuery.isNotBlank() || facetsActive) && filteredRecords == null,
+                        facetsActive = facetsActive,
+                        onSearchClosed = { resultFacets = LocalSearchFacets() },
+                        searchSuggestionsTool = {
+                            ScopedFacetPanel(resultFacets, facetPeople, facetSuggestions,
+                                onFacetsChange = { resultFacets = it },
+                                onPick = { resultFacets = resultFacets.withSuggestion(it); resultQuery = "" })
+                        },
                         thumbnail = { media ->
                             (session.state.value as? FindSimilarState.Results)
                                 ?.hitFor(media)?.record?.let { thumbnail(it) }
