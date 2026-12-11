@@ -1,0 +1,97 @@
+package nl.atlas.gallery.featurepeople.splitcommit
+
+import nl.atlas.gallery.featureface.NativeFaceObservationId
+import nl.atlas.gallery.featurepeople.cluster.ClusterPolicy
+import nl.atlas.gallery.featurepeople.cluster.FaceClusterState
+import nl.atlas.gallery.featurepeople.cluster.FaceClusterer
+import nl.atlas.gallery.featurepeople.cluster.FaceEmbedding
+import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceGroup
+import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptancePlanner
+import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceSnapshot
+import nl.atlas.gallery.featurepeople.splitplan.SplitFactCounts
+import nl.atlas.gallery.featurepeople.splitplan.SplitPlanResult
+import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewCommand
+import nl.atlas.gallery.featurepeopleui.PeopleClusterReviewState
+import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
+import nl.atlas.gallery.featurepeopleui.applyCurrentPeopleReviewCommand
+import nl.atlas.gallery.featurepeopleui.reviewPeopleCluster
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Only synthetic observation IDs and embeddings. */
+class SplitCommitTest {
+    private fun id(n: Int) = NativeFaceObservationId(n.toString(16).padStart(32, '0'))
+    private val person = PersonKey("synthetic-person")
+    private fun source(): PeopleClusterReviewState {
+        val empty = FaceClusterState.empty("synthetic-v1", 2, ClusterPolicy.SFACE_CONSERVATIVE)
+        val faces = (1..6).map { FaceEmbedding(id(it), "synthetic-v1", floatArrayOf(1f, 0f)) }
+        val state = FaceClusterer.update(empty, add = faces)
+        val named = reviewPeopleCluster(PeopleClusterReviewState(
+            "synthetic-grant", "synthetic-revision", state),
+            PeopleReviewAction.NameCluster(state.unknownClusters.single().id, person, "Synthetic"))!!
+        return named.copy(undoHistory = emptyList())
+    }
+
+    private fun approved(state: PeopleClusterReviewState): SplitPlanResult {
+        val all = state.clusters.reviews
+        return SplitAcceptancePlanner.plan(SplitAcceptanceSnapshot(
+            state.sourceGeneration,
+            person,
+            listOf(
+                SplitAcceptanceGroup("first", (1..4).map(::id), listOf(id(1))),
+                SplitAcceptanceGroup("second", listOf(id(5), id(6)), listOf(id(5)))
+            ),
+            emptyList(),
+            all.confirmed,
+            all.cannotLink,
+            all.sameUnknown,
+            all.rejectedPeople,
+            SplitFactCounts(all.confirmed.size.toLong(), all.cannotLink.size.toLong(),
+                all.rejectedPeople.size.toLong(), all.sameUnknown.size.toLong()),
+            explicitlyApproved = true
+        ))
+    }
+
+    @Test fun approvedNamedSplitIsOneCheckpointAndUndoRestoresEveryFact() {
+        val state = source()
+        val ready = approved(state) as SplitPlanResult.Ready
+        val action = PeopleReviewAction.AcceptSplit(ready.plan, (1..6).map(::id).toSet())
+        val result = applyCurrentPeopleReviewCommand(state,
+            PeopleClusterReviewCommand(state, action))!!
+        assertEquals(1, result.undoHistory.size)
+        assertEquals(setOf(id(5), id(6)),
+            ready.plan.releaseConfirmations.map { it.observation }.toSet())
+        assertEquals(4, result.clusters.reviews.confirmed.size)
+        assertTrue(result.clusters.reviews.cannotLink.isNotEmpty())
+        assertEquals(state.clusters.reviews,
+            reviewPeopleCluster(result, PeopleReviewAction.Undo)!!.clusters.reviews)
+        assertEquals(state.names,
+            reviewPeopleCluster(result, PeopleReviewAction.Undo)!!.names)
+    }
+
+    @Test fun staleSourceOrReusedCommandCannotChangeReview() {
+        val state = source()
+        val plan = (approved(state) as SplitPlanResult.Ready).plan
+        val command = PeopleClusterReviewCommand(state,
+            PeopleReviewAction.AcceptSplit(plan, (1..6).map(::id).toSet()))
+        assertNull(applyCurrentPeopleReviewCommand(state.copy(), command))
+        assertNull(reviewPeopleCluster(state.copy(sourceGeneration = "new-source"),
+            command.action))
+        val committed = applyCurrentPeopleReviewCommand(state, command)!!
+        assertNull(applyCurrentPeopleReviewCommand(committed, command))
+    }
+
+    @Test fun incompleteOrTamperedSourceRefusesWithoutPartialChanges() {
+        val state = source()
+        val plan = (approved(state) as SplitPlanResult.Ready).plan
+        assertNull(reviewPeopleCluster(state, PeopleReviewAction.AcceptSplit(
+            plan, (1..5).map(::id).toSet())))
+        assertNull(reviewPeopleCluster(state, PeopleReviewAction.AcceptSplit(
+            plan.copy(newCannotLinks = emptyList()), (1..6).map(::id).toSet())))
+        assertEquals(6, state.clusters.reviews.confirmed.size)
+        assertTrue(state.undoHistory.isEmpty())
+    }
+}
