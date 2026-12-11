@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const main = readFileSync("app/src/main/java/nl/atlas/gallery/MainActivity.kt", "utf8");
+const people = readFileSync("app/src/main/java/nl/atlas/gallery/featurepeopleui/PeopleHomeScreen.kt", "utf8");
+
+// The three in-screen surfaces must share the same existing chip renderer and
+// source-bounded search engine; merely showing chip UI is not enough.
+assert.match(main, /val scopedActive = \(overviewQuery\.isNotBlank\(\) \|\| overviewFacets\.hasScopedChips\(\)\)/);
+assert.match(main, /scopedMediaMatches\(overviewBase, sorted, people, overviewQuery,[\s\S]*?facets = overviewFacets\)/);
+assert.match(main, /ScopedMediaSearchSnapshot\(overviewBase, sorted, people,[\s\S]*?overviewFacets\)/);
+assert.match(main, /currentScopedMediaSearchOrNull\(scopedResult,[\s\S]*?overviewFacets\)/);
+assert.match(main, /rememberScopedFacetSuggestions\([\s\S]*?overviewBase\.takeIf/);
+assert.match(main, /ScopedFacetPanel\([\s\S]*?overviewFacets\.withSuggestion\(source\)/);
+assert.match(main, /onClosed = \{ overviewFacets = LocalSearchFacets\(\) \}/);
+assert.match(people, /ScopedFacetPanel\(scopedChips, emptyList\(\), albumSuggestions/);
+assert.match(people, /SearchAlbumLocation\(photo\.volumeName, photo\.relativePath\) in scopedChips\.albumLocations/);
+assert.match(people, /is PeopleGridTile\.Imported -> importedPhotoRows\[tile\.profile\.personId\]/);
+assert.match(people, /is PeopleGridTile\.Native -> nativePhotoRows\[tile\.tile\.person\]/);
+assert.match(people, /nameMatches && albumMatches/);
+assert.match(people, /onClosed = \{ scopedChips = LocalSearchFacets\(\) \}/);
+console.log("FIND-COMBO-3 source-bound chip integration contracts present.");
