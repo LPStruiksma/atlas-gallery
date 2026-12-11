@@ -14,6 +14,8 @@ import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.RejectedPerson
 import nl.atlas.gallery.featurepeople.cluster.UnknownFaceCluster
 import nl.atlas.gallery.featurepeople.cluster.withOnlyMixedGroupsChanged
+import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptancePlan
+import nl.atlas.gallery.featurepeople.splitplan.SplitFactCounts
 
 /**
  * Human-authored identity decisions only. FaceClusterer supplies UNKNOWN groups
@@ -205,6 +207,13 @@ sealed interface PeopleReviewAction {
      * Unlike MarkMixedGroups, this also accepts a named confirmed person.
      */
     data class MarkMixedSides(val sides: Set<PersonPageTarget>) : PeopleReviewAction
+
+    /** An explicitly approved SPLIT-1C partition, revalidated against live review facts. */
+    data class AcceptSplit(
+        val plan: SplitAcceptancePlan,
+        val sourceFaces: Set<NativeFaceObservationId>,
+        val sourcePerson: PersonKey? = plan.sourcePerson
+    ) : PeopleReviewAction
 
     /** Hide a named person from People, or show them again (#551). */
     data class SetPersonHidden(val person: PersonKey, val hidden: Boolean) : PeopleReviewAction
@@ -414,6 +423,75 @@ fun reviewPeopleCluster(
                 mixed.add(MixedGroup.of(members))
             }
             if (mixed.size > ClusterReviewFacts.MAX_FACTS) return null
+        }
+        is PeopleReviewAction.AcceptSplit -> {
+            val plan = action.plan
+            if (plan.sourceRevision != state.sourceGeneration ||
+                plan.sourcePerson != action.sourcePerson) return null
+            val selected = action.sourceFaces
+            val groups = plan.keptNames.map { it.members } + plan.unnamedGroups.map { it.members }
+            val flat = (groups + listOf(plan.unsureStayWithSource)).flatten()
+            if (groups.size < 2 || groups.any { it.isEmpty() } ||
+                selected.isEmpty() || selected.size != flat.size ||
+                flat.toSet() != selected) return null
+            val sourceMembers = when (val person = action.sourcePerson) {
+                null -> state.clusters.unknownClusters.singleOrNull {
+                    it.members.toSet() == selected
+                }?.members?.toSet()
+                else -> {
+                    if (person !in names) return null
+                    (confirmed.filterValues { it == person }.keys +
+                        state.clusters.matched.filterValues { it.person == person }.keys).toSet()
+                }
+            }
+            if (sourceMembers != selected) return null
+            val owners = prior.confirmed.filterKeys { it in selected }
+            val kept = plan.keptNames.associate { it.person to it.members.toSet() }
+            if (kept.size != plan.keptNames.size || kept.keys.any { it !in names } ||
+                plan.unsureStayWithSource.any {
+                    owners[it] != null && owners[it] != action.sourcePerson
+                }) return null
+            val released = plan.releaseConfirmations.map { it.observation }.toSet()
+            if (released.size != plan.releaseConfirmations.size ||
+                plan.releaseConfirmations.any {
+                    owners[it.observation] != it.expectedOwner ||
+                        it.observation in plan.unsureStayWithSource
+                } || plan.baselineFactCounts != SplitFactCounts(
+                    prior.confirmed.size.toLong(), prior.cannotLink.size.toLong(),
+                    prior.rejectedPeople.size.toLong(), prior.sameUnknown.size.toLong()))
+                return null
+            val assignedTo = HashMap<NativeFaceObservationId, PersonKey>()
+            for ((owner, members) in kept) for (face in members) {
+                if (assignedTo.put(face, owner) != null ||
+                    (owners[face] != null && owners[face] != owner)) return null
+            }
+            if (owners.any { (face, owner) ->
+                    face !in released && assignedTo[face] != owner &&
+                        !(face in plan.unsureStayWithSource && owner == action.sourcePerson)
+                }) return null
+            if (owners.any { (face, owner) ->
+                    face in released && (assignedTo[face] != null ||
+                        plan.releaseConfirmations.none {
+                            it.observation == face && it.expectedOwner == owner
+                        })
+                }) return null
+            if (plan.newCannotLinks.any { pair ->
+                    pair.first !in selected || pair.second !in selected ||
+                        pair in prior.sameUnknown ||
+                        (assignedTo[pair.first] != null &&
+                            assignedTo[pair.first] == assignedTo[pair.second])
+                } || plan.newCannotLinks.toSet().size != plan.newCannotLinks.size) return null
+            val newBarriers = plan.newCannotLinks.toSet()
+            if (newBarriers.isEmpty()) return null
+            for (release in plan.releaseConfirmations) {
+                confirmed.remove(release.observation)
+                rejected.add(RejectedPerson(release.observation, release.expectedOwner))
+            }
+            cannotLink.addAll(newBarriers)
+            // A changed source membership retires its exact mixed mark.
+            mixed.removeAll { it.matches(selected) }
+            if (cannotLink.size > ClusterReviewFacts.MAX_FACTS ||
+                rejected.size > ClusterReviewFacts.MAX_FACTS) return null
         }
         is PeopleReviewAction.RenamePerson -> {
             val name = action.name.trim()

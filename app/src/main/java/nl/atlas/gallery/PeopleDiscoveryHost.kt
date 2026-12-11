@@ -141,6 +141,11 @@ import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeopleui.PeopleHomeGroup
 import nl.atlas.gallery.featurepeopleui.PeopleHomePerson
 import nl.atlas.gallery.featurepeopleui.PeopleReviewAction
+import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceSnapshot
+import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptancePlanner
+import nl.atlas.gallery.featurepeople.splitplan.SplitPlanResult
+import nl.atlas.gallery.featurepeople.splitplan.SplitFactCounts
+import nl.atlas.gallery.featurepeople.splitinput.SplitSubject
 import nl.atlas.gallery.featurepeopleui.ReviewReferenceKey
 import nl.atlas.gallery.featurepeopleui.applyCurrentPeopleReviewCommand
 import nl.atlas.gallery.featurepeopleui.presentNativeFaceScan
@@ -2474,6 +2479,100 @@ internal class PeopleDiscoveryHost(
     fun liveHomePeople(epoch: String?): PeopleHomeSummary? =
         liveHome?.state?.takeIf { epoch != null && it.permissionEpoch == epoch &&
             liveEpoch == epoch && photoGrantCurrent() }
+
+    /**
+     * SPLIT-2A: prepare and commit one explicitly accepted split. This uses
+     * the same serialized review transaction and one checkpoint as every
+     * other identity edit, not a second store or undo stack.
+     *
+     * The caller supplies the approved source partition including Unsure.
+     * A stale generation, changed source membership or changed facts rejects
+     * the entire command without a write.
+     */
+    fun acceptSplit(
+        expected: PeopleClusterReviewState,
+        subject: SplitSubject,
+        approval: SplitAcceptanceSnapshot
+    ): Boolean {
+        if (!approval.explicitlyApproved ||
+            approval.sourceRevision != expected.sourceGeneration) return false
+        val epoch = expected.permissionEpoch
+        if (!scopeCurrent(epoch) || !photoGrantCurrent()) return false
+        val committed = synchronized(reviewLock) {
+            if (!scopeCurrent(epoch) || !photoGrantCurrent()) return@synchronized false
+            val live = liveReview?.takeIf { it.state === expected }
+                ?: return@synchronized false
+            val state = live.state
+            val source = when (subject) {
+                is SplitSubject.Named -> {
+                    if (approval.sourcePerson != subject.person ||
+                        subject.person !in state.names) return@synchronized false
+                    (state.clusters.reviews.confirmed.filterValues {
+                        it == subject.person
+                    }.keys + state.clusters.matched.filterValues {
+                        it.person == subject.person
+                    }.keys).toSet()
+                }
+                is SplitSubject.Unnamed -> {
+                    if (approval.sourcePerson != null) return@synchronized false
+                    state.clusters.unknownClusters.firstOrNull {
+                        it.id == subject.cluster
+                    }?.members?.toSet() ?: return@synchronized false
+                }
+            }
+            val members = (approval.groups.flatMap { it.members } + approval.unsure)
+            if (source.size != members.size || source != members.toSet())
+                return@synchronized false
+            val facts = state.clusters.reviews
+            val localConfirmed = facts.confirmed.filterKeys { it in source }
+            val localCannot = facts.cannotLink.filterTo(LinkedHashSet()) {
+                it.first in source && it.second in source
+            }
+            val localSame = facts.sameUnknown.filterTo(LinkedHashSet()) {
+                it.first in source && it.second in source
+            }
+            val localRejected = facts.rejectedPeople.filterTo(LinkedHashSet()) {
+                it.observation in source
+            }
+            val current = approval.copy(
+                sourceRevision = state.sourceGeneration,
+                confirmed = localConfirmed,
+                existingCannotLink = localCannot,
+                existingSameUnknown = localSame,
+                existingRejectedPeople = localRejected,
+                factCounts = SplitFactCounts(
+                    facts.confirmed.size.toLong(), facts.cannotLink.size.toLong(),
+                    facts.rejectedPeople.size.toLong(), facts.sameUnknown.size.toLong()
+                )
+            )
+            // Do not turn an obsolete preview into an approval by replacing its
+            // facts: every fact and source fence must match what the owner saw.
+            if (current != approval) return@synchronized false
+            val planned = SplitAcceptancePlanner.plan(current)
+            val plan = (planned as? SplitPlanResult.Ready)?.plan
+                ?: return@synchronized false
+            val next = applyCurrentPeopleReviewCommand(state,
+                PeopleClusterReviewCommand(state,
+                    PeopleReviewAction.AcceptSplit(plan, source))) ?: return@synchronized false
+            val generation = try {
+                store.commitPeopleReview(epoch, live.storeGeneration, next.clusters,
+                    next.names, next.hidden, reviewTally(state,
+                        PeopleReviewAction.AcceptSplit(plan, source)))
+            } catch (_: SQLException) { null } catch (_: IllegalArgumentException) { null }
+            if (generation == null) {
+                liveReview = null
+                liveHome = null
+                false
+            } else {
+                liveReview = LiveReview(next.copy(sourceGeneration = "$epoch|$generation"),
+                    generation)
+                liveHome = null
+                true
+            }
+        }
+        changed()
+        return committed
+    }
 
     /**
      * Apply one identity-review command and persist it atomically. Refused
