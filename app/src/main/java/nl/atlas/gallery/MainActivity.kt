@@ -6704,7 +6704,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     },
                                     onShownMedia = { personPageShown = it },
                                     onRemover = { personPageRemover = it }
-                                )
+                                ),
+                                // PERSON-FEEDBACK (#1649): the app's one message line,
+                                // so "Ada is hidden" + Undo stays up on People.
+                                messages = selectionResults
                             )
                             // Registered after the page's Back, so Back ends selection first.
                             BackHandler(enabled = batchSelection != null &&

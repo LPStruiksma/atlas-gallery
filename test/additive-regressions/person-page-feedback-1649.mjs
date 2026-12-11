@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = path => readFileSync(new URL('../../app/src/main/java/nl/atlas/gallery/' + path,
+    import.meta.url), 'utf8');
+const route = read('PersonPageRoute.kt');
+const screen = read('PersonPageScreen.kt');
+const main = read('MainActivity.kt');
+
+test('#1649 person-page writes use typed outcomes and never fail silently', () => {
+  assert.match(route, /host\.reviewWithResult\(PeopleClusterReviewCommand\(live, action\)\)/);
+  assert.doesNotMatch(route, /host\.review\(PeopleClusterReviewCommand/);
+  assert.match(route, /PeopleReviewOutcome\.Refused\("NOT_LOADED"/);
+  assert.match(route, /PeopleReviewOutcome\.Refused\("NO_ACTION"/);
+  // The full reason goes to the log with its throwable.
+  assert.match(route, /Log\.w\(PERSON_FEEDBACK_LOG, "refused \$\{line\.code\}: \$\{line\.detail\}", line\.error\)/);
+});
+
+test('#1649 Undo is the exact durable token, run outside the page scope', () => {
+  assert.match(route, /host\.undoReview\(plan\.token\)/);
+  assert.match(route, /personFeedbackScope\.launch/);
+  assert.match(route, /SelectionResultAction\("Undo", "atlas-person-undo"\)/);
+  assert.match(main, /messages = selectionResults/);
+});
+
+test('#1649 the face is the Change profile picture target, only when a chooser exists', () => {
+  assert.match(screen, /onPortrait = if \(selecting\) null else onChangePortrait/);
+  assert.match(screen, /onClickLabel = "Change profile picture"/);
+  assert.match(screen, /if \(onPortrait != null\) \{\s*Surface\(/);
+  assert.match(screen, /testTag\("atlas-person-portrait-edit"\)/);
+});
