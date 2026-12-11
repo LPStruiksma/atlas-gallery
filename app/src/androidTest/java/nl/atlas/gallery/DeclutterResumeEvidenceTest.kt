@@ -87,29 +87,53 @@ class DeclutterResumeEvidenceTest {
                     }
                 }
             }
-            rule.onNodeWithTag("atlas-declutter-resume-dialog").assertExists()
-            rule.onNodeWithText("Reviewed 2 of 3", substring = true).assertExists()
+            // ONE-14C (#1900): a full landing page, not a sheet over the deck.
+            rule.onNodeWithTag("atlas-declutter-resume-landing").assertExists()
+            rule.onNodeWithTag("atlas-declutter-resume-dialog").assertDoesNotExist()
+            rule.onNodeWithTag("atlas-declutter-resume-count").assertTextEquals("2 of 3 reviewed")
+            rule.onNodeWithTag("atlas-declutter-resume-total").assertTextEquals("3")
+            rule.onNodeWithTag("atlas-declutter-resume-title").assertTextEquals("Keep or delete")
+            // The hero is the photo Resume opens first.
+            rule.onNodeWithTag("atlas-declutter-resume-hero").assertExists()
             for (tag in listOf("atlas-declutter-resume", "atlas-declutter-start-again",
                 "atlas-declutter-not-now")) {
                 rule.onNodeWithTag(tag).assertHeightIsAtLeast(48.dp)
             }
-            capture("declutter-577-resume-light.png")
+            capture("one14c-1900-resumable-light-1x.png")
             rule.runOnIdle { dark = true }
-            capture("declutter-577-resume-dark.png")
+            capture("one14c-1900-resumable-dark-1x.png")
+            // 200%: the page scrolls, so every action is reachable without hiding another.
             rule.runOnIdle { fontScale = 2f }
-            rule.onNodeWithTag("atlas-declutter-resume").assertExists()
-            capture("declutter-577-resume-large.png")
+            capture("one14c-1900-resumable-dark-2x.png")
+            for (tag in listOf("atlas-declutter-resume", "atlas-declutter-start-again",
+                "atlas-declutter-not-now")) {
+                rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+                    .assertHasClickAction().assertHeightIsAtLeast(48.dp)
+            }
+            capture("one14c-1900-resumable-dark-2x-actions.png")
+            rule.runOnIdle { dark = false }
+            capture("one14c-1900-resumable-light-2x-actions.png")
             rule.runOnIdle { fontScale = 1f }
 
             // Start again asks first (own copy, 48 dp targets); cancelling keeps every Keep.
             rule.onNodeWithTag("atlas-declutter-start-again").performClick()
             rule.onNodeWithTag("atlas-declutter-reset-confirm").assertHeightIsAtLeast(48.dp)
             rule.onNodeWithTag("atlas-declutter-reset-cancel").assertHeightIsAtLeast(48.dp)
-            capture("declutter-577-reset-dark.png")
-            rule.runOnIdle { dark = false }
-            capture("declutter-577-reset-light.png")
+            rule.onNodeWithText("Start this review again?").assertExists()
+            rule.onNodeWithText("Your 2 kept photos here will come back for review. Nothing is deleted.")
+                .assertExists()
+            capture("one14c-1900-start-again-confirm-light-1x.png")
+            rule.runOnIdle { dark = true }
+            capture("one14c-1900-start-again-confirm-dark-1x.png")
+            rule.runOnIdle { fontScale = 2f }
+            capture("one14c-1900-start-again-confirm-dark-2x.png")
+            rule.runOnIdle { fontScale = 1f }
             rule.onNodeWithTag("atlas-declutter-reset-cancel").performClick()
             assertEquals(2, store.load(key).size)
+            // Cancel returns to the same landing, nothing changed.
+            rule.onNodeWithTag("atlas-declutter-resume-landing").assertExists()
+            rule.onNodeWithTag("atlas-declutter-resume-count").assertTextEquals("2 of 3 reviewed")
+            rule.runOnIdle { dark = true }
 
             rule.onNodeWithTag("atlas-declutter-resume").performClick()
             rule.onNodeWithTag("atlas-declutter-progress").assertTextEquals("Reviewed 2 of 3")
@@ -146,7 +170,8 @@ class DeclutterResumeEvidenceTest {
             rule.onNodeWithTag("atlas-declutter-undo").assertDoesNotExist()
             rule.onNodeWithTag("atlas-declutter-complete-back").assertHeightIsAtLeast(48.dp)
             rule.onNodeWithTag("atlas-declutter-complete-restart").assertHeightIsAtLeast(48.dp)
-            capture("declutter-577-complete-active-light.png")
+            rule.onNodeWithTag("atlas-header-title").assertTextEquals("Keep or delete")
+            capture("one14c-1900-completed-active-light-1x.png")
             // Restart still needs its confirmation; cancelling keeps every Keep.
             rule.onNodeWithTag("atlas-declutter-complete-restart").performClick()
             rule.onNodeWithTag("atlas-declutter-reset-dialog").assertExists()
@@ -203,16 +228,21 @@ class DeclutterResumeEvidenceTest {
         }
         rule.onNodeWithTag("atlas-declutter-complete").assertExists()
         rule.onNodeWithText("All 3 items reviewed.").assertExists()
-        rule.onNodeWithTag("atlas-declutter-resume-dialog").assertDoesNotExist()
+        rule.onNodeWithTag("atlas-declutter-resume-landing").assertDoesNotExist()
+        // ONE-14C: one name per concept, plain Back.
+        rule.onNodeWithTag("atlas-header-title").assertTextEquals("Keep or delete")
+        rule.onNodeWithContentDescription("Back").assertExists()
         rule.onNodeWithTag("atlas-declutter-complete-back").assertHeightIsAtLeast(48.dp)
         rule.onNodeWithTag("atlas-declutter-complete-restart").assertHeightIsAtLeast(48.dp)
-        capture("declutter-577-complete-light.png")
+        capture("one14c-1900-completed-light-1x.png")
         rule.runOnIdle { dark = true }
-        capture("declutter-577-complete-dark.png")
+        capture("one14c-1900-completed-dark-1x.png")
         rule.runOnIdle { fontScale = 2f }
         rule.onNodeWithTag("atlas-declutter-complete-back").assertIsDisplayed()
         rule.onNodeWithTag("atlas-declutter-complete-restart").assertIsDisplayed()
-        capture("declutter-577-complete-large.png")
+        capture("one14c-1900-completed-dark-2x.png")
+        rule.runOnIdle { dark = false }
+        capture("one14c-1900-completed-light-2x.png")
         rule.runOnIdle { fontScale = 1f }
 
         // No automatic reset: restart needs its confirmation, and cancelling keeps the Keeps.
@@ -257,7 +287,7 @@ class DeclutterResumeEvidenceTest {
                 }
             }
             // First open of A has no saved Keeps: straight to review. Keep one, stage one.
-            rule.onNodeWithTag("atlas-declutter-resume-dialog").assertDoesNotExist()
+            rule.onNodeWithTag("atlas-declutter-resume-landing").assertDoesNotExist()
             rule.onNodeWithTag("atlas-declutter-keep").performClick()
             rule.onNodeWithTag("atlas-declutter-discard").performClick()
             val fresh = SharedPreferencesDeclutterKeepStore(prefs)
@@ -266,7 +296,7 @@ class DeclutterResumeEvidenceTest {
 
             // Destroy and remount Declutter: the Keep is offered back, the stage is not.
             rule.runOnIdle { generation++ }
-            rule.onNodeWithText("Reviewed 1 of 3", substring = true).assertExists()
+            rule.onNodeWithText("1 of 3 reviewed").assertExists()
             rule.onNodeWithTag("atlas-declutter-resume").performClick()
             rule.onNodeWithTag("atlas-declutter-progress").assertTextEquals("Reviewed 1 of 3")
             rule.onNodeWithText("ATLAS_577_FAKE_2.png", substring = true).assertExists()
@@ -274,9 +304,9 @@ class DeclutterResumeEvidenceTest {
             // Album B is its own source: its saved Keep is offered there, then A's
             // confirmed reset must leave it untouched.
             rule.runOnIdle { showB = true }
-            rule.onNodeWithText("Reviewed 1 of 2", substring = true).assertExists()
+            rule.onNodeWithText("1 of 2 reviewed").assertExists()
             rule.runOnIdle { showB = false }
-            rule.onNodeWithText("Reviewed 1 of 3", substring = true).assertExists()
+            rule.onNodeWithText("1 of 3 reviewed").assertExists()
             rule.onNodeWithTag("atlas-declutter-start-again").performClick()
             rule.onNodeWithTag("atlas-declutter-reset-confirm").performClick()
             val after = SharedPreferencesDeclutterKeepStore(prefs)
@@ -285,5 +315,118 @@ class DeclutterResumeEvidenceTest {
         } finally {
             prefs.edit().clear().commit()
         }
+    }
+
+    /** ONE-14C (#1900): fresh source opens straight on the deck, never a landing. */
+    @Test fun freshSourceGoesStraightToTheDeck() {
+        val deck = fakeDeck(3)
+        val store = InMemoryDeclutterKeepStore()
+        val key = declutterScopeKey("album", folder, sort = "size")
+        var dark by mutableStateOf(false)
+        var fontScale by mutableStateOf(1f)
+        rule.setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale)) {
+                AtlasGalleryTheme(dark = dark) {
+                    DeclutterScreen(folder, deck, onExit = {}, onTrashRequest = {},
+                        scopeKey = key, keepStore = store)
+                }
+            }
+        }
+        rule.onNodeWithTag("atlas-declutter-resume-landing").assertDoesNotExist()
+        rule.onNodeWithTag("atlas-declutter-progress").assertTextEquals("Reviewed 0 of 3")
+        for ((night, scale) in listOf(false to 1f, true to 1f, false to 2f, true to 2f)) {
+            rule.runOnIdle { dark = night; fontScale = scale }
+            capture("one14c-1900-fresh-${if (night) "dark" else "light"}-${scale.toInt()}x.png")
+        }
+    }
+
+    /** ONE-14C: Not now, header Back and system Back all leave without touching Keeps. */
+    @Test fun landingNotNowAndBackLeaveWithoutChangingKeeps() {
+        val deck = fakeDeck(3)
+        val store = InMemoryDeclutterKeepStore()
+        val key = declutterScopeKey("album", folder, sort = "size")
+        store.add(key, declutterKeepIdentity(deck[0]))
+        var exits by mutableStateOf(0)
+        rule.setContent {
+            AtlasGalleryTheme(dark = false) {
+                DeclutterScreen(folder, deck, onExit = { exits++ }, onTrashRequest = {},
+                    scopeKey = key, keepStore = store)
+            }
+        }
+        rule.onNodeWithTag("atlas-declutter-not-now").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(1, exits) }
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.runOnIdle { assertEquals(2, exits) }
+        androidx.test.espresso.Espresso.pressBackUnconditionally()
+        rule.runOnIdle { assertEquals(3, exits) }
+        assertEquals(setOf(declutterKeepIdentity(deck[0])), store.load(key))
+    }
+
+    /**
+     * ONE-14C catalogue changed: a kept item left the source and a new one
+     * arrived. Counts come from DeclutterProgress (only live Keeps count), the
+     * landing never offers the removed photo, and Resume lands on the first
+     * live unkept item, exactly as the old sheet did.
+     */
+    @Test fun catalogueChangedLandingCountsOnlyLiveKeepsAndResumesOnALivePhoto() {
+        val before = fakeDeck(4)
+        val store = InMemoryDeclutterKeepStore()
+        val key = declutterScopeKey("album", folder, sort = "size")
+        // Kept: item 1 (stays) and item 2 (removed below).
+        store.add(key, declutterKeepIdentity(before[0]))
+        store.add(key, declutterKeepIdentity(before[1]))
+        val added = MediaRecord(999L, "content://media/external/images/media/999",
+            "ATLAS_577_NEW.png", folder, 2048L, 999L, false, modifiedAtSeconds = 1L)
+        val after = listOf(before[0], before[2], before[3], added)
+        var dark by mutableStateOf(false)
+        var fontScale by mutableStateOf(1f)
+        rule.setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale)) {
+                AtlasGalleryTheme(dark = dark) {
+                    DeclutterScreen(folder, after, onExit = {}, onTrashRequest = {},
+                        scopeKey = key, keepStore = store)
+                }
+            }
+        }
+        rule.onNodeWithTag("atlas-declutter-resume-count").assertTextEquals("1 of 4 reviewed")
+        rule.onNodeWithTag("atlas-declutter-resume-total").assertTextEquals("4")
+        for ((night, scale) in listOf(false to 1f, true to 1f, false to 2f, true to 2f)) {
+            rule.runOnIdle { dark = night; fontScale = scale }
+            capture("one14c-1900-catalogue-changed-${if (night) "dark" else "light"}-${scale.toInt()}x.png")
+        }
+        rule.runOnIdle { dark = false; fontScale = 1f }
+        rule.onNodeWithTag("atlas-declutter-resume").performScrollTo().performClick()
+        rule.onNodeWithTag("atlas-declutter-progress").assertTextEquals("Reviewed 1 of 4")
+        rule.onNodeWithText("ATLAS_577_FAKE_3.png", substring = true).assertExists()
+        // Frozen deck: a Keep moves on to the next live item, order unchanged.
+        rule.onNodeWithTag("atlas-declutter-keep").performClick()
+        rule.onNodeWithText("ATLAS_577_FAKE_4.png", substring = true).assertExists()
+        rule.onNodeWithTag("atlas-declutter-keep").performClick()
+        rule.onNodeWithText("ATLAS_577_NEW.png", substring = true).assertExists()
+        assertTrue(declutterKeepIdentity(before[1]) in store.load(key))
+    }
+
+    /** ONE-14C large: a 10k source opens the landing with exact counts. */
+    @Test fun tenThousandItemSourceOpensTheLanding() {
+        val deck = (1..10_000).map { i ->
+            MediaRecord(20_000L + i, "content://media/external/images/media/${20_000 + i}",
+                "ATLAS_1900_BIG_$i.png", folder, 2048L, 20_000L + i, false, modifiedAtSeconds = 1L)
+        }
+        val store = InMemoryDeclutterKeepStore()
+        val key = declutterScopeKey("album", folder, sort = "size")
+        deck.take(6_400).forEach { store.add(key, declutterKeepIdentity(it)) }
+        rule.setContent {
+            AtlasGalleryTheme(dark = false) {
+                DeclutterScreen(folder, deck, onExit = {}, onTrashRequest = {},
+                    scopeKey = key, keepStore = store)
+            }
+        }
+        rule.onNodeWithTag("atlas-declutter-resume-count").assertTextEquals("6400 of 10000 reviewed")
+        capture("one14c-1900-large-10k-light-1x.png")
+        rule.onNodeWithTag("atlas-declutter-resume").performScrollTo().performClick()
+        rule.onNodeWithTag("atlas-declutter-progress").assertTextEquals("Reviewed 6400 of 10000")
+        rule.onNodeWithText("ATLAS_1900_BIG_6401.png", substring = true).assertExists()
     }
 }

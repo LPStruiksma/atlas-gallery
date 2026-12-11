@@ -26,8 +26,8 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 | `PersonPageScreen.kt:420` | Person More → Remove person | Confirm removal while photos stay | **Keep/merge** into shared confirm; irreversible identity metadata change. |
 | `PersonPageScreen.kt:518` | Person More → Change name, after entering a conflicting name | Choose merge versus rename | **Keep** as an explicit conflict decision; restyle through ONE-2 without losing either result. |
 | `PhotoPeopleRow.kt:239` | Viewer details → person chip → remove | Confirm removing this face assignment | **Keep/merge** into shared confirm because the local identity edit is not system-covered. |
-| `DeclutterScreen.kt:211` | Keep/delete review → Start again | Confirm clearing kept decisions | **Keep/merge** into shared confirm; it discards review state. |
-| `DeclutterScreen.kt:371` | Leave review/search while choices are pending | Confirm discarding pending choices | **Keep/merge** into shared confirm; it prevents accidental state loss. |
+| `DeclutterScreen.kt:211` | Keep/delete review → Start again | Confirm clearing kept decisions | **Keep/merge** into shared confirm; it discards review state. **Done ONE-14C #1900:** `DeclutterResetDialog` now renders `AtlasConfirm`. |
+| `DeclutterScreen.kt:371` | Leave review/search while choices are pending | Confirm discarding pending choices | **Keep/merge** into shared confirm; it prevents accidental state loss. **Done ONE-14C #1900:** the leave/search question now renders `AtlasConfirm`, still only with pending choices. |
 | `featurealbums/AlbumPickerScreen.kt:145` | Add-to-album picker; tap existing membership conflict | Explain/confirm replacement outcome | **Keep** until ORG-2; integrate the conflict inline in the picker if both choices stay visible. |
 | `featureaiedit/ui/AiEditScreen.kt:268` | AI Edit back/close with changes | Confirm discarding edit | **Keep/merge** into shared confirm; canonical irreversible-edit exception. |
 | `featureaiedit/ui/AiEditScreen.kt:569` | AI Edit → History | Show prompt history | **Fold** into an AI Edit secondary page; history is browseable content, not a question. |
@@ -54,7 +54,7 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 | `SamePersonQueueScreen.kt:203` | People → Same person? → pair | Full-screen comparison | **Keep** as a focused task; present as a navigated page in ONE-6. |
 | `featureaiedit/settings/AiEditSettingsPanel.kt:148` | AI Edit → Settings | Full-screen settings | **Fold** into an ordinary Settings page, preserving nested service controls. |
 | `featuredesign/AtlasConfirm.kt:23` | Reusable definition | Shared irreversible-action confirmation | **Keep**; this is the ONE-2 destination for eligible confirmations. |
-| `DeclutterScreen.kt:121` | Re-enter Keep/delete review | Resume, start again, or leave | **Fold** choices into the review landing state; preserve all three routes. |
+| `DeclutterScreen.kt:121` | Re-enter Keep/delete review | Resume, start again, or leave | **Fold** choices into the review landing state; preserve all three routes. **Done ONE-14C #1900:** the `ModalBottomSheet` is replaced by the `atlas-declutter-resume-landing` page (Resume, Start again, Not now). |
 | `PhotosHeader.kt:90` | Pictures header → sort (legacy overload) | Pick sort and direction | **Fold** into anchored headline order control via #1797; retain old overload for callers/tests until migrated. |
 | `PhotosHeader.kt:173` | Pictures header → sort | Pick sort/direction/extras | **Fold** into #1797 order line; non-sort extras move to shared View. |
 | `featurepeopleui/PeopleHomeScreen.kt:297` | People headline → sort | Pick people ordering | **Fold** into #1797 anchored order line. |
