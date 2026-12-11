@@ -126,7 +126,7 @@ class CarryForwardTest(unittest.TestCase):
                 (shard / "TEST-x.xml").write_text(
                     f'<testsuite><testcase classname="n.X{index}" name="passes"/></testsuite>')
             with patch("ci_emulator_carry_forward.git", side_effect=[
-                    result(), result(stdout="app/src/main/Changed.kt\\0")]):
+                    result(), result(stdout="app/src/main/Changed.kt\0")]):
                 with self.assertRaisesRegex(ValueError, "ineligible path: app/src/main/Changed.kt"):
                     select_methods("old", "new", root)
 
