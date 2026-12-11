@@ -11,8 +11,6 @@ import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.snapshotFlow
 import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.featuremedia.ThumbnailPipeline
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animate
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -887,8 +885,7 @@ fun AtlasTimelineGallery(
                     }
                     crossJob[0]?.cancel()
                     crossJob[0] = frameScope.launch {
-                        if (ms > 0) animate(0f, 1f, animationSpec = androidx.compose.animation.core.tween(ms,
-                            easing = nl.atlas.gallery.featuredesign.AtlasMotion.SineInOut80)) { t, _ ->
+                        if (ms > 0) animate(0f, 1f, animationSpec = nl.atlas.gallery.featuredesign.AtlasMotion.layout(ms)) { t, _ ->
                             crossPosition.floatValue = from + (to - from) * t
                             crossShift.value = androidx.compose.ui.geometry.lerp(shiftFrom, shiftTo, t)
                         }
