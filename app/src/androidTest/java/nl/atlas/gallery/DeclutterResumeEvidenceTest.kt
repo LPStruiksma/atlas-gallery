@@ -91,8 +91,8 @@ class DeclutterResumeEvidenceTest {
             rule.onNodeWithTag("atlas-declutter-resume-landing").assertExists()
             rule.onNodeWithTag("atlas-declutter-resume-dialog").assertDoesNotExist()
             rule.onNodeWithTag("atlas-declutter-resume-count").assertTextEquals("2 of 3 reviewed")
-            rule.onNodeWithTag("atlas-declutter-resume-total").assertTextEquals("3")
-            rule.onNodeWithTag("atlas-declutter-resume-title").assertTextEquals("Keep or delete")
+            rule.onNodeWithTag("atlas-declutter-resume-total", useUnmergedTree = true).assertTextEquals("3")
+            rule.onNodeWithTag("atlas-declutter-resume-title", useUnmergedTree = true).assertTextEquals("Keep or delete")
             // The hero is the photo Resume opens first.
             rule.onNodeWithTag("atlas-declutter-resume-hero").assertExists()
             for (tag in listOf("atlas-declutter-resume", "atlas-declutter-start-again",
@@ -170,7 +170,8 @@ class DeclutterResumeEvidenceTest {
             rule.onNodeWithTag("atlas-declutter-undo").assertDoesNotExist()
             rule.onNodeWithTag("atlas-declutter-complete-back").assertHeightIsAtLeast(48.dp)
             rule.onNodeWithTag("atlas-declutter-complete-restart").assertHeightIsAtLeast(48.dp)
-            rule.onNodeWithTag("atlas-header-title").assertTextEquals("Keep or delete")
+            // The active review keeps its own header (brief: review header unchanged).
+            rule.onNodeWithTag("atlas-header-title").assertTextEquals("Keep or delete, one by one")
             capture("one14c-1900-completed-active-light-1x.png")
             // Restart still needs its confirmation; cancelling keeps every Keep.
             rule.onNodeWithTag("atlas-declutter-complete-restart").performClick()
@@ -394,7 +395,7 @@ class DeclutterResumeEvidenceTest {
             }
         }
         rule.onNodeWithTag("atlas-declutter-resume-count").assertTextEquals("1 of 4 reviewed")
-        rule.onNodeWithTag("atlas-declutter-resume-total").assertTextEquals("4")
+        rule.onNodeWithTag("atlas-declutter-resume-total", useUnmergedTree = true).assertTextEquals("4")
         for ((night, scale) in listOf(false to 1f, true to 1f, false to 2f, true to 2f)) {
             rule.runOnIdle { dark = night; fontScale = scale }
             capture("one14c-1900-catalogue-changed-${if (night) "dark" else "light"}-${scale.toInt()}x.png")
