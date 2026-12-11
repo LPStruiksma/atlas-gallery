@@ -152,7 +152,7 @@ abstract class PersonPageSelectionJourney(
             return
         }
 
-        // 2. "Remove from this person" is one extra action, first in More.
+        // 2. "Remove from this person" is one extra action in More.
         compose.tap(hasTestTag("atlas-selection-more"))
         compose.waitForNode(hasTestTag("atlas-selection-remove-from-person"), WAIT_MS,
             useUnmergedTree = true)

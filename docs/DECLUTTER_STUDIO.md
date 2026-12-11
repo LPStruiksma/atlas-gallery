@@ -9,7 +9,7 @@ without sacrificing the gallery's read-only browsing model.
 2. Choose **Declutter**. ATLAS makes a frozen, size-descending snapshot
    of only that exact `MediaRecord.relativePath` folder; subdirectories
    are not implicitly included. Videos and images are mixed by bytes.
-3. Swipe **left** or tap **Stage Trash** to put the selected file into a
+3. Swipe **left** or tap **Set aside** to put the selected file into a
    temporary in-memory review queue. Swipe **right** or tap **Keep** to
    move past it without modifying anything. Undo reverses the last
    choice. The counter shows reviewed count, staged count and approximate
@@ -18,22 +18,23 @@ without sacrificing the gallery's read-only browsing model.
    only after the video has remained selected for 180 ms.** A skipped
    video does not need a new player. The settled video remains playable
    with the normal media controls.
-4. Open the review list and unstage individual files; photos/videos
-   appear with thumbnails and byte sizes.
-5. Confirm the final action in ATLAS. Before Android's prompt,
-   ATLAS **re-queries all staged MediaStore rows on a background thread**
-   to check the exact ID, name, physical folder, size, nonzero
-   DATE_MODIFIED timestamp and not-already-trashed status against the
-   review snapshot. It fails closed on missing permissions, moved or
-   altered files, missing timestamps, duplicate IDs and Android 10.
-   If anything differs, the user must exit and start a fresh review.
-   Nothing is deleted during this check.
-6. Then approve Android's *separate* `MediaStore.createTrashRequest`
-   system dialog. Only then does Android mark those specific media items
-   as trashed. This is **recoverable Android Trash**, not a permanent
-   delete call. Canceling either confirmation leaves the files untouched.
-7. On OS success, leave the frozen deck and rebuild the MediaStore
-   catalogue; on cancellation, retain the review queue.
+4. Open the review list. Remove returns that item to undecided without
+   recording a Keep. Back or whole-library navigation with any set-aside
+   choices asks “Discard your choices?”; Cancel retains the review.
+5. The counted **Delete** submits the first 200 (or fewer) staged rows in
+   deterministic review order. ATLAS re-queries the exact submitted MediaStore
+   rows on a background thread to check ID, name, physical folder, size,
+   nonzero DATE_MODIFIED and not-already-trashed status. A changed grant,
+   stale deck, missing/changed row, duplicate or Android 10 cannot launch
+   consent. Nothing is deleted during this check.
+6. Android owns the only Trash confirmation (MediaStore.createTrashRequest).
+   The counted action is locked from verification through the matching
+   terminal result, bound to the original deck identity and grant at submission.
+   Cancellation keeps all choices and bytes.
+7. On success, consume only that submitted batch, refresh the catalogue and
+   retain the rest of the frozen review. Undo skips the already trashed cards,
+   not unrelated Keep decisions. The next batch requires another deliberate
+   Delete and OS approval. Final success exits and refreshes the catalogue.
 
 ## Guards
 
@@ -41,13 +42,12 @@ without sacrificing the gallery's read-only browsing model.
   access, root/Shizuku, new all-files permission or background cleanup.
 - No filename/size-based matching for destructive actions: only the exact
   content URI returned by MediaStore can be approved.
-- An OS trash request uses 1..200 staged distinct URIs in this MVP. Users
-  must split larger trash queues into smaller review sessions. This is
+- An OS trash request uses 1..200 staged distinct URIs in this MVP. Larger queues remain reviewable in deliberate successive rounds. This is
   a conservative prompt/batch cap, **not** a claim about the Android API.
 - Android 10 cannot use `createTrashRequest`; review/keep still work, but
   final trash is disabled with clear feedback.
 - Reviewer state is **in-memory only**. An Android process restart or
-  leaving the session discards pending choices, not photo originals.
+  a confirmed user-directed exit discards pending choices, not photo originals. Forced permission/source invalidation also ends the session.
 - The OS may refuse some images due to scoped/partial permissions, or
   items may have been removed since the snapshot. Fail without deleting
   anything directly; the OS remains the authority.
@@ -69,8 +69,7 @@ without sacrificing the gallery's read-only browsing model.
 
 Pure JVM synthetic cases cover mixed images/video, duplicate URI rejection,
 strict folder scope, safe undo/unmark, and a 150,000-item catalogue. Compose
-Android tests cover staging, undo, review, zero immediate actions, cancel,
-and explicit final confirmation *without requesting actual OS Trash*.
+Android tests cover staging, undo, review, zero immediate actions, cancel, neutral removal and the counted callback without a redundant Atlas modal. The full B1-r3 acceptance also requires real Android consent/cancellation with disposable media and viewed exact-head renders. The B1-r3 instrumentation includes an isolated SystemUI edge-Back test (restores navigation mode), the changed-metadata host error path, empty review, and light/dark normal/200% control geometry. JVM ownership tests exercise loss/narrowing and equal-valued replacement decks; real OS grant revocation kills the app process, so these predicate checks are not a physical revoke journey.
 
 Future physical S24+ acceptance: cold/warm 100-file swiping, video player
 lifecycle and thermal/heap checks, temporary grant expiry, non-MediaStore
@@ -105,8 +104,7 @@ signing-safe APK upgrade and backup**.
   by itself and never offers a resume with nothing left. Keeping the last photo of an active
   review ends on the same state.
 - **Start again** clears that source's Keeps only after a confirmation.
-- Undo removes the saved Keep of the item it returns to review. The two
-  Trash confirmations and the MediaStore re-query are unchanged.
+- Undo removes the saved Keep of the item it returns to review. The counted Delete and Android-owned consent retain the MediaStore re-query.
 ## Source-ordered entry points (TIDY-1B, #942)
 
 - **Pictures month:** the month header in the existing chronological month
@@ -124,6 +122,6 @@ signing-safe APK upgrade and backup**.
   resume their own Keeps. Album keys also include the active media filter and sort.
 - The resume choices are a bottom sheet (Resume / Start again / Not now); Start
   again still opens the separate confirmation. Skip and staged Trash remain
-  transient, and the existing two-confirmation MediaStore Trash gate is unchanged.
+  transient, and the counted Delete with Android-owned consent is unchanged.
 
 Compare mode and recent-album filing remain outside #942.
