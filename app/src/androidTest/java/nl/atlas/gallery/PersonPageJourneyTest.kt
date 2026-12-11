@@ -1139,6 +1139,11 @@ class PersonPageJourneyTest {
         // 2. Remove two photos, then Undo: the count comes back.
         compose.waitForNode(hasText("$count photos"), WAIT_MS)
         ids.forEach { compose.waitForNode(hasTestTag("atlas-timeline-media-$it"), WAIT_MS, useUnmergedTree = true) }
+        // In the app the line sits in the Scaffold slot above the selection
+        // pill; this standalone page draws its own Remove bar where the test's
+        // line is, so let the earlier line go before selecting (CI run
+        // 48794995426: the Remove tap landed on "Named Synthetic Ada").
+        messages.current?.let { messages.dismiss(it.generation) }
         compose.awaitScreenStill("person-feedback-1649-before-select")
         compose.onNodeWithTag("atlas-timeline-media-${ids[0]}").performTouchInput { longClick() }
         compose.waitForNode(hasText("1 selected"), WAIT_MS)
