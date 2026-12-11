@@ -5,6 +5,7 @@
 #   bash scripts/ci_ui_evidence.sh pull-some    # every screenshot on the device; none is fine
 #   bash scripts/ci_ui_evidence.sh pull-on-exit # for EXIT trap; 300 s timeout, warns with exact exit code, exits 0
 #   bash scripts/ci_ui_evidence.sh verify       # declared set present + base64 log groups
+#   bash scripts/ci_ui_evidence.sh merge OLD NEW... # merge artifacts; newer input wins
 #
 # Pulling discovers the screenshots by listing the device's evidence directory,
 # so no shared name list has to be edited by every UI PR. The expected set is
@@ -100,6 +101,27 @@ case "$mode" in
     fi
     exit 0
     ;;
+  merge)
+    shift
+    if [[ "$#" -lt 1 ]]; then
+      echo "usage: $0 merge EVIDENCE_DIR [EVIDENCE_DIR ...]" >&2
+      exit 2
+    fi
+    # Inputs are ordered oldest to newest. Copy only known evidence names and
+    # never follow symlinks supplied by an artifact.
+    for source in "$@"; do
+      [[ -d "$source" ]] || { echo "::error::Evidence input is not a directory: $source" >&2; exit 1; }
+      while IFS= read -r -d '' file; do
+        [[ ! -L "$file" ]] || { echo "::error::Refusing evidence symlink: $file" >&2; exit 1; }
+        base="$(basename "$file")"
+        if [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*\.png$ ||
+              "$base" == viewer-609-photo.json || "$base" == viewer-609-video.json ]]; then
+          cp -- "$file" "ui-evidence/$base"
+        fi
+      done < <(find "$source" -maxdepth 1 -type f -print0)
+    done
+    echo "Merged UI evidence from $# artifacts (newer files win)"
+    ;;
   verify)
     UI_EVIDENCE_DECLARED_DIR="$declared_dir" UI_EVIDENCE_NAME_RE="$name_re" python3 -c '
 import os, re, sys
@@ -157,7 +179,7 @@ print(f"PASS: {len(declared)} real PNG screenshots")
     done
     ;;
   *)
-    echo "usage: $0 pull|pull-some|pull-on-exit|verify" >&2
+    echo "usage: $0 pull|pull-some|pull-on-exit|merge|verify" >&2
     exit 2
     ;;
 esac

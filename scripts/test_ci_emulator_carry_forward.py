@@ -1,0 +1,57 @@
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from ci_emulator_carry_forward import classify, classes_in_source, failed_methods
+
+
+def result(code=0, stdout="", stderr=""):
+    return subprocess.CompletedProcess([], code, stdout, stderr)
+
+
+class CarryForwardTest(unittest.TestCase):
+    def test_eligible_paths_require_ancestor(self):
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="app/src/androidTest/X.kt\0docs/x.md\0")]):
+            eligible, paths, reason = classify("old", "new")
+        self.assertTrue(eligible, reason)
+        self.assertEqual(paths, ["app/src/androidTest/X.kt", "docs/x.md"])
+
+    def test_main_change_forces_full_suite(self):
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="app/src/main/X.kt\0")]):
+            eligible, _, reason = classify("old", "new")
+        self.assertFalse(eligible)
+        self.assertIn("app/src/main/X.kt", reason)
+
+    def test_unproven_ancestor_forces_full_suite_with_diagnostic(self):
+        with patch("ci_emulator_carry_forward.git",
+                   return_value=result(128, stderr="fatal: bad object old")):
+            eligible, _, reason = classify("old", "new")
+        self.assertFalse(eligible)
+        self.assertIn("fatal: bad object old", reason)
+
+    def test_previous_failed_methods_are_selected(self):
+        xml = ('<testsuite><testcase classname="n.X" name="passes"/>'
+               '<testcase classname="n.X" name="fails"><failure>boom</failure>'
+               '</testcase><testcase classname="n.Y" name="errors"><error/></testcase></testsuite>')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "shard-1" / "TEST-x.xml"
+            path.parent.mkdir()
+            path.write_text(xml)
+            self.assertEqual(failed_methods(Path(tmp)), {"n.X#fails", "n.Y#errors"})
+
+    def test_changed_android_test_classes_are_fully_qualified(self):
+        text = "package nl.atlas.gallery\nclass NewTest\ninternal object Fixture\n"
+        self.assertEqual(classes_in_source(text, "NewTest.kt"),
+                         {"nl.atlas.gallery.NewTest", "nl.atlas.gallery.Fixture"})
+
+    def test_ambiguous_changed_source_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "package"):
+            classes_in_source("class NewTest", "NewTest.kt")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -295,6 +295,21 @@ class EvidenceCollectionTest(unittest.TestCase):
         self.assertIn("usage:", proc.stderr)
         self.assertEqual(copies, [])
 
+    def test_merge_uses_newer_screenshot_and_keeps_old_only_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old, new, work = root / "old", root / "new", root / "work"
+            for directory in (old, new, work):
+                directory.mkdir()
+            (old / "same.png").write_bytes(b"old")
+            (old / "old-only.png").write_bytes(b"kept")
+            (new / "same.png").write_bytes(b"new")
+            proc = subprocess.run(["bash", str(SCRIPT), "merge", str(old), str(new)],
+                                  cwd=work, text=True, capture_output=True)
+            self.assertEqual(0, proc.returncode, proc.stderr)
+            self.assertEqual(b"new", (work / "ui-evidence/same.png").read_bytes())
+            self.assertEqual(b"kept", (work / "ui-evidence/old-only.png").read_bytes())
+
 
 if __name__ == "__main__":
     unittest.main()
