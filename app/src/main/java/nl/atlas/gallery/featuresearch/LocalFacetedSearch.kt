@@ -120,8 +120,18 @@ fun searchWithFacets(
     val pickedPersonUris = filters.nativePersonKeys.map {
         nativePersonUris[it] ?: return emptyList()
     }.sortedBy { it.size }
-    val anyNativeUris = filters.anyNativePersonKeys.map {
-        nativePersonUris[it] ?: return emptyList()
+    // Build the Either-People native union once, not once for every row in
+    // a 150k-library scan. The keys and their URI sets are already bound to
+    // the caller's current grant; missing keys still deny the selection.
+    val hasAnyNativeSelection = filters.anyNativePersonKeys.isNotEmpty()
+    val anyNativeUris = HashSet<String>()
+    filters.anyNativePersonKeys.forEachIndexed { index, key ->
+        if ((index and 31) == 0) cancellationCheckpoint()
+        val uris = nativePersonUris[key] ?: return emptyList()
+        uris.forEachIndexed { uriIndex, uri ->
+            if ((uriIndex and 511) == 0) cancellationCheckpoint()
+            anyNativeUris.add(uri)
+        }
     }
     val personsById = people.associateBy { it.id }
     // Confirmed People IDs are identity keys, never a last-write-wins map.
@@ -246,7 +256,7 @@ fun searchWithFacets(
         if (pickedPersonUris.any { item.uri !in it }) return@forEachIndexed
         // Either-People is one OR across reviewed and native identities, not
         // an AND between their distinct catalogs. Unknown keys failed above.
-        val matchesEitherNative = anyNativeUris.any { item.uri in it }
+        val matchesEitherNative = hasAnyNativeSelection && item.uri in anyNativeUris
         if (filters.kind == SearchMediaKind.PHOTOS && item.isVideo) return@forEachIndexed
         if (filters.kind == SearchMediaKind.VIDEOS && !item.isVideo) return@forEachIndexed
         if (filters.albumPaths.isNotEmpty() || filters.albumLocations.isNotEmpty()) {
