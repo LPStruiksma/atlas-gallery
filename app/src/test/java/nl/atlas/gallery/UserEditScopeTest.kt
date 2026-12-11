@@ -26,10 +26,10 @@ class UserEditScopeTest {
             release.await()
             storeWrites++
             true
-        }) { accepted ->
+        }, completed = { accepted ->
             assertTrue(accepted)
             completed.complete(Unit)
-        }
+        })
         entered.await()
         route.coroutineContext[Job]!!.cancel()
         release.complete(Unit)
