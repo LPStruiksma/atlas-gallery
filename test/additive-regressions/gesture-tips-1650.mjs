@@ -79,3 +79,14 @@ test('viewer zoom completion follows a successful double-tap pose transition', (
   assert.match(doubleTap, /if \(to != from\) latestZoomGesturePerformed\?\.invoke\(\)/);
   assert.match(viewer, /onZoomGesturePerformed\s*=\s*\{\s*if \(focused\) onGesturePerformed\?\.invoke\(GestureTips\.Kind\.VIEWER_ZOOM\)/);
 });
+
+// Clean up completion belongs to a settled card swipe, never a button click,
+// partial drag or a cancelled drag.
+test('clean-up completion follows a threshold-crossing card swipe', () => {
+  const declutter = read('app/src/main/java/nl/atlas/gallery/DeclutterScreen.kt');
+  assert.match(declutter, /onSwipePerformed:\s*\(\(\) -> Unit\)\? = null/);
+  assert.match(declutter, /onDragCancel\s*=\s*\{\s*dragX = 0f; dragging = false\s*\}/);
+  assert.match(declutter, /if \(delta < -threshold \|\| delta > threshold\)\s*\{[\s\S]*?decide\(delta < 0f\)[\s\S]*?onSwipePerformed\?\.invoke\(\)/);
+  const cleanUpHost = main.slice(main.indexOf('DeclutterScreen('), main.indexOf('// End Declutter route.'));
+  assert.match(cleanUpHost, /onSwipePerformed\s*=\s*\{\s*completeGesture\(GestureTips\.Kind\.CLEAN_UP\)\s*\}/);
+});
