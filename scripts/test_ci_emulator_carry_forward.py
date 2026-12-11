@@ -38,10 +38,15 @@ class CarryForwardTest(unittest.TestCase):
                '<testcase classname="n.X" name="fails"><failure>boom</failure>'
                '</testcase><testcase classname="n.Y" name="errors"><error/></testcase></testsuite>')
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "shard-1" / "TEST-x.xml"
-            path.parent.mkdir()
-            path.write_text(xml)
-            self.assertEqual(failed_methods(Path(tmp)), {"n.X#fails", "n.Y#errors"})
+            root = Path(tmp)
+            for index in range(4):
+                path = root / f"shard-{index}" / "TEST-x.xml"
+                path.parent.mkdir()
+                if index == 0:
+                    path.write_text(xml)
+                else:
+                    path.write_text(f'<testsuite><testcase classname="n.Z{index}" name="passes"/></testsuite>')
+            self.assertEqual(failed_methods(root), {"n.X#fails", "n.Y#errors"})
 
     def test_changed_android_test_classes_are_fully_qualified(self):
         text = "package nl.atlas.gallery\nclass NewTest\ninternal object Fixture\n"
