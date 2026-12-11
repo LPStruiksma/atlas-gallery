@@ -204,6 +204,13 @@ import nl.atlas.gallery.featureorganization.AlbumTransferTarget
 import nl.atlas.gallery.featureorganization.MediaStoreAlbumTransfer
 import nl.atlas.gallery.featureorganization.AlbumKeyedPreferences
 import nl.atlas.gallery.featureorganization.FolderRenameSheet
+import nl.atlas.gallery.featureorganization.EmptyFolderChange
+import nl.atlas.gallery.featureorganization.emptyFolderNameCheck
+import nl.atlas.gallery.featureorganization.physicalFolderKeys
+import nl.atlas.gallery.featureorganization.rememberEmptyFolders
+import nl.atlas.gallery.featureorganization.withEmptyFolders
+import nl.atlas.gallery.featurecollections.NameSheet
+import nl.atlas.gallery.featurecollections.AlbumNameCheck
 import nl.atlas.gallery.featureorganization.rekeyAlbumPreferences
 import nl.atlas.gallery.featureorganization.rememberFolderRenameAvailability
 import nl.atlas.gallery.featureorganization.rememberFolderRenameFlow
@@ -1846,6 +1853,19 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // #568 selection More: which picker is open, and a move waiting for consent.
     var albumPicker by remember { mutableStateOf<AlbumTransferMode?>(null) }
+    // #1855 ALBUM-M1c: folders made in Atlas that hold no file yet. The real
+    // folders come from the inventory off the main thread; once MediaStore
+    // shows a folder (first copy or move), its empty entry is dropped.
+    val emptyFolders = rememberEmptyFolders()
+    var newFolderOpen by rememberSaveable { mutableStateOf(false) }
+    var renameEmptyFolderOpen by rememberSaveable { mutableStateOf(false) }
+    var physicalFolders by remember { mutableStateOf<Set<AlbumBucketKey>?>(null) }
+    LaunchedEffect(CatalogSourceKey(allMedia)) {
+        val source = allMedia
+        val keys = withContext(Dispatchers.Default) { physicalFolderKeys(source) }
+        physicalFolders = keys
+        emptyFolders.reconcile(keys)
+    }
     var pendingMove by remember {
         mutableStateOf<AlbumTransferPlan?>(null, referentialEqualityPolicy())
     }
@@ -4101,6 +4121,51 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
     folderRename?.let { FolderRenameSheet(it) }
+    // #1855: the open folder page is an empty folder made in Atlas.
+    val openEmptyFolder = albumRoute?.let { emptyFolders.find(AlbumBucketKey(it.volumeName, it.relativePath)) }
+    if (newFolderOpen) {
+        val real = physicalFolders
+        NameSheet(
+            title = "New folder", initial = "", confirmLabel = "Create", placeholder = "Folder name",
+            check = { typed ->
+                if (real == null) AlbumNameCheck.Blank
+                else emptyFolderNameCheck(typed, real + emptyFolders.entries.map { it.key })
+            },
+            onConfirm = { name ->
+                if (real != null && emptyFolders.create(name, real) is EmptyFolderChange.Created) {
+                    newFolderOpen = false
+                    selectionResults.show("Folder created. Copy or move photos into it")
+                }
+            },
+            onDismiss = { newFolderOpen = false }
+        )
+    }
+    val renamingEmptyFolder = openEmptyFolder
+    if (renameEmptyFolderOpen && renamingEmptyFolder != null) {
+        val real = physicalFolders.orEmpty()
+        NameSheet(
+            title = "Rename folder", initial = renamingEmptyFolder.name, confirmLabel = "Save",
+            placeholder = "Folder name",
+            check = { typed ->
+                emptyFolderNameCheck(typed, real + emptyFolders.entries
+                    .filter { it != renamingEmptyFolder }.map { it.key },
+                    current = renamingEmptyFolder.name, volumeName = renamingEmptyFolder.volumeName)
+            },
+            onConfirm = { name ->
+                when (val change = emptyFolders.rename(renamingEmptyFolder.key, name, real)) {
+                    is EmptyFolderChange.Refused -> Unit
+                    is EmptyFolderChange.Renamed -> {
+                        renameEmptyFolderOpen = false
+                        album = change.to.relativePath
+                        albumVolume = change.to.volumeName
+                        selectionResults.show("Renamed to ${change.to.name}")
+                    }
+                    else -> renameEmptyFolderOpen = false
+                }
+            },
+            onDismiss = { renameEmptyFolderOpen = false }
+        )
+    }
     // Samsung "Unfavourite": every selected item is already a favourite.
     val selectionForFavourite = batchSelection
     val selectionAllFavourite by produceState(false, selectionForFavourite) {
@@ -5182,7 +5247,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     if (pickerMode != null) {
         AlbumPickerScreen(
             title = if (pickerMode == AlbumTransferMode.COPY) "Copy to folder" else "Move to folder",
-            albums = pickerAlbumCards?.albums,
+            // #1855: empty folders made in Atlas are destinations too, first.
+            albums = pickerAlbumCards?.albums?.let { withEmptyFolders(it, emptyFolders.entries) },
             onPick = { picked ->
                 albumPicker = null
                 transferBatch(pickerMode,
@@ -5195,7 +5261,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             },
             nameProblem = { typed ->
                 val existing = pickerAlbumCards?.albums.orEmpty()
-                    .map { AlbumBucketKey(it.volumeName, it.relativePath) }
+                    .map { AlbumBucketKey(it.volumeName, it.relativePath) } + emptyFolders.entries.map { it.key }
                 albumNameProblem(typed, existing, MediaStore.VOLUME_EXTERNAL_PRIMARY)
                     ?.let(::albumNameProblemText)
             },
@@ -5507,7 +5573,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     timelineEnabled = true
                 }
             }
-            val canDeclutter = albumRoute != null &&
+            val canDeclutter = albumRoute != null && openEmptyFolder == null &&
                 albumRoute.relativePath.isNotBlank() &&
                 albumRoute.relativePath.endsWith('/') &&
                 selectedAlbum != null && !busy &&
@@ -5526,7 +5592,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
 
             // #1853: a physical folder page (not a list album or an Insights scope).
             val renameFolderKey = albumRoute?.takeIf {
-                photosControls && openListAlbum == null && folderRename != null &&
+                photosControls && openListAlbum == null && folderRename != null && openEmptyFolder == null &&
                     !it.relativePath.startsWith(INSIGHTS_ROUTE_PREFIX) && it.relativePath.endsWith('/')
             }?.let { AlbumBucketKey(it.volumeName, it.relativePath) }
             val renameFolderAvailability = rememberFolderRenameAvailability(renameFolderKey, hiddenKeys, publishedGallery.epoch)
@@ -5607,7 +5673,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             }
                         },
                         folderRename = renameFolderAvailability,
-                        onRenameFolder = { renameFolderKey?.let { folderRename?.open(it) } }
+                        onRenameFolder = { renameFolderKey?.let { folderRename?.open(it) } },
+                        emptyFolder = openEmptyFolder != null && openListAlbum == null,
+                        onRenameEmptyFolder = { renameEmptyFolderOpen = true },
+                        onDeleteEmptyFolder = {
+                            // Atlas's own list only: there is no file to delete.
+                            openEmptyFolder?.let { emptyFolders.delete(it.key) }
+                            closeAlbumRoute()
+                            selectionResults.show("Folder deleted")
+                        }
                     ) else emptyList(),
                     actions = {
                         if ((photosControls || personFilter != null) && !settingsOpen && !statusOpen) AtlasSearch(
@@ -6423,7 +6497,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         AtlasCollectionsSections(AtlasCollectionsSection.ALBUMS, onSelectCollectionsSection)
                         AtlasAlbumsScreen(
                             modifier = Modifier.weight(1f),
-                            albums = albums,
+                            // #1855: empty folders have no photos or videos, so only All lists them.
+                            albums = if (albumMediaFilter == AlbumMediaFilter.ALL)
+                                withEmptyFolders(albums, emptyFolders.entries) else albums,
                             sort = albumSort,
                             onSort = { choice ->
                                 if (choice == AlbumSort.CUSTOM && albumCustomOrder.isEmpty()) {
@@ -6469,12 +6545,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onRetry = { albumRetryEpoch++ },
                             onPinAlbum = { selected ->
                                 // The OS owns approval; a returned request is not confirmation.
-                                if (!AlbumShortcuts.requestPin(context, selected))
+                                if (emptyFolders.find(AlbumBucketKey(selected.volumeName, selected.relativePath)) != null)
+                                    selectionResults.show("Add a photo to this folder first")
+                                else if (!AlbumShortcuts.requestPin(context, selected))
                                     Toast.makeText(context, "Home screen shortcut unavailable",
                                         Toast.LENGTH_SHORT).show()
                             },
                             onChooseCover = { route ->
-                                if (!busy && !albumsPending &&
+                                if (emptyFolders.find(AlbumBucketKey(route.volumeName, route.relativePath)) != null) {
+                                    selectionResults.show("Add a photo to this folder first")
+                                } else if (!busy && !albumsPending &&
                                     currentCoverSourceOrNull() === media) {
                                     coverSession = AlbumCoverPageSession.start(
                                         media, publishedGallery.epoch, route)
@@ -6500,6 +6580,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 )
                             },
                             onNewAlbum = { newAlbumOpen = true },
+                            onNewFolder = if (Build.VERSION.SDK_INT >= 30) ({ newFolderOpen = true }) else null,
                             columnsMinSize = albumsHomeColumnsMinSize()
                         )
                     }

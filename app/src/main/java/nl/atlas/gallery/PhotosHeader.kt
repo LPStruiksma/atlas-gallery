@@ -60,7 +60,11 @@ internal fun photosHeaderMenu(
     onToggleTimeline: () -> Unit,
     onDeclutter: () -> Unit,
     folderRename: FolderRenameAvailability = FolderRenameAvailability.Absent,
-    onRenameFolder: () -> Unit = {}
+    onRenameFolder: () -> Unit = {},
+    /** #1855: an empty folder made in Atlas; Rename and Delete change only Atlas's own list. */
+    emptyFolder: Boolean = false,
+    onRenameEmptyFolder: () -> Unit = {},
+    onDeleteEmptyFolder: () -> Unit = {}
 ): List<AtlasHeaderMenuItem> = buildList {
     add(AtlasHeaderMenuItem("Timeline & dates", "atlas-timeline-toggle",
         checked = timelineSelected, onClick = onToggleTimeline))
@@ -73,6 +77,10 @@ internal fun photosHeaderMenu(
         is FolderRenameAvailability.Unavailable -> add(AtlasHeaderMenuItem("Rename folder",
             "atlas-folder-rename", enabled = false, subtitle = folderRename.reason, onClick = {}))
         FolderRenameAvailability.Absent -> Unit
+    }
+    if (emptyFolder) {
+        add(AtlasHeaderMenuItem("Rename folder", "atlas-folder-rename", onClick = onRenameEmptyFolder))
+        add(AtlasHeaderMenuItem("Delete folder", "atlas-empty-folder-delete", onClick = onDeleteEmptyFolder))
     }
 }
 
