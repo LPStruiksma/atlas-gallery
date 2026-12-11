@@ -58,6 +58,12 @@ class FalCatalog(
     @Synchronized fun list(refresh: Boolean = false): List<FalListing> {
         val file = File(dir, LIST_FILE)
         if (!refresh) cachedList(file, fresh = true)?.let { return it }
+        return fetchList() ?: cachedList(file, fresh = false) ?: builtIns()
+    }
+
+    /** A complete live list, written to the cache; null (with the raw reason logged) when it cannot be had. */
+    private fun fetchList(): List<FalListing>? {
+        val file = File(dir, LIST_FILE)
         return try {
             val all = ArrayList<FalListing>()
             var cursor: String? = null
@@ -88,7 +94,7 @@ class FalCatalog(
             all.distinctBy { it.endpoint }
         } catch (e: Exception) {
             diagnostics("live model list failed: ${e.javaClass.name}: ${e.message}")
-            cachedList(file, fresh = false) ?: builtIns()
+            null
         }
     }
 
@@ -104,6 +110,12 @@ class FalCatalog(
             else FalResolution.Found(builtIn)
         }
         if (!ENDPOINT.matches(endpoint)) return FalResolution.Unavailable("Not a fal endpoint id: $endpoint")
+        // An authoritative complete list (today's cache, or a live fetch) outranks any cached
+        // description: a model fal dropped is never offered for a billable edit. Offline, with
+        // no such list, the cached description still works.
+        val authoritative = cachedList(File(dir, LIST_FILE), fresh = true) ?: fetchList()
+        if (authoritative != null && authoritative.none { it.endpoint == endpoint })
+            return FalResolution.Unavailable("fal no longer lists $endpoint").also { diagnostics(it.reason) }
         val file = File(dir, SCHEMA_PREFIX + endpoint.replace('/', '_') + ".json")
         val fresh = file.isFile && now() - file.lastModified() in 0 until CACHE_MS
         val body = if (fresh) file.readText() else try {

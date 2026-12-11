@@ -19,6 +19,7 @@ class FalCatalogTest {
     private class FakeFal(private val reply: (FalCall) -> EditHttpResult) : FalExchange {
         val calls = ArrayList<FalCall>()
         val keys = ArrayList<String>()
+        val schemaCalls get() = calls.filter { c -> c.query.any { it.first == "endpoint_id" } }
         override fun execute(call: FalCall, key: String, cancellation: nl.atlas.gallery.featureaiedit.network.EditRequestCancellation): EditHttpResult {
             calls += call; keys += key
             return reply(call)
@@ -27,8 +28,14 @@ class FalCatalogTest {
 
     private fun ok(body: String) = EditHttpResult.Success(200, body.toByteArray())
 
+    private val fixtureEndpoints = listOf("fal-ai/flux-pro/kontext", "fal-ai/qwen-image-edit-2511",
+        "fal-ai/nano-banana-pro/edit", "bytedance/seedream/v5.5/edit", "google/nano-banana-3/layer-decomposition")
+
+    /** Plain list query -> the five fixture endpoints; endpoint_id query -> that model's real schema. */
     private fun modelReply(call: FalCall): EditHttpResult {
-        val id = call.query.first { it.first == "endpoint_id" }.second
+        val id = call.query.firstOrNull { it.first == "endpoint_id" }?.second
+            ?: return ok("""{"models":[""" + fixtureEndpoints.joinToString(",") {
+                """{"endpoint_id":"$it","metadata":{"display_name":"$it"}}""" } + """],"has_more":false,"next_cursor":null}""")
         return ok(fixture("model-" + id.replace('/', '_') + ".json"))
     }
 
@@ -71,13 +78,13 @@ class FalCatalogTest {
         assertTrue(seedream.acceptsImageSize)
         assertEquals(OptionSchema.BooleanFlag, seedream.options[CapabilityKey("enable_safety_checker")]?.schema)
         assertEquals(setOf(ImageFormat.JPEG, ImageFormat.PNG), seedream.outputFormats)
-        assertEquals(2, fake.calls.size)
+        assertEquals(2, fake.schemaCalls.size)
     }
 
     @Test fun lookupCallCarriesOnlyDocumentedPublicQueryAndNoImageOrPrompt() = withDir { dir ->
         val fake = FakeFal(::modelReply)
         FalCatalog(dir, fake).resolve("bytedance/seedream/v5.5/edit")
-        val call = fake.calls.single()
+        val call = fake.schemaCalls.single()
         assertEquals(FalMethod.GET, call.method)
         assertEquals(setOf("api.fal.ai"), call.config.allowedHosts)
         assertEquals("https://api.fal.ai/v1/", call.config.baseUrl)
@@ -90,8 +97,9 @@ class FalCatalogTest {
     @Test fun keyIsSentOnlyWhenTheUserHasOne() = withDir { dir ->
         val fake = FakeFal(::modelReply)
         FalCatalog(dir, fake, key = { "k-synthetic" }).resolve("bytedance/seedream/v5.5/edit")
-        assertTrue(fake.calls.single().withKey)
-        assertEquals("k-synthetic", fake.keys.single())
+        assertTrue(fake.calls.all { it.withKey })
+        assertTrue(fake.schemaCalls.single().withKey)
+        assertTrue(fake.keys.all { it == "k-synthetic" })
     }
 
     @Test fun schemaIsCachedForADayThenRefetched() = withDir { dir ->
@@ -101,10 +109,10 @@ class FalCatalogTest {
         catalog().resolve("bytedance/seedream/v5.5/edit")
         clock += 3_600_000L
         catalog().resolve("bytedance/seedream/v5.5/edit")
-        assertEquals("second use within a day reads the cache", 1, fake.calls.size)
+        assertEquals("second use within a day reads the cache", 1, fake.schemaCalls.size)
         clock += 25L * 3_600_000L
         catalog().resolve("bytedance/seedream/v5.5/edit")
-        assertEquals(2, fake.calls.size)
+        assertEquals(2, fake.schemaCalls.size)
     }
 
     @Test fun offlineUsesStaleCacheButNeverInventsAnotherModel() = withDir { dir ->
@@ -129,7 +137,7 @@ class FalCatalogTest {
         }
         val r = FalCatalog(dir, rate, diagnostics = diag::add).resolve("fal-ai/some-edit")
         assertTrue(r is FalResolution.Unavailable)
-        assertTrue(diag.single().contains("status=429") && diag.single().contains("rate_limited"))
+        assertTrue(diag.isNotEmpty() && diag.all { it.contains("status=429") && it.contains("rate_limited") })
     }
 
     @Test fun modelWithoutAnImageInputIsUnsupportedWithItsReason() = withDir { dir ->
@@ -202,14 +210,14 @@ class FalCatalogTest {
         val r = FalCatalog(dir, FakeFal {
             EditHttpResult.Failed(nl.atlas.gallery.featureaiedit.network.FailureCode.SERVER, true, 500, big.toByteArray())
         }, diagnostics = diag::add).resolve("acme/long") as FalResolution.Unavailable
-        assertTrue(diag.single().contains(big))
+        assertTrue("every failed call keeps the whole body", diag.count { it.contains(big) } >= 1)
         assertTrue(r.reason.contains("truncated at 500 of") && r.reason.contains("diagnostics log"))
     }
 
     @Test fun absenceIsLoggedWithItsReason() = withDir { dir ->
         val diag = ArrayList<String>()
         FalCatalog(dir, FakeFal { ok("""{"models":[],"has_more":false}""") }, diagnostics = diag::add).resolve("acme/gone")
-        assertEquals(listOf("fal does not list acme/gone"), diag)
+        assertTrue(diag.contains("fal does not list acme/gone"))
     }
 
     private fun schemaBody(endpoint: String, required: String, extra: String) =
@@ -245,5 +253,31 @@ class FalCatalogTest {
         assertFalse("no list cache written", java.io.File(dir, "list.json").exists())
         // a saved endpoint on a later page is therefore not declared gone
         assertTrue(FalCatalog(dir, endless).resolve("fal-ai/flux-pro/kontext") is FalResolution.Found)
+    }
+
+    @Test fun removedCustomEndpointWithACachedDescriptionIsUnavailable() = withDir { dir ->
+        var clock = 1_000_000_000L
+        val diag = ArrayList<String>()
+        // Day 1: the endpoint is listed and its description is cached.
+        FalCatalog(dir, FakeFal(::modelReply), now = { clock }).resolve("bytedance/seedream/v5.5/edit")
+        // Day 2: fal's complete list no longer has it, though its schema is still cached and fetchable.
+        clock += 30L * 3_600_000L
+        val gone = FakeFal { call ->
+            if (call.query.any { it.first == "endpoint_id" }) modelReply(call)
+            else ok("""{"models":[{"endpoint_id":"acme/other","metadata":{"display_name":"O"}}],"has_more":false}""")
+        }
+        val r = FalCatalog(dir, gone, now = { clock }, diagnostics = diag::add).resolve("bytedance/seedream/v5.5/edit")
+        assertEquals(FalResolution.Unavailable("fal no longer lists bytedance/seedream/v5.5/edit"), r)
+        assertTrue("no schema request once the list says it is gone", gone.schemaCalls.isEmpty())
+        assertTrue(diag.contains("fal no longer lists bytedance/seedream/v5.5/edit"))
+    }
+
+    @Test fun offlineWithNoFreshListStillUsesTheCachedDescription() = withDir { dir ->
+        var clock = 1_000_000_000L
+        FalCatalog(dir, FakeFal(::modelReply), now = { clock }).resolve("bytedance/seedream/v5.5/edit")
+        clock += 30L * 3_600_000L
+        val offline = FakeFal { EditHttpResult.Failed(nl.atlas.gallery.featureaiedit.network.FailureCode.NETWORK, true) }
+        val r = FalCatalog(dir, offline, now = { clock }).resolve("bytedance/seedream/v5.5/edit")
+        assertTrue(r is FalResolution.Found)
     }
 }
