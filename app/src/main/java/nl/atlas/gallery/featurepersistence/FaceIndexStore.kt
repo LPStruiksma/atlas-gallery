@@ -37,7 +37,12 @@ import nl.atlas.gallery.featureface.search.PersonMatchInputs
  * featureface branch. I supplies the trivial FaceScanIndexPort adapter after
  * both branches are integrated. ALL calls belong on one background IO worker.
  */
-data class IndexedMedia(val key: String, val revision: String)
+/**
+ * [contentSig] (#1765) is a digest of the content-oriented source fields only
+ * (no MediaStore generation), null when the provider metadata is incomplete.
+ * Equal signatures at a changed [revision] mean a metadata-only write.
+ */
+data class IndexedMedia(val key: String, val revision: String, val contentSig: String? = null)
 data class IndexedFaceBox(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     init {
         require(listOf(left, top, right, bottom).all { it.isFinite() && it in 0f..1f })
@@ -467,6 +472,10 @@ class FaceIndexStore(
         // current for it); NULL sorts last, after every dated row.
         if (!has("catalog", "taken_ms")) db.execSQL("ALTER TABLE catalog ADD COLUMN $TAKEN_MS_COLUMN")
         if (!has("stage", "taken_ms")) db.execSQL("ALTER TABLE stage ADD COLUMN $TAKEN_MS_COLUMN")
+        // #1765: additive and nullable. NULL = not verified yet (a pre-existing
+        // row); commitSnapshot fills it only when the old revision still matches.
+        if (!has("catalog", "content_sig")) db.execSQL("ALTER TABLE catalog ADD COLUMN content_sig TEXT")
+        if (!has("stage", "content_sig")) db.execSQL("ALTER TABLE stage ADD COLUMN content_sig TEXT")
         db.execSQL("""CREATE INDEX IF NOT EXISTS catalog_newest
             ON catalog(state, taken_ms DESC, media_key)""")
         check(has("catalog", "taken_ms") && has("stage", "taken_ms")) {
@@ -1142,6 +1151,10 @@ class FaceIndexStore(
             !media.key.contains("/storage/emulated/")) { "Media identity must not be a raw file path" }
         require(media.revision.isNotBlank() && media.revision.length <= 256 &&
             '\u0000' !in media.revision) { "Missing or invalid source revision" }
+        require(media.contentSig == null || (media.contentSig.isNotBlank() &&
+            media.contentSig.length <= 256 && '\u0000' !in media.contentSig)) {
+            "Invalid content signature"
+        }
     }
     private fun currentEpoch(db: SQLiteDatabase): String? =
         db.also { meteredStatements++ }.rawQuery("SELECT active_epoch FROM control WHERE singleton=1", null).use {
@@ -1278,6 +1291,7 @@ class FaceIndexStore(
                 for ((index, media) in rows.withIndex()) {
                     val values = ContentValues().apply {
                         put("media_key", media.key); put("revision", media.revision)
+                        put("content_sig", media.contentSig)
                         if (takenAtMillis != null) put("taken_ms", takenAtMillis[index])
                     }
                     if (db.insertWithOnConflict("stage", null, values,
@@ -1317,6 +1331,7 @@ class FaceIndexStore(
             val priorModel = db.rawQuery(
                 "SELECT embedder_version FROM control WHERE singleton=1", null
             ).use { c -> check(c.moveToFirst()); c.getString(0) }
+            carryMetadataOnlyRevisions(db)
             // #543: rows the pruning statements below change. Their cascades
             // (embeddings, memberships, facts) always come with a counted
             // parent row, so zero means membership is exactly as published.
@@ -1350,6 +1365,7 @@ class FaceIndexStore(
             // Changed media or detector invalidates all prior boxes/review decisions.
             db.execSQL("""UPDATE catalog SET
                 revision=(SELECT revision FROM stage WHERE stage.media_key=catalog.media_key),
+                content_sig=(SELECT content_sig FROM stage WHERE stage.media_key=catalog.media_key),
                 detector_version=?, state='queued', attempts=0, skip_reason=NULL,
                 lease=NULL, lease_epoch=NULL, lease_deadline=NULL
                 WHERE EXISTS (SELECT 1 FROM stage WHERE stage.media_key=catalog.media_key)
@@ -1371,8 +1387,8 @@ class FaceIndexStore(
             db.execSQL("""UPDATE catalog SET state='queued',
                 attempts=MAX(0, attempts-1),
                 lease=NULL, lease_epoch=NULL, lease_deadline=NULL WHERE state='running'""")
-            db.execSQL("""INSERT INTO catalog(media_key,revision,detector_version,state,taken_ms)
-                SELECT s.media_key,s.revision,?,'queued',s.taken_ms FROM stage s
+            db.execSQL("""INSERT INTO catalog(media_key,revision,detector_version,state,taken_ms,content_sig)
+                SELECT s.media_key,s.revision,?,'queued',s.taken_ms,s.content_sig FROM stage s
                 WHERE NOT EXISTS(SELECT 1 FROM catalog c WHERE c.media_key=s.media_key)""",
                 arrayOf(detectorVersion))
             // #508: keep the newest-first order current; only changed rows are written.
@@ -1432,6 +1448,55 @@ class FaceIndexStore(
                 detector_version=?, embedder_version=?, staged_count=0 WHERE singleton=1""",
                 arrayOf(epoch,detectorVersion,embedderVersion))
         }
+    }
+
+    /**
+     * #1765: a favourite, rename or move rewrites the MediaStore row and so
+     * its generation, which the opaque [IndexedMedia.revision] includes. When
+     * the stored and the staged content signatures are equal (size, modified
+     * second, dimensions, orientation, editor revision all unchanged) the
+     * pixels are treated as unchanged: every row that carries the old revision
+     * moves to the new one in this same transaction, so faces, memberships and
+     * owner decisions stay. A real edit changes a content field, so it does
+     * not match and is invalidated below as before. A row without a stored
+     * signature (written by an older build) never carries; it gets its
+     * signature only while its revision still matches, which verifies it.
+     */
+    private fun carryMetadataOnlyRevisions(db: SQLiteDatabase) {
+        val carried = """c.content_sig IS NOT NULL AND c.content_sig=s.content_sig
+            AND c.revision!=s.revision"""
+        db.execSQL("""UPDATE embeddings SET source_revision=(
+                SELECT s.revision FROM faces f JOIN catalog c ON c.media_key=f.media_key
+                JOIN stage s ON s.media_key=c.media_key
+                WHERE f.face_uid=embeddings.face_uid AND $carried)
+            WHERE face_uid IN (SELECT f.face_uid FROM faces f
+                JOIN catalog c ON c.media_key=f.media_key
+                JOIN stage s ON s.media_key=c.media_key
+                WHERE $carried AND embeddings.source_revision=c.revision)""")
+        db.execSQL("""UPDATE people_model_carry SET revision=(
+                SELECT s.revision FROM catalog c JOIN stage s ON s.media_key=c.media_key
+                WHERE c.media_key=people_model_carry.media_key AND $carried)
+            WHERE EXISTS (SELECT 1 FROM catalog c JOIN stage s ON s.media_key=c.media_key
+                WHERE c.media_key=people_model_carry.media_key AND $carried
+                AND people_model_carry.revision=c.revision)""")
+        db.execSQL("""UPDATE people_cover_override SET source_revision=(
+                SELECT s.revision FROM catalog c JOIN stage s ON s.media_key=c.media_key
+                WHERE c.media_key=people_cover_override.media_key AND $carried)
+            WHERE EXISTS (SELECT 1 FROM catalog c JOIN stage s ON s.media_key=c.media_key
+                WHERE c.media_key=people_cover_override.media_key AND $carried
+                AND people_cover_override.source_revision=c.revision)""")
+        db.execSQL("""UPDATE catalog SET revision=(
+                SELECT s.revision FROM stage s WHERE s.media_key=catalog.media_key)
+            WHERE content_sig IS NOT NULL AND EXISTS (SELECT 1 FROM stage s
+                WHERE s.media_key=catalog.media_key
+                AND s.content_sig=catalog.content_sig AND s.revision!=catalog.revision)""")
+        // Verified unchanged (same revision): record the signature so the
+        // next metadata-only write can carry. This is the v1 -> sig upgrade.
+        db.execSQL("""UPDATE catalog SET content_sig=(
+                SELECT s.content_sig FROM stage s WHERE s.media_key=catalog.media_key)
+            WHERE content_sig IS NULL AND EXISTS (SELECT 1 FROM stage s
+                WHERE s.media_key=catalog.media_key AND s.revision=catalog.revision
+                AND s.content_sig IS NOT NULL)""")
     }
 
     /** Call once after taking exclusive worker ownership on process restart. */
