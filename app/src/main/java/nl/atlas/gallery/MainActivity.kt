@@ -5642,9 +5642,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 }
                             }
                         )
-                        if (photosControls && !settingsOpen) PhotosSortAction(
+                    },
+                    // SORT-UI #1797: sort is the order line under the title, not a sheet.
+                    orderLine = if (photosControls && !settingsOpen) ({
+                        PhotosOrderLine(
                             sort = sort, onSort = { updatePicturesSort(it) }, onShuffle = { randomSeed++ })
-                    }
+                    }) else null
                 )
             }
             // #514/#506: on the Photos grid the header is drawn over the grid and

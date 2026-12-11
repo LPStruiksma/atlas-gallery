@@ -186,6 +186,8 @@ class SameSpotService(
     val revision: StateFlow<Long> = _revision
     private var fill: Job? = null
     private var filledFor: List<MediaRecord>? = null
+    /** The newest library asked for by [prepareIfIdle] while a fill was running. */
+    private var queued: List<MediaRecord>? = null
 
     /** Starts (or keeps) reading positions for [library]. Cheap to call often. */
     @Synchronized fun prepare(library: List<MediaRecord>) {
@@ -194,6 +196,7 @@ class SameSpotService(
         if (filledFor === library && fill?.isCompleted == true) return
         fill?.cancel()
         filledFor = library
+        if (queued === library) queued = null
         fill = scope.launch {
             index.load()
             var sinceBump = 0
@@ -216,7 +219,36 @@ class SameSpotService(
             }
             index.save()
             _revision.value = _revision.value + 1
+            startQueued()
         }
+    }
+
+    /** After a fill finishes, read the library that was asked for meanwhile. */
+    @Synchronized private fun startQueued() {
+        val next = queued ?: return
+        queued = null
+        if (next !== filledFor) prepare(next)
+    }
+
+    /**
+     * TRIP-ROUTE (#1786): start reading positions for [library] unless a fill
+     * is already running, so Stories never restarts the viewer's fill; then the
+     * newest such library is read when that fill completes.
+     */
+    @Synchronized fun prepareIfIdle(library: List<MediaRecord>) {
+        if (fill?.isActive == true) {
+            // Kept, newest wins, and read once the running fill completes.
+            if (library !== filledFor) queued = library
+            return
+        }
+        prepare(library)
+    }
+
+    /** The known position of [record], or null when unknown, not read yet or access is lost. Any thread. */
+    fun knownLocation(record: MediaRecord): SameSpotCoordinate? {
+        if (record.isVideo) return null
+        index.load()
+        return (index.lookup(record) as? PhotoLocationRead.Located)?.coordinate
     }
 
     /** Earlier visits for [current], or null. Call from a coroutine; runs on IO. */
@@ -255,6 +287,7 @@ class SameSpotService(
         fill?.cancel()
         fill = null
         filledFor = null
+        queued = null
         index.clear()
     }
 
@@ -262,12 +295,20 @@ class SameSpotService(
         private const val FILL_BATCH = 400
         fun identityOf(record: MediaRecord): String = "${record.name}|${record.sizeBytes}|${record.takenAtMillis}"
 
-        fun create(context: Context): SameSpotService {
-            val app = context.applicationContext
-            return SameSpotService(
-                ExifPhotoLocationReader(app),
-                PhotoLocationIndex(File(app.noBackupFilesDir, "same-spot/locations.bin")),
-                hasAccess = { hasMediaLocationAccess(app) })
+        @Volatile private var shared: SameSpotService? = null
+
+        /**
+         * The process-wide service. One index file has one writer: the viewer
+         * (SAME-SPOT #1774) and Stories trips (TRIP-ROUTE #1786) share it.
+         */
+        fun create(context: Context): SameSpotService = shared ?: synchronized(this) {
+            shared ?: run {
+                val app = context.applicationContext
+                SameSpotService(
+                    ExifPhotoLocationReader(app),
+                    PhotoLocationIndex(File(app.noBackupFilesDir, "same-spot/locations.bin")),
+                    hasAccess = { hasMediaLocationAccess(app) })
+            }.also { shared = it }
         }
     }
 }
