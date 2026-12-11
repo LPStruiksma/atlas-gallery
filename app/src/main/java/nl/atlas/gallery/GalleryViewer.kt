@@ -207,6 +207,8 @@ fun GalleryViewer(
     sameSpot: ViewerSameSpot? = null,
     /** SAME-SPOT (#1774): a quiet two-line label beside Back ("Same spot", "August 2019"). */
     topLabel: ((MediaRecord) -> Pair<String, String>?)? = null,
+    /** TIPS-1 (#1650): a real, completed viewer gesture; the tip store never infers one. */
+    onGesturePerformed: ((GestureTips.Kind) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -219,7 +221,8 @@ fun GalleryViewer(
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
-            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, sameSpot, topLabel, onBack)
+            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, sameSpot, topLabel,
+            onGesturePerformed, onBack)
     }
 }
 
@@ -253,6 +256,7 @@ private fun GalleryViewerSnapshot(
     onOpenDetailsDay: ((MediaRecord) -> Unit)?,
     sameSpot: ViewerSameSpot?,
     topLabel: ((MediaRecord) -> Pair<String, String>?)?,
+    onGesturePerformed: ((GestureTips.Kind) -> Unit)?,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -323,6 +327,10 @@ private fun GalleryViewerSnapshot(
     // off composition on first settled video landing and released on close or ON_STOP.
     // VIDEO-V2 (#961): links the bound player to the filmstrip scrubber.
     val videoScrubBridge = remember(CatalogSourceKey(items)) { ViewerVideoScrubBridge() }
+    val latestGesturePerformed by rememberUpdatedState(onGesturePerformed)
+    SideEffect {
+        videoScrubBridge.onScrubMoved = { latestGesturePerformed?.invoke(GestureTips.Kind.VIDEO_SCRUB) }
+    }
     val frameSaveScope = rememberCoroutineScope()
     var frameSaveBusy by remember { mutableStateOf(false) }
     // VIDEO-V3 (#961): Save frame. Off main; the full reason on failure.
@@ -774,6 +782,12 @@ private fun GalleryViewerSnapshot(
             if (!open) detailsShownMedia = null
         }
     }
+    /** TIPS-1 (#1650): a drag that really lands open counts as the swipe-up gesture. */
+    fun settleDetailsByDrag(open: Boolean, velocityPerSecond: Float) {
+        val wasOpen = detailsShownMedia != null && detailsProgress.floatValue >= 1f
+        settleDetails(open, velocityPerSecond)
+        if (open && !wasOpen && access.details) onGesturePerformed?.invoke(GestureTips.Kind.VIEWER_DETAILS)
+    }
     fun openDetails() {
         if (!access.details) return
         detailsShownMedia = items[viewerVisibleActionIndex(scrubOverlayState.value,
@@ -814,7 +828,7 @@ private fun GalleryViewerSnapshot(
                 val p = detailsProgress.floatValue
                 val panel = detailsPanelPx()
                 if (p >= 1f || panel <= 0f) return Velocity.Zero
-                settleDetails(viewerDetailsSettleOpen(p, -available.y, panel, detailsFlingPx),
+                settleDetailsByDrag(viewerDetailsSettleOpen(p, -available.y, panel, detailsFlingPx),
                     -available.y / panel)
                 return available
             }
@@ -825,6 +839,7 @@ private fun GalleryViewerSnapshot(
                 flingThresholdPx, currentZoom.floatValue, gateOpen)) {
             recordGestureFrame(viewerDownExitPose(dragOffset.floatValue,
                 viewerHeightPx.intValue.toFloat()))
+            onGesturePerformed?.invoke(GestureTips.Kind.VIEWER_CLOSE)
             returnToGallery()
         } else {
             // Once owned by dismissal, reversing is cancellation, never Details.
@@ -975,7 +990,7 @@ private fun GalleryViewerSnapshot(
                         if (released && tracking && detailsGesture) {
                             val velocityUp = -tracker.calculateVelocity().y
                             val panel = viewerDetailsPanelPx(size.height.toFloat())
-                            settleDetails(viewerDetailsSettleOpen(detailsProgress.floatValue,
+                            settleDetailsByDrag(viewerDetailsSettleOpen(detailsProgress.floatValue,
                                 velocityUp, panel, detailsFlingPx),
                                 if (panel > 0f) velocityUp / panel else 0f)
                         } else if (released && tracking) {
@@ -1079,6 +1094,9 @@ private fun GalleryViewerSnapshot(
                     quickScale = quickScaleOwner,
                     onZoomChanged = { level ->
                         if (focused) currentZoom.floatValue = level
+                    },
+                    onZoomGesturePerformed = {
+                        if (focused) onGesturePerformed?.invoke(GestureTips.Kind.VIEWER_ZOOM)
                     },
                     onToggleChrome = {
                         if (detailsShownMedia != null) settleDetails(false)
@@ -1976,6 +1994,7 @@ private fun PhotoPage(
     takeDragExitPose: () -> ViewerPinchExitPose?,
     focusedPinchExitPose: MutableState<ViewerPinchExitPose>?,
     focusedReturnSize: MutableState<IntSize>?,
+    onZoomGesturePerformed: (() -> Unit)? = null,
     onEdgePageRequested: (Int) -> Unit,
     onPreviewReady: (() -> Unit)?,
     openingPage: Boolean = false,
@@ -1987,6 +2006,7 @@ private fun PhotoPage(
     // Gesture loops below are deliberately NOT restarted by recomposition,
     // so they must call the latest callbacks rather than captured ones.
     val latestZoomChanged by rememberUpdatedState(onZoomChanged)
+    val latestZoomGesturePerformed by rememberUpdatedState(onZoomGesturePerformed)
     val latestToggleChrome by rememberUpdatedState(onToggleChrome)
     val latestCanPinchDismiss by rememberUpdatedState(canPinchDismiss)
     val latestPinchDismiss by rememberUpdatedState(onPinchDismiss)
@@ -2278,6 +2298,7 @@ private fun PhotoPage(
                                 val to = viewerDoubleTapZoom(from, tap.x, tap.y,
                                     viewport.width, viewport.height,
                                     decodedSize.width, decodedSize.height)
+                                if (to != from) latestZoomGesturePerformed?.invoke()
                                 if (to == from || AtlasMotion.animationsDisabled(context)) {
                                     // Reduced motion: cut straight to the end pose.
                                     zoomPose = to
