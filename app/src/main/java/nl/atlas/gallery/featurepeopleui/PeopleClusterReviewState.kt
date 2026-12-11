@@ -445,7 +445,6 @@ fun reviewPeopleCluster(
                 }
             }
             if (sourceMembers != selected) return null
-
             val owners = prior.confirmed.filterKeys { it in selected }
             val kept = plan.keptNames.associate { it.person to it.members.toSet() }
             if (kept.size != plan.keptNames.size || kept.keys.any { it !in names } ||
