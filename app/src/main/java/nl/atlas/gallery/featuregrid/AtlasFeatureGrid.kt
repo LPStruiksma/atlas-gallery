@@ -6,7 +6,6 @@ import android.content.Context
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -437,7 +436,7 @@ fun AtlasFeatureGrid(
                     .let { if (it == 0 && shiftFrom != shiftTo) AtlasMotion.PINCH_SETTLE_MIN_MS else it }
                 crossJob[0]?.cancel()
                 crossJob[0] = frameScope.launch {
-                    if (ms > 0) animate(0f, 1f, animationSpec = tween(ms, easing = AtlasMotion.SineInOut80)) { t, _ ->
+                    if (ms > 0) animate(0f, 1f, animationSpec = AtlasMotion.layout(ms)) { t, _ ->
                         crossPosition.floatValue = from + (to - from) * t
                         crossShift.value = androidx.compose.ui.geometry.lerp(shiftFrom, shiftTo, t)
                     }

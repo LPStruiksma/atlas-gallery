@@ -19,8 +19,6 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset
@@ -79,6 +77,7 @@ import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 import java.text.NumberFormat
+import nl.atlas.gallery.featuredesign.AtlasMotion
 
 /**
  * The populated Collections list has an independent saveable numeric anchor.
@@ -670,7 +669,7 @@ private fun AlbumGrid(
                 modifier = Modifier
                     .then(if (lifted) Modifier.zIndex(1f) else
                         Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null,
-                            placementSpec = tween(250, easing = FastOutSlowInEasing)))
+                            placementSpec = AtlasMotion.rigid(AtlasMotion.RIGID_LARGE_MS)))
                     .graphicsLayer {
                         if (lifted) {
                             // Read per frame only here (draw phase), never in composition.

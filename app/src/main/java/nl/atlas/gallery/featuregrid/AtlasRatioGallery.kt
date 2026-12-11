@@ -26,9 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
@@ -80,6 +78,7 @@ import androidx.compose.ui.semantics.selected
 import nl.atlas.gallery.featureorganization.DragSelectRange
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 import kotlin.coroutines.coroutineContext
+import nl.atlas.gallery.featuredesign.AtlasMotion
 
 /**
  * Original-proportion preview, deliberately independent of Lane M's unmerged record API.
@@ -340,9 +339,7 @@ fun AtlasRatioGallery(
             fun springBack() {
                 pinchJob[0]?.cancel()
                 pinchJob[0] = pinchScope.launch {
-                    animate(pinchZoom, 1f, animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow)) { v, _ -> pinchZoom = v }
+                    animate(pinchZoom, 1f, animationSpec = AtlasMotion.elastic()) { v, _ -> pinchZoom = v }
                     pinching = false
                 }
             }
@@ -362,6 +359,9 @@ fun AtlasRatioGallery(
                 return true
             }
             val currentStop = if (dayMode) checkNotNull(dayStop) else GalleryZoomStop.ORIGINAL
+            // A spread can only land somewhere when a larger day stop exists.
+            val largerStopExists = dayMode &&
+                GalleryZoomStop.entries.getOrNull(currentStop.ordinal - 1)?.isDayStop() == true
             // ---- #1912 day-stop cross pinch (FLOW-1 method on real-shape rows) ----
             fun liveScrollTop(): Long =
                 ready.scrollTopFor(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
@@ -414,7 +414,11 @@ fun AtlasRatioGallery(
             }
             fun dayAnchorNow(c: DayCrossPinch, v: Float): Rect {
                 val at = crossAnchorAt(dayCrossFrame(v), { dayRest(c, it) }, c.focus)
-                val overshoot = dayCrossOvershootScale(v)
+                // FEEL-1 (#1803): spreading past the largest level gives with
+                // resistance, then settles back; past MEDIUM the grid follows.
+                val overshoot = dayCrossOvershootScale(v).let {
+                    if (v < DAY_CROSS_FIRST) AtlasMotion.pinchPastEnd(it, canGrow = false, canShrink = true) else it
+                }
                 return if (overshoot == 1f) at else scaleRectAbout(at, c.focus, overshoot)
             }
             fun dayPose(c: DayCrossPinch, level: Int, v: Float): LayerPose =
@@ -467,8 +471,7 @@ fun AtlasRatioGallery(
                     nl.atlas.gallery.featuredesign.AtlasMotion.PINCH_SETTLE_MIN_MS)
                 pinchJob[0]?.cancel()
                 pinchJob[0] = pinchScope.launch {
-                    if (ms > 0) animate(0f, 1f, animationSpec = androidx.compose.animation.core.tween(ms,
-                        easing = nl.atlas.gallery.featuredesign.AtlasMotion.SineInOut80)) { t, _ ->
+                    if (ms > 0) animate(0f, 1f, animationSpec = AtlasMotion.layout(ms)) { t, _ ->
                         dayCrossPos.floatValue = from + (to - from) * t
                     }
                     dayCrossPos.floatValue = to
@@ -527,7 +530,10 @@ fun AtlasRatioGallery(
                     pinchJob[0]?.cancel()
                     pinching = true
                     pinchFocus = focus
-                    pinchZoom = zoom
+                    // FEEL-1 (#1803): past the largest level the rows give a
+                    // little with resistance (Elastic), then spring back.
+                    pinchZoom = AtlasMotion.pinchPastEnd(zoom, canGrow = largerStopExists,
+                        canShrink = true)
                 }, onCancelled = { springBack() }) { next, focus ->
                     if (dayMode && next.isDayStop()) {
                         changeDayStop(next, focus.x, focus.y)

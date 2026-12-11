@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -227,11 +226,11 @@ internal fun SharedPhotoMotionLayer(
         if (exiting) {
             if (!exitDisabled) {
                 progress.animateTo(0f,
-                    tween(AtlasMotion.SHARED_ELEMENT_MS, easing = AtlasMotion.SineInOut70))
+                    AtlasMotion.rigid(AtlasMotion.SHARED_ELEMENT_MS))
             }
             currentOnExit.value()
         } else if (animated) {
-            progress.animateTo(1f, tween(AtlasMotion.SHARED_ELEMENT_MS, easing = AtlasMotion.SineInOut70))
+            progress.animateTo(1f, AtlasMotion.rigid(AtlasMotion.SHARED_ELEMENT_MS))
         }
     }
 
