@@ -1,0 +1,5 @@
+# #1808 NAV-1: Collections album lights Collections; Whole library and Back return to the album (real MainActivity).
+nav-1808-collections-album
+nav-1808-whole-library
+nav-1808-back-to-album
+nav-1808-back-to-album-recreated

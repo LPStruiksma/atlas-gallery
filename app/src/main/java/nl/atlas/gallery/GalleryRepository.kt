@@ -487,6 +487,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     // Configuration-change only: neither the person key nor name is copied to
     // saved instance state, preferences or process-death restoration.
     internal val nativePersonAlbumState = mutableStateOf<NativePersonAlbumRequest?>(null)
+    // NAV-1 (#1808): jumps between places, same configuration-only lifetime.
+    internal val placeHistoryState = mutableStateOf<PlaceHistory>(emptyList())
     // Pending photo/album selection only survives configuration changes; never Bundle saves.
     internal val pendingSelectionRotationState = mutableStateOf<SelectionRotationState?>(null)
     // Person selections share that configuration-only lifetime, never Android saved state.

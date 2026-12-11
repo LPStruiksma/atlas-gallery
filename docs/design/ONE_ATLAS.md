@@ -66,6 +66,7 @@ See the vocabulary table in section 3. Worst cases: five names for the face scan
 - **Messages:** one snackbar above the slab, with Undo when one exists. No toasts, no top-of-screen lines.
 - **Empty, error, loading:** `AtlasEmptyState` and the held-sphere line only.
 - **Gestures:** every hold, pinch or swipe has a visible button or menu twin.
+- **Back:** one way back through the whole app (NAV-1 #1808, Samsung's one location stack). A jump to another place (a person from Details or from face results, Whole library from an album, a person page or Declutter, a face result's person) returns to where you were, with what you had open. Back on a top-level place goes to Pictures; Back on Pictures closes Atlas. A tap on the slab starts that place over at its root. The slab lights the place the page belongs to (an album opened from Collections lights Collections).
 - **Settings rows:** four kinds only. Go somewhere (chevron). Switch. Choose (shows the choice, opens a sheet). Do it now (lapis label). Status goes in the second line, never as a tappable value.
 
 ### Vocabulary

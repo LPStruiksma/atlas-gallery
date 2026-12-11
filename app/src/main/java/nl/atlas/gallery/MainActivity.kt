@@ -2289,6 +2289,69 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var overviewQuery by remember { mutableStateOf("") }
     var overviewScope by remember { mutableStateOf(AtlasSearchScope.THIS_SCREEN) }
 
+    // NAV-1 (#1808): one history of jumps between places (PlaceHistory.kt).
+    var placeHistory by remember(vm) { vm.placeHistoryState }
+    fun currentPlace() = SavedPlace(
+        tab = tab, collectionsLandingOpen = collectionsLandingOpen, storiesOpen = storiesOpen,
+        photoDnaOpen = photoDnaOpen, hideAlbumsOpen = hideAlbumsOpen, album = album,
+        albumVolume = albumVolume, albumReturnToAlbums = albumReturnToAlbums,
+        insightsReturn = insightsReturn, personFilter = personFilter,
+        personOpening = nativePersonAlbum?.opening, hiddenPeopleOpen = hiddenPeopleOpen,
+        needsSplittingOpen = needsSplittingOpen, hiddenNeedsSplittingOpen = hiddenNeedsSplittingOpen,
+        peopleReviewOpen = peopleReviewOpen)
+    /** Nothing is open above the page: Back belongs to the page or to the history. */
+    fun onBarePage() = viewerUri == null && detailsLayers.isEmpty() && batchSelection == null &&
+        !statusOpen && !settingsOpen && !insightsOpen && coverSession == null &&
+        declutterFolder == null && faceStep == null && similarStep == null
+    /** Records a jump away from the place shown now; call before changing the route. */
+    fun jumpFromHere(extras: OriginExtras = OriginExtras()) {
+        placeHistory = placeHistory.pushJump(currentPlace(),
+            extras.copy(person = extras.person ?: nativePersonAlbum))
+    }
+    fun forgetPlaceHistory() {
+        // Sessions kept for a return are released with it.
+        if (placeHistory.any { it.extras?.face != null } && faceStep == null) faceSession.clear()
+        if (placeHistory.any { it.extras?.similar != null } && similarStep == null) similarSession.clear()
+        placeHistory = emptyList()
+    }
+    /** Back on the place the newest jump landed on: return to its origin. */
+    fun backToJumpOrigin(): Boolean {
+        if (!onBarePage()) return false
+        val (jump, rest) = placeHistory.backFrom(currentPlace()) ?: return false
+        placeHistory = rest
+        val o = jump.origin
+        tab = o.tab; collectionsLandingOpen = o.collectionsLandingOpen; storiesOpen = o.storiesOpen
+        photoDnaOpen = o.photoDnaOpen; hideAlbumsOpen = o.hideAlbumsOpen
+        album = o.album; albumVolume = o.albumVolume; albumReturnToAlbums = o.albumReturnToAlbums
+        insightsReturn = o.insightsReturn; personFilter = o.personFilter
+        nativePersonAlbum = jump.extras?.person?.takeIf { it.opening == o.personOpening }
+        hiddenPeopleOpen = o.hiddenPeopleOpen; needsSplittingOpen = o.needsSplittingOpen
+        hiddenNeedsSplittingOpen = o.hiddenNeedsSplittingOpen; peopleReviewOpen = o.peopleReviewOpen
+        jump.extras?.face?.let { faceOrigin = it.origin; faceStep = it.step }
+        jump.extras?.similar?.let { similarOrigin = it.origin; similarStep = it.step }
+        jump.extras?.declutter?.let { d ->
+            declutterSource = d.source; declutterItems = d.items; declutterSourceKind = d.sourceKind
+            declutterSourceId = d.sourceId; declutterSourceFilter = d.sourceFilter
+            declutterSourceSort = d.sourceSort; declutterPersistentScope = d.persistentScope
+            declutterFolder = d.folder
+        }
+        return true
+    }
+    /** NAV-1: leave face results for another place, keeping them for Back. */
+    fun leaveFaceResults() {
+        val step = faceStep
+        if (step == null) { closeFaceSearch(); return }
+        jumpFromHere(OriginExtras(face = FaceReturn(step, faceOrigin)))
+        faceStep = null
+        faceOrigin = null
+    }
+    // The landing place is the first one drawn after the jump.
+    SideEffect {
+        if (placeHistory.lastOrNull()?.landing == null && placeHistory.isNotEmpty() && onBarePage()) {
+            placeHistory = placeHistory.settleLanding(currentPlace())
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
@@ -3767,7 +3830,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // before modifying any of the originating tab's background state.
     BackHandler(enabled = settingsOpen || coverSession != null || declutterFolder != null ||
         viewerUri != null || batchSelection != null || statusOpen ||
-        personFilter != null || album != null || tab != 0) {
+        personFilter != null || album != null || tab != 0 ||
+        (onBarePage() && placeHistory.backFrom(currentPlace()) != null)) {
         when {
             statusOpen -> statusOpen = false
             insightsOpen -> insightsOpen = false
@@ -3779,6 +3843,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 batchSelection = null
                 pendingSelectionRestore = null
             }
+            backToJumpOrigin() -> Unit
             personFilter != null -> personFilter = null
             tab == 0 && album != null && insightsReturn -> closeAlbumRoute()
             tab == 0 && album != null -> {
@@ -3940,6 +4005,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 onSearchWholeLibrary = {
                     // Leave the transient review route without submitting Trash.
                     // The global Search destination starts with its own query.
+                    // NAV-1: Back from Search returns to this deck.
+                    declutterFolder?.let { folder ->
+                        jumpFromHere(OriginExtras(declutter = DeclutterReturn(folder, declutterSource,
+                            declutterItems, declutterSourceKind, declutterSourceId,
+                            declutterSourceFilter, declutterSourceSort, declutterPersistentScope)))
+                    }
                     closeDeclutter()
                     overviewQuery = ""
                     overviewScope = AtlasSearchScope.LIBRARY
@@ -4585,7 +4656,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 closeFindSimilar()
             },
             facetPeople = people,
-            onSearchWholeLibrary = { closeFindSimilar(); tab = 3 },
+            onSearchWholeLibrary = {
+                // NAV-1: keep the results; Back from Search returns to them.
+                similarStep?.let { jumpFromHere(OriginExtras(similar = SimilarReturn(it, similarOrigin))) }
+                similarStep = null
+                similarOrigin = null
+                tab = 3
+            },
             thumbnail = { record ->
                 withContext(Dispatchers.IO) {
                     AppFindSimilarPort.thumbnail(context, record.uri)?.asImageBitmap()
@@ -4613,13 +4690,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }
             },
             onOpenAlbum = { person, name ->
-                closeFaceSearch()
+                leaveFaceResults()
                 tab = 2
                 personFilter = null
                 nativePersonAlbum = NativePersonAlbumRequest(person, name)
             },
             onOpenPeople = {
-                closeFaceSearch()
+                leaveFaceResults()
                 tab = 2
                 personFilter = null
                 nativePersonAlbum = null
@@ -4633,7 +4710,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 if (origin != null && origin.first === visible) openViewer(origin.first, origin.second)
             },
             facetPeople = people,
-            onSearchWholeLibrary = { closeFaceSearch(); tab = 3 }
+            onSearchWholeLibrary = { leaveFaceResults(); tab = 3 }
         )
         return
     }
@@ -4890,7 +4967,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 )
             } else {
                 AtlasGalleryNavigation(
-                selected = when (tab) {
+                selected = when (if (tab == 0 && album != null && albumReturnToAlbums) 1 else tab) {
                     1 -> AtlasDestination.ALBUMS
                     2 -> AtlasDestination.PEOPLE
                     3 -> AtlasDestination.SEARCH
@@ -4902,6 +4979,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     UsageRecorder.count(UsageAction.A15)
                     if (destination == AtlasDestination.PEOPLE) peopleTabStartNs = entryNs
                     if (destination == AtlasDestination.SEARCH) searchTabStartNs = entryNs
+                    // NAV-1: a slab tap starts over at that place's root.
+                    forgetPlaceHistory()
                     // The slab opens the L5 landing, not the Albums category.
                     collectionsLandingOpen = destination == AtlasDestination.ALBUMS
                     tab = when (destination) {
@@ -5105,6 +5184,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 if (requested == AtlasSearchScope.LIBRARY) {
                                     // A folder/person header cannot silently turn into a library viewer.
                                     // The existing Search tab owns library-wide facets and suggestions.
+                                    jumpFromHere()
                                     personFilter = null
                                     album = null
                                     albumVolume = null
@@ -5662,7 +5742,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             hidden = hiddenAlbums,
                             onToggle = ::toggleHiddenAlbum,
                             onClose = { hideAlbumsOpen = false },
-                            onSearchWholeLibrary = { hideAlbumsOpen = false; tab = 3 },
+                            onSearchWholeLibrary = { jumpFromHere(); hideAlbumsOpen = false; tab = 3 },
                             coverRenderer = { record, modifier ->
                                 MediaPreview(record, modifier, ContentScale.Crop, 512)
                             }
@@ -5907,7 +5987,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             onOpenStories = { storiesOpen = true },
                             onOpenPhotoDna = { photoDnaOpen = true },
                             onOpenHideAlbums = { hideAlbumsOpen = true },
-                            onSearchWholeLibrary = { tab = 3 },
+                            onSearchWholeLibrary = { jumpFromHere(); tab = 3 },
                             onOpenAlbum = { route ->
                                 album = route.relativePath
                                 albumVolume = route.volumeName
@@ -6027,6 +6107,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             personPhotoCounts = searchPeopleCounts,
                             quickMedia = searchQuickSummary?.available.orEmpty(),
                             onAllPeople = {
+                                jumpFromHere()
                                 tab = 2
                                 personFilter = null
                                 nativePersonAlbum = null
@@ -6112,6 +6193,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 scanState = discovery.status?.ui)
                         } else if (nativeAlbum != null) {
                             fun closeNativeAlbum() {
+                                if (backToJumpOrigin()) return
                                 nativePersonAlbum = null
                                 if (collectionsLandingOpen) tab = 1
                             }
@@ -6128,7 +6210,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 onBack = ::closeNativeAlbum,
                                 onOpen = { items, record -> openViewer(items, record.uri) },
                                 facetPeople = people,
-                                onSearchWholeLibrary = { nativePersonAlbum = null; tab = 3 },
+                                onSearchWholeLibrary = { jumpFromHere(); nativePersonAlbum = null; tab = 3 },
                                 // #551: a merge or first name follows the surviving person.
                                 onRetarget = { nativePersonAlbum = it },
                                 // SELECT-P1 (#1747): the same selection, bar and actions as Photos.
@@ -6209,13 +6291,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 }
                             )
                         } else if (hiddenPeopleOpen) {
-                            BackHandler { hiddenPeopleOpen = false }
+                            BackHandler { if (!backToJumpOrigin()) hiddenPeopleOpen = false }
                             HiddenPeopleRoute(
                                 host = discoveryHost,
                                 people = discovery.status?.people,
                                 onBack = { hiddenPeopleOpen = false },
                                 onOpen = { nativePersonAlbum = it },
-                                onSearchWholeLibrary = { hiddenPeopleOpen = false; tab = 3 },
+                                onSearchWholeLibrary = { jumpFromHere(); hiddenPeopleOpen = false; tab = 3 },
                                 onOpenNeedsSplitting = { hiddenNeedsSplittingOpen = true }
                             )
                         } else if (people.isNotEmpty() && permittedCovers == null) {
@@ -6323,7 +6405,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 menuItems = peopleMenu,
                                 helpQueues = peopleHelp,
                                 onOpenLibraryStatus = { settingsOpen = true },
-                                onSearchWholeLibrary = { tab = 3 },
+                                onSearchWholeLibrary = { jumpFromHere(); tab = 3 },
                                 portrait = { profile ->
                                     val record = profile.coverUri?.let {
                                         permittedCovers?.authorizedCoversByUri?.get(it)
