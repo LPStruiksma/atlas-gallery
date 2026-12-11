@@ -201,9 +201,13 @@ class UnknownFacesKeyboardInsetsTest {
             // and the field and Create stay reachable above the keyboard.
             rotate(landscape = true)
             openReview()
+            // #1834 evidence: window position/softInputMode before and after the keyboard,
+            // to tell a physically panned window from a measurement-space mismatch.
+            observeDisplacement("$theme e-landscape", "after-rotate-reopen")
             focusNameField()
             compose.awaitKeyboardShown()
             steady()
+            observeDisplacement("$theme e-landscape", "after-keyboard-and-product-settle")
             assertKeyboardContract("$theme e-landscape", portrait = false)
             saveUiEvidence("unknown-ime-448-e-landscape-$theme.png")
             compose.hideKeyboard()
@@ -266,6 +270,7 @@ class UnknownFacesKeyboardInsetsTest {
             compose.awaitKeyboardShown()
             steady()
             compose.onNodeWithTag("atlas-group-name").assertIsFocused()
+            logDuplicateForm("$theme h-open-duplicate")
             assertKeyboardContract("$theme h-open-duplicate", portrait = true, createMatcher = createAnother)
             check(compose.onAllNodes(hasText("Add") and hasClickAction()).fetchSemanticsNodes().size == 2)
             for (index in 1..2) {
@@ -286,6 +291,27 @@ class UnknownFacesKeyboardInsetsTest {
                 !compose.exists(hasTestTag("atlas-unknown-face-review-screen"))
             }
         }
+    }
+
+    /** #1834 evidence: the vertical budget of the duplicate-name form, element by element. */
+    private fun logDuplicateForm(label: String) {
+        val parts = listOf(
+            "title" to hasText("Who is this?"),
+            "field" to hasTestTag("atlas-group-name"),
+            "notice" to hasText("There's already a person called", substring = true),
+            "add1" to hasTestTag("atlas-group-duplicate-add-1"),
+            "add2" to hasTestTag("atlas-group-duplicate-add-2"),
+            "createAnother" to hasText("Create another $SUGGESTED_NAME")
+        )
+        val sb = StringBuilder("1834 $label form budget:")
+        for ((name, matcher) in parts) {
+            val nodes = compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes()
+            sb.append(' ').append(name).append('=')
+                .append(nodes.firstOrNull()?.boundsInWindow ?: "absent")
+        }
+        sb.append(" header=").append(runCatching { headerBounds() }.getOrNull())
+        sb.append(" list=").append(runCatching { unclipped("atlas-unknown-face-review-screen") }.getOrNull())
+        Log.i(LOG_TAG, sb.toString())
     }
 
     private fun assertClearOfHeaderAndKeyboard(matcher: SemanticsMatcher) {
