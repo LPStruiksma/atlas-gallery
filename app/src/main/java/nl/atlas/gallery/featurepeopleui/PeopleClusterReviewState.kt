@@ -480,8 +480,7 @@ fun reviewPeopleCluster(
                         pair in prior.sameUnknown ||
                         (assignedTo[pair.first] != null &&
                             assignedTo[pair.first] == assignedTo[pair.second])
-                } || plan.newCannotLinks.toSet().size != plan.newCannotLinks.size)
-                return null
+                } || plan.newCannotLinks.toSet().size != plan.newCannotLinks.size) return null
             val newBarriers = plan.newCannotLinks.toSet()
             if (newBarriers.isEmpty()) return null
             for (release in plan.releaseConfirmations) {
