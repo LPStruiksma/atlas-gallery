@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import nl.atlas.gallery.featuredesign.GalleryNavigation
 import nl.atlas.gallery.featuredesign.GalleryPage
 import nl.atlas.gallery.featuredesign.GalleryRoute
 import nl.atlas.gallery.featuredesign.GalleryTab
@@ -3085,6 +3086,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerUri = uri
     }
     fun closeViewer(keepReturnAnchor: Boolean = false) {
+        // NAV-1 draft: the live viewer owner still controls the animation.
+        // On close, discard only its semantic viewer and any Details descendants.
+        val currentViewer = navigation.value.pages.indexOfLast {
+            it.page is GalleryPage.Viewer && (it.page as GalleryPage.Viewer).listKey != "details-layer"
+        }
+        if (currentViewer > 0) navigation.value =
+            GalleryNavigation(navigation.value.pages.take(currentViewer))
+
         if (viewerUri != null) {
             PerformanceSession.updateViewer()
             if (grants.hasAny && publishedGallery.showable(grants)) {
@@ -3094,10 +3103,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerUri = null
         detailsLayers = emptyList()
         viewerItems = null
-        if (navigation.value.current.page is GalleryPage.Viewer) {
-            navigation.value = reduceGalleryNavigation(navigation.value,
-                GalleryNavigationIntent.CommitBack(navigation.value.current)).navigation
-        }
         viewerAccessEpoch = -1L
         sharedPhotoOrigin = null
         lastSettledViewerUri = null
