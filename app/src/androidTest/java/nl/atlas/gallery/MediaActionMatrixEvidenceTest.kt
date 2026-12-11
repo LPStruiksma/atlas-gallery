@@ -53,6 +53,19 @@ class MediaActionMatrixEvidenceTest {
             more("Copy to folder", "atlas-selection-copy-to-album"),
             more("Move to folder", "atlas-selection-move-to-album"),
             more("Hide", "atlas-selection-hide")),
+        // Search results and the Hidden view are hosted by the same MainActivity pill call
+        // as Pictures; their own More lists (AI Edit for one photo, Hide/Unhide) are rendered.
+        "search" to listOf(
+            more("AI Edit", "atlas-selection-ai-edit"),
+            more("Add to album", SELECTION_ADD_TO_ALBUM_TAG),
+            more("Copy to folder", "atlas-selection-copy-to-album"),
+            more("Move to folder", "atlas-selection-move-to-album"),
+            more("Hide", "atlas-selection-hide")),
+        "hidden" to listOf(
+            more("Add to album", SELECTION_ADD_TO_ALBUM_TAG),
+            more("Copy to folder", "atlas-selection-copy-to-album"),
+            more("Move to folder", "atlas-selection-move-to-album"),
+            more("Unhide", "atlas-selection-hide")),
         "person" to listOf(
             more("Remove from this person", SELECTION_REMOVE_FROM_PERSON_TAG),
             more("Add to album", SELECTION_ADD_TO_ALBUM_TAG),
@@ -125,30 +138,44 @@ class MediaActionMatrixEvidenceTest {
         }
     }
 
-    private fun media() = (0L..1L).map { index ->
-        MediaRecord(index, "content://media/external/images/media/${index + 9300}",
-            "Fictional frame ${index + 1}", "DCIM/ATLAS-TEST/", 100, index,
-            isVideo = index == 1L)
+    @Test fun viewerPhotoAndVideoInBothThemes() {
+        // Real MediaStore rows (decodable PNG and a short clip), so the viewer loads them.
+        val fixtures = V01Fixtures()
+        fixtures.apply(object : org.junit.runners.model.Statement() {
+            override fun evaluate() { viewerRenders(fixtures) }
+        }, org.junit.runner.Description.EMPTY).evaluate()
     }
 
-    @Test fun viewerPhotoAndVideoInBothThemes() {
+    private fun viewerRenders(fixtures: V01Fixtures) {
         var dark by mutableStateOf(false)
         var startPhoto by mutableStateOf(true)
-        val items = media()
+        val context = androidx.test.platform.app.InstrumentationRegistry
+            .getInstrumentation().targetContext
+        fun record(uri: android.net.Uri, video: Boolean) = MediaRecord(
+            android.content.ContentUris.parseId(uri), uri.toString(),
+            if (video) "Fictional clip" else "Fictional photo", "Pictures/ATLAS-V01-785/", 100, 0,
+            isVideo = video)
+        val photo = record(fixtures.photos[0], false)
+        val clip = record(fixtures.video, true)
+        val items = listOf(photo, clip)
         compose.setContent {
             AtlasEvidenceHarness(edgeToEdge = true, dark = dark) {
                 androidx.compose.runtime.key(startPhoto) {
-                    GalleryViewer(items, if (startPhoto) items[0].uri else items[1].uri,
+                    GalleryViewer(items, if (startPhoto) photo.uri else clip.uri,
                         onEdit = { true }, onTrashed = {}, onBack = {})
                 }
             }
         }
         for (theme in listOf("light", "dark")) {
-            for (photo in listOf(true, false)) {
-                compose.runOnIdle { dark = theme == "dark"; startPhoto = photo }
+            for (isPhoto in listOf(true, false)) {
+                compose.runOnIdle { dark = theme == "dark"; startPhoto = isPhoto }
                 compose.waitForNode(hasTestTag("atlas-viewer-action-slab"))
+                compose.waitUntil(20_000L) {
+                    compose.onAllNodes(androidx.compose.ui.test.hasText("Can\u2019t open photo"))
+                        .fetchSemanticsNodes().isEmpty()
+                }
                 compose.waitForIdle()
-                saveUiEvidence("quick-1-viewer-${if (photo) "photo" else "video"}-$theme.png")
+                saveUiEvidence("quick-1-viewer-${if (isPhoto) "photo" else "video"}-$theme.png")
             }
         }
     }
