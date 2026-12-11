@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PersonGroupsTest {
+    @Test fun staleEditorCannotOverwriteAnotherEditOrReviveDeletedPerson() {
+        val opened = PersonGroups("Friend", setOf("University"))
+        val original = PersonGroupState(mapOf("person" to opened))
+        val replacement = PersonGroups("Partner")
+        val edited = original.editIfUnchanged("person", opened, replacement, setOf("person"))
+        assertEquals(replacement, edited?.after?.members?.get("person"))
+        assertNull("stale edit", edited?.after?.editIfUnchanged(
+            "person", opened, PersonGroups("Family"), setOf("person")))
+        assertNull("revoked identity", original.editIfUnchanged(
+            "person", opened, replacement, emptySet()))
+        assertNull("deleted person", original.delete("person").editIfUnchanged(
+            "person", opened, replacement, setOf("person")))
+    }
+
     @Test fun editUndoAndDeletion() {
         val initial = PersonGroupState()
         val change = initial.edit("native-1", PersonGroups("Partner", setOf("University of Amsterdam")))
