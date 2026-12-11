@@ -163,7 +163,8 @@ private fun mediaSummary(album: AlbumSummary): String {
             if (album.videoCount == 1) "1 video" else
                 NumberFormat.getIntegerInstance().format(album.videoCount) + " videos")
     }
-    return parts.joinToString(" · ")
+    // #1855: an empty folder says so rather than an empty count ("Trips, ").
+    return parts.joinToString(" · ").ifEmpty { "empty" }
 }
 
 /**

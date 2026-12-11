@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -156,7 +157,9 @@ abstract class EmptyFolderJourney(private val dark: Boolean, private val fontSca
         compose.awaitThat("1 selected") { compose.exists(hasTestTag("atlas-selection-count") and hasText("1 selected")) }
         compose.tap(hasTestTag("atlas-selection-more")) { compose.exists(hasTestTag("atlas-selection-copy-to-album")) }
         compose.tap(hasTestTag("atlas-selection-copy-to-album")) { compose.exists(hasTestTag("atlas-album-picker")) }
-        val destination = hasTestTag("atlas-album-picker-album-0") and hasText(EMPTY_FOLDER, substring = true)
+        // The slot carries the position tag; the card inside it carries the title.
+        val destination = hasTestTag("atlas-album-card") and hasText(EMPTY_FOLDER, substring = true) and
+            hasAnyAncestor(hasTestTag("atlas-album-picker-album-0"))
         compose.awaitThat("empty folder is the first destination", 60_000L) { compose.exists(destination) }
         compose.waitForIdle()
         saveUiEvidence("empty-folder-1855-picker.png")
