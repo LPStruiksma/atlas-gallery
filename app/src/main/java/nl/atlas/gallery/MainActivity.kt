@@ -2002,9 +2002,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // keys its subtree on startUri. A recreated Activity instead reads the last
     // genuinely settled page stored in the configuration-only ViewModel.
     var viewerUri by remember(vm) { vm.rotationViewerUri }
-    // The local generation freezes the current viewer's entry. A settled
-    // pager callback updates the ViewModel but never re-keys this pager;
-    // a new Activity adopts the last settled URI, and explicit opens reset it.
+    // A real Activity recreation adopts the retained settled URI; a normal
+    // page settle does not re-key the currently mounted pager. Explicit opens
+    // or a new deck increment the Activity-local generation.
     var viewerEntryGeneration by remember { mutableIntStateOf(0) }
     val viewerEntryUri = remember(vm, viewerEntryGeneration) {
         vm.rotationViewerSettledUri.value ?: vm.rotationViewerUri.value
