@@ -8,9 +8,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** The real ViewModel's choice handlers, not a fake implementation of PromptImprover. */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class PromptImproveDecisionTest {
     private val original = "Remove the red sign; keep the bridge"
     private val rewritten = "Remove the red sign while retaining the bridge and matching the existing light."
