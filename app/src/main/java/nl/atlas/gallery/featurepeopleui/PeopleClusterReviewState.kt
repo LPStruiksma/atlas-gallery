@@ -14,6 +14,11 @@ import nl.atlas.gallery.featurepeople.cluster.PersonKey
 import nl.atlas.gallery.featurepeople.cluster.RejectedPerson
 import nl.atlas.gallery.featurepeople.cluster.UnknownFaceCluster
 import nl.atlas.gallery.featurepeople.cluster.withOnlyMixedGroupsChanged
+import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptancePlan
+import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceSnapshot
+import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptancePlanner
+import nl.atlas.gallery.featurepeople.splitplan.SplitFactCounts
+import nl.atlas.gallery.featurepeople.splitplan.SplitPlanResult
 
 /**
  * Human-authored identity decisions only. FaceClusterer supplies UNKNOWN groups
@@ -205,6 +210,13 @@ sealed interface PeopleReviewAction {
      * Unlike MarkMixedGroups, this also accepts a named confirmed person.
      */
     data class MarkMixedSides(val sides: Set<PersonPageTarget>) : PeopleReviewAction
+
+    /** An explicitly approved SPLIT-1C partition, revalidated against live review facts. */
+    data class AcceptSplit(
+        val plan: SplitAcceptancePlan,
+        val sourceFaces: Set<NativeFaceObservationId>,
+        val sourcePerson: PersonKey? = plan.sourcePerson
+    ) : PeopleReviewAction
 
     /** Hide a named person from People, or show them again (#551). */
     data class SetPersonHidden(val person: PersonKey, val hidden: Boolean) : PeopleReviewAction
@@ -414,6 +426,65 @@ fun reviewPeopleCluster(
                 mixed.add(MixedGroup.of(members))
             }
             if (mixed.size > ClusterReviewFacts.MAX_FACTS) return null
+        }
+        is PeopleReviewAction.AcceptSplit -> {
+            val plan = action.plan
+            if (plan.sourceRevision != state.sourceGeneration ||
+                plan.sourcePerson != action.sourcePerson) return null
+            val selected = action.sourceFaces
+            val partitions = (plan.keptNames.map { it.members } +
+                plan.unnamedGroups.map { it.members } + listOf(plan.unsureStayWithSource))
+            val flat = partitions.flatten()
+            if (selected.isEmpty() || flat.size != selected.size ||
+                flat.toSet() != selected || plan.keptNames.size + plan.unnamedGroups.size < 2)
+                return null
+            val owners = confirmed.filterKeys { it in selected }
+            // Existing named people may only be retained, never renamed or silently moved.
+            if (action.sourcePerson != null &&
+                (action.sourcePerson !in names ||
+                    confirmed.filterValues { it == action.sourcePerson }.keys != selected.filterTo(
+                        HashSet()) { it in confirmed })) return null
+            if (plan.keptNames.any { it.person !in names }) return null
+            val groups = (plan.keptNames.map {
+                nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceGroup(
+                    it.groupKey, it.members, listOf(it.members.first()))
+            } + plan.unnamedGroups.map {
+                nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceGroup(
+                    it.groupKey, it.members, listOf(it.members.first()))
+            })
+            // The caller's exemplar choices are part of the approval. Replay them
+            // from the original action rather than manufacturing a new partition.
+            val barriers = plan.newCannotLinks.toSet()
+            if (barriers.any { it.first !in selected || it.second !in selected } ||
+                plan.releaseConfirmations.any {
+                    it.observation !in selected || owners[it.observation] != it.expectedOwner
+                } || plan.baselineFactCounts != SplitFactCounts(
+                    confirmed.size.toLong(), cannotLink.size.toLong(), rejected.size.toLong(),
+                    same.size.toLong())) return null
+            val released = plan.releaseConfirmations.map { it.observation }.toSet()
+            if (released.size != plan.releaseConfirmations.size) return null
+            if (plan.keptNames.any { kept ->
+                    kept.members.none { owners[it] == kept.person } ||
+                        kept.members.any { owners[it] != null && owners[it] != kept.person }
+                }) return null
+            // A previously confirmed face may only leave its owner when explicitly
+            // included in releaseConfirmations. Unsure stays with its original owner.
+            val retained = plan.keptNames.flatMap { it.members }.toSet() +
+                plan.unsureStayWithSource
+            if (owners.keys.filterNot { it in retained }.toSet() != released) return null
+            if (plan.keptNames.any { kept ->
+                    kept.members.any { it !in owners && it in confirmed }
+                }) return null
+            for (releasedFace in plan.releaseConfirmations) {
+                confirmed.remove(releasedFace.observation)
+                rejected.add(RejectedPerson(releasedFace.observation, releasedFace.expectedOwner))
+            }
+            for (pair in barriers) cannotLink.add(pair)
+            // Exemplar barriers are the explicit split decision; the source mixed
+            // marker no longer applies to this revised membership.
+            mixed.removeAll { mark -> mark.anchor in selected }
+            if (cannotLink.size > ClusterReviewFacts.MAX_FACTS ||
+                rejected.size > ClusterReviewFacts.MAX_FACTS) return null
         }
         is PeopleReviewAction.RenamePerson -> {
             val name = action.name.trim()
