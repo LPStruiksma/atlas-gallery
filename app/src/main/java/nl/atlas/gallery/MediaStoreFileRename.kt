@@ -114,7 +114,7 @@ internal object MediaStoreFileRename {
                 after.size == before.size && after.mime == before.mime) {
                 FileRenameOutcome.Confirmed(source, target)
             } else FileRenameOutcome.Refused(
-                "Provider did not verify rename: updated=$count")
+                "Provider did not verify rename (write count=$count); refresh before retrying")
         } catch (failure: Exception) {
             FileRenameOutcome.Refused("Rename failed: ${failure.javaClass.simpleName}: ${failure.message}", failure)
         }
