@@ -155,8 +155,11 @@ internal fun AtlasSettingsScreen(
     fun usageMessage(text: String) {
         usageScope.launch { usageSnackbar.currentSnackbarData?.dismiss(); usageSnackbar.showSnackbar(text) }
     }
+    var aiEditOpen by rememberSaveable { mutableStateOf(false) }
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-    Column(
+    if (aiEditOpen) {
+        AiEditSettingsDialog(onClose = { aiEditOpen = false })
+    } else Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .testTag("atlas-settings-screen")
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -183,14 +186,12 @@ internal fun AtlasSettingsScreen(
         SettingsGroup("Editing", "atlas-settings-ai-edit") {
             // #430: the row opens the "AI Edit" sub-screen; its label matches that title and
             // its value is the status (the default service), not a description.
-            var aiEditOpen by rememberSaveable { mutableStateOf(false) }
             val context = LocalContext.current
             val defaultService = remember(context, aiEditOpen) {
                 ProviderSettingsStore(context).defaultProvider()?.name
             }
             SettingsActionRow("AI Edit", "atlas-settings-ai-edit-open",
                 onClick = { aiEditOpen = true }, value = defaultService ?: "Not set up")
-            if (aiEditOpen) AiEditSettingsDialog(onClose = { aiEditOpen = false })
         }
         SettingsGroup("Advanced", "atlas-settings-advanced-group") {
             if (onRunSpeedTest != null) {
