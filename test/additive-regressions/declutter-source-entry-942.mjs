@@ -31,8 +31,8 @@ assert.match(dnaHost, /shown\.records\[it\][\s\S]*?shown\.plan\.scopeEpoch/,
   'Photo DNA source is fenced to the current grant and record map');
 assert.match(progress, /fields = if \(snapshot\.isBlank\(\)\)[\s\S]*?fun declutterSourceFingerprint[\s\S]*?modifiedAtSeconds/,
   'snapshot identity changes with order, membership and media revision');
-assert.match(screen, /ModalBottomSheet[\s\S]*?atlas-declutter-resume[\s\S]*?atlas-declutter-start-again[\s\S]*?atlas-declutter-not-now/,
-  'resume / reset / exit actions share the approved bottom sheet');
+assert.match(screen, /fun DeclutterResumeLanding[\s\S]*?atlas-declutter-resume-landing[\s\S]*?atlas-declutter-resume"[\s\S]*?atlas-declutter-start-again[\s\S]*?atlas-declutter-not-now/,
+  'resume / reset / exit actions share the approved landing page (ONE-14C #1900)');
 assert.match(host, /DeclutterTrashPreflight\.unchanged\(\s*context\.contentResolver, (?:selected|batch)\)/,
   'the existing MediaStore preflight remains in place');
 console.log('TIDY-1B source entry contract ok');
