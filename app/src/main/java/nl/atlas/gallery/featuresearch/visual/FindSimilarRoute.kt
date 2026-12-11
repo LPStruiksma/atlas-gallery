@@ -170,7 +170,8 @@ fun FindSimilarRoute(
                         searchSuggestionsTool = {
                             ScopedFacetPanel(resultFacets, facetPeople, facetSuggestions,
                                 onFacetsChange = { resultFacets = it },
-                                onPick = { resultFacets = resultFacets.withSuggestion(it); resultQuery = "" })
+                                onPick = { resultFacets = resultFacets.withSuggestion(it); resultQuery = "" },
+                        typed = resultQuery, onTypedChange = { resultQuery = it })
                         },
                         thumbnail = { media ->
                             (session.state.value as? FindSimilarState.Results)

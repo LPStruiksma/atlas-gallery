@@ -631,6 +631,32 @@ class PersonPageJourneyTest {
         compose.awaitThat("chip removal restores the prior scoped set", WAIT_MS) {
             visibleTileIds() == before
         }
+        // FIND-COMBO-2 (#1919): type one photo's day in words, pick the Date row,
+        // and see only this person's photos of that day; the chip removes cleanly.
+        val newest = records.filter { it.id in before }.maxBy { it.takenAtMillis }
+        val dayWords = java.text.SimpleDateFormat("d MMMM yyyy", java.util.Locale.ENGLISH)
+            .format(java.util.Date(newest.takenAtMillis))
+        val dayWindow = requireNotNull(nl.atlas.gallery.featuresearch.parseSearchDatePhrase(
+            dayWords, System.currentTimeMillis())) { "no date phrase for $dayWords" }.window
+        val sameDay = records.filter { it.id in before && dayWindow.includes(it.takenAtMillis) }
+            .map { it.id }.toSet()
+        assertTrue("fixture day is a strict subset ($sameDay of $before)",
+            sameDay.isNotEmpty() && sameDay.size < before.size)
+        compose.typeText(hasTestTag("atlas-scoped-search-field"), dayWords, KeyboardAfter.Shown)
+        compose.waitForNode(hasTestTag("atlas-scoped-date-suggestion"), WAIT_MS, useUnmergedTree = true)
+        compose.awaitScreenStill("find-combo-1919-person-date-suggestion")
+        saveUiEvidence("find-combo-1919-person-date-suggestion.png")
+        compose.tap(hasTestTag("atlas-scoped-date-suggestion"))
+        compose.waitForNode(hasTestTag("atlas-scoped-date-chip"), WAIT_MS, useUnmergedTree = true)
+        compose.awaitThat("only this person's photos of that day remain", WAIT_MS) {
+            visibleTileIds() == sameDay
+        }
+        compose.awaitScreenStill("find-combo-1919-person-date-chip")
+        saveUiEvidence("find-combo-1919-person-date-chip.png")
+        compose.tap(hasTestTag("atlas-scoped-date-chip"))
+        compose.awaitThat("date chip removal restores the prior scoped set", WAIT_MS) {
+            visibleTileIds() == before
+        }
         compose.tap(hasContentDescription("Close search"))
         compose.awaitThat("scoped person search closes", WAIT_MS) {
             compose.onAllNodesWithTag("atlas-scoped-search-field").fetchSemanticsNodes().isEmpty()
