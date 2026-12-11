@@ -1111,11 +1111,15 @@ private fun GalleryViewerSnapshot(
                 availableBandWidth < fullSlabWidth + actionGap + videoMinimum
             val slabWidth = if (actionCount > 0)
                 8.dp + actionSlot * (if (compactActions) 2 else actionCount) else 0.dp
-            // In an impossibly narrow inset window the video play control wins;
-            // other actions remain accessible through the existing top overflow.
+            // If two slab targets cannot fit alongside play, keep one overflow
+            // target and expose every available action without clipping.
+            val overflowOnly = landscapeChrome && actionCount > 0 &&
+                availableBandWidth < slabWidth + videoMinimum + actionGap
             val showBandSlab = actionCount > 0 &&
-                (!landscapeChrome || availableBandWidth >= slabWidth + videoMinimum + actionGap)
-            val actualSlabWidth = if (showBandSlab) slabWidth else 0.dp
+                (!landscapeChrome || availableBandWidth >= 8.dp + actionSlot +
+                    videoMinimum + actionGap)
+            val bandSlabWidth = if (overflowOnly) 8.dp + actionSlot else slabWidth
+            val actualSlabWidth = if (showBandSlab) bandSlabWidth else 0.dp
             val actualActionGap = if (showBandSlab) actionGap else 0.dp
             val transportWidth = if (landscapeChrome && current.isVideo)
                 (availableBandWidth - actualSlabWidth - actualActionGap).coerceIn(0.dp, 156.dp)
@@ -1242,7 +1246,7 @@ private fun GalleryViewerSnapshot(
             if (showBandSlab)
                 ViewerPill(Modifier.padding(bottom = if (landscapeChrome) 0.dp else 10.dp)
                     .testTag("atlas-viewer-action-slab")) {
-                if (showFavourite) {
+                if (showFavourite && !overflowOnly) {
                     val favourite = favouriteOverrides[current.uri] ?: current.isFavorite
                     IconButton(
                         onClick = {
@@ -1270,7 +1274,7 @@ private fun GalleryViewerSnapshot(
                             tint = AtlasTokens.Colors.Viewer.FilmstripRing)
                     }
                 }
-                if (showEdit && (!compactActions || !showFavourite)) IconButton(
+                if (showEdit && !overflowOnly && (!compactActions || !showFavourite)) IconButton(
                     onClick = {
                         val launched = onEdit!!(current)
                         editorReturn = editorReturn.launched(current.uri, launched)
@@ -1281,7 +1285,7 @@ private fun GalleryViewerSnapshot(
                 }
                 // A selected MediaStore photo or video can be shared without copying
                 // files or granting album-wide access. The OS owns target selection.
-                if (showShare && (!compactActions || (!showFavourite && !showEdit))) IconButton(
+                if (showShare && !overflowOnly && (!compactActions || (!showFavourite && !showEdit))) IconButton(
                     onClick = {
                         if (ViewerShareHandoff.launch(context, current) !=
                             ViewerShareHandoff.Result.STARTED
@@ -1297,7 +1301,7 @@ private fun GalleryViewerSnapshot(
                 }
                 // Trash is always Android's own consent dialog (createTrashRequest);
                 // ATLAS never deletes directly. Only RESULT_OK changes anything.
-                if (showTrash && !compactActions) IconButton(
+                if (showTrash && !compactActions && !overflowOnly) IconButton(
                     onClick = {
                         try {
                             val request = MediaStore.createTrashRequest(
@@ -1315,7 +1319,7 @@ private fun GalleryViewerSnapshot(
                 ) {
                     Icon(Icons.Outlined.Delete, "Move to Trash", tint = Color.White)
                 }
-                if (compactActions) Box {
+                if (compactActions || overflowOnly) Box {
                     IconButton(onClick = { landscapeActionMenuOpen = true },
                         modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2)
                             .size(VIEWER_TARGET).testTag("atlas-viewer-landscape-overflow")) {
@@ -1324,14 +1328,31 @@ private fun GalleryViewerSnapshot(
                     DropdownMenu(expanded = landscapeActionMenuOpen,
                         onDismissRequest = { landscapeActionMenuOpen = false },
                         modifier = Modifier.testTag("atlas-viewer-landscape-overflow-menu")) {
-                        if (showEdit && showFavourite) DropdownMenuItem(
+                        if (showFavourite && overflowOnly) DropdownMenuItem(
+                            text = { Text("Favourite") },
+                            onClick = {
+                                landscapeActionMenuOpen = false
+                                val favourite = favouriteOverrides[current.uri] ?: current.isFavorite
+                                try {
+                                    val request = MediaStore.createFavoriteRequest(
+                                        context.contentResolver, listOf(Uri.parse(current.uri)), !favourite)
+                                    pendingFavouriteUri = current.uri
+                                    pendingFavouriteValue = !favourite
+                                    favouriteLauncher.launch(
+                                        IntentSenderRequest.Builder(request.intentSender).build())
+                                } catch (_: Exception) {
+                                    pendingFavouriteUri = null
+                                    Toast.makeText(context, "Couldn't change favourite", Toast.LENGTH_SHORT).show()
+                                }
+                            })
+                        if (showEdit && (showFavourite || overflowOnly)) DropdownMenuItem(
                             text = { Text("Edit") },
                             onClick = {
                                 landscapeActionMenuOpen = false
                                 val launched = onEdit!!(current)
                                 editorReturn = editorReturn.launched(current.uri, launched)
                             })
-                        if (showShare && (showFavourite || showEdit)) DropdownMenuItem(
+                        if (showShare && (showFavourite || showEdit || overflowOnly)) DropdownMenuItem(
                             text = { Text("Share") },
                             onClick = {
                                 landscapeActionMenuOpen = false
