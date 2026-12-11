@@ -80,6 +80,7 @@ class AiEditPromptImproveEvidenceTest {
                     prompt = original
                 }
                 compose.onNodeWithTag("atlas-ai-edit-improve-switch").assertExists()
+                compose.onNodeWithTag("atlas-ai-edit-improve-disclosure").assertExists()
                 saveUiEvidence("aie-prompt-$theme-switch-off.png")
                 compose.onNodeWithTag("atlas-ai-edit-improve-switch").performClick()
                 compose.runOnIdle { assertEquals(true, enabled) }
