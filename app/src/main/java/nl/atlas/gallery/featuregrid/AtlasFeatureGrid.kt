@@ -181,6 +181,10 @@ fun AtlasFeatureGrid(
     // In Compose effects and pointerInput keys, reference identity is O(1) and
     // distinguishes equal-looking catalogs published under different grants.
     val sourceEpoch = GridCatalogIdentity(items, catalogueEpoch)
+    // The logical density survives rotation; only the measured physical grid changes.
+    fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int = landscapeGridColumns(
+        widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(1), level.columns, gapPx)
+
     var pendingAnchor by remember { mutableStateOf<GridAnchorCommit?>(null) }
     val currentOpen by rememberUpdatedState(onOpen)
     val originalCurrent by rememberUpdatedState(onOriginalProportionsRequested)
@@ -251,7 +255,7 @@ fun AtlasFeatureGrid(
                     mediaKey = focal.mediaKey,
                     mediaIndex = resolvedIndex,
                     destination = resolveGridAnchor(
-                        focal, resolvedIndex, next.columns, geometry, focus.y)
+                        focal, resolvedIndex, columnsFor(next, geometry.widthPx, geometry.heightPx), geometry, focus.y)
                 )
             } else pendingAnchor = null
         } else pendingAnchor = null
@@ -304,9 +308,11 @@ fun AtlasFeatureGrid(
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val viewportWidthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
+            val actualColumns = columnsFor(density, viewportWidthPx,
+                with(LocalDensity.current) { maxHeight.roundToPx() })
             val cellPx = GridViewportGeometry(
                 viewportWidthPx.coerceAtLeast(1), 1, gapPx, gapPx, 0
-            ).cellSidePx(density.columns)
+            ).cellSidePx(actualColumns)
             val previewPixels = gridPreviewRequestPixels(cellPx, cellPx)
             val localDensity = LocalDensity.current
             val heightPx = with(localDensity) { maxHeight.roundToPx() }
@@ -316,12 +322,12 @@ fun AtlasFeatureGrid(
             val contentWidthPx = (viewportWidthPx - 2 * startPadPx).coerceAtLeast(0)
             fun levelPixels(level: Int): Int {
                 val side = GridViewportGeometry(viewportWidthPx.coerceAtLeast(1), 1, gapPx, gapPx, 0)
-                    .cellSidePx(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)].columns)
+                    .cellSidePx(columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx))
                 return gridPreviewRequestPixels(side, side)
             }
             fun levelGeometry(level: Int) = UniformGridLevel(items.size,
                 composeGridColumnSlots(contentWidthPx, tileGapPx,
-                    GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)].columns),
+                    columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx)),
                 tileGapPx, startPadPx, heightPx, bottomPadPx)
             // A tile whose own size is still decoding shows the copy a
             // neighbouring level already decoded: no grey blink at a commit.
@@ -516,9 +522,9 @@ fun AtlasFeatureGrid(
                     if (cross != null) settleCross(it.ordinal) else chooseDensity(it, focus)
                 }
             })
-            key(sourceEpoch, density, viewKey) {
+            key(sourceEpoch, density, actualColumns, viewKey) {
             LazyVerticalGrid(
-            columns = GridCells.Fixed(density.columns),
+            columns = GridCells.Fixed(actualColumns),
             state = state,
             contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
                 bottom = LocalAtlasBottomChrome.current),
@@ -569,7 +575,7 @@ fun AtlasFeatureGrid(
                     }
                 }
                 if (actions.isNotEmpty()) customActions = actions
-                stateDescription = "${density.columns} columns"
+                stateDescription = "${actualColumns} columns"
             }.testTag("atlas-feature-grid")
             // FLOW-1: only while a pinch runs or settles. Draw-phase reads only.
             .then(if (crossNow == null) Modifier else Modifier.graphicsLayer { PinchCrossTiming.measure("pose") {
