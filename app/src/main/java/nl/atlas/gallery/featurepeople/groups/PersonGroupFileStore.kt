@@ -72,7 +72,7 @@ object PersonGroupCodec {
         require(lines.firstOrNull() == HEADER) { "Unsupported person-group file header" }
         val result = linkedMapOf<String, PersonGroups>()
         for ((index, line) in lines.drop(1).withIndex()) {
-            if (line.isEmpty() && index == lines.size - 2) continue
+            if (line.isEmpty() && index == lines.size - 2 && encoded.endsWith('\n')) continue
             require(line.isNotEmpty()) { "Empty person-group entry at line ${index + 2}" }
             try {
                 val fields = line.split('\t')
