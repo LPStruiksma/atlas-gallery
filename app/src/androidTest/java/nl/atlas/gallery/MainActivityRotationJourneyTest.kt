@@ -142,8 +142,12 @@ class MainActivityRotationJourneyTest {
             compose.exists(hasTestTag("atlas-viewer-video-player")) &&
                 compose.exists(hasContentDescription("Play video"))
         }
-        assertTrue("paused at about the same place: $paused", kotlin.math.abs(
-            checkNotNull(videoSeconds()) - paused) <= 1)
+        compose.awaitThat("paused at about the same place ($paused s)", timeoutMs = 10_000L) {
+            videoSeconds()?.let { kotlin.math.abs(it - paused) <= 1 } == true
+        }
+        compose.awaitThat("and still paused", timeoutMs = 5_000L) {
+            compose.exists(hasContentDescription("Play video"))
+        }
     }
 
     /** 4: an active search keeps its text through both rotations. */
