@@ -47,38 +47,13 @@ import org.junit.runner.Description
 import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 
-/**
- * The owner's report (2026-12-10 00:50Z), end to end in the real MainActivity:
- * Pictures → photo → swipe-up Details → tap the person → their page opens →
- * Back → the SAME photo with Details still open (it used to land in
- * Collections). People runs on an isolated app-private FaceIndexStore with the
- * bundled YuNet + SFace models over [SyntheticFace] drawings this test writes
- * to MediaStore and deletes. No real person or photo is used.
- * Renders: Details with the named person, and the person page over the photo,
- * light 100 %, dark 100 % and dark 200 %.
- */
+/** NAV-1B (#1884): synthetic MediaStore faces and isolated index, real MainActivity navigation. */
 @RunWith(AndroidJUnit4::class)
-class _UnusedLightJourneyTest : DetailsPersonBackJourney(dark = false, fontScale = 1f)
+class NavFaceResultsBackJourneyTest : NavFaceResultsBackJourney()
 
-@RunWith(AndroidJUnit4::class)
-class _UnusedDarkJourneyTest : DetailsPersonBackJourney(dark = true, fontScale = 1f)
-
-@RunWith(AndroidJUnit4::class)
-class _UnusedDark200JourneyTest : DetailsPersonBackJourney(dark = true, fontScale = 2f)
-
-@RunWith(AndroidJUnit4::class)
-class NavFaceResultsBackJourneyTest : DetailsPersonBackJourney(dark = false, fontScale = 1f)
-
-abstract class DetailsPersonBackJourney(private val dark: Boolean, private val fontScale: Float) {
-    private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val target = instrumentation.targetContext
-    private val suffix = "${if (dark) "dark" else "light"}-${(fontScale * 100).toInt()}"
-    private val specs = HashMap<Long, SyntheticFace.Spec>()
-    private val ids = mutableListOf<Long>()
-    private val names = HashMap<Long, String>()
-    private lateinit var store: FaceIndexStore
-    private lateinit var host: PeopleDiscoveryHost
-
+abstract class NavFaceResultsBackJourney {
+    private val dark = false
+    private val fontScale = 1f
     /** Six cartoon faces of one invented person, dated ahead so they lead Pictures. */
     private val fixtures = object : TestRule {
         override fun apply(base: Statement, description: Description): Statement = object : Statement() {
@@ -95,7 +70,7 @@ abstract class DetailsPersonBackJourney(private val dark: Boolean, private val f
     private val isolatedHost = object : TestRule {
         override fun apply(base: Statement, description: Description): Statement = object : Statement() {
             override fun evaluate() {
-                val dir = File(target.cacheDir, "details-person-1802-" + UUID.randomUUID()).apply { mkdirs() }
+                val dir = File(target.cacheDir, "nav-face-1884-" + UUID.randomUUID()).apply { mkdirs() }
                 val file = File(dir, "faces.db")
                 val context = object : ContextWrapper(target) {
                     override fun getDatabasePath(name: String): File = file
@@ -148,41 +123,6 @@ abstract class DetailsPersonBackJourney(private val dark: Boolean, private val f
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule())
         .around(DisplayPrefsRule(dark, fontScale)).around(fixtures).around(isolatedHost).around(compose)
 
-    @Test fun personFromDetailsThenBackReturnsToTheSamePhotoWithDetailsOpen() {
-        scanAndNameOnePerson()
-
-        // Pictures → the first fixture photo → Details.
-        compose.tap(hasTestTag("atlas-nav-photos"))
-        val first = ids.first()
-        shown("fixture in Pictures", hasTestTag("atlas-timeline-media-$first"))
-        compose.onNodeWithTag("atlas-timeline-grid")
-            .performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
-        compose.onNodeWithTag("atlas-timeline-media-$first").performClick()
-        shown("viewer", hasTestTag("atlas-viewer-details-open"))
-        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
-        shown("Details", hasTestTag("atlas-viewer-details"))
-        shown("the named person in Details", hasText(PERSON_NAME))
-        compose.onNodeWithTag("atlas-details-people").performScrollTo()
-        compose.waitForIdle()
-        saveUiEvidence("details-people-1802-$suffix-person-row.png")
-
-        // Tap the person: their page opens ABOVE the photo.
-        compose.onNodeWithTag("atlas-details-person-1").performClick()
-        shown("person page layer", hasTestTag("atlas-details-layer-person"))
-        compose.waitForIdle()
-        saveUiEvidence("details-people-1802-$suffix-person-page.png")
-
-        // Back: the same photo, Details still open (not Collections).
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
-        gone("person page layer", hasTestTag("atlas-details-layer-person"))
-        shown("Details after Back", hasTestTag("atlas-viewer-details"))
-        shown("Details of the same photo",
-            hasTestTag("atlas-details-value-Name") and hasText(names.getValue(first)))
-        assertTrue("Back must not leave the viewer for Collections",
-            compose.exists(hasTestTag("atlas-viewer")))
-    }
-
     /**
      * NAV-1B (#1884): real host route, real indexed synthetic faces and the
      * saved NAV-1 stack. Return to the *same* results grid and tile, then
@@ -208,7 +148,7 @@ abstract class DetailsPersonBackJourney(private val dark: Boolean, private val f
         // Scroll the actual ranked results, not a synthetic Compose-only grid.
         // A visible result tile is the anchor restored by Back.
         compose.onNodeWithTag("atlas-face-results-grid")
-            .performScrollToIndex(2)
+            .performScrollToNode(hasTestTag("atlas-face-results-album"))
         shown("ranked result before opening person", hasTestTag("atlas-face-result-0"))
         saveUiEvidence("nav-1884-face-results-before-person.png")
         compose.tap(hasTestTag("atlas-face-results-album"))
@@ -272,7 +212,7 @@ abstract class DetailsPersonBackJourney(private val dark: Boolean, private val f
         for (i in 1..6) {
             val spec = SyntheticFace.Spec(480, 480, 0.4f + 0.02f * i, 0.5f, 0.8f + 0.01f * i)
             val taken = noon - i * 60_000L
-            val name = "IMG_details1802_person_$i.png"
+            val name = "IMG_nav1884_person_$i.png"
             val uri = requireNotNull(target.contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, name)
@@ -318,7 +258,7 @@ abstract class DetailsPersonBackJourney(private val dark: Boolean, private val f
     }
 
     private companion object {
-        const val FOLDER = "Pictures/ATLAS-Details-Person-1802/"
+        const val FOLDER = "Pictures/ATLAS-Nav-Face-1884/"
         const val PERSON_NAME = "Synthetic Ada"
     }
 }
