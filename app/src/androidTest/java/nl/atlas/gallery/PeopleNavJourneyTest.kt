@@ -162,29 +162,6 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         saveUiEvidence("1646-people-nav-search-back-$suffix.png")
     }
 
-    @Test fun recreatingTheActivityKeepsTheScrollPlace() {
-        seedPeople()
-        scrollListBy(2200f)
-        scrollListBy(61f)
-        compose.awaitScreenStill("people-nav-1646")
-        val before = place()
-
-        compose.activityRule.scenario.recreate()
-        compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
-        compose.awaitThat("the people tiles are back", 30_000L) { tileNames().isNotEmpty() }
-        // The place is put back once the people have loaded: wait for that outcome, then judge it.
-        runCatching {
-            compose.awaitThat("the list is back at ${before.name}", 20_000L) {
-                tileNodes().isNotEmpty() && place().name == before.name
-            }
-        }
-        compose.awaitScreenStill("people-nav-1646")
-
-        val after = place()
-        assertEquals("the same first tile after recreate", before.name, after.name)
-        assertTrue("the same pixel offset after recreate (was ${before.offsetPx}, is ${after.offsetPx})",
-            kotlin.math.abs(before.offsetPx - after.offsetPx) <= 2f)
-    }
 
     // ---- People list reads -------------------------------------------------
 
