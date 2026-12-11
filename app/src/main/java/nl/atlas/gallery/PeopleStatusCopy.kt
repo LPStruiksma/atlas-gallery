@@ -2,6 +2,8 @@ package nl.atlas.gallery
 
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryPhase
 import nl.atlas.gallery.featurepeopleui.FaceDiscoveryUiState
+import java.text.NumberFormat
+import java.util.Locale
 
 /**
  * #46: presentation only. All counts came from the grant-checked scanner
@@ -25,6 +27,41 @@ internal fun peopleStatusLine(state: FaceDiscoveryUiState): String? {
         FaceDiscoveryPhase.PERMISSION_REQUIRED, FaceDiscoveryPhase.FAILED)
     return label + if (showCount) " · ${state.processed} of ${state.eligible}" else ""
 }
+
+/**
+ * ONE-6A (#1806, ONE_ATLAS §6): the People page's one short scan line. Plain
+ * words with at most one count and no middle dots (Quiet Frame), sized to
+ * fit one line at 100% font: "Finding faces, 7.140 of 12.305", "Paused until
+ * charging", "Up to date", "Grouping is off" (a separate Turn on button follows). A worker hold or foreground guard ([FaceDiscoveryUiState.statusNote])
+ * wins, because it is the concrete reason the scan is not moving. Null where
+ * the page has nothing true to say (no scanner, or not opted in with nobody
+ * to show: the empty page carries its own button then).
+ */
+internal fun peopleScanLine(state: FaceDiscoveryUiState, locale: Locale = Locale.getDefault()): String? {
+    state.statusNote?.let { return it }
+    val numbers = NumberFormat.getIntegerInstance(locale)
+    val count = if (state.eligible > 0)
+        ", ${numbers.format(state.processed)} of ${numbers.format(state.eligible)}" else ""
+    return when (state.phase) {
+        FaceDiscoveryPhase.UNAVAILABLE -> null
+        FaceDiscoveryPhase.READY -> PEOPLE_SCAN_OFF
+        FaceDiscoveryPhase.QUEUED, FaceDiscoveryPhase.SCANNING -> "Finding faces$count"
+        FaceDiscoveryPhase.GROUPING -> "Grouping faces"
+        FaceDiscoveryPhase.PAUSED -> "Paused$count"
+        FaceDiscoveryPhase.WAITING_FOR_CHARGER -> PEOPLE_SCAN_WAITING_FOR_CHARGER
+        FaceDiscoveryPhase.BATTERY_LOW -> "Paused, battery low"
+        FaceDiscoveryPhase.STORAGE_LOW -> "Paused, storage almost full"
+        FaceDiscoveryPhase.FINISHED, FaceDiscoveryPhase.REVIEW_AVAILABLE -> "Up to date"
+        FaceDiscoveryPhase.PERMISSION_REQUIRED -> "Needs photo access"
+        FaceDiscoveryPhase.FAILED -> "Needs attention"
+    }
+}
+
+/** The People scan line while grouping was never turned on; "Turn on" follows it. */
+internal const val PEOPLE_SCAN_OFF = "Grouping is off"
+
+/** The worker holds background scans for a charger (also the host's status note). */
+internal const val PEOPLE_SCAN_WAITING_FOR_CHARGER = "Paused until charging"
 
 /** The saved opt-in survives scope restoration; it never authorizes reading photos. */
 internal fun faceScanSettingsValue(

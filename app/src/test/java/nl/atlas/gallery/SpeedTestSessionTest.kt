@@ -1,0 +1,63 @@
+package nl.atlas.gallery
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+// Dispatchers.Unconfined runs each launch inline until it suspends, so the steps below are deterministic.
+class SpeedTestSessionTest {
+    @After fun reset() = SpeedTestSession.resetForTest()
+
+    @Test fun runOutlivesTheScreenThatStartedIt() {
+        val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        // A screen scope, like Settings' rememberCoroutineScope, that is cancelled when the user leaves.
+        val screenScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val gate = CompletableDeferred<Unit>()
+        assertTrue(SpeedTestSession.start(appScope) { progress, _ ->
+            progress(1, 2, "Library")
+            gate.await()
+            "report"
+        })
+        assertEquals("Step 1 of 2 · Library", SpeedTestSession.state.value.progress)
+        screenScope.cancel() // leave Settings
+        gate.complete(Unit)
+        assertFalse(SpeedTestSession.state.value.running)
+        assertEquals("report", SpeedTestSession.state.value.report) // still there on return
+        appScope.cancel()
+    }
+
+    @Test fun secondStartWhileRunningIsIgnored() {
+        val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val gate = CompletableDeferred<Unit>()
+        assertTrue(SpeedTestSession.start(appScope) { _, _ -> gate.await(); "first" })
+        assertFalse(SpeedTestSession.start(appScope) { _, _ -> "second" })
+        gate.complete(Unit)
+        assertEquals("first", SpeedTestSession.state.value.report)
+        appScope.cancel()
+    }
+
+    @Test fun stopIsCooperativeAndFailureKeepsRawReason() {
+        val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        var sawStop = false
+        val gate = CompletableDeferred<Unit>()
+        SpeedTestSession.start(appScope) { _, stop -> gate.await(); sawStop = stop(); "partial" }
+        SpeedTestSession.requestStop()
+        assertEquals("Stopping after this round…", SpeedTestSession.state.value.progress)
+        gate.complete(Unit)
+        assertTrue(sawStop)
+        assertEquals("partial", SpeedTestSession.state.value.report)
+
+        SpeedTestSession.start(appScope) { _, _ -> throw IllegalStateException("People scope unavailable") }
+        assertEquals("IllegalStateException: People scope unavailable", SpeedTestSession.state.value.failed)
+        assertNull(SpeedTestSession.state.value.report)
+        appScope.cancel()
+    }
+}

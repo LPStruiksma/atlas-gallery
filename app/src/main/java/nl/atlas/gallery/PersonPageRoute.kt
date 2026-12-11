@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -7,16 +8,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -79,6 +83,40 @@ internal data class NativePersonAlbumRequest(
 
 private val personPageOpenings = java.util.concurrent.atomic.AtomicLong()
 private fun nextPersonPageOpening(): Long = personPageOpenings.incrementAndGet()
+
+/**
+ * SELECT-P1 (#1747): the app hosts the person page's photo selection. The page
+ * then uses the SAME selection as Photos (MainActivity's batch selection, its
+ * top bar, its bottom pill and every batch action) instead of its own
+ * one-action Remove mode. The page reports the exact list it shows, so the
+ * shared selection binds to that list by reference, and offers "Remove from
+ * this person" for the app's bar to add as one extra action.
+ */
+internal class PersonPageHostedSelection(
+    /** The shared selection's keys on this page, or null when not selecting. */
+    val selectedUris: Set<String>?,
+    /** Null ends selection; an empty set opens it with nothing chosen ("Select items"). */
+    val onSelectionChange: (Set<String>?) -> Unit,
+    /** The exact list the page shows (null while it is resolving or once the page leaves). */
+    val onShownMedia: (List<MediaRecord>?) -> Unit,
+    /** The page's "Remove from this person" for the shared bar (null once the page leaves). */
+    val onRemover: (PersonPageRemover?) -> Unit
+)
+
+/**
+ * The rotation snapshot's scope for a person-page selection. It takes the
+ * album-path slot, so a Photos or album selection can never be restored onto
+ * a person page (or another opening of one), nor the other way round.
+ */
+internal fun personSelectionScopePath(opening: Long): String = "atlas-person-page:$opening"
+
+/** "Remove from this person" for a set of selected photo keys, built from one People snapshot. */
+internal class PersonPageRemover(
+    /** False when nothing or every photo of the person is chosen (see [removeAction]). */
+    val canRemove: (Set<String>) -> Boolean,
+    /** Commits from the live snapshot at tap time; [onDone] runs only after it committed. */
+    val remove: (Set<String>, onDone: () -> Unit) -> Unit
+)
 
 /** A bounded pending person selection owned by an Activity-retained ViewModel.
  * The opening key prevents an abandoned page selection from entering another page.
@@ -158,7 +196,9 @@ internal fun NativePersonAlbumRoute(
     onOpen: (List<MediaRecord>, MediaRecord) -> Unit,
     facetPeople: List<PersonEntry> = emptyList(),
     onSearchWholeLibrary: (() -> Unit)? = null,
-    onRetarget: (NativePersonAlbumRequest) -> Unit = {}
+    onRetarget: (NativePersonAlbumRequest) -> Unit = {},
+    /** SELECT-P1 (#1747): set by the app; null keeps the page's own Remove-only selection. */
+    hostedSelection: PersonPageHostedSelection? = null
 ) {
     val version by host.changes.collectAsState()
     val close by rememberUpdatedState(onBack)
@@ -281,6 +321,35 @@ internal fun NativePersonAlbumRoute(
         else -> currentScopedMediaSearchOrNull(searchSnapshot, media.items, media.items,
             facetPeople, galleryGrant, searchText, AtlasSearchScope.THIS_SCREEN)
     }
+    // SORT-1P (#1796): the person's photos sort like Pictures. Samsung keeps a
+    // sort per album; a person keeps their own, Newest first by default.
+    val context = LocalContext.current
+    val sortPrefs = remember(context) {
+        context.applicationContext.getSharedPreferences(MEDIA_SORT_PREFS, Context.MODE_PRIVATE)
+    }
+    val sortPrefix = personSortPrefPrefix(request.target)
+    var personSort by remember(request.opening) { mutableStateOf(sortPrefs.readMediaSort(sortPrefix)) }
+    var sortSeed by rememberSaveable(request.opening) { mutableLongStateOf(12345L) }
+    // A first name or a merge retargets the same opening: the chosen sort follows.
+    LaunchedEffect(sortPrefix) {
+        if (sortPrefs.readMediaSort(sortPrefix) != personSort) sortPrefs.writeMediaSort(sortPrefix, personSort)
+    }
+    val orderedSnapshot by produceState<PersonPageOrdered?>(null,
+        CatalogSourceKey(visibleMedia ?: emptyList<MediaRecord>()), personSort, sortSeed) {
+        val source = visibleMedia ?: return@produceState
+        if (personSort == MediaSort.default) return@produceState
+        value = withContext(Dispatchers.Default) {
+            val worker = currentCoroutineContext()
+            PersonPageOrdered(source, personSort, sortSeed,
+                personPageOrder(source, personSort, sortSeed) { worker.ensureActive() })
+        }
+    }
+    val orderedMedia = visibleMedia?.let { source ->
+        if (personSort == MediaSort.default) source
+        else orderedSnapshot?.takeIf {
+            it.source === source && it.sort == personSort && it.seed == sortSeed
+        }?.items
+    }
     val currentGrant = galleryGrant?.takeIf { it == catalogueEpoch.toString() }
     val personIdentity = request.target.toString()
     // An in-memory selection is no safer than a restored one: it must not
@@ -346,6 +415,40 @@ internal fun NativePersonAlbumRoute(
     }
     val actionableSelected = validatedPersonSelection(selected,
         activeSelectionFence, selectionFence)
+    // SELECT-P1 (#1747): report the shown list and the Remove action to the
+    // app's shared selection. Both are stable references between changes, so
+    // reporting them does not recompose the app on every frame. The shown list
+    // is the sorted one (SORT-1P #1796), so All and the viewer match the grid;
+    // the sort control is hidden while selecting.
+    val hosted = hostedSelection
+    val remover = remember(facts, media, epoch, request.target) {
+        val current = facts
+        val resolvedMedia = media
+        if (current == null || resolvedMedia == null) null
+        else PersonPageRemover(
+            canRemove = { chosen -> removeAction(current, resolvedMedia.facesByUri, chosen) != null },
+            remove = { chosen, onDone ->
+                commit({ live ->
+                    personPageFacts(live, request.target)?.let {
+                        removeAction(it, resolvedMedia.facesByUri, chosen)
+                    }
+                }) { onDone() }
+            }
+        )
+    }
+    if (hosted != null) {
+        val report by rememberUpdatedState(hosted)
+        androidx.compose.runtime.SideEffect {
+            report.onShownMedia(orderedMedia)
+            report.onRemover(remover)
+        }
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            onDispose {
+                report.onShownMedia(null)
+                report.onRemover(null)
+            }
+        }
+    }
     val asked = question
     val samePersonCard: (@Composable () -> Unit)? =
         if (asked == null) null
@@ -374,7 +477,8 @@ internal fun NativePersonAlbumRoute(
             name = facts?.name ?: (request.target as? PersonPageTarget.Named)?.let { request.name },
             // Keep the timeline/header composition stable while the worker
             // narrows this person's already-authorized list.
-            items = if (media == null) visibleMedia else visibleMedia.orEmpty(),
+            items = if (media == null || personSort != MediaSort.default) orderedMedia
+                else orderedMedia.orEmpty(),
             hidden = facts?.hidden == true,
             mayHide = request.target is PersonPageTarget.Named
         ),
@@ -386,9 +490,16 @@ internal fun NativePersonAlbumRoute(
             personPagePortraitFace(faces, chosenCover, displayCover, summaryCover)) },
         onBack = onBack,
         onOpen = { record ->
-            visibleMedia?.takeIf { shown -> shown.any { it.uri == record.uri } }
+            // The viewer pages through the photos in the order shown.
+            orderedMedia?.takeIf { shown -> shown.any { it.uri == record.uri } }
                 ?.let { onOpen(it, record) }
         },
+        sort = personSort,
+        onSort = { chosen ->
+            personSort = chosen
+            sortPrefs.writeMediaSort(sortPrefix, chosen)
+        },
+        onShuffle = { sortSeed++ },
         dialog = dialog,
         onDialog = { dialog = it },
         nameDialog = {
@@ -432,11 +543,16 @@ internal fun NativePersonAlbumRoute(
                 if (hide) close()
             }
         },
-        selectedUris = actionableSelected,
+        selectedUris = if (hosted != null) hosted.selectedUris else actionableSelected,
+        hostedSelection = hosted != null,
         onSelectionChange = {
-            selected = it
-            activeSelectionFence = if (it != null) selectionFence else null
-            if (it == null) pendingSelection = emptyList()
+            if (hosted != null) {
+                hosted.onSelectionChange(it)
+            } else {
+                selected = it
+                activeSelectionFence = if (it != null) selectionFence else null
+                if (it == null) pendingSelection = emptyList()
+            }
         },
         samePerson = samePersonCard,
         onChangePortrait = if (request.person != null && !facts?.faces.isNullOrEmpty())
@@ -448,7 +564,7 @@ internal fun NativePersonAlbumRoute(
                     if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 })
         },
-        onRemoveSelected = run {
+        onRemoveSelected = if (hosted != null) null else run {
             val chosen = actionableSelected
             val current = facts
             if (chosen == null || current == null || media == null ||

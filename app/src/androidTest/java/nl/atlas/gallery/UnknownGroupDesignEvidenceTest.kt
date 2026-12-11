@@ -111,10 +111,11 @@ class UnknownGroupDesignEvidenceTest {
         }
         compose.onNodeWithTag("atlas-group-name").assertIsDisplayed()
         compose.onNodeWithTag("atlas-group-create-person").assertIsDisplayed()
-        // #357: safety copy is back, and no "not ready" line contradicts a ready group.
-        compose.onNodeWithTag("atlas-unknown-faces-safety-note").assertIsDisplayed()
+        // ONE-6A (#1806): no explainer paragraph (Lukas overrides #357), and no
+        // loading line contradicts a ready group.
+        compose.onNodeWithTag("atlas-unknown-faces-safety-note").assertDoesNotExist()
         compose.onNodeWithText("it doesn't recognize or name people", substring = true)
-            .assertIsDisplayed()
+            .assertDoesNotExist()
         compose.onNodeWithTag("atlas-review-scope-pending").assertDoesNotExist()
         saveUiEvidence("group-sheet-266-ready-$mode.png")
         // The keyboard is up and still, and the screen has reacted to it.

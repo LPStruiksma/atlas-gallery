@@ -60,6 +60,13 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.CornerRadius
@@ -68,8 +75,18 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import nl.atlas.gallery.featuredesign.AtlasEmptyState
+import nl.atlas.gallery.featuredesign.AtlasGalleryLoading
+import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuremedia.AnimatedViewerImage
+import nl.atlas.gallery.featuremedia.AnimatedPlayToggle
+import nl.atlas.gallery.featuremedia.rememberAnimatedViewerState
+import nl.atlas.gallery.featuremedia.AnimatedImageBadge
+import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -103,6 +120,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.request.CachePolicy
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.*
+import nl.atlas.gallery.featureplaces.SameSpotResult
+import nl.atlas.gallery.featureplaces.sameSpotQuietly
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
@@ -123,8 +142,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.abs
 import kotlin.math.max
@@ -153,6 +174,7 @@ fun GalleryViewer(
     timingProbe: ViewerTimingProbe? = null,
     onEdit: ((MediaRecord) -> Boolean)? = null,
     onAiEdit: ((MediaRecord) -> Unit)? = null,
+    onPrint: ((MediaRecord) -> Unit)? = null,
     // Optional immutable catalogue-scoped return anchor. Keep onBack LAST
     // so all existing GalleryViewer(items, uri) { ... } callers retain meaning.
     onExitSettledUri: ((String) -> Unit)? = null,
@@ -175,8 +197,23 @@ fun GalleryViewer(
     // BENCH-2 (#573): who handed us these items. EXTERNAL/SECURE hide every
     // library or write action; SECURE also drops Details (lock-screen review).
     access: ViewerAccess = ViewerAccess.LIBRARY,
+    // HIDE-1 (#585): More → Hide (or Unhide when [hiddenMode]); null hides it.
+    // Only a stored key changes; the file is never touched. Library access only.
+    onHideToggle: ((MediaRecord) -> Unit)? = null,
+    hiddenMode: Boolean = false,
     motionProbe: ViewerFilmstripMotionProbe? = null,
+    onPrepareSettledUri: ((String) -> Unit)? = null,
+    returnRevealUri: String? = null,
+    onCommitGestureFrame: ((String, Rect?) -> Unit)? = null,
     onViewerTimingUpdated: (() -> Unit)? = null,
+    onFocusedUriChanged: ((String) -> Unit)? = null,
+    onOpenDetailsFolder: ((MediaRecord) -> Unit)? = null,
+    /** #1653 rev 2: the Details date headline opens that day (library viewers only). */
+    onOpenDetailsDay: ((MediaRecord) -> Unit)? = null,
+    /** SAME-SPOT (#1774): earlier visits at this photo's spot; null hides it. */
+    sameSpot: ViewerSameSpot? = null,
+    /** SAME-SPOT (#1774): a quiet two-line label beside Back ("Same spot", "August 2019"). */
+    topLabel: ((MediaRecord) -> Pair<String, String>?)? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -185,9 +222,11 @@ fun GalleryViewer(
     // until the next library refresh brings fresh isFavorite values.
     val favouriteOverrides = remember { mutableStateMapOf<String, Boolean>() }
     key(CatalogSourceKey(items), startUri) {
-        GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onExitSettledUri,
+        GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onPrint, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
-            favouriteOverrides, photoPeople, swapPerson, access, motionProbe, onViewerTimingUpdated, onBack)
+            favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
+            onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
+            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, sameSpot, topLabel, onBack)
     }
 }
 
@@ -198,6 +237,7 @@ private fun GalleryViewerSnapshot(
     timingProbe: ViewerTimingProbe?,
     onEdit: ((MediaRecord) -> Boolean)?,
     onAiEdit: ((MediaRecord) -> Unit)?,
+    onPrint: ((MediaRecord) -> Unit)?,
     onExitSettledUri: ((String) -> Unit)?,
     faceSearch: ViewerFaceSearch?,
     faceHighlights: Map<String, List<IndexedFaceBox>>,
@@ -208,8 +248,18 @@ private fun GalleryViewerSnapshot(
     photoPeople: ViewerPhotoPeople?,
     swapPerson: ViewerSwapPerson?,
     access: ViewerAccess,
+    onHideToggle: ((MediaRecord) -> Unit)?,
+    hiddenMode: Boolean,
     motionProbe: ViewerFilmstripMotionProbe?,
+    onPrepareSettledUri: ((String) -> Unit)?,
+    returnRevealUri: String?,
+    onCommitGestureFrame: ((String, Rect?) -> Unit)?,
     onViewerTimingUpdated: (() -> Unit)?,
+    onFocusedUriChanged: ((String) -> Unit)?,
+    onOpenDetailsFolder: ((MediaRecord) -> Unit)?,
+    onOpenDetailsDay: ((MediaRecord) -> Unit)?,
+    sameSpot: ViewerSameSpot?,
+    topLabel: ((MediaRecord) -> Pair<String, String>?)?,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -225,6 +275,7 @@ private fun GalleryViewerSnapshot(
     val start = entry.initialPage
     val pagerState = rememberPagerState(initialPage = start, pageCount = { items.size })
     val latestExitCallback by rememberUpdatedState(onExitSettledUri)
+    val latestFocusCallback by rememberUpdatedState(onFocusedUriChanged)
     val latestBackCallback by rememberUpdatedState(onBack)
     val latestFaceSearch by rememberUpdatedState(faceSearch)
     // Catalog generations compare by reference: rememberUpdatedState uses
@@ -269,7 +320,7 @@ private fun GalleryViewerSnapshot(
         )
     }
     // BRAND-L4: a uniform 48 dp item stride keeps the pager->strip fraction
-    // maths exact; the current item is marked by its ring and sphere.
+    // maths exact; the current item is marked by its 2 dp ring.
     val stripStridePx = with(LocalDensity.current) { STRIP_ITEM_WIDTH.roundToPx() }
     val videoPositions = remember(CatalogSourceKey(items)) { ViewerPlaybackPositions() }
     // The playing video's live position, read on main when "Find similar" is tapped.
@@ -379,6 +430,23 @@ private fun GalleryViewerSnapshot(
     var detailsJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val detailsShown by remember { derivedStateOf { detailsShownMedia != null } }
     var aiEditMenuOpen by remember { mutableStateOf(false) }
+    // SHARE-1BC (#1127): counts More opens so B/C eligibility is re-read on each
+    // open; the error (if any) of the last B/C activation, shown over the same item.
+    var moreOpens by remember { mutableIntStateOf(0) }
+    var imageActionError by rememberSaveable { mutableStateOf<ViewerImageActionError?>(null) }
+    val moreFocus = remember { FocusRequester() }
+    val inputModes = LocalInputModeManager.current
+    // The More menu keeps 8 dp / 48 dp from this safe window (insets counted once).
+    val safeInsets = WindowInsets.safeDrawing
+    val windowSize = LocalWindowInfo.current.containerSize
+    val safeDensity = LocalDensity.current
+    val safeDirection = LocalLayoutDirection.current
+    val safeWindow = IntRect(safeInsets.getLeft(safeDensity, safeDirection), safeInsets.getTop(safeDensity),
+        windowSize.width - safeInsets.getRight(safeDensity, safeDirection),
+        windowSize.height - safeInsets.getBottom(safeDensity))
+    imageActionError?.let { error ->
+        ViewerImageActionErrorDialog(error) { imageActionError = null }
+    }
     // Pending consent requests survive activity recreation while Android's dialog is open.
     var pendingFavouriteUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingFavouriteValue by rememberSaveable { mutableStateOf(false) }
@@ -543,6 +611,7 @@ private fun GalleryViewerSnapshot(
     // PERF-3 (#124): true until the pager first leaves the page it opened on.
     var onEntryPage by remember(CatalogSourceKey(items)) { mutableStateOf(true) }
     LaunchedEffect(pagerState.currentPage) {
+        latestFocusCallback?.invoke(items[pagerState.currentPage.coerceIn(items.indices)].uri)
         if (pagerState.currentPage != start) onEntryPage = false
         timingProbe?.pageEntered(pagerState.currentPage)
         onViewerTimingUpdated?.invoke()
@@ -656,8 +725,14 @@ private fun GalleryViewerSnapshot(
         dragAnimationJob?.cancel()
         dragAnimationJob = dragScope.launch {
             dragAnimation.snapTo(dragOffset.floatValue)
-            dragAnimation.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy)) {
-                dragOffset.floatValue = value
+            if (AtlasMotion.animationsDisabled(context)) {
+                dragAnimation.snapTo(0f)
+                dragOffset.floatValue = 0f
+            } else {
+                dragAnimation.animateTo(0f, tween(
+                    durationMillis = AtlasMotion.SHARED_ELEMENT_MS,
+                    easing = AtlasMotion.SineInOut70
+                )) { dragOffset.floatValue = value }
             }
         }
     }
@@ -666,6 +741,44 @@ private fun GalleryViewerSnapshot(
     // touch cancels it where it is (interruptible), so the motion never
     // restarts from a fixed point or swaps surfaces.
     val viewerHeightPx = remember { mutableIntStateOf(0) }
+    val viewerWidthPx = remember { mutableIntStateOf(0) }
+    val focusedReturnSize = remember(pagerState.currentPage, editorReturn.revision) {
+        mutableStateOf(IntSize.Zero)
+    }
+    // Prepare only an idle settled URI, never intermediate scrub frames. The
+    // debounce leaves the initial viewer/thumbnail decode path alone on entry:
+    // preparing mounts the grid under the viewer, whose thumbnail loads compete
+    // with the photo's own decodes, so it also waits for the settled photo's
+    // 2400 px base (bounded, so a video or failed decode still prepares).
+    // #1605 timing: preparing during the first sharp decode cost ~500 ms.
+    val latestPrepareCallback by rememberUpdatedState(onPrepareSettledUri)
+    val latestFocusedReturnSize by rememberUpdatedState(focusedReturnSize)
+    LaunchedEffect(pagerState, stripState, CatalogSourceKey(items), onPrepareSettledUri != null) {
+        if (latestPrepareCallback == null) return@LaunchedEffect
+        snapshotFlow {
+            if (!pagerState.isScrollInProgress && !stripState.isScrollInProgress &&
+                selectionRequest == null && heldScrubIndex == null &&
+                pagerState.settledPage == pagerState.currentPage)
+                items.getOrNull(pagerState.settledPage) else null
+        }.collectLatest { media ->
+            if (media != null) {
+                delay(350L)
+                if (!media.isVideo) withTimeoutOrNull(VIEWER_PREPARE_AFTER_SHARP_MAX_MS) {
+                    snapshotFlow { latestFocusedReturnSize.value }.first { it != IntSize.Zero }
+                }
+                latestPrepareCallback?.invoke(media.uri)
+            }
+        }
+    }
+    val latestCommitGestureFrame by rememberUpdatedState(onCommitGestureFrame)
+    fun recordGestureFrame(pose: ViewerPinchExitPose) {
+        val page = pagerState.settledPage.coerceIn(items.indices)
+        val uri = items[page].uri
+        val size = if (page == pagerState.currentPage && !pagerState.isScrollInProgress &&
+            !items[page].isVideo) focusedReturnSize.value else IntSize.Zero
+        latestCommitGestureFrame?.invoke(uri, sharedPhotoGestureFrame(
+            viewerWidthPx.intValue, viewerHeightPx.intValue, size.width, size.height, pose))
+    }
     fun detailsPanelPx(): Float = viewerDetailsPanelPx(viewerHeightPx.intValue.toFloat())
     val detailsFlingPx = with(density) { VIEWER_DETAILS_FLING_DP.dp.toPx() }
     val detailsAnimationsDisabled = LocalViewerAnimationsDisabled.current
@@ -732,16 +845,14 @@ private fun GalleryViewerSnapshot(
         }
     }
     fun finishViewerDrag(velocityY: Float, gateOpen: Boolean) {
-        when (viewerVerticalRelease(dragOffset.floatValue, velocityY, dragThresholdPx,
+        if (viewerDownDismissCommits(dragOffset.floatValue, velocityY, dragThresholdPx,
                 flingThresholdPx, currentZoom.floatValue, gateOpen)) {
-            ViewerVerticalSwipe.CLOSE -> {
-                returnToGallery()
-            }
-            ViewerVerticalSwipe.DETAILS -> {
-                dragOffset.floatValue = 0f
-                if (access.details) openDetails() else cancelViewerDrag()
-            }
-            ViewerVerticalSwipe.NONE -> cancelViewerDrag()
+            recordGestureFrame(viewerDownExitPose(dragOffset.floatValue,
+                viewerHeightPx.intValue.toFloat()))
+            returnToGallery()
+        } else {
+            // Once owned by dismissal, reversing is cancellation, never Details.
+            cancelViewerDrag()
         }
     }
 
@@ -749,8 +860,33 @@ private fun GalleryViewerSnapshot(
     // the chrome floats over it (plain white glyphs top-left and top-right,
     // the filmstrip, and the one lapis action slab at the bottom). No title,
     // counter text, labels or rails.
-    Box(Modifier.fillMaxSize().background(Color.Black)
-        .onSizeChanged { viewerHeightPx.intValue = it.height }
+    // Share only the focused page's exit pose with the backdrop. Draw/layer
+    // reads keep pointer-frequency changes out of the catalogue composition.
+    val pinchExitPose = remember(pagerState.currentPage, editorReturn.revision) {
+        mutableStateOf(ViewerPinchExitPose())
+    }
+    val sharedPhotoViewerAlpha = LocalSharedPhotoViewerAlpha.current
+    fun exitBackdropAlpha(): Float {
+        val eligible = access == ViewerAccess.LIBRARY &&
+            returnRevealUri != null &&
+            pagerState.currentPage == pagerState.settledPage &&
+            returnRevealUri == items[pagerState.settledPage.coerceIn(items.indices)].uri &&
+            !pagerState.isScrollInProgress && !stripState.isScrollInProgress &&
+            scrubOverlayState.value == null && detailsProgress.floatValue == 0f
+        return viewerExitBackdropAlpha(eligible,
+            viewerDownExitPose(dragOffset.floatValue, viewerHeightPx.intValue.toFloat()),
+            pinchExitPose.value)
+    }
+    Box(Modifier.fillMaxSize()
+        .drawBehind { drawRect(Color.Black.copy(alpha = exitBackdropAlpha())) }
+        .onSizeChanged {
+            viewerHeightPx.intValue = it.height
+            viewerWidthPx.intValue = it.width
+        }
+        .semantics {
+            this[ViewerReturnRevealReadyKey] = returnRevealUri != null &&
+                returnRevealUri == items.getOrNull(pagerState.settledPage)?.uri
+        }
         .testTag("atlas-viewer")) {
         // The photo follows a down-drag and shrinks against a dimming black
         // backdrop. For an up-drag the image scales above the rising details cue.
@@ -769,8 +905,6 @@ private fun GalleryViewerSnapshot(
                         var previous = down.position
                         var reversedUp = false
                         var downExitEligible = false
-                        var lastElapsedMs = 0L
-                        var upEligible = false
                         var tracking = false
                         // #details-motion: an up-drag (or any vertical drag while
                         // Details is on screen) moves the details surface 1:1
@@ -782,8 +916,14 @@ private fun GalleryViewerSnapshot(
                         val detailsBase = detailsProgress.floatValue
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
+                        // Take over a returning down-drag at its drawn position.
+                        // A tap alone cannot commit it: the fresh intent gate below
+                        // still starts at zero travel, not at the inherited offset.
+                        val dragBase = viewerDownExitRegrabBase(dragOffset.floatValue,
+                            dragAnimationJob?.isActive == true, detailsBase > 0f, currentZoom.floatValue)
                         dragAnimationJob?.cancel()
-                        dragOffset.floatValue = 0f
+                        dragOffset.floatValue = dragBase
+                        tracking = dragBase > 0f
                         // ZOOM-1 (#588): a quick zoom claimed during this gesture
                         // owns it; never close, open Details or page from it.
                         val quickClaimsAtDown = quickScaleOwner.claims
@@ -795,6 +935,12 @@ private fun GalleryViewerSnapshot(
                                 ?: break
                             // Checked on every move and on the release event.
                             if (quickScaleOwner.claims != quickClaimsAtDown) {
+                                cancelViewerDrag()
+                                break
+                            }
+                            // The photo child owns an inherited pinch pose in Main pass.
+                            // Do not also translate the parent or open Details.
+                            if (pinchExitPose.value != ViewerPinchExitPose()) {
                                 cancelViewerDrag()
                                 break
                             }
@@ -817,18 +963,16 @@ private fun GalleryViewerSnapshot(
                             tracker.addPosition(change.uptimeMillis, change.position)
                             // V22: only an *early* upward move cancels the exit;
                             // once the photo follows the finger, release decides.
-                            if (!tracking) reversedUp = viewerEarlyUpwardReversal(
+                            if (!tracking || dragBase > 0f) reversedUp = viewerEarlyUpwardReversal(
                                 reversedUp, delta.y, touchSlopPx)
                             val elapsed = change.uptimeMillis - down.uptimeMillis
-                            lastElapsedMs = elapsed
                             // The V22 ratio applies to the *whole* movement, not an
                             // early vertical segment that later turns diagonal.
                             downExitEligible = viewerMayStartDownExit(
                                 travelY, travelX, elapsed, reversedUp, touchSlopPx)
-                            upEligible = travelY < -touchSlopPx &&
-                                abs(travelY) > abs(travelX) * 1.4f
-                            val verticallyDominant = abs(travelY) > abs(travelX) * 1.4f
-                            if (verticallyDominant && abs(travelY) > touchSlopPx && !tracking) {
+                            if (!tracking && viewerMayTrackVerticalGesture(
+                                    travelY, travelX, touchSlopPx, detailsBase > 0f,
+                                    downExitEligible)) {
                                 tracking = true
                                 detailsGesture = detailsBase > 0f || travelY < 0f
                                 if (detailsGesture) {
@@ -847,7 +991,7 @@ private fun GalleryViewerSnapshot(
                                         detailsBase, travelY - detailsStartTravel,
                                         viewerDetailsPanelPx(size.height.toFloat()))
                                 } else {
-                                    dragOffset.floatValue = travelY
+                                    dragOffset.floatValue = viewerDownExitTravel(dragBase, travelY)
                                 }
                                 change.consume()
                             }
@@ -859,20 +1003,19 @@ private fun GalleryViewerSnapshot(
                                 velocityUp, panel, detailsFlingPx),
                                 if (panel > 0f) velocityUp / panel else 0f)
                         } else if (released && tracking) {
-                            finishViewerDrag(tracker.calculateVelocity().y,
-                                if (dragOffset.floatValue > 0f)
-                                    downExitEligible && viewerMayStartDownExit(
-                                        travelY, travelX, lastElapsedMs,
-                                        reversedUp, touchSlopPx) else upEligible)
+                            finishViewerDrag(tracker.calculateVelocity().y, downExitEligible)
                         } else if (released) {
                             cancelViewerDrag()
                             if (detailsGesture || detailsBase > 0f) resumeDetailsSettle()
                         } else if (detailsGesture || detailsBase > 0f) {
                             resumeDetailsSettle()
+                        } else {
+                            cancelViewerDrag()
                         }
                     }
                 }
             .graphicsLayer {
+            alpha = sharedPhotoViewerAlpha
             val details = detailsProgress.floatValue
             if (details > 0f) {
                 // #details-motion: the photo glides up with the details surface
@@ -886,11 +1029,9 @@ private fun GalleryViewerSnapshot(
                 translationY = transform.translationY
                 scaleX = transform.scale; scaleY = transform.scale
             } else {
-                val offset = dragOffset.floatValue.coerceAtLeast(0f)
-                val fraction = (offset / (size.height * .65f).coerceAtLeast(1f)).coerceIn(0f, 1f)
-                translationY = offset
-                val scale = 1f - .22f * fraction
-                scaleX = scale; scaleY = scale
+                val pose = viewerDownExitPose(dragOffset.floatValue, size.height)
+                translationY = pose.y
+                scaleX = pose.scale; scaleY = pose.scale
             }
         }.testTag("atlas-viewer-drag-photo")) {
         HorizontalPager(
@@ -940,6 +1081,13 @@ private fun GalleryViewerSnapshot(
                         if (detailsShownMedia != null) settleDetails(false)
                         else chromeVisible = !chromeVisible
                     },
+                    // #961 rev 4: a tap on the picture while the seeker is
+                    // open folds it (Samsung onFocusOut) and keeps the chrome.
+                    onSurfaceTap = {
+                        if (detailsShownMedia != null) settleDetails(false)
+                        else if (!(chromeVisible && videoScrubBridge.foldSeeker()))
+                            chromeVisible = !chromeVisible
+                    },
                     playerHost = videoPlayerHost,
                     scrubBridge = videoScrubBridge,
                     onSaveFrame = { positionMs -> saveVideoFrame(media, positionMs) }
@@ -960,6 +1108,28 @@ private fun GalleryViewerSnapshot(
                         if (detailsShownMedia != null) settleDetails(false)
                         else chromeVisible = !chromeVisible
                     },
+                    canPinchDismiss = {
+                        access == ViewerAccess.LIBRARY &&
+                            page == pagerState.settledPage && page == pagerState.currentPage &&
+                            !pagerState.isScrollInProgress && !stripState.isScrollInProgress &&
+                            scrubOverlayState.value == null && detailsShownMedia == null &&
+                            detailsProgress.floatValue == 0f
+                    },
+                    takeDragExitPose = {
+                        val pose = viewerDownExitPose(dragOffset.floatValue,
+                            viewerHeightPx.intValue.toFloat())
+                        if (pose != ViewerPinchExitPose()) {
+                            dragAnimationJob?.cancel()
+                            dragOffset.floatValue = 0f
+                            pose
+                        } else null
+                    },
+                    onPinchDismiss = {
+                        recordGestureFrame(pinchExitPose.value)
+                        returnToGallery()
+                    },
+                    focusedReturnSize = if (focused) focusedReturnSize else null,
+                    focusedPinchExitPose = if (focused) pinchExitPose else null,
                     onEdgePageRequested = { target ->
                         if (focused && target in items.indices) {
                             requestViewerSelection(target)
@@ -979,7 +1149,9 @@ private fun GalleryViewerSnapshot(
             }
         }
         }
-        ViewerScrubLayer(items, scrubOverlayState, { liveScrubCentre == null }, editorReturn)
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = sharedPhotoViewerAlpha }) {
+            ViewerScrubLayer(items, scrubOverlayState, { liveScrubCentre == null }, editorReturn)
+        }
         // Screen readers and tests still get "N of M"; nothing is drawn.
         if (chromeVisible) Box(Modifier.size(0.dp).testTag("atlas-photo-counter")
             .semantics {
@@ -989,16 +1161,34 @@ private fun GalleryViewerSnapshot(
         // lookup or rebuild the pills on every frame. Details resolves the
         // photo the held scrub overlay shows at tap time instead.
         val current = items[pagerState.currentPage.coerceIn(items.indices)]
+        // SAME-SPOT (#1774): earlier visits at this photo's spot, asked off
+        // main once the page settles and again whenever more positions are known.
+        val sameSpotAnswer by produceState<SameSpotResult?>(null, current.uri, sameSpot) {
+            val port = sameSpot ?: return@produceState
+            if (current.isVideo) return@produceState
+            port.revision.collectLatest {
+                value = sameSpotQuietly { port.find(current) }
+            }
+        }
+        // Details shows the answer known when it opened and never inserts it later.
+        val detailsSameSpot = remember(detailsShownMedia) {
+            sameSpotAnswer?.takeIf { it.currentUri == detailsShownMedia?.uri }
+        }
+        val topLabelText = topLabel?.invoke(current)
+        val largeChromeText = LocalDensity.current.fontScale > 1.3f
         // While Details is on screen the photo and its facts own the screen,
         // as in Samsung Gallery; the chrome fades out with the same 200 ms.
-        AnimatedVisibility(chromeVisible && !detailsShown, Modifier.align(Alignment.TopCenter),
-            enter = CHROME_ENTER, exit = CHROME_EXIT) { Row(
+        AnimatedVisibility(chromeVisible && !detailsShown, Modifier.align(Alignment.TopCenter)
+            .graphicsLayer { alpha = exitBackdropAlpha() },
+            enter = CHROME_ENTER, exit = CHROME_EXIT) { Column(
             Modifier.fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(AtlasTokens.Colors.Viewer.ChromeScrimTop, Color.Transparent)))
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(
                     WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(horizontal = 12.dp, vertical = 8.dp)
-                .testTag("atlas-viewer-top-chrome"),
+                .testTag("atlas-viewer-top-chrome")
+        ) { Row(
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // BRAND-V01 (#785): top chrome is plain white glyphs on the black
@@ -1006,6 +1196,9 @@ private fun GalleryViewerSnapshot(
             IconButton(onClick = ::returnToGallery, modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-back")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBackIos, access.backDescription,
                     tint = Color.White, modifier = Modifier.padding(start = 6.dp))
+            }
+            if (topLabelText != null && !largeChromeText) {
+                ViewerTopLabel(topLabelText, Modifier.padding(start = 4.dp).weight(1f, fill = false))
             }
             Spacer(Modifier.weight(1f))
             val showFindPerson = faceSearch != null && !current.isVideo && run {
@@ -1042,36 +1235,67 @@ private fun GalleryViewerSnapshot(
                     Icon(Icons.Outlined.ImageSearch, "Find similar", tint = Color.White)
                 }
                 // AI Edit is inside the viewer overflow, never another permanent pencil.
-                if (onAiEdit != null && !current.isVideo &&
-                    PhotoEditorHandoff.eligible(current)) Box {
-                    IconButton(onClick = { aiEditMenuOpen = true },
-                        modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-more")) {
+                // SHARE-1BC (#1127): More also opens for Set as wallpaper / Copy image,
+                // each shown only when the #1153 helper finds the current LIBRARY still
+                // eligible; a video, EXTERNAL or SECURE viewer gets neither.
+                // SYS-1 (#1680): Print is an explicit platform handoff for a LIBRARY still.
+                val aiEditOk = onAiEdit != null && !current.isVideo && PhotoEditorHandoff.eligible(current)
+                val printOk = onPrint != null && access == ViewerAccess.LIBRARY && !current.isVideo
+                // HIDE-1 (#585): Hide/Unhide for a LIBRARY still; a video shows no Hide.
+                val hideOk = onHideToggle != null && access == ViewerAccess.LIBRARY && !current.isVideo
+                val imageActions by rememberViewerImageActions(current, access, moreOpens)
+                // An item or access change closes the menu with no action.
+                LaunchedEffect(current.uri, access) { aiEditMenuOpen = false }
+                if (aiEditOk || printOk || hideOk || imageActions.any) Box {
+                    IconButton(onClick = { moreOpens++; aiEditMenuOpen = true },
+                        modifier = Modifier.size(VIEWER_TARGET).focusRequester(moreFocus)
+                            .testTag("atlas-viewer-more")) {
                         Icon(Icons.Filled.MoreVert, "More photo actions", tint = Color.White)
                     }
-                    // BRAND-V01 (#785): the theme's mist secondary surface with
-                    // 22 dp corners and 56 dp rows; at 200% text rows grow.
-                    DropdownMenu(expanded = aiEditMenuOpen,
-                        onDismissRequest = { aiEditMenuOpen = false },
-                        shape = RoundedCornerShape(VIEWER_MENU_RADIUS),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.testTag("atlas-viewer-more-menu")) {
-                        DropdownMenuItem(
-                            text = { Text("AI Edit") },
-                            modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
-                                .testTag("atlas-viewer-ai-edit"),
-                            onClick = { aiEditMenuOpen = false; onAiEdit(current) })
-                        // IDS-11 (#478): directly under AI Edit, only for a supported
-                        // still image (hidden, never greyed out, until that is known).
-                        val swapPort = swapPerson
-                        val swapOk by produceState(false, current.uri, swapPort) {
-                            value = false
-                            value = swapPort?.eligible?.invoke(current) == true
+                    // IDS-11 (#478): Swap person directly under AI Edit, only for a
+                    // supported still image (hidden, never greyed out, until known).
+                    val swapPort = swapPerson
+                    // #1127 review: decided per shown item, not per menu open, so the
+                    // menu never opens one row short while eligibility is re-read.
+                    val swapOk by produceState(false, current.uri, swapPort) {
+                        value = false
+                        value = swapPort?.eligible?.invoke(current) == true
+                    }
+                    // BRAND-V01 (#785): the theme's mist secondary surface with 22 dp
+                    // corners and 56 dp rows; at 200% text rows grow, then scroll.
+                    if (aiEditMenuOpen) {
+                        val latestCurrent by rememberUpdatedState(current)
+                        val rows = buildList {
+                            if (aiEditOk) add(ViewerMoreRow("atlas-viewer-ai-edit", "AI Edit") {
+                                aiEditMenuOpen = false; onAiEdit(current) })
+                            if (aiEditOk && swapPort != null && swapOk)
+                                add(ViewerMoreRow("atlas-viewer-swap-person", "Swap person") {
+                                    aiEditMenuOpen = false; swapPort.open(current) })
+                            if (printOk && onPrint != null) add(ViewerMoreRow("atlas-viewer-print", "Print") {
+                                aiEditMenuOpen = false; onPrint(current) })
+                            if (hideOk && onHideToggle != null) add(ViewerMoreRow(
+                                if (hiddenMode) "atlas-viewer-unhide" else "atlas-viewer-hide",
+                                if (hiddenMode) "Unhide" else "Hide") {
+                                aiEditMenuOpen = false; onHideToggle(current) })
+                            imageActions.wallpaper?.let { selection ->
+                                add(ViewerMoreRow("atlas-viewer-set-wallpaper", "Set as wallpaper") {
+                                    aiEditMenuOpen = false
+                                    imageActionError = runViewerImageAction(context, selection, access, latestCurrent)
+                                })
+                            }
+                            imageActions.copy?.let { selection ->
+                                add(ViewerMoreRow("atlas-viewer-copy-image", "Copy image") {
+                                    aiEditMenuOpen = false
+                                    imageActionError = runViewerImageAction(context, selection, access, latestCurrent)
+                                })
+                            }
                         }
-                        if (swapPort != null && swapOk) DropdownMenuItem(
-                            text = { Text("Swap person") },
-                            modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
-                                .testTag("atlas-viewer-swap-person"),
-                            onClick = { aiEditMenuOpen = false; swapPort.open(current) })
+                        if (rows.isEmpty()) LaunchedEffect(Unit) { aiEditMenuOpen = false }
+                        else ViewerMoreMenu(current, rows, safeWindow, onDismiss = {
+                            aiEditMenuOpen = false
+                            // Keyboard users land back on More; touch shows no focus ring.
+                            if (inputModes.inputMode == InputMode.Keyboard) runCatching { moreFocus.requestFocus() }
+                        })
                     }
                 }
                 if (access.details) IconButton(
@@ -1081,8 +1305,14 @@ private fun GalleryViewerSnapshot(
                     Icon(Icons.Outlined.Info, "Photo or video details", tint = Color.White)
                 }
             }
+        }
+        // At large text the label moves below the buttons so they never collide.
+        if (topLabelText != null && largeChromeText) {
+            ViewerTopLabel(topLabelText, Modifier.padding(start = 8.dp, top = 4.dp))
+        }
         } }
-        AnimatedVisibility(chromeVisible && !detailsShown, Modifier.align(Alignment.BottomCenter),
+        AnimatedVisibility(chromeVisible && !detailsShown, Modifier.align(Alignment.BottomCenter)
+            .graphicsLayer { alpha = exitBackdropAlpha() },
             enter = CHROME_ENTER, exit = CHROME_EXIT) { Column(
             Modifier.fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Transparent, AtlasTokens.Colors.Viewer.ChromeScrimBottom)))
@@ -1091,6 +1321,14 @@ private fun GalleryViewerSnapshot(
                 .testTag("atlas-viewer-bottom-chrome"),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // SAME-SPOT (#1774): one more line of this chrome, above the strip.
+            // Gone from the first frame of a zoom, and with the chrome itself.
+            sameSpotAnswer?.takeIf {
+                it.currentUri == current.uri && zoomAllowsPaging && access == ViewerAccess.LIBRARY
+            }?.let { spot ->
+                SameSpotChromeRow(spot, onOpenDetails = ::openDetails,
+                    onOpenVisit = { visit -> sameSpot?.openVisit(spot, visit) })
+            }
             // #573: one caller-granted item has no strip (never a lone filmstrip tile).
             // VIDEO-V2 (#961): a lone video still gets its frame strip (no tiles).
             val loneVideoStrip = !(access == ViewerAccess.LIBRARY || items.size > 1) && current.isVideo
@@ -1099,11 +1337,23 @@ private fun GalleryViewerSnapshot(
                 val contentPad = (maxWidth - STRIP_ITEM_WIDTH) / 2
                 // VIDEO-V2 (#961): once a video is current and everything is at
                 // rest, its slot expands into the frame strip (Samsung VIEW:V16).
-                val videoStripShown = current.isVideo &&
+                val videoStripEligible = current.isVideo &&
                     videoScrubBridge.uri == current.uri &&
                     videoScrubBridge.durationMs > 0L &&
                     !stripState.isScrollInProgress && !pagerState.isScrollInProgress &&
                     selectionRequest == null
+                // #961 rev 4: the slot widens into the seeker and folds back
+                // (tap outside, Back); while folded the strip itself is live.
+                val seekerExpand = remember(current.uri) { Animatable(0f) }
+                val seekerCovering by remember(seekerExpand) {
+                    derivedStateOf {
+                        videoScrubBridge.seekerOpen || seekerExpand.value > 0f ||
+                            videoScrubBridge.pendingNeighbour != null
+                    }
+                }
+                val videoStripShown = videoStripEligible && (loneVideoStrip || seekerCovering)
+                val stripCentreSlotPx = with(LocalDensity.current) { STRIP_ITEM_WIDTH.toPx() } / 2f
+                val latestStripEligible by rememberUpdatedState(videoStripEligible)
                 if (!loneVideoStrip) {
                 LazyRow(
                     state = stripState,
@@ -1118,9 +1368,27 @@ private fun GalleryViewerSnapshot(
                         // click still own their normal gesture handlers.
                         .pointerInput(stripState) {
                             awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false,
+                                val down = awaitFirstDown(requireUnconsumed = false,
                                     pass = PointerEventPass.Initial)
                                 selectionRequest = null
+                                // #961 rev 4 (Samsung onViewTouch): a press on the
+                                // centred, folded video slot opens its seeker
+                                // 180 ms after DOWN unless the finger moves the strip.
+                                val folded = latestStripEligible && !videoScrubBridge.seekerOpen
+                                if (folded && kotlin.math.abs(down.position.x - size.width / 2f) <=
+                                    stripCentreSlotPx) {
+                                    var moved = false
+                                    withTimeoutOrNull(VIDEO_SEEKER_PRESS_MS) {
+                                        while (true) {
+                                            val change = awaitPointerEvent(PointerEventPass.Initial)
+                                                .changes.firstOrNull { it.id == down.id } ?: break
+                                            if ((change.position - down.position).getDistance() >
+                                                viewConfiguration.touchSlop) { moved = true; break }
+                                            if (!change.pressed) break
+                                        }
+                                    }
+                                    if (!moved) videoScrubBridge.openSeeker()
+                                }
                             }
                         }
                 ) {
@@ -1133,24 +1401,28 @@ private fun GalleryViewerSnapshot(
                         }
                         // BRAND-L4 (#657, Structure 6): each item is a 48 dp wide
                         // target holding a 40 dp tile (8 dp visual gap); the current
-                        // item gets a 2 dp white ring and the small sphere above it.
+                        // item gets a 2 dp white ring.
+                        val animated by produceState(false, media.uri) {
+                            value = isAnimatedMedia(context, media)
+                        }
                         Box(Modifier.size(STRIP_ITEM_WIDTH, STRIP_HEIGHT)
                             .testTag("atlas-thumbnail-$index")
                             .semantics(mergeDescendants = true) {
                                 this.selected = selected
-                                contentDescription = "${if (media.isVideo) "Video" else "Photo"} " +
-                                    "${index + 1} of ${items.size}: ${media.name}"
+                                val kind = when {
+                                    media.isVideo -> "Video"
+                                    animated -> "Animated image"
+                                    else -> "Photo"
+                                }
+                                contentDescription = "$kind ${index + 1} of ${items.size}: ${media.name}"
                                 stateDescription = if (selected) "Currently displayed" else "Not selected"
                             }
                             .clickable(role = Role.Button) {
                                 requestViewerSelection(index, ViewerJumpOrigin.THUMBNAIL)
                             }) {
-                            if (selected) Box(Modifier.align(Alignment.TopCenter)
-                                .padding(top = STRIP_SPHERE_TOP)
-                                .size(AtlasTokens.Sphere.Filmstrip)
-                                .clip(CircleShape)
-                                .background(AtlasTokens.Colors.Viewer.FilmstripSphere)
-                                .testTag("atlas-filmstrip-sphere"))
+                            // #961 (Lukas 2026-12-10): the 2 dp ring alone marks the
+                            // current item; the sphere above it doubled the mark and
+                            // jumped about during a fast scrub.
                             Box(Modifier.align(Alignment.BottomCenter)
                                 .size(STRIP_TILE_WIDTH, STRIP_TILE_HEIGHT)
                                 .clip(RoundedCornerShape(STRIP_TILE_RADIUS))
@@ -1160,7 +1432,7 @@ private fun GalleryViewerSnapshot(
                                     RoundedCornerShape(STRIP_TILE_RADIUS))
                                     .testTag("atlas-filmstrip-ring") else Modifier)) {
                             MediaPreview(
-                                // The parent already announces Photo/Video N of M
+                                // The parent already announces Photo/Video/Animated image N of M
                                 // and filename. Suppress the duplicated Coil
                                 // bitmap announcement for one clear focus target.
                                 media, Modifier.fillMaxSize().clearAndSetSemantics {},
@@ -1170,6 +1442,8 @@ private fun GalleryViewerSnapshot(
                             )
                             if (media.isVideo) Icon(Icons.Filled.PlayArrow, null,
                                 Modifier.align(Alignment.Center).size(14.dp), tint = Color.White)
+                            if (animated) AnimatedImageBadge(
+                                Modifier.align(Alignment.BottomEnd), dark = true, availableWidthDp = 48)
                             }
                         }
                     }
@@ -1180,9 +1454,11 @@ private fun GalleryViewerSnapshot(
                         items = items,
                         currentIndex = pagerState.currentPage.coerceIn(items.indices),
                         bridge = videoScrubBridge,
+                        expand = seekerExpand,
                         onSelect = { index -> requestViewerSelection(index, ViewerJumpOrigin.THUMBNAIL) },
                         modifier = Modifier.fillMaxSize(),
-                        thumbnailPixels = STRIP_THUMB_PIXELS
+                        thumbnailPixels = STRIP_THUMB_PIXELS,
+                        foldable = !loneVideoStrip
                     )
                 }
             }
@@ -1290,7 +1566,13 @@ private fun GalleryViewerSnapshot(
                         else "atlas-details-drag-preview"),
                 photoPeople = photoPeople,
                 loadMetadata = detailsMedia != null,
-                contentAlpha = { viewerDetailsContentAlpha(detailsProgress.floatValue) }
+                contentAlpha = { viewerDetailsContentAlpha(detailsProgress.floatValue) },
+                actionsEnabled = access == ViewerAccess.LIBRARY,
+                onOpenFolder = if (access == ViewerAccess.LIBRARY) onOpenDetailsFolder else null,
+                onOpenDay = if (access == ViewerAccess.LIBRARY) onOpenDetailsDay else null,
+                sameSpot = detailsSameSpot,
+                onOpenSameSpotVisit = sameSpot?.takeIf { access == ViewerAccess.LIBRARY }
+                    ?.let { port -> { result, visit -> port.openVisit(result, visit) } }
             )
         }
         // Registered after the viewer's own Back, so it wins while shown.
@@ -1300,8 +1582,8 @@ private fun GalleryViewerSnapshot(
 
 // BRAND-L4 (#657; #889 geometry): 40 dp tiles on a 48 dp pitch, so every
 // item is a 48 dp target that touches but never overlaps its neighbours. The
-// current item has a 2 dp white ring and the small held sphere above it; no
-// label, marker line or second rail.
+// current item has a 2 dp white ring (no sphere since #961); no label,
+// marker line or second rail.
 private val STRIP_ITEM_WIDTH = 48.dp
 private val STRIP_TILE_WIDTH = 40.dp
 private val STRIP_TILE_HEIGHT = 48.dp
@@ -1315,7 +1597,6 @@ private val VIEWER_TARGET = 48.dp
 private val VIEWER_TARGET_GAP = 4.dp
 private val VIEWER_MENU_RADIUS = 22.dp
 private val VIEWER_MENU_ROW = 56.dp
-private val STRIP_SPHERE_TOP = 2.dp
 private val STRIP_HEIGHT = 64.dp
 private const val STRIP_THUMB_PIXELS = 144
 private const val VIDEO_PLAYER_RECOVERIES = 2
@@ -1343,6 +1624,72 @@ enum class ViewerAccess(val details: Boolean, val backDescription: String) {
 internal fun viewerCanChangeInMediaStore(uri: String, sdkInt: Int): Boolean =
     sdkInt >= 30 && uri.startsWith("content://media/")
 
+/** A below-fit pose is separate from zoom, whose lower bound remains 1x. */
+internal data class ViewerPinchExitPose(
+    val scale: Float = 1f, val x: Float = 0f, val y: Float = 0f
+)
+
+internal fun viewerMayOwnPinchExit(
+    owned: Boolean, eligible: Boolean, zoom: Float, factor: Float
+): Boolean = eligible && (owned ||
+    (zoom == 1f && factor.isFinite() && factor > 0f && factor < .998f))
+
+/** Regrab only a finite, below-fit pose from an active eligible return. */
+internal fun viewerMayRegrabPinchExit(
+    pose: ViewerPinchExitPose, returning: Boolean, eligible: Boolean, zoom: Float
+): Boolean = returning && eligible && zoom == 1f && pose.scale.isFinite() &&
+    pose.scale > 0f && pose.scale < 1f && pose.x.isFinite() && pose.y.isFinite()
+
+/** Only an actively returning, unzoomed exit may be inherited by a fresh touch. */
+internal fun viewerDownExitRegrabBase(
+    offset: Float, returning: Boolean, detailsActive: Boolean, zoom: Float
+): Float = if (returning && !detailsActive && zoom.isFinite() && zoom <= 1.01f &&
+    offset.isFinite()) offset.coerceAtLeast(0f) else 0f
+
+internal fun viewerDownExitTravel(base: Float, travel: Float): Float =
+    (base + travel).coerceAtLeast(0f)
+
+internal fun viewerDownExitPose(offset: Float, height: Float): ViewerPinchExitPose {
+    if (!offset.isFinite() || !height.isFinite() || height <= 0f || offset <= 0f)
+        return ViewerPinchExitPose()
+    val fraction = (offset / (height * .65f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+    return ViewerPinchExitPose(1f - .22f * fraction, 0f, offset)
+}
+
+internal fun viewerPinchExitFrame(
+    previous: ViewerPinchExitPose, factor: Float, cx: Float, cy: Float,
+    width: Int, height: Int, panX: Float = 0f, panY: Float = 0f
+): ViewerPinchExitPose {
+    if (!factor.isFinite() || factor <= 0f || !cx.isFinite() || !cy.isFinite() ||
+        !panX.isFinite() || !panY.isFinite() || previous.scale <= 0f ||
+        width <= 0 || height <= 0) return previous
+    val scale = (previous.scale * factor).coerceIn(.70f, 1f)
+    if (scale == 1f) return ViewerPinchExitPose()
+    // Apply the change around the previous centroid of the already drawn pose.
+    val ratio = scale / previous.scale
+    return ViewerPinchExitPose(scale,
+        previous.x * ratio + (cx - width / 2f) * (1f - ratio) + panX,
+        previous.y * ratio + (cy - height / 2f) * (1f - ratio) + panY)
+}
+
+// Use the same drawn scale for drag and pinch so transferring ownership
+// preserves opacity. A stale or missing destination always stays opaque.
+internal fun viewerExitBackdropAlpha(eligible: Boolean, drag: ViewerPinchExitPose,
+    pinch: ViewerPinchExitPose): Float {
+    if (!eligible || !drag.scale.isFinite() || !pinch.scale.isFinite()) return 1f
+    return (1f - (1f - minOf(drag.scale, pinch.scale)) / .30f).coerceIn(0f, 1f)
+}
+
+// Regrabbing a returning pose must not turn inherited shrink into a new close.
+// Track net contraction in this gesture; expansion can undo the fresh intent.
+internal fun viewerFreshPinchScale(previous: Float, factor: Float): Float =
+    if (factor.isFinite() && factor > 0f) (previous * factor).coerceIn(.01f, 1f)
+    else previous
+
+internal fun viewerPinchExitCommits(pose: ViewerPinchExitPose, eligible: Boolean,
+    inheritedPose: Boolean = false, freshScale: Float = 1f): Boolean =
+    eligible && pose.scale <= .90f && (!inheritedPose || freshScale <= .98f)
+
 internal enum class ViewerVerticalSwipe { DETAILS, CLOSE, NONE }
 
 /** Travel needed for a vertical swipe to open details (up) or close (down). */
@@ -1357,6 +1704,20 @@ internal fun viewerMayStartDownExit(
 
 internal fun viewerEarlyUpwardReversal(cancelled: Boolean, stepY: Float, slop: Float): Boolean =
     cancelled || (stepY.isFinite() && stepY < -slop / 3f)
+
+/** Details can own an up-drag immediately; dismissal waits for V22 intent. */
+internal fun viewerMayTrackVerticalGesture(
+    dy: Float, dx: Float, slop: Float, detailsActive: Boolean, downExitEligible: Boolean
+): Boolean = dy.isFinite() && dx.isFinite() &&
+    abs(dy) > slop && abs(dy) > abs(dx) * 1.4f &&
+    (detailsActive || dy < 0f || downExitEligible)
+
+/** An owned downward gesture may only close or restore the viewer. */
+internal fun viewerDownDismissCommits(
+    dy: Float, velocityY: Float, distancePx: Float, flingPx: Float,
+    zoom: Float, gateOpen: Boolean
+): Boolean = viewerVerticalRelease(dy, velocityY, distancePx, flingPx, zoom, gateOpen) ==
+    ViewerVerticalSwipe.CLOSE
 
 internal fun viewerVerticalRelease(
     dy: Float, velocityY: Float, distancePx: Float, flingPx: Float,
@@ -1554,7 +1915,8 @@ private fun ViewerVideoPage(
     onToggleChrome: () -> Unit,
     playerHost: ViewerVideoPlayerHost<ExoPlayer>? = null,
     scrubBridge: ViewerVideoScrubBridge? = null,
-    onSaveFrame: ((Long) -> Unit)? = null
+    onSaveFrame: ((Long) -> Unit)? = null,
+    onSurfaceTap: () -> Unit = onToggleChrome
 ) {
     var videoSettled by remember(media.uri, focused, rapidlyChanging) {
         mutableStateOf(false)
@@ -1586,7 +1948,7 @@ private fun ViewerVideoPage(
                 firstFrameRendered = false).player) {
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-player")) {
                 VideoPage(media.uri, resumePositionMs, onSavePosition, onLivePosition,
-                    chromeVisible = chromeVisible, onToggleChrome = onToggleChrome,
+                    chromeVisible = chromeVisible, onToggleChrome = onSurfaceTap,
                     // Same 700px request as the poster below: a memory-cache hit.
                     poster = {
                         MediaPreview(media, Modifier.fillMaxSize().clearAndSetSemantics {},
@@ -1646,6 +2008,10 @@ private fun PhotoPage(
     forceFresh: Boolean, refreshRevision: Long,
     quickScale: ViewerQuickScaleOwner,
     onZoomChanged: (Float) -> Unit, onToggleChrome: () -> Unit,
+    canPinchDismiss: () -> Boolean, onPinchDismiss: () -> Unit,
+    takeDragExitPose: () -> ViewerPinchExitPose?,
+    focusedPinchExitPose: MutableState<ViewerPinchExitPose>?,
+    focusedReturnSize: MutableState<IntSize>?,
     onEdgePageRequested: (Int) -> Unit,
     onPreviewReady: (() -> Unit)?,
     openingPage: Boolean = false,
@@ -1658,6 +2024,9 @@ private fun PhotoPage(
     // so they must call the latest callbacks rather than captured ones.
     val latestZoomChanged by rememberUpdatedState(onZoomChanged)
     val latestToggleChrome by rememberUpdatedState(onToggleChrome)
+    val latestCanPinchDismiss by rememberUpdatedState(canPinchDismiss)
+    val latestPinchDismiss by rememberUpdatedState(onPinchDismiss)
+    val latestTakeDragExitPose by rememberUpdatedState(takeDragExitPose)
     // Pager retains neighboring pages to keep swipes fluid. They must not
     // retain a previous zoom/pan when they stop being the focused photo:
     // otherwise shared pager gestures are enabled while an offscreen page
@@ -1690,6 +2059,35 @@ private fun PhotoPage(
     val zoomPoseProbe = LocalViewerZoomPoseProbe.current
     val doubleTapZoom = remember(media.uri, focused, imageRevision) {
         arrayOfNulls<kotlinx.coroutines.Job>(1)
+    }
+    val localPinchExitPose = remember(media.uri, focused, imageRevision) {
+        mutableStateOf(ViewerPinchExitPose())
+    }
+    var pinchPose by (focusedPinchExitPose ?: localPinchExitPose)
+    // Coil's decoded size reflects orientation; never infer it from raw metadata.
+    SideEffect { focusedReturnSize?.value = decodedSize }
+    val pinchScope = rememberCoroutineScope()
+    val pinchReturn = remember(media.uri, focused, imageRevision) {
+        arrayOfNulls<kotlinx.coroutines.Job>(1)
+    }
+    DisposableEffect(pinchReturn) {
+        onDispose { pinchReturn[0]?.cancel() }
+    }
+    fun restorePinchPose() {
+        pinchReturn[0]?.cancel()
+        val from = pinchPose
+        if (AtlasMotion.animationsDisabled(context)) {
+            pinchPose = ViewerPinchExitPose()
+        } else {
+            pinchReturn[0] = pinchScope.launch {
+                animate(0f, 1f, animationSpec = tween(AtlasMotion.SHARED_ELEMENT_MS,
+                    easing = AtlasMotion.SineInOut70)) { fraction, _ ->
+                    pinchPose = ViewerPinchExitPose(
+                        from.scale + (1f - from.scale) * fraction,
+                        from.x * (1f - fraction), from.y * (1f - fraction))
+                }
+            }
+        }
     }
     LaunchedEffect(zoomedIn) { if (zoomedIn) zoomedOnce = true }
     /** Accessibility zoom about the centre, inside the same limits as pinch. */
@@ -1749,6 +2147,7 @@ private fun PhotoPage(
                 forceFresh = forceFresh, refreshRevision = imageRevision)
             Icon(Icons.Filled.PlayArrow, "Video preview", Modifier.size(72.dp), tint = Color.White)
         } else {
+            val animatedState = rememberAnimatedViewerState(media.uri)
             // Input, size and semantics modifiers MUST precede graphicsLayer:
             // modifiers after a scaling layer receive inverse-transformed
             // (scaled-down) pointer coordinates. That made a zoomed photo
@@ -1778,13 +2177,23 @@ private fun PhotoPage(
                         // A pinch is a single atomic gesture: when its second
                         // finger lifts (or the photo reaches 1x), the remaining
                         // movement must NOT unexpectedly page to another photo.
-                        var claimed = zoomPose.scale > 1.01f
+                        // Freeze an actively returning pinch at its drawn pose even
+                        // if the new touch begins with only one pointer.
+                        val regrabPinch = viewerMayRegrabPinchExit(pinchPose,
+                            pinchReturn[0]?.isActive == true, latestCanPinchDismiss(), zoomPose.scale)
+                        if (regrabPinch) pinchReturn[0]?.cancel()
+                        var claimed = zoomPose.scale > 1.01f || regrabPinch
                         val poseAtDown = zoomPose
                         var edgeTravelX = 0f
                         var multiTouch = false
                         // Hold sub-slop motion on a potential second tap. If it
                         // rejects as a one-finger drag, replay it into normal pan.
                         var deferredPan = Offset.Zero
+                        var pinchOwned = regrabPinch
+                        var inheritedPinchPose = regrabPinch
+                        var freshPinchScale = 1f
+                        var normalRelease = false
+                        try {
                         do {
                             val event = awaitPointerEvent()
                             // Quick zoom (Initial pass) already handled this event.
@@ -1822,13 +2231,41 @@ private fun PhotoPage(
                                         edgeTravelX += pan.x
                                     }
                                 }
-                                val next = viewerZoomGesture(
-                                    previous, gestureZoom, pan.x, pan.y,
-                                    centroid.x, centroid.y, viewport.width, viewport.height,
-                                    decodedSize.width, decodedSize.height, maxZoom())
-                                if (next != previous) {
-                                    zoomPose = next
-                                    latestZoomChanged(next.scale)
+                                // Main pass reaches the photo before the parent drag.
+                                // Transfer the drawn pose before the parent cancels it.
+                                if (activePointers > 1 && !pinchOwned && previous.scale == 1f &&
+                                    latestCanPinchDismiss()) {
+                                    val transferred = latestTakeDragExitPose()
+                                    if (transferred != null) {
+                                        pinchReturn[0]?.cancel()
+                                        pinchPose = transferred
+                                        pinchOwned = true
+                                        inheritedPinchPose = true
+                                    } else if (pinchPose != ViewerPinchExitPose()) {
+                                        pinchReturn[0]?.cancel()
+                                        pinchOwned = true
+                                        inheritedPinchPose = true
+                                    }
+                                }
+                                if (activePointers > 1 && viewerMayOwnPinchExit(pinchOwned, latestCanPinchDismiss(),
+                                        previous.scale, gestureZoom)) {
+                                    pinchOwned = true
+                                    pinchReturn[0]?.cancel()
+                                    freshPinchScale = viewerFreshPinchScale(freshPinchScale, gestureZoom)
+                                    pinchPose = viewerPinchExitFrame(pinchPose, gestureZoom,
+                                        centroid.x, centroid.y, viewport.width, viewport.height, pan.x, pan.y)
+                                } else if (pinchOwned && activePointers == 1 && latestCanPinchDismiss()) {
+                                    pinchPose = viewerPinchExitFrame(pinchPose, 1f,
+                                        centroid.x, centroid.y, viewport.width, viewport.height, pan.x, pan.y)
+                                } else if (!pinchOwned) {
+                                    val next = viewerZoomGesture(
+                                        previous, gestureZoom, pan.x, pan.y,
+                                        centroid.x, centroid.y, viewport.width, viewport.height,
+                                        decodedSize.width, decodedSize.height, maxZoom())
+                                    if (next != previous) {
+                                        zoomPose = next
+                                        latestZoomChanged(next.scale)
+                                    }
                                 }
                                 // Consume two-pointer translations even when
                                 // no scale/offset changed (e.g. at hard limits).
@@ -1837,8 +2274,23 @@ private fun PhotoPage(
                                     if (it.positionChanged()) it.consume()
                                 }
                             }
+                            if (activePointers == 0) normalRelease = event.changes.all {
+                                !it.previousPressed || it.changedToUpIgnoreConsumed()
+                            }
                         } while (event.changes.any { it.pressed })
-                        if (!multiTouch && quickScale.claims == quickClaimsAtDown) {
+                        } finally {
+                            if (pinchOwned && !normalRelease) {
+                                pinchReturn[0]?.cancel()
+                                pinchPose = ViewerPinchExitPose()
+                            }
+                        }
+                        if (pinchOwned && normalRelease) {
+                            if (viewerPinchExitCommits(pinchPose, latestCanPinchDismiss(),
+                                    inheritedPinchPose, freshPinchScale)) {
+                                latestPinchDismiss()
+                            } else restorePinchPose()
+                        }
+                        if (!multiTouch && quickScale.claims == quickClaimsAtDown && !pinchOwned) {
                             val target = viewerEdgePageTarget(
                                 pageIndex, itemCount, edgeTravelX, viewport.width)
                             if (target != null) latestEdgeCallback(target)
@@ -1987,9 +2439,10 @@ private fun PhotoPage(
                 }
                 // Innermost: transforms only the drawn photo content.
                 .graphicsLayer {
-                    scaleX = zoomPose.scale; scaleY = zoomPose.scale
-                    translationX = zoomPose.translationX
-                    translationY = zoomPose.translationY
+                    scaleX = zoomPose.scale * pinchPose.scale
+                    scaleY = zoomPose.scale * pinchPose.scale
+                    translationX = zoomPose.translationX + pinchPose.x
+                    translationY = zoomPose.translationY + pinchPose.y
                 }) {
                 var previewFailed by remember(media.uri, imageRevision) { mutableStateOf(false) }
                 ViewerPhotoPreview(media,
@@ -2041,9 +2494,25 @@ private fun PhotoPage(
                             color = AtlasTokens.Colors.Dark.OnSurfaceVariant)
                     }
                 }
+                // The still-image path remains mounted as a poster/fallback.
+                // Only a settled, foreground page may own a platform animation.
+                val animationCandidate by produceState(false, media.uri) {
+                    value = isAnimatedMedia(context, media)
+                }
+                if (animationCandidate && focused && fullResolution) {
+                    AnimatedViewerImage(media, animatedState, Modifier.fillMaxSize())
+                }
                 // Inside the zoom layer, so the box follows pinch and pan.
                 if (faceBoxes.isNotEmpty()) FaceHighlightOverlay(faceBoxes,
                     viewerOrientedSize(media, decodedSize))
+            }
+            // #1590: outside the zoom layer and above the filmstrip and action pill
+            // (the video controls' slot), clear of the system navigation bar.
+            if (chromeVisible) {
+                AnimatedPlayToggle(animatedState, Modifier.align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                    .padding(bottom = 164.dp))
             }
         }
     }
@@ -2140,6 +2609,11 @@ internal val ViewerPhotoSharpAtKey = SemanticsPropertyKey<Long>("AtlasViewerPhot
  * the decode lands, so a gesture test that zooms earlier races the decode.
  */
 internal val ViewerPhotoDecodedKey = SemanticsPropertyKey<Boolean>("AtlasViewerPhotoDecoded")
+/** FLOW-3: longest wait for the settled photo's sharp base before preparing a return. */
+internal const val VIEWER_PREPARE_AFTER_SHARP_MAX_MS = 1500L
+
+/** FLOW-3 (#593): a measured grid tile for the settled photo sits ready under the viewer. */
+internal val ViewerReturnRevealReadyKey = SemanticsPropertyKey<Boolean>("AtlasViewerReturnRevealReady")
 
 /** Emulator proof of the actual preview result source, not a borrowed placeholder. */
 internal val ViewerPhotoPreviewMemoryHitKey = SemanticsPropertyKey<Boolean>("AtlasViewerPhotoPreviewMemoryHit")
@@ -2882,6 +3356,13 @@ internal fun VideoPage(
     var playing by remember(uri) { mutableStateOf(false) }
     var firstFrameRendered by remember(uri) { mutableStateOf(false) }
     var actuallyPlaying by remember(uri) { mutableStateOf(false) }
+    var playbackFailure by remember(uri, activeHost) {
+        mutableStateOf<androidx.media3.common.PlaybackException?>(null)
+    }
+    var retrying by remember(uri, activeHost) { mutableStateOf(false) }
+    var attempt by remember(uri, activeHost) { mutableLongStateOf(0L) }
+    var seeking by remember(uri) { mutableStateOf(false) }
+    var resumeAfterSeeking by remember(uri) { mutableStateOf(false) }
 
     var bridgeToken by remember(uri, activeHost) { mutableLongStateOf(0L) }
     var resumeAfterStripScrub by remember(uri) { mutableStateOf(false) }
@@ -2889,6 +3370,7 @@ internal fun VideoPage(
     fun detachPageState(player: ExoPlayer) {
         scrubBridge?.detach(bridgeToken)
         bridgeToken = 0L
+        player.setScrubbingModeEnabled(false)
         player.setSeekParameters(SeekParameters.EXACT)
         latestLivePosition(null)
         val checkpoint = viewerPlaybackCheckpoint(
@@ -2899,6 +3381,11 @@ internal fun VideoPage(
         latestSavePosition(checkpoint)
         activeListener?.let { player.removeListener(it) }
         activeListener = null
+        ++attempt
+        playbackFailure = null
+        retrying = false
+        seeking = false
+        resumeAfterSeeking = false
         videoView?.let { view ->
             if (view.player === player) view.player = null
         }
@@ -2907,6 +3394,87 @@ internal fun VideoPage(
         firstFrameRendered = false
         actuallyPlaying = false
         playing = false
+    }
+
+    // Each attempt owns its listener, including callbacks delivered during prepare().
+    fun installAttemptListener(player: ExoPlayer, token: Long) {
+        activeListener?.let { player.removeListener(it) }
+        val currentAttempt = ++attempt
+        fun isCurrent() = activeHost.isOwner(token) && attempt == currentAttempt
+        val listener = object : androidx.media3.common.Player.Listener {
+            override fun onRenderedFirstFrame() {
+                if (isCurrent()) {
+                    firstFrameRendered = true
+                    if (timingProbe != null && !landingRecorder.recordedFirstFrame) {
+                        landingRecorder.recordedFirstFrame = true
+                        timingProbe.recordLanding(
+                            ViewerVideoTimingProbe.LandingSample(
+                                index = timingProbe.snapshotLandings().size,
+                                compositionMs = landingRecorder.compositionNanos / 1_000_000.0,
+                                playerBuildMs = landingRecorder.playerBuildNanos / 1_000_000.0,
+                                playerViewCreateMs = landingRecorder.playerViewCreateNanos / 1_000_000.0,
+                                attachSwapMs = landingRecorder.attachSwapNanos / 1_000_000.0,
+                                mountToFirstFrameMs = (System.nanoTime() - landingRecorder.mountNanos) / 1_000_000.0,
+                                createdPlayer = landingRecorder.createdPlayer
+                            )
+                        )
+                    }
+                }
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isCurrent()) {
+                    actuallyPlaying = isPlaying
+                    if (isPlaying && retrying) {
+                        playbackFailure = null
+                        retrying = false
+                    }
+                }
+            }
+            // #961: a decoder taken back by the system (another app, or
+            // thumbnail and frame-strip decodes, can need it) left the page
+            // black. Prepare again, twice at most per attempt, before VIDEO-E1
+            // shows the error and its Try again action.
+            private var recoveries = 0
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                val owner = isCurrent()
+                val retry = owner && recoveries < VIDEO_PLAYER_RECOVERIES
+                android.util.Log.w(
+                    "AtlasVideoPlayer",
+                    "player error ${error.errorCodeName} (${error.errorCode}) owner=$owner " +
+                        "recovery=${recoveries + 1}/$VIDEO_PLAYER_RECOVERIES retry=$retry\n" +
+                        stripPrivateMediaUri(error.stackTraceToString(), uri)
+                )
+                if (!owner) return
+                if (retry) {
+                    recoveries++
+                    player.prepare()
+                    return
+                }
+                playbackFailure = error
+                retrying = false
+                actuallyPlaying = false
+                playing = false
+                firstFrameRendered = false
+                seeking = false
+                resumeAfterSeeking = false
+                android.util.Log.w("AtlasVideoPlayback",
+                    "Media3 " + error.errorCodeName + ": " +
+                        stripPrivateMediaUri(error.stackTraceToString(), uri))
+            }
+        }
+        activeListener = listener
+        player.addListener(listener)
+    }
+
+    fun retryPlayback() {
+        val player = boundPlayer ?: return
+        val token = activeOwnerToken
+        if (!activeHost.isOwner(token) || playbackFailure == null || retrying) return
+        retrying = true
+        firstFrameRendered = false
+        installAttemptListener(player, token)
+        player.prepare()
+        if (activeHost.isOwner(token) && retrying) player.play()
     }
 
     // Lazily acquire or reuse the single viewer ExoPlayer off the composition
@@ -2920,52 +3488,7 @@ internal fun VideoPage(
             uri = uri,
             startPositionMs = localResumePositionMs,
             beforePrepare = { player, token ->
-                val listener = object : androidx.media3.common.Player.Listener {
-                    override fun onRenderedFirstFrame() {
-                        if (activeHost.isOwner(token)) {
-                            firstFrameRendered = true
-                            if (timingProbe != null && !landingRecorder.recordedFirstFrame) {
-                                landingRecorder.recordedFirstFrame = true
-                                timingProbe.recordLanding(
-                                    ViewerVideoTimingProbe.LandingSample(
-                                        index = timingProbe.snapshotLandings().size,
-                                        compositionMs = landingRecorder.compositionNanos / 1_000_000.0,
-                                        playerBuildMs = landingRecorder.playerBuildNanos / 1_000_000.0,
-                                        playerViewCreateMs = landingRecorder.playerViewCreateNanos / 1_000_000.0,
-                                        attachSwapMs = landingRecorder.attachSwapNanos / 1_000_000.0,
-                                        mountToFirstFrameMs = (System.nanoTime() - landingRecorder.mountNanos) / 1_000_000.0,
-                                        createdPlayer = landingRecorder.createdPlayer
-                                    )
-                                )
-                            }
-                        }
-                    }
-                    override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        if (activeHost.isOwner(token)) {
-                            actuallyPlaying = isPlaying
-                        }
-                    }
-                    // #961: a decoder taken back by the system (another app, or
-                    // thumbnail and frame-strip decodes, can need it) left the
-                    // page black until the next video. Prepare again, twice at
-                    // most per landing, and keep the full error in the log.
-                    private var recoveries = 0
-                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                        val owner = activeHost.isOwner(token)
-                        val retry = owner && recoveries < VIDEO_PLAYER_RECOVERIES
-                        android.util.Log.w(
-                            "AtlasVideoPlayer",
-                            "player error ${error.errorCodeName} (${error.errorCode}) owner=$owner " +
-                                "recovery=${recoveries + 1}/$VIDEO_PLAYER_RECOVERIES retry=$retry",
-                            error
-                        )
-                        if (!retry) return
-                        recoveries++
-                        player.prepare()
-                    }
-                }
-                activeListener = listener
-                player.addListener(listener)
+                installAttemptListener(player, token)
                 latestLivePosition {
                     if (activeHost.isOwner(token)) player.currentPosition else localResumePositionMs
                 }
@@ -3008,8 +3531,12 @@ internal fun VideoPage(
                 resumeAfterStripScrub = player.playWhenReady &&
                     player.playbackState != androidx.media3.common.Player.STATE_ENDED
                 player.pause()
-                // Fast visual seeks while the finger moves; exact on release.
-                player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                // #961 rev 4: Media3 scrubbing mode renders the frame at each
+                // seek (not the nearest key frame, which stepped about once a
+                // second on phone video) and drops superseded seeks. While it
+                // is on, isPlaying reads false; play state here uses playWhenReady.
+                player.setSeekParameters(SeekParameters.EXACT)
+                player.setScrubbingModeEnabled(true)
             }
             // A scrub to the very end stops just short of it, so the player
             // does not end playback and jump its reported position.
@@ -3025,6 +3552,7 @@ internal fun VideoPage(
             }
             override fun endScrub(positionMs: Long) {
                 if (!activeHost.isOwner(token)) return
+                player.setScrubbingModeEnabled(false)
                 player.setSeekParameters(SeekParameters.EXACT)
                 val t = target(positionMs)
                 player.seekTo(t)
@@ -3063,9 +3591,7 @@ internal fun VideoPage(
         }
     }
 
-    var seeking by remember(uri) { mutableStateOf(false) }
     var seekFraction by remember(uri) { mutableFloatStateOf(0f) }
-    var resumeAfterSeeking by remember(uri) { mutableStateOf(false) }
     val progress = if (seeking) seekFraction else if (durationMs > 0L)
         (playbackPositionMs.toDouble() / durationMs.toDouble()).toFloat().coerceIn(0f, 1f)
         else 0f
@@ -3203,7 +3729,35 @@ internal fun VideoPage(
         Box(Modifier.fillMaxSize().pointerInput(uri) {
             detectTapGestures(onTap = { onToggleChrome() })
         })
-        AnimatedVisibility(chromeVisible,
+        // The error is independent of chrome visibility, and only its retry
+        // action handles touches. The poster/black ground and pager stay mounted.
+        if (playbackFailure != null || retrying) {
+            AtlasGalleryTheme(dark = true) {
+                val panel = Modifier.align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                    .padding(start = 14.dp, end = 14.dp, bottom = 164.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(AtlasTokens.Radii.Slab))
+                    .background(AtlasTokens.Colors.Viewer.MediaTrack)
+                    .padding(vertical = 12.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("atlas-video-error-panel")
+                if (retrying) {
+                    AtlasGalleryLoading(
+                        message = "Trying again…", modifier = panel, bottomInset = 0.dp,
+                        compact = true
+                    )
+                } else {
+                    AtlasEmptyState(
+                        title = "Can't play this video", actionLabel = "Try again",
+                        onAction = { retryPlayback() }, modifier = panel,
+                        bottomInset = 0.dp, compact = true
+                    )
+                }
+            }
+        }
+        AnimatedVisibility(chromeVisible && playbackFailure == null && !retrying,
             modifier = Modifier.align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(
                     WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
@@ -3402,5 +3956,17 @@ private fun FaceHighlightOverlay(boxes: List<IndexedFaceBox>, image: IntSize) {
             drawRoundRect(AtlasTokens.Colors.Viewer.SelectionAccent, topLeft = r.topLeft, size = r.size,
                 cornerRadius = CornerRadius(stroke * 2), style = Stroke(width = stroke))
         }
+    }
+}
+
+/** SAME-SPOT (#1774): "Same spot" over the visit's month, white and ink-secondary. */
+@Composable
+private fun ViewerTopLabel(label: Pair<String, String>, modifier: Modifier = Modifier) {
+    Column(modifier.semantics(mergeDescendants = true) {}.testTag("atlas-viewer-top-label")) {
+        Text(label.first, color = Color.White, maxLines = 2,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
+        Text(label.second, color = AtlasTokens.Colors.Dark.InkSecondary, maxLines = 2,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp))
     }
 }

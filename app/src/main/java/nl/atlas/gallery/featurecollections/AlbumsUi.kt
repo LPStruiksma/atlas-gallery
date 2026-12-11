@@ -298,6 +298,7 @@ fun AlbumNameField(
     onValueChange: (String) -> Unit,
     check: AlbumNameCheck,
     confirmLabel: String,
+    placeholder: String = "New album",
     onConfirm: () -> Unit
 ) {
     // A parent may replace the editor's target while this field stays mounted.
@@ -322,7 +323,7 @@ fun AlbumNameField(
                     lastEmitted = next.text
                     onValueChange(next.text)
                 }, singleLine = true,
-                placeholder = { Text("New album") },
+                placeholder = { Text(placeholder) },
                 isError = check is AlbumNameCheck.Problem,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences,
                     imeAction = ImeAction.Done),
@@ -343,7 +344,6 @@ fun AlbumNameField(
 }
 
 /** New album (Albums More, empty-state card) and Rename album: one field in a sheet, no dialog. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlbumNameSheet(
     title: String,
@@ -353,14 +353,32 @@ fun AlbumNameSheet(
     renaming: AtlasCollection?,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
+) = NameSheet(title, initial, confirmLabel, "New album",
+    check = { checkAlbumName(it, existing, renaming) }, onConfirm = onConfirm, onDismiss = onDismiss)
+
+/**
+ * The one name sheet (#1853 reuses it for Rename folder): a title, one field
+ * and one confirm button that stays above the keyboard. [check] runs on every
+ * keystroke; Back or a tap outside cancels.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NameSheet(
+    title: String,
+    initial: String,
+    confirmLabel: String,
+    placeholder: String,
+    check: (String) -> AlbumNameCheck,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var typed by rememberSaveable(initial) { mutableStateOf(initial) }
     var submitted by remember(initial) { mutableStateOf(false) }
     fun submit() {
-        if (submitted || checkAlbumName(typed, existing, renaming) != AlbumNameCheck.Ok) return
+        if (submitted || check(typed) != AlbumNameCheck.Ok) return
         submitted = true
-        if (renaming != null && typed.trim() == initial.trim()) onDismiss()
+        if (typed.trim() == initial.trim() && confirmLabel.startsWith("Rename")) onDismiss()
         else onConfirm(typed.trim())
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state,
@@ -369,7 +387,7 @@ fun AlbumNameSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() })
-            AlbumNameField(typed, { typed = it }, checkAlbumName(typed, existing, renaming), confirmLabel) {
+            AlbumNameField(typed, { typed = it }, check(typed), confirmLabel, placeholder) {
                 submit()
             }
         }
