@@ -51,9 +51,9 @@ abstract class NavBackHistoryJourney(private val dark: Boolean) {
 
     @Test fun wholeLibraryFromACollectionsAlbumComesBackToThatAlbum() = runJourney(Recreate.NONE)
 
-    @Test fun theWayBackSurvivesRecreationOnTheSearchPage() { if (!dark) runJourney(Recreate.ROTATION) }
+    @Test fun theWayBackSurvivesRecreationOnTheSearchPage() = runJourney(Recreate.ROTATION)
 
-    @Test fun theWayBackSurvivesLosingTheViewModelOnTheSearchPage() { if (!dark) runJourney(Recreate.PROCESS) }
+    @Test fun theWayBackSurvivesLosingTheViewModelOnTheSearchPage() = runJourney(Recreate.PROCESS)
 
     private fun runJourney(recreate: Recreate) {
         compose.waitForNode(hasTestTag("atlas-nav-albums"))
