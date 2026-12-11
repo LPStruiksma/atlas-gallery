@@ -56,6 +56,23 @@ class NeighbourTileWarmTest {
         assertTrue(indices.all { it in 0 until 5000 })
     }
 
+    @Test fun visiblePhotosArePrioritizedBeforeWideMicroNeighbours() {
+        val levels = listOf(NeighbourWarmLevel(12, 88, 160), NeighbourWarmLevel(28, 38, 96))
+        val indices = neighbourMicroWarmPriority(20, 33, 1800, levels, 5000)
+        assertEquals((20..33).toList(), indices.take(14))
+        assertEquals(indices.size, indices.toSet().size)
+        assertEquals(neighbourMicroWarmIndices(20, 33, 1800, levels, 5000).toSet(), indices.toSet())
+    }
+
+    @Test fun visibleMicroPriorityIsClampedAtLibraryEdges() {
+        val levels = listOf(NeighbourWarmLevel(28, 38, 96))
+        val indices = neighbourMicroWarmPriority(0, 4, 2000, levels, 5000)
+        assertEquals((0..4).toList(), indices.take(5))
+        assertTrue(indices.all { it in 0 until 5000 })
+        assertEquals(emptyList<Int>(), neighbourMicroWarmPriority(0, 0, 2000, levels, 0))
+        assertEquals(emptyList<Int>(), neighbourMicroWarmPriority(5, 2, 2000, levels, 5000))
+    }
+
     @Test fun warmStopsBeforeTheCacheEvictsShownTiles() {
         assertTrue(warmCacheHasRoom(10, 100))
         assertFalse(warmCacheHasRoom(75, 100))
