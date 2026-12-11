@@ -8,6 +8,8 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -28,7 +30,7 @@ import java.io.ByteArrayOutputStream
 /**
  * E2b (#442) end to end in the real Activity: two byte-identical invented PNGs
  * and one different PNG. Albums → Photo DNA → identical group → open a copy in
- * the viewer → Back to Photo DNA → system Back to Albums. Nothing is trashed.
+ * the viewer → Back to Photo DNA → system Back to Collections. Nothing is trashed.
  * Fixtures are inserted by this app, emulator only, and deleted afterwards.
  */
 @RunWith(AndroidJUnit4::class)
@@ -71,7 +73,18 @@ class PhotoDnaJourneyTest {
         saveUiEvidence("photo-dna-663.png")
         saveUiEvidence("photo-dna-681.png")
 
+        // BRAND-V06 (#790): a staged copy shows the shared held sphere, as on every selection surface.
+        val stage = hasTestTag("photo-dna-stage") and isEnabled()
+        compose.onAllNodes(stage and hasStateDescription("Not selected")).onFirst().performClick()
+        waitFor(stage and hasStateDescription("Selected"))
+        compose.waitForIdle()
+        saveUiEvidence("audit-657-photo-dna-selected.png")
+        compose.onAllNodes(stage and hasStateDescription("Selected")).onFirst().performClick()
+        waitFor(stage and hasStateDescription("Not selected"))
+        check(compose.onAllNodes(stage and hasStateDescription("Selected")).fetchSemanticsNodes().isEmpty())
+
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor(hasTestTag("atlas-collections-landing"))
         waitFor(hasTestTag("atlas-header-more"))
         compose.onNodeWithTag("atlas-photo-dna").assertDoesNotExist()
         compose.onNodeWithTag("atlas-header-more").assertExists()

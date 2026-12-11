@@ -3,6 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("androidx.baselineprofile")
+    id("io.github.takahirom.roborazzi")
 }
 
 baselineProfile {
@@ -31,6 +32,7 @@ val atlasSigningParts = listOf(
     atlasSigningPath, atlasSigningStorePassword, atlasSigningKeyAlias, atlasSigningKeyPassword
 )
 val atlasHasStableSigning = atlasSigningParts.all { !it.isNullOrEmpty() }
+val atlasShareProof = providers.gradleProperty("atlasShareProof").orNull == "true"
 if (!atlasHasStableSigning && atlasSigningParts.any { !it.isNullOrEmpty() }) {
     throw GradleException("Partial ATLAS signing configuration. Supply all four stable development signing variables or none.")
 }
@@ -68,9 +70,26 @@ android {
         release {
             isMinifyEnabled = false
         }
+        // #1124: CI-only, non-distributable share-provider proof build type. It exists
+        // only when the proof job passes -PatlasShareProof=true, so ordinary builds,
+        // tests and release signing never see it. Same applicationId, provider and
+        // store sources as every variant; its only extra source set (src/shareProof)
+        // adds the signature-gated proof control. Always the per-job ephemeral debug
+        // key, never the stable development identity.
+        if (atlasShareProof) {
+            if (atlasHasStableSigning) {
+                throw GradleException("shareProof refuses the stable development signing identity.")
+            }
+            create("shareProof") {
+                initWith(getByName("debug"))
+                signingConfig = signingConfigs.getByName("debug")
+                matchingFallbacks += "debug"
+            }
+        }
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -87,6 +106,28 @@ android {
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+// #1124: Kotlin writes the module name into every class's metadata, so the
+// proof build type compiles under the debug module name. Its provider/store
+// classes are then byte-for-byte comparable with the debug APK's (the proof
+// job compares their full disassembly). Only exists with the explicit opt-in.
+if (atlasShareProof) {
+    tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+        if (name == "compileShareProofKotlin") {
+            compilerOptions.moduleName.set("ATLASGallery:app_debug")
+        }
+    }
+}
+
+// #1233: Gradle hides successful JUnit stdout by default. Keep the 250k-row
+// before/after writes, bytes and timings in the exact-head CI job log.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    if (name == "testDebugUnitTest") {
+        testLogging {
+            showStandardStreams = true
+        }
     }
 }
 
@@ -116,6 +157,11 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     baselineProfile(project(":baselineprofile"))
     testImplementation("junit:junit:4.13.2")
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.79.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.79.0")
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

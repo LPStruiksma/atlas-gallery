@@ -2,6 +2,7 @@ package nl.atlas.gallery.featurepeopleui
 
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.PersonEntry
+import nl.atlas.gallery.featurealbums.AlbumBucketKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -116,6 +117,92 @@ class ReviewedPeopleProjectionTest {
         )
         assertEquals(1, snapshot.profiles.single().accessiblePhotos)
         assertTrue(checks >= 292)
+    }
+
+    @Test fun collectionStripUsesFourNewestDistinctAuthorizedFullPhotos() {
+        val records = (1L..7L).map { id ->
+            image(id, "fixture_$id.jpg").copy(takenAtMillis = id * 1000)
+        }
+        val denied = image(8, "denied.jpg").copy(takenAtMillis = 9000)
+        val video = image(9, "video.mp4", video = true).copy(takenAtMillis = 10000)
+        val ambiguous = records.last().copy(id = 10,
+            uri = "content://media/external/images/media/10")
+        val duplicate = records[5].copy(name = "alias.jpg")
+        val source = records.reversed() + listOf(denied, video, ambiguous, duplicate)
+        val person = PersonEntry(1, "Synthetic person",
+            source.map { it.absolutePath }.toSet())
+        val roster = listOf(person)
+        val projection = buildReviewedPeopleProjection(source, roster, "grant1",
+            isAuthorizedPrimaryImage = { it.id != 8L })
+        assertEquals(listOf(6L, 5L, 4L, 3L),
+            projection.recentPhotosByPersonId.getValue(1L).map { it.id })
+        assertEquals(4, projection.recentPhotosByPersonId.getValue(1L)
+            .map { it.uri }.distinct().size)
+        assertEquals(projection.recentPhotosByPersonId,
+            currentReviewedPeopleCollectionStripsOrNull(projection, source, roster, "grant1"))
+        assertNull(currentReviewedPeopleCollectionStripsOrNull(projection, source, roster, "grant2"))
+        assertNull(currentReviewedPeopleCollectionStripsOrNull(projection, source.toList(), roster, "grant1"))
+        val reduced = listOf(records.first())
+        val refreshed = buildReviewedPeopleProjection(reduced, roster, "grant2",
+            isAuthorizedPrimaryImage = { true })
+        assertEquals(reduced, refreshed.recentPhotosByPersonId.getValue(1L))
+        val revoked = buildReviewedPeopleProjection(emptyList(), roster, "grant3",
+            isAuthorizedPrimaryImage = { false })
+        assertTrue(revoked.recentPhotosByPersonId.getValue(1L).isEmpty())
+    }
+
+    @Test fun collectionStripsStayBoundedForFiveHundredNamedPeople() {
+        val records = (1L..20L).map { id ->
+            image(id, "fixture_$id.jpg").copy(takenAtMillis = id * 1000)
+        }
+        val roster = (1L..500L).map { id ->
+            PersonEntry(id, "Synthetic person $id", records.map { it.absolutePath }.toSet())
+        }
+        val result = buildReviewedPeopleProjection(records, roster, "grant",
+            isAuthorizedPrimaryImage = { true })
+        assertEquals(500, result.recentPhotosByPersonId.size)
+        assertTrue(result.recentPhotosByPersonId.values.all { photos ->
+            photos.map { it.id } == listOf(20L, 19L, 18L, 17L)
+        })
+    }
+
+    @Test fun collectionsHideAlbumReferencesCountsAndDatesWithoutChangingPeopleHome() {
+        val visible = image(1, "visible.jpg").copy(takenAtMillis = 1000)
+        val alias = visible.copy(name = "alias.jpg")
+        val hidden = image(2, "hidden.jpg").copy(
+            relativePath = "Private/", takenAtMillis = 9000)
+        val source = listOf(visible, alias, hidden)
+        val roster = listOf(PersonEntry(1, "Synthetic person",
+            source.map { it.absolutePath }.toSet()))
+        val hiddenAlbums = setOf(AlbumBucketKey(hidden.volumeName, hidden.relativePath))
+        val snapshot = buildReviewedPeopleProjection(source, roster, "grant",
+            isAuthorizedPrimaryImage = { true }, collectionHiddenAlbums = hiddenAlbums)
+        // The existing People detail/grid still follows its existing policy.
+        assertEquals(3, snapshot.profiles.single().accessiblePhotos)
+        val row = currentReviewedPeopleCollectionRowsOrNull(
+            snapshot, source, roster, "grant", hiddenAlbums)!!.single()
+        assertEquals(1L, row.personId)
+        assertEquals(1, row.accessiblePhotos)
+        assertEquals(1000L, row.latestAtMillis)
+        assertEquals(listOf(visible.uri), row.photos.map { it.uri })
+        assertNull(currentReviewedPeopleCollectionRowsOrNull(
+            snapshot, source, roster, "grant", emptySet()))
+        assertNull(currentReviewedPeopleCollectionRowsOrNull(
+            snapshot, source, roster, "new-grant", hiddenAlbums))
+        assertNull(currentReviewedPeopleCollectionRowsOrNull(
+            snapshot, source.toList(), roster, "grant", hiddenAlbums))
+        assertNull(currentReviewedPeopleCollectionRowsOrNull(
+            snapshot, source, roster.toList(), "grant", hiddenAlbums))
+        assertNull(currentReviewedPeopleCollectionStripsOrNull(
+            snapshot, source, roster, "grant"))
+        val allHidden = hiddenAlbums + AlbumBucketKey(visible.volumeName, visible.relativePath)
+        val reduced = buildReviewedPeopleProjection(source, roster, "grant",
+            isAuthorizedPrimaryImage = { true }, collectionHiddenAlbums = allHidden)
+        val empty = currentReviewedPeopleCollectionRowsOrNull(
+            reduced, source, roster, "grant", allHidden)!!.single()
+        assertEquals(0, empty.accessiblePhotos)
+        assertNull(empty.latestAtMillis)
+        assertTrue(empty.photos.isEmpty())
     }
 
     @Test fun blankGrantRejected() {

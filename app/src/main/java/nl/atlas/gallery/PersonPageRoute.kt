@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -7,16 +8,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -36,6 +40,7 @@ import nl.atlas.gallery.featurepeopleui.ReviewReferenceKey
 import nl.atlas.gallery.featurepeopleui.SamePersonQuestion
 import nl.atlas.gallery.featurepeopleui.mergeAction
 import nl.atlas.gallery.featurepeopleui.mergeCandidates
+import nl.atlas.gallery.featurepeopleui.needsSplittingLists
 import nl.atlas.gallery.featurepeopleui.nameSuggestions
 import nl.atlas.gallery.featurepeopleui.peopleAlbumsForGrant
 import nl.atlas.gallery.featurepeopleui.personNaming
@@ -114,6 +119,21 @@ internal fun encodePersonSelectionForRotation(
     activeSelectionFence == selectionFence) {
     selectionFence + live.sorted()
 } else emptyList()
+
+/**
+ * Choose only a currently listed member for a named-person portrait. Both
+ * Hidden list and the person header consume this same deterministic fallback.
+ */
+internal fun personPagePortraitFace(
+    faces: List<NativeFaceObservationId>?,
+    manualUid: String?,
+    currentUid: String?,
+    homeCover: NativeFaceObservationId?
+): NativeFaceObservationId? =
+    manualUid?.let { uid -> faces?.firstOrNull { it.localHex == uid } }
+        ?: currentUid?.let { uid -> faces?.firstOrNull { it.localHex == uid } }
+        ?: homeCover?.takeIf { faces == null || it in faces }
+        ?: faces?.firstOrNull()
 
 /**
  * The person page (#434 album, #551 Samsung page and actions): the photos and
@@ -205,6 +225,14 @@ internal fun NativePersonAlbumRoute(
             withContext(Dispatchers.IO) { host.currentPersonCover(galleryGrant, person) }
         }
     }
+    // People home intentionally excludes hidden people. Resolve their current
+    // default from the store, with the same grant/model/member fences as home.
+    val displayCover by produceState<String?>(null, galleryGrant, request.target, version, epoch) {
+        value = null
+        value = request.person?.let { person ->
+            withContext(Dispatchers.IO) { host.currentPersonDisplayCover(galleryGrant, person) }
+        }
+    }
     val scope = rememberCoroutineScope()
 
     /** Build the action from the live snapshot now; commit it on IO. */
@@ -256,6 +284,35 @@ internal fun NativePersonAlbumRoute(
         searchText.isBlank() -> media.items
         else -> currentScopedMediaSearchOrNull(searchSnapshot, media.items, media.items,
             facetPeople, galleryGrant, searchText, AtlasSearchScope.THIS_SCREEN)
+    }
+    // SORT-1P (#1796): the person's photos sort like Pictures. Samsung keeps a
+    // sort per album; a person keeps their own, Newest first by default.
+    val context = LocalContext.current
+    val sortPrefs = remember(context) {
+        context.applicationContext.getSharedPreferences(MEDIA_SORT_PREFS, Context.MODE_PRIVATE)
+    }
+    val sortPrefix = personSortPrefPrefix(request.target)
+    var personSort by remember(request.opening) { mutableStateOf(sortPrefs.readMediaSort(sortPrefix)) }
+    var sortSeed by rememberSaveable(request.opening) { mutableLongStateOf(12345L) }
+    // A first name or a merge retargets the same opening: the chosen sort follows.
+    LaunchedEffect(sortPrefix) {
+        if (sortPrefs.readMediaSort(sortPrefix) != personSort) sortPrefs.writeMediaSort(sortPrefix, personSort)
+    }
+    val orderedSnapshot by produceState<PersonPageOrdered?>(null,
+        CatalogSourceKey(visibleMedia ?: emptyList<MediaRecord>()), personSort, sortSeed) {
+        val source = visibleMedia ?: return@produceState
+        if (personSort == MediaSort.default) return@produceState
+        value = withContext(Dispatchers.Default) {
+            val worker = currentCoroutineContext()
+            PersonPageOrdered(source, personSort, sortSeed,
+                personPageOrder(source, personSort, sortSeed) { worker.ensureActive() })
+        }
+    }
+    val orderedMedia = visibleMedia?.let { source ->
+        if (personSort == MediaSort.default) source
+        else orderedSnapshot?.takeIf {
+            it.source === source && it.sort == personSort && it.seed == sortSeed
+        }?.items
     }
     val currentGrant = galleryGrant?.takeIf { it == catalogueEpoch.toString() }
     val personIdentity = request.target.toString()
@@ -339,12 +396,19 @@ internal fun NativePersonAlbumRoute(
     val portrait: @Composable (NativeFaceObservationId?) -> Unit = { face ->
         PersonFaceImage(host, cropEpoch, face)
     }
+    // Reuse the canonical person cover on rename/merge choice cards too.
+    // An unnamed group without a canonical summary keeps its stable fallback.
+    fun albumPortrait(album: NativePersonAlbum): NativeFaceObservationId? =
+        people?.people?.get(album.person)?.coverFaceUid
+            ?.let { uid -> album.observations.firstOrNull { it.localHex == uid } }
+            ?: album.observations.firstOrNull()
     PersonPageScreen(
         ui = PersonPageUi(
             name = facts?.name ?: (request.target as? PersonPageTarget.Named)?.let { request.name },
             // Keep the timeline/header composition stable while the worker
             // narrows this person's already-authorized list.
-            items = if (media == null) visibleMedia else visibleMedia.orEmpty(),
+            items = if (media == null || personSort != MediaSort.default) orderedMedia
+                else orderedMedia.orEmpty(),
             hidden = facts?.hidden == true,
             mayHide = request.target is PersonPageTarget.Named
         ),
@@ -353,21 +417,26 @@ internal fun NativePersonAlbumRoute(
         searching = media != null && searchText.isNotBlank() && visibleMedia == null,
         opening = request.opening,
         portrait = { portrait(
-            chosenCover?.let { uid -> faces?.firstOrNull { it.localHex == uid } }
-                ?: summaryCover?.takeIf { faces == null || it in faces }
-                ?: facts?.coverFace) },
+            personPagePortraitFace(faces, chosenCover, displayCover, summaryCover)) },
         onBack = onBack,
         onOpen = { record ->
-            visibleMedia?.takeIf { shown -> shown.any { it.uri == record.uri } }
+            // The viewer pages through the photos in the order shown.
+            orderedMedia?.takeIf { shown -> shown.any { it.uri == record.uri } }
                 ?.let { onOpen(it, record) }
         },
+        sort = personSort,
+        onSort = { chosen ->
+            personSort = chosen
+            sortPrefs.writeMediaSort(sortPrefix, chosen)
+        },
+        onShuffle = { sortSeed++ },
         dialog = dialog,
         onDialog = { dialog = it },
         nameDialog = {
             PersonNameDialog(
                 initial = facts?.name.orEmpty(),
                 suggestions = { typed -> nameSuggestions(state, request.target, typed) },
-                suggestionPortrait = { portrait(it.observations.firstOrNull()) },
+                suggestionPortrait = { portrait(albumPortrait(it)) },
                 onDismiss = { dialog = null },
                 onSave = { typed ->
                     val live = epoch?.let { host.liveReview(it) }
@@ -388,7 +457,7 @@ internal fun NativePersonAlbumRoute(
         mergePicker = {
             PersonMergePicker(
                 people = mergeCandidates(state, request.target),
-                portrait = { portrait(it.observations.firstOrNull()) },
+                portrait = { portrait(albumPortrait(it)) },
                 onDismiss = { dialog = null },
                 onPick = { dialog = PersonPageDialog.ConfirmMerge(it) }
             )
@@ -485,6 +554,12 @@ internal fun PersonFaceImage(host: PeopleDiscoveryHost, epoch: String?, face: Na
     } else PersonPortraitFallback()
 }
 
+/** Use a current authorized winner only while it is in this person's live face list. */
+internal fun hiddenPortraitFace(
+    faces: List<NativeFaceObservationId>, selectedUid: String?
+): NativeFaceObservationId? =
+    personPagePortraitFace(faces, null, selectedUid, null)
+
 /**
  * People ⋮ → Hidden: the hidden named people of the live snapshot. Tapping
  * one opens its page through [onOpen].
@@ -495,20 +570,47 @@ internal fun HiddenPeopleRoute(
     people: PeopleHomeSummary?,
     onBack: () -> Unit,
     onOpen: (NativePersonAlbumRequest) -> Unit,
-    onSearchWholeLibrary: (() -> Unit)? = null
+    onSearchWholeLibrary: (() -> Unit)? = null,
+    onOpenNeedsSplitting: (() -> Unit)? = null
 ) {
     val version by host.changes.collectAsState()
     val state = rememberReviewState(host, version, people)
-    val hidden = remember(state) {
-        state?.let { peopleAlbumsForGrant(it, it.permissionEpoch, it.sourceGeneration,
+    val authorized = state?.takeIf { host.scopeCurrent(it.permissionEpoch) }
+    val hidden = remember(authorized) {
+        authorized?.let { peopleAlbumsForGrant(it, it.permissionEpoch, it.sourceGeneration,
             hiddenOnly = true) }.orEmpty()
+    }
+    // This count stays in the authorized Hidden view; it is never put in People.
+    val hiddenSplitCount = remember(authorized) { needsSplittingLists(authorized).hidden.size }
+    val hiddenCovers by produceState<Map<PersonKey, String>>(emptyMap(), version, authorized) {
+        // Reset on a scope change; never reuse a portrait from an old grant.
+        value = emptyMap()
+        value = withContext(Dispatchers.IO) {
+            host.currentHiddenPersonCovers(authorized?.permissionEpoch)
+        }
     }
     HiddenPeopleScreen(
         people = hidden,
-        portrait = { PersonFaceImage(host, state?.permissionEpoch, it.observations.firstOrNull()) },
+        portrait = { album ->
+            PersonFaceImage(host, authorized?.permissionEpoch,
+                hiddenPortraitFace(album.observations, hiddenCovers[album.person]))
+        },
         onBack = onBack,
         onSearchWholeLibrary = onSearchWholeLibrary,
-        onOpen = { onOpen(NativePersonAlbumRequest(it.person, it.name)) }
+        needsSplittingCount = hiddenSplitCount,
+        onOpenNeedsSplitting = onOpenNeedsSplitting?.takeIf { authorized != null }?.let { open ->
+            {
+                val live = authorized?.permissionEpoch?.let(host::liveReview)
+                if (live != null && host.scopeCurrent(live.permissionEpoch)) open()
+            }
+        },
+        onOpen = { person ->
+            val live = authorized?.permissionEpoch?.let(host::liveReview)
+            if (live != null && host.scopeCurrent(live.permissionEpoch) &&
+                person.person in live.hidden) {
+                onOpen(NativePersonAlbumRequest(person.person, person.name))
+            }
+        }
     )
 }
 

@@ -34,12 +34,22 @@ data class RatioRow(
     val topPx: Long,
     val heightPx: Int,
     val cellWidthsPx: List<Int>,
-    val spansFullWidth: Boolean
+    val spansFullWidth: Boolean,
+    /** BRAND-L8: a day heading drawn above this row's cells, inside the same lazy item. */
+    val headerPx: Int = 0,
+    /** BRAND-L8: blank space before the first cell (a tall ORIGINAL photo is centred). */
+    val leadingPx: Int = 0,
+    /** A day group boundary, even when its heading is absent (unknown date or no band). */
+    val startsDayGroup: Boolean = false
 ) {
     init {
         require(mediaCount > 0 && heightPx > 0 && cellWidthsPx.size == mediaCount)
         require(cellWidthsPx.all { it > 0 })
+        require(headerPx >= 0 && leadingPx >= 0)
     }
+
+    /** Top of the photos, below any day heading. */
+    val cellsTopPx: Long get() = topPx + headerPx
 }
 
 class RatioLayout(
@@ -70,7 +80,7 @@ class RatioLayout(
         require(focusYPx.isFinite() && insideMediaFractionY.isFinite())
         val rowIndex = rowIndexOf(mediaIndex)
         val row = rows[rowIndex]
-        val wanted = row.topPx.toDouble() + row.heightPx.toDouble() *
+        val wanted = row.cellsTopPx.toDouble() + row.heightPx.toDouble() *
             insideMediaFractionY.coerceIn(0f, 1f).toDouble() - focusYPx.toDouble()
         val maxScroll = (contentHeightPx - options.viewportHeightPx).coerceAtLeast(0)
         val bounded = wanted.coerceIn(0.0, maxScroll.toDouble()).roundToLong()

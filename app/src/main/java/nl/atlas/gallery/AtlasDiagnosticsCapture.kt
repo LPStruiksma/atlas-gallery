@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.provider.MediaStore
 import androidx.work.WorkManager
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -38,6 +39,24 @@ internal suspend fun captureAtlasDiagnostics(
     val current = grantedAtStart == expectedGrant && expectedGrant.hasAny
     // No names, paths, URIs, epochs, vectors or file contents cross to the DTO.
     val authorized = if (current) published else emptyList()
+    // Aggregate-only read, no rows or identifiers. Both queries run in IO.
+    // Restricted grants can expose a subset, so report unavailable instead of
+    // pretending the provider's global total is the visible catalogue total.
+    val providerCounts = if (current && expectedGrant.images && expectedGrant.videos) {
+        try {
+            fun countRows(uri: android.net.Uri): Int {
+                val cursor = context.contentResolver.query(
+                    uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)
+                    ?: throw IllegalStateException("MediaStore returned null inventory cursor")
+                return cursor.use { it.count }
+            }
+            countRows(MediaStore.Images.Media.EXTERNAL_CONTENT_URI) to
+                countRows(MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+        } catch (e: Exception) {
+            android.util.Log.w("ATLAS_SCAN", "event=diagnostics_provider_count_failed", e)
+            null
+        }
+    } else null
     val volumeCount = authorized.asSequence().map { it.volumeName }.distinct().count()
     val folderCount = authorized.asSequence()
         .map { it.volumeName to it.relativePath }.distinct().count()
@@ -106,6 +125,8 @@ internal suspend fun captureAtlasDiagnostics(
         freeStorageBytes = context.filesDir.usableSpace,
         images = authorized.count { !it.isVideo },
         videos = authorized.count { it.isVideo },
+        mediaStoreImages = providerCounts?.first,
+        mediaStoreVideos = providerCounts?.second,
         volumes = volumeCount,
         folders = folderCount,
         photoAccess = when {
@@ -124,6 +145,8 @@ internal suspend fun captureAtlasDiagnostics(
         peopleOptIn = peopleDiagnostics?.optedIn,
         lastPublicationMs = peopleDiagnostics?.lastPublicationMs,
         publicationDurationMs = peopleDiagnostics?.publicationDurationMs,
+        peopleStep = faceHost.lastPeopleStep(),
+        swapTimings = PerformanceAggregates.SWAP_KEYS.associateWith { PerformanceSession.aggregate.snapshot(it) },
         visualOptIn = visual?.enabled,
         visualDone = visual?.done,
         visualTotal = visual?.total,
@@ -148,7 +171,8 @@ internal suspend fun captureAtlasDiagnostics(
     // stale permission-scoped count. In that case restart without scoped data.
     if (runCatching { readGalleryMediaGrant(context) }.getOrNull() != grantedAtStart) {
         formatAtlasDiagnostics(snapshot.copy(
-            images = 0, videos = 0, volumes = 0, folders = 0, photoAccess = "NONE",
+            images = 0, videos = 0, mediaStoreImages = null, mediaStoreVideos = null,
+            volumes = 0, folders = 0, photoAccess = "NONE",
             peoplePhase = "UNAVAILABLE", peopleEligible = 0, peopleProcessed = 0,
             peopleFaces = null, peopleClusters = null, peopleDirty = null,
             peoplePending = null, peopleOptIn = null, lastPublicationMs = null,

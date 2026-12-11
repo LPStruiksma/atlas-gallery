@@ -5,6 +5,7 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasTestTag
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.testkit.awaitThat
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -47,13 +49,25 @@ abstract class ParityRemainingSurfaceJourney(private val dark: Boolean) {
     @After fun restoreDensity() =
         resetRemainingDensity(InstrumentationRegistry.getInstrumentation().targetContext)
 
+    /**
+     * One pinch on the 4-column grid, then [reached]. The six synthetic fixtures are
+     * still being published when the grid first appears (7-11 ATLAS_SCAN tickets in the
+     * ~2 s after launch); since #1681 a republish no longer drops a pinch in flight, so
+     * a single pinch must reach [what]. No retry: a lost pinch fails with the grid state.
+     */
+    private fun pinchOnce(what: String, gesture: TouchInjectionScope.() -> Unit, reached: () -> Boolean) {
+        compose.onNodeWithTag("atlas-timeline-grid").performTouchInput(gesture)
+        compose.awaitThat("one pinch to reach $what (#1681)", 30_000L) { reached() }
+    }
+
     @Test fun photosLargeZoomPaired() {
         compose.waitForNode(hasText("photos & videos", substring = true))
         // #375: the header text can render before the tagged grid is composed.
         compose.waitForNode(hasTestTag("atlas-timeline-grid"))
         val grid = compose.onNodeWithTag("atlas-timeline-grid")
         grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4 columns"))
-        grid.performTouchInput {
+        // BRAND-L8 (#661): the LARGE stop is real-shape day rows, not 3 square columns.
+        pinchOnce("the Large real-shape rows", {
             pinch(
                 start0 = center - Offset(75f, 0f),
                 end0 = center - Offset(112.5f, 0f),
@@ -61,13 +75,14 @@ abstract class ParityRemainingSurfaceJourney(private val dark: Boolean) {
                 end1 = center + Offset(112.5f, 0f),
                 durationMillis = 400L
             )
-        }
-        compose.waitUntil(30_000L) {
-            compose.onAllNodesWithTag("atlas-timeline-grid").fetchSemanticsNodes().any {
-                it.config.getOrNull(SemanticsProperties.StateDescription) == "3 columns"
+        }) {
+            compose.onAllNodesWithTag("atlas-ratio-gallery").fetchSemanticsNodes().any {
+                it.config.getOrNull(SemanticsProperties.StateDescription) == "Large rows, real shape"
             }
         }
-        grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "3 columns"))
+        compose.waitForNode(SemanticsMatcher("ratio tile") { node ->
+            node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("atlas-ratio-media-") == true
+        })
         compose.waitForIdle()
         saveUiEvidence("parity-24-pinch-large-$mode.png")
     }
@@ -78,7 +93,7 @@ abstract class ParityRemainingSurfaceJourney(private val dark: Boolean) {
         compose.waitForNode(hasTestTag("atlas-timeline-grid"))
         val grid = compose.onNodeWithTag("atlas-timeline-grid")
         grid.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4 columns"))
-        grid.performTouchInput {
+        pinchOnce("the original-ratio gallery", {
             val reach = width * 0.4f
             pinch(
                 start0 = center - Offset(40f, 0f),
@@ -87,8 +102,7 @@ abstract class ParityRemainingSurfaceJourney(private val dark: Boolean) {
                 end1 = center + Offset(reach, 0f),
                 durationMillis = 400L
             )
-        }
-        compose.waitForNode(hasTestTag("atlas-ratio-gallery"))
+        }) { compose.onAllNodesWithTag("atlas-ratio-gallery").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("atlas-ratio-gallery").assertExists()
         compose.waitForIdle()
         saveUiEvidence("parity-24-original-ratio-$mode.png")

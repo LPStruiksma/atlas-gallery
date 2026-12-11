@@ -47,6 +47,8 @@ import nl.atlas.gallery.featureidentity.engine.FaceBox
 import nl.atlas.gallery.featureidentity.engine.IdentityEditEngine
 import nl.atlas.gallery.featureidentity.engine.IdentityReferenceSet
 import nl.atlas.gallery.featureidentity.engine.TargetFace
+import nl.atlas.gallery.featureidentity.install.IdentityModelInstaller
+import nl.atlas.gallery.featureidentity.install.InstallProgress
 import nl.atlas.gallery.featureidentity.local.HyperSwapNetwork
 import nl.atlas.gallery.featureidentity.local.IdentityModelManifest
 import nl.atlas.gallery.featureidentity.local.IdentityModelStore
@@ -63,6 +65,8 @@ import nl.atlas.gallery.featureidentity.profile.PeopleReferenceSource
 import nl.atlas.gallery.featureidentity.profile.ReferenceFaceBox
 import nl.atlas.gallery.featureidentity.profile.ReferenceOrigin
 import nl.atlas.gallery.featureidentity.save.IdentityEditSave
+import nl.atlas.gallery.featureaiedit.save.AiEditSaveUncertainException
+import nl.atlas.gallery.featureaiedit.save.AiEditSaver
 import nl.atlas.gallery.featureidentity.target.TargetFaceCandidate
 import nl.atlas.gallery.featureidentity.target.TargetFaceDetection
 import nl.atlas.gallery.featureidentity.target.TargetFaceSelection
@@ -300,7 +304,8 @@ internal class AtlasSwapPersonHost(
     private val models = IdentityModelStore(app.noBackupFilesDir,
         // Downloads run from the IDS-19 installer (#619); this host never fetches.
         ModelFetcher { _, _ -> throw IOException("Model download is not available here") })
-    val engine: IdentityEditEngine by lazy { LocalFaceSwapEngine(app, HyperSwapNetwork.engineConfig(models)) }
+    val engine: IdentityEditEngine by lazy { LocalFaceSwapEngine(app, HyperSwapNetwork.engineConfig(models,
+        segmenterFactory = { nl.atlas.gallery.featureidentity.local.MultiClassFaceSegmenter.fromAssets(app.assets) })) }
     private val recents = app.getSharedPreferences("atlas_swap_person_recents", Context.MODE_PRIVATE)
     private var detected: List<TargetFaceCandidate>? = null
     private val picks = HashMap<String, Pick>()
@@ -355,9 +360,14 @@ internal class AtlasSwapPersonHost(
         val profile = resolve(profileId, create = true) ?: return SwapReferences.TooFew(0)
         var variant = profile.variants.firstOrNull { it.id == lookId } ?: profile.variants.first()
         val person = profile.peoplePersonKey
+        // SWAP-L1 (#1531): People could not be read for this person (still sorting faces,
+        // scope moved). A shortage then is People's, not the person's, and is said so.
+        var peopleUnavailable = false
         if (person != null && variant.usableReferences.size < SwapPersonPeopleRules.MAX_REFERENCES) {
             val reads = ports.discovery.identityPeopleReads(ports.galleryGrant())
+            // One person's rows only (FaceIndexStore.personFaces), never the whole-library state.
             val faces = reads?.let { PeopleReferenceSource(it).faces(person) }
+            peopleUnavailable = faces !is PeopleFacesRead.Faces
             if (faces is PeopleFacesRead.Faces) {
                 val want = SwapPersonPeopleRules.MAX_REFERENCES - variant.usableReferences.size
                 for (face in SwapPersonPeopleRules.suggest(faces.faces, variant.references, want)) {
@@ -368,8 +378,9 @@ internal class AtlasSwapPersonHost(
         }
         val images = variant.usableReferences.mapNotNull { crop(profile, it) }
             .take(SwapPersonPeopleRules.MAX_REFERENCES)
-        return if (images.size < SwapPersonPeopleRules.MIN_REFERENCES) SwapReferences.TooFew(images.size)
-        else SwapReferences.Ready(IdentityReferenceSet(profile.id, variant.id, images))
+        return if (images.size < SwapPersonPeopleRules.MIN_REFERENCES) {
+            if (peopleUnavailable) SwapReferences.PeopleNotReady else SwapReferences.TooFew(images.size)
+        } else SwapReferences.Ready(IdentityReferenceSet(profile.id, variant.id, images))
     }
 
     /** The reference's face crop (derived data of its reference), made once from the authorized photo. */
@@ -438,45 +449,85 @@ internal class AtlasSwapPersonHost(
         else SwapSetupStatus.Needed(ceil(IdentityModelManifest.downloadBytes / 1_000_000.0).toInt())
 
     /**
-     * The downloader is IDS-19 (#619). Until it lands this host never fakes a successful install:
-     * it reports the download as not done, so the sheet stays honest.
+     * #1203: the user's Download / Try again starts the IDS-19 installer (#619) and follows its
+     * WorkManager run to the end. True only when every model file is verified on disk.
      */
-    override fun download(onProgress: (Float) -> Unit): Boolean = setupStatus() == SwapSetupStatus.Ready
+    override fun download(onProgress: (Float) -> Unit): Boolean {
+        if (setupStatus() == SwapSetupStatus.Ready) return true
+        IdentityModelInstaller.get(app).startAndAwait { state -> InstallProgress.fraction(state)?.let(onProgress) }
+        return setupStatus() == SwapSetupStatus.Ready
+    }
 
     // ---- S8 choose photos ----
 
-    override fun photosToPick(): List<SwapPickPhoto> {
+    override fun discardPick(photoId: String) {
+        val discarded = synchronized(picks) { picks.remove(photoId) }
+        discarded?.file?.delete()
+    }
+
+    override fun clearPickSession() {
         synchronized(picks) { picks.clear() }
-        val dir = File(sessionDir, "pick").apply { deleteRecursively(); mkdirs() }
-        val recent = ports.media().asSequence().filter { !it.isVideo }
-            .sortedByDescending { it.takenAtMillis }.take(MAX_PICK_SCAN).toList()
-        val out = ArrayList<SwapPickPhoto>()
-        val detector = runCatching { OnnxFaceDetector.fromAssets(app.assets) }.getOrNull() ?: return out
-        val embedder = runCatching { OnnxFaceEmbedder.fromAssets(app.assets) }.getOrNull()
-        try {
-            for (record in recent) {
-                if (out.size >= MAX_PICK) break
-                if (!SwapPersonMediaCheck.eligible(app, record)) continue
-                val bitmap = decodeBounded(Uri.parse(record.uri), PICK_EDGE) ?: continue
-                try {
-                    val faces = runCatching { detector.detectFaces(bitmap) }.getOrDefault(emptyList())
-                        .filter { it.width >= 12f && it.height >= 12f }
-                    if (faces.isEmpty()) continue
-                    val vectors = embedder?.let { e -> runCatching { e.embedAll(bitmap, faces).map { it?.vector } }.getOrNull() }
-                        ?: List(faces.size) { null }
-                    val file = File(dir, "${out.size}.jpg")
-                    if (!writeJpeg(bitmap, file, recycle = false)) continue
-                    val pick = Pick(record, bitmap.width, bitmap.height, file, faces, vectors)
-                    synchronized(picks) { picks[record.uri] = pick }
-                    out += SwapPickPhoto(record.uri, EditImage(file.path, bitmap.width, bitmap.height, ImageFormat.JPEG),
-                        faces.map { boxOf(it, bitmap.width, bitmap.height) })
-                } finally { bitmap.recycle() }
-            }
-        } finally {
-            runCatching { detector.close() }
-            runCatching { embedder?.close() }
+        File(sessionDir, "pick").deleteRecursively()
+    }
+
+    override fun photosToPick(): List<SwapPickPhoto> {
+        clearPickSession()
+        File(sessionDir, "pick").mkdirs()
+        // Keep the entire authorized still-photo catalogue. Do not decode/detect every item.
+        return ports.media().asSequence().filter { !it.isVideo }
+            .sortedByDescending { it.takenAtMillis }.distinctBy { it.uri }
+            .map { record ->
+                SwapPickPhoto(record.uri, EditImage(record.uri, 1, 1, ImageFormat.JPEG), emptyList(), record)
+            }.toList()
+    }
+
+    /**
+     * The same People publication used by S1 and identity references supplies the named-person
+     * strip. Resolve only currently authorized, still-photo locations; never infer membership
+     * from profile names or the locally selected references.
+     */
+    override fun personPhotoUris(profileId: String): Set<String>? {
+        val personKey = SwapPersonPeopleRules.placeholderKey(profileId)
+            ?: resolve(profileId, create = false)?.peoplePersonKey
+            ?: return null
+        val reads = ports.discovery.identityPeopleReads(ports.galleryGrant()) ?: return null
+        val faces = PeopleReferenceSource(reads).faces(personKey, limit = 2_000)
+            as? PeopleFacesRead.Faces ?: return null
+        val mediaByReference = ports.media().asSequence().filter { !it.isVideo }.mapNotNull { record ->
+            val key = record.toFaceVisibleMedia(editorRevision = 0L).durableFaceKeyOrNull()
+                ?: return@mapNotNull null
+            (key.canonicalMediaKey to key.sourceRevision) to record.uri
+        }.toMap()
+        return faces.faces.mapNotNull { face ->
+            mediaByReference[face.mediaKey to face.revision]
+        }.toCollection(LinkedHashSet())
+    }
+
+    override fun preparePick(photo: SwapPickPhoto): SwapPickPhoto? {
+        synchronized(picks) { picks[photo.id] }?.let { stored ->
+            return SwapPickPhoto(photo.id, EditImage(stored.file.path, stored.width, stored.height,
+                ImageFormat.JPEG), stored.faces.map { boxOf(it, stored.width, stored.height) }, stored.record)
         }
-        return out
+        val record = ports.media().firstOrNull { !it.isVideo && it.uri == photo.id } ?: return null
+        if (!SwapPersonMediaCheck.eligible(app, record)) return null
+        val bitmap = decodeBounded(Uri.parse(record.uri), PICK_EDGE) ?: return null
+        try {
+            val detector = OnnxFaceDetector.fromAssets(app.assets)
+            val faces = try { detector.detectFaces(bitmap).filter { it.width >= 12f && it.height >= 12f } }
+                finally { detector.close() }
+            if (faces.isEmpty()) return null
+            val embedder = runCatching { OnnxFaceEmbedder.fromAssets(app.assets) }.getOrNull()
+            val vectors = try {
+                embedder?.let { e -> e.embedAll(bitmap, faces).map { it?.vector } }
+                    ?: List(faces.size) { null }
+            } finally { embedder?.close() }
+            val file = File(File(sessionDir, "pick"), digest(record.uri) + ".jpg")
+            if (!writeJpeg(bitmap, file, recycle = false)) return null
+            val stored = Pick(record, bitmap.width, bitmap.height, file, faces, vectors)
+            synchronized(picks) { picks[record.uri] = stored }
+            return SwapPickPhoto(record.uri, EditImage(file.path, bitmap.width, bitmap.height,
+                ImageFormat.JPEG), faces.map { boxOf(it, bitmap.width, bitmap.height) }, record)
+        } finally { bitmap.recycle() }
     }
 
     private fun boxOf(f: YuNetFace, w: Int, h: Int): FaceBox {
@@ -581,7 +632,7 @@ internal class AtlasSwapPersonHost(
     }
 
     fun saver(vm: SwapPersonViewModel, originalUri: Uri): SwapPersonSaver =
-        SwapPersonSaver { candidate, profileId, variantId, parent, done ->
+        SwapPersonSaver { candidate, profileId, variantId, parent, acknowledgement, done ->
             vm.viewModelScope.launch(Dispatchers.IO) {
                 val outcome = try {
                     val ids = forSave(profileId, variantId) ?: error("Profile is gone")
@@ -596,12 +647,18 @@ internal class AtlasSwapPersonHost(
                             variantId = ids.second,
                             refinementParent = parent
                         ),
+                        acknowledgement = acknowledgement,
                         onRefresh = { android.os.Handler(android.os.Looper.getMainLooper()).post { ports.onRefresh() } }
                     )
                     SwapSaveOutcome.Saved(result.uri.toString())
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
+                } catch (uncertain: AiEditSaveUncertainException) {
+                    SwapSaveOutcome.Uncertain(uncertain.challenge)
+                } catch (failure: Exception) {
+                    AiEditSaver.reportAdapterFailure("IDENTITY_SAVE_ADAPTER_FAILED", failure,
+                        listOfNotNull(originalUri.toString(), candidate.file?.path, profileId, variantId,
+                            app.cacheDir.path, app.filesDir.path))
                     SwapSaveOutcome.Failed
                 }
                 done(outcome)

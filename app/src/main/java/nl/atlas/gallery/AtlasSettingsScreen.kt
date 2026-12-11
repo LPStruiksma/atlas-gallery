@@ -20,18 +20,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
@@ -86,7 +90,18 @@ internal fun AtlasSettingsScreen(
     searchHistoryOn: Boolean? = null,
     onSearchHistoryOn: (Boolean) -> Unit = {},
     onClearSearchHistory: () -> Unit = {},
+    /** INSIGHT-1 (#587): opens Library insights; null hides the row. */
+    onLibraryInsights: (() -> Unit)? = null,
     performance: PerformanceAggregates = PerformanceSession.aggregate,
+    /** USAGE-0 (#173): null hides the three usage rows (previews and old call sites). */
+    usageEnabled: Boolean? = null,
+    usageHasData: Boolean = false,
+    onUsageEnabled: (Boolean) -> Unit = {},
+    onExportUsage: () -> UsageExportFile.Result = { UsageExportFile.Result.NOTHING_RECORDED },
+    onClearUsage: () -> Unit = {},
+    /** BENCH-PHONE-0: runs the speed test (progress: step, steps, label) and returns the report; null hides the row. */
+    onRunSpeedTest: (suspend (progress: (Int, Int, String) -> Unit, stop: () -> Boolean) -> String)? = null,
+    onCopySpeedTest: (String) -> Unit = {},
     /** #675: release notes bundled by the signed release job; null in debug builds. */
     changelog: AtlasChangelog? = LocalContext.current.let { c -> remember(c) { AtlasChangelog.load(c) } }
 ) {
@@ -119,6 +134,14 @@ internal fun AtlasSettingsScreen(
             }
         }
     }
+    // The run lives in SpeedTestSession (app scope), so leaving Settings does not cancel it.
+    val speed by SpeedTestSession.state.collectAsState()
+    val settingsView = LocalView.current
+    // Keep the screen on while Settings shows a running test; the run itself does not need Settings.
+    androidx.compose.runtime.DisposableEffect(speed.running) {
+        settingsView.keepScreenOn = speed.running
+        onDispose { settingsView.keepScreenOn = false }
+    }
     val scanAction = when (scanPhase) {
         FaceDiscoveryPhase.SCANNING -> onPauseScan
         FaceDiscoveryPhase.PAUSED -> onResumeScan
@@ -127,6 +150,12 @@ internal fun AtlasSettingsScreen(
     val scanValue = scanStatusNote ?: if (scanLoading) "Restoring…" else faceScanSettingsValue(
         scanPhase, false, scanHasSavedOptIn, scanPhotoAccess)
 
+    val usageSnackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    val usageScope = androidx.compose.runtime.rememberCoroutineScope()
+    fun usageMessage(text: String) {
+        usageScope.launch { usageSnackbar.currentSnackbarData?.dismiss(); usageSnackbar.showSnackbar(text) }
+    }
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .testTag("atlas-settings-screen")
@@ -164,6 +193,33 @@ internal fun AtlasSettingsScreen(
             if (aiEditOpen) AiEditSettingsDialog(onClose = { aiEditOpen = false })
         }
         SettingsGroup("Advanced", "atlas-settings-advanced-group") {
+            if (onRunSpeedTest != null) {
+                val running = speed.running
+                SettingsActionRow("Run speed test", "atlas-settings-speed-test",
+                    onClick = if (running) null else ({ SpeedTestSession.start(onRunSpeedTest) }),
+                    value = speed.progress ?: if (speed.report != null) "Done · tap to run again"
+                        else "About 1–3 minutes · you can leave this screen")
+                if (running) {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                            .testTag("atlas-settings-speed-test-progress"))
+                    TextButton(onClick = { SpeedTestSession.requestStop() },
+                        modifier = Modifier.testTag("atlas-settings-speed-test-cancel")) { Text("Cancel") }
+                }
+                speed.failed?.let {
+                    Text("Speed test stopped: $it", Modifier.fillMaxWidth().padding(12.dp)
+                        .testTag("atlas-settings-speed-test-failed"),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                speed.report?.let { report ->
+                    Text(report, Modifier.fillMaxWidth().padding(12.dp)
+                        .testTag("atlas-settings-speed-test-report"),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 14, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = { onCopySpeedTest(report) },
+                        modifier = Modifier.testTag("atlas-settings-speed-test-copy")) { Text("Copy result") }
+                }
+            }
             SettingsActionRow("Advanced options", "atlas-settings-advanced",
                 onClick = { advanced = !advanced }, value = if (advanced) "Hide" else "Show")
             if (advanced) {
@@ -192,6 +248,8 @@ internal fun AtlasSettingsScreen(
                             .testTag("atlas-perf-actions-heading"),
                         style = MaterialTheme.typography.titleSmall)
                     actions.forEach { SettingsMetricRow(it) }
+                    remember(performanceReadVersion) { PerformanceReport.swap(performance) }
+                        .forEach { SettingsMetricRow(it) }
                 }
                 SettingsActionRow("Diagnostics", "atlas-settings-diagnostics", onDiagnostics)
                 SettingsActionRow("Last crash", "atlas-settings-last-crash",
@@ -246,7 +304,50 @@ internal fun AtlasSettingsScreen(
                         }
                     }
                 }
+                if (usageEnabled != null) {
+                    // USAGE-0 (#173): off by default. Daily counts and timings, closed IDs only.
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                            .toggleable(value = usageEnabled, role = Role.Switch,
+                                onValueChange = onUsageEnabled)
+                            .testTag("atlas-settings-usage-record"),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                            Text("Record usage for tuning", style = MaterialTheme.typography.bodyLarge)
+                            Text("Daily counts, timings and scan speed. No photos, names or places.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = usageEnabled, onCheckedChange = null)
+                    }
+                    SettingsActionRow("Export usage", "atlas-settings-usage-export",
+                        onClick = if (usageHasData) ({
+                            when (onExportUsage()) {
+                                UsageExportFile.Result.WRITE_FAILED ->
+                                    usageMessage("Couldn\u2019t prepare usage file. Try again.")
+                                UsageExportFile.Result.SHARE_FAILED ->
+                                    usageMessage("Couldn\u2019t open sharing. Try again.")
+                                UsageExportFile.Result.NOTHING_RECORDED ->
+                                    usageMessage("Nothing recorded yet")
+                                UsageExportFile.Result.SHEET_OPENED -> Unit
+                            }
+                        }) else null,
+                        value = if (usageHasData) null else "Nothing recorded yet",
+                        enabled = usageHasData)
+                    SettingsActionRow("Clear usage", "atlas-settings-usage-clear",
+                        onClick = if (usageHasData) ({
+                            onClearUsage()
+                            usageMessage("Usage cleared")
+                        }) else null, enabled = usageHasData)
+                }
             }
+        }
+        // #587: below Advanced too, so existing rows keep their place on screen.
+        if (onLibraryInsights != null) SettingsGroup("Library", "atlas-settings-library") {
+            SettingsActionRow("Library insights", "atlas-settings-library-insights",
+                onLibraryInsights, "Size by folder, type and year")
         }
         // #427 review: below Advanced, so the existing groups keep their place on screen.
         if (searchHistoryOn != null) SettingsGroup("Search", "atlas-settings-search") {
@@ -276,7 +377,21 @@ internal fun AtlasSettingsScreen(
             SettingsActionRow("What's new", "atlas-settings-whats-new",
                 onClick = { whatsNewOpen = true }, value = whatsNewRowValue(changelog))
             if (whatsNewOpen) AtlasWhatsNewDialog(changelog, versionName) { whatsNewOpen = false }
+            // ONE-6A (#1806, ONE_ATLAS §6): how People works is told once, here,
+            // instead of as explainer lines on People and New faces to name.
+            // ONE-4 (#1213) moves it into About → Help and diagnostics.
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                .semantics(mergeDescendants = true) { }
+                .testTag("atlas-settings-how-people-works")) {
+                Text("How People works", style = MaterialTheme.typography.bodyLarge)
+                Text(HOW_PEOPLE_WORKS, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp))
+            }
         }
+    }
+    androidx.compose.material3.SnackbarHost(usageSnackbar,
+        Modifier.align(androidx.compose.ui.Alignment.BottomCenter).testTag("atlas-settings-snackbar"))
     }
 }
 
@@ -316,9 +431,10 @@ private fun SettingsGroup(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(heading, Modifier.padding(start = 10.dp),
-            style = MaterialTheme.typography.titleMedium)
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface)
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             content = content
@@ -331,10 +447,12 @@ private fun SettingsActionRow(
     label: String,
     tag: String,
     onClick: (() -> Unit)? = null,
-    value: String? = null
+    value: String? = null,
+    enabled: Boolean = true
 ) {
     SettingsRowLayout(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .then(if (enabled) Modifier else Modifier.alpha(0.5f))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .testTag(tag),
         label = { Text(label, Modifier.testTag("$tag-label"), style = MaterialTheme.typography.bodyLarge) },
@@ -416,3 +534,8 @@ private fun SettingsMetricRow(row: PerformanceReport.Row) {
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** ONE-6A (#1806): the one short paragraph that replaces the People explainer lines. */
+internal const val HOW_PEOPLE_WORKS =
+    "Atlas finds faces on this phone and suggests groups of the same face. " +
+        "It never recognises or names anyone: a group only gets a name when you give it one."

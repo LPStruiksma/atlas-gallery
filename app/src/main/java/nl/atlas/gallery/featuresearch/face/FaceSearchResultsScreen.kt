@@ -338,10 +338,10 @@ private fun StateScreen(state: FaceSearchState, onOpenPeople: () -> Unit, onBack
                 }
             }
             FaceSearchState.VersionMismatch -> {
-                Text("The face index was built by another face model version.",
+                Text("Your photos need to be scanned again.",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.testTag("atlas-face-results-version-mismatch"))
-                Text("Let People finish rescanning your photos, then search again.")
+                Text("Go to People to check face discovery, then search again.")
                 Button(onClick = onOpenPeople) { Text("Go to People") }
             }
             FaceSearchState.Revoked -> {

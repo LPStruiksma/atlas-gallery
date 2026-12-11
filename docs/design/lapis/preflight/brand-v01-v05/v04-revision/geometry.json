@@ -1,0 +1,1208 @@
+{
+ "assumed": {
+  "pxPerDp": 3,
+  "minPx": 144,
+  "minGapPx": 12,
+  "viewport": [
+   0,
+   76,
+   1080,
+   2256
+  ]
+ },
+ "panels": [
+  {
+   "svg": "01-page-before-automatic-cover-dark.svg",
+   "targets": [
+    {
+     "name": "Back",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Search in this person",
+     "x": 768,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "More options",
+     "x": 924,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Name, heading (Edit name)",
+     "x": 24,
+     "y": 652,
+     "w": 384.29999999999995,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "01-page-before-automatic-cover-light.svg",
+   "targets": [
+    {
+     "name": "Back",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Search in this person",
+     "x": 768,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "More options",
+     "x": 924,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Name, heading (Edit name)",
+     "x": 24,
+     "y": 652,
+     "w": 384.29999999999995,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "02-chooser-pick-lift-dark.svg",
+   "targets": [
+    {
+     "name": "Close (back arrow)",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Face 1",
+     "x": 48,
+     "y": 556,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 2",
+     "x": 552,
+     "y": 556,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 3",
+     "x": 48,
+     "y": 1060,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 4",
+     "x": 552,
+     "y": 1060,
+     "w": 480,
+     "h": 480
+    }
+   ]
+  },
+  {
+   "svg": "02-chooser-pick-lift-light.svg",
+   "targets": [
+    {
+     "name": "Close (back arrow)",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Face 1",
+     "x": 48,
+     "y": 556,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 2",
+     "x": 552,
+     "y": 556,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 3",
+     "x": 48,
+     "y": 1060,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 4",
+     "x": 552,
+     "y": 1060,
+     "w": 480,
+     "h": 480
+    }
+   ]
+  },
+  {
+   "svg": "03-page-after-choose-dark.svg",
+   "targets": [
+    {
+     "name": "Back",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Search in this person",
+     "x": 768,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "More options",
+     "x": 924,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Name, heading (Edit name)",
+     "x": 24,
+     "y": 652,
+     "w": 384.29999999999995,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "03-page-after-choose-light.svg",
+   "targets": [
+    {
+     "name": "Back",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Search in this person",
+     "x": 768,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "More options",
+     "x": 924,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Name, heading (Edit name)",
+     "x": 24,
+     "y": 652,
+     "w": 384.29999999999995,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "04-chooser-custom-selected-dark.svg",
+   "targets": [
+    {
+     "name": "Close (back arrow)",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Use automatic",
+     "x": 24,
+     "y": 556,
+     "w": 444,
+     "h": 144
+    },
+    {
+     "name": "Face 1",
+     "x": 48,
+     "y": 724,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 2",
+     "x": 552,
+     "y": 724,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 3",
+     "x": 48,
+     "y": 1228,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 4",
+     "x": 552,
+     "y": 1228,
+     "w": 480,
+     "h": 480
+    }
+   ]
+  },
+  {
+   "svg": "04-chooser-custom-selected-light.svg",
+   "targets": [
+    {
+     "name": "Close (back arrow)",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Use automatic",
+     "x": 24,
+     "y": 556,
+     "w": 444,
+     "h": 144
+    },
+    {
+     "name": "Face 1",
+     "x": 48,
+     "y": 724,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 2",
+     "x": 552,
+     "y": 724,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 3",
+     "x": 48,
+     "y": 1228,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 4",
+     "x": 552,
+     "y": 1228,
+     "w": 480,
+     "h": 480
+    }
+   ]
+  },
+  {
+   "svg": "05-page-after-reset-dark.svg",
+   "targets": [
+    {
+     "name": "Back",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Search in this person",
+     "x": 768,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "More options",
+     "x": 924,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Name, heading (Edit name)",
+     "x": 24,
+     "y": 652,
+     "w": 384.29999999999995,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "05-page-after-reset-light.svg",
+   "targets": [
+    {
+     "name": "Back",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Search in this person",
+     "x": 768,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "More options",
+     "x": 924,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Name, heading (Edit name)",
+     "x": 24,
+     "y": 652,
+     "w": 384.29999999999995,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "06-chooser-save-failed-dark.svg",
+   "targets": [
+    {
+     "name": "Close (back arrow)",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Use automatic",
+     "x": 24,
+     "y": 556,
+     "w": 444,
+     "h": 144
+    },
+    {
+     "name": "Face 1",
+     "x": 48,
+     "y": 724,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 2",
+     "x": 552,
+     "y": 724,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 3",
+     "x": 48,
+     "y": 1228,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 4",
+     "x": 552,
+     "y": 1228,
+     "w": 480,
+     "h": 480
+    }
+   ]
+  },
+  {
+   "svg": "06-chooser-save-failed-light.svg",
+   "targets": [
+    {
+     "name": "Close (back arrow)",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Use automatic",
+     "x": 24,
+     "y": 556,
+     "w": 444,
+     "h": 144
+    },
+    {
+     "name": "Face 1",
+     "x": 48,
+     "y": 724,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 2",
+     "x": 552,
+     "y": 724,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 3",
+     "x": 48,
+     "y": 1228,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 4",
+     "x": 552,
+     "y": 1228,
+     "w": 480,
+     "h": 480
+    }
+   ]
+  },
+  {
+   "svg": "07-chooser-crop-fallback-dark.svg",
+   "targets": [
+    {
+     "name": "Close (back arrow)",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Face 1",
+     "x": 48,
+     "y": 556,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 2",
+     "x": 552,
+     "y": 556,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 3",
+     "x": 48,
+     "y": 1060,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 4",
+     "x": 552,
+     "y": 1060,
+     "w": 480,
+     "h": 480
+    }
+   ]
+  },
+  {
+   "svg": "07-chooser-crop-fallback-light.svg",
+   "targets": [
+    {
+     "name": "Close (back arrow)",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Face 1",
+     "x": 48,
+     "y": 556,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 2",
+     "x": 552,
+     "y": 556,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 3",
+     "x": 48,
+     "y": 1060,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 4",
+     "x": 552,
+     "y": 1060,
+     "w": 480,
+     "h": 480
+    }
+   ]
+  },
+  {
+   "svg": "08-page-loading-dark.svg",
+   "targets": [
+    {
+     "name": "Back",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Search in this person",
+     "x": 768,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "More options",
+     "x": 924,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Name, heading (Edit name)",
+     "x": 24,
+     "y": 652,
+     "w": 384.29999999999995,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "08-page-loading-light.svg",
+   "targets": [
+    {
+     "name": "Back",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Search in this person",
+     "x": 768,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "More options",
+     "x": 924,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Name, heading (Edit name)",
+     "x": 24,
+     "y": 652,
+     "w": 384.29999999999995,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "09-page-zero-photos-dark.svg",
+   "targets": [
+    {
+     "name": "Back",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Search in this person",
+     "x": 768,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "More options",
+     "x": 924,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Name, heading (Edit name)",
+     "x": 24,
+     "y": 652,
+     "w": 384.29999999999995,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "09-page-zero-photos-light.svg",
+   "targets": [
+    {
+     "name": "Back",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Search in this person",
+     "x": 768,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "More options",
+     "x": 924,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Name, heading (Edit name)",
+     "x": 24,
+     "y": 652,
+     "w": 384.29999999999995,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "10-page-200-long-name-dark.svg",
+   "targets": [
+    {
+     "name": "Back",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Search in this person",
+     "x": 768,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "More options",
+     "x": 924,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Name, heading (Edit name)",
+     "x": 24,
+     "y": 652,
+     "w": 1008,
+     "h": 652
+    }
+   ]
+  },
+  {
+   "svg": "10-page-200-long-name-light.svg",
+   "targets": [
+    {
+     "name": "Back",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Search in this person",
+     "x": 768,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "More options",
+     "x": 924,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Name, heading (Edit name)",
+     "x": 24,
+     "y": 652,
+     "w": 1008,
+     "h": 652
+    }
+   ]
+  },
+  {
+   "svg": "11-chooser-200-dark.svg",
+   "targets": [
+    {
+     "name": "Close (back arrow)",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Use automatic",
+     "x": 24,
+     "y": 772,
+     "w": 1032,
+     "h": 144
+    },
+    {
+     "name": "Face 1",
+     "x": 48,
+     "y": 940,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 2",
+     "x": 552,
+     "y": 940,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 3",
+     "x": 48,
+     "y": 1444,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 4",
+     "x": 552,
+     "y": 1444,
+     "w": 480,
+     "h": 480
+    }
+   ]
+  },
+  {
+   "svg": "11-chooser-200-light.svg",
+   "targets": [
+    {
+     "name": "Close (back arrow)",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Use automatic",
+     "x": 24,
+     "y": 772,
+     "w": 1032,
+     "h": 144
+    },
+    {
+     "name": "Face 1",
+     "x": 48,
+     "y": 940,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 2",
+     "x": 552,
+     "y": 940,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 3",
+     "x": 48,
+     "y": 1444,
+     "w": 480,
+     "h": 480
+    },
+    {
+     "name": "Face 4",
+     "x": 552,
+     "y": 1444,
+     "w": 480,
+     "h": 480
+    }
+   ]
+  },
+  {
+   "svg": "12-remove-selection-dark.svg",
+   "targets": [
+    {
+     "name": "Cancel",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Remove from this person",
+     "x": 48,
+     "y": 2088,
+     "w": 984,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "12-remove-selection-light.svg",
+   "targets": [
+    {
+     "name": "Cancel",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Remove from this person",
+     "x": 48,
+     "y": 2088,
+     "w": 984,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "13-menu-dark.svg",
+   "targets": [
+    {
+     "name": "Edit name",
+     "x": 312,
+     "y": 280,
+     "w": 744,
+     "h": 168
+    },
+    {
+     "name": "Change profile picture",
+     "x": 312,
+     "y": 460,
+     "w": 744,
+     "h": 168
+    },
+    {
+     "name": "Merge with…",
+     "x": 312,
+     "y": 640,
+     "w": 744,
+     "h": 168
+    },
+    {
+     "name": "Remove from this person",
+     "x": 312,
+     "y": 820,
+     "w": 744,
+     "h": 168
+    },
+    {
+     "name": "Hide this person",
+     "x": 312,
+     "y": 1000,
+     "w": 744,
+     "h": 168
+    }
+   ]
+  },
+  {
+   "svg": "13-menu-light.svg",
+   "targets": [
+    {
+     "name": "Edit name",
+     "x": 312,
+     "y": 280,
+     "w": 744,
+     "h": 168
+    },
+    {
+     "name": "Change profile picture",
+     "x": 312,
+     "y": 460,
+     "w": 744,
+     "h": 168
+    },
+    {
+     "name": "Merge with…",
+     "x": 312,
+     "y": 640,
+     "w": 744,
+     "h": 168
+    },
+    {
+     "name": "Remove from this person",
+     "x": 312,
+     "y": 820,
+     "w": 744,
+     "h": 168
+    },
+    {
+     "name": "Hide this person",
+     "x": 312,
+     "y": 1000,
+     "w": 744,
+     "h": 168
+    }
+   ]
+  },
+  {
+   "svg": "14-no-name-same-person-dark.svg",
+   "targets": [
+    {
+     "name": "Back",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Search in this person",
+     "x": 768,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "More options",
+     "x": 924,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Name, heading (Edit name)",
+     "x": 24,
+     "y": 652,
+     "w": 586.0799999999999,
+     "h": 144
+    },
+    {
+     "name": "No",
+     "x": 96,
+     "y": 1420,
+     "w": 420,
+     "h": 144
+    },
+    {
+     "name": "Yes",
+     "x": 564,
+     "y": 1420,
+     "w": 420,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "14-no-name-same-person-light.svg",
+   "targets": [
+    {
+     "name": "Back",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Search in this person",
+     "x": 768,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "More options",
+     "x": 924,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Name, heading (Edit name)",
+     "x": 24,
+     "y": 652,
+     "w": 586.0799999999999,
+     "h": 144
+    },
+    {
+     "name": "No",
+     "x": 96,
+     "y": 1420,
+     "w": 420,
+     "h": 144
+    },
+    {
+     "name": "Yes",
+     "x": 564,
+     "y": 1420,
+     "w": 420,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "15-chooser-one-automatic-dark.svg",
+   "targets": [
+    {
+     "name": "Close (back arrow)",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Face 1",
+     "x": 48,
+     "y": 556,
+     "w": 480,
+     "h": 480
+    }
+   ]
+  },
+  {
+   "svg": "15-chooser-one-automatic-light.svg",
+   "targets": [
+    {
+     "name": "Close (back arrow)",
+     "x": 12,
+     "y": 100,
+     "w": 144,
+     "h": 144
+    },
+    {
+     "name": "Face 1",
+     "x": 48,
+     "y": 556,
+     "w": 480,
+     "h": 480
+    }
+   ]
+  },
+  {
+   "svg": "16-name-dialog-ime-dark.svg",
+   "targets": [
+    {
+     "name": "Name field",
+     "x": 138,
+     "y": 1044,
+     "w": 804,
+     "h": 168
+    },
+    {
+     "name": "Cancel",
+     "x": 398,
+     "y": 1260,
+     "w": 260,
+     "h": 144
+    },
+    {
+     "name": "Save",
+     "x": 682,
+     "y": 1260,
+     "w": 260,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "16-name-dialog-ime-light.svg",
+   "targets": [
+    {
+     "name": "Name field",
+     "x": 138,
+     "y": 1044,
+     "w": 804,
+     "h": 168
+    },
+    {
+     "name": "Cancel",
+     "x": 398,
+     "y": 1260,
+     "w": 260,
+     "h": 144
+    },
+    {
+     "name": "Save",
+     "x": 682,
+     "y": 1260,
+     "w": 260,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "17-name-dialog-200-long-dark.svg",
+   "targets": [
+    {
+     "name": "Name field",
+     "x": 138,
+     "y": 828,
+     "w": 804,
+     "h": 216
+    },
+    {
+     "name": "Save",
+     "x": 138,
+     "y": 1092,
+     "w": 804,
+     "h": 144
+    },
+    {
+     "name": "Cancel",
+     "x": 138,
+     "y": 1260,
+     "w": 804,
+     "h": 144
+    }
+   ]
+  },
+  {
+   "svg": "17-name-dialog-200-long-light.svg",
+   "targets": [
+    {
+     "name": "Name field",
+     "x": 138,
+     "y": 828,
+     "w": 804,
+     "h": 216
+    },
+    {
+     "name": "Save",
+     "x": 138,
+     "y": 1092,
+     "w": 804,
+     "h": 144
+    },
+    {
+     "name": "Cancel",
+     "x": 138,
+     "y": 1260,
+     "w": 804,
+     "h": 144
+    }
+   ]
+  }
+ ],
+ "failures": []
+}

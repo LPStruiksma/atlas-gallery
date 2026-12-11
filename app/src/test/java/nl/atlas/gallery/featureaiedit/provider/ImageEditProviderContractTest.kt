@@ -57,14 +57,21 @@ abstract class ImageEditProviderContract {
         assertEquals(EditOutcome.Cancelled, (job.poll() as JobSnapshot.Completed).outcome)
     }
 
+    // Poll count is a logical step for the mock, but a short timed wait for hosted jobs.
+    // Hosted fixtures may control worker scheduling and use a separate bounded success budget.
+    protected open fun streamCancellableFixture(onEvent: (JobSnapshot) -> Unit): EditOutcome =
+        providerFor(Fixture.CANCELLABLE_ASYNC).submit(request()).stream(maxPolls = 6, onEvent = onEvent)
+
+    protected open fun streamingFixtureTrace(): String = ""
+
     @Test fun streamingReportsPendingAndOneTerminalEvent() {
         val events = mutableListOf<JobSnapshot>()
-        val result = providerFor(Fixture.CANCELLABLE_ASYNC).submit(request()).stream(
-            maxPolls = 6, onEvent = { events.add(it) }
-        )
-        assertTrue(result is EditOutcome.Success)
-        assertTrue(events.any { it is JobSnapshot.Pending })
-        assertEquals(1, events.count { it is JobSnapshot.Completed })
+        val result = streamCancellableFixture { events.add(it) }
+        val trace = "outcome=$result events=$events ${streamingFixtureTrace()}"
+        assertTrue("expected streaming success: $trace", result is EditOutcome.Success)
+        assertTrue("expected pending event: $trace", events.any { it is JobSnapshot.Pending })
+        assertEquals("expected exactly one terminal event: $trace", 1, events.count { it is JobSnapshot.Completed })
+        assertEquals("expected matching terminal event last: $trace", JobSnapshot.Completed(result), events.last())
     }
 
     @Test fun oversizedOrTooManyCandidatesNeverReachProviderEngine() {

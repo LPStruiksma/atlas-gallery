@@ -2,6 +2,7 @@ package nl.atlas.gallery
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +14,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -39,6 +42,12 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
+import nl.atlas.gallery.testkit.assertFullyVisible
+import nl.atlas.gallery.testkit.awaitScreenStill
+import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.awaitWindowSettled
+import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.keyboardInsetPx
 import nl.atlas.gallery.testkit.hideKeyboard
 import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.typeText
@@ -93,6 +102,8 @@ class AiEditUiEvidenceTest {
         return Uri.fromFile(file)
     }
 
+    private var evidenceCase = "not-in-state-loop"
+
     private fun assertWithinBars(tag: String) {
         val decor = compose.activity.window.decorView
         val insets = ViewCompat.getRootWindowInsets(decor)
@@ -101,6 +112,25 @@ class AiEditUiEvidenceTest {
             insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else 0
         val bounds = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
         val safeBottom = decor.height - maxOf(bars?.bottom ?: 0, imeBottom)
+        // Capture geometry at assertion time, not after ActivityScenario teardown (#1542).
+        // The assertion and 2 px tolerance below remain unchanged.
+        if (tag == "atlas-ai-edit-action-TRY_AGAIN") {
+            val slab = compose.onNodeWithTag("atlas-ai-edit-slab")
+                .fetchSemanticsNode().boundsInWindow
+            val screen = compose.onNodeWithTag("atlas-ai-edit-screen")
+                .fetchSemanticsNode().boundsInWindow
+            val location = IntArray(2)
+            decor.getLocationOnScreen(location)
+            Log.i("ATLAS_AIE_INSETS",
+                "case=$evidenceCase action=$bounds slab=$slab screen=$screen " +
+                    "decor=${decor.width}x${decor.height} decorAt=${location.contentToString()} " +
+                    "systemBars=$bars cutout=${insets?.getInsets(WindowInsetsCompat.Type.displayCutout())} " +
+                    "ime=${insets?.getInsets(WindowInsetsCompat.Type.ime())} " +
+                    "imeVisible=${insets?.isVisible(WindowInsetsCompat.Type.ime())} " +
+                    "rootInsetsPresent=${insets != null} windowFocus=${decor.hasWindowFocus()} " +
+                    "fontScale=${compose.activity.resources.configuration.fontScale} " +
+                    "safeBottom=$safeBottom excess=${bounds.bottom - safeBottom}")
+        }
         assertTrue("$tag top ${bounds.top} overlaps system bars ${bars?.top}",
             bounds.top >= (bars?.top ?: 0) - 2f)
         assertTrue("$tag bottom ${bounds.bottom} exceeds inset boundary $safeBottom",
@@ -194,6 +224,7 @@ class AiEditUiEvidenceTest {
         for (theme in listOf(false, true)) for (case in cases) {
             compose.runOnIdle { dark = theme; state = case.state; extras = case.extras }
             compose.waitForIdle()
+            evidenceCase = "theme=${if (theme) "dark" else "light"} case=${case.name} phase=${case.state.phase} issue=${case.state.issue} fontScale=$fontScale"
             compose.onNodeWithTag("atlas-ai-edit-screen").assertExists()
             compose.onNodeWithTag(case.tag).assertExists()
             if (case.extras.gate == null) {
@@ -238,6 +269,7 @@ class AiEditUiEvidenceTest {
                 compose.waitForIdle()
                 val tag = when (name) { "compose" -> "atlas-ai-edit-generate"; "result" -> "atlas-ai-edit-accept"
                     else -> "atlas-ai-edit-action-TRY_AGAIN" }
+                evidenceCase = "theme=${if (theme) "dark" else "light"} font13=$name issue=${s.issue} fontScale=$fontScale"
                 assertWithinBars(tag)
                 assertTrue("photo ${photoHeightDp()} dp at font 1.3", photoHeightDp() >= 220f)
                 saveUiEvidence("aie-20-${if (theme) "dark" else "light"}-font13-$name.png")
@@ -245,9 +277,24 @@ class AiEditUiEvidenceTest {
         }
 
         // Keyboard open (font 1.3): Generate sits above the keyboard and the photo keeps 220 dp.
+        val prompt = hasTestTag("atlas-ai-edit-prompt")
+        // The last font-scale case is the dark rate-limit card. The composing
+        // slab replaces it and is anchored to safeDrawing/IME insets, which
+        // can still change after Compose reports idle.
         compose.runOnIdle { dark = false; fontScale = 1.3f; state = composing.copy(prompt = "Brighten"); extras = base }
-        compose.waitForIdle()
-        compose.tap(hasTestTag("atlas-ai-edit-prompt"))
+        compose.awaitThat("light composing prompt and Generate replacing the rate-limit card") {
+            compose.exists(prompt and hasText("Brighten")) &&
+                compose.exists(hasTestTag("atlas-ai-edit-generate")) &&
+                !compose.exists(hasTestTag("atlas-ai-edit-issue-RATE_LIMITED"))
+        }
+        compose.hideKeyboard()
+        compose.awaitWindowSettled()
+        compose.awaitScreenStill("light composing prompt before pointer tap")
+        compose.onNode(prompt).assertFullyVisible()
+        Log.i("ATLAS_TESTKIT", "AI Edit before prompt tap: " +
+            "prompt=${compose.onNode(prompt).fetchSemanticsNode().boundsInWindow}, " +
+            "IME=${compose.keyboardInsetPx()} px")
+        compose.tap(prompt) { compose.exists(prompt and isFocused()) }
         compose.typeText(hasTestTag("atlas-ai-edit-prompt"), " the sky", KeyboardAfter.Shown)
         compose.waitForIdle()
         assertWithinBars("atlas-ai-edit-generate")

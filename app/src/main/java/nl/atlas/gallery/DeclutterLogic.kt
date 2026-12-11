@@ -4,6 +4,23 @@ package nl.atlas.gallery
  * A reversible, in-memory review plan. No operation here modifies MediaStore.
  * The UI must still request the Android system's Trash confirmation separately.
  */
+internal const val DECLUTTER_TRASH_BATCH_SIZE = 200
+
+/** The same owner guards both the asynchronous validation and the OS result.
+ * An equal-valued replacement deck or changed grant cannot inherit approval. */
+internal data class DeclutterTrashOwner(
+    val deck: List<MediaRecord>,
+    val batch: List<MediaRecord>,
+    val grant: GalleryMediaGrant
+) {
+    fun isCurrent(
+        currentDeck: List<MediaRecord>?,
+        currentGrant: GalleryMediaGrant,
+        observedGrant: GalleryMediaGrant
+    ): Boolean = currentDeck === deck && grant.hasAny &&
+        currentGrant == grant && observedGrant == grant
+}
+
 data class DeclutterDecision(val media: MediaRecord, val stageForTrash: Boolean) {
     val mediaUri: String get() = media.uri
 }
@@ -72,11 +89,16 @@ class DeclutterSession private constructor(
     private val source: DeclutterSource?,
     val unmarked: Set<String>,
     val stagedCount: Int,
-    private val stagedByteTotal: Long
+    private val stagedByteTotal: Long,
+    private val committedPositions: Set<Int>,
+    val position: Int
 ) {
-    constructor() : this(null, null, emptySet(), 0, 0L)
+    constructor() : this(null, null, emptySet(), 0, 0L, emptySet(), 0)
 
-    val position: Int get() = tail?.depth ?: 0
+    val hasCommittedTrash: Boolean get() = committedPositions.isNotEmpty()
+
+    /** Most recent decision, O(1); null before the first one. */
+    val lastDecision: DeclutterDecision? get() = tail?.decision
 
     /** Explicit O(reviewed) inspection; not used on the high-frequency swipe path. */
     val history: List<DeclutterDecision>
@@ -96,12 +118,15 @@ class DeclutterSession private constructor(
         val checkedSource = source ?: DeclutterSource.from(deck)
         val media = deck[position]
         checkedSource.check(deck, position, media)
+        var next = position + 1
+        while (next in committedPositions) next++
         return DeclutterSession(
             ReviewedStep(DeclutterDecision(media, discard), tail, position + 1),
             checkedSource, unmarked,
             stagedCount + if (discard) 1 else 0,
             stagedByteTotal +
-                if (discard) media.sizeBytes.coerceAtLeast(0L) else 0L
+                if (discard) media.sizeBytes.coerceAtLeast(0L) else 0L,
+            committedPositions, next
         )
     }
 
@@ -112,11 +137,12 @@ class DeclutterSession private constructor(
         return DeclutterSession(
             last.previous,
             // Once fully rewound, a new folder/deck is allowed next time.
-            if (last.previous == null) null else source,
+            if (last.previous == null && committedPositions.isEmpty()) null else source,
             unmarked - last.decision.mediaUri,
             stagedCount - if (counted) 1 else 0,
             stagedByteTotal -
-                if (counted) last.decision.media.sizeBytes.coerceAtLeast(0L) else 0L
+                if (counted) last.decision.media.sizeBytes.coerceAtLeast(0L) else 0L,
+            committedPositions, last.depth - 1
         )
     }
 
@@ -137,7 +163,7 @@ class DeclutterSession private constructor(
         return DeclutterSession(
             tail, source, unmarked + uri,
             stagedCount - 1,
-            stagedByteTotal - stagedDecision.media.sizeBytes.coerceAtLeast(0L)
+            stagedByteTotal - stagedDecision.media.sizeBytes.coerceAtLeast(0L), committedPositions, position
         )
     }
 
@@ -155,8 +181,45 @@ class DeclutterSession private constructor(
         return selected
     }
 
+    /** Ordered first round. Nothing changes until matching OS success. */
+    fun nextTrashBatch(): List<MediaRecord> = staged().take(DECLUTTER_TRASH_BATCH_SIZE)
+
+    /** Consume the exact submitted first round; undo skips committed cards only. */
+    fun completeTrashBatch(submitted: List<MediaRecord>): DeclutterSession {
+        require(submitted.isNotEmpty() && submitted == nextTrashBatch()) {
+            "Trash result does not match the current staged batch"
+        }
+        val removed = submitted.mapTo(HashSet()) { it.uri }
+        val committed = committedPositions.toMutableSet()
+        val remaining = ArrayList<ReviewedStep>()
+        var step = tail
+        while (step != null) {
+            if (step.decision.mediaUri in removed) committed.add(step.depth - 1)
+            else remaining.add(step)
+            step = step.previous
+        }
+        // Retain every non-trashed decision, including earlier Keeps and
+        // neutral removals. Each depth is the original immutable deck index + 1.
+        var rebuilt: ReviewedStep? = null
+        for (old in remaining.asReversed()) {
+            rebuilt = ReviewedStep(old.decision, rebuilt, old.depth)
+        }
+        return DeclutterSession(rebuilt, source, unmarked - removed,
+            stagedCount - submitted.size,
+            stagedByteTotal - submitted.sumOf { it.sizeBytes.coerceAtLeast(0L) },
+            committed, position)
+    }
+
     fun stagedBytes(): Long = stagedByteTotal
 }
+
+/**
+ * Any source list (album, month, search or similar-photo group) in the
+ * source's own order, de-duplicated by URI. Unlike the folder builder it never
+ * re-sorts. The result is certified like the folder deck.
+ */
+fun sourceDeclutterDeck(items: List<MediaRecord>): List<MediaRecord> =
+    VerifiedUniqueDeclutterDeck(items.distinctBy { it.uri })
 
 /** A *single exact physical folder*, no recursion, no implicit all-library session. */
 fun folderDeclutterDeck(all: List<MediaRecord>, folder: String): List<MediaRecord> {

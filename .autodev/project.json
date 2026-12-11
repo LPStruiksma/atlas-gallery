@@ -38,7 +38,6 @@
       "schemaVersion": 1,
       "unconditionalHumanOnlyPaths": [
         ".autodev/**",
-        ".github/**",
         "SECURITY.md",
         "AGENTS.md",
         "CLAUDE.md",
@@ -93,6 +92,11 @@
         "candidateExecutionBoundary": "narrow-only",
         "platformHardFloorOverride": "forbidden"
       }
+    },
+    "codexApply": {
+      "evidencePrefixes": [
+        "docs/design/**"
+      ]
     }
   },
   "state": {
@@ -139,7 +143,6 @@
     ],
     "humanMergePaths": [
       ".autodev/**",
-      ".github/**",
       "SECURITY.md",
       "AGENTS.md",
       "CLAUDE.md",

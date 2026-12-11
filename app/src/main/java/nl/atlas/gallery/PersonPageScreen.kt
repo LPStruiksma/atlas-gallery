@@ -71,7 +71,6 @@ import nl.atlas.gallery.featuregrid.AtlasRatioGallery
 import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
 import nl.atlas.gallery.featuregrid.GalleryZoomStop
 import nl.atlas.gallery.featuregrid.GridDensity
-import nl.atlas.gallery.featuregrid.TimelineSort
 import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
@@ -131,7 +130,12 @@ internal fun PersonPageScreen(
     samePerson: (@Composable () -> Unit)? = null,
     /** Only a named person with current faces may open the profile chooser. */
     onChangePortrait: (() -> Unit)? = null,
-    searchAction: (@Composable () -> Unit)? = null
+    searchAction: (@Composable () -> Unit)? = null,
+    /** SORT-1P (#1796): the page's own sort; [items] already arrive in this order. */
+    sort: MediaSort = MediaSort.default,
+    /** Null hides the sort control (tests of other header states). */
+    onSort: ((MediaSort) -> Unit)? = null,
+    onShuffle: () -> Unit = {}
 ) {
     val items = ui.items
     val selecting = selectedUris != null
@@ -168,7 +172,13 @@ internal fun PersonPageScreen(
                     SelectionBar(selectedUris.orEmpty().size) { onSelectionChange(null) }
                 } else {
                     AtlasGalleryHeader(title = "", onBack = onBack, menuItems = menu,
-                        actions = { searchAction?.invoke() })
+                        actions = {
+                            searchAction?.invoke()
+                            // The same shared control as Pictures (SORT-UI #1797 restyles it).
+                            if (onSort != null && !items.isNullOrEmpty()) {
+                                PhotosSortAction(sort = sort, onSort = onSort, onShuffle = onShuffle)
+                            }
+                        })
                 }
                 PersonHeader(ui, title, items, portrait,
                     onName = if (selecting) null else ({ onDialog(PersonPageDialog.EditName) }),
@@ -209,7 +219,8 @@ internal fun PersonPageScreen(
         } else {
             AtlasTimelineGallery(
                 items = items,
-                sort = TimelineSort.NEWEST,
+                sort = sort.timelineSort(),
+                mediaSort = sort,
                 gridState = gridState,
                 onOpen = onOpen,
                 busy = searching,
@@ -531,19 +542,30 @@ internal fun HiddenPeopleScreen(
     portrait: @Composable (NativePersonAlbum) -> Unit,
     onBack: () -> Unit,
     onOpen: (NativePersonAlbum) -> Unit,
-    onSearchWholeLibrary: (() -> Unit)? = null
+    onSearchWholeLibrary: (() -> Unit)? = null,
+    onOpenNeedsSplitting: (() -> Unit)? = null,
+    needsSplittingCount: Int = 0
 ) {
     var searchText by remember { mutableStateOf("") }
     val visiblePeople = scopedNamedMatches(people, searchText) { it.name }
     // AtlasGalleryHeader already clears the status bar here (People's own inset).
     Column(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-people-hidden")) {
-        AtlasGalleryHeader(title = "Hidden", onBack = onBack, actions = {
+        AtlasGalleryHeader(title = "Hidden", onBack = onBack,
+            actions = {
             AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                 historyScope = SearchHistoryScope.PEOPLE,
                 onScopeChange = { scope ->
                     if (scope == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
                 })
         })
+        if (onOpenNeedsSplitting != null) {
+            // The count is intentionally local to Hidden, never ordinary People.
+            TextButton(
+                onClick = onOpenNeedsSplitting,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .testTag("atlas-hidden-needs-splitting-open")
+            ) { Text("Needs splitting ($needsSplittingCount)") }
+        }
         if (visiblePeople.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(if (searchText.isBlank()) "No hidden people" else "No matching people",

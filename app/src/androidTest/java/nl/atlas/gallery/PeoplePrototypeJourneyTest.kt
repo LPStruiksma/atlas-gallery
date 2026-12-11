@@ -15,6 +15,7 @@ import android.provider.MediaStore
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -252,9 +253,8 @@ class PeoplePrototypeJourneyTest {
         val person: PersonKey = store.peopleReview(epoch1)!!.names.entries.single { it.value == NAME }.key
         assertEquals("every photo of the identity belongs to the named person",
             specs.size, store.personMedia(epoch1, person).size)
-        compose.onNodeWithTag("atlas-unknown-face-review-screen")
-            .performScrollToNode(hasText("Back to People"))
-        compose.tap(hasText("Back to People"))
+        // ONE-6A (#1806): the shared page header's back arrow, fixed above the list.
+        compose.tap(hasContentDescription("Back to People"))
         compose.waitForNode(hasTestTag("atlas-native-person-album"), WAIT_MS, useUnmergedTree = true)
         assertEquals("one named tile", 1,
             compose.onAllNodesWithTag("atlas-native-person-album").fetchSemanticsNodes().size)
@@ -346,9 +346,8 @@ class PeoplePrototypeJourneyTest {
             compose.tap(firstOf(hasText("Discover faces")), timeoutMs = WAIT_MS) { scanShown() }
             return
         }
-        compose.tap(hasTestTag("atlas-header-more"))
-        // The menu is a popup window: wait for its first item (rule 5).
-        compose.awaitThat("People ⋮ menu with Discover faces") {
+        // ONE-6A (#1806): with people on the page, Turn on sits on the scan line.
+        compose.awaitThat("People scan line with Turn on") {
             compose.exists(hasTestTag("atlas-people-start"), useUnmergedTree = true)
         }
         compose.tap(hasTestTag("atlas-people-start"), timeoutMs = WAIT_MS) { scanShown() }
@@ -362,7 +361,7 @@ class PeoplePrototypeJourneyTest {
     }
 
     private fun openPeople() {
-        compose.tap(hasTestTag("atlas-nav-people"))
+        compose.openPeopleSection(WAIT_MS)
         compose.waitForNode(hasTestTag("atlas-people-home"), WAIT_MS, useUnmergedTree = true)
     }
 

@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- #183/#191: only user-initiated AI Edit (featureaiedit/**) may use the network.
          Indexing, People and search stay on-device; see test/additive-regressions/network-scope-191.mjs.
          The Swap person model setup (#619) fetches through featureaiedit/network/ after the user's tap. -->
@@ -20,7 +21,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="ATLAS"
-        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:theme="@style/Theme.Atlas.Launch"
         android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
@@ -29,6 +30,39 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- #573 Phase B: other apps and the camera hand ATLAS photos and videos.
+                 MainActivity re-checks every one (featureintents): content:// only,
+                 provider MIME type, live grant; secure review alone shows over the
+                 lock screen. The filters only make ATLAS a listed choice. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="image/*" />
+                <data android:scheme="content" android:mimeType="video/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.provider.action.REVIEW" />
+                <action android:name="android.provider.action.REVIEW_SECURE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="image/*" />
+                <data android:scheme="content" android:mimeType="video/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.GET_CONTENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <!-- ACTION_PICK names a MediaStore collection; its resolved type is the cursor dir type. -->
+            <intent-filter>
+                <action android:name="android.intent.action.PICK" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="vnd.android.cursor.dir/image" />
+                <data android:mimeType="vnd.android.cursor.dir/video" />
             </intent-filter>
         </activity>
         <!-- Export #45 shares only an explicitly generated aggregate text report. -->
@@ -40,6 +74,16 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/atlas_diagnostics_file_paths" />
+        </provider>
+        <!-- #1124 SHARE-1A-P: isolated expiring read-only share derivatives. Not exported,
+             no blanket grants: only exact temporary read grants of content://<id>.share/v1/<22-char token>.
+             See docs/product/SHARE_DERIVATIVE_PROVIDER.md. -->
+        <provider
+            android:name=".featureshare.ShareDerivativeProvider"
+            android:authorities="${applicationId}.share"
+            android:exported="false"
+            android:grantUriPermissions="false">
+            <grant-uri-permission android:pathPattern="/v1/......................" />
         </provider>
         <!-- #619: WorkManager declares this service without a type; Android 14+ needs one for
              foreground work. dataSync is the model download's type. -->
