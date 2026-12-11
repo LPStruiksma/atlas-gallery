@@ -551,7 +551,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         if (navHost === host) return
         if (navHost != null) {
             settleNav()
-            navBase.value = navBase.value.mapEntries { it.withoutComposeOnly() }
+            // ROT-1 (#1192): the Declutter deck rides along; the new Activity checks its grant and
+            // publication (RotationRoutes.declutterGate) before showing it.
+            navBase.value = navBase.value.mapEntries { it.withoutComposeOnly(keepDeclutter = true) }
         }
         navHost = host
         navRestoreChecked = true

@@ -33,6 +33,15 @@ internal class RotationRoutes {
 
     var viewer: ViewerRoute? = null
     var search: SearchRoute? = null
+
+    /** The grant and publication an open Declutter deck was first seen on. */
+    class DeclutterGate(val grants: GalleryMediaGrant, val epoch: Long)
+    var declutterGate: DeclutterGate? = null
+
+    fun declutterGateHolds(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): Boolean =
+        declutterGate?.let {
+            grants.hasAny && showable && it.grants == grants && it.epoch == epoch && epoch >= 0L
+        } == true
     val playback = ViewerRotationPlayback()
     val declutterReview = DeclutterReviewRetention()
 

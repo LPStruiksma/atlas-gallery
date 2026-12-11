@@ -2485,6 +2485,26 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         completedDeclutterBatch = null
         vm.rotation.declutterReview.clear()
     }
+    // ROT-1 (#1192): the deck rides the nav stack through a rotation, only on the grant and
+    // publication it was opened on. Judged once, on the first composition of an Activity.
+    val declutterGateHeldAtStart = remember(vm) {
+        declutterFolder == null || vm.rotation.declutterGateHolds(
+            grants, publishedGallery.epoch, publishedGallery.showable(grants))
+    }
+    val declutterOpenNow = declutterFolder != null
+    SideEffect {
+        if (!declutterOpenNow) {
+            if (vm.rotation.declutterGate != null) vm.rotation.declutterGate = null
+        } else if (vm.rotation.declutterGate == null || !declutterGateHeldAtStart) {
+            vm.rotation.declutterGate = RotationRoutes.DeclutterGate(grants, publishedGallery.epoch)
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (!declutterGateHeldAtStart) {
+            vm.rotation.declutterReview.clear()
+            closeDeclutter()
+        }
+    }
     fun openDeclutter(
         label: String,
         source: List<MediaRecord>,
@@ -2927,6 +2947,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             if (kept != null) vm.rotation.search = null
         } else if (kept == null || kept.route != overviewRoute || kept.query != mirroredQuery ||
             kept.scope != mirroredScope || kept.grants != grants) {
+            Log.i("ROT1", "search mirror write route=$overviewRoute chars=${mirroredQuery.length}")
             vm.rotation.search = RotationRoutes.SearchRoute(
                 overviewRoute, mirroredQuery, mirroredScope, grants)
         }

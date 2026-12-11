@@ -150,6 +150,9 @@ class MainActivityRotationJourneyTest {
             compose.exists(hasTestTag("atlas-search-field"))
         }
         compose.typeText(hasTestTag("atlas-search-field"), "ATLAS_ROT1", KeyboardAfter.Hidden)
+        compose.awaitThat("the field holds the typed text", timeoutMs = 60_000L) {
+            compose.exists(hasTestTag("atlas-search-field") and hasText("ATLAS_ROT1"))
+        }
         compose.awaitThat("results for the typed text", timeoutMs = 60_000L) {
             compose.exists(hasTestTag("atlas-search-declutter"))
         }
