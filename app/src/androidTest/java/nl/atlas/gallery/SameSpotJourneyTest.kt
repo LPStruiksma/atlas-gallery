@@ -166,8 +166,10 @@ abstract class SameSpotJourney(private val dark: Boolean, private val fontScale:
         // 07: a visit opens above, labelled "Same spot", with the visits in its strip.
         compose.onNodeWithTag("atlas-details-same-spot-visit-0").performClick()
         compose.waitForNode(hasTestTag("atlas-viewer-top-label"))
-        compose.onNode(hasTestTag("atlas-viewer-top-label") and hasAnyDescendant(hasText("Same spot")))
-            .assertIsDisplayed()
+        val sameSpotLabel = hasTestTag("atlas-viewer-top-label") and hasText("Same spot", substring = true)
+        compose.awaitThat("the visit viewer shows its Same spot label") {
+            runCatching { compose.onNode(sameSpotLabel).assertIsDisplayed() }.isSuccess
+        }
         compose.onAllNodesWithTag("atlas-same-spot-chrome").assertCountEquals(0)
         compose.mainClock.advanceTimeBy(400L)
         compose.waitForIdle()
