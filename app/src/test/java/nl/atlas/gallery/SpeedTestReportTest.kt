@@ -38,6 +38,29 @@ class SpeedTestReportTest {
             SpeedTestReport.peopleSkipReason("People scope unavailable", "FAILED", false, false, null))
     }
 
+    @Test fun skipReasonCarriesTheLastPeopleStepWithAgeAndDuration() {
+        val step = SpeedTestReport.peopleStep("restage", "DONE", atMs = 1_000L, nowMs = 47_801_000L,
+            durationMs = 256_415L)
+        assertEquals("restage/DONE age=47800 s took=256 s", step)
+        assertEquals("restage/STARTED age=95 s",
+            SpeedTestReport.peopleStep("restage", "STARTED", 5_000L, 100_000L, null))
+        assertEquals("not ready after 300 s; phase=QUEUED; opted_in=true; scope_present=false; " +
+            "background_attempts=1; last_step=restage/STARTED age=95 s",
+            SpeedTestReport.peopleSkipReason("not ready after 300 s", "QUEUED", true, false, 1,
+                lastStep = "restage/STARTED age=95 s"))
+    }
+
+    @Test fun peopleReadyRunsBeforeEveryOtherPeopleStep() {
+        val ids = SpeedTestSteps.labels.keys.toList()
+        assertTrue(SpeedTestSteps.PEOPLE_READY in SpeedTestSteps.peopleSteps)
+        SpeedTestSteps.peopleSteps.filter { it != SpeedTestSteps.PEOPLE_READY }.forEach {
+            assertTrue(it, ids.indexOf(SpeedTestSteps.PEOPLE_READY) < ids.indexOf(it))
+        }
+        assertEquals("people_ready · People ready to read (wait for the current catalogue): " +
+            "median 42.0 s · 1 round", SpeedTestReport.line(SpeedTestReport.Result(SpeedTestSteps.PEOPLE_READY,
+            SpeedTestSteps.labels.getValue(SpeedTestSteps.PEOPLE_READY), listOf(42_000.0))))
+    }
+
     @Test fun publishedVsScannedIncludesMismatchAndUnavailableScan() {
         assertEquals("270026 published / 263331 scanned (difference -6695)",
             SpeedTestReport.inventoryComparison(270026, 263331))
@@ -82,7 +105,7 @@ class SpeedTestReportTest {
     }
 
     @Test fun everyStepHasAStableIdAndLabel() {
-        assertEquals(10, SpeedTestSteps.labels.size)
+        assertEquals(11, SpeedTestSteps.labels.size)
         SpeedTestSteps.labels.forEach { (id, label) ->
             assertTrue(id, id.matches(Regex("[a-z_]+")))
             assertTrue(label.isNotBlank())
