@@ -14,7 +14,8 @@ assert.match(main, /rememberScopedFacetSuggestions\([\s\S]*?overviewBase\.takeIf
 assert.match(main, /ScopedFacetPanel\([\s\S]*?overviewFacets\.withSuggestion\(source\)/);
 assert.match(main, /onClosed = \{ overviewFacets = LocalSearchFacets\(\) \}/);
 assert.match(people, /ScopedFacetPanel\(scopedChips, emptyList\(\), albumSuggestions/);
-assert.match(people, /SearchAlbumLocation\(photo\.volumeName, photo\.relativePath\) in scopedChips\.albumLocations/);
+assert.match(people, /SearchAlbumLocation\(photo\.volumeName, photo\.relativePath\) in wanted/);
+assert.match(people, /val albumMembership = remember\(importedPhotoRows, nativePhotoRows, scopedChips\)/);
 assert.match(people, /is PeopleGridTile\.Imported -> importedPhotoRows\[tile\.profile\.personId\]/);
 assert.match(people, /is PeopleGridTile\.Native -> nativePhotoRows\[tile\.tile\.person\]/);
 assert.match(people, /nameMatches && albumMatches/);
