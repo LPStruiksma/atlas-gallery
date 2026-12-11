@@ -1190,7 +1190,7 @@ fun AtlasTimelineGallery(
                         (ghostSlots.getOrNull(slot) as? TimelineSlot.Media)?.let { items.getOrNull(it.mediaIndex) }
                     } }
                     val headerAt = remember(ghostSlots) { { slot: Int ->
-                        ghostSlots.getOrNull(slot) as? TimelineSlot.Header
+                        (ghostSlots.getOrNull(slot) as? TimelineSlot.Header)?.toCrossHeader()
                     } }
                     PinchCrossLayer(ghost.cells, mediaAt, headerAt, candidates,
                         selectedMediaUris, selectedMediaUris != null && onMediaToggle != null,
