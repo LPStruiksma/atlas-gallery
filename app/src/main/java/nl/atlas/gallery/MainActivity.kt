@@ -5307,7 +5307,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
 
     // Entering Pictures is a user-visible navigation, not a composition pass.
-    LaunchedEffect(tab, settingsOpen, viewerUri, albumRoute) {
+    // Not keyed on viewerUri: closing a photo returns to the same Pictures page, not a new entry.
+    LaunchedEffect(tab, settingsOpen, albumRoute) {
         if (tab == 0 && !settingsOpen && viewerUri == null &&
             albumRoute == null && access && media.isNotEmpty()) {
             galleryEntries++

@@ -131,3 +131,11 @@ test('the Gestures page is reachable from Settings About and never advertises a 
   assert.match(catalog, /Set aside/); assert.match(declutter, /Text\("Set aside"\)/);
   assert.match(catalog, /info button/); assert.match(viewer, /"Photo or video details"/);
 });
+
+test('a first touch dismisses a visible tip without consuming it; the Pictures entry count ignores viewer returns', () => {
+  assert.match(host, /observeTouchDown\(window\) \{ displayed = null \}/);
+  assert.match(host, /override fun dispatchTouchEvent[\s\S]*?return original\.dispatchTouchEvent\(event\)/);
+  const entries = main.slice(main.indexOf('Not keyed on viewerUri'), main.indexOf('Not keyed on viewerUri') + 400);
+  assert.match(entries, /LaunchedEffect\(tab, settingsOpen, albumRoute\)/);
+  assert.doesNotMatch(entries.split('\n').slice(0, 3).join('\n'), /LaunchedEffect\([^)]*viewerUri/);
+});

@@ -1,7 +1,13 @@
 package nl.atlas.gallery
 
 import android.os.SystemClock
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.MotionEvent
+import android.view.Window
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +69,15 @@ internal fun GestureTipHost(
             }
     }
     val shown = displayed?.takeIf { it in latestCandidates() && !obstructed() }
+    // Brief rev 2 item 4: the first touch anywhere dismisses the cue. Back and navigation
+    // change the candidates, which clears it above. Observing never consumes a touch.
+    val window = context.findActivity()?.window
+    DisposableEffect(shown != null, window) {
+        val stop = if (shown != null && window != null) {
+            observeTouchDown(window) { displayed = null }
+        } else null
+        onDispose { stop?.invoke() }
+    }
     GestureTipInSelectionSlot(
         messages = messages, tip = gestureTipCopy(shown), modifier = modifier,
         onRetryLocation = onRetryLocation,
@@ -73,4 +88,26 @@ internal fun GestureTipHost(
         },
         onDismiss = { displayed = null }
     )
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/**
+ * Calls [onTouchDown] for every ACTION_DOWN reaching [window], then lets the event continue
+ * exactly as before: the wrapper delegates everything and never consumes. Returns the undo.
+ */
+internal fun observeTouchDown(window: Window, onTouchDown: () -> Unit): () -> Unit {
+    val original = window.callback ?: return {}
+    val wrapper = object : Window.Callback by original {
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) onTouchDown()
+            return original.dispatchTouchEvent(event)
+        }
+    }
+    window.callback = wrapper
+    return { if (window.callback === wrapper) window.callback = original }
 }
