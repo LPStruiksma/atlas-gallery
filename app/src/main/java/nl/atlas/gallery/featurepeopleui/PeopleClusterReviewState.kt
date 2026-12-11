@@ -488,6 +488,14 @@ fun reviewPeopleCluster(
                 confirmed.remove(release.observation)
                 rejected.add(RejectedPerson(release.observation, release.expectedOwner))
             }
+            // Auto-matched faces are not confirmed, but a human-approved
+            // release must reject their former named match for every member.
+            val sourcePerson = action.sourcePerson
+            if (sourcePerson != null) for (group in plan.unnamedGroups) {
+                for (face in group.members) if (state.clusters.matched[face]?.person == sourcePerson) {
+                    rejected.add(RejectedPerson(face, sourcePerson))
+                }
+            }
             cannotLink.addAll(newBarriers)
             // A changed source membership retires its exact mixed mark.
             mixed.removeAll { it.matches(selected) }
@@ -525,7 +533,9 @@ fun reviewPeopleCluster(
         // by FaceClusterer and may never be silently relabelled. Marked groups
         // keep their mark through it unless they changed substantially.
         else -> MixedGroupMarks.carry(state.clusters,
-            FaceClusterer.update(state.clusters, reviews = newFacts))
+            FaceClusterer.update(state.clusters, reviews = newFacts,
+                approvedUnknownGroups = (action as? PeopleReviewAction.AcceptSplit)
+                    ?.plan?.unnamedGroups?.map { it.members } ?: emptyList()))
     }
     return state.copy(clusters = updated, names = names.toMap(), hidden = hidden.toSet(),
         undoHistory = state.undoHistory +

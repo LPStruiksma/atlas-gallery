@@ -20,6 +20,7 @@ import nl.atlas.gallery.featurepeopleui.reviewPeopleCluster
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /** Only synthetic observation IDs and embeddings. */
@@ -56,6 +57,52 @@ class SplitCommitTest {
             explicitlyApproved = true,
             existingMixedGroups = all.mixedGroups
         ))
+    }
+
+    @Test fun approvedUnnamedPartitionPreservesNonExemplarMembers() {
+        val empty = FaceClusterState.empty("synthetic-v1", 2, ClusterPolicy.SFACE_CONSERVATIVE)
+        val faces = (1..6).map { FaceEmbedding(id(it), "synthetic-v1", floatArrayOf(1f, 0f)) }
+        val state = FaceClusterer.update(empty, add = faces)
+        val before = PeopleClusterReviewState("synthetic-grant", "synthetic-revision", state)
+        val facts = state.reviews
+        val plan = SplitAcceptancePlanner.plan(SplitAcceptanceSnapshot(
+            before.sourceGeneration, null,
+            listOf(SplitAcceptanceGroup("odd", listOf(id(1), id(3), id(5)), listOf(id(1))),
+                SplitAcceptanceGroup("even", listOf(id(2), id(4), id(6)), listOf(id(2)))),
+            emptyList(), facts.confirmed, facts.cannotLink, facts.sameUnknown, facts.rejectedPeople,
+            SplitFactCounts(0, 0, 0, 0), explicitlyApproved = true
+        )) as SplitPlanResult.Ready
+        val after = reviewPeopleCluster(before, PeopleReviewAction.AcceptSplit(
+            plan.plan, (1..6).map(::id).toSet()))!!
+        assertEquals(setOf(setOf(id(1), id(3), id(5)), setOf(id(2), id(4), id(6))),
+            after.clusters.unknownClusters.map { it.members.toSet() }.toSet())
+        assertEquals(before.clusters.unknownClusters.map { it.members.toSet() }.toSet(),
+            reviewPeopleCluster(after, PeopleReviewAction.Undo)!!.clusters.unknownClusters
+                .map { it.members.toSet() }.toSet())
+    }
+
+    @Test fun releasedAutoMatchesStayUnknownAfterAcceptedSplit() {
+        val original = source()
+        val extra = (7..10).map { FaceEmbedding(id(it), "synthetic-v1", floatArrayOf(1f, 0f)) }
+        val before = original.copy(clusters = FaceClusterer.update(original.clusters, add = extra))
+        assertEquals(4, before.clusters.matched.size)
+        val facts = before.clusters.reviews
+        val plan = SplitAcceptancePlanner.plan(SplitAcceptanceSnapshot(
+            before.sourceGeneration, person,
+            listOf(SplitAcceptanceGroup("kept", (1..6).map(::id), listOf(id(1))),
+                SplitAcceptanceGroup("released", (7..10).map(::id), listOf(id(7)))),
+            emptyList(), facts.confirmed, facts.cannotLink, facts.sameUnknown, facts.rejectedPeople,
+            SplitFactCounts(6, 0, 0, 0), explicitlyApproved = true
+        )) as SplitPlanResult.Ready
+        val after = reviewPeopleCluster(before, PeopleReviewAction.AcceptSplit(
+            plan.plan, (1..10).map(::id).toSet()))!!
+        for (n in 7..10) {
+            assertFalse(id(n) in after.clusters.matched)
+            assertTrue(after.clusters.reviews.rejectedPeople.contains(
+                nl.atlas.gallery.featurepeople.cluster.RejectedPerson(id(n), person)))
+        }
+        assertEquals(setOf((7..10).map(::id).toSet()),
+            after.clusters.unknownClusters.map { it.members.toSet() }.toSet())
     }
 
     @Test fun acceptedSplitRetiresItsMixedSourceAndUndoRestoresIt() {

@@ -2561,7 +2561,13 @@ internal class PeopleDiscoveryHost(
                 store.commitPeopleReview(epoch, live.storeGeneration, next.clusters,
                     next.names, next.hidden, reviewTally(state,
                         PeopleReviewAction.AcceptSplit(plan, source)))
-            } catch (_: SQLException) { null } catch (_: IllegalArgumentException) { null }
+            } catch (error: SQLException) {
+                Log.e("ATLAS_SPLIT_COMMIT", "Atomic People split commit failed", error)
+                null
+            } catch (error: IllegalArgumentException) {
+                Log.e("ATLAS_SPLIT_COMMIT", "People split validation failed", error)
+                null
+            }
             if (generation == null) {
                 liveReview = null
                 liveHome = null

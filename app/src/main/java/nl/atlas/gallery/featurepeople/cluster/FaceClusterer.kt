@@ -98,7 +98,8 @@ object FaceClusterer {
         state: FaceClusterState,
         add: Collection<FaceEmbedding> = emptyList(),
         remove: Collection<NativeFaceObservationId> = emptyList(),
-        reviews: ClusterReviewFacts = state.reviews
+        reviews: ClusterReviewFacts = state.reviews,
+        approvedUnknownGroups: List<List<NativeFaceObservationId>> = emptyList()
     ): FaceClusterState {
         val removeSet = remove.toHashSet()
         val faces = HashMap(state.faces)
@@ -129,11 +130,22 @@ object FaceClusterer {
         }
 
         val work = Work(state.dimension, faces, reviews, state.policy)
+        // Human-approved membership must be seeded before automatic grouping;
+        // exemplar cannot-links alone cannot encode the full partition.
+        val reserved = approvedUnknownGroups.flatten().toSet()
+        require(reserved.size == approvedUnknownGroups.sumOf { it.size }) {
+            "Approved unknown groups overlap"
+        }
+        require(approvedUnknownGroups.all { group ->
+            group.isNotEmpty() && group.all { it in faces && it !in reviews.confirmed && it !in matched } &&
+                !work.containsCannotLinkPair(group)
+        }) { "Approved group conflicts with review facts or matched members" }
+        for (group in approvedUnknownGroups) work.newCluster(group, dirty = false)
 
         // Carry surviving unknown clusters over, applying removals and reviews.
         for (cluster in state.unknownClusters) {
             val kept = cluster.members.filter {
-                it in faces && it !in reviews.confirmed && it !in matched
+                it in faces && it !in reviews.confirmed && it !in matched && it !in reserved
             }
             if (kept.isEmpty()) continue
             if (work.containsCannotLinkPair(kept)) continue // dissolved: re-placed below
@@ -154,7 +166,8 @@ object FaceClusterer {
                 work.link(pair.first, pair.second)
             }
         }
-        work.mergeDirty(state.policy)
+        // A newly accepted partition must not be automatically recombined.
+        if (approvedUnknownGroups.isEmpty()) work.mergeDirty(state.policy)
 
         return FaceClusterState(state.modelVersion, state.dimension, state.policy,
             faces, work.export(state.policy), reviews, matched)
