@@ -194,8 +194,9 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
                 measure(rec) {
                     // Start above the filmstrip and action bar, as Feel1FrameBudgetTest does.
                     swipe(pager, from = .6f, to = .2f, vertical = true, durationMs = 250L)
-                    val details = awaitNode(TAG_DETAILS, 3_000L) ?: throw Skip("details did not open")
+                    // The open spring can take seconds on a slow device: settle first, then look.
                     awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    val details = awaitNode(TAG_DETAILS, SETTLE_TIMEOUT_MS) ?: throw Skip("details did not open")
                     swipe(details, from = .2f, to = .9f, vertical = true, durationMs = 250L)
                     // The close animation can take seconds on a slow device: settle first, then look.
                     awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
@@ -266,13 +267,19 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
         // A whole tile inside the grid, so the tap never lands on the header above it.
         val g = grid.bounds
         val tile = nodes().filter {
-            it.tag.startsWith(TILE_PREFIXES) && it.bounds.left >= g.left && it.bounds.top >= g.top &&
+            it.tag.startsWith(TILE_PREFIXES) && it.bounds.width > 0f && it.bounds.height > 0f &&
+                it.bounds.left >= g.left && it.bounds.top >= g.top &&
                 it.bounds.right <= g.right && it.bounds.bottom <= g.bottom
         }
             .minWithOrNull(compareBy<Node>({ it.bounds.top }, { it.bounds.left }))
             ?: throw Skip("no photo tile on screen")
         tap(tile)
-        return awaitNode(TAG_PAGER, 5_000L) ?: throw Skip("viewer did not open")
+        val pager = awaitNode(TAG_PAGER, 5_000L) ?: throw Skip("viewer did not open")
+        // Ready like Feel1FrameBudgetTest's openFirstPhoto: counter and filmstrip shown, opening settled.
+        awaitNode(TAG_COUNTER, 5_000L) ?: throw Skip("viewer chrome not shown")
+        awaitNode(TAG_FILMSTRIP, 5_000L)
+        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+        return pager
     }
 
     /** Back until neither the viewer nor its details are on screen (Back closes details first). */
@@ -305,8 +312,8 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
             if (v is ViewRootForTest) {
                 for (n in v.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)) {
                     val tag = n.config.getOrNull(SemanticsProperties.TestTag) ?: continue
-                    val b = n.boundsInWindow
-                    if (b.width > 0f && b.height > 0f) out += Node(v.view.rootView, tag, b)
+                    // Zero-size nodes count too: the viewer's photo counter is a 0 dp marker.
+                    out += Node(v.view.rootView, tag, n.boundsInWindow)
                 }
                 return
             }
@@ -316,8 +323,10 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
         return out
     }
 
-    private fun node(tag: String) = nodes().firstOrNull { it.tag == tag }
-    private fun nodeOf(tags: Set<String>) = nodes().firstOrNull { it.tag in tags }
+    /** The largest node with the tag: a laid-out screen beats a zero-size copy of the same tag. */
+    private fun node(tag: String) = nodeOf(setOf(tag))
+    private fun nodeOf(tags: Set<String>) =
+        nodes().filter { it.tag in tags }.maxByOrNull { it.bounds.width * it.bounds.height }
 
     private suspend fun awaitNode(tag: String, timeoutMs: Long) = awaitNode(setOf(tag), timeoutMs)
 
@@ -490,6 +499,7 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
         // The same surface while a drag has not committed (opening or closing).
         private const val TAG_DETAILS_DRAG = "atlas-details-drag-preview"
         private const val TAG_FILMSTRIP = "atlas-filmstrip"
+        private const val TAG_COUNTER = "atlas-photo-counter"
         private const val TAG_HEADER_MORE = "atlas-header-more"
         private const val TAG_SETTINGS_ITEM = "atlas-library-status"
         // A pinch can leave Pictures in the original-ratio rows.
