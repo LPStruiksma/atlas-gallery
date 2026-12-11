@@ -1132,6 +1132,8 @@ private fun GalleryViewerSnapshot(
             // target and expose every available action without clipping.
             val overflowOnly = landscapeChrome && actionCount > 0 &&
                 availableBandWidth < slabWidth + videoMinimum + actionGap
+            // Preserve a separate 48 dp play target before considering optional
+            // strip pixels; a too-small slab goes to the existing top overflow.
             val showBandSlab = actionCount > 0 &&
                 (!landscapeChrome || availableBandWidth >= 8.dp + actionSlot +
                     videoMinimum + actionGap)
