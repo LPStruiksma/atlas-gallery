@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.util.Size
 import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.featureface.onnx.OnnxFaceDetector
 import nl.atlas.gallery.featureidentity.profile.PeopleFacesRead
@@ -30,11 +31,20 @@ private class PeopleScopeUnavailable : IllegalStateException("People photo looku
 internal class SpeedTestRunner(
     private val context: Context,
     private val media: List<MediaRecord>,
-    private val galleryGrant: String?,
+    /**
+     * The gallery grant as the app holds it NOW. Read at each step, never
+     * captured once: a refresh scan that finishes during the run publishes a
+     * new grant and People moves to it, so a grant kept from the start reads
+     * as "no scope" for the rest of the run (owner speed test, 0.19.3).
+     */
+    private val currentGrant: () -> String?,
     private val people: PeopleDiscoveryHost,
     private val peopleWorkAttempts: Int? = null,
-    private val rounds: Int = DEFAULT_ROUNDS
+    private val rounds: Int = DEFAULT_ROUNDS,
+    private val peopleReadyWaitMs: Long = PEOPLE_READY_WAIT_MS
 ) {
+    private val galleryGrant: String? get() = currentGrant()
+
     /** Progress: step number (1-based), step count, step label. */
     suspend fun run(
         onProgress: (Int, Int, String) -> Unit,
@@ -83,6 +93,7 @@ internal class SpeedTestRunner(
     private suspend fun step(
         id: String, label: String, photos: List<MediaRecord>, sample: List<MediaRecord>
     ): SpeedTestReport.Result {
+        if (id == SpeedTestSteps.PEOPLE_READY) return peopleReady(id, label, photos)
         val op: (() -> Int?)? = when (id) {
             SpeedTestSteps.LIBRARY -> ({ GalleryRepository(context).load().size })
             SpeedTestSteps.SEARCH -> yearOf(photos)?.let { year ->
@@ -146,6 +157,31 @@ internal class SpeedTestRunner(
 
     private var detector: OnnxFaceDetector? = null
 
+    /**
+     * How long the current People catalogue takes to become readable. A run
+     * started soon after Atlas opens (or while a restage runs) would otherwise
+     * skip every People step; this waits, up to [peopleReadyWaitMs], and
+     * reports the wait itself as the number. Not opted in: skipped at once.
+     */
+    private suspend fun peopleReady(id: String, label: String,
+                                    photos: List<MediaRecord>): SpeedTestReport.Result {
+        val t0 = SystemClock.elapsedRealtimeNanos()
+        fun waitedMs() = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
+        while (!people.serves(galleryGrant)) {
+            if (!people.hasSavedScanOptIn() || galleryGrant == null) {
+                return SpeedTestReport.Result(id, label, emptyList(), skipped = skipReason(id, photos))
+            }
+            if (stopRequested() || waitedMs() >= peopleReadyWaitMs) {
+                val why = if (stopRequested()) "stopped while waiting" else
+                    "not ready after ${peopleReadyWaitMs / 1000} s"
+                return SpeedTestReport.Result(id, label, emptyList(),
+                    skipped = skipReason(id, photos, why))
+            }
+            delay(PEOPLE_READY_POLL_MS)
+        }
+        return SpeedTestReport.Result(id, label, listOf(waitedMs()))
+    }
+
     private fun measure(id: String, label: String, op: () -> Int?): SpeedTestReport.Result {
         val times = ArrayList<Double>()
         var items: Int? = null
@@ -194,17 +230,23 @@ internal class SpeedTestRunner(
     private fun topPerson() = people.liveHomePeople(people.displayEpoch(galleryGrant))
         ?.people?.maxByOrNull { it.value.mediaCount }?.key
 
-    private fun skipReason(id: String, photos: List<MediaRecord>): String = when {
-        photos.isEmpty() && id !in setOf(SpeedTestSteps.LIBRARY, SpeedTestSteps.PEOPLE_STATUS) -> "no photos available"
+    private fun skipReason(id: String, photos: List<MediaRecord>, why: String? = null): String = when {
+        photos.isEmpty() && id !in setOf(SpeedTestSteps.LIBRARY, SpeedTestSteps.PEOPLE_STATUS,
+            SpeedTestSteps.PEOPLE_READY) -> "no photos available"
         id in SpeedTestSteps.peopleSteps -> SpeedTestReport.peopleSkipReason(
-            reason = if (galleryGrant == null) "photo access not ready" else when (id) {
+            reason = if (galleryGrant == null) "photo access not ready" else why ?: when (id) {
+                SpeedTestSteps.PEOPLE_READY -> if (people.hasSavedScanOptIn()) "People scope unavailable"
+                    else "People is off"
                 SpeedTestSteps.PERSON_OPEN, SpeedTestSteps.SWAP_REFS -> "no named people or unreadable People scope"
                 else -> "People scope unavailable"
             },
             phase = people.status(galleryGrant).ui.phase.name,
             optedIn = people.hasSavedScanOptIn(),
             scopePresent = people.serves(galleryGrant),
-            backgroundAttempts = peopleWorkAttempts
+            backgroundAttempts = peopleWorkAttempts,
+            lastStep = people.lastPeopleStep()?.let {
+                SpeedTestReport.peopleStep(it.step, it.state, it.atMs, System.currentTimeMillis(), it.durationMs)
+            }
         )
         galleryGrant == null -> "photo access not ready"
         id == SpeedTestSteps.SEARCH -> "no dated photos"
@@ -228,6 +270,9 @@ internal class SpeedTestRunner(
 
     companion object {
         const val DEFAULT_ROUNDS = 5
+        /** A full 271k restage took 256 s on the owner's phone (0.19.3); wait a little longer. */
+        const val PEOPLE_READY_WAIT_MS = 300_000L
+        const val PEOPLE_READY_POLL_MS = 500L
 
         /** [n] photos spread evenly over the list (newest to oldest), so cache warmth does not favour one end. */
         fun <T> spread(list: List<T>, n: Int): List<T> {

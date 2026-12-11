@@ -203,9 +203,8 @@ class FaceIndexStore(
          * new face is compared with every cluster, so a publication of a
          * whole-library scan (a quarter of 300k faces at once) would be one
          * transaction of many minutes; a part stays inside one worker run.
-         * Each extra part re-reads the published seed, so parts are not
-         * smaller than needed (16k keeps a 300k scan's reads within 2x the
-         * unsplit cadence's linear bound).
+         * A session-local committed seed keeps later split parts from re-reading
+         * the full persisted membership; process restart rebuilds once.
          */
         const val MAX_PUBLICATION_FACES = 16_384
         /** #579: like Samsung, People shows an unnamed group from this many faces. */
@@ -243,6 +242,32 @@ class FaceIndexStore(
          * cover stays a confirmed face, so a person needs one to be listed.
          * Bound argument ?1: the active embedder model version.
          */
+        /** HIDE-1 (#585): hidden keys bound per statement (SQLite's old limit is 999). */
+        private const val HIDDEN_KEY_CHUNK = 400
+
+        /**
+         * Every present, processed, current-model face of a named person, as the
+         * People home aggregate counts them. Bound argument ?1: embedder version.
+         */
+        private const val PERSON_FACE_ROWS = """
+            SELECT p.person_key AS person_key,p.face_uid AS face_uid,
+                c.media_key AS media_key,COALESCE(c.taken_ms,0) AS taken_ms,
+                CASE WHEN f.frame_ms IS NOT NULL THEN 1 ELSE 0 END AS is_video,
+                1 AS confirmed
+            FROM people_confirmed p
+            CROSS JOIN embeddings e ON e.face_uid=p.face_uid AND e.model_version=?1
+            CROSS JOIN faces f ON f.face_uid=e.face_uid
+            CROSS JOIN catalog c ON c.media_key=f.media_key
+                AND c.state='processed' AND c.revision=e.source_revision
+            UNION ALL
+            SELECT pm.person_key,pm.face_uid,c.media_key,COALESCE(c.taken_ms,0),
+                CASE WHEN f.frame_ms IS NOT NULL THEN 1 ELSE 0 END,0
+            FROM people_matched pm
+            CROSS JOIN embeddings e ON e.face_uid=pm.face_uid AND e.model_version=?1
+            CROSS JOIN faces f ON f.face_uid=e.face_uid
+            CROSS JOIN catalog c ON c.media_key=f.media_key
+                AND c.state='processed' AND c.revision=e.source_revision"""
+
         private const val PEOPLE_HOME_SELECT = """SELECT n.person_key,n.name,
                 COUNT(p.face_uid) + (SELECT COUNT(*) FROM people_matched pm
                     CROSS JOIN embeddings me ON me.face_uid=pm.face_uid AND me.model_version=?1
@@ -1014,6 +1039,36 @@ class FaceIndexStore(
         check(matchedRows(db) == expected) { "People matches were not persisted" }
     }
 
+    /** Reconcile only changed person matches between two committed parts. */
+    private fun writeMatchedDelta(db: SQLiteDatabase, old: Map<String, String>,
+                                  expected: Map<String, String>) {
+        val delta = PeopleReviewRecords.mapDelta(old, expected)
+        for ((face, _) in delta.delete) {
+            meteredStatements++
+            db.delete("people_matched", "face_uid=?", arrayOf(face))
+        }
+        for ((face, person) in delta.insert) {
+            meteredStatements++
+            db.insertOrThrow("people_matched", null, ContentValues().apply {
+                put("face_uid", face); put("person_key", person)
+            })
+        }
+        for ((face, person) in delta.insert) {
+            meteredStatements++
+            check(db.rawQuery("SELECT person_key FROM people_matched WHERE face_uid=?",
+                arrayOf(face)).use { it.moveToFirst() && it.getString(0) == person }) {
+                "People matches were not persisted"
+            }
+        }
+        for ((face, _) in delta.delete) {
+            meteredStatements++
+            check(!db.rawQuery("SELECT 1 FROM people_matched WHERE face_uid=?",
+                arrayOf(face)).use { it.moveToFirst() }) {
+                "People matches were not persisted"
+            }
+        }
+    }
+
     /** Record that `people_matched` is current for the revision [db] now holds. */
     private fun markMatchedCurrent(db: SQLiteDatabase) {
         meteredStatements++
@@ -1104,6 +1159,7 @@ class FaceIndexStore(
      * The caller still must cancel its worker and recheck actual Android grants.
      */
     fun invalidatePermissionScope() {
+        invalidatePublicationSeed()
         write { db ->
             db.delete("stage", null, null)
             db.execSQL("""UPDATE control SET active_epoch=NULL,
@@ -1255,6 +1311,7 @@ class FaceIndexStore(
     fun commitSnapshot(epoch: String, detectorVersion: String,
                        embedderVersion: String = SFaceModel.EMBEDDER_VERSION) {
         validEpoch(epoch); validVersion(detectorVersion); validVersion(embedderVersion)
+        invalidatePublicationSeed()
         write { db ->
             require(stagedEpoch(db) == epoch) { "Staged permission snapshot is stale" }
             val priorModel = db.rawQuery(
@@ -1492,6 +1549,7 @@ class FaceIndexStore(
         frameMs: List<Long?> = emptyList(),
         qualityScores: List<FaceQuality?> = emptyList()
     ): Boolean {
+        invalidatePublicationSeed()
         require(boxes.size <= 32 && boxes.size == vectors.size) { "Embedding/box count mismatch" }
         requireFrames(boxes.size, frameMs)
         requireQuality(boxes.size, qualityScores)
@@ -1713,6 +1771,37 @@ class FaceIndexStore(
 
     private val sharedFaces = SharedClusterFaces()
 
+    /**
+     * #1576: strong only while this helper is actively publishing a split
+     * generation. A weak embedding cache cannot carry state over GC. These
+     * tokens describe the last committed SQLite publication (including the
+     * review revision), never a speculative in-transaction result.
+     */
+    private data class PublicationSeed(
+        val epoch: String, val model: String, val revision: Long,
+        val published: Int, val sqliteChanges: Long, val state: FaceClusterState,
+        val membership: Map<String, String>
+    )
+    private var publicationSeed: PublicationSeed? = null
+    private var pendingPublicationSeed: PublicationSeed? = null
+    private var pendingFinishedPublication: FaceClusterState? = null
+
+    /** Membership edits not made by this publication invalidate its seed. */
+    private fun invalidatePublicationSeed() {
+        publicationSeed = null
+        pendingPublicationSeed = null
+    }
+
+    /** A stale seed is not admissible after a review, face removal or re-open. */
+    private fun cachedPublicationSeed(epoch: String, version: String,
+                                      gen: Generation, revision: Long,
+                                      sqliteChanges: Long): PublicationSeed? =
+        publicationSeed?.takeIf {
+            it.epoch == epoch && it.model == version && it.revision == revision &&
+                it.published == gen.published && it.sqliteChanges == sqliteChanges &&
+                gen.dirty && it.state.policy.fingerprint == ClusterPolicy.DEFAULT.fingerprint
+        }
+
     private fun reviewRows(db: SQLiteDatabase): PeopleReviewRecords.Rows {
         fun pairs(sql: String): Set<Pair<String, String>> {
             meteredStatements++
@@ -1901,7 +1990,7 @@ class FaceIndexStore(
      */
     fun materializeClusters(epoch: String): Boolean {
         validEpoch(epoch)
-        return write { db -> publish(db, epoch, force = true, scanFinished = true) }
+        return publishCommitted(epoch, force = true, scanFinished = true)
             .also { logFinishedPublication() }
     }
 
@@ -1930,8 +2019,33 @@ class FaceIndexStore(
      */
     fun publishClustersIfDue(epoch: String, scanFinished: Boolean): Boolean {
         validEpoch(epoch)
-        return write { db -> publish(db, epoch, force = false, scanFinished = scanFinished) }
+        return publishCommitted(epoch, force = false, scanFinished = scanFinished)
             .also { logFinishedPublication() }
+    }
+
+    private fun publishCommitted(epoch: String, force: Boolean,
+                                 scanFinished: Boolean): Boolean {
+        pendingPublicationSeed = null
+        pendingFinishedPublication = null
+        return try {
+            val published = write { db -> publish(db, epoch, force, scanFinished) }
+            if (published) {
+                // Commit has completed. No other writer can interleave with
+                // this helper's synchronous handoff under the same store lock.
+                publicationSeed = pendingPublicationSeed?.copy(
+                    sqliteChanges = totalChanges(writableDatabase))
+                pendingFinishedPublication?.let { finishedPublication = it }
+                (pendingFinishedPublication ?: pendingPublicationSeed?.state)
+                    ?.let(sharedFaces::remember)
+            }
+            published
+        } catch (e: Throwable) {
+            publicationSeed = null
+            throw e
+        } finally {
+            pendingPublicationSeed = null
+            pendingFinishedPublication = null
+        }
     }
 
     private fun publish(db: SQLiteDatabase, epoch: String, force: Boolean,
@@ -1944,8 +2058,12 @@ class FaceIndexStore(
             if (!force && !ClusterPublicationCadence.due(gen.dirty, gen.pending,
                     gen.published, scanFinished)) return@metered false
             regroupIfPolicyChanged(db)
-            val seed = buildClusterState(db, version, onlyMaterialized = true)
-            val old = membershipRows(db, canonical = seed)
+            val revision = reviewRevision(db)
+            val cached = cachedPublicationSeed(epoch, version, gen, revision, totalChanges(db))
+            if (cached == null) publicationSeed = null
+            val seed = cached?.state
+                ?: buildClusterState(db, version, onlyMaterialized = true)
+            val old = cached?.membership ?: membershipRows(db, canonical = seed)
             val pending = ArrayList<FaceEmbedding>()
             meteredStatements++
             // #508: at most publicationFaceLimit pending faces per transaction
@@ -1973,7 +2091,6 @@ class FaceIndexStore(
             val more = pending.size > publicationFaceLimit
             if (more) pending.removeAt(pending.size - 1)
             val state = ClusterPublication.publish(seed, pending)
-            sharedFaces.remember(state)
             val expected = ClusterPublication.membership(state)
             val confirmedFaces = state.reviews.confirmed.keys.count { it in state }
             check(expected.size + confirmedFaces == state.faceCount) {
@@ -1994,10 +2111,32 @@ class FaceIndexStore(
                     check(it != -1L) { "Cluster publication write failed" }
                 }
             }
-            check(membershipMatches(db, expected)) {
-                "Cluster publication changed membership or anchor"
+            if (cached == null) {
+                check(membershipMatches(db, expected)) {
+                    "Cluster publication changed membership or anchor"
+                }
+            } else {
+                // Prior membership was validated at the committed previous part.
+                // Changed rows are verified individually before this part commits.
+                for ((face, anchor) in delta.upsert) {
+                    meteredStatements++
+                    check(db.rawQuery("SELECT anchor_uid FROM cluster_members WHERE face_uid=?",
+                        arrayOf(face)).use { it.moveToFirst() && it.getString(0) == anchor }) {
+                        "Cluster publication changed membership or anchor"
+                    }
+                }
+                for (face in delta.delete) {
+                    meteredStatements++
+                    check(!db.rawQuery("SELECT 1 FROM cluster_members WHERE face_uid=?",
+                        arrayOf(face)).use { it.moveToFirst() }) {
+                        "Cluster publication changed membership or anchor"
+                    }
+                }
             }
-            writeMatched(db, PeopleReviewRecords.matchedRows(state))
+            val matched = PeopleReviewRecords.matchedRows(state)
+            if (cached == null) writeMatched(db, matched)
+            else writeMatchedDelta(db,
+                PeopleReviewRecords.matchedRows(cached.state), matched)
             writeMixedGroups(db, PeopleReviewRecords.rows(state.reviews).mixedGroups)
             meteredStatements += 2
             val (dirty, due) = if (more) 1 to PUBLICATION_CONTINUES else 0 to 0
@@ -2013,7 +2152,11 @@ class FaceIndexStore(
             refreshPeopleHome(db, version)
             reconcilePersonCovers(db, version, pruneMissing = scanFinished && !more)
             markMatchedCurrent(db)
-            if (!more) finishedPublication = state
+            // The state is installed after the SQLite transaction succeeds;
+            // otherwise the old or speculative seed must not survive.
+            pendingPublicationSeed = if (more) PublicationSeed(epoch, version, revision + 1,
+                expected.size, 0L, state, expected) else null
+            if (!more) pendingFinishedPublication = state
             true
         }
 
@@ -2346,7 +2489,11 @@ class FaceIndexStore(
      * authorized transaction. #39: served while new faces wait for
      * publication (see [servable]), so People never empties during a scan.
      */
-    fun peopleHome(epoch: String): StoredPeopleHome? =
+    fun peopleHome(
+        epoch: String,
+        /** HIDE-1 (#585): canonical media keys of hidden items; counts and covers skip them. */
+        hiddenMediaKeys: Set<String> = emptySet()
+    ): StoredPeopleHome? =
         authorizedEmbeddingRead(epoch, null) { db, version ->
             if (!servable(db)) return@authorizedEmbeddingRead null
             val revision = reviewRevision(db)
@@ -2422,8 +2569,70 @@ class FaceIndexStore(
                 ORDER BY n DESC, anchor_uid LIMIT $PEOPLE_HOME_MAX_GROUPS""", null).use { c ->
                 while (c.moveToNext()) unnamed += StoredUnnamedGroup(c.getString(0), c.getInt(1))
             }
-            StoredPeopleHome(PeopleReviewRecords.generation(revision), people, unnamed)
+            if (hiddenMediaKeys.isEmpty()) {
+                StoredPeopleHome(PeopleReviewRecords.generation(revision), people, unnamed)
+            } else {
+                val (visiblePeople, visibleUnnamed) =
+                    withoutHiddenMedia(db, version, people, unnamed, hiddenMediaKeys)
+                StoredPeopleHome(PeopleReviewRecords.generation(revision), visiblePeople,
+                    visibleUnnamed)
+            }
         }
+
+    /**
+     * HIDE-1 (#585): drop hidden media from a People home read. Only people and
+     * groups that actually own a hidden face are re-counted (one query each),
+     * so the common case costs a few chunked lookups over the hidden keys.
+     */
+    private fun withoutHiddenMedia(
+        db: SQLiteDatabase, version: String,
+        people: LinkedHashMap<PersonKey, StoredPersonSummary>,
+        unnamed: List<StoredUnnamedGroup>,
+        hidden: Set<String>
+    ): Pair<LinkedHashMap<PersonKey, StoredPersonSummary>, List<StoredUnnamedGroup>> {
+        val impacted = HashSet<String>()
+        val hiddenMembers = HashMap<String, Int>()
+        val hiddenAnchors = HashSet<String>()
+        for (chunk in hidden.chunked(HIDDEN_KEY_CHUNK)) {
+            val marks = chunk.indices.joinToString(",") { "?${it + 2}" }
+            val args = arrayOf(version, *chunk.toTypedArray())
+            meteredStatements++
+            db.rawQuery("SELECT DISTINCT person_key FROM ($PERSON_FACE_ROWS) " +
+                "WHERE media_key IN ($marks)", args).use { c ->
+                while (c.moveToNext()) impacted += c.getString(0)
+            }
+            val plain = chunk.indices.joinToString(",") { "?" }
+            meteredStatements++
+            db.rawQuery("""SELECT m.anchor_uid,COUNT(*) FROM cluster_members m
+                JOIN faces f ON f.face_uid=m.face_uid WHERE f.media_key IN ($plain)
+                GROUP BY m.anchor_uid""", chunk.toTypedArray()).use { c ->
+                while (c.moveToNext()) {
+                    hiddenMembers.merge(c.getString(0), c.getInt(1), Int::plus)
+                }
+            }
+            meteredStatements++
+            db.rawQuery("""SELECT DISTINCT m.anchor_uid FROM cluster_members m
+                JOIN faces f ON f.face_uid=m.anchor_uid WHERE f.media_key IN ($plain)""",
+                chunk.toTypedArray()).use { c ->
+                while (c.moveToNext()) hiddenAnchors += c.getString(0)
+            }
+        }
+        val out = LinkedHashMap<PersonKey, StoredPersonSummary>()
+        for ((person, summary) in people) {
+            if (person.value !in impacted) { out[person] = summary; continue }
+            val faces = ArrayList<PeopleHomeHidden.PersonFace>()
+            meteredStatements++
+            db.rawQuery("""SELECT face_uid,media_key,taken_ms,is_video,confirmed
+                FROM ($PERSON_FACE_ROWS) WHERE person_key=?2""",
+                arrayOf(version, person.value)).use { c ->
+                while (c.moveToNext()) faces += PeopleHomeHidden.PersonFace(
+                    c.getString(0), c.getString(1), c.getLong(2), c.getInt(3) == 1,
+                    c.getInt(4) == 1)
+            }
+            PeopleHomeHidden.summarize(summary, faces, hidden)?.let { out[person] = it }
+        }
+        return out to PeopleHomeHidden.unnamed(unnamed, hiddenMembers, hiddenAnchors)
+    }
 
     /**
      * Rewrite `people_home` for the revision [db] now holds. Called inside the
@@ -2533,6 +2742,7 @@ class FaceIndexStore(
                         arrayOf<Any>(undone.faces, undone.tap.key))
                 }
             }
+            invalidatePublicationSeed()
             PeopleReviewRecords.generation(revision + 1)
         }
     }
@@ -3307,7 +3517,11 @@ class FaceIndexStore(
      * keyframes); faces reviewed NOT_A_FACE are left out. Empty while revoked,
      * superseded, at another revision or not yet processed.
      */
-    fun photoFaces(epoch: String, key: String, revision: String): List<IndexedPhotoFace> =
+    fun photoFaces(
+        epoch: String, key: String, revision: String,
+        /** #1802: a video's faces are stored per keyframe (frame_ms set). */
+        includeVideoFrames: Boolean = false
+    ): List<IndexedPhotoFace> =
         authorizedEmbeddingRead(epoch, emptyList()) { db, version ->
             val published = clusterGenerationClean(db)
             db.rawQuery("""SELECT f.face_uid,f.l,f.t,f.r,f.b,m.anchor_uid,p.person_key,n.name,
@@ -3323,9 +3537,10 @@ class FaceIndexStore(
                 LEFT JOIN people_matched pm ON pm.face_uid=f.face_uid
                 LEFT JOIN people_names mn ON mn.person_key=pm.person_key
                 LEFT JOIN face_reviews r ON r.media_key=f.media_key AND r.ordinal=f.ordinal
-                WHERE f.media_key=? AND f.frame_ms IS NULL
+                WHERE f.media_key=? AND (f.frame_ms IS NULL OR ?='1')
                     AND (r.decision IS NULL OR r.decision<>'NOT_A_FACE')
-                ORDER BY f.ordinal""", arrayOf(revision, version, key)).use { c ->
+                ORDER BY f.ordinal""", arrayOf(revision, version, key,
+                    if (includeVideoFrames) "1" else "0")).use { c ->
                 buildList {
                     while (c.moveToNext()) {
                         // #580: a face grouping showed under a named person on
@@ -3343,5 +3558,18 @@ class FaceIndexStore(
                     }
                 }
             }
+        }
+
+    /**
+     * #1802: whether the face scan has looked at this medium at [revision]
+     * (processed or failed). False while it is queued, running or not in the
+     * catalogue yet, so Details can say "People not checked yet" instead of
+     * showing nothing. Null when the scope is not readable.
+     */
+    fun mediaChecked(epoch: String, key: String, revision: String): Boolean? =
+        authorizedEmbeddingRead<Boolean?>(epoch, null) { db, _ ->
+            db.rawQuery("""SELECT 1 FROM catalog WHERE media_key=? AND revision=?
+                AND state IN ('processed','failed') LIMIT 1""", arrayOf(key, revision))
+                .use { it.moveToFirst() }
         }
 }

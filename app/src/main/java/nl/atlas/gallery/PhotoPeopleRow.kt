@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -129,7 +130,12 @@ class ViewerPhotoPeople internal constructor(
     val crop: suspend (PhotoPerson) -> ImageBitmap?,
     val onOpen: (PhotoPerson.Named) -> Unit,
     /** Off main. True once the name was stored. */
-    val onName: suspend (PhotoPerson.Unnamed, String) -> Boolean
+    val onName: suspend (PhotoPerson.Unnamed, String) -> Boolean,
+    /**
+     * #1802: off main. False while the face scan has not looked at this
+     * medium yet; with no people found, Details then says so in one line.
+     */
+    val checked: suspend (MediaRecord) -> Boolean = { true }
 )
 
 /** Binds the row to the app's face host for the gallery publication [galleryGrant]. */
@@ -144,7 +150,8 @@ internal fun viewerPhotoPeople(
         withContext(Dispatchers.IO) { host.faceCrop(person.epoch, person.face) }?.asImageBitmap()
     },
     onOpen = onOpen,
-    onName = { person, name -> withContext(Dispatchers.IO) { host.nameUnknownCluster(person, name) } }
+    onName = { person, name -> withContext(Dispatchers.IO) { host.nameUnknownCluster(person, name) } },
+    checked = { photo -> withContext(Dispatchers.IO) { host.photoPeopleChecked(galleryGrant(), photo) } }
 )
 
 /** The details sheet's People section: loads, shows the row and owns the name dialog. */
@@ -156,9 +163,15 @@ internal fun ViewerPhotoPeopleSection(media: MediaRecord, port: ViewerPhotoPeopl
     }
     var naming by remember(media.uri) { mutableStateOf<PhotoPerson.Unnamed?>(null) }
     val shown = people
+    // #1802: read only when no one was found; null (People off) stays hidden.
+    val notChecked by produceState(false, media.uri, version, shown) {
+        value = shown != null && shown.isEmpty() && !port.checked(media)
+    }
     if (!shown.isNullOrEmpty()) {
         PhotoPeopleRow(shown, face = { person -> PhotoPersonCircleImage(person, port) },
             onOpen = port.onOpen, onAddName = { naming = it })
+    } else if (notChecked) {
+        PhotoPeopleNotChecked()
     }
     naming?.let { target ->
         PhotoPersonNameDialog(
@@ -181,6 +194,26 @@ private fun PhotoPersonCircleImage(person: PhotoPerson, port: ViewerPhotoPeople)
             tint = nl.atlas.gallery.featuredesign.AtlasTokens.Colors.People.PortraitMuted)
     }
 }
+
+/**
+ * #1802: one muted line where the People row will be, for a photo or video
+ * the face scan has not reached yet. One TalkBack stop, not a button.
+ */
+@Composable
+internal fun PhotoPeopleNotChecked() {
+    Column(Modifier.fillMaxWidth().padding(vertical = 9.dp)
+        .semantics(mergeDescendants = true) {}
+        .testTag("atlas-details-people-not-checked")) {
+        Text("People", style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(3.dp))
+        Text(PEOPLE_NOT_CHECKED_LABEL, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** #1802: the one phrase for a medium the face scan has not reached yet. */
+internal const val PEOPLE_NOT_CHECKED_LABEL = "People not checked yet"
 
 /**
  * Stateless row (#553): Samsung's People line in the details panel, a

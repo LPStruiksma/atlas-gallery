@@ -20,11 +20,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -132,36 +134,13 @@ internal fun AtlasSettingsScreen(
             }
         }
     }
-    val speedScope = androidx.compose.runtime.rememberCoroutineScope()
-    var speedJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var speedProgress by remember { mutableStateOf<String?>(null) }
-    var speedReport by remember { mutableStateOf<String?>(null) }
-    var speedFailed by remember { mutableStateOf<String?>(null) }
+    // The run lives in SpeedTestSession (app scope), so leaving Settings does not cancel it.
+    val speed by SpeedTestSession.state.collectAsState()
     val settingsView = LocalView.current
-    val speedStop = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
-    fun startSpeedTest(runTest: suspend ((Int, Int, String) -> Unit, () -> Boolean) -> String) {
-        if (speedJob?.isActive == true) return
-        speedStop.set(false)
-        speedReport = null
-        speedFailed = null
-        speedProgress = "Starting…"
-        speedJob = speedScope.launch {
-            settingsView.keepScreenOn = true
-            try {
-                // Cancel is cooperative, so the steps already measured still come back as a report.
-                speedReport = runTest({ step, steps, label ->
-                    if (!speedStop.get()) speedProgress = "Step $step of $steps · $label"
-                }, { speedStop.get() })
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                // Raw reason, shown on screen so it can be copied with a screenshot.
-                speedFailed = e.javaClass.simpleName + (e.message?.let { ": $it" } ?: "")
-            } finally {
-                settingsView.keepScreenOn = false
-                speedProgress = null
-            }
-        }
+    // Keep the screen on while Settings shows a running test; the run itself does not need Settings.
+    androidx.compose.runtime.DisposableEffect(speed.running) {
+        settingsView.keepScreenOn = speed.running
+        onDispose { settingsView.keepScreenOn = false }
     }
     val scanAction = when (scanPhase) {
         FaceDiscoveryPhase.SCANNING -> onPauseScan
@@ -215,24 +194,24 @@ internal fun AtlasSettingsScreen(
         }
         SettingsGroup("Advanced", "atlas-settings-advanced-group") {
             if (onRunSpeedTest != null) {
-                val running = speedJob?.isActive == true
+                val running = speed.running
                 SettingsActionRow("Run speed test", "atlas-settings-speed-test",
-                    onClick = if (running) null else ({ startSpeedTest(onRunSpeedTest) }),
-                    value = speedProgress ?: if (speedReport != null) "Done · tap to run again"
-                        else "About 1–3 minutes · keep Atlas open")
+                    onClick = if (running) null else ({ SpeedTestSession.start(onRunSpeedTest) }),
+                    value = speed.progress ?: if (speed.report != null) "Done · tap to run again"
+                        else "About 1–3 minutes · you can leave this screen")
                 if (running) {
                     androidx.compose.material3.LinearProgressIndicator(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                             .testTag("atlas-settings-speed-test-progress"))
-                    TextButton(onClick = { speedStop.set(true); speedProgress = "Stopping after this round…" },
+                    TextButton(onClick = { SpeedTestSession.requestStop() },
                         modifier = Modifier.testTag("atlas-settings-speed-test-cancel")) { Text("Cancel") }
                 }
-                speedFailed?.let {
+                speed.failed?.let {
                     Text("Speed test stopped: $it", Modifier.fillMaxWidth().padding(12.dp)
                         .testTag("atlas-settings-speed-test-failed"),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
-                speedReport?.let { report ->
+                speed.report?.let { report ->
                     Text(report, Modifier.fillMaxWidth().padding(12.dp)
                         .testTag("atlas-settings-speed-test-report"),
                         style = MaterialTheme.typography.bodySmall,
@@ -398,6 +377,17 @@ internal fun AtlasSettingsScreen(
             SettingsActionRow("What's new", "atlas-settings-whats-new",
                 onClick = { whatsNewOpen = true }, value = whatsNewRowValue(changelog))
             if (whatsNewOpen) AtlasWhatsNewDialog(changelog, versionName) { whatsNewOpen = false }
+            // ONE-6A (#1806, ONE_ATLAS §6): how People works is told once, here,
+            // instead of as explainer lines on People and New faces to name.
+            // ONE-4 (#1213) moves it into About → Help and diagnostics.
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                .semantics(mergeDescendants = true) { }
+                .testTag("atlas-settings-how-people-works")) {
+                Text("How People works", style = MaterialTheme.typography.bodyLarge)
+                Text(HOW_PEOPLE_WORKS, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp))
+            }
         }
     }
     androidx.compose.material3.SnackbarHost(usageSnackbar,
@@ -441,9 +431,10 @@ private fun SettingsGroup(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(heading, Modifier.padding(start = 10.dp),
-            style = MaterialTheme.typography.titleMedium)
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface)
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             content = content
@@ -460,7 +451,7 @@ private fun SettingsActionRow(
     enabled: Boolean = true
 ) {
     SettingsRowLayout(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .then(if (enabled) Modifier else Modifier.alpha(0.5f))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .testTag(tag),
@@ -543,3 +534,8 @@ private fun SettingsMetricRow(row: PerformanceReport.Row) {
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** ONE-6A (#1806): the one short paragraph that replaces the People explainer lines. */
+internal const val HOW_PEOPLE_WORKS =
+    "Atlas finds faces on this phone and suggests groups of the same face. " +
+        "It never recognises or names anyone: a group only gets a name when you give it one."
