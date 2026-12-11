@@ -2002,11 +2002,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // keys its subtree on startUri. A recreated Activity instead reads the last
     // genuinely settled page stored in the configuration-only ViewModel.
     var viewerUri by remember(vm) { vm.rotationViewerUri }
+    // Capture only when the Activity composes, not on subsequent pager events.
+    // The ViewModel may update the settled entry while this instance is alive,
+    // but that must never reset GalleryViewer's keyed PagerState.
     val viewerEntryUri = remember(vm) {
-        val entry = vm.rotationViewerSettledUri.value
-        val deck = vm.rotationViewerItems.value
-        if (entry != null && deck != null && deck.any { it.uri == entry }) entry
-        else vm.rotationViewerUri.value
+        vm.rotationViewerSettledUri.value ?: vm.rotationViewerUri.value
     }
     var detailsFolderRoute by remember { mutableStateOf<AlbumRoute?>(null) }
     // Opening a different tile suspends the folder layer, not the originating viewer.
