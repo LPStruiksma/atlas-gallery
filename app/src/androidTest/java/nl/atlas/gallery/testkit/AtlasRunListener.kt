@@ -398,8 +398,18 @@ internal data class DeviceBaseline(
         }
 
         private fun windowSnapshot(): WindowSnapshot = parseWindowSnapshot(
-            runCatching { testShell("dumpsys window displays") }.getOrDefault("")
+            shellOrEmpty("dumpsys window displays")
         )
+
+        // A failed device read still yields "" (so visibility stays UNKNOWN, never
+        // HIDDEN), but the full exception and stack trace go to the log first.
+        private fun shellOrEmpty(command: String): String =
+            try {
+                testShell(command)
+            } catch (t: Throwable) {
+                Log.w(BASELINE_LOG_TAG, "device read failed: $command", t)
+                ""
+            }
 
         fun focus(): Focus = windowSnapshot().focus
 
@@ -414,7 +424,7 @@ internal data class DeviceBaseline(
                     // One fresh input-method read; bracket it with the same
                     // explicit display/focus identity, never use a cached flag.
                     fallbackReads++
-                    val input = runCatching { testShell("dumpsys -t 1 input_method") }.getOrDefault("")
+                    val input = shellOrEmpty("dumpsys -t 1 input_method")
                     val after = windowSnapshot()
                     contextualFallback(snapshot, input, after)
                 }
@@ -435,7 +445,7 @@ internal data class DeviceBaseline(
         }.getOrNull()
 
         private fun override(command: String, prefix: String): String? =
-            runCatching { testShell(command) }.getOrDefault("").lineSequence()
+            shellOrEmpty(command).lineSequence()
                 .map { it.trim() }.firstOrNull { it.startsWith(prefix) }?.removePrefix(prefix)
     }
 }
