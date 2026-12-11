@@ -630,7 +630,14 @@ class UnknownFacesKeyboardInsetsTest {
      * is unpinned (#1890) and may have scrolled away: null then.
      */
     private fun visibleHeaderBounds(): Rect? {
-        val header = runCatching { headerBounds() }.getOrNull() ?: return null
+        // Unclipped (position + size): boundsInWindow is clipped to the list, so a header
+        // scrolled partly away would look fully visible (run 48856306704, 0 faces).
+        val node = listOf("atlas-unknown-group-header", "atlas-unknown-group-header-compact")
+            .firstNotNullOfOrNull { tag ->
+                compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true)
+                    .fetchSemanticsNodes().firstOrNull()
+            } ?: return null
+        val header = Rect(node.positionInWindow, node.size.toSize())
         val list = unclipped("atlas-unknown-face-review-screen")
         return header.takeIf { it.bottom > list.top + 1f && it.top < list.bottom - 1f }
     }
