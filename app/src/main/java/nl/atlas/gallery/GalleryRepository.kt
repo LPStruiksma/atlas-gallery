@@ -533,6 +533,7 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
      * still ends with it; the person page, as before, carries over.
      */
     internal fun adoptNavHost(host: Any) {
+        if (navHost === host) return
         if (navHost != null) {
             settleNav()
             navBase.value = navBase.value.mapEntries { it.withoutComposeOnly() }

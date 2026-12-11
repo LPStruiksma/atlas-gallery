@@ -113,12 +113,12 @@ internal data class NavPageState(
     companion object {
         private const val NONE = "\u0000none"
 
-        /** Null when [saved] is not a state this version wrote. */
-        fun decode(saved: List<String>): Pair<NavPageState, Boolean>? = runCatching {
-            require(saved.size == 20)
+        /** Throws, with the reason, when [saved] is not a state this version wrote. */
+        fun decode(saved: List<String>): Pair<NavPageState, Boolean> {
+            require(saved.size == 20) { "saved page state has ${saved.size} fields, this version writes 20" }
             fun b(i: Int) = saved[i].toBooleanStrict()
             fun s(i: Int) = saved[i].takeUnless { it == NONE }
-            NavPageState(
+            return NavPageState(
                 tab = saved[0].toInt(), collectionsLandingOpen = b(1), settingsOpen = b(2),
                 statusOpen = b(3), insightsOpen = b(4), insightsReturn = b(5),
                 albumReturnToAlbums = b(6), storiesOpen = b(7), photoDnaOpen = b(8),
@@ -126,7 +126,7 @@ internal data class NavPageState(
                 albumSelectedFilter = AlbumMediaFilter.valueOf(saved[12]),
                 peopleReviewOpen = b(13), hiddenPeopleOpen = b(14), needsSplittingOpen = b(15),
                 hiddenNeedsSplittingOpen = b(16), hiddenOpen = b(17), peopleNumbersOpen = b(18)) to b(19)
-        }.getOrNull()
+        }
     }
 }
 
@@ -144,7 +144,7 @@ internal fun galleryTabOf(tab: Int): GalleryTab = when (tab) {
 }
 
 internal val GalleryRoute.pageState: NavPageState
-    get() = live as? NavPageState ?: NavPageState.decode(saved)?.first ?: NavPageState()
+    get() = live as? NavPageState ?: NavPageState.decode(saved).first
 
 internal val GalleryNavigation.state: NavPageState get() = current.pageState
 
@@ -183,18 +183,20 @@ internal fun GalleryNavigation.popped(): GalleryNavigation? =
 /**
  * After process death: entries rebuilt from saved flags. An entry that needed
  * in-memory state (a person, results, a deck) is dropped with all above it.
+ * A saved copy this version cannot read fails with its decoder's own reason
+ * (the caller logs it in full before starting at Pictures).
  */
-internal fun restoredNavigation(encoded: List<String>): GalleryNavigation? = runCatching {
+internal fun restoredNavigation(encoded: List<String>): Result<GalleryNavigation> = runCatching {
     val decoded = GalleryNavigationCodec.decode(encoded)
     val drop = decoded.pages.withIndex().firstOrNull { (index, route) ->
-        index > 0 && NavPageState.decode(route.saved)?.second != false
+        index > 0 && NavPageState.decode(route.saved).second
     }?.index
     val pages = (if (drop == null) decoded.pages else decoded.pages.take(drop)).map { route ->
-        val state = NavPageState.decode(route.saved)?.first ?: NavPageState()
+        val state = NavPageState.decode(route.saved).first
         route.copy(live = state)
     }
-    if (pages.isEmpty()) null else GalleryNavigation(pages).collapsed()
-}.getOrNull()
+    GalleryNavigation(pages).collapsed()
+}
 
 /** How many pages this entry has open on top of its tab: closing lowers it. */
 internal val NavPageState.level: Int

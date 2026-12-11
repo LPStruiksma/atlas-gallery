@@ -82,14 +82,18 @@ class NavPageStateTest {
 
     @Test fun processDeathKeepsRouteFlagsAndDropsEntriesThatNeededMemory() {
         val nav = navRootOf(collections).commit(album).commit(album.copy(settingsOpen = true))
-        val restored = restoredNavigation(GalleryNavigationCodec.encode(nav))!!
+        val restored = restoredNavigation(GalleryNavigationCodec.encode(nav)).getOrThrow()
         assertEquals(nav.pages.map { it.pageState }, restored.pages.map { it.pageState })
         val withPerson = navRootOf(pictures).commit(pictures.copy(tab = 2, nativePersonAlbum = person))
             .commit(pictures.copy(tab = 2, nativePersonAlbum = person, settingsOpen = true))
-        val restoredPerson = restoredNavigation(GalleryNavigationCodec.encode(withPerson))!!
+        val restoredPerson = restoredNavigation(GalleryNavigationCodec.encode(withPerson)).getOrThrow()
         assertEquals(0, restoredPerson.depth)
         assertNull(restoredPerson.state.nativePersonAlbum)
-        assertNull(restoredNavigation(listOf("garbage")))
+        // A copy this version can't read keeps its decoder's reason, never a bare null.
+        val failure = restoredNavigation(listOf("garbage")).exceptionOrNull()
+        assertEquals(true, failure?.message?.isNotBlank())
+        val tooShort = runCatching { NavPageState.decode(listOf("0")) }.exceptionOrNull()
+        assertEquals("saved page state has 1 fields, this version writes 20", tooShort?.message)
     }
 
     @Test fun rosterChangeClearsPersonFiltersAndCollapsesEqualEntries() {
@@ -102,5 +106,20 @@ class NavPageStateTest {
         val list = listOf<MediaRecord>()
         assertEquals(Same(list), Same(list))
         assertEquals(false, Same(ArrayList<MediaRecord>()) == Same(ArrayList<MediaRecord>()))
+    }
+
+    @Test fun anInsightsRowOpensOnTopOfInsights() {
+        val insights = pictures.copy(settingsOpen = true, insightsOpen = true)
+        val nav = navRootOf(pictures).commit(pictures.copy(settingsOpen = true)).commit(insights)
+        val row = nav.commit(pictures.copy(album = "DCIM/Synthetic", albumVolume = "external_primary",
+            insightsReturn = true), NavCommit.JUMP)
+        assertEquals(3, row.depth)
+        assertEquals(insights, row.popped()!!.state)
+    }
+
+    @Test fun peopleFromTheCollectionsLandingReturnsToTheLanding() {
+        val people = navRootOf(collections).commit(collections.copy(tab = 2, collectionsLandingOpen = false), NavCommit.JUMP)
+        assertEquals(1, people.depth)
+        assertEquals(collections, people.popped()!!.state)
     }
 }

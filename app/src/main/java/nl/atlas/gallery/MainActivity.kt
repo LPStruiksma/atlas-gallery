@@ -1520,7 +1520,13 @@ private fun NavStackHost(vm: GalleryViewModel) {
     rememberSaveable(saver = Saver<Unit, List<String>>(
         save = { GalleryNavigationCodec.encode(vm.navView.value) },
         restore = { saved ->
-            if (!vm.navRestoreChecked) restoredNavigation(saved)?.let { vm.navBase.value = it }
+            if (!vm.navRestoreChecked) restoredNavigation(saved)
+                .onSuccess { vm.navBase.value = it }
+                .onFailure { cause ->
+                    // Raw diagnostics: the decoder's own reason and trace, then Pictures.
+                    android.util.Log.w("AtlasNav", "NAV-1 saved back stack not restored (" +
+                        saved.size + " routes); starting at Pictures", cause)
+                }
             Unit
         })) { }
     vm.adoptNavHost(navHost)
@@ -4041,6 +4047,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     // A row opens the existing grid scoped to exactly what the row counted, largest first.
     fun openInsightsRow(row: InsightsRow) {
+        // NAV-1: a row's grid replaces Settings → Insights on screen, but it is
+        // a page on top of them: Back returns to Insights.
+        vm.jumpNav()
         if (insightsSortBefore == null) insightsSortBefore = "${sort.key.name}|${sort.direction.name}"
         sort = MediaSort(MediaSortKey.SIZE, SortDirection.DESCENDING)
         when (val scope = row.scope) {
@@ -5091,6 +5100,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // BRAND-L5: categories retain their existing screens.
     val onSelectCollectionsSection: (AtlasCollectionsSection) -> Unit = { section ->
         UsageRecorder.count(UsageAction.A15)
+        // NAV-1: a category opened from the Collections landing (People too)
+        // is a page on it, so Back returns to the landing.
+        vm.jumpNav()
         if (section != AtlasCollectionsSection.STORIES) collectionsLandingOpen = false
         when (section) {
             AtlasCollectionsSection.ALBUMS -> { tab = 1; storiesOpen = false }
