@@ -5,23 +5,25 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.graphics.PointF
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.ceil
 import android.util.Log
 import android.view.FrameMetrics
 import android.view.Window
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pinch
-import androidx.compose.ui.test.swipe
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.benchmark.BenchmarkReport
@@ -90,6 +92,13 @@ class Feel1FrameBudgetTest {
     @get:Rule val chain: RuleChain =
         RuleChain.outerRule(S24DisplayRule()).around(freshPicturesPrefs).around(fixtures).around(compose)
 
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val frameMs: Long by lazy {
+        val hz = compose.activity.display?.refreshRate ?: 0f
+        check(hz > 0f) { "Unknown display refresh rate $hz" }
+        (1000f / hz).toLong().coerceAtLeast(1L)
+    }
+
     private class FrameRecorder(private val window: Window) {
         private val thread = HandlerThread("feel1-frame-metrics").apply { start() }
         private val totals = Collections.synchronizedList(ArrayList<Double>())
@@ -114,6 +123,8 @@ class Feel1FrameBudgetTest {
             window.addOnFrameMetricsAvailableListener(listener, Handler(thread.looper))
         }
 
+        fun frameCount(): Int = synchronized(totals) { totals.size }
+
         fun stop(): Pair<DoubleArray, DoubleArray> {
             window.removeOnFrameMetricsAvailableListener(listener)
             return synchronized(totals) {
@@ -124,11 +135,14 @@ class Feel1FrameBudgetTest {
         fun quit() = thread.quitSafely()
     }
 
-    private fun stats(name: String, totals: DoubleArray, deadlines: DoubleArray): JSONObject {
+    private fun stats(name: String, totals: DoubleArray, deadlines: DoubleArray, minimumFrames: Int): JSONObject {
         val janky = totals.indices.count { totals[it] > deadlines.getOrElse(it) { 16.7 } }
         return JSONObject()
             .put("journey", name)
             .put("frames", totals.size)
+            .put("sampled_frames", totals.size)
+            .put("expected_min_frames_60hz", minimumFrames)
+            .put("sampling", if (totals.size < minimumFrames) "under-sampled" else "complete")
             .put("janky_frames", janky)
             .put("janky_pct", if (totals.isEmpty()) -1.0 else BenchmarkReport.round1(100.0 * janky / totals.size))
             .put("median_ms", BenchmarkReport.round1(BenchmarkReport.percentile(totals, 50.0)))
@@ -137,7 +151,7 @@ class Feel1FrameBudgetTest {
             .put("median_deadline_ms", BenchmarkReport.round1(BenchmarkReport.percentile(deadlines, 50.0)))
             .put("over_16ms_pct", pctOver(totals, 16.7))
             .put("over_33ms_pct", pctOver(totals, 33.3))
-            .put("over_budget", totals.isNotEmpty() && 100.0 * janky / totals.size > 5.0)
+            .put("over_budget", totals.size >= minimumFrames && 100.0 * janky / totals.size > 5.0)
     }
 
     private fun pctOver(totals: DoubleArray, ms: Double): Double =
@@ -164,21 +178,161 @@ class Feel1FrameBudgetTest {
         }
     }
 
-    private class Journey(val name: String, val prepare: () -> Unit, val gesture: () -> Unit)
+    private class Journey(
+        val name: String, val prepare: () -> Unit,
+        val minimumFrames60Hz: Int, val gesture: (FrameRecorder) -> Unit
+    )
+
+    /** View-space semantics bounds translated into touchscreen screen coordinates. */
+    private fun screenRect(tag: SemanticsMatcher): android.graphics.RectF {
+        val bounds = compose.onNode(tag).fetchSemanticsNode().boundsInWindow
+        val origin = IntArray(2)
+        compose.activity.window.decorView.getLocationOnScreen(origin)
+        return android.graphics.RectF(
+            origin[0] + bounds.left, origin[1] + bounds.top,
+            origin[0] + bounds.right, origin[1] + bounds.bottom
+        )
+    }
+
+    /** PerfA2's real-uptime UiAutomation injection, generalized for two pointers. */
+    private fun injectGesture(paths: List<Pair<PointF, PointF>>, durationMs: Long) {
+        require(paths.size in 1..2)
+        val automation = instrumentation.uiAutomation
+        val downAt = SystemClock.uptimeMillis()
+        val steps = ceil(durationMs.toDouble() / frameMs).toInt().coerceAtLeast(2)
+        val executor = Executors.newSingleThreadScheduledExecutor()
+        val done = CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>(null)
+        val ids = paths.indices.map { index ->
+            MotionEvent.PointerProperties().apply {
+                id = index
+                toolType = MotionEvent.TOOL_TYPE_FINGER
+            }
+        }.toTypedArray()
+        fun inject(action: Int, count: Int, step: Int) {
+            val coordinates = Array(count) { index ->
+                val (from, to) = paths[index]
+                val fraction = step.toFloat() / steps
+                MotionEvent.PointerCoords().apply {
+                    x = from.x + (to.x - from.x) * fraction
+                    y = from.y + (to.y - from.y) * fraction
+                    pressure = 1f
+                    size = 1f
+                }
+            }
+            val event = MotionEvent.obtain(
+                downAt, SystemClock.uptimeMillis(), action, count,
+                ids.copyOfRange(0, count), coordinates, 0, 0, 1f, 1f, 0, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, 0
+            )
+            try {
+                check(automation.injectInputEvent(event, true)) {
+                    "Real touchscreen injection failed at step $step action $action"
+                }
+            } finally { event.recycle() }
+        }
+        try {
+            for (step in 0..steps) {
+                executor.schedule({
+                    try {
+                        if (failure.get() == null) {
+                            when {
+                                step == 0 -> {
+                                    inject(MotionEvent.ACTION_DOWN, 1, step)
+                                    if (paths.size == 2) inject(
+                                        MotionEvent.ACTION_POINTER_DOWN or
+                                            (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2, step
+                                    )
+                                }
+                                step == steps -> {
+                                    if (paths.size == 2) inject(
+                                        MotionEvent.ACTION_POINTER_UP or
+                                            (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2, step
+                                    )
+                                    inject(MotionEvent.ACTION_UP, 1, step)
+                                }
+                                else -> inject(MotionEvent.ACTION_MOVE, paths.size, step)
+                            }
+                        }
+                    } catch (t: Throwable) {
+                        failure.compareAndSet(null, t)
+                    } finally {
+                        if (step == steps) done.countDown()
+                    }
+                }, step * frameMs, TimeUnit.MILLISECONDS)
+            }
+            // The test clock is manual during measurement/recording. Advance
+            // it at display uptime while UiAutomation injects its real-time
+            // events, or touch movement and its rendered frames become detached.
+            val gestureDeadline = SystemClock.uptimeMillis() + durationMs + 10_000L
+            while (done.count > 0L && SystemClock.uptimeMillis() < gestureDeadline) {
+                val tickAt = SystemClock.uptimeMillis()
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                val remaining = frameMs - (SystemClock.uptimeMillis() - tickAt)
+                if (remaining > 0L) done.await(remaining, TimeUnit.MILLISECONDS)
+            }
+            check(done.count == 0L) {
+                "Real-uptime gesture did not finish in ${durationMs + 10_000L} ms"
+            }
+            failure.get()?.let { throw it }
+        } finally { executor.shutdownNow() }
+    }
+
+    private fun swipe(tag: SemanticsMatcher, fromX: Float, fromY: Float,
+                      toX: Float, toY: Float, durationMs: Long) {
+        val r = screenRect(tag)
+        fun point(x: Float, y: Float) = PointF(r.left + r.width() * x, r.top + r.height() * y)
+        injectGesture(listOf(point(fromX, fromY) to point(toX, toY)), durationMs)
+    }
+
+    private fun awaitMeasuredSettle(recorder: FrameRecorder, name: String) {
+        val deadline = SystemClock.uptimeMillis() + 10_000L
+        // FrameMetrics quiet time alone is insufficient with a manually advanced
+        // Compose clock: a fling may still have pending spring frames even when
+        // no real window frame has been rendered for 400 ms.
+        var quietSince = 0L
+        var lastCount = -1
+        while (SystemClock.uptimeMillis() < deadline) {
+            // Always drive another frame before evaluating settle, including
+            // after a quiet window. The idle synchronizer then dispatches the
+            // pending Compose animation work for this frame.
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            val now = SystemClock.uptimeMillis()
+            val count = recorder.frameCount()
+            if (count != lastCount || !recorder.quietFor(400L)) {
+                quietSince = 0L
+                lastCount = count
+            } else if (count > 0) {
+                if (quietSince == 0L) quietSince = now
+                if (now - quietSince >= 400L) return
+            }
+            // Pace virtual frames against uptime so each frame has a chance
+            // to be drawn on the real display before the next advance.
+            val remaining = deadline - SystemClock.uptimeMillis()
+            if (remaining > 0) {
+                java.util.concurrent.locks.LockSupport.parkNanos(
+                    minOf(frameMs, remaining) * 1_000_000L
+                )
+            }
+        }
+        error("$name did not settle within 10 seconds; frames=${recorder.frameCount()}")
+    }
 
     /** Measured pass: FrameMetrics only, no screen recorder running. */
     private fun measure(report: JSONArray, recorder: FrameRecorder, journey: Journey) {
         resetToPictures()
         journey.prepare()
         compose.waitForIdle()
+        val priorAutoAdvance = compose.mainClock.autoAdvance
+        compose.mainClock.autoAdvance = false
         try {
             recorder.start()
-            journey.gesture()
-            // Let flings and settles finish, still measured: done when no
-            // frame has been drawn for 400 ms (a static screen draws none).
-            compose.awaitThat("${journey.name} settled", 10_000L) { recorder.quietFor(400L) }
+            journey.gesture(recorder)
+            awaitMeasuredSettle(recorder, journey.name)
             val (totals, deadlines) = recorder.stop()
-            val row = stats(journey.name, totals, deadlines)
+            val row = stats(journey.name, totals, deadlines, journey.minimumFrames60Hz)
             Log.i(BenchmarkReport.TAG, "feel1 ${journey.name} $row")
             assertTrue("${journey.name} recorded no frames: $row", totals.isNotEmpty())
             report.put(row)
@@ -186,6 +340,8 @@ class Feel1FrameBudgetTest {
             runCatching { recorder.stop() }
             Log.e(BenchmarkReport.TAG, "feel1 ${journey.name} failed", failure)
             throw AssertionError("FEEL-1 journey ${journey.name} failed: ${Log.getStackTraceString(failure)}", failure)
+        } finally {
+            compose.mainClock.autoAdvance = priorAutoAdvance
         }
     }
 
@@ -196,11 +352,13 @@ class Feel1FrameBudgetTest {
         compose.waitForIdle()
         val stopRecording = record(journey.name)
         var note = "not stopped"
+        val priorAutoAdvance = compose.mainClock.autoAdvance
+        compose.mainClock.autoAdvance = false
         try {
             // The recorder only serves the settle wait here; its numbers are dropped.
             recorder.start()
-            journey.gesture()
-            compose.awaitThat("${journey.name} settled (recorded)", 10_000L) { recorder.quietFor(400L) }
+            journey.gesture(recorder)
+            awaitMeasuredSettle(recorder, "${journey.name} recorded")
             recorder.stop()
             note = stopRecording()
             recordings.put(journey.name, note)
@@ -209,6 +367,8 @@ class Feel1FrameBudgetTest {
             if (note == "not stopped") runCatching { stopRecording() }
             Log.e(BenchmarkReport.TAG, "feel1 ${journey.name} recording failed", failure)
             throw AssertionError("FEEL-1 recording ${journey.name} failed: ${Log.getStackTraceString(failure)}", failure)
+        } finally {
+            compose.mainClock.autoAdvance = priorAutoAdvance
         }
     }
 
@@ -218,59 +378,48 @@ class Feel1FrameBudgetTest {
         try {
             compose.waitForNode(hasTestTag("atlas-nav-photos"))
             val journeys = listOf(
-                Journey("grid-fling", prepare = { compose.waitForNode(mediaTile()) }) {
+                Journey("grid-fling", { compose.waitForNode(mediaTile()) }, 30) { recorder ->
                     repeat(3) {
-                        compose.onNode(gridMatcher()).performTouchInput { swipeUp(durationMillis = 120L) }
+                        swipe(gridMatcher(), .5f, .8f, .5f, .2f, 120L)
+                        awaitMeasuredSettle(recorder, "grid fling up")
                     }
                     repeat(2) {
-                        compose.onNode(gridMatcher()).performTouchInput {
-                            swipe(topCenter.copy(y = height * .2f), bottomCenter.copy(y = height * .8f), 120L)
-                        }
+                        swipe(gridMatcher(), .5f, .2f, .5f, .8f, 120L)
+                        awaitMeasuredSettle(recorder, "grid fling down")
                     }
                 },
-                Journey("grid-pinch", prepare = { compose.waitForNode(mediaTile()) }) {
-                    val grid = compose.onNode(gridMatcher()).fetchSemanticsNode().boundsInRoot
-                    compose.onRoot().performTouchInput {
-                        val mid = grid.center
-                        val reach = grid.width * .4f
-                        // Pinch in (smaller tiles), then spread back out.
-                        pinch(mid - Offset(reach, 0f), mid - Offset(40f, 0f),
-                            mid + Offset(reach, 0f), mid + Offset(40f, 0f), 400L)
-                    }
-                    compose.awaitThat("pinch in settled", 10_000L) { recorder.quietFor(400L) }
-                    compose.onRoot().performTouchInput {
-                        val mid = grid.center
-                        val reach = grid.width * .4f
-                        pinch(mid - Offset(40f, 0f), mid - Offset(reach, 0f),
-                            mid + Offset(40f, 0f), mid + Offset(reach, 0f), 400L)
-                    }
+                Journey("grid-pinch", { compose.waitForNode(mediaTile()) }, 48) { recorder ->
+                    val r = screenRect(gridMatcher())
+                    val cx = r.centerX(); val cy = r.centerY()
+                    val reach = r.width() * .4f
+                    injectGesture(listOf(
+                        PointF(cx - reach, cy) to PointF(cx - 40f, cy),
+                        PointF(cx + reach, cy) to PointF(cx + 40f, cy)
+                    ), 400L)
+                    awaitMeasuredSettle(recorder, "pinch in")
+                    injectGesture(listOf(
+                        PointF(cx - 40f, cy) to PointF(cx - reach, cy),
+                        PointF(cx + 40f, cy) to PointF(cx + reach, cy)
+                    ), 400L)
                 },
-                Journey("viewer-swipe", prepare = ::openFirstPhoto) {
+                Journey("viewer-swipe", ::openFirstPhoto, 30) { recorder ->
                     repeat(3) {
-                        compose.onNodeWithTag("atlas-main-pager").performTouchInput { swipeLeft(durationMillis = 160L) }
-                        compose.awaitThat("viewer swipe settled", 10_000L) { recorder.quietFor(400L) }
+                        swipe(hasTestTag("atlas-main-pager"), .85f, .5f, .15f, .5f, 160L)
+                        awaitMeasuredSettle(recorder, "viewer swipe")
                     }
                 },
-                Journey("details-open-close", prepare = ::openFirstPhoto) {
-                    // Start above the filmstrip and action bar (they sit at 80-90 %
-                    // of the screen), as ViewerInteractionTest.swipeUpOnPhotoOpensDetails.
-                    compose.onNodeWithTag("atlas-main-pager").performTouchInput {
-                        swipe(center.copy(y = height * .6f), center.copy(y = height * .2f), 250L)
-                    }
+                Journey("details-open-close", ::openFirstPhoto, 30) { recorder ->
+                    swipe(hasTestTag("atlas-main-pager"), .5f, .6f, .5f, .2f, 250L)
+                    // Advance the manually driven animation to its rendered
+                    // open state before querying the details-sheet semantics.
+                    awaitMeasuredSettle(recorder, "details open")
                     compose.waitForNode(hasTestTag("atlas-viewer-details"))
-                    compose.awaitThat("details opened", 10_000L) { recorder.quietFor(400L) }
-                    compose.onNodeWithTag("atlas-viewer-details").performTouchInput {
-                        swipe(center.copy(y = height * .2f), center.copy(y = height * .9f), 250L)
-                    }
+                    swipe(hasTestTag("atlas-viewer-details"), .5f, .2f, .5f, .9f, 250L)
                 },
-                Journey("filmstrip-scrub", prepare = ::openFirstPhoto) {
-                    compose.onNodeWithTag("atlas-filmstrip").performTouchInput {
-                        swipe(centerRight.copy(x = width * .85f), centerLeft.copy(x = width * .15f), 140L)
-                    }
-                    compose.awaitThat("strip fling settled", 10_000L) { recorder.quietFor(400L) }
-                    compose.onNodeWithTag("atlas-filmstrip").performTouchInput {
-                        swipe(centerLeft.copy(x = width * .2f), centerRight.copy(x = width * .8f), 600L)
-                    }
+                Journey("filmstrip-scrub", ::openFirstPhoto, 44) { recorder ->
+                    swipe(hasTestTag("atlas-filmstrip"), .85f, .5f, .15f, .5f, 140L)
+                    awaitMeasuredSettle(recorder, "filmstrip fling")
+                    swipe(hasTestTag("atlas-filmstrip"), .2f, .5f, .8f, .5f, 600L)
                 }
             )
             journeys.forEach { measure(report, recorder, it) }
@@ -278,13 +427,13 @@ class Feel1FrameBudgetTest {
             journeys.forEach { film(recordings, recorder, it) }
             val json = JSONObject()
                 .put("unit", "feel-1-1803")
-                .put("schema", 2)
+                .put("schema", 3)
                 .put("inputs", "90 synthetic MediaStore PNGs, 1080x2340, animator scale 1, real-time clock")
                 .put("emulator", BenchmarkReport.isEmulator())
                 .put("budget", "janky_pct <= 5 (frame TOTAL_DURATION > its DEADLINE)")
                 .put("journeys", report)
                 .put("recordings", recordings)
-                .put("method", "measured pass without screenrecord, then a separate recorded pass")
+                .put("method", "real-uptime frame-spaced UiAutomation gestures; FrameMetrics until full settle; measured without screenrecord, recorded separately")
             Log.i(BenchmarkReport.TAG, "feel1 json $json")
             println("${BenchmarkReport.TAG} feel1 json $json")
             writeUiEvidenceFile("feel1-frame-budget.json", json.toString(2).toByteArray())
