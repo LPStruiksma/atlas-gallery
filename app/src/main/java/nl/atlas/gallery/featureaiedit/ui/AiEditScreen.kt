@@ -318,6 +318,7 @@ internal fun AiEditScreenContent(
     // Leaving the result (refine, start over, saving) ends compare; zoom and focus stay.
     LaunchedEffect(hasPreview) { if (!hasPreview) { viewer.endCompare(); viewer.pinnedOriginal = false } }
 
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     BoxWithConstraints(
         Modifier.fillMaxSize().background(AiEditColors.Ground)
             // safeDrawing already includes IME; consume the union once.
@@ -565,7 +566,6 @@ internal fun AiEditScreenContent(
             LaunchedEffect(message) { kotlinx.coroutines.delay(4_000); actions.onToastShown() }
         }
     }
-    extras.gate?.let { GateDialog(it, service, actions) }
     if (promptsPage) {
         AiEditPromptsPage(
             trail = trail,
@@ -585,6 +585,8 @@ internal fun AiEditScreenContent(
             onClear = { confirmClearHistory = true }
         )
     }
+    }
+    extras.gate?.let { GateDialog(it, service, actions) }
     if (confirmClearHistory) nl.atlas.gallery.featuredesign.AtlasConfirm(
         question = "Clear recent prompts?",
         consequence = "This only removes prompts stored on this device.",
