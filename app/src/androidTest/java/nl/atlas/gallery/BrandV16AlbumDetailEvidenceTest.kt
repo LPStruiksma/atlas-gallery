@@ -5,10 +5,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -130,7 +132,12 @@ abstract class BrandV16AlbumDetailEvidence(private val dark: Boolean) {
         val fixtureAlbum = hasTestTag("atlas-album-card") and
             hasText("ATLAS-Theme-Fixture", substring = true)
         compose.waitForNode(fixtureAlbum)
-        compose.onAllNodes(fixtureAlbum).onFirst().performClick()
+        // This is a detail-layout evidence test, not a hit-target test. At
+        // 200% font the floating navigation pill can intercept a physical tap
+        // on the card's centre and switch back to Pictures. Invoke the card's
+        // accessible Open album action so the layout is actually captured.
+        compose.onAllNodes(fixtureAlbum).onFirst()
+            .performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.waitForNode(hasTestTag("atlas-header-title") and
             hasText("ATLAS-Theme-Fixture", substring = true))
         compose.waitForNode(hasTestTag("atlas-header-subtitle") and hasText(" photo", substring = true))
