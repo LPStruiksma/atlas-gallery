@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -57,7 +58,6 @@ abstract class NavFaceResultsBackJourney {
     private val target = instrumentation.targetContext
     private val specs = HashMap<Long, SyntheticFace.Spec>()
     private val ids = mutableListOf<Long>()
-    private val names = HashMap<Long, String>()
     private lateinit var store: FaceIndexStore
     private lateinit var host: PeopleDiscoveryHost
 
@@ -239,7 +239,6 @@ abstract class NavFaceResultsBackJourney {
             val id = ContentUris.parseId(uri)
             specs[id] = spec
             ids += id
-            names[id] = name
         }
     }
 
@@ -253,12 +252,6 @@ abstract class NavFaceResultsBackJourney {
     private fun shown(what: String, matcher: SemanticsMatcher) {
         compose.awaitThat(what, 60_000L) {
             compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-
-    private fun gone(what: String, matcher: SemanticsMatcher) {
-        compose.awaitThat("$what gone", 30_000L) {
-            compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
         }
     }
 
