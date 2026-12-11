@@ -468,11 +468,13 @@ private fun GalleryViewerSnapshot(
         pendingRenameTarget = null
         val source = uri?.let { exact -> items.firstOrNull { it.uri == exact } }
             ?.let { original ->
-                if (oldName == null) original else
-                    original.copy(name = oldName)
+                if (oldName == null || (original.name != oldName &&
+                    renamedNames[original.uri] != oldName)) null
+                else original.copy(name = oldName)
             }
         if (result.resultCode != android.app.Activity.RESULT_OK) {
             renameBusy = false
+            renameSource = null
             renameError = "Android rename consent was canceled"
         } else if (source == null || oldName == null || target == null || source.name != oldName || !viewerCanChangeInMediaStore(source.uri, Build.VERSION.SDK_INT)) {
             renameBusy = false
