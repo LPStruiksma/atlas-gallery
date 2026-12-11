@@ -119,6 +119,25 @@ class CarryForwardTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "declares no class"):
                     select_methods("old", "new", root)
 
+    def test_select_rejects_changed_source_without_package(self):
+        # A changed test with a class but no package cannot produce a
+        # trustworthy fully qualified selector for its methods.
+        from ci_emulator_carry_forward import select_methods
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for index in range(4):
+                shard = root / f"shard-{index}"
+                shard.mkdir()
+                (shard / "TEST-x.xml").write_text(
+                    f'<testsuite><testcase classname="n.X{index}" name="passes"/></testsuite>')
+            with patch("ci_emulator_carry_forward.git", side_effect=[
+                    result(), result(stdout="app/src/androidTest/Changed.kt\0"),
+                    result(stdout="M\0app/src/androidTest/Changed.kt\0"),
+                    result(stdout="app/src/androidTest/Changed.kt\0"),
+                    result(stdout="class ChangedTest {}\n")]):
+                with self.assertRaisesRegex(ValueError, "no unambiguous package"):
+                    select_methods("old", "new", root)
+
     def test_select_rejects_nonexistent_prior_head_even_with_complete_shards(self):
         # The select command must never trust an unverified ancestor merely
         # because four parseable JUnit shard trees were downloaded.
