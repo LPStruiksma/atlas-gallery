@@ -124,12 +124,17 @@ class PersonPageJourneyTest {
                 }
             }
     }
-    // Render journeys use no keyboard, but the IME-Done journey needs a real,
-    // deterministic test keyboard selected before the Activity is created.
+    // Render journeys use no keyboard, but the IME-Done journey and the FIND-COMBO
+    // keyboard-open captures need a real, deterministic test keyboard selected
+    // before the Activity is created.
     @get:Rule val chain: RuleChain = RuleChain.outerRule(fixtureLifetime)
         .around(KeyboardRule(
             TestKeyboard.None,
-            methodKeyboards = mapOf("keyboardDoneInTheNameDialogNamesThePerson" to TestKeyboard.Fixed)
+            methodKeyboards = mapOf(
+                "keyboardDoneInTheNameDialogNamesThePerson" to TestKeyboard.Fixed,
+                // FIND-COMBO (#1757): the suggestion captures need the real keyboard up.
+                "nameOnThePersonPageThenReopenShowsTheNameAndHideSurvivesRestart" to TestKeyboard.Fixed
+            )
         )).around(S24DisplayRule()).around(compose)
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
