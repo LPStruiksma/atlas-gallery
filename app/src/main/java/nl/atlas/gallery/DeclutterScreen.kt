@@ -60,12 +60,15 @@ internal fun DeclutterScreen(
     scopeKey: String? = null,
     keepStore: DeclutterKeepStore? = null,
     completedBatch: List<MediaRecord>? = null,
-    onBatchConsumed: (Boolean) -> Unit = {}
+    onBatchConsumed: (Boolean) -> Unit = {},
+    /** ROT-1 (#1192): keeps the review across a rotation; null keeps nothing. */
+    retention: DeclutterReviewRetention? = null
 ) {
     if (scopeKey == null || keepStore == null) {
         DeclutterReviewScreen(folder, deck, onExit, onSearchWholeLibrary,
             onTrashRequest, verifying, validationError, 0, deck.size, null, null, null,
-            completedBatch, onBatchConsumed)
+            completedBatch, onBatchConsumed, retention,
+            DeclutterReviewRetention.Key(deck, scopeKey, false, 0))
         return
     }
     val sourceKey = CatalogSourceKey(deck)
@@ -76,8 +79,11 @@ internal fun DeclutterScreen(
     }
     // null = still asking; false = start again; true = resume.
     var resume by remember(sourceKey, scopeKey, generation) {
-        mutableStateOf<Boolean?>(if (progress.reviewed == 0) false else null)
+        mutableStateOf<Boolean?>(
+            retention?.restoredResume(deck, scopeKey, generation)
+                ?: if (progress.reviewed == 0) false else null)
     }
+    SideEffect { retention?.saveResume(deck, scopeKey, generation, resume) }
     var confirmingReset by remember(sourceKey, scopeKey, generation) { mutableStateOf(false) }
     val chosen = resume
     if (chosen == null) {
@@ -170,7 +176,9 @@ internal fun DeclutterScreen(
         onUnkeep = { keepStore.remove(scopeKey, declutterKeepIdentity(it)) },
         onRestartSource = { keepStore.clear(scopeKey); generation++ },
         completedBatch = completedBatch,
-        onBatchConsumed = onBatchConsumed
+        onBatchConsumed = onBatchConsumed,
+        retention = retention,
+        retentionKey = DeclutterReviewRetention.Key(deck, scopeKey, chosen, generation)
     )
 }
 
@@ -248,16 +256,30 @@ private fun DeclutterReviewScreen(
     onUnkeep: ((MediaRecord) -> Unit)?,
     onRestartSource: (() -> Unit)?,
     completedBatch: List<MediaRecord>?,
-    onBatchConsumed: (Boolean) -> Unit
+    onBatchConsumed: (Boolean) -> Unit,
+    retention: DeclutterReviewRetention? = null,
+    retentionKey: DeclutterReviewRetention.Key? = null
 ) {
+    // ROT-1: the review kept across a rotation, for this very deck/choice only.
+    val restored = remember(CatalogSourceKey(deck)) {
+        if (retention != null && retentionKey != null) retention.restoredReview(retentionKey) else null
+    }
     // The review deck may contain 150k entries; never ask Compose to
     // structurally compare List contents in remember/effect keys. Fresh
     // immutable deck generations reset safely even with equal metadata.
-    var searchText by remember(CatalogSourceKey(deck)) { mutableStateOf("") }
-    var session by remember(CatalogSourceKey(deck)) { mutableStateOf(DeclutterSession()) }
-    var reviewing by remember(CatalogSourceKey(deck)) { mutableStateOf(false) }
+    var searchText by remember(CatalogSourceKey(deck)) { mutableStateOf(restored?.searchText ?: "") }
+    var session by remember(CatalogSourceKey(deck)) {
+        mutableStateOf(restored?.session ?: DeclutterSession())
+    }
+    var reviewing by remember(CatalogSourceKey(deck)) { mutableStateOf(restored?.reviewing ?: false) }
     // FIND-5 (#341): the panel's scope, and the D1 "leave Declutter?" step.
-    var searchScope by remember(CatalogSourceKey(deck)) { mutableStateOf(AtlasSearchScope.THIS_SCREEN) }
+    var searchScope by remember(CatalogSourceKey(deck)) {
+        mutableStateOf(restored?.searchScope ?: AtlasSearchScope.THIS_SCREEN)
+    }
+    SideEffect {
+        if (retention != null && retentionKey != null)
+            retention.saveReview(retentionKey, session, reviewing, searchText, searchScope)
+    }
     // null: no dialog; true: whole library; false: return to gallery.
     var confirmingLeave by remember(CatalogSourceKey(deck)) { mutableStateOf<Boolean?>(null) }
     var confirmingRestart by remember(CatalogSourceKey(deck)) { mutableStateOf(false) }

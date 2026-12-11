@@ -1722,7 +1722,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // HIDE-1 (#585): the Hidden collection route, and whether the open viewer
     // belongs to it (More then offers Unhide instead of Hide).
     var hiddenOpen by rememberSaveable { mutableStateOf(false) }
-    var hiddenViewer by remember { mutableStateOf(false) }
+    // ROT-1 (#1192): a recreated Activity (rotation) reopens the viewer it had, only on
+    // the grant and publication that opened it. Nothing is restored after process death.
+    val restoredViewer = remember(vm) {
+        val route = vm.rotation.restorableViewer(
+            grants, publishedGallery.epoch, publishedGallery.showable(grants))
+        if (route != null) vm.rotation.playback.armAutoPlay() else vm.rotation.playback.clear()
+        route
+    }
+    var hiddenViewer by remember { mutableStateOf(restoredViewer?.hidden ?: false) }
     val hiddenItems: List<MediaRecord>? = remember(CatalogSourceKey(allMedia), hiddenKeys, hiddenOpen) {
         val hidden = hiddenKeys
         if (!hiddenOpen || hidden == null) null
@@ -2172,19 +2180,35 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // A V4 CSV replacement may reuse numeric Person IDs for different names.
     // Never restore an old selected Person into a newly confirmed roster.
     // In-memory per-roster state intentionally does not survive process death.
-    var personFilter by remember(peopleGeneration) { mutableStateOf<Long?>(null) }
+    // ROT-1: a rotation keeps the open person page, only for the very same roster object.
+    var personFilter by remember(peopleGeneration) {
+        mutableStateOf<Long?>(vm.rotation.person?.takeIf { it.roster === people }?.personId)
+    }
     var personEntryStartNs by remember { mutableLongStateOf(0L) }
-    var personBwFolderOnly by remember(peopleGeneration) { mutableStateOf(false) }
+    var personBwFolderOnly by remember(peopleGeneration) {
+        mutableStateOf(vm.rotation.person?.takeIf { it.roster === people }?.bwFolderOnly ?: false)
+    }
+    SideEffect {
+        val id = personFilter
+        val kept = vm.rotation.person
+        if (id == null) {
+            if (kept != null) vm.rotation.person = null
+        } else if (kept == null || kept.roster !== people || kept.personId != id ||
+            kept.bwFolderOnly != personBwFolderOnly) {
+            vm.rotation.person = RotationRoutes.PersonRoute(people, id, personBwFolderOnly)
+        }
+    }
     // These are immutable gallery generations, NOT value-equal collections.
     // A newly refreshed but equal-content list must replace its predecessor
     // without 150k-item List.equals work on Compose's UI thread.
     var viewerItems by remember {
-        mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
+        mutableStateOf<List<MediaRecord>?>(restoredViewer?.items, referentialEqualityPolicy())
     }
-    var viewerUri by remember { mutableStateOf<String?>(null) }
+    // A restored viewer starts on the item that was focused, so the pager lands there.
+    var viewerUri by remember { mutableStateOf<String?>(restoredViewer?.focusedUri) }
     // A distinct token for each opened route, even when list and URI repeat.
-    var viewerRoute by remember { mutableStateOf<Any?>(null) }
-    var viewerFocusedUri by remember { mutableStateOf<String?>(null) }
+    var viewerRoute by remember { mutableStateOf<Any?>(if (restoredViewer != null) Any() else null) }
+    var viewerFocusedUri by remember { mutableStateOf<String?>(restoredViewer?.focusedUri) }
     // DETAILS-TAPS (#1653 rev 2) + DETAILS-PEOPLE (#1802): places opened from
     // the viewer's Details (folder, album, day, person, a photo opened there)
     // as ONE typed stack of layers above the still-mounted viewer. Back pops
@@ -2275,7 +2299,20 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             viewerReturnStartNs = 0L
         }
     }
-    var viewerAccessEpoch by remember { mutableLongStateOf(-1L) }
+    var viewerAccessEpoch by remember { mutableLongStateOf(restoredViewer?.epoch ?: -1L) }
+    // ROT-1: keep the open viewer route in the Activity-retained ViewModel.
+    SideEffect {
+        val items = viewerItems
+        val focused = viewerFocusedUri ?: viewerUri
+        val kept = vm.rotation.viewer
+        if (viewerUri == null || items == null || focused == null || viewerAccessEpoch < 0L) {
+            if (kept != null) vm.rotation.viewer = null
+        } else if (kept == null || kept.items !== items || kept.focusedUri != focused ||
+            kept.hidden != hiddenViewer || kept.grants != grants || kept.epoch != viewerAccessEpoch) {
+            vm.rotation.viewer = RotationRoutes.ViewerRoute(
+                items, focused, hiddenViewer, grants, viewerAccessEpoch)
+        }
+    }
     // #23 ephemeral, grant-scoped visual handoff only. No thumbnail bitmap or URI
     // survives a route close, permission transition or Activity recreation.
     var sharedPhotoOrigin by remember { mutableStateOf<SharedPhotoOrigin?>(null) }
@@ -2299,18 +2336,51 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
 
     // Only a transient deck, never persisted as an unattended delete job.
-    var declutterFolder by remember { mutableStateOf<String?>(null) }
+    // ROT-1 (#1192): a rotation keeps the review deck and its progress, on the same grant and publication.
+    val restoredDeclutter = remember(vm) {
+        val route = vm.rotation.restorableDeclutter(
+            grants, publishedGallery.epoch, publishedGallery.showable(grants))
+        if (route == null) {
+            vm.rotation.declutter = null
+            vm.rotation.declutterReview.clear()
+        }
+        route
+    }
+    var declutterEpoch by remember { mutableLongStateOf(restoredDeclutter?.epoch ?: -1L) }
+    var declutterFolder by remember { mutableStateOf<String?>(restoredDeclutter?.label) }
     var declutterSource by remember {
-        mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
+        mutableStateOf<List<MediaRecord>?>(restoredDeclutter?.source, referentialEqualityPolicy())
     }
     var declutterItems by remember {
-        mutableStateOf<List<MediaRecord>?>(null, referentialEqualityPolicy())
+        mutableStateOf<List<MediaRecord>?>(restoredDeclutter?.items, referentialEqualityPolicy())
     }
-    var declutterSourceKind by remember { mutableStateOf<String?>(null) }
-    var declutterSourceId by remember { mutableStateOf<String?>(null) }
-    var declutterSourceFilter by remember { mutableStateOf("") }
-    var declutterSourceSort by remember { mutableStateOf("source-order") }
-    var declutterPersistentScope by remember { mutableStateOf<String?>(null) }
+    var declutterSourceKind by remember { mutableStateOf<String?>(restoredDeclutter?.kind) }
+    var declutterSourceId by remember { mutableStateOf<String?>(restoredDeclutter?.id) }
+    var declutterSourceFilter by remember { mutableStateOf(restoredDeclutter?.filter ?: "") }
+    var declutterSourceSort by remember { mutableStateOf(restoredDeclutter?.sourceSort ?: "source-order") }
+    var declutterPersistentScope by remember { mutableStateOf<String?>(restoredDeclutter?.scopeKey) }
+    SideEffect {
+        val label = declutterFolder
+        val source = declutterSource
+        val kind = declutterSourceKind
+        val id = declutterSourceId
+        if (label == null || source == null || kind == null || id == null || declutterEpoch < 0L) {
+            if (vm.rotation.declutter != null) vm.rotation.declutter = null
+        } else {
+            val kept = vm.rotation.declutter
+            val items = declutterItems
+            val scope = declutterPersistentScope
+            if (kept == null || kept.label != label || kept.source !== source ||
+                kept.items !== items || kept.scopeKey != scope || kept.kind != kind ||
+                kept.id != id || kept.filter != declutterSourceFilter ||
+                kept.sourceSort != declutterSourceSort || kept.grants != grants ||
+                kept.epoch != declutterEpoch) {
+                vm.rotation.declutter = RotationRoutes.DeclutterRoute(
+                    label, source, kind, id, declutterSourceFilter, declutterSourceSort,
+                    items, scope, grants, declutterEpoch)
+            }
+        }
+    }
     var trashPreflightPending by remember { mutableStateOf(false) }
     var declutterTrashError by remember { mutableStateOf<String?>(null) }
     // The owner deck and exact submitted rows survive until the OS result.
@@ -2343,6 +2413,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         trashPreflightPending = false
         declutterTrashError = null
         completedDeclutterBatch = null
+        declutterEpoch = -1L
+        vm.rotation.declutterReview.clear()
     }
     fun openDeclutter(
         label: String,
@@ -2361,6 +2433,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         declutterSourceId = id
         declutterSourceFilter = filter
         declutterSourceSort = sourceSort
+        declutterEpoch = publishedGallery.epoch
+        vm.rotation.declutterReview.clear()
         declutterFolder = label
     }
     // Freeze every entry source without re-sorting it. Fingerprinting is bounded
@@ -2373,6 +2447,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val id = declutterSourceId
         val filter = declutterSourceFilter
         val sourceSort = declutterSourceSort
+        // A restored review already holds its frozen deck; never rebuild (and so reset) it.
+        if (declutterItems != null && declutterPersistentScope != null) return@LaunchedEffect
         if (label != null && frozenCatalog != null && kind != null && id != null) {
             val built = withContext(Dispatchers.Default) {
                 val deck = sourceDeclutterDeck(frozenCatalog)
@@ -2392,8 +2468,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val personGridState = rememberLazyGridState()
 
     // Transient only: search text must not enter Android saved instance state.
-    var overviewQuery by remember { mutableStateOf("") }
-    var overviewScope by remember { mutableStateOf(AtlasSearchScope.THIS_SCREEN) }
+    // ROT-1 (#1192): a rotation keeps them (configuration-only, via the ViewModel).
+    val restoredSearch = remember(vm) { vm.rotation.search }
+    var searchRestore by remember { mutableStateOf(restoredSearch) }
+    var overviewQuery by remember { mutableStateOf(restoredSearch?.query ?: "") }
+    var overviewScope by remember {
+        mutableStateOf(restoredSearch?.scope ?: AtlasSearchScope.THIS_SCREEN)
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -2746,8 +2827,27 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // 150,000 MediaRecords on the UI thread after a catalogue refresh.
     val overviewRoute = "$tab:$album:$albumVolume:$personFilter:$nativePersonAlbum:$storiesOpen:$photoDnaOpen"
     LaunchedEffect(overviewRoute, searchGrant) {
+        val pending = searchRestore
+        if (pending != null) {
+            // First run after a rotation on the very route and grant the text was typed on.
+            if (overviewRoute == pending.route && (searchGrant == null || searchGrant == pending.grant)) {
+                if (searchGrant != null) searchRestore = null
+                return@LaunchedEffect
+            }
+            searchRestore = null
+        }
         overviewQuery = ""
         overviewScope = if (tab == 3) AtlasSearchScope.LIBRARY else AtlasSearchScope.THIS_SCREEN
+    }
+    SideEffect {
+        val kept = vm.rotation.search
+        if (overviewQuery.isEmpty()) {
+            if (kept != null) vm.rotation.search = null
+        } else if (kept == null || kept.route != overviewRoute || kept.query != overviewQuery ||
+            kept.scope != overviewScope || kept.grant != searchGrant) {
+            vm.rotation.search = RotationRoutes.SearchRoute(
+                overviewRoute, overviewQuery, overviewScope, searchGrant)
+        }
     }
     // SELECT-P1 (#1747): an open person page selects over the list it shows.
     val personPageOpening = nativePersonAlbum?.opening?.takeIf {
@@ -3241,6 +3341,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         measuredReturnOrigin = null
         committedGestureFrame = null
         PerformanceSession.viewerOpened()
+        vm.rotation.playback.clear()
         viewerRoute = Any()
         viewerFocusedUri = uri
         hiddenViewer = hiddenMode
@@ -3261,6 +3362,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         viewerRoute = null
         viewerFocusedUri = null
         hiddenViewer = false
+        vm.rotation.playback.clear()
         viewerAccessEpoch = -1L
         sharedPhotoOrigin = null
         lastSettledViewerUri = null
@@ -4178,6 +4280,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     completedDeclutterBatch = null
                     if (finished) closeDeclutter()
                 },
+                retention = vm.rotation.declutterReview,
                 scopeKey = scopeForReview,
                 keepStore = remember {
                     SharedPreferencesDeclutterKeepStore(
@@ -4727,6 +4830,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
             },
             swapPerson = viewerSwapPerson,
+            rotationPlayback = vm.rotation.playback,
             onEdit = { photo ->
                 val launchResult = PhotoEditorHandoff.launch(context, photo)
                 when (launchResult) {
