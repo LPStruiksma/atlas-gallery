@@ -1576,7 +1576,9 @@ private fun GalleryViewerSnapshot(
                 onOpenDay = if (access == ViewerAccess.LIBRARY) onOpenDetailsDay else null,
                 onRename = if (access == ViewerAccess.LIBRARY && onFileRenamed != null)
                     ({ photo: MediaRecord ->
-                        renameSource = photo
+                        if (!renameBusy && Build.VERSION.SDK_INT >= 29 &&
+                            viewerCanChangeInMediaStore(photo.uri, Build.VERSION.SDK_INT))
+                            renameSource = photo
                         renameBase = fileRenameStem(renamedNames[photo.uri] ?: photo.name)
                         renameError = null
                     }) else null
