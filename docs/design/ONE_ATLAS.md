@@ -66,6 +66,7 @@ See the vocabulary table in section 3. Worst cases: five names for the face scan
 - **Messages:** one snackbar above the slab, with Undo when one exists. No toasts, no top-of-screen lines.
 - **Empty, error, loading:** `AtlasEmptyState` and the held-sphere line only.
 - **Gestures:** every hold, pinch or swipe has a visible button or menu twin.
+- **Back:** one back stack for the whole app (NAV-1 #1808, Samsung's one location stack; `NavPageState.kt`). Opening a page pushes; Back returns to the page under it exactly as it was, with what it had open (a person from face results, Whole library from an album, a person page or Declutter). A Details layer nests over its photo (#1813). Back on a top-level place goes to Pictures; Back on Pictures closes Atlas. A slab tap starts that place over at its root, and the slab lights the place the page belongs to (an album opened from Collections lights Collections). Rotation and process death keep the stack; a person, results or a deck live in memory only.
 - **Settings rows:** four kinds only. Go somewhere (chevron). Switch. Choose (shows the choice, opens a sheet). Do it now (lapis label). Status goes in the second line, never as a tappable value.
 
 ### Vocabulary
@@ -125,6 +126,7 @@ Sources: Claude project thread `cmsg_019fpwdUqfs3YPXgjhfPFHReSGBoFas6HA1f1hGnbQC
 
 - **Sort:** sort leaves the View sheet and becomes one quiet order line under the page headline ("Date taken, newest first") with an anchored dropdown, on every grid (SORT-UI #1797). The View sheet keeps filters and tile size.
 - **Loose popups:** a popup, dialog or one-off control folds into the screen or a larger element when that looks better and works the same. ONE-14 #1800 lists them all and plans each fold.
+- **Overlay census:** [`FOLD_INVENTORY.md`](FOLD_INVENTORY.md) records ONE-14's source-wide callsite inventory, function-preserving verdicts and follow-up briefs.
 - **Actions:** what shows in the selection bar and in the viewer comes from one context-aware action set (QUICK-1 #1799), never from a per-screen list.
 - **Filmstrip:** the white outline alone marks the current item; the sphere above it goes (#961 rev 5). Quiet Frame items 6, the signature list and Editorial §5 now say the same.
 - **People and pets page** (ONE-6, first slice ONE-6A #1806): Editorial §6 rows (name, plain count, three real photos). While photos load, a row keeps the photos it last showed, or shows quiet placeholder tiles; the words "No photo previews" never appear for a person who has photos. The scan state is one short line: "Finding faces, 7.140 of 12.305", "Paused until charging", "Up to date", "Grouping is off" with a separate Turn on button. More holds actions only.
