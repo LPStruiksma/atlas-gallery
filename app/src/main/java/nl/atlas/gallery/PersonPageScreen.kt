@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -73,6 +74,8 @@ import nl.atlas.gallery.featuregrid.GalleryZoomStop
 import nl.atlas.gallery.featuregrid.GridDensity
 import nl.atlas.gallery.featuregrid.TimelineSort
 import nl.atlas.gallery.featurepeopleui.NativePersonAlbum
+import nl.atlas.gallery.featurepeople.groups.PersonGroups
+import nl.atlas.gallery.featurepeople.groups.validGroupLabel
 import nl.atlas.gallery.featuresearch.AtlasSearch
 import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
@@ -131,7 +134,10 @@ internal fun PersonPageScreen(
     samePerson: (@Composable () -> Unit)? = null,
     /** Only a named person with current faces may open the profile chooser. */
     onChangePortrait: (() -> Unit)? = null,
-    searchAction: (@Composable () -> Unit)? = null
+    searchAction: (@Composable () -> Unit)? = null,
+    /** Only the durable host supplies this state and a save operation. */
+    groups: PersonGroups? = null,
+    onSaveGroups: ((PersonGroups) -> Unit)? = null
 ) {
     val items = ui.items
     val selecting = selectedUris != null
@@ -158,6 +164,7 @@ internal fun PersonPageScreen(
     // Real-ratio rows (#527) are a zoom stop of this page, not a separate route.
     var originalProportions by rememberSaveable(opening) { mutableStateOf(false) }
     var returnDensity by remember(opening) { mutableStateOf<GridDensity?>(null) }
+    var editingGroups by remember(opening) { mutableStateOf(false) }
     // #584: the app root colour, like Photos and People (one dark theme).
     Box(Modifier.fillMaxSize().background(DeepBg).testTag("atlas-person-page")) {
         val header: @Composable () -> Unit = {
@@ -173,6 +180,9 @@ internal fun PersonPageScreen(
                 PersonHeader(ui, title, items, portrait,
                     onName = if (selecting) null else ({ onDialog(PersonPageDialog.EditName) }),
                     compact = compactSelectionHeader)
+                if (!selecting && ui.name != null && groups != null && onSaveGroups != null) {
+                    PersonGroupsRow(groups) { editingGroups = true }
+                }
                 if (!selecting) samePerson?.invoke()
             }
         }
@@ -253,12 +263,109 @@ internal fun PersonPageScreen(
             }
         }
     }
+    if (editingGroups && groups != null && onSaveGroups != null) {
+        PersonGroupsEditor(groups, onDismiss = { editingGroups = false }, onSave = { updated ->
+            onSaveGroups(updated)
+            editingGroups = false
+        })
+    }
     when (val step = dialog) {
         PersonPageDialog.EditName -> nameDialog()
         PersonPageDialog.MergePicker -> mergePicker()
         is PersonPageDialog.ConfirmMerge -> confirmMerge(step.into)
         null -> Unit
     }
+}
+
+/** One understated Person-page row; the portrait remains the primary content. */
+@Composable
+internal fun PersonGroupsRow(groups: PersonGroups, onEdit: () -> Unit) {
+    val summary = (listOfNotNull(groups.relationship) + groups.groups.sorted()).joinToString(" · ")
+    Column(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Edit relationship and groups", onClick = onEdit)
+            .heightIn(min = 48.dp).padding(horizontal = 24.dp, vertical = 6.dp)
+            .testTag("atlas-person-groups-row")
+    ) {
+        Text("Relationship / groups", style = MaterialTheme.typography.labelLarge)
+        Text(summary.ifBlank { "Add relationship or group" },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Save is a single explicit user action; Cancel and dismiss never write state. */
+@Composable
+internal fun PersonGroupsEditor(
+    initial: PersonGroups,
+    onDismiss: () -> Unit,
+    onSave: (PersonGroups) -> Unit
+) {
+    var relationship by remember(initial) { mutableStateOf(initial.relationship.orEmpty()) }
+    var groups by remember(initial) { mutableStateOf(initial.groups) }
+    var newGroup by remember(initial) { mutableStateOf("") }
+    val presets = listOf("Family", "Partner", "Friend", "Colleague")
+    val valid = (relationship.isBlank() || validGroupLabel(relationship.trim())) &&
+        groups.all(::validGroupLabel) && (newGroup.isBlank() || validGroupLabel(newGroup.trim()))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Relationship / groups") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Relationship", style = MaterialTheme.typography.labelLarge)
+                presets.forEach { preset ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable { relationship = if (relationship == preset) "" else preset }
+                        .testTag("atlas-person-relationship-preset"),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = relationship == preset,
+                            onCheckedChange = { checked ->
+                                relationship = if (checked) preset else ""
+                            })
+                        Text(preset)
+                    }
+                }
+                OutlinedTextField(
+                    value = relationship,
+                    onValueChange = { relationship = it },
+                    label = { Text("Custom relationship") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("atlas-person-relationship-custom"))
+                Text("Groups", style = MaterialTheme.typography.labelLarge)
+                groups.sorted().forEach { group ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(group, Modifier.weight(1f), maxLines = 2,
+                            overflow = TextOverflow.Ellipsis)
+                        TextButton(onClick = { groups = groups - group },
+                            modifier = Modifier.testTag("atlas-person-group-remove")) {
+                            Text("Remove")
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(value = newGroup,
+                        onValueChange = { newGroup = it },
+                        singleLine = true,
+                        label = { Text("Group name") },
+                        modifier = Modifier.weight(1f).testTag("atlas-person-group-input"))
+                    TextButton(onClick = {
+                        groups = groups + newGroup.trim()
+                        newGroup = ""
+                    }, enabled = newGroup.trim().let(::validGroupLabel)) { Text("Add") }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val pending = newGroup.trim()
+                onSave(PersonGroups(relationship.trim().ifEmpty { null },
+                    groups + listOfNotNull(pending.takeIf { it.isNotEmpty() })))
+            }, enabled = valid,
+                modifier = Modifier.testTag("atlas-person-groups-save")) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        modifier = Modifier.testTag("atlas-person-groups-editor")
+    )
 }
 
 @Composable
