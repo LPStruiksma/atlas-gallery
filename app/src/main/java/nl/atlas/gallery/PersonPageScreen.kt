@@ -4,7 +4,6 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -623,7 +622,7 @@ private fun QueueNamingProgress() {
         val transition = rememberInfiniteTransition(label = "naming held sphere")
         val animated by transition.animateFloat(initialValue = 0.08f, targetValue = 0.92f,
             animationSpec = infiniteRepeatable(
-                animation = tween(900, easing = AtlasMotion.SineInOut70),
+                animation = AtlasMotion.loop(900, AtlasMotion.SineInOut70),
                 repeatMode = RepeatMode.Reverse),
             label = "sphere arc")
         animated
