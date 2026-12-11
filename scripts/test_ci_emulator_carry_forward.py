@@ -22,8 +22,8 @@ class CarryForwardTest(unittest.TestCase):
     def test_deleted_android_test_forces_full_suite(self):
         # A removed test identity cannot be inherited from prior JUnit XML.
         with patch("ci_emulator_carry_forward.git", side_effect=[
-                result(), result(stdout="app/src/androidTest/RemovedTest.kt\\0"),
-                result(stdout="D\\0app/src/androidTest/RemovedTest.kt\\0")]):
+                result(), result(stdout="app/src/androidTest/RemovedTest.kt\0"),
+                result(stdout="D\0app/src/androidTest/RemovedTest.kt\0")]):
             eligible, paths, reason = classify("old", "new")
         self.assertFalse(eligible)
         self.assertEqual(paths, ["app/src/androidTest/RemovedTest.kt"])
