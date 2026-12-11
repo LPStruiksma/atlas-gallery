@@ -119,6 +119,9 @@ internal class ViewerVideoScrubBridge(
         private set
     private var controller: Controller? = null
     private var token = 0L
+    /** TIPS-1 (#1650): set by the viewer; called once when a scrub that really moved ends. */
+    var onScrubMoved: (() -> Unit)? = null
+    private var scrubMoved = false
 
     /**
      * #961 rev 4: the video the user folded the seeker back into its strip
@@ -174,6 +177,7 @@ internal class ViewerVideoScrubBridge(
         val c = controller ?: return
         if (!scrubbing) {
             scrubbing = true
+            scrubMoved = false
             c.beginScrub()
         }
     }
@@ -188,6 +192,7 @@ internal class ViewerVideoScrubBridge(
 
     fun scrubTo(ms: Long) {
         if (controller == null) return
+        if (scrubbing && ms != positionMs) scrubMoved = true
         positionMs = ms
         pendingSeekMs = ms
         if (!seekPosted) {
@@ -207,6 +212,7 @@ internal class ViewerVideoScrubBridge(
         positionMs = ms
         scrubbing = false
         c.endScrub(ms)
+        if (scrubMoved) { scrubMoved = false; onScrubMoved?.invoke() }
     }
 
     fun togglePlay() { controller?.togglePlay() }
