@@ -1,19 +1,25 @@
 package nl.atlas.gallery.featuredesign
 
 /**
- * FLOW-7A-R: semantic page navigation only. No Compose, Android state, media paths,
- * mutable scroll holders or predictive-gesture progress belong in these values.
- *
- * The adapter in #1592 captures a snapshot at a *committed* navigation event.
- * It must not synthesize a route from a changing tab/album flag during animation.
+ * FLOW-7A-R and NAV-1: the same committed semantic navigation is used for
+ * visible Back, system Back, and future page transitions. No Activity flags,
+ * scroll holders, animation progress or Compose state belong in this reducer.
  */
 enum class GalleryTab { PICTURES, ALBUMS, PEOPLE, SEARCH }
 
 sealed interface GalleryPage {
     data class Root(val tab: GalleryTab) : GalleryPage
-    /** [key] is a stable, opaque route identity, not a title or a media URI. */
+    /** [key] is a stable route identity, never an externally meaningful title. */
     data class Album(val key: String) : GalleryPage
     data class Person(val key: String) : GalleryPage
+    /** [listKey] locates the source collection; [uri] locates the photo. */
+    data class Viewer(
+        val listKey: String,
+        val uri: String,
+        val detailsOpen: Boolean = false
+    ) : GalleryPage
+    data class FaceSearch(val key: String) : GalleryPage
+    data class FindSimilar(val key: String) : GalleryPage
     data object Settings : GalleryPage
     data object LibraryStatus : GalleryPage
     data object LibraryInsights : GalleryPage
@@ -30,7 +36,7 @@ sealed interface GalleryPage {
     data class SearchResults(val key: String) : GalleryPage
 }
 
-/** Caller-owned stable ID identifies the *retained* underlay (e.g. grid scroll owner). */
+/** Caller-owned stable ID identifies the retained scroll/query underlay. */
 data class GalleryRoute(val page: GalleryPage, val underlayId: String) {
     init { require(underlayId.isNotBlank()) { "route underlayId must be stable and nonblank" } }
 }
@@ -47,6 +53,9 @@ data class GalleryNavigation(val pages: List<GalleryRoute>) {
     val current: GalleryRoute get() = pages.last()
     val depth: Int get() = pages.size - 1
     val returnTo: GalleryRoute? get() = pages.getOrNull(pages.lastIndex - 1)
+    /** A nested Collections album still lights Collections, never Pictures. */
+    val originTab: GalleryTab get() = (pages.first().page as GalleryPage.Root).tab
+
     companion object {
         fun root(tab: GalleryTab, underlayId: String) =
             GalleryNavigation(listOf(GalleryRoute(GalleryPage.Root(tab), underlayId)))
@@ -78,8 +87,8 @@ data class GalleryBackChoice(
 )
 
 /**
- * Explicit precedence. Existing component handlers remain owners; a page animation
- * must never replace them. Unknown host states fail visibly with original flag names.
+ * Transient owners run first. A non-Pictures root returns to Pictures; only
+ * Pictures hands Back to the system. Unknown host state reports original flags.
  */
 fun chooseGalleryBack(nav: GalleryNavigation, owners: GalleryBackOwners): GalleryBackChoice {
     val current = nav.current
@@ -97,7 +106,10 @@ fun chooseGalleryBack(nav: GalleryNavigation, owners: GalleryBackOwners): Galler
         GalleryBackKind.DELEGATE, delegate = owner, from = current)
     return nav.returnTo?.let {
         GalleryBackChoice(GalleryBackKind.POP_PAGE, from = current, to = it)
-    } ?: GalleryBackChoice(GalleryBackKind.SYSTEM_ROOT, from = current)
+    } ?: if (nav.originTab != GalleryTab.PICTURES) GalleryBackChoice(
+        GalleryBackKind.POP_PAGE, from = current,
+        to = GalleryRoute(GalleryPage.Root(GalleryTab.PICTURES), "pictures-root")
+    ) else GalleryBackChoice(GalleryBackKind.SYSTEM_ROOT, from = current)
 }
 
 data class GalleryNavigationOutcome(
@@ -110,9 +122,8 @@ data class GalleryNavigationOutcome(
 )
 
 /**
- * Intents are committed by the owner after gesture completion, not at progress.
- * A completed Back carries the route it started on; a delayed second completion
- * therefore cannot pop a different page.
+ * CommitBack is fenced by the route it began on. A late completion cannot pop
+ * a newly opened page or repeat a completed pop.
  */
 sealed interface GalleryNavigationIntent {
     data class Push(val route: GalleryRoute) : GalleryNavigationIntent
@@ -139,8 +150,11 @@ fun reduceGalleryNavigation(
             else GalleryNavigation(listOf(intent.route))
         }
         is GalleryNavigationIntent.CommitBack ->
-            if (current.current != intent.from || current.depth == 0) current
-            else GalleryNavigation(current.pages.dropLast(1))
+            if (current.current != intent.from) current
+            else if (current.depth > 0) GalleryNavigation(current.pages.dropLast(1))
+            else if (current.originTab != GalleryTab.PICTURES)
+                GalleryNavigation.root(GalleryTab.PICTURES, "pictures-root")
+            else current
         GalleryNavigationIntent.CancelBack -> current
     }
     val event = when {
@@ -161,11 +175,97 @@ fun reduceGalleryNavigation(
         from = current.current, to = next.current)
 }
 
-/**
- * A route can change its hosting tab AND selected album in one existing UI event:
- * push the destination over the original underlay; do not infer a tab switch from
- * a temporary host tab=Pictures. Insights opens a row this way and returns to
- * LibraryInsights even though settingsOpen was temporarily false.
- */
 fun galleryNestedRoute(from: GalleryNavigation, destination: GalleryRoute): GalleryNavigation =
     reduceGalleryNavigation(from, GalleryNavigationIntent.Push(destination)).navigation
+
+/**
+ * Saved-instance-state-safe route codec. Encodes stable keys only, never media
+ * bytes, a mutable list, scroll holder or permission grant. URIs are resolved
+ * against the current published catalogue before the host renders them.
+ */
+object GalleryNavigationCodec {
+    fun encode(nav: GalleryNavigation): List<String> = nav.pages.map { route ->
+        val tag: String
+        val args: List<String>
+        when (val page = route.page) {
+            is GalleryPage.Root -> { tag = "root"; args = listOf(page.tab.name) }
+            is GalleryPage.Album -> { tag = "album"; args = listOf(page.key) }
+            is GalleryPage.Person -> { tag = "person"; args = listOf(page.key) }
+            is GalleryPage.Viewer -> {
+                tag = "viewer"; args = listOf(page.listKey, page.uri, page.detailsOpen.toString())
+            }
+            is GalleryPage.FaceSearch -> { tag = "face"; args = listOf(page.key) }
+            is GalleryPage.FindSimilar -> { tag = "similar"; args = listOf(page.key) }
+            GalleryPage.Settings -> { tag = "settings"; args = emptyList() }
+            GalleryPage.LibraryStatus -> { tag = "status"; args = emptyList() }
+            GalleryPage.LibraryInsights -> { tag = "insights"; args = emptyList() }
+            is GalleryPage.SettingsDetail -> { tag = "settings-detail"; args = listOf(page.key) }
+            GalleryPage.Stories -> { tag = "stories"; args = emptyList() }
+            GalleryPage.PhotoDna -> { tag = "dna"; args = emptyList() }
+            GalleryPage.Declutter -> { tag = "declutter"; args = emptyList() }
+            GalleryPage.HideAlbums -> { tag = "hide"; args = emptyList() }
+            GalleryPage.CollectionsLanding -> { tag = "collections"; args = emptyList() }
+            GalleryPage.PeopleReview -> { tag = "review"; args = emptyList() }
+            GalleryPage.HiddenPeople -> { tag = "hidden-people"; args = emptyList() }
+            GalleryPage.NeedsSplitting -> { tag = "split"; args = emptyList() }
+            GalleryPage.HiddenNeedsSplitting -> { tag = "hidden-split"; args = emptyList() }
+            is GalleryPage.SearchResults -> { tag = "search"; args = listOf(page.key) }
+        }
+        // Length-prefixed fields are unambiguous for arbitrary keys and URIs.
+        (listOf(tag, route.underlayId) + args).joinToString("") { "${it.length}:$it" }
+    }
+
+    fun decode(encoded: List<String>): GalleryNavigation {
+        val pages = encoded.map { entry ->
+            val values = ArrayList<String>()
+            var index = 0
+            while (index < entry.length) {
+                val colon = entry.indexOf(':', index)
+                require(colon > index) { "invalid route field at $index" }
+                val len = entry.substring(index, colon).toInt()
+                require(len >= 0 && colon + 1 + len <= entry.length) { "invalid route field length $len" }
+                values += entry.substring(colon + 1, colon + 1 + len)
+                index = colon + 1 + len
+            }
+            require(values.size >= 2) { "missing route tag/underlay" }
+            val args = values.drop(2)
+            fun arg(i: Int) = args.getOrElse(i) { throw IllegalArgumentException("missing route arg $i") }
+            val page: GalleryPage = when (values[0]) {
+                "root" -> GalleryPage.Root(GalleryTab.valueOf(arg(0)))
+                "album" -> GalleryPage.Album(arg(0))
+                "person" -> GalleryPage.Person(arg(0))
+                "viewer" -> GalleryPage.Viewer(arg(0), arg(1), arg(2).toBooleanStrict())
+                "face" -> GalleryPage.FaceSearch(arg(0))
+                "similar" -> GalleryPage.FindSimilar(arg(0))
+                "settings" -> GalleryPage.Settings
+                "status" -> GalleryPage.LibraryStatus
+                "insights" -> GalleryPage.LibraryInsights
+                "settings-detail" -> GalleryPage.SettingsDetail(arg(0))
+                "stories" -> GalleryPage.Stories
+                "dna" -> GalleryPage.PhotoDna
+                "declutter" -> GalleryPage.Declutter
+                "hide" -> GalleryPage.HideAlbums
+                "collections" -> GalleryPage.CollectionsLanding
+                "review" -> GalleryPage.PeopleReview
+                "hidden-people" -> GalleryPage.HiddenPeople
+                "split" -> GalleryPage.NeedsSplitting
+                "hidden-split" -> GalleryPage.HiddenNeedsSplitting
+                "search" -> GalleryPage.SearchResults(arg(0))
+                else -> throw IllegalArgumentException("unknown route tag ${values[0]}")
+            }
+            GalleryRoute(page, values[1])
+        }
+        return GalleryNavigation(pages)
+    }
+}
+
+/**
+ * After grant or catalogue changes, inaccessible viewer routes and everything
+ * above them are dropped. Never show a restored stale photo or person overlay.
+ */
+fun GalleryNavigation.withAccessibleMedia(isAccessible: (String) -> Boolean): GalleryNavigation {
+    val index = pages.indexOfFirst { route ->
+        (route.page as? GalleryPage.Viewer)?.let { !isAccessible(it.uri) } == true
+    }
+    return if (index < 0) this else GalleryNavigation(pages.take(index).ifEmpty { listOf(pages.first()) })
+}
