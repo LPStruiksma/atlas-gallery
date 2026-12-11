@@ -112,21 +112,29 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
 
     @Test fun backFromAPersonKeepsTheScrollPlace() {
         seedPeople()
-        scrollListBy(2200f)
-        scrollListBy(137f)
-        val before = place()
         compose.awaitScreenStill("people-nav-1646")
+        val firstScreen = tileNames()
+        // 20+ tiles down (a tile is ~580 px tall), then a part-tile nudge so the offset is not 0.
+        scrollListBy(12_000f)
+        scrollListBy(137f)
+        compose.awaitScreenStill("people-nav-1646")
+        // Read the place and take the render at the same settled moment.
+        val before = place()
         saveUiEvidence("1646-people-nav-scrolled-$suffix.png")
+        assertTrue("the list travelled past the first screenful (first tile ${before.name}, " +
+            "first screen $firstScreen)", before.name !in firstScreen)
+        assertTrue("the list sits mid-tile, not at a tile edge (${before.offsetPx})",
+            before.offsetPx != 0f)
 
         openPerson()
         goBack()
 
+        compose.awaitScreenStill("people-nav-1646")
         val after = place()
+        saveUiEvidence("1646-people-nav-after-back-$suffix.png")
         assertEquals("the same first tile after Back", before.name, after.name)
         assertTrue("the same pixel offset after Back (was ${before.offsetPx}, is ${after.offsetPx})",
             kotlin.math.abs(before.offsetPx - after.offsetPx) <= 2f)
-        compose.awaitScreenStill("people-nav-1646")
-        saveUiEvidence("1646-people-nav-after-back-$suffix.png")
     }
 
     @Test fun backFromAPersonKeepsTheSearchAndItsResults() {
