@@ -35,6 +35,9 @@ internal class UserEditScope(
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (error: Exception) {
+            // Full record (class, message, causes, suppressed, stack) goes to logcat first;
+            // the snackbar text is only the short user-facing echo.
+            runCatching { android.util.Log.e("AtlasUserEdit", "$label failed", error) }
             report("$label failed: ${error.javaClass.name}: ${error.message}")
             failed(error)
         }

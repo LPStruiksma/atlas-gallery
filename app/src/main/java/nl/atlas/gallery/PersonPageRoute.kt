@@ -272,13 +272,18 @@ internal fun NativePersonAlbumRoute(
     val userEdits = LocalUserEdits.current
     val editFeedback = (androidx.compose.ui.platform.LocalContext.current.applicationContext as? AtlasApplication)?.editFeedback
 
+    // The write is process-owned and finishes after Back; route callbacks (retarget,
+    // reopen) only run while the page opening that started the edit is still active.
+    val pageActive = remember(request.opening) { java.util.concurrent.atomic.AtomicBoolean(true) }
+    androidx.compose.runtime.DisposableEffect(pageActive) { onDispose { pageActive.set(false) } }
+
     /** Build the action from the live snapshot now; commit it on IO. */
     fun commit(build: (PeopleClusterReviewState) -> PeopleReviewAction?,
                after: (PeopleReviewAction) -> Unit = {}) {
         val live = epoch?.let { host.liveReview(it) } ?: return
         val action = build(live) ?: return
         userEdits.submit("People review", { host.review(PeopleClusterReviewCommand(live, action)) }, completed = { ok ->
-            if (ok) after(action)
+            if (ok) { if (pageActive.get()) after(action) }
             else editFeedback?.show("People review wasn't saved: stale or rejected review state")
         })
     }

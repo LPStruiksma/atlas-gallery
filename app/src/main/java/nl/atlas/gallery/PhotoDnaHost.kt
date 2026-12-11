@@ -1314,7 +1314,8 @@ internal fun PhotoDnaRoute(
                 checkCancelled = check)
         }
         // A confirmed Keep may already be writing; never cancel it on another tap.
-        if (saving[groupKey]?.isActive == true) return
+        // The radio already moved to the second choice: put it back on the stored keeper.
+        if (saving[groupKey]?.isActive == true) return resetKeeper(groupKey)
         saving[groupKey] = userEdits.submit("Declutter Keep", {
             val worker = currentCoroutineContext()
             val check = { worker.ensureActive() }
