@@ -196,7 +196,7 @@ fun SamsungSelectionBottomBar(
                 supplied.containsKey(MediaAction.NOT_THIS_PERSON) -> MediaActionPlace.PERSON
                 supplied.containsKey(MediaAction.REMOVE_FROM_ALBUM) -> MediaActionPlace.ALBUM
                 else -> MediaActionPlace.PICTURES
-            }, kind = MediaActionKind.MIXED, selectedCount = count,
+            }, kind = MediaActionKind.MIXED, selectedCount = maxOf(count, 1), // empty selection keeps the disabled layout
             ownAlbum = supplied.containsKey(MediaAction.REMOVE_FROM_ALBUM)
         )
         val available = buildSet {
