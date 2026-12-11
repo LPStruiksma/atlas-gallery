@@ -67,7 +67,7 @@ internal class SpeedTestRunner(
         val steps = SpeedTestSteps.labels.entries.toList()
         val results = ArrayList<SpeedTestReport.Result>()
         val releaseScreen = journeys?.holdScreenOn()
-        var smoothness: String? = null
+        var smoothness: FrameBudgetJourneys.Run? = null
         try {
             for ((i, entry) in steps.withIndex()) {
                 if (stopRequested()) break
@@ -87,7 +87,8 @@ internal class SpeedTestRunner(
                 PerformanceReport.swap(p).filter { it.hasData }
         }.getOrDefault(emptyList())
         SpeedTestReport.format(contextLines(photos.size, media.size - photos.size, results) +
-            listOfNotNull(smoothness?.let { "Smoothness run" to it }), results, cancelled, total, passive)
+            listOfNotNull(smoothness?.let { "Smoothness run" to it.note }), results, cancelled, total, passive,
+            diagnostics = smoothness?.noteFailure?.let { "Smoothness run record (reopening Settings stopped):\n$it" })
     }
 
     /** The five FEEL-1 journeys, one row each; returns how the run left the screen. */
@@ -95,24 +96,24 @@ internal class SpeedTestRunner(
         steps: List<Map.Entry<String, String>>,
         onProgress: (Int, Int, String) -> Unit,
         results: MutableList<SpeedTestReport.Result>
-    ): String {
+    ): FrameBudgetJourneys.Run {
         val ids = SpeedTestSteps.feelSteps
         val label = SpeedTestSteps.labels
         val driver = journeys ?: run {
             ids.forEach { results += SpeedTestReport.Result(it, label.getValue(it), emptyList(),
                 skipped = "smoothness journeys unavailable in this build") }
-            return "not started"
+            return FrameBudgetJourneys.Run(emptyMap(), "not started")
         }
-        val (outcomes, note) = driver.run(ids, media.size, stopRequested) { id ->
+        val run = driver.run(ids, media.size, stopRequested) { id ->
             val index = steps.indexOfFirst { it.key == id }
             onProgress(index + 1, steps.size, label.getValue(id) + " (hands off the screen)")
         }
         for (id in ids) {
-            val o = outcomes[id] ?: continue
+            val o = run.outcomes[id] ?: continue
             results += SpeedTestReport.Result(id, label.getValue(id), emptyList(),
                 skipped = o.skipped, failed = o.failed, frames = o.stats)
         }
-        return note
+        return run
     }
 
     private var stopRequested: () -> Boolean = { false }

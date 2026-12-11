@@ -86,22 +86,27 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
     }
 
     /**
+     * One outcome per journey that ran, how the run left the screen ([note],
+     * one line), and when reopening Settings threw, its whole record.
+     */
+    data class Run(val outcomes: Map<String, Outcome>, val note: String, val noteFailure: String? = null)
+
+    /**
      * Runs [ids] in order (ids from [nl.atlas.gallery.SpeedTestSteps]).
-     * [mediaCount] is what the grid shows (photos and videos). Returns one
-     * outcome per id that ran, and how the run left the screen.
+     * [mediaCount] is what the grid shows (photos and videos).
      */
     suspend fun run(
         ids: List<String>,
         mediaCount: Int,
         stopRequested: () -> Boolean,
         onJourney: suspend (String) -> Unit
-    ): Pair<Map<String, Outcome>, String> = withContext(Dispatchers.Main) {
+    ): Run = withContext(Dispatchers.Main) {
         val out = LinkedHashMap<String, Outcome>()
         val act = activity()
         val notShown = notOnScreen(act)
         if (act == null || notShown != null) {
             ids.forEach { out[it] = Outcome(skipped = notShown ?: "Atlas not on screen (no activity)") }
-            return@withContext out to "not started"
+            return@withContext Run(out, "not started")
         }
         val recorder = FrameRecorder(act)
         recorder.attach()
@@ -127,14 +132,15 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
         } finally {
             recorder.detach()
         }
-        val note = try {
-            returnToSettings(act)
+        try {
+            Run(out, returnToSettings(act))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            "could not reopen Settings: " + e.stackTraceToString().lineSequence().first()
+            // The line points to the whole record (class, message, trace, causes), which the report keeps.
+            val record = e.stackTraceToString()
+            Run(out, "could not reopen Settings: ${record.lineSequence().first()} (see Smoothness run record)", record)
         }
-        out to note
     }
 
     private fun notOnScreen(act: Activity?): String? {
@@ -151,8 +157,15 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
                 need(mediaCount, MIN_FLING_ITEMS)
                 val grid = showPictures(act)
                 measure(rec) {
-                    repeat(3) { swipe(grid, from = .8f, to = .2f, vertical = true, durationMs = 120L) }
-                    repeat(3) { swipe(grid, from = .2f, to = .8f, vertical = true, durationMs = 120L) }
+                    // Each throw flings and settles before the next, so the inertial scroll is measured.
+                    repeat(3) {
+                        swipe(grid, from = .8f, to = .2f, vertical = true, durationMs = 120L)
+                        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    }
+                    repeat(3) {
+                        swipe(grid, from = .2f, to = .8f, vertical = true, durationMs = 120L)
+                        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                    }
                 }
             }
             GRID_PINCH -> {
