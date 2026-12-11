@@ -58,6 +58,49 @@ class SameSpotDarkJourneyTest : SameSpotJourney(dark = true, fontScale = 1f)
 @RunWith(AndroidJUnit4::class)
 class SameSpotLargeTextJourneyTest : SameSpotJourney(dark = false, fontScale = 2f)
 
+/**
+ * The production reader on real files in the ordinary suite, where ATLAS does
+ * not hold ACCESS_MEDIA_LOCATION (ViewerGpsRedactionTest asserts that): no
+ * position is read at all, and the raw reason says why.
+ */
+@RunWith(AndroidJUnit4::class)
+class SameSpotExifReaderDeniedTest {
+    @get:Rule val fixtures = SameSpotMediaFixtures()
+
+    @Test fun readerReadsNothingWithoutMediaLocationAccess() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assertTrue("ordinary suite must run without location access", !hasMediaLocationAccess(context))
+        val reader = ExifPhotoLocationReader(context)
+        assertEquals(PhotoLocationRead.Unavailable("ACCESS_MEDIA_LOCATION not granted"),
+            reader.read(fixtures.oiaNow))
+    }
+}
+
+/**
+ * Same reader with the grant, run only in the isolated #1460 location lane
+ * (scripts/ci_android_upgrade_emulator.sh) after its explicit runtime request:
+ * EXIF GPS is located through the original bytes, a photo without GPS is no
+ * place, and 0,0 is never a place.
+ */
+@MediaLocationProbeOnly
+@RunWith(AndroidJUnit4::class)
+class GrantedSameSpotExifReaderTest {
+    @get:Rule val fixtures = SameSpotMediaFixtures()
+
+    @Test fun exifReaderReadsOnlyRealPositions() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assertTrue("isolated lane must hold location access", hasMediaLocationAccess(context))
+        val reader = ExifPhotoLocationReader(context)
+        val located = reader.read(fixtures.oiaNow)
+        assertTrue("$located", located is PhotoLocationRead.Located)
+        located as PhotoLocationRead.Located
+        assertEquals(36.4618, located.coordinate.latitude, 1e-3)
+        assertEquals(25.3753, located.coordinate.longitude, 1e-3)
+        assertEquals(PhotoLocationRead.NoLocation, reader.read(fixtures.castleNow))
+        assertEquals(PhotoLocationRead.NoLocation, reader.read(fixtures.nullIsland))
+    }
+}
+
 abstract class SameSpotJourney(private val dark: Boolean, private val fontScale: Float) {
     private val fixtures = SameSpotMediaFixtures()
     private val compose = createComposeRule()
@@ -189,27 +232,6 @@ abstract class SameSpotJourney(private val dark: Boolean, private val fontScale:
         saveUiEvidence("same-spot-1774-$suffix-no-match.png")
     }
 
-    /**
-     * The production reader on real files: a JPEG with EXIF GPS is located only
-     * through the original bytes (ACCESS_MEDIA_LOCATION), one without GPS is no
-     * place, and 0,0 is never a place.
-     */
-    @Test fun exifReaderReadsOnlyRealPositions() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val reader = ExifPhotoLocationReader(context)
-        if (!hasMediaLocationAccess(context)) {
-            assertTrue(reader.read(fixtures.oiaNow) is PhotoLocationRead.Unavailable)
-            return
-        }
-        val located = reader.read(fixtures.oiaNow)
-        assertTrue("$located", located is PhotoLocationRead.Located)
-        located as PhotoLocationRead.Located
-        assertEquals(36.4618, located.coordinate.latitude, 1e-3)
-        assertEquals(25.3753, located.coordinate.longitude, 1e-3)
-        assertEquals(PhotoLocationRead.NoLocation, reader.read(fixtures.castleNow))
-        assertEquals(PhotoLocationRead.NoLocation, reader.read(fixtures.nullIsland))
-    }
-
     private fun scrollDetailsTo(tag: String) {
         runCatching { compose.onNodeWithTag("atlas-details-content").performScrollToNode(hasTestTag(tag)) }
         compose.waitForIdle()
@@ -224,7 +246,7 @@ abstract class SameSpotJourney(private val dark: Boolean, private val fontScale:
 }
 
 /** Own JPEGs in MediaStore with synthetic EXIF GPS; removed after each test. */
-internal class SameSpotMediaFixtures : TestRule {
+class SameSpotMediaFixtures : TestRule {
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val inserted = mutableListOf<Uri>()
     private val zone = ZoneId.systemDefault()
@@ -238,10 +260,9 @@ internal class SameSpotMediaFixtures : TestRule {
     override fun apply(base: Statement, description: Description): Statement = object : Statement() {
         override fun evaluate() {
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-            for (permission in listOf(Manifest.permission.READ_MEDIA_IMAGES,
-                Manifest.permission.ACCESS_MEDIA_LOCATION)) {
-                runCatching { automation.grantRuntimePermission(context.packageName, permission) }
-            }
+            // Location access is never granted here: the ordinary suite stays denied,
+            // and the isolated #1460 lane owns the only location grant.
+            runCatching { automation.grantRuntimePermission(context.packageName, Manifest.permission.READ_MEDIA_IMAGES) }
             try {
                 val oia = 36.4618 to 25.3753
                 val fjord = 58.9864 to 6.1904
@@ -279,7 +300,7 @@ internal class SameSpotMediaFixtures : TestRule {
                        name: String = "SAMESPOT_${asset.uppercase().replace('-', '_')}.jpg"): MediaRecord {
         val temp = File.createTempFile("same-spot", ".jpg", context.cacheDir)
         try {
-            context.assets.open("same-spot/$asset.jpg").use { input -> temp.outputStream().use { input.copyTo(it) } }
+            InstrumentationRegistry.getInstrumentation().context.assets.open("same-spot/$asset.jpg").use { input -> temp.outputStream().use { input.copyTo(it) } }
             if (gps != null) ExifInterface(temp.absolutePath).apply {
                 setAttribute(ExifInterface.TAG_GPS_LATITUDE, exifDms(gps.first))
                 setAttribute(ExifInterface.TAG_GPS_LATITUDE_REF, if (gps.first >= 0) "N" else "S")
