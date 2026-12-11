@@ -165,6 +165,7 @@ fun GalleryViewer(
     timingProbe: ViewerTimingProbe? = null,
     onEdit: ((MediaRecord) -> Boolean)? = null,
     onAiEdit: ((MediaRecord) -> Unit)? = null,
+    onPrint: ((MediaRecord) -> Unit)? = null,
     // Optional immutable catalogue-scoped return anchor. Keep onBack LAST
     // so all existing GalleryViewer(items, uri) { ... } callers retain meaning.
     onExitSettledUri: ((String) -> Unit)? = null,
@@ -208,7 +209,7 @@ fun GalleryViewer(
     // until the next library refresh brings fresh isFavorite values.
     val favouriteOverrides = remember { mutableStateMapOf<String, Boolean>() }
     key(CatalogSourceKey(items), startUri) {
-        GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onExitSettledUri,
+        GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onPrint, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
@@ -223,6 +224,7 @@ private fun GalleryViewerSnapshot(
     timingProbe: ViewerTimingProbe?,
     onEdit: ((MediaRecord) -> Boolean)?,
     onAiEdit: ((MediaRecord) -> Unit)?,
+    onPrint: ((MediaRecord) -> Unit)?,
     onExitSettledUri: ((String) -> Unit)?,
     faceSearch: ViewerFaceSearch?,
     faceHighlights: Map<String, List<IndexedFaceBox>>,
@@ -1181,12 +1183,16 @@ private fun GalleryViewerSnapshot(
                     Icon(Icons.Outlined.ImageSearch, "Find similar", tint = Color.White)
                 }
                 // AI Edit is inside the viewer overflow, never another permanent pencil.
+                // Printing is an explicit platform handoff from the existing viewer menu;
+                // the overflow must not disappear merely because AI Edit is unavailable.
                 val aiEditShown = onAiEdit != null && !current.isVideo &&
                     PhotoEditorHandoff.eligible(current)
                 // BRAND-V01 (#785): a video shows no More; videos hide from selection.
                 val hideShown = onHideToggle != null && access == ViewerAccess.LIBRARY &&
                     !current.isVideo
-                if (aiEditShown || hideShown) Box {
+                val printShown = onPrint != null && access == ViewerAccess.LIBRARY &&
+                    !current.isVideo
+                if (aiEditShown || hideShown || printShown) Box {
                     IconButton(onClick = { aiEditMenuOpen = true },
                         modifier = Modifier.size(VIEWER_TARGET).testTag("atlas-viewer-more")) {
                         Icon(Icons.Filled.MoreVert, "More photo actions", tint = Color.White)
@@ -1202,7 +1208,7 @@ private fun GalleryViewerSnapshot(
                             text = { Text("AI Edit") },
                             modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
                                 .testTag("atlas-viewer-ai-edit"),
-                            onClick = { aiEditMenuOpen = false; onAiEdit(current) })
+                            onClick = { aiEditMenuOpen = false; onAiEdit?.invoke(current) })
                         // IDS-11 (#478): directly under AI Edit, only for a supported
                         // still image (hidden, never greyed out, until that is known).
                         val swapPort = swapPerson
@@ -1215,6 +1221,12 @@ private fun GalleryViewerSnapshot(
                             modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
                                 .testTag("atlas-viewer-swap-person"),
                             onClick = { aiEditMenuOpen = false; swapPort.open(current) })
+                        if (printShown && onPrint != null)
+                            DropdownMenuItem(
+                                text = { Text("Print") },
+                                modifier = Modifier.heightIn(min = VIEWER_MENU_ROW)
+                                    .testTag("atlas-viewer-print"),
+                                onClick = { aiEditMenuOpen = false; onPrint(current) })
                         if (hideShown && onHideToggle != null) DropdownMenuItem(
                             text = { Text(if (hiddenMode) "Unhide" else "Hide") },
                             modifier = Modifier.heightIn(min = VIEWER_MENU_ROW).testTag(
