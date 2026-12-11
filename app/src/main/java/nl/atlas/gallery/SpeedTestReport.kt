@@ -27,7 +27,9 @@ internal object SpeedTestReport {
         val missed: Int = 0,
         val firstMiss: String? = null,
         /** A smoothness journey's frame numbers (FEEL-1-PHONE #1861) instead of timed rounds. */
-        val frames: FrameStats? = null
+        val frames: FrameStats? = null,
+        /** What the numbers alone don't say about how the step ran. */
+        val note: String? = null
     )
 
     data class Stats(val min: Double, val median: Double, val max: Double)
@@ -72,7 +74,7 @@ internal object SpeedTestReport {
     fun line(r: Result): String {
         val head = "${r.id} · ${r.label}: "
         if (r.skipped != null) return head + "skipped (${r.skipped})"
-        r.frames?.let { return head + FrameStats.line(it) }
+        r.frames?.let { return head + FrameStats.line(it) + (r.note?.let { n -> " · $n" } ?: "") }
         val s = stats(r.roundsMs)
         val body = if (s == null) "no rounds" else buildString {
             append("median ").append(ms(s.median))

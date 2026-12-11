@@ -111,7 +111,7 @@ internal class SpeedTestRunner(
         for (id in ids) {
             val o = run.outcomes[id] ?: continue
             results += SpeedTestReport.Result(id, label.getValue(id), emptyList(),
-                skipped = o.skipped, failed = o.failed, frames = o.stats)
+                skipped = o.skipped, failed = o.failed, frames = o.stats, note = o.note)
         }
         return run
     }

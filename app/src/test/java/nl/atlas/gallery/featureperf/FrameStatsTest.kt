@@ -58,6 +58,13 @@ class FrameStatsTest {
         assertFalse(FrameStats.line(fine).contains("budget"))
     }
 
+    @Test fun aJourneyNoteFollowsItsNumbers() {
+        val s = FrameStats.of(doubleArrayOf(6.0, 7.0), doubleArrayOf(8.3, 8.3))!!
+        val row = SpeedTestReport.line(SpeedTestReport.Result(SpeedTestSteps.FEEL_DETAILS, "Details",
+            emptyList(), frames = s, note = "swipe down left details open; closed with Back"))
+        assertTrue(row, row.endsWith("p99 7.0 ms · swipe down left details open; closed with Back"))
+    }
+
     @Test fun skippedJourneyCarriesItsReason() {
         val row = SpeedTestReport.line(SpeedTestReport.Result(SpeedTestSteps.FEEL_VIEWER_SWIPE,
             SpeedTestSteps.labels.getValue(SpeedTestSteps.FEEL_VIEWER_SWIPE), emptyList(),

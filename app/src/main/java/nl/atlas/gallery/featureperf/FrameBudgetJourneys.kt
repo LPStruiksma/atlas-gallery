@@ -72,7 +72,16 @@ internal object ForegroundActivity {
 internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
 
     /** One journey's outcome: numbers, or why it did not run, or the whole record of what stopped it. */
-    data class Outcome(val stats: FrameStats? = null, val skipped: String? = null, val failed: String? = null)
+    data class Outcome(
+        val stats: FrameStats? = null,
+        val skipped: String? = null,
+        val failed: String? = null,
+        /** Something the numbers alone don't say, e.g. how the journey had to end. */
+        val note: String? = null
+    )
+
+    /** Set by a journey while it runs; read into its [Outcome]. */
+    private var journeyNote: String? = null
 
     /** A journey could not start or finish for a known reason; the reason is the report text. */
     private class Skip(reason: String) : Exception(reason)
@@ -116,7 +125,8 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
                 onJourney(id)
                 out[id] = try {
                     notOnScreen(activity())?.let { throw Skip(it) }
-                    Outcome(stats = journey(id, act, recorder, mediaCount))
+                    journeyNote = null
+                    Outcome(stats = journey(id, act, recorder, mediaCount), note = journeyNote)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (skip: Skip) {
@@ -200,7 +210,14 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
                     swipe(details, from = .2f, to = .9f, vertical = true, durationMs = 250L)
                     // The close animation can take seconds on a slow device: settle first, then look.
                     awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
-                    if (!awaitGone(setOf(TAG_DETAILS, TAG_DETAILS_DRAG), SETTLE_TIMEOUT_MS)) throw Skip("details did not close")
+                    val open = setOf(TAG_DETAILS, TAG_DETAILS_DRAG)
+                    if (!awaitGone(open, SETTLE_TIMEOUT_MS)) {
+                        // Keep the numbers, but say so: a swipe down that leaves details open is itself a finding.
+                        (act as ComponentActivity).onBackPressedDispatcher.onBackPressed()
+                        if (!awaitGone(open, SETTLE_TIMEOUT_MS)) throw Skip("details did not close (swipe down, then Back)")
+                        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                        journeyNote = "swipe down left details open; closed with Back"
+                    }
                 }
             }
             FILMSTRIP -> {
