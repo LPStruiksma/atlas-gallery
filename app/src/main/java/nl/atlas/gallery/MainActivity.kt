@@ -4642,6 +4642,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         returnAuthorized && pendingViewerReturn == null && pendingRatioReturn == null &&
             pendingRatioAnchor == null
     }
+    // A quick Back may skip the settled sharp-decode preparation; after the
+    // requested tile has actually been measured, the committed motion can
+    // expose that same authorized grid without altering gesture readiness.
+    val committedRevealUri = revealTargetUri ?: measuredReturnOrigin?.media?.uri?.takeIf {
+        viewerExitShared && returnAuthorized &&
+            preparation?.measured?.bounds == measuredReturnOrigin?.bounds &&
+            pendingViewerReturn == null && pendingRatioReturn == null &&
+            pendingRatioAnchor == null
+    }
     // DETAILS-TAPS rev 2 / DETAILS-PEOPLE: opening a place from Details. Each
     // check runs at tap time against the live grant and publication, like the
     // viewer itself; a stale tap opens nothing.
@@ -4815,7 +4824,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     it.media.uri == currentUri
             },
             exiting = viewerExitShared,
-            allowUnderlay = revealTargetUri != null,
+            allowUnderlay = committedRevealUri != null,
             exitWithoutUnderlay = returnCommitted && preparation == null,
             returnOrigin = measuredReturnOrigin?.takeIf {
                 returnAuthorized && preparation?.measured?.bounds == it.bounds &&
@@ -4893,7 +4902,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 launchResult != PhotoEditorHandoff.Result.UNAVAILABLE
             },
             onPrepareSettledUri = { uri -> prepareViewerReturn(uri) },
-            returnRevealUri = revealTargetUri,
+            returnRevealUri = committedRevealUri,
             onCommitGestureFrame = { uri, frame ->
                 if (!returnCommitted && !viewerExitShared) committedGestureFrame = uri to frame
             },
