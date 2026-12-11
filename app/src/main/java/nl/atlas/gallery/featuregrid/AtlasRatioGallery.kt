@@ -63,6 +63,8 @@ import androidx.compose.runtime.derivedStateOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import nl.atlas.gallery.LocalGalleryPublicationEpoch
+import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
@@ -156,6 +158,8 @@ fun AtlasRatioGallery(
     var dayCross by remember { mutableStateOf<DayCrossPinch?>(null) }
     val dayCrossPos = remember { mutableFloatStateOf(0f) }
     var dayCommit by remember { mutableStateOf<DayCrossCommit?>(null) }
+    // The plan whose neighbour day stops' tiles are warm (null while busy or warming).
+    var dayNeighboursWarmedFor by remember { mutableStateOf<Any?>(null) }
     val crossContext = LocalContext.current
     val reduceMotion = remember(crossContext) {
         nl.atlas.gallery.featuredesign.AtlasMotion.animationsDisabled(crossContext)
@@ -549,11 +553,39 @@ fun AtlasRatioGallery(
             val dayNeighboursPlanned = dayMode && listOf(currentStop.ordinal - 1, currentStop.ordinal + 1)
                 .mapNotNull { GalleryZoomStop.entries.getOrNull(it) }.filter { it.isDayStop() }
                 .all { dayPlans[it] != null }
+            // #1912 (Codex on #1914): once the neighbouring day stops are planned
+            // and the rows are idle, warm the photos a pinch to either would
+            // show from the top, middle or bottom of the screen, so the entering
+            // layer draws cached tiles. A scroll or pinch cancels it at once.
+            val warmEpoch = LocalGalleryPublicationEpoch.current
+            LaunchedEffect(ready, dayNeighboursPlanned, warmEpoch, currentStop) {
+                dayNeighboursWarmedFor = null
+                if (!dayNeighboursPlanned || !ThumbnailPipeline.enabled || warmEpoch < 0L) return@LaunchedEffect
+                snapshotFlow { state.isScrollInProgress || dayCross != null }.collectLatest { busy ->
+                    dayNeighboursWarmedFor = null
+                    if (busy) return@collectLatest
+                    val top = liveScrollTop()
+                    val shown = ready.dayCrossVisibleCells(top, heightPx).filter { !it.header }
+                    if (shown.isEmpty()) return@collectLatest
+                    val anchors = listOf(shown.first(), shown[shown.size / 2], shown.last())
+                        .distinct().map { it.slotIndex to (it.top + it.height / 2f) }
+                    val livePixels = shown.map { gridPreviewRequestPixels(it.width, it.height) }
+                        .distinct().toIntArray()
+                    val targets = LinkedHashMap<Int, Int>()
+                    for (ordinal in listOf(currentStop.ordinal + 1, currentStop.ordinal - 1)) {
+                        val stop = GalleryZoomStop.entries.getOrNull(ordinal)?.takeIf { it.isDayStop() } ?: continue
+                        dayPlans[stop]?.dayCrossWarmTargets(anchors)?.forEach { (i, px) -> targets.putIfAbsent(i, px) }
+                    }
+                    warmMediaTiles(crossContext, items, warmEpoch, targets, livePixels, "#1912 day")
+                    dayNeighboursWarmedFor = ready
+                }
+            }
             val zoomOutModifier = if (onCompactGridRequested == null) Modifier else
                 Modifier.semantics {
                     if (dayMode) stateDescription = dayStopDescription(currentStop)
                     // Test hook (#1912 evidence): the day stops a pinch from here enters are planned.
                     if (dayMode) crossNeighboursPlanned = dayNeighboursPlanned
+                    if (dayMode) crossNeighboursWarmed = dayNeighboursPlanned && dayNeighboursWarmedFor === ready
                     customActions = buildList {
                         // Day stops: the square grid is the 7-column stop after MEDIUM.
                         val square = if (dayMode) GalleryZoomStop.SMALL else GalleryZoomStop.LARGE

@@ -114,7 +114,10 @@ class DayCrossFlowEvidenceTest {
             val node = compose.onAllNodes(SemanticsMatcher.expectValue(
                 SemanticsProperties.StateDescription, dayStopDescription(expected)))
                 .fetchSemanticsNodes().firstOrNull() ?: return@waitUntil false
-            if (node.config.getOrNull(CrossNeighboursPlanned) == true) true
+            // Planned, and the tiles a pinch would show are warm (Codex on #1914).
+            val warm = node.config.getOrNull(CrossNeighboursWarmed) == true ||
+                !nl.atlas.gallery.featuremedia.ThumbnailPipeline.enabled
+            if (node.config.getOrNull(CrossNeighboursPlanned) == true && warm) true
             else { compose.advanceVirtualTime(200L); false }
         }
         compose.waitForIdle()

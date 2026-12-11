@@ -132,3 +132,21 @@ internal fun dayCrossOvershootScale(position: Float): Float {
     }
     return Math.pow(CROSS_STOP_ZOOM.toDouble(), (-beyond).toDouble()).toFloat()
 }
+
+/**
+ * #1912 (Codex on #1914): the tiles a pinch to this day stop would draw when
+ * it starts on any of [anchors] (media index to its centre y on screen now),
+ * as media index to the request size of its cell here. The idle warm puts
+ * these in the memory cache, so the entering layer is never blank cells.
+ */
+internal fun RatioLayout.dayCrossWarmTargets(anchors: List<Pair<Int, Float>>): Map<Int, Int> {
+    val out = LinkedHashMap<Int, Int>()
+    for ((mediaIndex, centreY) in anchors) {
+        val ghost = dayCrossGhost(mediaIndex, 0.5f, centreY) ?: continue
+        for (cell in ghost.cells) {
+            if (cell.header || cell.slotIndex in out) continue
+            out[cell.slotIndex] = gridPreviewRequestPixels(cell.width, cell.height)
+        }
+    }
+    return out
+}

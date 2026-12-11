@@ -127,4 +127,21 @@ class DayCrossGeometryTest {
         assertEquals(900, sizes.first())
         assertTrue(sizes.toList().zipWithNext().all { (a, b) -> a > b })
     }
+
+    @Test
+    fun warmTargetsCoverEveryTileTheEnteringLayerDrawsAtItsOwnSize() {
+        val plan = plan(GalleryZoomStop.MEDIUM)
+        val anchors = listOf(10 to 200f, 40 to 900f)
+        val targets = plan.dayCrossWarmTargets(anchors)
+        for ((index, y) in anchors) {
+            val ghost = plan.dayCrossGhost(index, 0.5f, y)
+            assertNotNull(ghost)
+            for (cell in ghost!!.cells.filter { !it.header }) {
+                assertEquals(gridPreviewRequestPixels(cell.width, cell.height), targets[cell.slotIndex])
+            }
+        }
+        assertTrue(targets.keys.all { it in 0 until plan.mediaCount })
+        assertTrue(plan.dayCrossWarmTargets(emptyList()).isEmpty())
+        assertTrue(plan.dayCrossWarmTargets(listOf(-1 to 0f)).isEmpty())
+    }
 }
