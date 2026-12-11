@@ -44,6 +44,16 @@ def main():
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args()
     pins = json.loads(a.model_pins.read_text())
+    revision = pins.get("revision")
+    if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError(f"Invalid pinned model revision: {revision!r}")
+    expected_files = pins.get("files")
+    if not isinstance(expected_files, dict) or set(expected_files) != set(MODEL_FILES):
+        raise ValueError(f"Invalid model pin file set: {expected_files!r}")
+    for name in MODEL_FILES:
+        digest = expected_files[name]
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError(f"Invalid model SHA-256 pin for {name}: {digest!r}")
     actual = {name: sha256_file(a.model / name) for name in MODEL_FILES}
     if actual != pins["files"]:
         raise ValueError(f"Model identity mismatch: expected {pins['files']}, got {actual}")
