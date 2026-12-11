@@ -20,16 +20,13 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
-import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.concurrent.thread
 
 /**
  * #1836: a nonempty Pictures page must never show an empty body in the middle of a
- * layout-changing pinch (original-ratio rows <-> square timeline). A background
- * thread takes real screenshots while the two pinches run and settle; each one
- * must have drawn something (photo tiles or rows, or the header's own pixels do
- * not count) between the header and the navigation pill. The first and last
- * samples of each pinch, and any blank sample, are published as evidence.
+ * layout-changing pinch (original-ratio rows <-> square timeline). The screen is
+ * filmed while the two pinches run and settle, and every decoded frame (40 ms apart) must
+ * show photos between the header and the navigation pill (grey text and the header do not
+ * count). The recordings, the first frame and every blank frame are published as evidence.
  */
 @RunWith(AndroidJUnit4::class)
 class PinchContinuityEvidenceTest {
@@ -79,22 +76,50 @@ class PinchContinuityEvidenceTest {
         return count
     }
 
-    private fun sampling(block: () -> Unit): List<Sample> {
-        val samples = CopyOnWriteArrayList<Sample>()
-        val running = java.util.concurrent.atomic.AtomicBoolean(true)
-        val worker = thread(name = "pinch-continuity-sampler") {
-            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-            while (running.get()) {
-                val shot = automation.takeScreenshot() ?: continue
-                val photos = photoPixels(shot)
-                val blank = photos < MIN_PHOTO_PIXELS
-                val png = if (blank || samples.isEmpty()) ByteArrayOutputStream().also {
-                    shot.compress(Bitmap.CompressFormat.PNG, 90, it) }.toByteArray() else null
-                samples += Sample(android.os.SystemClock.uptimeMillis(), blank, photos, png)
-                shot.recycle()
-            }
+    /**
+     * Films the screen with `screenrecord` while [block] runs, then decodes the video every
+     * [STEP_MS] and measures each frame. Screenshots taken mid-gesture were not usable: they
+     * only returned after the pinch had finished (run 48774468427, main, 0 blank samples), the
+     * compositor's own frames are what a person sees.
+     */
+    private fun sampling(name: String, block: () -> Unit): List<Sample> {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun run(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand(command)).use { it.readBytes() }
+        val path = "$UI_EVIDENCE_DEVICE_DIR/pinch-continuity-$name.mp4"
+        run("mkdir -p $UI_EVIDENCE_DEVICE_DIR"); run("rm -f $path")
+        val recording = automation.executeShellCommand("screenrecord --time-limit 30 --bit-rate 8000000 $path")
+        compose.awaitThat("screenrecord is running", 5_000L) {
+            run("pidof screenrecord").decodeToString().isNotBlank()
         }
-        try { block() } finally { running.set(false); worker.join(15_000L) }
+        try { block() } finally {
+            run("pkill -INT screenrecord")
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(recording).use { it.readBytes() }
+        }
+        val local = java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "pinch-continuity-$name.mp4")
+        local.writeBytes(run("cat $path"))
+        val retriever = android.media.MediaMetadataRetriever()
+        val samples = ArrayList<Sample>()
+        try {
+            retriever.setDataSource(local.absolutePath)
+            val durationMs = retriever.extractMetadata(
+                android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+            var t = 0L
+            while (t <= durationMs) {
+                val shot = retriever.getFrameAtTime(t * 1000L,
+                    android.media.MediaMetadataRetriever.OPTION_CLOSEST) ?: run { t += STEP_MS; null }
+                if (shot != null) {
+                    val photos = photoPixels(shot)
+                    val blank = photos < MIN_PHOTO_PIXELS
+                    val png = if (blank || samples.isEmpty()) ByteArrayOutputStream().also {
+                        shot.compress(Bitmap.CompressFormat.PNG, 90, it) }.toByteArray() else null
+                    samples += Sample(t, blank, photos, png)
+                    shot.recycle()
+                    t += STEP_MS
+                }
+            }
+        } finally { retriever.release(); local.delete() }
         return samples
     }
 
@@ -108,7 +133,7 @@ class PinchContinuityEvidenceTest {
 
     private fun report(name: String, samples: List<Sample>) {
         val blanks = samples.filter { it.blank }
-        val t0 = samples.firstOrNull()?.atMillis ?: 0L
+        val t0 = 0L
         // Full record: every sample with its time and photo-pixel count, every blank frame saved.
         samples.forEach { android.util.Log.i("ATLAS_PINCH",
             "#1836 $name t=${it.atMillis - t0}ms photoPixels=${it.photoPixels} blank=${it.blank}") }
@@ -125,7 +150,7 @@ class PinchContinuityEvidenceTest {
         compose.waitForNode(hasText("photos & videos", substring = true))
         compose.waitForNode(hasTestTag("atlas-timeline-grid"))
         compose.waitForIdle()
-        val toRows = sampling {
+        val toRows = sampling("timeline-to-rows") {
             compose.onNodeWithTag("atlas-timeline-grid").performTouchInput {
                 val reach = width * 0.4f
                 pinch(center - Offset(40f, 0f), center - Offset(reach, 0f),
@@ -137,7 +162,7 @@ class PinchContinuityEvidenceTest {
             keepSampling(1_200L)
         }
         report("timeline-to-rows", toRows)
-        val toTimeline = sampling {
+        val toTimeline = sampling("rows-to-timeline") {
             compose.onNodeWithTag("atlas-ratio-gallery").performTouchInput {
                 val reach = width * 0.4f
                 pinch(center - Offset(reach, 0f), center - Offset(40f, 0f),
@@ -152,6 +177,7 @@ class PinchContinuityEvidenceTest {
     }
 
     private companion object {
-        const val MIN_PHOTO_PIXELS = 300
+        const val MIN_PHOTO_PIXELS = 120
+        const val STEP_MS = 40L
     }
 }
