@@ -34,41 +34,20 @@ def classify(parent: str, head: str) -> tuple[bool, list[str], str]:
 
 
 def failed_methods(results: Path) -> set[str]:
-    """Fail closed unless the previous run contains all four distinct shards.
+    """Select all previous failures, refusing incomplete/duplicate shard XML.
 
     This selector is only a prerequisite for a trusted carry: the workflow must
     separately verify the complete discovery and test-identity union.
     """
+    validate_previous_result_roots(results)
     selectors: set[str] = set()
-    actual_shards = {p.name for p in results.iterdir() if p.is_dir()}
-    expected_shards = {f"shard-{index}" for index in range(4)}
-    if actual_shards != expected_shards:
-        raise ValueError(f"missing or unexpected prior shards: expected {sorted(expected_shards)}, found {sorted(actual_shards)}")
-    identities: Counter[tuple[str, str]] = Counter()
-    for shard in sorted(expected_shards):
-        files = sorted((results / shard).rglob("TEST-*.xml"))
-        if not files:
-            raise ValueError(f"missing previous shard JUnit XML: {shard}")
-        for path in files:
-            try:
-                root = ET.parse(path).getroot()
-            except (ET.ParseError, OSError) as exc:
-                raise ValueError(f"cannot read {path}: {exc}") from exc
-            if root.tag not in {"testsuite", "testsuites"}:
-                raise ValueError(f"unexpected previous shard JUnit root in {path}: {root.tag!r}")
-            for case in root.iter("testcase"):
-                cls, method = case.get("classname", ""), case.get("name", "")
-                if not cls or not method or any(c.isspace() or c in ",#" for c in cls + method):
-                    raise ValueError(f"ambiguous test method in {path}: {cls!r}#{method!r}")
-                identity = (cls, method)
-                identities[identity] += 1
-                if identities[identity] != 1:
-                    raise ValueError(f"duplicate previous shard test identity: {cls}#{method} in {path}")
-                if any(child.tag.rsplit("}", 1)[-1] in {"failure", "error"} for child in case):
-                    selectors.add(f"{cls}#{method}")
-    if not identities:
-        raise ValueError("empty previous shard JUnit XML")
+    for path in sorted(results.rglob("TEST-*.xml")):
+        root = ET.parse(path).getroot()
+        for case in root.iter("testcase"):
+            if any(child.tag.rsplit("}", 1)[-1] in {"failure", "error"} for child in case):
+                selectors.add(f'{case.attrib["classname"]}#{case.attrib["name"]}')
     return selectors
+
 
 def validate_previous_result_roots(results: Path) -> dict[str, set[tuple[str, str]]]:
     """Fail closed on incomplete or duplicate identities across four previous shards.
