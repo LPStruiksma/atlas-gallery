@@ -181,6 +181,14 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
     private fun openPersonPage() {
         // The person page is not guaranteed to preserve its viewer across a
         // MediaStore inventory refresh. Start from the stable Pictures route.
+        // A person layer sits on top of the photo viewer, which hides the
+        // bottom navigation. Dismiss overlays before selecting Pictures again.
+        repeat(5) {
+            if (compose.exists(hasTestTag("atlas-nav-photos"))) return@repeat
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+        }
+        shown("Pictures navigation after closing viewer layers", hasTestTag("atlas-nav-photos"))
         compose.tap(hasTestTag("atlas-nav-photos"))
         val first = ids.first()
         shown("fixture in Pictures", hasTestTag("atlas-timeline-media-$first"))
