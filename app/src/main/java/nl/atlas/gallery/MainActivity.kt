@@ -5984,6 +5984,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 )
                             }
                         } else if (shownScreen == 1) {
+                            // #1836: a held timeline keeps the header it was drawn with.
+                            val hostHeaderScrolls = headerScrollsWithGrid
+                            @Suppress("NAME_SHADOWING")
+                            val headerScrollsWithGrid = hostHeaderScrolls || leaving
                             // The timeline's own publication key fences stale
                             // plans. Keep this composable mounted across deltas
                             // so it can preserve the visible media scroll anchor.
@@ -6020,7 +6024,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                             readGalleryMediaGrant(context) == grants
                                     }) else null,
                                     onDisplayedSlots = { timelineDisplayed = it },
-                                    header = if (headerScrollsWithGrid || leaving) ({
+                                    header = if (headerScrollsWithGrid) ({
                                         Box(Modifier.fillMaxWidth().background(DeepBg)) {
                                             val selecting = batchSelection
                                             // #556: the selection top bar takes the header's place.
