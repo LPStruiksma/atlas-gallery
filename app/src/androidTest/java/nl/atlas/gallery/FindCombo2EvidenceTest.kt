@@ -33,9 +33,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -135,11 +134,11 @@ class FindCombo2EvidenceTest {
         }
         // Dutch season, keyboard up: one Date row above the results.
         compose.typeText(hasTestTag("atlas-scoped-search-field"), "zomer 2023", KeyboardAfter.Shown)
-        waitFor("atlas-scoped-date-suggestion")
+        compose.waitForNode(hasTestTag("atlas-scoped-date-suggestion"), 30_000L, useUnmergedTree = true)
         compose.waitForIdle()
         saveUiEvidence("find-combo-1919-date-suggestion.png")
         compose.tap(hasTestTag("atlas-scoped-date-suggestion"))
-        waitFor("atlas-scoped-date-chip")
+        compose.waitForNode(hasTestTag("atlas-scoped-date-chip"), 30_000L, useUnmergedTree = true)
         compose.runOnIdle {
             assertEquals("", text)
             assertEquals((1L..12L).toList(), scopedMediaMatches(photos, photos, people, "", facets = facets).map { it.id })
@@ -153,7 +152,7 @@ class FindCombo2EvidenceTest {
         compose.runOnIdle {
             facets = facets.copy(confirmedPersonIds = setOf(1L, 2L))
         }
-        waitFor("atlas-people-mode")
+        compose.waitForNode(hasTestTag("atlas-people-mode"), 30_000L, useUnmergedTree = true)
         fun count() = compose.runOnIdle { scopedMediaMatches(photos, photos, people, text, facets = facets).size }
         val together = count()
         compose.waitForIdle()
@@ -177,7 +176,8 @@ class FindCombo2EvidenceTest {
 
         // No matches: honest empty line, chips still removable.
         compose.typeText(hasTestTag("atlas-scoped-search-field"), "zzzz", KeyboardAfter.Hidden)
-        compose.waitUntil(10_000L) { count() == 0 }
+        compose.waitForNode(hasText("No matches here"), 30_000L)
+        assertEquals(0, count())
         compose.runOnIdle { clearInputFocus?.invoke() }
         compose.waitForIdle()
         saveUiEvidence("find-combo-1919-no-matches.png")
@@ -219,13 +219,13 @@ class FindCombo2EvidenceTest {
                 }
             }
         }
-        waitFor("atlas-people-mode")
+        compose.waitForNode(hasTestTag("atlas-people-mode"), 30_000L, useUnmergedTree = true)
         compose.typeText(hasTestTag("atlas-search-field"), "summer 2023", KeyboardAfter.Shown)
-        waitFor("atlas-search-date-suggestion")
+        compose.waitForNode(hasTestTag("atlas-search-date-suggestion"), 30_000L, useUnmergedTree = true)
         compose.waitForIdle()
         saveUiEvidence("find-combo-1919-global-date-suggestion.png")
         compose.tap(hasTestTag("atlas-search-date-suggestion"))
-        waitFor("atlas-search-date-chip")
+        compose.waitForNode(hasTestTag("atlas-search-date-chip"), 30_000L, useUnmergedTree = true)
         compose.runOnIdle { assertEquals("", filters.text) }
         compose.hideKeyboard()
         compose.tap(hasTestTag("atlas-people-mode-either"))
@@ -236,18 +236,6 @@ class FindCombo2EvidenceTest {
         }
         compose.waitForIdle()
         saveUiEvidence("find-combo-1919-global-either.png")
-    }
-
-    private fun waitFor(tag: String) {
-        try {
-            compose.waitUntil(30_000L) {
-                compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty()
-            }
-        } catch (e: Throwable) {
-            val tree = runCatching { compose.onRoot().printToString() }.getOrDefault("?")
-            throw AssertionError("Timed out waiting for $tag. Screen:\n$tree", e)
-        }
     }
 }
 
