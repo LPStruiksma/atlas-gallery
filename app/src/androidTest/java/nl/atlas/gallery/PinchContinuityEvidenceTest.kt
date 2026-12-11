@@ -132,11 +132,16 @@ class PinchContinuityEvidenceTest {
     }
 
     private fun report(name: String, samples: List<Sample>) {
-        val blanks = samples.filter { it.blank }
+        // A lone dipped sample is one video frame (a year mosaic whose tiles are still popping in
+        // can dip under the threshold for one 40 ms step); the bug this guards showed an empty
+        // body for several consecutive samples (main: 40 and 80 ms, run 48788856737).
+        val blanks = samples.filterIndexed { i, s ->
+            s.blank && (samples.getOrNull(i - 1)?.blank == true || samples.getOrNull(i + 1)?.blank == true)
+        }
         val t0 = 0L
         // Full record: every sample with its time and photo-pixel count, every blank frame saved.
         samples.forEach { android.util.Log.i("ATLAS_PINCH",
-            "#1836 $name t=${it.atMillis - t0}ms photoPixels=${it.photoPixels} blank=${it.blank}") }
+            "#1836 $name t=${it.atMillis - t0}ms photoPixels=${it.photoPixels} blank=${it.blank} counted=${it in blanks}") }
         // Rendered proof: EVIDENCE_FRAMES evenly spaced frames of the film (declared in
         // scripts/ui-evidence.d/1836-pinch-continuity.txt), then every blank frame.
         for (i in 0 until EVIDENCE_FRAMES) {
