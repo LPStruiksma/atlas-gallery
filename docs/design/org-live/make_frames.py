@@ -40,15 +40,20 @@ THEMES = {
                  field="#16182A", off="#4A4E66"),
 }
 
-# name: (picsum id, aspect of the file, focus x, focus y)
+# name: (picsum id, aspect of the file, focus x, focus y[, source file, zoom])
+# One look per person on every frame (craft bar K2): Daan = the dark-haired man in a dark jacket seen
+# from behind (Picsum 883, 447, 473, 661); Mila = the long-haired blonde woman (777, 778, 646).
+# "-close" entries are tighter crops of the same photo (a second shot of the same moment).
 PHOTOS = {
-    "daan-scarf": (1005, 1.5, .52, .32), "daan-lake": (447, 1.4989, .45, .6), "daan-mist": (473, 1.4989, .45, .45),
-    "daan-dusk": (661, 1.4989, .55, .6), "daan-reflect": (883, 1.5, .55, .5), "daan-bo": (1012, 1.5054, .75, .5),
-    "daan-child-beach": (1001, 1.4989, .78, .55), "daan-swim": (1009, .666, .5, .7),
-    "mila": (64, 1.4989, .46, .38), "mila-lake": (777, 1.5, .45, .5), "mila-sun": (778, 1.4989, .5, .5),
-    "mila-field": (646, 1.4989, .5, .45), "mila-canoe": (1011, 1.4989, .5, .5), "together-pier": (596, 1.5054, .5, .5),
-    "mumdad": (129, 1.5086, .52, .55), "bo": (237, 1.6706, .5, .4), "sanne": (65, 1.5054, .4, .45),
-    "joris": (338, 1.4989, .58, .6), "santorini": (49, 1.6166, .5, .5), "garda": (128, 1.4989, .5, .5),
+    "daan": (883, 1.5, .5, .42), "daan-face": (883, 1.5, .49, .38, "daan", 3.2),
+    "daan-lake": (447, 1.4989, .47, .55), "daan-lake-close": (447, 1.4989, .475, .52, "daan-lake", 2.6),
+    "daan-mist": (473, 1.4989, .4, .4), "daan-mist-v": (473, 1.4989, .4, .4, "daan-mist", 1.0), "daan-dusk": (661, 1.4989, .58, .62),
+    "daan-dusk-close": (661, 1.4989, .575, .55, "daan-dusk", 2.2),
+    "mila-lake": (777, 1.5, .45, .5), "mila-face": (777, 1.5, .6, .3, "mila-lake", 2.6),
+    "mila-lake-close": (777, 1.5, .6, .5, "mila-lake", 1.8),
+    "mila-sun": (778, 1.4989, .5, .5), "mila-field": (646, 1.4989, .5, .45),
+    "mumdad": (129, 1.5086, .52, .55), "bo": (237, 1.6706, .45, .42), "sanne": (65, 1.5054, .4, .45),
+    "santorini": (49, 1.6166, .5, .5), "garda": (128, 1.4989, .5, .5),
     "s-fjord": (1015, 1.5, .5, .5), "s-canyon": (1016, 1.4989, .5, .5), "s-falls": (1039, 1.4989, .3, .5),
     "s-valley": (1043, 1.4989, .5, .5), "s-river": (1044, 1.7766, .5, .5), "s-hills": (1018, 1.3333, .5, .5),
     "s-cliff": (849, 1.3333, .5, .5), "s-coast": (851, 1.6588, .5, .5), "s-bay": (10, 1.4989, .5, .5),
@@ -57,15 +62,15 @@ PHOTOS = {
     "s-waves": (640, 1.4989, .5, .5),
 }
 
-# Album "Daan at the sea": rule Daan + Beach or sea. 37 matches + 1 pinned = 38 photos.
-DAAN_SEA = [("daan-dusk", 1.5), ("daan-swim", .666), ("daan-lake", 1.5), ("daan-bo", 1.2), ("daan-mist", .8),
-            ("daan-child-beach", 1.5), ("daan-reflect", 1.0), ("s-shore", 1.5)]
-DAAN_ALL = [("daan-lake", 1.5), ("daan-bo", 1.5), ("daan-swim", .666), ("daan-mist", .8), ("daan-dusk", 1.5),
-            ("daan-reflect", 1.0)]
+# Album "Daan by the water": rule Daan + Water. 37 matches + 1 pinned (Bo, added by hand) = 38 photos.
+DAAN_SEA = [("daan-lake", 1.5), ("daan-mist-v", .75), ("daan-dusk", 1.5), ("bo", 1.2), ("daan-lake-close", .8),
+            ("daan-dusk-close", 1.0), ("daan-mist", 1.5), ("daan-face", 1.0)]
+DAAN_ALL = [("daan-lake", 1.5), ("daan-mist-v", .75), ("daan-dusk", 1.5), ("daan-lake-close", .8),
+            ("daan-dusk-close", 1.0), ("daan-mist", 1.5)]
 SUMMER = [("s-river", 1.7766), ("s-falls", .75), ("s-cliff", 1.3333), ("s-valley", 1.5), ("s-coast", 1.6588),
           ("s-hills", 1.3333), ("s-steps", 1.0), ("s-arches", 1.5), ("garda", 1.5), ("s-sand", .75)]
-COAST = [("mila-lake", 1.5), ("daan-dusk", 1.0), ("mila-canoe", .8), ("daan-lake", 1.5), ("together-pier", 1.5),
-         ("daan-mist", .75), ("mila-sun", 1.5)]
+COAST = [("daan-lake", 1.5), ("mila-lake-close", .8), ("daan-dusk", 1.5), ("daan-mist-v", .75), ("mila-face", 1.0),
+         ("daan-lake-close", 1.0), ("daan-dusk-close", 1.5)]
 
 
 # ---------------------------------------------------------------- helpers
@@ -127,16 +132,20 @@ def uid(p):
 
 def photo(name, x, y, w, h, r=4):
     """Photo cropped to (w, h) around its focus point, never stretched."""
-    _, a, fx, fy = PHOTOS[name]
+    p = PHOTOS[name]
+    _, a, fx, fy = p[:4]
+    src = p[4] if len(p) > 4 else name
+    zoom = p[5] if len(p) > 5 else 1.0
     if w / h > a:
         iw, ih = w, w / a
     else:
         iw, ih = h * a, h
+    iw, ih = iw * zoom, ih * zoom
     ix = min(x, max(x + w - iw, x + w / 2 - fx * iw))
     iy = min(y, max(y + h - ih, y + h / 2 - fy * ih))
     cid = uid("c")
     return (f'<clipPath id="{cid}"><rect x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="{h:.2f}" rx="{r}"/></clipPath>'
-            f'<image clip-path="url(#{cid})" href="{PH}/{name}.jpg" x="{ix:.2f}" y="{iy:.2f}" width="{iw:.2f}" '
+            f'<image clip-path="url(#{cid})" href="{PH}/{src}.jpg" x="{ix:.2f}" y="{iy:.2f}" width="{iw:.2f}" '
             f'height="{ih:.2f}" preserveAspectRatio="none"/>')
 
 
@@ -538,7 +547,7 @@ def albums_home(t, fs, m, after=False, menu=False):
     o.append(bar)
     albums = list(ALBUMS)
     if after:
-        albums = [("Daan at the sea", "daan-scarf", "38 photos", True)] + albums
+        albums = [("Daan by the water", "daan", "38 photos", True)] + albums
     h, y = headline(t, fs, "Albums", f"{len(albums)} albums", y=y + 4)
     o.append(h)
     sfs = sz(18, fs)
@@ -559,7 +568,13 @@ def albums_home(t, fs, m, after=False, menu=False):
         if i and i % cols == 0:
             y += row_h(albums[i - cols:i])
         o.append(photo(ph, cx, y, cw, cw, r=4))
-        lines = wrap(name, tfs, cw - 2, weight=600)[: 2 if fs > 1 else 1]
+        lines = wrap(name, tfs, cw - 2, weight=600)
+        if fs == 1 and len(lines) > 1:   # live card: one line, cut at the card width with an ellipsis (A3)
+            cut = name
+            while tw(cut + "…", tfs, weight=600) > cw - 4:
+                cut = cut[:-1]
+            lines = [cut.rstrip() + "…"]
+        lines = lines[:2]
         for k, ln in enumerate(lines):
             o.append(text(cx + 2, y + cw + 8 + tfs + k * tfs * 1.3, ln, tfs, t["ink"], 600))
         ly = y + cw + 8 + tfs + (len(lines) - 1) * tfs * 1.3 + cfs * 1.45
@@ -615,7 +630,7 @@ def new_album_sheet(t, fs, m):
     y += hfs * 1.15 + 16
     o.append(f'<rect x="{SIDE}" y="{y}" width="{CW}" height="56" rx="12" fill="{t["field"]}"/>')
     o.append(f'<rect x="{SIDE}" y="{y+54}" width="{CW}" height="2" rx="1" fill="{t["fill"]}"/>')
-    nm = "Daan at the sea"
+    nm = "Daan by the water"
     o.append(text(SIDE + 16, y + 34, nm, sz(16, fs), t["ink"], 500))
     cx = SIDE + 16 + tw(nm, sz(16, fs), weight=500) + 2
     o.append(f'<rect x="{cx:.2f}" y="{y+18}" width="1.6" height="22" fill="{t["fill"]}"/>')
@@ -704,8 +719,8 @@ def album_page(t, fs, m, title, count, rules, items, *, draft=False, save="on", 
     return "".join(o), slab_top, y, boxes
 
 
-R_DAAN = {"label": "Daan", "avatar": "daan-scarf"}
-R_SEA = {"label": "Beach or sea"}
+R_DAAN = {"label": "Daan", "avatar": "daan-face"}
+R_SEA = {"label": "Water"}
 R_ADD = {"label": "Rule", "kind": "add"}
 
 
@@ -753,15 +768,16 @@ def rule_sheet(t, fs, m, mode="choose", page=None):
     if mode == "choose":
         o.append(text(SIDE, y + lf, "People · recently used", lf, t["ink2"], 600))
         y += lf + 12
-        ppl = [("Daan", "daan-scarf"), ("Mila", "mila"), ("Mum and Dad", "mumdad"), ("Bo", "bo"), ("Sanne", "sanne")]
+        ppl = [("Daan", "daan-face"), ("Mila", "mila-face"), ("Mum and Dad", "mumdad"), ("Bo", "bo"), ("Sanne", "sanne")]
         pw = 62 if fs == 1 else 76
         n_fit = int((CW + 10) // (pw + 10))
         for k, (nm, ph) in enumerate(ppl[:n_fit - 1] if n_fit <= len(ppl) else ppl):
             px = SIDE + k * (pw + 10)
             o.append(photo(ph, px, y, pw, pw, r=4))
-            for j, ln in enumerate(wrap(nm, sz(13, fs), pw + 6, weight=600)[:2]):
+            nl_ = wrap(nm, sz(13, fs), pw + 6, weight=600)[:2]
+            for j, ln in enumerate(nl_):
                 o.append(text(px + pw / 2, y + pw + 6 + sz(13, fs) + j * sz(13, fs) * 1.25, ln, sz(13, fs), t["ink"], 600, anchor="middle"))
-            m.target(px - 2, y, pw + 4, pw + 8 + sz(13, fs) * 1.25 * (2 if " " in nm and fs > 1 else 1), 3 if k == 0 else None)
+            m.target(px - 2, y, pw + 4, pw + 10 + sz(13, fs) * 1.25 * len(nl_), 3 if k == 0 else None)
         # More people
         px = SIDE + min(n_fit - 1, len(ppl)) * (pw + 10) if n_fit <= len(ppl) else None
         if px is not None and px + pw <= W - SIDE + 2:
@@ -778,11 +794,11 @@ def rule_sheet(t, fs, m, mode="choose", page=None):
         y += 18
         o.append(text(SIDE, y + lf, "Places and things", lf, t["ink2"], 600))
         y += lf + 10
-        ch, y = chips(t, fs, [{"label": "Beach or sea"}, {"label": "Mountains"}, {"label": "Santorini"},
+        ch, y = chips(t, fs, [{"label": "Water"}, {"label": "Mountains"}, {"label": "Santorini"},
                               {"label": "Videos"}], y, m, ns=[6])
         o.append(ch)
     elif mode == "search":
-        res = [("Daan", "daan-scarf", "Person · 862 photos"), ("Daan and Mila", "together-pier", "People group · 214 photos"),
+        res = [("Daan", "daan-face", "Person · 862 photos"), ("Daan and Mila", "mila-face", "People group · 214 photos"),
                ("Dam Square", "s-steps", "Place · 41 photos"), ("Dates in 2026", None, "Date")]
         ry = y
         for k, (nm, ph, sub) in enumerate(res):
@@ -808,7 +824,7 @@ def rule_sheet(t, fs, m, mode="choose", page=None):
     else:  # edit
         o.append(text(SIDE, y + lf, "People", lf, t["ink2"], 600))
         y += lf + 10
-        ch, y = chips(t, fs, [{"label": "Daan", "avatar": "daan-scarf"}, {"label": "Mila", "avatar": "mila"},
+        ch, y = chips(t, fs, [{"label": "Daan", "avatar": "daan-face"}, {"label": "Mila", "avatar": "mila-face"},
                               {"label": "Person", "kind": "add"}], y, m, ns=[None, 2])
         o.append(ch)
         y += 10
@@ -823,7 +839,7 @@ def rule_sheet(t, fs, m, mode="choose", page=None):
         y += sh_ + 20
         o.append(text(SIDE, y + lf, "Places and things", lf, t["ink2"], 600))
         y += lf + 10
-        ch, y = chips(t, fs, [{"label": "Beach or sea"}, {"label": "Place or thing", "kind": "add"}], y, m)
+        ch, y = chips(t, fs, [{"label": "Water"}, {"label": "Place or thing", "kind": "add"}], y, m)
         o.append(ch)
         y += 20
         o.append(text(SIDE, y + lf, "Dates", lf, t["ink2"], 600))
@@ -852,7 +868,7 @@ def rule_sheet(t, fs, m, mode="choose", page=None):
 
 
 def kb_page(t, fs, m):
-    page, _, _, _ = album_page(t, fs, Marks(), "Daan at the sea", None, [R_ADD], [], draft=True, save="off",
+    page, _, _, _ = album_page(t, fs, Marks(), "Daan by the water", None, [R_ADD], [], draft=True, save="off",
                                body=lambda y: ("", y))
     return rule_sheet(t, fs, m, "search", page)
 
@@ -912,23 +928,23 @@ def body_for(key, t, fs):
     if key == "02-new-album-kind":
         return new_album_sheet(t, fs, m), m
     if key == "03-rules-none":
-        page, _, _, _ = album_page(t, fs, Marks(), "Daan at the sea", None, [R_ADD], [], draft=True, save="off",
+        page, _, _, _ = album_page(t, fs, Marks(), "Daan by the water", None, [R_ADD], [], draft=True, save="off",
                                    body=lambda y: ("", y))
         return rule_sheet(t, fs, m, "choose", page), m
     if key == "04-rule-search-keyboard":
         return kb_page(t, fs, m), m
     if key == "05-preview-one-rule":
-        s, _, _, _ = album_page(t, fs, m, "Daan at the sea", "862", [R_DAAN, R_ADD], DAAN_ALL, draft=True,
-                                hero_name="daan-scarf", chip_ns=[2, 3], head_n=1)
+        s, _, _, _ = album_page(t, fs, m, "Daan by the water", "862", [R_DAAN, R_ADD], DAAN_ALL, draft=True,
+                                hero_name="daan", chip_ns=[2, 3], head_n=1)
         return s, m
     if key == "06-album-saved":
-        s, _, _, _ = album_page(t, fs, m, "Daan at the sea", "38", [R_DAAN, R_SEA, R_ADD], DAAN_SEA,
-                                sub="3 added this week", hero_name="daan-scarf", chip_ns=[3, 3, 4], head_n=2, edit_n=1,
-                                pins=("daan-bo",))
+        s, _, _, _ = album_page(t, fs, m, "Daan by the water", "38", [R_DAAN, R_SEA, R_ADD], DAAN_SEA,
+                                sub="3 added this week", hero_name="daan", chip_ns=[3, 3, 4], head_n=2, edit_n=1,
+                                pins=("bo",))
         return s, m
     if key == "07-edit-rules-three":
-        page, _, _, _ = album_page(t, fs, Marks(), "Daan at the sea", "38", [R_DAAN, R_SEA, R_ADD], DAAN_SEA,
-                                   sub="3 added this week", hero_name="daan-scarf")
+        page, _, _, _ = album_page(t, fs, Marks(), "Daan by the water", "38", [R_DAAN, R_SEA, R_ADD], DAAN_SEA,
+                                   sub="3 added this week", hero_name="daan")
         return rule_sheet(t, fs, m, "edit", page), m
     if key == "08-no-matches-yet":
         def body(y):
@@ -943,32 +959,32 @@ def body_for(key, t, fs):
                                 hero_name="s-fjord", head_n=1, chip_ns=[2])
         return s, m
     if key == "10-pinned-added":
-        s, slab_top, _, bx = album_page(t, fs, m, "Daan at the sea", "38", [R_DAAN, R_SEA, R_ADD], DAAN_SEA,
-                                        sub="3 added this week", hero_name="daan-scarf", pins=("daan-bo",), scroll=200)
+        s, slab_top, _, bx = album_page(t, fs, m, "Daan by the water", "38", [R_DAAN, R_SEA, R_ADD], DAAN_SEA,
+                                        sub="3 added this week", hero_name="daan", pins=("bo",), scroll=200)
         sn, _ = snackbar(t, fs, "Added to album", None, m, slab_top, n=2)
         for (n_, x_, y_, w_, h_) in bx:
-            if n_ == "daan-bo":
+            if n_ == "bo":
                 m.call(1, x_ + 30, y_ + h_ - 14)
         return s + sn, m
     if key == "11-remove-selected":
-        s, _, _, _ = album_page(t, fs, m, "Daan at the sea", "38", [R_DAAN, R_SEA, R_ADD], DAAN_SEA,
-                                sub="3 added this week", hero_name="daan-scarf", scroll=200,
-                                sel=("daan-child-beach",), slab=False)
+        s, _, _, _ = album_page(t, fs, m, "Daan by the water", "38", [R_DAAN, R_SEA, R_ADD], DAAN_SEA,
+                                sub="3 added this week", hero_name="daan", scroll=200,
+                                sel=("daan-dusk",), slab=False)
         return s + selection_bar(t, fs, m), m
     if key == "12-removed-undo":
-        s, slab_top, _, _ = album_page(t, fs, m, "Daan at the sea", "37", [R_DAAN, R_SEA, R_ADD],
-                                       [x for x in DAAN_SEA if x[0] != "daan-child-beach"],
-                                       sub="3 added this week", hero_name="daan-scarf", pins=("daan-bo",), head_n=1)
+        s, slab_top, _, _ = album_page(t, fs, m, "Daan by the water", "37", [R_DAAN, R_SEA, R_ADD],
+                                       [x for x in DAAN_SEA if x[0] != "daan-dusk"],
+                                       sub="3 added this week", hero_name="daan", pins=("bo",), head_n=1)
         sn, _ = snackbar(t, fs, "Removed from album", "Undo", m, slab_top, n=2)
         return s + sn, m
     if key == "13-rule-unavailable":
         def body(y):
             b, y2 = empty_block(t, fs, y, "This rule is unavailable",
-                                "Beach or sea can't be checked right now. Photos you added stay in the album.",
+                                "Water can't be checked right now. Photos you added stay in the album.",
                                 [("Retry", "primary"), ("Edit rules", "ghost")], m, ns=(3, 4))
-            ph = photo("daan-bo", SIDE, y2 + 10, 150, 100, r=4) + g_pin(SIDE + 14, y2 + 96)
+            ph = photo("bo", SIDE, y2 + 10, 150, 100, r=4) + g_pin(SIDE + 14, y2 + 96)
             return b + ph, y2 + 110
-        s, _, _, _ = album_page(t, fs, m, "Daan at the sea", "1", [R_DAAN, {"label": "Beach or sea", "kind": "error"}, R_ADD],
+        s, _, _, _ = album_page(t, fs, m, "Daan by the water", "1", [R_DAAN, {"label": "Water", "kind": "error"}, R_ADD],
                                 [], body=body, chip_ns=[None, 2], head_n=1, scroll=0 if fs == 1 else 200)
         return s, m
     if key == "14-limited-access":
@@ -978,36 +994,36 @@ def body_for(key, t, fs):
                                 [("Choose more photos", "primary")], m, ns=(2,))
             r, y3, _ = justified(DAAN_SEA[:4], y2 + 6)
             return b + r, y3
-        s, _, _, _ = album_page(t, fs, m, "Daan at the sea", "24", [R_DAAN, R_SEA, R_ADD], [], body=body, head_n=1)
+        s, _, _, _ = album_page(t, fs, m, "Daan by the water", "24", [R_DAAN, R_SEA, R_ADD], [], body=body, head_n=1)
         return s, m
     if key == "15-no-access":
         def body(y):
             return empty_block(t, fs, y, "Atlas can't see your photos",
                                "Allow access so this album can fill itself.",
                                [("Allow access", "primary")], m, ns=(2,))
-        s, _, _, _ = album_page(t, fs, m, "Daan at the sea", None, [R_DAAN, R_SEA, R_ADD], [], body=body, head_n=1)
+        s, _, _, _ = album_page(t, fs, m, "Daan by the water", None, [R_DAAN, R_SEA, R_ADD], [], body=body, head_n=1)
         return s, m
     if key == "16-updating":
         def body(y):
             b, y2 = empty_block(t, fs, y - 24, "Updating album", None, [], m, sphere=0.6)
             m.call(1, W - 30, y2 - 60)
-            hh, y3 = hero("daan-scarf", y2 - 36)
+            hh, y3 = hero("daan", y2 - 36)
             r, y4, _ = justified(DAAN_SEA[:5], y3 + 2)
             return b + hh + r, y4
-        s, _, _, _ = album_page(t, fs, m, "Daan at the sea", "38", [R_DAAN, R_SEA, R_ADD], [], body=body)
+        s, _, _, _ = album_page(t, fs, m, "Daan by the water", "38", [R_DAAN, R_SEA, R_ADD], [], body=body)
         return s, m
     if key == "17-update-failed":
         def body(y):
             b, y2 = empty_block(t, fs, y - 24, "Couldn't update this album",
                                 "The photo index stopped at 4.212 of 12.305. Showing the last result.",
                                 [("Retry", "primary")], m, ns=(1,))
-            hh, y3 = hero("daan-scarf", y2 + 4)
+            hh, y3 = hero("daan", y2 + 4)
             return b + hh, y3
-        s, _, _, _ = album_page(t, fs, m, "Daan at the sea", "38", [R_DAAN, R_SEA, R_ADD], [], body=body)
+        s, _, _, _ = album_page(t, fs, m, "Daan by the water", "38", [R_DAAN, R_SEA, R_ADD], [], body=body)
         return s, m
     if key == "18-long-name":
-        s, _, _, _ = album_page(t, fs, m, "Mila and Daan along the northern coast every summer", "61",
-                                [{"label": "Mila or Daan", "avatar": "mila"}, R_SEA, {"label": "2024 to 2026"}, R_ADD],
+        s, _, _, _ = album_page(t, fs, m, "Mila and Daan by the lakes and the sea, every summer", "61",
+                                [{"label": "Mila or Daan", "avatar": "mila-face"}, R_SEA, {"label": "2024 to 2026"}, R_ADD],
                                 COAST, hero_name="mila-lake", head_n=1, chip_ns=[2])
         return s, m
     if key == "19-albums-after-save":
@@ -1032,7 +1048,7 @@ NOTES = {
         (3, "Suggestions are labelled 'recently used' and ordered by last use. No confidence or ranking is invented. Tap Daan → frame 05."),
         (4, "'38 More' opens the full People list (A to Z) inside this sheet."),
         (5, "'Choose dates' opens the shared date-range picker."),
-        (6, "Category rules (Beach or sea, Mountains …) come from the #1757 resolver (slice 2). Until it merges, these chips are not offered."),
+        (6, "Category rules (Water, Mountains …) come from the #1757 resolver (slice 2). Until it merges, these chips are not offered."),
         ("·", "Save in the page top bar is disabled (no valid rule). Back closes the sheet first, then leaves the draft; nothing is stored until Save."),
     ]),
     "04-rule-search-keyboard": ("Rule search, keyboard open", "tap the search field, type 'da'", [
@@ -1048,20 +1064,20 @@ NOTES = {
         (4, "Save is enabled once one valid rule exists, even with zero matches. One lapis action: Save."),
         ("·", "Preview shows the real photos: one hero (Editorial: ≥ 3 photos) then justified real-shape rows, 2 dp gaps, 4 dp radius."),
     ]),
-    "06-album-saved": ("Living album page", "Save, then Collections → Albums → Daan at the sea", [
+    "06-album-saved": ("Living album page", "Save, then Collections → Albums → Daan by the water", [
         (1, "One lapis action: 'Edit rules' opens the rule sheet (frame 07). More holds Select, Cover photo, Rename, Hide, Delete album (ONE-10)."),
         (2, "Eyebrow 'Living album' with the living mark in ink-secondary (not lapis: it is a kind, not an active state). Title 52/54 sp; count '38' on the baseline."),
-        (3, "Rule chips summarise the rule: Daan AND Beach or sea. Tapping one opens Edit rules on it."),
+        (3, "Rule chips summarise the rule: Daan AND Water. Tapping one opens Edit rules on it."),
         (4, "'+ Rule' = add a rule."),
         ("·", "'3 added this week' is shown only when computed from durable first-seen times of new matches; otherwise the line is omitted."),
-        ("·", "The pin mark (white disc) marks a photo added by hand that does not match the rules (Daan with the dog, in grass). It stays when the rules change."),
+        ("·", "The pin mark (white disc) marks a photo added by hand that does not match the rules (Bo the dog, from the same trip). It stays when the rules change."),
     ]),
     "07-edit-rules-three": ("Edit rules, three kinds", "tap Edit rules", [
         (1, "The same shared sheet, titled 'Edit rules', grouped by kind: People, Places and things, Dates."),
         (2, "Mila added: two people of one kind."),
         (3, "Explicit choice for two or more people: 'Either of them' (OR, default) or 'Together' (both in the photo). Never implied."),
         (4, "Date range '2024 to 2026'. Kinds combine with AND."),
-        (5, "Live count with four real photos: what Save will show. 61 = (Daan OR Mila) AND Beach or sea AND 2024–26, plus pins, minus removals."),
+        (5, "Live count with four real photos: what Save will show. 61 = (Daan OR Mila) AND Water AND 2024–26, plus pins, minus removals."),
         (6, "'Save rules' is the sheet's one lapis action. Pins and removals survive any rule change."),
     ]),
     "08-no-matches-yet": ("One rule, no matches yet", "a trip album made in advance", [
@@ -1074,8 +1090,8 @@ NOTES = {
         (2, "Date rules show plain ranges. '58 added this week' only from durable first-seen data."),
         ("·", "Hero = most recent matching photo with a subject; then justified rows."),
     ]),
-    "10-pinned-added": ("Pinned photo (added by hand)", "viewer or selection → Add to album → Daan at the sea", [
-        (1, "The added photo does not match (it is in a field, not at the sea). It is a pin: it shows with the white pin mark and stays when rules change or a rescan runs."),
+    "10-pinned-added": ("Pinned photo (added by hand)", "viewer or selection → Add to album → Daan by the water", [
+        (1, "The added photo, Bo the dog on that trip, does not match (no Daan, no water). It is a pin: it shows with the white pin mark and stays when rules change or a rescan runs."),
         (2, "The one shared snackbar above the slab: 'Added to album'. No dialog."),
         ("·", "Count 38 = 37 matches + 1 pin. 'Add to album' is the existing sheet (B1-B7); living albums appear in its list like manual ones."),
     ]),
@@ -1148,9 +1164,9 @@ def notes_svg(key, theme, fs):
     o.append(text(x + 52, y + 18, "hatched: status bar 36 dp / gesture inset 24 dp (from WindowInsets)", 19, "#5A5F7A"))
     o.append(f'<rect x="{x}" y="{y+40}" width="40" height="24" fill="none" stroke="{MAGENTA}" stroke-width="2" stroke-dasharray="6 4"/>')
     o.append(text(x + 52, y + 58, "dashed: touch target, drawn at its real dp size (≥ 48 dp)", 19, "#5A5F7A"))
-    o.append(text(x, 2232, "Photos: Lorem Picsum stock (Unsplash licence). The cast is fictional and kept the same", 18, "#5A5F7A"))
-    o.append(text(x, 2260, "on every frame: Daan = man in the dark coat or scarf, Mila = blonde woman. Stock has no", 18, "#5A5F7A"))
-    o.append(text(x, 2288, "single person in every shot, so some photos stand in for him or her. Counts are synthetic.", 18, "#5A5F7A"))
+    o.append(text(x, 2232, "Photos: Lorem Picsum stock (Unsplash licence). Fictional cast, one look on every frame:", 18, "#5A5F7A"))
+    o.append(text(x, 2260, "Daan = dark-haired man in a dark jacket, seen from behind by the water; Mila = long-haired", 18, "#5A5F7A"))
+    o.append(text(x, 2288, "blonde woman. Close-ups are crops of the same shots. Counts and dates are synthetic.", 18, "#5A5F7A"))
     return "".join(o)
 
 
