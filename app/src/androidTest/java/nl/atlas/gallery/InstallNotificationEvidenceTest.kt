@@ -113,16 +113,31 @@ abstract class InstallNotificationJourney(private val dark: Boolean, private val
             else -> "type$type"
         }
 
-        fun windows(): List<SeenWindow> = runCatching {
-            interactiveUiAutomation().windows.map { w ->
-                val root = w.root
-                val texts = buildList { collect(root, this, 0) }
-                SeenWindow(
-                    w.type, w.title?.toString() ?: "-", root?.packageName?.toString() ?: "?",
-                    Rect().also { w.getBoundsInScreen(it) }, w.isFocused, texts
-                )
-            }
-        }.getOrDefault(emptyList())
+        /**
+         * What the test could see: the windows it read, and the failure (with its stack trace)
+         * if reading them threw, e.g. while System UI rebuilds. A snapshot with a failure is
+         * unknown, never proof that the shade is closed.
+         */
+        data class Snapshot(val windows: List<SeenWindow>, val failure: Throwable?) {
+            override fun toString() = if (failure == null) windows.toString()
+            else "$windows (window read failed: ${Log.getStackTraceString(failure)})"
+        }
+
+        fun windows(): Snapshot {
+            val read = mutableListOf<SeenWindow>()
+            val failure = runCatching {
+                interactiveUiAutomation().windows.forEach { w ->
+                    val root = w.root
+                    val texts = buildList { collect(root, this, 0) }
+                    read += SeenWindow(
+                        w.type, w.title?.toString() ?: "-", root?.packageName?.toString() ?: "?",
+                        Rect().also { w.getBoundsInScreen(it) }, w.isFocused, texts
+                    )
+                }
+            }.exceptionOrNull()
+            if (failure != null) Log.w(TAG, "v17-803 window read failed after ${read.size} window(s)", failure)
+            return Snapshot(read, failure)
+        }
 
         /**
          * The expanded shade: a System UI window titled as the notification shade, or a System UI
@@ -142,7 +157,7 @@ abstract class InstallNotificationJourney(private val dark: Boolean, private val
         /** Raw window-manager record of the shade window, logged whole (in chunks) on any timeout. */
         fun logRawShadeState(label: String) {
             val raw = runCatching { testShell("dumpsys window NotificationShade") }
-                .getOrElse { "dumpsys window NotificationShade failed: $it" }
+                .getOrElse { "dumpsys window NotificationShade failed: ${Log.getStackTraceString(it)}" }
             Log.e(TAG, "v17-803 $label raw `dumpsys window NotificationShade` (${raw.length} chars) follows")
             raw.chunked(3_000).forEachIndexed { i, part -> Log.e(TAG, "v17-803 raw[$i] $part") }
         }
@@ -161,7 +176,7 @@ abstract class InstallNotificationJourney(private val dark: Boolean, private val
             var asks = 0
             var lastAsk = 0L
             var everOpen = false
-            var seen: List<SeenWindow>
+            var seen: Snapshot
             while (true) {
                 if (asks == 0) {
                     testShell("cmd statusbar expand-notifications")
@@ -170,15 +185,15 @@ abstract class InstallNotificationJourney(private val dark: Boolean, private val
                     runCatching { interactiveUiAutomation().waitForIdle(100, 1_000) }
                 }
                 seen = windows()
-                val shade = shadeWindow(seen)
+                val shade = shadeWindow(seen.windows)
                 if (shade != null) {
                     everOpen = true
-                    val shadeTexts = seen.filter { it.pkg == SYSTEM_UI }.flatMap { it.texts }
+                    val shadeTexts = seen.windows.filter { it.pkg == SYSTEM_UI }.flatMap { it.texts }
                     if (texts.all { t -> shadeTexts.any { it.contains(t) } }) {
                         Log.i(TAG, "v17-803 $label held after $asks expand request(s); shade window $shade")
                         return
                     }
-                } else if (SystemClock.uptimeMillis() - lastAsk >= REASK_MS) {
+                } else if (seen.failure == null && SystemClock.uptimeMillis() - lastAsk >= REASK_MS) {
                     if (asks > 0) Log.w(TAG, "v17-803 shade still closed after expand request $asks; asking again")
                     testShell("cmd statusbar expand-notifications")
                     asks++
@@ -187,7 +202,12 @@ abstract class InstallNotificationJourney(private val dark: Boolean, private val
                 if (SystemClock.uptimeMillis() > deadline) break
                 runCatching { interactiveUiAutomation().waitForIdle(100, 1_000) }
             }
-            val state = "shade window ${if (shadeWindow(seen) != null) "open" else "closed"} at timeout, " +
+            val now = when {
+                shadeWindow(seen.windows) != null -> "open"
+                seen.failure != null -> "unknown (window read failed)"
+                else -> "closed"
+            }
+            val state = "shade window $now at timeout, " +
                 "ever open=$everOpen, expand requests=$asks"
             Log.e(TAG, "v17-803 $label never held; $state; windows: $seen")
             logRawShadeState(label)
@@ -211,12 +231,12 @@ abstract class InstallNotificationJourney(private val dark: Boolean, private val
                 }
                 runCatching { interactiveUiAutomation().waitForIdle(100, 1_000) }
                 val seen = windows()
-                if (shadeWindow(seen) == null) {
+                if (seen.failure == null && shadeWindow(seen.windows) == null) {
                     if (asks > 1) Log.w(TAG, "v17-803 shade closed after $asks collapse requests")
                     return
                 }
                 if (SystemClock.uptimeMillis() > deadline) {
-                    Log.e(TAG, "v17-803 shade still open after $asks collapse requests; windows: $seen")
+                    Log.e(TAG, "v17-803 shade not confirmed closed after $asks collapse requests; windows: $seen")
                     logRawShadeState("collapse")
                     return
                 }
