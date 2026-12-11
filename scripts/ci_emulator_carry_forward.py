@@ -183,6 +183,19 @@ def changed_test_classes(parent: str, head: str) -> set[str]:
     return classes
 
 
+
+def select_methods(parent: str, head: str, results: Path) -> set[str]:
+    """Refuse carry selectors until changed paths and ancestry are verified.
+
+    Run/artifact identity and full discovery are separate workflow obligations;
+    this helper never authorizes skipping the full suite by itself.
+    """
+    eligible, _, reason = classify(parent, head)
+    if not eligible:
+        raise ValueError(reason)
+    return failed_methods(results) | changed_test_classes(parent, head)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
@@ -202,7 +215,7 @@ def main() -> int:
             print(f"changed={path}", file=sys.stderr)
         return 0
     try:
-        selectors = failed_methods(args.results) | changed_test_classes(args.parent, args.head)
+        selectors = select_methods(args.parent, args.head, args.results)
     except ValueError as exc:
         print(f"ATLAS_CARRY ineligible: {exc}", file=sys.stderr)
         return 1
