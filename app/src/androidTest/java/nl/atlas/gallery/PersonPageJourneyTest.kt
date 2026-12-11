@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -1233,7 +1234,9 @@ class PersonPageJourneyTest {
         // 4. Rename with the keyboard open, long name at 200 %, then Undo.
         light(false)
         compose.tap(hasTestTag("atlas-person-name"))
-        compose.typeText(hasTestTag("atlas-person-name-field"), " Lovelace-Montgomery",
+        // The cursor may sit at the start of the prefilled name: clear, then type it whole.
+        compose.onNodeWithTag("atlas-person-name-field").performTextClearance()
+        compose.typeText(hasTestTag("atlas-person-name-field"), "Synthetic Ada Lovelace-Montgomery",
             KeyboardAfter.Shown)
         capture("person-feedback-1649-rename-keyboard-dark")
         compose.tap(hasTestTag("atlas-person-name-save"))
