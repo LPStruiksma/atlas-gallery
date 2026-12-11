@@ -8,7 +8,6 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animate
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -46,7 +45,6 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -321,7 +319,7 @@ private fun GalleryViewerSnapshot(
         snapFlingBehavior(
             SnapLayoutInfoProvider(stripState, SnapPosition.Center),
             stripDecay,
-            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+            AtlasMotion.elasticSnap()
         )
     }
     // BRAND-L4: a uniform 48 dp item stride keeps the pager->strip fraction
@@ -552,9 +550,8 @@ private fun GalleryViewerSnapshot(
                     // A second tap cancels collectLatest, then reads the actually
                     // rendered position. requestScrollToItem is measure-safe and O(1):
                     // no per-frame pager recomposition or intermediate image decode.
-                    animate(0f, 1f, animationSpec = tween(
-                        durationMillis = AtlasMotion.FILMSTRIP_TAP_MS,
-                        easing = AtlasMotion.FilmstripTapEase
+                    animate(0f, 1f, animationSpec = AtlasMotion.rigid(
+                        AtlasMotion.FILMSTRIP_TAP_MS, AtlasMotion.FilmstripTapEase
                     )) { fraction, _ ->
                         val frame = viewerTapStripFrame(from, request.index,
                             fraction, items.size, stripStridePx)
@@ -735,10 +732,8 @@ private fun GalleryViewerSnapshot(
                 dragAnimation.snapTo(0f)
                 dragOffset.floatValue = 0f
             } else {
-                dragAnimation.animateTo(0f, tween(
-                    durationMillis = AtlasMotion.SHARED_ELEMENT_MS,
-                    easing = AtlasMotion.SineInOut70
-                )) { dragOffset.floatValue = value }
+                // 0.5 px: end when no longer visible, so a new touch never takes over a sub-pixel settle.
+                dragAnimation.animateTo(0f, AtlasMotion.elastic(0.5f)) { dragOffset.floatValue = value }
             }
         }
     }
@@ -1762,8 +1757,8 @@ private val STRIP_HEIGHT = 64.dp
 private const val STRIP_THUMB_PIXELS = 144
 private const val VIDEO_PLAYER_RECOVERIES = 2
 // Chrome fades instead of popping (spec §0 Motion).
-private val CHROME_ENTER = fadeIn(tween(200))
-private val CHROME_EXIT = fadeOut(tween(200))
+private val CHROME_ENTER = fadeIn(AtlasMotion.quickIn())
+private val CHROME_EXIT = fadeOut(AtlasMotion.quickOut())
 
 // Favourite and Trash go through MediaStore consent requests, which exist from
 // API 30 (minSdk is 29) and only accept MediaStore item URIs (not documents,
@@ -2248,8 +2243,7 @@ private fun PhotoPage(
             pinchPose = ViewerPinchExitPose()
         } else {
             pinchReturn[0] = pinchScope.launch {
-                animate(0f, 1f, animationSpec = tween(AtlasMotion.SHARED_ELEMENT_MS,
-                    easing = AtlasMotion.SineInOut70)) { fraction, _ ->
+                animate(0f, 1f, animationSpec = AtlasMotion.elastic()) { fraction, _ ->
                     pinchPose = ViewerPinchExitPose(
                         from.scale + (1f - from.scale) * fraction,
                         from.x * (1f - fraction), from.y * (1f - fraction))
@@ -2494,9 +2488,8 @@ private fun PhotoPage(
                                     if (to.scale > from.scale) latestZoomChanged(to.scale)
                                     doubleTapZoom[0] = launch {
                                         try {
-                                            animate(0f, 1f, animationSpec = tween(
-                                                AtlasMotion.DOUBLE_TAP_ZOOM_MS,
-                                                easing = AtlasMotion.SineInOut70)
+                                            animate(0f, 1f, animationSpec = AtlasMotion.rigid(
+                                                AtlasMotion.DOUBLE_TAP_ZOOM_MS)
                                             ) { progress, _ ->
                                                 zoomPose = viewerDoubleTapFrame(from, to,
                                                     tap.x, tap.y,

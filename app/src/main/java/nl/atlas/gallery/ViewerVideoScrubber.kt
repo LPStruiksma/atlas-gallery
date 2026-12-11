@@ -10,8 +10,6 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -86,6 +84,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuremedia.video.VideoScrubMath
 
@@ -241,8 +240,8 @@ internal const val VIDEO_SEEKER_PRESS_MS = 180L
  * timing is not in the decompiled set, so this is the strip's own 260 ms
  * ease (SAMSUNG_PARITY_SPEC §1 V14).
  */
-internal const val VIDEO_SEEKER_ANIM_MS = 260
-internal val VideoSeekerEasing = CubicBezierEasing(0.22f, 0.25f, 0f, 1f)
+internal const val VIDEO_SEEKER_ANIM_MS = AtlasMotion.FILMSTRIP_TAP_MS
+internal val VideoSeekerEasing = AtlasMotion.FilmstripTapEase
 private const val SEEKER_LOG = "AtlasVideoSeeker"
 /** One retriever at a time across all viewer videos (open, decode, close never overlap). */
 private val frameStripWorker = Dispatchers.IO.limitedParallelism(1)
@@ -302,7 +301,7 @@ internal fun ViewerVideoFrameStrip(
     // Open on landing and on a press of the slot; fold on a tap outside or Back.
     LaunchedEffect(media.uri, open) {
         expand.animateTo(if (open) 1f else 0f,
-            tween(VIDEO_SEEKER_ANIM_MS, easing = VideoSeekerEasing))
+            AtlasMotion.rigid(VIDEO_SEEKER_ANIM_MS, VideoSeekerEasing))
     }
     androidx.activity.compose.BackHandler(enabled = foldable && open) { bridge.foldSeeker() }
     fun foldThenSelect(index: Int) {
@@ -315,9 +314,9 @@ internal fun ViewerVideoFrameStrip(
         val target = pendingNeighbour ?: return@LaunchedEffect
         // Let the fold run (the neighbours slide back to strip spacing), then
         // move. The pending neighbour keeps this layer composed until then.
-        expand.animateTo(0f, tween(
+        expand.animateTo(0f, AtlasMotion.rigid(
             (VIDEO_SEEKER_ANIM_MS * expand.value).roundToInt().coerceAtLeast(1),
-            easing = VideoSeekerEasing))
+            VideoSeekerEasing))
         latestBridge.pendingNeighbour = null
         latestSelect(target)
     }
