@@ -116,6 +116,24 @@ class CarryForwardTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "shard-0: previous discovery/selector unreadable"):
                 previous_baseline(results, evidence)
 
+    def test_previous_baseline_rejects_test_failure_in_prior_xml(self):
+        # A previous red run cannot be silently promoted to green by the
+        # baseline verifier when the partial retry overlay is unavailable.
+        from ci_emulator_carry_forward import previous_baseline
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            results, evidence = root / "results", root / "evidence"
+            for index in range(4):
+                shard = results / f"shard-{index}"
+                shard.mkdir(parents=True)
+                (shard / "TEST-x.xml").write_text(
+                    f'<testsuite><testcase classname="n.X{index}" name="passes">'
+                    + ("<failure>original failure</failure>" if index == 0 else "")
+                    + "</testcase></testsuite>")
+            evidence.mkdir()
+            with self.assertRaisesRegex(ValueError, "previous failure"):
+                previous_baseline(results, evidence)
+
     def test_select_rejects_duplicate_previous_test_identity(self):
         xml = '<testsuite><testcase classname="n.X" name="same"/><testcase classname="n.X" name="same"/></testsuite>'
         with tempfile.TemporaryDirectory() as tmp:
