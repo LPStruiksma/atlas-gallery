@@ -467,10 +467,14 @@ private fun GalleryViewerSnapshot(
         pendingRenameOriginal = null
         pendingRenameTarget = null
         val source = uri?.let { exact -> items.firstOrNull { it.uri == exact } }
+            ?.let { original ->
+                if (oldName == null) original else
+                    original.copy(name = oldName)
+            }
         if (result.resultCode != android.app.Activity.RESULT_OK) {
             renameBusy = false
             renameError = "Android rename consent was canceled"
-        } else if (source == null || oldName == null || target == null || source.name != oldName) {
+        } else if (source == null || oldName == null || target == null || source.name != oldName || !viewerCanChangeInMediaStore(source.uri, Build.VERSION.SDK_INT)) {
             renameBusy = false
             renameError = "Selected file changed while Android consent was open"
         } else {
@@ -1570,7 +1574,7 @@ private fun GalleryViewerSnapshot(
                 onRename = if (access == ViewerAccess.LIBRARY && onFileRenamed != null)
                     { photo ->
                         renameSource = photo
-                        renameBase = fileRenameStem(photo.name)
+                        renameBase = fileRenameStem(renamedNames[photo.uri] ?: photo.name)
                         renameError = null
                     } else null
             )
