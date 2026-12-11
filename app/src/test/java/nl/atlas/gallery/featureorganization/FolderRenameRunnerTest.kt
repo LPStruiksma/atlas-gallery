@@ -217,7 +217,7 @@ class FolderRenameRunnerTest {
         assertEquals(FolderRenameAvailability.Absent, folderRenameAvailability(35, ok.copy(systemFolder = true), 3))
         assertEquals(FolderRenameAvailability.Absent, folderRenameAvailability(35, ok, 0))
         assertTrue(folderRenameAvailability(35, ok, 2_001) is FolderRenameAvailability.Unavailable)
-        assertEquals(FolderRenameAvailability.Unavailable("Some items here are in Trash or still saving"),
+        assertEquals(FolderRenameAvailability.Unavailable("Some items here are hidden, in Trash or still saving"),
             folderRenameAvailability(35, ok.copy(hasHiddenOrExcludedMembers = true), 3))
         assertEquals(FolderRenameAvailability.Unavailable("Allow access to all photos to rename this folder"),
             folderRenameAvailability(35, ok.copy(complete = false), 3))

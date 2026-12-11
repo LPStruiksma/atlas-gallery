@@ -160,16 +160,18 @@ class FolderRenameFlow internal constructor(
 @Composable
 fun rememberFolderRenameFlow(
     results: SelectionResultMessages,
+    hiddenKeys: Set<String>?,
     onApplied: (FolderRenameResult) -> Unit
 ): FolderRenameFlow? {
     if (Build.VERSION.SDK_INT < 30) return null
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val latestApplied = rememberUpdatedState(onApplied)
+    val latestHidden = rememberUpdatedState(hiddenKeys)
     val flow = remember(context, results) {
-        val store = MediaStoreFolderRenameStore(context) {
-            readGalleryMediaGrant(context).let { it.images && it.videos }
-        }
+        val store = MediaStoreFolderRenameStore(context,
+            fullAccess = { readGalleryMediaGrant(context).let { it.images && it.videos } },
+            hiddenKeys = { latestHidden.value })
         FolderRenameFlow(FolderRenameRunner(store, log = { Log.i(FOLDER_RENAME_LOG, it) }),
             context.contentResolver, scope, results) { latestApplied.value(it) }
     }
@@ -181,16 +183,20 @@ fun rememberFolderRenameFlow(
 
 /** Fresh folder scope for the folder page More; Absent while it loads. */
 @Composable
-fun rememberFolderRenameAvailability(folder: AlbumBucketKey?, refreshKey: Any?): FolderRenameAvailability {
+fun rememberFolderRenameAvailability(
+    folder: AlbumBucketKey?,
+    hiddenKeys: Set<String>?,
+    refreshKey: Any?
+): FolderRenameAvailability {
     val context = LocalContext.current
-    val state = produceState<FolderRenameAvailability>(FolderRenameAvailability.Absent, folder, refreshKey) {
+    val state = produceState<FolderRenameAvailability>(FolderRenameAvailability.Absent, folder, hiddenKeys, refreshKey) {
         value = FolderRenameAvailability.Absent
         if (folder == null || Build.VERSION.SDK_INT < 30) return@produceState
         value = withContext(Dispatchers.IO) {
             try {
-                val store = MediaStoreFolderRenameStore(context) {
-                    readGalleryMediaGrant(context).let { it.images && it.videos }
-                }
+                val store = MediaStoreFolderRenameStore(context,
+                    fullAccess = { readGalleryMediaGrant(context).let { it.images && it.videos } },
+                    hiddenKeys = { hiddenKeys })
                 folderRenameAvailability(Build.VERSION.SDK_INT, store.scope(folder), store.members(folder).size)
             } catch (failure: Exception) {
                 Log.w(FOLDER_RENAME_LOG, "availability failed", failure)

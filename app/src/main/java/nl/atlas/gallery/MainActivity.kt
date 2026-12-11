@@ -3957,7 +3957,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // #1853 Rename folder: Android's write consent, then every item verified.
     // A completed rename carries the folder's order and hidden flag to the
     // new name and keeps the folder page open on it.
-    val folderRename = rememberFolderRenameFlow(selectionResults) { result ->
+    val folderRename = rememberFolderRenameFlow(selectionResults, hiddenKeys) { result ->
         vm.refresh()
         if (result.complete) {
             val moved = rekeyAlbumPreferences(
@@ -5353,7 +5353,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 photosControls && openListAlbum == null && folderRename != null &&
                     !it.relativePath.startsWith(INSIGHTS_ROUTE_PREFIX) && it.relativePath.endsWith('/')
             }?.let { AlbumBucketKey(it.volumeName, it.relativePath) }
-            val renameFolderAvailability = rememberFolderRenameAvailability(renameFolderKey, publishedGallery.epoch)
+            val renameFolderAvailability = rememberFolderRenameAvailability(renameFolderKey, hiddenKeys, publishedGallery.epoch)
             val galleryHeader: @Composable () -> Unit = {
                 AtlasGalleryHeader(
                     title = when {

@@ -237,7 +237,7 @@ fun folderRenameAvailability(
         AlbumManageRefusal.INCOMPLETE_SCOPE ->
             FolderRenameAvailability.Unavailable("Allow access to all photos to rename this folder")
         AlbumManageRefusal.HIDDEN_MEMBERS ->
-            FolderRenameAvailability.Unavailable("Some items here are in Trash or still saving")
+            FolderRenameAvailability.Unavailable("Some items here are hidden, in Trash or still saving")
         else -> FolderRenameAvailability.Absent
     }
 }
@@ -248,7 +248,7 @@ fun folderRenameRefusalText(reason: AlbumManageRefusal): String = when (reason) 
     AlbumManageRefusal.INVALID_NAME -> "Names can't start with a dot or contain / \\ : * ? \" < > |"
     AlbumManageRefusal.TOO_MANY_ITEMS ->
         "Folders over ${NumberFormat.getIntegerInstance().format(MAX_FOLDER_RENAME_ITEMS)} items can't be renamed yet"
-    AlbumManageRefusal.HIDDEN_MEMBERS -> "Some items here are in Trash or still saving"
+    AlbumManageRefusal.HIDDEN_MEMBERS -> "Some items here are hidden, in Trash or still saving"
     AlbumManageRefusal.INCOMPLETE_SCOPE -> "Allow access to all photos to rename this folder"
     AlbumManageRefusal.SOURCE_COLLISION -> "Two items here differ only in upper and lower case"
     AlbumManageRefusal.NO_MEMBERS -> "This folder has nothing in it"

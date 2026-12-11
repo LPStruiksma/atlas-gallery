@@ -11,6 +11,7 @@ import android.provider.MediaStore
 import androidx.annotation.RequiresApi
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.featurealbums.AlbumBucketKey
+import nl.atlas.gallery.featurepersistence.HiddenMedia
 import java.io.File
 import java.util.Locale
 
@@ -23,7 +24,9 @@ import java.util.Locale
 class MediaStoreFolderRenameStore(
     private val context: Context,
     /** True only with full photo and video access (not "selected photos only"). */
-    private val fullAccess: () -> Boolean
+    private val fullAccess: () -> Boolean,
+    /** HIDE-1 (#585) hidden keys ("volume/id"); null while unread, which counts as hidden. */
+    private val hiddenKeys: () -> Set<String>?
 ) : FolderRenameStore {
     private val resolver: ContentResolver get() = context.contentResolver
 
@@ -51,6 +54,13 @@ class MediaStoreFolderRenameStore(
                         type != MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO)
             }
         } ?: error("Folder scope query: provider returned null cursor")
+        // A folder holding items hidden in ATLAS is never renamed: the result would
+        // count (and the consent dialog would show) media the user chose to hide.
+        if (!hidden) {
+            val keys = hiddenKeys()
+            hidden = keys == null || (keys.isNotEmpty() &&
+                members(bucket).any { HiddenMedia.keyOf(it) in keys })
+        }
         return AlbumManageScope(bucket, physical = bucket.relativePath.endsWith('/'),
             complete = fullAccess(), hasHiddenOrExcludedMembers = hidden,
             systemFolder = albumManageSystemFolder(bucket.relativePath))
