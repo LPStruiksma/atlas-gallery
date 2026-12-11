@@ -195,11 +195,16 @@ fun GalleryViewer(
     // BENCH-2 (#573): who handed us these items. EXTERNAL/SECURE hide every
     // library or write action; SECURE also drops Details (lock-screen review).
     access: ViewerAccess = ViewerAccess.LIBRARY,
+    // HIDE-1 (#585): More → Hide (or Unhide when [hiddenMode]); null hides it.
+    // Only a stored key changes; the file is never touched. Library access only.
+    onHideToggle: ((MediaRecord) -> Unit)? = null,
+    hiddenMode: Boolean = false,
     motionProbe: ViewerFilmstripMotionProbe? = null,
     onPrepareSettledUri: ((String) -> Unit)? = null,
     returnRevealUri: String? = null,
     onCommitGestureFrame: ((String, Rect?) -> Unit)? = null,
     onViewerTimingUpdated: (() -> Unit)? = null,
+    onFocusedUriChanged: ((String) -> Unit)? = null,
     onOpenDetailsFolder: ((MediaRecord) -> Unit)? = null,
     /** #1653 rev 2: the Details date headline opens that day (library viewers only). */
     onOpenDetailsDay: ((MediaRecord) -> Unit)? = null,
@@ -213,8 +218,9 @@ fun GalleryViewer(
     key(CatalogSourceKey(items), startUri) {
         GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onPrint, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
-            favouriteOverrides, photoPeople, swapPerson, access, motionProbe, onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
-            onOpenDetailsFolder, onOpenDetailsDay, onBack)
+            favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
+            onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
+            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, onBack)
     }
 }
 
@@ -236,11 +242,14 @@ private fun GalleryViewerSnapshot(
     photoPeople: ViewerPhotoPeople?,
     swapPerson: ViewerSwapPerson?,
     access: ViewerAccess,
+    onHideToggle: ((MediaRecord) -> Unit)?,
+    hiddenMode: Boolean,
     motionProbe: ViewerFilmstripMotionProbe?,
     onPrepareSettledUri: ((String) -> Unit)?,
     returnRevealUri: String?,
     onCommitGestureFrame: ((String, Rect?) -> Unit)?,
     onViewerTimingUpdated: (() -> Unit)?,
+    onFocusedUriChanged: ((String) -> Unit)?,
     onOpenDetailsFolder: ((MediaRecord) -> Unit)?,
     onOpenDetailsDay: ((MediaRecord) -> Unit)?,
     onBack: () -> Unit
@@ -258,6 +267,7 @@ private fun GalleryViewerSnapshot(
     val start = entry.initialPage
     val pagerState = rememberPagerState(initialPage = start, pageCount = { items.size })
     val latestExitCallback by rememberUpdatedState(onExitSettledUri)
+    val latestFocusCallback by rememberUpdatedState(onFocusedUriChanged)
     val latestBackCallback by rememberUpdatedState(onBack)
     val latestFaceSearch by rememberUpdatedState(faceSearch)
     // Catalog generations compare by reference: rememberUpdatedState uses
@@ -593,6 +603,7 @@ private fun GalleryViewerSnapshot(
     // PERF-3 (#124): true until the pager first leaves the page it opened on.
     var onEntryPage by remember(CatalogSourceKey(items)) { mutableStateOf(true) }
     LaunchedEffect(pagerState.currentPage) {
+        latestFocusCallback?.invoke(items[pagerState.currentPage.coerceIn(items.indices)].uri)
         if (pagerState.currentPage != start) onEntryPage = false
         timingProbe?.pageEntered(pagerState.currentPage)
         onViewerTimingUpdated?.invoke()
@@ -1202,10 +1213,12 @@ private fun GalleryViewerSnapshot(
                 // SYS-1 (#1680): Print is an explicit platform handoff for a LIBRARY still.
                 val aiEditOk = onAiEdit != null && !current.isVideo && PhotoEditorHandoff.eligible(current)
                 val printOk = onPrint != null && access == ViewerAccess.LIBRARY && !current.isVideo
+                // HIDE-1 (#585): Hide/Unhide for a LIBRARY still; a video shows no Hide.
+                val hideOk = onHideToggle != null && access == ViewerAccess.LIBRARY && !current.isVideo
                 val imageActions by rememberViewerImageActions(current, access, moreOpens)
                 // An item or access change closes the menu with no action.
                 LaunchedEffect(current.uri, access) { aiEditMenuOpen = false }
-                if (aiEditOk || printOk || imageActions.any) Box {
+                if (aiEditOk || printOk || hideOk || imageActions.any) Box {
                     IconButton(onClick = { moreOpens++; aiEditMenuOpen = true },
                         modifier = Modifier.size(VIEWER_TARGET).focusRequester(moreFocus)
                             .testTag("atlas-viewer-more")) {
@@ -1232,6 +1245,10 @@ private fun GalleryViewerSnapshot(
                                     aiEditMenuOpen = false; swapPort.open(current) })
                             if (printOk && onPrint != null) add(ViewerMoreRow("atlas-viewer-print", "Print") {
                                 aiEditMenuOpen = false; onPrint(current) })
+                            if (hideOk && onHideToggle != null) add(ViewerMoreRow(
+                                if (hiddenMode) "atlas-viewer-unhide" else "atlas-viewer-hide",
+                                if (hiddenMode) "Unhide" else "Hide") {
+                                aiEditMenuOpen = false; onHideToggle(current) })
                             imageActions.wallpaper?.let { selection ->
                                 add(ViewerMoreRow("atlas-viewer-set-wallpaper", "Set as wallpaper") {
                                     aiEditMenuOpen = false

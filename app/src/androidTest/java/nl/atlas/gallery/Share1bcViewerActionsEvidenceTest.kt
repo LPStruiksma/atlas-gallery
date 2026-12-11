@@ -126,7 +126,7 @@ abstract class Share1bcViewerJourney(
 
     private var settledRows = -1
 
-    private fun menuRows() = listOf("atlas-viewer-ai-edit", "atlas-viewer-swap-person", "atlas-viewer-print",
+    private fun menuRows() = listOf("atlas-viewer-ai-edit", "atlas-viewer-swap-person", "atlas-viewer-print", "atlas-viewer-hide", "atlas-viewer-unhide",
         "atlas-viewer-set-wallpaper", "atlas-viewer-copy-image").count { tag ->
         compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     }
@@ -187,7 +187,7 @@ abstract class Share1bcViewerJourney(
 
         // a: More lists the existing actions first, then B, then C.
         openMore()
-        val order = listOf("atlas-viewer-ai-edit", "atlas-viewer-swap-person", "atlas-viewer-print",
+        val order = listOf("atlas-viewer-ai-edit", "atlas-viewer-swap-person", "atlas-viewer-print", "atlas-viewer-hide", "atlas-viewer-unhide",
             "atlas-viewer-set-wallpaper", "atlas-viewer-copy-image").mapNotNull { tag ->
             compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
                 ?.let { tag to it.positionInRoot.y }
