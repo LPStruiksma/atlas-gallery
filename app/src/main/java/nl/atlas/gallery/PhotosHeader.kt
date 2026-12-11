@@ -1,42 +1,13 @@
 package nl.atlas.gallery
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import nl.atlas.gallery.featureorganization.FolderRenameAvailability
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
-import nl.atlas.gallery.featuredesign.AtlasSpace
+import nl.atlas.gallery.featuredesign.AtlasOrderDirection
+import nl.atlas.gallery.featuredesign.AtlasOrderKey
+import nl.atlas.gallery.featuredesign.AtlasOrderLine
 
 /**
  * Photos route controls for the compact header (#492). They replace the
@@ -57,78 +28,21 @@ internal fun photosHeaderMenu(
     timelineSelected: Boolean,
     canDeclutter: Boolean,
     onToggleTimeline: () -> Unit,
-    onDeclutter: () -> Unit
+    onDeclutter: () -> Unit,
+    folderRename: FolderRenameAvailability = FolderRenameAvailability.Absent,
+    onRenameFolder: () -> Unit = {}
 ): List<AtlasHeaderMenuItem> = buildList {
     add(AtlasHeaderMenuItem("Timeline & dates", "atlas-timeline-toggle",
         checked = timelineSelected, onClick = onToggleTimeline))
     if (canDeclutter) add(AtlasHeaderMenuItem("Declutter", "atlas-open-declutter",
         onClick = onDeclutter))
-}
-
-internal fun SortOrder.label(): String = name.lowercase().replaceFirstChar { it.uppercase() }
-
-/**
- * Samsung parity §2 (#19): Sort opens a compact, dismissible bottom sheet.
- * All existing SortOrder values (including ATLAS size sorts) remain available.
- * Radio semantics expose the active order to accessibility and UI tests.
- * Applying a choice or explicitly reshuffling Random closes the sheet before
- * notifying the existing asynchronous sort pipeline.
- */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-internal fun PhotosSortAction(order: SortOrder, onSort: (SortOrder) -> Unit, onShuffle: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        IconButton(
-            onClick = { expanded = true },
-            modifier = Modifier.size(AtlasSpace.MinimumTarget).testTag("atlas-photos-sort")
-        ) {
-            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort: ${order.label()}")
-        }
-    }
-    if (expanded) {
-        ModalBottomSheet(
-            onDismissRequest = { expanded = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.testTag("atlas-photos-sort-sheet")
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)
-            ) {
-                Text("Sort by", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(12.dp))
-                SortOrder.entries.forEach { option ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                            .selectable(
-                                selected = option == order,
-                                role = Role.RadioButton,
-                                onClick = { expanded = false; onSort(option) }
-                            )
-                            .testTag("atlas-photos-sort-" + option.name.lowercase()),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(option.label(), style = MaterialTheme.typography.bodyLarge)
-                        RadioButton(selected = option == order, onClick = null)
-                    }
-                }
-                if (order == SortOrder.RANDOM) {
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                            .clickable { expanded = false; onShuffle() }
-                            .semantics { role = Role.Button }
-                            .testTag("atlas-photos-reshuffle"),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Reshuffle", style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-            }
-        }
+    // #1853: folder page only. Dimmed with one line why when the folder can't be renamed now.
+    when (folderRename) {
+        FolderRenameAvailability.Offer -> add(AtlasHeaderMenuItem("Rename folder",
+            "atlas-folder-rename", onClick = onRenameFolder))
+        is FolderRenameAvailability.Unavailable -> add(AtlasHeaderMenuItem("Rename folder",
+            "atlas-folder-rename", enabled = false, subtitle = folderRename.reason, onClick = {}))
+        FolderRenameAvailability.Absent -> Unit
     }
 }
 
@@ -136,128 +50,73 @@ internal fun PhotosSortAction(order: SortOrder, onSort: (SortOrder) -> Unit, onS
 internal data class MediaSortOption(
     val key: String,
     val label: String,
-    val directionSupported: Boolean = true
+    val directionSupported: Boolean = true,
+    /** How the order line words this key's direction (SORT-UI #1797). */
+    val direction: AtlasOrderDirection =
+        if (directionSupported) AtlasOrderDirection.TIME else AtlasOrderDirection.FIXED
 ) {
-    constructor(key: MediaSortKey, label: String) : this(key.name.lowercase(), label)
+    constructor(key: MediaSortKey, label: String) :
+        this(key.name.lowercase(), label, direction = mediaSortDirection(key))
 }
-internal data class MediaSortExtra(val id: String, val label: String, val onClick: () -> Unit)
 
+/** ONE-1 vocabulary: "Date taken" is the date the camera wrote (SORT-UI #1797). */
 internal fun mediaSortOptionLabel(key: MediaSortKey): String = when (key) {
-    MediaSortKey.DATE_CREATED -> "Date created"
+    MediaSortKey.DATE_CREATED -> "Date taken"
     MediaSortKey.DATE_MODIFIED -> "Date modified"
     MediaSortKey.FILE_NAME -> "File name"
     MediaSortKey.SIZE -> "Size"
     MediaSortKey.RANDOM -> "Random"
 }
 
-/** The selection contract used by an extensible sheet, including custom keys. */
+internal fun mediaSortDirection(key: MediaSortKey): AtlasOrderDirection = when (key) {
+    MediaSortKey.DATE_CREATED, MediaSortKey.DATE_MODIFIED -> AtlasOrderDirection.TIME
+    MediaSortKey.FILE_NAME -> AtlasOrderDirection.NAME
+    MediaSortKey.SIZE -> AtlasOrderDirection.SIZE
+    MediaSortKey.RANDOM -> AtlasOrderDirection.SHUFFLE
+}
+
+/** The selection contract used by an extensible key list, including custom keys. */
 internal data class MediaSortSelection(val key: String, val direction: SortDirection)
 internal fun MediaSort.asSelection() = MediaSortSelection(key.name.lowercase(), direction)
 internal fun MediaSortSelection.asStandardSort(): MediaSort? =
     MediaSortKey.entries.firstOrNull { it.name.lowercase() == key }
         ?.let { MediaSort(it, direction) }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-internal fun MediaSortSheet(
-    selected: MediaSortSelection,
+/** The order line's keys for a media grid; tags keep the former sheet's row tags. */
+internal fun mediaOrderKeys(
     options: List<MediaSortOption> = MediaSort.standardOptions.map {
         MediaSortOption(it, mediaSortOptionLabel(it))
-    },
-    extras: List<MediaSortExtra> = emptyList(),
-    onSort: (MediaSortSelection) -> Unit,
-    onShuffle: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val selectedOption = options.firstOrNull { it.key == selected.key }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.testTag("atlas-photos-sort-sheet")
-    ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
-            Text("Sort by", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(12.dp))
-            options.forEach { option ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                    .selectable(selected = selected.key == option.key,
-                        role = Role.RadioButton,
-                        onClick = { onSort(selected.copy(key = option.key)) })
-                    .testTag("atlas-media-sort-" + option.key),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(option.label, style = MaterialTheme.typography.bodyLarge)
-                    RadioButton(selected = selected.key == option.key, onClick = null)
-                }
-            }
-            if (selectedOption?.directionSupported != false &&
-                selected.key != MediaSortKey.RANDOM.name.lowercase()) {
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Text("Direction", style = MaterialTheme.typography.titleMedium)
-                SortDirection.entries.forEach { direction ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                        .selectable(selected = selected.direction == direction,
-                            role = Role.RadioButton,
-                            onClick = { onSort(selected.copy(direction = direction)) })
-                        .testTag("atlas-media-sort-direction-" + direction.name.lowercase()),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (direction == SortDirection.ASCENDING) "Ascending" else "Descending",
-                            style = MaterialTheme.typography.bodyLarge)
-                        RadioButton(selected = selected.direction == direction, onClick = null)
-                    }
-                }
-            } else if (selected.key == MediaSortKey.RANDOM.name.lowercase()) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                    .clickable { onShuffle() }
-                    .semantics { role = Role.Button }
-                    .testTag("atlas-photos-reshuffle"),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("Shuffle again", style = MaterialTheme.typography.bodyLarge)
-                }
-            }
-            extras.forEach { extra ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                    .clickable { extra.onClick(); onDismiss() }
-                    .testTag("atlas-media-sort-extra-" + extra.id),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(extra.label, style = MaterialTheme.typography.bodyLarge)
-                }
-            }
-        }
     }
+): List<AtlasOrderKey> = options.map {
+    AtlasOrderKey(it.key, it.label, it.direction, "atlas-media-sort-" + it.key)
 }
 
-/** Standard Pictures adapts the extensible selector to its built-in comparator. */
+/**
+ * SORT-UI #1797: Pictures, album, folder and person grids sort on the shared
+ * [AtlasOrderLine] under the headline. Picking a key keeps the direction;
+ * tapping the direction flips it; on Random it reshuffles ([onShuffle]).
+ */
 @Composable
-internal fun MediaSortSheet(
-    selected: MediaSort,
-    options: List<MediaSortOption> = MediaSort.standardOptions.map {
-        MediaSortOption(it, mediaSortOptionLabel(it))
-    },
-    extras: List<MediaSortExtra> = emptyList(),
+internal fun PhotosOrderLine(
+    sort: MediaSort,
     onSort: (MediaSort) -> Unit,
     onShuffle: () -> Unit,
-    onDismiss: () -> Unit
-) = MediaSortSheet(selected.asSelection(), options, extras,
-    onSort = { choice -> choice.asStandardSort()?.let(onSort) },
-    onShuffle = onShuffle, onDismiss = onDismiss)
-
-/** Pictures' new sort action; the historical SortOrder overload remains for other tests. */
-@Composable
-internal fun PhotosSortAction(sort: MediaSort, onSort: (MediaSort) -> Unit, onShuffle: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    IconButton(onClick = { expanded = true },
-        modifier = Modifier.size(AtlasSpace.MinimumTarget).testTag("atlas-photos-sort")) {
-        Icon(Icons.AutoMirrored.Filled.Sort,
-            contentDescription = "Sort: ${mediaSortOptionLabel(sort.key)}")
-    }
-    if (expanded) MediaSortSheet(
-        selected = sort,
-        onSort = { onSort(it); expanded = false },
-        onShuffle = { onShuffle(); expanded = false },
-        onDismiss = { expanded = false }
-    )
-}
+    modifier: Modifier = Modifier
+) = AtlasOrderLine(
+    keys = mediaOrderKeys(),
+    selectedId = sort.asSelection().key,
+    descending = sort.direction == SortDirection.DESCENDING,
+    onSelectKey = { id ->
+        MediaSortSelection(id, sort.direction).asStandardSort()?.let(onSort)
+    },
+    onDirection = {
+        if (sort.key == MediaSortKey.RANDOM) onShuffle()
+        else onSort(sort.copy(direction =
+            if (sort.direction == SortDirection.DESCENDING) SortDirection.ASCENDING
+            else SortDirection.DESCENDING))
+    },
+    modifier = modifier,
+    keyTag = "atlas-photos-sort",
+    directionTag = "atlas-photos-sort-direction",
+    menuTag = "atlas-photos-sort-menu"
+)

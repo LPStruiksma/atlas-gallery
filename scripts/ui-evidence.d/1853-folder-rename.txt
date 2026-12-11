@@ -1,0 +1,11 @@
+# #1853 Rename folder (FolderRenameJourneyTest, FolderRenameDark200JourneyTest).
+folder-rename-1853-light-menu
+folder-rename-1853-invalid
+folder-rename-1853-collision
+folder-rename-1853-consent
+folder-rename-1853-denied
+folder-rename-1853-light-success
+folder-rename-1853-system-absent
+folder-rename-1853-dark200-menu
+folder-rename-1853-dark200-sheet
+folder-rename-1853-dark200-success

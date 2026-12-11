@@ -57,6 +57,8 @@ Lukas, 2026-11-10 00:39Z: "Samsung Gallery is relatively minimalistic, but in a 
 ## 3. Albums (PR 3)
 Collections presents albums as Quiet Frame rows with strips of latest photos at their real shapes, not a mandatory Samsung album-cover grid. Preserve newest-item previews, album names and counts; Camera, Screenshots and "Black and White" remain prioritised. Preserve natural-name, count and custom sorting (`GRID:A1-A6`). No unapproved chips or explanatory text.
 
+**Delivered (#1853, ALBUM-M1a):** a folder page's More offers *Rename folder* on Android 11+ for a complete, non-system folder of up to 2,000 items. Android's own write consent covers every item; each item's folder, name and readability is verified afterwards and the result reports moved / not moved / not confirmed separately, with Retry for what stayed behind. Camera, Screenshots, Downloads and top-level folders never offer it; Android 10 has no Rename folder yet.
+
 ## 4. People and Search entry points (PR 4)
 People belong in Quiet Frame's Collections as rows with latest photos, name, count and latest date, not required round face crops or a standalone People tab. Search opens from the sphere into a full-width field above the slab, retaining recent searches and suggestion chips (`PPL:15-26`). Stories and Photo DNA rows remain removed from the Albums screen; the features remain available through Quiet Frame's Collections / cleanup homes rather than a prescribed Samsung menu.
 

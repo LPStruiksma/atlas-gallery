@@ -42,16 +42,6 @@ class RotationRoutesTest {
         assertNull(routes.restorableViewer(full, 7L, showable = true))
     }
 
-    @Test fun declutterComesBackOnlyOnItsOwnGrantAndPublication() {
-        val routes = RotationRoutes()
-        routes.declutter = RotationRoutes.DeclutterRoute(
-            "Album", items, "album", "a", "", "source-order", items, "scope", full, 7L)
-        assertNotNull(routes.restorableDeclutter(full, 7L, showable = true))
-        assertNull(routes.restorableDeclutter(full, 9L, showable = true))
-        assertNull(routes.restorableDeclutter(full.copy(images = false), 7L, showable = true))
-        assertNull(routes.restorableDeclutter(full, 7L, showable = false))
-    }
-
     @Test fun searchRouteKeepsTheTextAndScopeItWasTypedWith() {
         val search = RotationRoutes.SearchRoute("3:null:null:null:null:false:false", "beach",
             AtlasSearchScope.LIBRARY, full)

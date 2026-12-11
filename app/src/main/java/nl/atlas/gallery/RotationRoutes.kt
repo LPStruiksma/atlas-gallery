@@ -31,23 +31,8 @@ internal class RotationRoutes {
         val grants: GalleryMediaGrant
     )
 
-    /** A Declutter source and its frozen deck, with what admitted it. */
-    class DeclutterRoute(
-        val label: String,
-        val source: List<MediaRecord>,
-        val kind: String,
-        val id: String,
-        val filter: String,
-        val sourceSort: String,
-        val items: List<MediaRecord>?,
-        val scopeKey: String?,
-        val grants: GalleryMediaGrant,
-        val epoch: Long
-    )
-
     var viewer: ViewerRoute? = null
     var search: SearchRoute? = null
-    var declutter: DeclutterRoute? = null
     val playback = ViewerRotationPlayback()
     val declutterReview = DeclutterReviewRetention()
 
@@ -56,12 +41,6 @@ internal class RotationRoutes {
         viewer?.takeIf {
             grants.hasAny && showable && it.grants == grants && it.epoch == epoch && epoch >= 0L &&
                 it.items.isNotEmpty()
-        }
-
-    fun restorableDeclutter(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): DeclutterRoute? =
-        declutter?.takeIf {
-            grants.hasAny && showable && it.grants == grants && it.epoch == epoch && epoch >= 0L &&
-                it.source.isNotEmpty()
         }
 }
 
