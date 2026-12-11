@@ -22,6 +22,8 @@ fun reviewTally(state: PeopleClusterReviewState, action: PeopleReviewAction): Re
             ReviewTally(ReviewTap.MERGED, confirmed.values.count { it == action.source })
         is PeopleReviewAction.SplitUnknownCluster ->
             ReviewTally(ReviewTap.TAKEN_OUT, action.selected.size)
+        is PeopleReviewAction.AcceptSplit ->
+            ReviewTally(ReviewTap.TAKEN_OUT, action.plan.releaseConfirmations.size)
         is PeopleReviewAction.SplitPerson ->
             // Only faces the engine added on its own: that is the auto-add being wrong.
             ReviewTally(if (action.selected.all { it in state.clusters.matched }) ReviewTap.AUTO_TAKEN_OUT
