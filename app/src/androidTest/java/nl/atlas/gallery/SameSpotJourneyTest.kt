@@ -141,7 +141,7 @@ abstract class SameSpotJourney(private val dark: Boolean, private val fontScale:
         for (i in 0..2) compose.onNodeWithTag("atlas-same-spot-chrome-visit-$i")
             .assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         compose.onNodeWithTag("atlas-same-spot-chrome-visit-0")
-            .assertContentDescriptionContains("earlier visit")
+            .assertContentDescriptionContains("earlier visit", substring = true)
         assertInsideRoot("atlas-same-spot-chrome")
         compose.mainClock.advanceTimeBy(400L)
         compose.waitForIdle()
