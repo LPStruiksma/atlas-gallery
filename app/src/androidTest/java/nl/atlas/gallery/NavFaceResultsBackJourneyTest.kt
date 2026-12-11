@@ -147,7 +147,7 @@ abstract class NavFaceResultsBackJourney {
         shown("face results grid", hasTestTag("atlas-face-results-grid"))
         shown("person album entry", hasTestTag("atlas-face-results-album"))
 
-        // Confirm the result tile before following its confirmed-person route.
+        // The album action is at the head of the same scrollable results grid.
         shown("ranked result before opening person", hasTestTag("atlas-face-result-0"))
         saveUiEvidence("nav-1884-face-results-before-person.png")
         compose.tap(hasTestTag("atlas-face-results-album"))
