@@ -4104,7 +4104,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     fun openDetailsLayer(layer: DetailsLayer) {
         if (detailsLayerAllowed()) {
-            detailsLayers = detailsLayers.pushDetailsLayer(layer)
+            val pushed = detailsLayers.pushDetailsLayer(layer)
+            if (pushed === detailsLayers) return
+            detailsLayers = pushed
             val page = when (layer) {
                 is DetailsLayer.Folder -> GalleryPage.Album(layer.route.toString())
                 is DetailsLayer.Day -> GalleryPage.Album("day:${layer.epochDay}")
