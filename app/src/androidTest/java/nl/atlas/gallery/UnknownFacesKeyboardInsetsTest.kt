@@ -431,9 +431,11 @@ class UnknownFacesKeyboardInsetsTest {
             assertTrue("$label: \"Who is this?\" (top $titleTop) must show below the header or " +
                 "list top ($topEdge)", titleTop >= topEdge - 1f)
         }
-        // With the header on screen its faces must be visible; once the keyboard
-        // form scrolled the unpinned header away there is nothing to count.
-        if (header != null) {
+        // A fully visible header (pinned, or unpinned and not scrolled) must show its
+        // faces. Once the keyboard form scrolled the unpinned header partly or wholly
+        // away (run 48850521509, h-open-duplicate: 0 faces, header part on screen),
+        // there is nothing to require (Lukas 2026-12-11, #1890).
+        if (header != null && header.top >= list.top - 1f && header.bottom <= list.bottom + 1f) {
             val faces = (1..6).count { index ->
                 compose.onAllNodes(hasTestTag("atlas-group-face-$index"))
                     .fetchSemanticsNodes().any { it.boundsInWindow.height > 0f }
