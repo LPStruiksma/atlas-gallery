@@ -281,19 +281,8 @@ fun PeopleHomeScreen(
     // person's photos at each text keystroke. Keep imported/native identity
     // domains separate; each uses its own authorized current-grant rows.
     val albumMembership = remember(importedPhotoRows, nativePhotoRows, scopedChips) {
-        val wanted = scopedChips.albumLocations
-        if (wanted.isEmpty()) Pair(emptySet<Long>(), emptySet<PersonKey>())
-        else {
-            val imported = importedPhotoRows.filterValues { photos ->
-                photos.any { photo -> photo.volumeName.isNotBlank() &&
-                    SearchAlbumLocation(photo.volumeName, photo.relativePath) in wanted }
-            }.keys
-            val native = nativePhotoRows.filterValues { photos ->
-                photos.any { photo -> photo.volumeName.isNotBlank() &&
-                    SearchAlbumLocation(photo.volumeName, photo.relativePath) in wanted }
-            }.keys
-            imported to native
-        }
+        peopleAlbumChipMembership(importedPhotoRows, nativePhotoRows,
+            scopedChips.albumLocations)
     }
     val filteredTiles = tiles.filter { tile ->
         val nameMatches = searchText.isBlank() || when (tile) {
