@@ -107,14 +107,21 @@ class GallerySemanticNavigationTest {
     @Test fun rootBackDelegatesToSystemAndTabsAreNotNestedPages() {
         for (tab in GalleryTab.entries) {
             val root = GalleryNavigation.root(tab, "scroll-${tab.name}")
-            assertEquals(GalleryBackKind.SYSTEM_ROOT,
-                chooseGalleryBack(root, GalleryBackOwners()).kind)
+            val expected = if (tab == GalleryTab.PICTURES)
+                GalleryBackKind.SYSTEM_ROOT else GalleryBackKind.POP_PAGE
+            assertEquals(expected, chooseGalleryBack(root, GalleryBackOwners()).kind)
+            if (tab != GalleryTab.PICTURES) {
+                val returned = reduceGalleryNavigation(root,
+                    GalleryNavigationIntent.CommitBack(root.current)).navigation
+                assertEquals(GalleryTab.PICTURES,
+                    (returned.current.page as GalleryPage.Root).tab)
+            }
         }
         val switched = reduceGalleryNavigation(GalleryNavigation(listOf(photos)),
             GalleryNavigationIntent.SwitchTab(albums))
         assertEquals(GalleryDirection.TAB_SWITCH, switched.direction)
         assertEquals(0, switched.navigation.depth)
-        assertEquals(GalleryBackKind.SYSTEM_ROOT,
+        assertEquals(GalleryBackKind.POP_PAGE,
             chooseGalleryBack(switched.navigation, GalleryBackOwners()).kind)
     }
 
