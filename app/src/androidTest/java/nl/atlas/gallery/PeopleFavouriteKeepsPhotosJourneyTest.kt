@@ -167,7 +167,8 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
         assertEquals("every confirmed face is kept", 6,
             requireNotNull(store.peopleReview(epoch)).clusters.reviews.confirmed.size)
 
-        openPersonPage()
+        // Back on the Details of the same photo: open the person page again.
+        openPersonPage(viewerOpen = true)
         shown("six photos after favouriting", hasText("6 photos"))
         saveUiEvidence("people-fav-1765-$suffix-after.png")
 
@@ -176,15 +177,17 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
         assertEquals(queuedBefore, queuedPhotos())
     }
 
-    private fun openPersonPage() {
-        compose.tap(hasTestTag("atlas-nav-photos"))
-        val first = ids.first()
-        shown("fixture in Pictures", hasTestTag("atlas-timeline-media-$first"))
-        compose.onNodeWithTag("atlas-timeline-grid")
-            .performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
-        compose.onNodeWithTag("atlas-timeline-media-$first").performClick()
-        shown("viewer", hasTestTag("atlas-viewer-details-open"))
-        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
+    private fun openPersonPage(viewerOpen: Boolean = false) {
+        if (!viewerOpen) {
+            compose.tap(hasTestTag("atlas-nav-photos"))
+            val first = ids.first()
+            shown("fixture in Pictures", hasTestTag("atlas-timeline-media-$first"))
+            compose.onNodeWithTag("atlas-timeline-grid")
+                .performScrollToNode(hasTestTag("atlas-timeline-media-$first"))
+            compose.onNodeWithTag("atlas-timeline-media-$first").performClick()
+            shown("viewer", hasTestTag("atlas-viewer-details-open"))
+            compose.onNodeWithTag("atlas-viewer-details-open").performClick()
+        }
         shown("Details", hasTestTag("atlas-viewer-details"))
         compose.onNodeWithTag("atlas-details-people").performScrollTo()
         compose.onNodeWithTag("atlas-details-person-1").performClick()
