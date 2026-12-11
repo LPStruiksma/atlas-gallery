@@ -4812,6 +4812,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     if (contextItems != null && currentUri != null) {
       // DETAILS-TAPS: the phone's theme, for the folder page opened from Details.
       val phoneDark = LocalAtlasDark.current
+      // Only a committed, route/epoch-verified tile can clear the dark viewer ground.
+      val committedReturnOrigin = measuredReturnOrigin?.takeIf {
+          returnAuthorized && preparation?.measured?.bounds == it.bounds &&
+              (committedGestureFrame == null ||
+                  (committedGestureFrame?.first == it.media.uri &&
+                      committedGestureFrame?.second != null))
+      }
       // HIDE-1 (#585): the viewer covers the Scaffold, so its Hide/Unhide
       // result and Undo are drawn here, above the filmstrip.
       Box(Modifier.fillMaxSize()) {
@@ -4829,11 +4836,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             exiting = viewerExitShared,
             allowUnderlay = committedRevealUri != null,
             exitWithoutUnderlay = returnCommitted && preparation == null,
-            returnOrigin = measuredReturnOrigin?.takeIf {
-                returnAuthorized && preparation?.measured?.bounds == it.bounds &&
-                    (committedGestureFrame == null ||
-                        (committedGestureFrame?.first == it.media.uri && committedGestureFrame?.second != null))
-            },
+            returnOrigin = committedReturnOrigin,
             gestureFrame = committedGestureFrame?.second,
             onExitFinished = { if (viewerRoute === renderedRoute && viewerUri != null) closeViewer() }
         ) {
@@ -4906,6 +4909,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             },
             onPrepareSettledUri = { uri -> prepareViewerReturn(uri) },
             returnRevealUri = committedRevealUri,
+            sharedReturnCommitted = viewerExitShared && committedReturnOrigin != null &&
+                committedRevealUri == committedReturnOrigin.media.uri,
             onCommitGestureFrame = { uri, frame ->
                 if (!returnCommitted && !viewerExitShared) committedGestureFrame = uri to frame
             },

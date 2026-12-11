@@ -204,6 +204,7 @@ fun GalleryViewer(
     motionProbe: ViewerFilmstripMotionProbe? = null,
     onPrepareSettledUri: ((String) -> Unit)? = null,
     returnRevealUri: String? = null,
+    sharedReturnCommitted: Boolean = false,
     onCommitGestureFrame: ((String, Rect?) -> Unit)? = null,
     onViewerTimingUpdated: (() -> Unit)? = null,
     onFocusedUriChanged: ((String) -> Unit)? = null,
@@ -225,7 +226,8 @@ fun GalleryViewer(
         GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onPrint, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
-            onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
+            onPrepareSettledUri, returnRevealUri, sharedReturnCommitted, onCommitGestureFrame,
+            onViewerTimingUpdated,
             onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, sameSpot, topLabel, onBack)
     }
 }
@@ -253,6 +255,7 @@ private fun GalleryViewerSnapshot(
     motionProbe: ViewerFilmstripMotionProbe?,
     onPrepareSettledUri: ((String) -> Unit)?,
     returnRevealUri: String?,
+    sharedReturnCommitted: Boolean,
     onCommitGestureFrame: ((String, Rect?) -> Unit)?,
     onViewerTimingUpdated: (() -> Unit)?,
     onFocusedUriChanged: ((String) -> Unit)?,
@@ -867,6 +870,11 @@ private fun GalleryViewerSnapshot(
     }
     val sharedPhotoViewerAlpha = LocalSharedPhotoViewerAlpha.current
     fun exitBackdropAlpha(): Float {
+        // A committed measured shared return owns the moving photo; the
+        // still-mounted grid owns the ground. Speculative gesture opacity
+        // remains gated by the existing eligibility check below.
+        if (sharedReturnCommitted && returnRevealUri != null &&
+            returnRevealUri == items[pagerState.settledPage.coerceIn(items.indices)].uri) return 0f
         val eligible = access == ViewerAccess.LIBRARY &&
             returnRevealUri != null &&
             pagerState.currentPage == pagerState.settledPage &&

@@ -237,46 +237,46 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
         val shot = requireNotNull(InstrumentationRegistry.getInstrumentation()
             .uiAutomation.takeScreenshot()) { "no midpoint screenshot for $shotName" }
         try {
-            val left = movingPhoto.left.toInt().coerceIn(0, shot.width)
-            val right = movingPhoto.right.toInt().coerceIn(0, shot.width)
-            val gutters = buildList {
-                if (left > 36) add((left / 2).coerceIn(2, shot.width - 3))
-                if (right < shot.width - 36) add(((right + shot.width) / 2).coerceIn(2, shot.width - 3))
+            assertTrue("$shotName: reference and midpoint dimensions differ",
+                reference.width == shot.width && reference.height == shot.height)
+            var paperCandidates = 0
+            var detailCandidates = 0
+            var paperMatches = 0
+            var detailMatches = 0
+            // Search the already visible grid, not the current image. A sample
+            // inside a moving full-width ratio photo cannot certify its underlay.
+            for (y in 120 until shot.height - 160 step 24) {
+                for (x in 12 until shot.width - 12 step 24) {
+                    if (x >= movingPhoto.left - 24f && x <= movingPhoto.right + 24f &&
+                        y >= movingPhoto.top - 24f && y <= movingPhoto.bottom + 24f) continue
+                    val before = reference.getPixel(x, y)
+                    val red = android.graphics.Color.red(before)
+                    val green = android.graphics.Color.green(before)
+                    val blue = android.graphics.Color.blue(before)
+                    val paper = red >= 240 && green >= 240 && blue >= 235
+                    val detail = red < 225 || green < 225 || blue < 225
+                    if (!paper && !detail) continue
+                    val now = shot.getPixel(x, y)
+                    val distance = kotlin.math.abs(android.graphics.Color.red(now) - red) +
+                        kotlin.math.abs(android.graphics.Color.green(now) - green) +
+                        kotlin.math.abs(android.graphics.Color.blue(now) - blue)
+                    if (paper) {
+                        paperCandidates++
+                        if (distance < 15) paperMatches++
+                    } else {
+                        detailCandidates++
+                        if (distance < 15) detailMatches++
+                    }
+                }
             }
-            // A full-width ratio photo still exposes the page above/below its
-            // fitted moving frame. Sample those strips without touching it.
-            val above = movingPhoto.top.toInt().coerceIn(0, shot.height)
-            val below = movingPhoto.bottom.toInt().coerceIn(0, shot.height)
-            val rows = buildList {
-                if (above > 360) add(((above + 320) / 2).coerceIn(320, shot.height - 2))
-                if (below < shot.height - 100) add(((below + shot.height) / 2).coerceIn(1, shot.height - 2))
-                addAll(listOf(.40f, .52f, .64f).map { (shot.height * it).toInt() })
-            }
-            val coordinates = gutters.flatMap { x ->
-                rows.map { y -> x to y }
-            } + if (gutters.isEmpty()) rows.filter { y ->
-                y < movingPhoto.top || y > movingPhoto.bottom
-            }.map { y -> (shot.width / 2) to y } else emptyList()
-            assertTrue("$shotName: no exposed sample outside returning photo $movingPhoto",
-                coordinates.isNotEmpty())
-            // The chosen fixture stays in the same grid at this point. Require
-            // the paper-coloured pixels in the screenshot to match that exact
-            // grid pixel, rather than confusing a fade to white with the page.
-            val comparisons = coordinates.map { (x, y) ->
-                val now = shot.getPixel(x, y)
-                val before = reference.getPixel(x, y)
-                val distance = kotlin.math.abs(android.graphics.Color.red(now) - android.graphics.Color.red(before)) +
-                    kotlin.math.abs(android.graphics.Color.green(now) - android.graphics.Color.green(before)) +
-                    kotlin.math.abs(android.graphics.Color.blue(now) - android.graphics.Color.blue(before))
-                distance to before
-            }
-            assertTrue("$shotName: current grid paper not visible at Back midpoint: $comparisons",
-                comparisons.any { (distance, before) ->
-                    distance < 15 &&
-                        android.graphics.Color.red(before) in 240..254 &&
-                        android.graphics.Color.green(before) in 240..254 &&
-                        android.graphics.Color.blue(before) in 235..252
-                })
+            // Paper plus a non-white grid/header detail rules out a generic
+            // white flash while allowing both white and off-white paper.
+            assertTrue("$shotName: no exposed paper/detail outside $movingPhoto " +
+                "(paper=$paperCandidates detail=$detailCandidates)",
+                paperCandidates >= 3 && detailCandidates >= 1)
+            assertTrue("$shotName: current grid missing at Back midpoint " +
+                "(paper=$paperMatches/$paperCandidates, detail=$detailMatches/$detailCandidates)",
+                paperMatches >= 3 && detailMatches >= 1)
         } finally {
             shot.recycle()
         }
