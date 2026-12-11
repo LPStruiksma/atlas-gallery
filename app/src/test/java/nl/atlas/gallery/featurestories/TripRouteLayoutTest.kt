@@ -47,4 +47,30 @@ class TripRouteLayoutTest {
         val pts = listOf(1 to (300f to 300f), 2 to (320f to 310f), 3 to (600f to 400f))
         assertEquals(placeTripStops(pts, 1000f, 800f, 70f, 40f, 200f), placeTripStops(pts, 1000f, 800f, 70f, 40f, 200f))
     }
+
+    @Test fun clippingKeepsTheInsideAndCutsAtTheBox() {
+        // A square from -10..10 clipped to 0..5 is the square 0..5.
+        val square = floatArrayOf(-10f, -10f, 10f, -10f, 10f, 10f, -10f, 10f)
+        val out = clipPolygon(square, floatArrayOf(0f, 0f, 5f, 5f))
+        val xs = out.filterIndexed { i, _ -> i % 2 == 0 }; val ys = out.filterIndexed { i, _ -> i % 2 == 1 }
+        assertEquals(0f, xs.min()); assertEquals(5f, xs.max()); assertEquals(0f, ys.min()); assertEquals(5f, ys.max())
+        assertEquals(0, clipPolygon(floatArrayOf(20f, 20f, 30f, 20f, 30f, 30f), floatArrayOf(0f, 0f, 5f, 5f)).size)
+    }
+
+    @Test fun clippedRingsStayInsideTheView() {
+        val rings = java.io.File("src/main/assets/maps/ne_50m_land.bin").inputStream().use { TripCoastline.decode(it) }
+        val p = TripProjection(iceland, 400f, 300f, 40f, 40f)
+        val box = floatArrayOf(-8f, -8f, 408f, 308f)
+        var points = 0
+        for (ring in rings) {
+            if (ring.maxLat < p.minLat || ring.minLat > p.maxLat || ring.maxLon < p.minLon || ring.minLon > p.maxLon) continue
+            val xy = FloatArray(ring.points.size) { i -> if (i % 2 == 0) p.xRaw(ring.points[i].toDouble()) else p.y(ring.points[i].toDouble()) }
+            val out = clipPolygon(xy, box)
+            for (i in out.indices step 2) {
+                assertTrue(out[i] in -8.01f..408.01f && out[i + 1] in -8.01f..308.01f)
+            }
+            points += out.size / 2
+        }
+        assertTrue("Iceland's view keeps a few hundred points, not Eurasia's 10k: $points", points in 100..3000)
+    }
 }

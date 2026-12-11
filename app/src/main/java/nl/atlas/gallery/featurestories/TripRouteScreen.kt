@@ -295,6 +295,77 @@ private fun PlayButton(c: TripColors, onPlay: () -> Unit, modifier: Modifier) {
 
 // ------------------------------------------------------------------ the map
 
+/** The land rings that touch [projection]'s view, clipped to it (with a small margin), in px. */
+internal fun tripLandPath(coastline: List<CoastRing>, projection: TripProjection, px: Float): Path {
+    val land = Path()
+    val margin = 8f
+    val box = floatArrayOf(-margin, -margin, projection.width + margin, projection.height + margin)
+    for (ring in coastline) {
+        if (ring.maxLat < projection.minLat || ring.minLat > projection.maxLat) continue
+        for (turn in intArrayOf(0, -360, 360)) {
+            if (ring.maxLon + turn < projection.minLon || ring.minLon + turn > projection.maxLon) continue
+            val pts = ring.points
+            val xy = FloatArray(pts.size)
+            var i = 0
+            while (i < pts.size) {
+                xy[i] = projection.xRaw(pts[i].toDouble() + turn)
+                xy[i + 1] = projection.y(pts[i + 1].toDouble())
+                i += 2
+            }
+            val clipped = clipPolygon(xy, box)
+            if (clipped.size < 6) continue
+            land.moveTo(clipped[0] * px, clipped[1] * px)
+            var j = 2
+            while (j < clipped.size) { land.lineTo(clipped[j] * px, clipped[j + 1] * px); j += 2 }
+            land.close()
+        }
+    }
+    return land
+}
+
+/** Sutherland–Hodgman: [xy] (interleaved x, y) clipped to the rectangle [box] (l, t, r, b). */
+internal fun clipPolygon(xy: FloatArray, box: FloatArray): FloatArray {
+    var input = xy
+    for (edge in 0 until 4) {
+        val n = input.size / 2
+        if (n == 0) break
+        val out = FloatArrayList(input.size + 8)
+        fun inside(x: Float, y: Float) = when (edge) {
+            0 -> x >= box[0]; 1 -> y >= box[1]; 2 -> x <= box[2]; else -> y <= box[3]
+        }
+        fun cross(ax: Float, ay: Float, bx: Float, by: Float) {
+            val t = when (edge) {
+                0 -> (box[0] - ax) / (bx - ax); 1 -> (box[1] - ay) / (by - ay)
+                2 -> (box[2] - ax) / (bx - ax); else -> (box[3] - ay) / (by - ay)
+            }
+            out.add(ax + (bx - ax) * t, ay + (by - ay) * t)
+        }
+        var px = input[2 * n - 2]; var py = input[2 * n - 1]
+        var pIn = inside(px, py)
+        for (k in 0 until n) {
+            val x = input[2 * k]; val y = input[2 * k + 1]
+            val cIn = inside(x, y)
+            if (cIn) {
+                if (!pIn) cross(px, py, x, y)
+                out.add(x, y)
+            } else if (pIn) cross(px, py, x, y)
+            px = x; py = y; pIn = cIn
+        }
+        input = out.toArray()
+    }
+    return input
+}
+
+private class FloatArrayList(capacity: Int) {
+    private var data = FloatArray(maxOf(capacity, 8))
+    private var size = 0
+    fun add(x: Float, y: Float) {
+        if (size + 2 > data.size) data = data.copyOf(data.size * 2)
+        data[size++] = x; data[size++] = y
+    }
+    fun toArray(): FloatArray = data.copyOf(size)
+}
+
 /** How the player draws the route between two days. */
 internal class TripTravel(
     /** Index into [TripRoute.stops] of the stop being left. */
@@ -336,24 +407,14 @@ internal fun RouteMap(
             placeTripStops(pts, w, h, coverR, labelH, labelWidth = 48f * labelScale)
         }
         val nextIndex = travel?.let { it.fromStop + 1 }
+        // Built once per map size: only the rings near the view, clipped to it, so the
+        // path stays small (Afro-Eurasia alone has 10k points) and frames stay cheap.
+        val land = remember(coastline, projection, density.density) {
+            coastline?.let { tripLandPath(it, projection, density.density) }
+        }
         Canvas(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
             val px = density.density
-            if (coastline != null) {
-                val land = Path()
-                for (ring in coastline) {
-                    if (ring.maxLat < projection.minLat || ring.minLat > projection.maxLat) continue
-                    for (turn in intArrayOf(0, -360, 360)) {
-                        if (ring.maxLon + turn < projection.minLon || ring.minLon + turn > projection.maxLon) continue
-                        val pts = ring.points
-                        land.moveTo(projection.xRaw(pts[0].toDouble() + turn) * px, projection.y(pts[1].toDouble()) * px)
-                        var i = 2
-                        while (i < pts.size) {
-                            land.lineTo(projection.xRaw(pts[i].toDouble() + turn) * px, projection.y(pts[i + 1].toDouble()) * px)
-                            i += 2
-                        }
-                        land.close()
-                    }
-                }
+            if (land != null) {
                 drawPath(land, c.land)
                 drawPath(land, c.coast, style = Stroke(width = 0.8f * px, join = StrokeJoin.Round))
                 // Land fades out over 28 dp at the top and bottom edges: no hard cut.
