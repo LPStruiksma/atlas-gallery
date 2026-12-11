@@ -12,6 +12,19 @@ class PersonGroupsTest {
         assertTrue(change.after.delete("native-1").members.isEmpty())
     }
 
+    @Test fun undoOfOlderEditDoesNotOverwriteNewerMembership() {
+        val first = PersonGroupState().edit("a", PersonGroups("Friend"))
+        val newer = first.after.edit("a", PersonGroups("Partner"))
+        assertEquals(PersonGroups("Partner"), first.undo(newer.after).members["a"])
+    }
+
+    @Test fun deleteAbsentMemberDoesNotCreateAnUndoEntry() {
+        val original = PersonGroupState(mapOf("b" to PersonGroups("Family")))
+        val changed = original.edit("a", PersonGroups("Friend"))
+        val later = changed.after.delete("a")
+        assertEquals(original, changed.undo(later))
+    }
+
     @Test fun mergeUnionsAndPreservesBothDifferentRelationshipLabels() {
         val initial = PersonGroupState(mapOf(
             "from" to PersonGroups("Family", setOf("Alumni")),
