@@ -205,3 +205,17 @@ test('#1834 openReview reuses an active review before any navigation and retains
   assert.match(journey, /compose\.onRoot\(useUnmergedTree = true\)\.printToString\(\)/);
 
 });
+
+// #1834 (run 48825918436): in landscape the system pans the window (decor at y=-87), so the
+// keyboard top must be compared with node bounds in the same (Compose window) space. The
+// physical ±2 px invariant itself is unchanged.
+test('keyboard contract maps the keyboard top into Compose window coordinates', () => {
+  const journey = read('app/src/androidTest/java/nl/atlas/gallery/UnknownFacesKeyboardInsetsTest.kt');
+  const kit = read('app/src/androidTest/java/nl/atlas/gallery/testkit/Keyboard.kt');
+  assert.match(journey, /decorView\.getLocationInWindow\(it\)/);
+  assert.match(journey, /val keyboardTop = windowHeight - keyboard \+ windowOffset/);
+  assert.match(journey, /abs\(list\.bottom - keyboardTop\) <= 2f/);
+  assert.match(journey, /assertAboveKeyboard\(createMatcher, clearance, windowOffsetPx = windowOffset\)/);
+  assert.match(kit, /windowOffsetPx: Int = 0/);
+  assert.match(kit, /val keyboardTop = windowHeight - keyboard \+ windowOffsetPx/);
+});

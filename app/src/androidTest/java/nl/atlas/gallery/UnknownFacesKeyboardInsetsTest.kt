@@ -394,7 +394,15 @@ class UnknownFacesKeyboardInsetsTest {
         val keyboard = compose.keyboardInsetPx()
         assertTrue("$label: the keyboard is up", keyboard > 0)
         val windowHeight = compose.runOnUiThread { compose.activity.window.decorView.rootView.height }
-        val keyboardTop = windowHeight - keyboard
+        // #1834 (run 48825918436, light e-landscape): the system pans the window up by 87 px
+        // with the keyboard open, so Compose window coordinates are the decor's coordinates
+        // plus the decor's location in the window (-87). Physically the list DOES end at the
+        // IME window's top (screen 656 = physicalImeTop); only the comparison space was wrong.
+        // Bring the keyboard top into the same space as the node bounds; ±2 px is unchanged.
+        val windowOffset = compose.runOnUiThread {
+            IntArray(2).also { compose.activity.window.decorView.getLocationInWindow(it) }[1]
+        }
+        val keyboardTop = windowHeight - keyboard + windowOffset
         val list = unclipped("atlas-unknown-face-review-screen")
         log(label)
         val aligned = abs(list.bottom - keyboardTop) <= 2f
@@ -404,8 +412,8 @@ class UnknownFacesKeyboardInsetsTest {
             "(±2 px); a gap is the #448 dead band; $diagnostics", abs(list.bottom - keyboardTop) <= 2f)
         val density = compose.activity.resources.displayMetrics.density
         val clearance = ((if (portrait) 16 else 12) * density).toInt()
-        compose.assertAboveKeyboard(hasTestTag("atlas-group-name"))
-        compose.assertAboveKeyboard(createMatcher, clearance)
+        compose.assertAboveKeyboard(hasTestTag("atlas-group-name"), windowOffsetPx = windowOffset)
+        compose.assertAboveKeyboard(createMatcher, clearance, windowOffsetPx = windowOffset)
         assertMinimumTarget(hasTestTag("atlas-group-name"))
         assertMinimumTarget(createMatcher)
         val header = headerBounds()
