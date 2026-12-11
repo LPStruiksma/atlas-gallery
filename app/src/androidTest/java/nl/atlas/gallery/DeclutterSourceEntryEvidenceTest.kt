@@ -30,6 +30,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -184,11 +185,11 @@ class DeclutterSourceEntryJourneyTest {
         systemBack()
         compose.waitForNode(review)
 
-        // Same month again: the Resume sheet offers the one saved Keep.
-        compose.tap(review) { compose.exists(hasTestTag("atlas-declutter-resume-dialog")) }
-        compose.waitForNode(hasText("Reviewed 1 of", substring = true))
+        // Same month again: the Resume landing (ONE-14C #1900) offers the one saved Keep.
+        compose.tap(review) { compose.exists(hasTestTag("atlas-declutter-resume-landing")) }
+        compose.waitForNode(hasTestTag("atlas-declutter-resume-count") and hasText("1 of", substring = true))
         capture("declutter-942-month-resume-light.png")
-        compose.onNodeWithTag("atlas-declutter-not-now").performClick()
+        compose.onNodeWithTag("atlas-declutter-not-now").performScrollTo().performClick()
         compose.waitForNode(review)
 
         // 2. Search results: exactly the five owned files, a fresh source (no resume).
@@ -201,7 +202,7 @@ class DeclutterSourceEntryJourneyTest {
             compose.exists(hasTestTag("atlas-declutter-progress"))
         }
         compose.waitForNode(hasTestTag("atlas-declutter-progress") and hasText("Reviewed 0 of 5"))
-        compose.onNodeWithTag("atlas-declutter-resume-dialog").assertDoesNotExist()
+        compose.onNodeWithTag("atlas-declutter-resume-landing").assertDoesNotExist()
         capture("declutter-942-search-deck-light.png")
         systemBack()
         compose.waitForNode(hasTestTag("atlas-search-field"))
@@ -219,7 +220,7 @@ class DeclutterSourceEntryJourneyTest {
             compose.exists(hasTestTag("atlas-declutter-progress"))
         }
         compose.waitForNode(hasTestTag("atlas-declutter-progress") and hasText("Reviewed 0 of 3"))
-        compose.onNodeWithTag("atlas-declutter-resume-dialog").assertDoesNotExist()
+        compose.onNodeWithTag("atlas-declutter-resume-landing").assertDoesNotExist()
         capture("declutter-942-dna-deck-light.png")
         systemBack()
         compose.waitForNode(hasTestTag("photo-dna-declutter-group"))
