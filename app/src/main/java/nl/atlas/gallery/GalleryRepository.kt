@@ -489,6 +489,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     internal val rotationViewerItems = mutableStateOf<List<MediaRecord>?>(null,
         androidx.compose.runtime.referentialEqualityPolicy())
     internal val rotationViewerUri = mutableStateOf<String?>(null)
+    // Pager callbacks update this without remounting the live viewer. Only a
+    // configuration-created Activity adopts it as its new entry URI.
+    internal val rotationViewerSettledUri = mutableStateOf<String?>(null)
     internal val rotationViewerAccessEpoch = androidx.compose.runtime.mutableLongStateOf(-1L)
     internal val rotationOverviewQuery = mutableStateOf("")
     internal val rotationOverviewScope = mutableStateOf(
