@@ -1,0 +1,627 @@
+{
+ "models": [
+  {
+   "endpoint_id": "google/nano-banana-3/layer-decomposition",
+   "metadata": {
+    "display_name": "Nano Banana 3 Layer Decomposition",
+    "category": "image-to-image",
+    "status": "active"
+   },
+   "retires_at": null,
+   "replacement": null,
+   "openapi": {
+    "openapi": "3.1.0",
+    "info": {
+     "title": "Queue OpenAPI for fal-ai/nano-banana-3/layer-decomposition",
+     "version": "1.0.0",
+     "description": "The OpenAPI schema for the fal-ai/nano-banana-3/layer-decomposition queue.",
+     "x-fal-metadata": {
+      "endpointId": "fal-ai/nano-banana-3/layer-decomposition",
+      "playgroundUrl": "https://fal.ai/models/fal-ai/nano-banana-3/layer-decomposition",
+      "documentationUrl": "https://fal.ai/models/fal-ai/nano-banana-3/layer-decomposition/api",
+      "about": "Decompose an image into 3 to 6 full-canvas registered PNG layers (Layer 0 inpainted background + transparent RGBA foreground layers)."
+     }
+    },
+    "components": {
+     "securitySchemes": {
+      "apiKeyAuth": {
+       "type": "apiKey",
+       "in": "header",
+       "name": "Authorization",
+       "description": "Fal Key"
+      }
+     },
+     "schemas": {
+      "QueueStatus": {
+       "type": "object",
+       "properties": {
+        "status": {
+         "type": "string",
+         "enum": [
+          "IN_QUEUE",
+          "IN_PROGRESS",
+          "COMPLETED"
+         ]
+        },
+        "request_id": {
+         "type": "string",
+         "description": "The request id."
+        },
+        "response_url": {
+         "type": "string",
+         "description": "The response url."
+        },
+        "status_url": {
+         "type": "string",
+         "description": "The status url."
+        },
+        "cancel_url": {
+         "type": "string",
+         "description": "The cancel url."
+        },
+        "logs": {
+         "type": "object",
+         "description": "The logs.",
+         "additionalProperties": true
+        },
+        "metrics": {
+         "type": "object",
+         "description": "The metrics.",
+         "additionalProperties": true
+        },
+        "queue_position": {
+         "type": "integer",
+         "description": "The queue position."
+        }
+       },
+       "required": [
+        "status",
+        "request_id"
+       ]
+      },
+      "NanoBanana3LayerDecompositionInput": {
+       "x-fal-order-properties": [
+        "image_url",
+        "layers",
+        "num_layers",
+        "prompt",
+        "aspect_ratio",
+        "resolution",
+        "thinking_level",
+        "seed",
+        "sync_mode",
+        "safety_tolerance"
+       ],
+       "required": [
+        "image_url"
+       ],
+       "type": "object",
+       "title": "NanoBanana3LayerDecompositionInput",
+       "properties": {
+        "image_url": {
+         "type": "string",
+         "title": "Image URL",
+         "description": "Input image URL to decompose into 3 to 6 full-canvas registered PNG layers."
+        },
+        "prompt": {
+         "maxLength": 50000,
+         "default": "",
+         "type": "string",
+         "title": "Prompt",
+         "description": "Optional extra decomposition instructions (e.g. omitting text from foreground layers)."
+        },
+        "sync_mode": {
+         "default": false,
+         "type": "boolean",
+         "title": "Sync Mode",
+         "description": "If `True`, return data URIs directly instead of uploading to CDN."
+        },
+        "safety_tolerance": {
+         "default": "4",
+         "enum": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6"
+         ],
+         "type": "string",
+         "title": "Safety Tolerance",
+         "description": "The safety tolerance level for the request."
+        },
+        "resolution": {
+         "default": "2K",
+         "enum": [
+          "1K",
+          "2K",
+          "4K",
+          "8K"
+         ],
+         "type": "string",
+         "title": "Resolution",
+         "description": "The resolution of the image to generate. Tiers are by pixel area, so 8K at 16:9 is 10880x6120. An 8K image in the default `png` output format is about 100 MB; `jpeg` is roughly half that and returns sooner. Google notes that 4K and 8K at the `high` thinking level can take several minutes."
+        },
+        "num_layers": {
+         "maximum": 6,
+         "default": 4,
+         "minimum": 3,
+         "type": "integer",
+         "title": "Num Layers",
+         "description": "Number of layers to decompose the image into (3 to 6) when `layers` descriptions are not explicitly specified."
+        },
+        "aspect_ratio": {
+         "default": "auto",
+         "anyOf": [
+          {
+           "enum": [
+            "auto",
+            "21:9",
+            "16:9",
+            "3:2",
+            "4:3",
+            "5:4",
+            "1:1",
+            "4:5",
+            "3:4",
+            "2:3",
+            "9:16",
+            "4:1",
+            "1:4",
+            "8:1",
+            "1:8"
+           ],
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Aspect Ratio",
+         "description": "Output aspect ratio. Match the source image's aspect ratio to prevent spatial drift."
+        },
+        "seed": {
+         "anyOf": [
+          {
+           "type": "integer"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Seed",
+         "description": "Optional random seed for reproducibility."
+        },
+        "layers": {
+         "anyOf": [
+          {
+           "items": {
+            "type": "string"
+           },
+           "maxItems": 6,
+           "type": "array",
+           "minItems": 3
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Layers",
+         "description": "Optional ordered layer descriptions (3 to 6 items), starting with Layer 0 (the clean inpainted background) followed by each transparent foreground layer. Overrides `num_layers` when provided."
+        },
+        "thinking_level": {
+         "default": "high",
+         "anyOf": [
+          {
+           "enum": [
+            "minimal",
+            "medium",
+            "high"
+           ],
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Thinking Level",
+         "description": "Reasoning depth. `high` is recommended for tight spatial registration across layers."
+        }
+       }
+      },
+      "NanoBanana3LayerDecompositionOutput": {
+       "x-fal-order-properties": [
+        "layers",
+        "description",
+        "usage"
+       ],
+       "required": [
+        "layers",
+        "usage"
+       ],
+       "type": "object",
+       "title": "NanoBanana3LayerDecompositionOutput",
+       "properties": {
+        "usage": {
+         "examples": [
+          {
+           "output_image_tokens": 1120,
+           "cost": 0.0413468,
+           "output_text_tokens": 200,
+           "input_tokens": 30
+          }
+         ],
+         "$ref": "#/components/schemas/NanoBananaUsage",
+         "description": "Token usage and cost of the request."
+        },
+        "layers": {
+         "items": {
+          "$ref": "#/components/schemas/ImageFile"
+         },
+         "type": "array",
+         "title": "Layers",
+         "description": "Full-canvas registered PNG layers in z-order (index 0 = inpainted background; 1..N = transparent RGBA foreground layers)."
+        },
+        "description": {
+         "default": "",
+         "type": "string",
+         "title": "Description",
+         "description": "Optional text description returned by the model."
+        }
+       }
+      },
+      "NanoBananaUsage": {
+       "x-fal-order-properties": [
+        "input_tokens",
+        "output_text_tokens",
+        "output_image_tokens",
+        "cost"
+       ],
+       "required": [
+        "input_tokens",
+        "output_text_tokens",
+        "output_image_tokens",
+        "cost"
+       ],
+       "type": "object",
+       "title": "NanoBananaUsage",
+       "properties": {
+        "output_image_tokens": {
+         "type": "integer",
+         "title": "Output Image Tokens",
+         "description": "Billed output image tokens."
+        },
+        "cost": {
+         "type": "number",
+         "title": "Cost",
+         "description": "The list-price cost of the request in USD, before any account-specific pricing."
+        },
+        "output_text_tokens": {
+         "type": "integer",
+         "title": "Output Text Tokens",
+         "description": "Billed output text tokens, including reasoning tokens."
+        },
+        "input_tokens": {
+         "type": "integer",
+         "title": "Input Tokens",
+         "description": "Input tokens across all input types, billed at one rate."
+        }
+       }
+      },
+      "ImageFile": {
+       "x-fal-order-properties": [
+        "url",
+        "content_type",
+        "file_name",
+        "file_size",
+        "width",
+        "height"
+       ],
+       "required": [
+        "url"
+       ],
+       "type": "object",
+       "title": "ImageFile",
+       "properties": {
+        "file_size": {
+         "examples": [
+          4404019
+         ],
+         "anyOf": [
+          {
+           "type": "integer"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "File Size",
+         "description": "The size of the file in bytes."
+        },
+        "width": {
+         "anyOf": [
+          {
+           "type": "integer"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Width",
+         "description": "The width of the image"
+        },
+        "height": {
+         "anyOf": [
+          {
+           "type": "integer"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Height",
+         "description": "The height of the image"
+        },
+        "content_type": {
+         "examples": [
+          "image/png"
+         ],
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Content Type",
+         "description": "The mime type of the file."
+        },
+        "url": {
+         "type": "string",
+         "title": "Url",
+         "description": "The URL where the file can be downloaded from."
+        },
+        "file_name": {
+         "examples": [
+          "z9RV14K95DvU.png"
+         ],
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "File Name",
+         "description": "The name of the file. It will be auto-generated if not provided."
+        }
+       }
+      }
+     }
+    },
+    "paths": {
+     "/fal-ai/nano-banana-3/layer-decomposition/requests/{request_id}/status": {
+      "get": {
+       "parameters": [
+        {
+         "name": "request_id",
+         "in": "path",
+         "required": true,
+         "schema": {
+          "type": "string",
+          "description": "Request ID"
+         }
+        },
+        {
+         "name": "logs",
+         "in": "query",
+         "required": false,
+         "schema": {
+          "type": "number",
+          "description": "Whether to include logs (`1`) in the response or not (`0`)."
+         }
+        }
+       ],
+       "responses": {
+        "200": {
+         "description": "The request status.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "$ref": "#/components/schemas/QueueStatus"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "/fal-ai/nano-banana-3/layer-decomposition/requests/{request_id}/cancel": {
+      "put": {
+       "parameters": [
+        {
+         "name": "request_id",
+         "in": "path",
+         "required": true,
+         "schema": {
+          "type": "string",
+          "description": "Request ID"
+         }
+        }
+       ],
+       "responses": {
+        "200": {
+         "description": "The request was in the queue. fal removed it from the queue.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "type": "object",
+            "required": [
+             "status"
+            ],
+            "properties": {
+             "status": {
+              "type": "string",
+              "enum": [
+               "OK"
+              ],
+              "description": "The result of the cancel request."
+             }
+            }
+           },
+           "example": {
+            "status": "OK"
+           }
+          }
+         }
+        },
+        "202": {
+         "description": "The request is in progress. fal sent a cancellation signal to the runner.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "type": "object",
+            "required": [
+             "status"
+            ],
+            "properties": {
+             "status": {
+              "type": "string",
+              "enum": [
+               "CANCELLATION_REQUESTED"
+              ],
+              "description": "The result of the cancel request."
+             }
+            }
+           },
+           "example": {
+            "status": "CANCELLATION_REQUESTED"
+           }
+          }
+         }
+        },
+        "400": {
+         "description": "The request is already complete.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "type": "object",
+            "required": [
+             "status"
+            ],
+            "properties": {
+             "status": {
+              "type": "string",
+              "enum": [
+               "ALREADY_COMPLETED"
+              ],
+              "description": "The result of the cancel request."
+             }
+            }
+           },
+           "example": {
+            "status": "ALREADY_COMPLETED"
+           }
+          }
+         }
+        },
+        "404": {
+         "description": "The request was not found, or you do not have access to it.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "type": "object",
+            "required": [
+             "status"
+            ],
+            "properties": {
+             "status": {
+              "type": "string",
+              "enum": [
+               "NOT_FOUND"
+              ],
+              "description": "The result of the cancel request."
+             }
+            }
+           },
+           "example": {
+            "status": "NOT_FOUND"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "/fal-ai/nano-banana-3/layer-decomposition": {
+      "post": {
+       "requestBody": {
+        "required": true,
+        "content": {
+         "application/json": {
+          "schema": {
+           "$ref": "#/components/schemas/NanoBanana3LayerDecompositionInput"
+          }
+         }
+        }
+       },
+       "responses": {
+        "200": {
+         "description": "The request status.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "$ref": "#/components/schemas/QueueStatus"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "/fal-ai/nano-banana-3/layer-decomposition/requests/{request_id}": {
+      "get": {
+       "parameters": [
+        {
+         "name": "request_id",
+         "in": "path",
+         "required": true,
+         "schema": {
+          "type": "string",
+          "description": "Request ID"
+         }
+        }
+       ],
+       "responses": {
+        "200": {
+         "description": "Result of the request.",
+         "content": {
+          "application/json": {
+           "schema": {
+            "$ref": "#/components/schemas/NanoBanana3LayerDecompositionOutput"
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "servers": [
+     {
+      "url": "https://queue.fal.run"
+     }
+    ],
+    "security": [
+     {
+      "apiKeyAuth": []
+     }
+    ]
+   }
+  }
+ ],
+ "next_cursor": null,
+ "has_more": false
+}

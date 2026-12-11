@@ -6,7 +6,6 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -75,6 +74,7 @@ import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import nl.atlas.gallery.featuredesign.AtlasMotion
 
 /*
  * IDS-8 (#477): the Swap person flow host. It switches between S1 person, S6 setup, S2 target and
@@ -221,7 +221,7 @@ internal fun SwapBottomSheet(
 ) {
     val reduced = rememberReducedMotion()
     val fraction by animateFloatAsState(if (expanded) 1f else 0.6f,
-        if (reduced) tween(0) else tween(SwapMotion.SHEET_MS, easing = SwapMotion.EmphasizedDecelerate), label = "sheet")
+        AtlasMotion.orCut(AtlasMotion.rigid(SwapMotion.SHEET_MS, SwapMotion.EmphasizedDecelerate), reduced), label = "sheet")
     Box(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().background(SwapColors.Scrim)
             .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss))
