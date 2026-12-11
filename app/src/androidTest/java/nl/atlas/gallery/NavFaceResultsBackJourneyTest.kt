@@ -147,7 +147,7 @@ abstract class NavFaceResultsBackJourney {
         shown("face results grid", hasTestTag("atlas-face-results-grid"))
         shown("person album entry", hasTestTag("atlas-face-results-album"))
 
-        // The ranked result tile remains the observable anchor before and after the jump.
+        // Confirm the result tile before following its confirmed-person route.
         shown("ranked result before opening person", hasTestTag("atlas-face-result-0"))
         saveUiEvidence("nav-1884-face-results-before-person.png")
         compose.tap(hasTestTag("atlas-face-results-album"))
