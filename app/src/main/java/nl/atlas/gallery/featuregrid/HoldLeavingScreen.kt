@@ -58,6 +58,9 @@ internal fun HoldLeavingScreen(
     val baseline = remember(screen) { PhotoDrawSignal.count }
     LaunchedEffect(screen, arrived) {
         if (shown == screen) return@LaunchedEffect
+        android.util.Log.i("ATLAS_HOLD", "#1836 holding $shown -> $screen arrived=$arrived " +
+            "photos=${PhotoDrawSignal.count} baseline=$baseline layer=${layer.size} " +
+            "origin=${origin.toList()}")
         if (!arrived) {
             delay(HOLD_MAX_MS)
         } else {
@@ -67,6 +70,8 @@ internal fun HoldLeavingScreen(
             withFrameNanos { }
             withFrameNanos { }
         }
+        android.util.Log.i("ATLAS_HOLD", "#1836 release -> $screen arrived=$arrived " +
+            "photos=${PhotoDrawSignal.count} baseline=$baseline origin=${origin.toList()}")
         shown = screen
     }
     Box(modifier.onGloballyPositioned {
