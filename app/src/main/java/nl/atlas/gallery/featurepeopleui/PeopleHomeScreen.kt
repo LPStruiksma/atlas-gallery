@@ -292,7 +292,8 @@ fun PeopleHomeScreen(
                 is PeopleGridTile.Unnamed -> emptyList()
             }
             rowPhotos.any { photo ->
-                SearchAlbumLocation(photo.volumeName, photo.relativePath) in scopedChips.albumLocations
+                photo.volumeName.isNotBlank() &&
+                    SearchAlbumLocation(photo.volumeName, photo.relativePath) in scopedChips.albumLocations
             }
         }
         nameMatches && albumMatches
