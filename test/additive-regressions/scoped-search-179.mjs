@@ -30,7 +30,8 @@ assert.match(scoped, /searchWithFacets\(/);
 assert.match(scoped, /fun scopedNameMatches\(/);
 assert.match(main, /AtlasSearch\(/); // Pictures, album, person, Search destination shell
 assert.match(main, /selectedScope = overviewScope/);
-assert.match(main, /onSearchWholeLibrary = \{ tab = 3 \}/);
+// NAV-1 (#1808): a jump pushes on the one back stack, so Back returns to the origin.
+assert.match(main, /onSearchWholeLibrary = \{ vm\.jumpNav\(\); tab = 3 \}/);
 assert.match(main, /val scopedActive = overviewQuery\.isNotBlank\(\) &&\s*\(tab == 0 \|\| personFilter != null\)/);
 assert.match(main, /if \(searchActive\) key\(CatalogSourceKey\(visible\)\)/);
 assert.match(albums, /AtlasSearch\(/); // Albums list
