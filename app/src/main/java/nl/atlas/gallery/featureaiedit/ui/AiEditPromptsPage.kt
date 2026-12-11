@@ -20,6 +20,7 @@ import nl.atlas.gallery.featuredesign.AtlasPageHeader
  * ONE-14B: the edit's lineage, all suggestions and the complete local prompt history
  * share a real secondary page. The editor remains composed beneath this surface.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AiEditPromptsPage(
     trail: AiEditLineage.Trail,
@@ -106,7 +107,6 @@ internal fun AiEditPromptsPage(
                         modifier = Modifier.testTag("atlas-ai-edit-suggestion-sheet"))
                 }
                 item(key = "suggestion-chips") {
-                    @OptIn(ExperimentalLayoutApi::class)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         suggestions.forEachIndexed { index, suggestion ->
