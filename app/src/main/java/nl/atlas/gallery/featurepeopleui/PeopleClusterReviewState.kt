@@ -429,50 +429,69 @@ fun reviewPeopleCluster(
             if (plan.sourceRevision != state.sourceGeneration ||
                 plan.sourcePerson != action.sourcePerson) return null
             val selected = action.sourceFaces
-            val partitions = (plan.keptNames.map { it.members } +
-                plan.unnamedGroups.map { it.members } + listOf(plan.unsureStayWithSource))
-            val flat = partitions.flatten()
-            if (selected.isEmpty() || flat.size != selected.size ||
-                flat.toSet() != selected || plan.keptNames.size + plan.unnamedGroups.size < 2)
-                return null
-            val owners = confirmed.filterKeys { it in selected }
-            // Existing named people may only be retained, never renamed or silently moved.
-            if (action.sourcePerson != null &&
-                (action.sourcePerson !in names ||
-                    confirmed.filterValues { it == action.sourcePerson }.keys != selected.filterTo(
-                        HashSet()) { it in confirmed })) return null
-            if (plan.keptNames.any { it.person !in names }) return null
-            // The caller's exemplar choices are part of the approval. Replay them
-            // from the original action rather than manufacturing a new partition.
-            val barriers = plan.newCannotLinks.toSet()
-            if (barriers.any { it.first !in selected || it.second !in selected } ||
-                plan.releaseConfirmations.any {
-                    it.observation !in selected || owners[it.observation] != it.expectedOwner
-                } || plan.baselineFactCounts != SplitFactCounts(
-                    confirmed.size.toLong(), cannotLink.size.toLong(), rejected.size.toLong(),
-                    same.size.toLong())) return null
-            val released = plan.releaseConfirmations.map { it.observation }.toSet()
-            if (released.size != plan.releaseConfirmations.size) return null
-            if (plan.keptNames.any { kept ->
-                    kept.members.none { owners[it] == kept.person } ||
-                        kept.members.any { owners[it] != null && owners[it] != kept.person }
-                }) return null
-            // A previously confirmed face may only leave its owner when explicitly
-            // included in releaseConfirmations. Unsure stays with its original owner.
-            val retained = plan.keptNames.flatMap { it.members }.toSet() +
-                plan.unsureStayWithSource
-            if (owners.keys.filterNot { it in retained }.toSet() != released) return null
-            if (plan.keptNames.any { kept ->
-                    kept.members.any { it !in owners && it in confirmed }
-                }) return null
-            for (releasedFace in plan.releaseConfirmations) {
-                confirmed.remove(releasedFace.observation)
-                rejected.add(RejectedPerson(releasedFace.observation, releasedFace.expectedOwner))
+            val groups = plan.keptNames.map { it.members } + plan.unnamedGroups.map { it.members }
+            val flat = (groups + listOf(plan.unsureStayWithSource)).flatten()
+            if (groups.size < 2 || groups.any { it.isEmpty() } ||
+                selected.isEmpty() || selected.size != flat.size ||
+                flat.toSet() != selected) return null
+            val sourceMembers = when (val person = action.sourcePerson) {
+                null -> state.unknown(FaceClusterId(selected.minBy { it.localHex }))?.members?.toSet()
+                    ?: state.clusters.unknownClusters.singleOrNull { it.members.toSet() == selected }
+                        ?.members?.toSet()
+                else -> {
+                    if (person !in names) return null
+                    (confirmed.filterValues { it == person }.keys +
+                        state.clusters.matched.filterValues { it.person == person }.keys).toSet()
+                }
             }
-            for (pair in barriers) cannotLink.add(pair)
-            // Exemplar barriers are the explicit split decision; the source mixed
-            // marker no longer applies to this revised membership.
-            mixed.removeAll { mark -> mark.anchor in selected }
+            if (sourceMembers != selected) return null
+
+            val owners = prior.confirmed.filterKeys { it in selected }
+            val kept = plan.keptNames.associate { it.person to it.members.toSet() }
+            if (kept.size != plan.keptNames.size || kept.keys.any { it !in names } ||
+                plan.unsureStayWithSource.any {
+                    owners[it] != null && owners[it] != action.sourcePerson
+                }) return null
+            val released = plan.releaseConfirmations.map { it.observation }.toSet()
+            if (released.size != plan.releaseConfirmations.size ||
+                plan.releaseConfirmations.any {
+                    owners[it.observation] != it.expectedOwner ||
+                        it.observation in plan.unsureStayWithSource
+                } || plan.baselineFactCounts != SplitFactCounts(
+                    prior.confirmed.size.toLong(), prior.cannotLink.size.toLong(),
+                    prior.rejectedPeople.size.toLong(), prior.sameUnknown.size.toLong()))
+                return null
+            val assignedTo = HashMap<NativeFaceObservationId, PersonKey>()
+            for ((owner, members) in kept) for (face in members) {
+                if (assignedTo.put(face, owner) != null ||
+                    (owners[face] != null && owners[face] != owner)) return null
+            }
+            if (owners.any { (face, owner) ->
+                    face !in released && assignedTo[face] != owner &&
+                        !(face in plan.unsureStayWithSource && owner == action.sourcePerson)
+                }) return null
+            if (owners.any { (face, owner) ->
+                    face in released && (assignedTo[face] != null ||
+                        plan.releaseConfirmations.none {
+                            it.observation == face && it.expectedOwner == owner
+                        })
+                }) return null
+            if (plan.newCannotLinks.any { pair ->
+                    pair.first !in selected || pair.second !in selected ||
+                        pair in prior.sameUnknown ||
+                        (assignedTo[pair.first] != null &&
+                            assignedTo[pair.first] == assignedTo[pair.second])
+                } || plan.newCannotLinks.toSet().size != plan.newCannotLinks.size)
+                return null
+            val newBarriers = plan.newCannotLinks.toSet()
+            if (newBarriers.isEmpty()) return null
+            for (release in plan.releaseConfirmations) {
+                confirmed.remove(release.observation)
+                rejected.add(RejectedPerson(release.observation, release.expectedOwner))
+            }
+            cannotLink.addAll(newBarriers)
+            // Membership change retires only exact mixed marks of this source.
+            mixed.removeAll { it.matches(selected) }
             if (cannotLink.size > ClusterReviewFacts.MAX_FACTS ||
                 rejected.size > ClusterReviewFacts.MAX_FACTS) return null
         }
