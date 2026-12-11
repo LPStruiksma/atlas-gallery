@@ -233,9 +233,18 @@ fun UnknownFacesReviewScreen(
                 val shownGroups = peopleGroupsToShow(
                     visiblePeople.clusters.unknownClusters, showSmallGroups)
                 shownGroups.forEachIndexed { index, group ->
-                    stickyHeader {
-                        Box(Modifier.onSizeChanged { stickyHeaderPx.intValue = it.height }) {
-                            UnknownGroupHeader(group, clusterFacePreview, compact = compactHeader)
+                    if (compactHeader) {
+                        // #448 (Lukas 2026-12-11, #1890): while the keyboard is open on a
+                        // short viewport or with suggestion actions, the faces header
+                        // scrolls with the list instead of pinning. Pinned (even in one
+                        // row) it left 249 px in landscape for a form needing 354 px,
+                        // and 26 px too little with two name matches.
+                        item { UnknownGroupHeader(group, clusterFacePreview, compact = false) }
+                    } else {
+                        stickyHeader {
+                            Box(Modifier.onSizeChanged { stickyHeaderPx.intValue = it.height }) {
+                                UnknownGroupHeader(group, clusterFacePreview, compact = false)
+                            }
                         }
                     }
                     item {
@@ -247,7 +256,7 @@ fun UnknownFacesReviewScreen(
                             resolveDestination = ::resolveDestination,
                             destinationTagPrefix = "atlas-group-${index + 1}-destination",
                             preview = clusterFacePreview, coverByPerson = coverByPerson,
-                            stickyHeaderPx = { stickyHeaderPx.intValue }
+                            stickyHeaderPx = { if (compactHeader) 0 else stickyHeaderPx.intValue }
                         )
                     }
                 }
@@ -570,7 +579,10 @@ private fun UnknownIdentityGroupCard(
                 // the field, room for the sticky header so it never covers the
                 // field. On a short viewport "Who is this?" may sit under the header.
                 val margin = with(density) { NAME_FORM_KEYBOARD_MARGIN.toPx() }
-                val top = minOf(0f, nameFieldTop - headerPx)
+                // Pinned header: keep the field below it. Unpinned (0): ask from the
+                // field itself, so the request stays shorter than the viewport and
+                // never overflows to a whole-window pan (the 87 px landscape shift).
+                val top = if (headerPx > 0) minOf(0f, nameFieldTop - headerPx) else nameFieldTop
                 nameFormView.bringIntoView(Rect(0f, top, nameFormSize.width.toFloat(),
                     nameFormSize.height + margin))
             }

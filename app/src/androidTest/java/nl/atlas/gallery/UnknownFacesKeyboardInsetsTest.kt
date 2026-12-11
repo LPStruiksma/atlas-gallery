@@ -318,9 +318,9 @@ class UnknownFacesKeyboardInsetsTest {
         compose.assertAboveKeyboard(matcher)
         val node = compose.onNode(matcher).fetchSemanticsNode()
         val rect = Rect(node.positionInWindow, node.size.toSize())
-        val header = headerBounds()
-        assertTrue("${matcher.description} overlaps sticky header: $rect vs $header",
-            rect.top >= header.bottom - 1f)
+        val header = visibleHeaderBounds()
+        assertTrue("${matcher.description} overlaps the faces header: $rect vs $header",
+            header == null || rect.top >= header.bottom - 1f)
         Log.i(LOG_TAG, "${matcher.description} bounds=$rect header=$header")
     }
 
@@ -416,21 +416,30 @@ class UnknownFacesKeyboardInsetsTest {
         compose.assertAboveKeyboard(createMatcher, clearance, windowOffsetPx = windowOffset)
         assertMinimumTarget(hasTestTag("atlas-group-name"))
         assertMinimumTarget(createMatcher)
-        val header = headerBounds()
+        val header = visibleHeaderBounds()
         val field = unclipped("atlas-group-name")
-        assertTrue("$label: the name field ($field) must not sit under the sticky header ($header)",
-            field.top >= header.bottom - 1f)
+        val topEdge = header?.bottom ?: list.top
+        if (header != null) {
+            assertTrue("$label: the name field ($field) must not sit under the faces header ($header)",
+                field.top >= header.bottom - 1f)
+        }
+        assertTrue("$label: the name field ($field) must show inside the list ($list)",
+            field.top >= list.top - 1f)
         if (portrait) {
             val title = compose.onAllNodesWithText("Who is this?").onFirst().fetchSemanticsNode()
             val titleTop = title.positionInWindow.y
-            assertTrue("$label: \"Who is this?\" (top $titleTop) must show below the header " +
-                "(${header.bottom})", titleTop >= header.bottom - 1f)
+            assertTrue("$label: \"Who is this?\" (top $titleTop) must show below the header or " +
+                "list top ($topEdge)", titleTop >= topEdge - 1f)
         }
-        val faces = (1..6).count { index ->
-            compose.onAllNodes(hasTestTag("atlas-group-face-$index"))
-                .fetchSemanticsNodes().any { it.boundsInWindow.height > 0f }
+        // With the header on screen its faces must be visible; once the keyboard
+        // form scrolled the unpinned header away there is nothing to count.
+        if (header != null) {
+            val faces = (1..6).count { index ->
+                compose.onAllNodes(hasTestTag("atlas-group-face-$index"))
+                    .fetchSemanticsNodes().any { it.boundsInWindow.height > 0f }
+            }
+            assertTrue("$label: at least 4 faces of the group stay visible ($faces)", faces >= 4)
         }
-        assertTrue("$label: at least 4 faces of the group stay visible ($faces)", faces >= 4)
     }
 
     /** Taps the field; with animations 10x slower, saves a frame while the keyboard is mid-way. */
@@ -612,6 +621,16 @@ class UnknownFacesKeyboardInsetsTest {
         // Exactly one node: prefer the help-card row, else the unnamed-group row.
         return if (compose.exists(helpRow, useUnmergedTree = true)) helpRow
         else hasTestTag("atlas-people-unnamed") and hasClickAction()
+    }
+
+    /**
+     * The faces header when it is on screen. While the keyboard is open the header
+     * is unpinned (#1890) and may have scrolled away: null then.
+     */
+    private fun visibleHeaderBounds(): Rect? {
+        val header = runCatching { headerBounds() }.getOrNull() ?: return null
+        val list = unclipped("atlas-unknown-face-review-screen")
+        return header.takeIf { it.bottom > list.top + 1f && it.top < list.bottom - 1f }
     }
 
     private fun headerBounds(): Rect {
