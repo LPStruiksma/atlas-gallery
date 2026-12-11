@@ -1135,7 +1135,9 @@ private fun GalleryViewerSnapshot(
             val showBandSlab = actionCount > 0 &&
                 (!landscapeChrome || availableBandWidth >= 8.dp + actionSlot +
                     videoMinimum + actionGap)
-            SideEffect { useTopLandscapeOverflow = landscapeChrome && actionCount > 0 && !showBandSlab }
+            SideEffect {
+                useTopLandscapeOverflow = landscapeChrome && actionCount > 0 && !showBandSlab
+            }
             val bandSlabWidth = if (overflowOnly) 8.dp + actionSlot else slabWidth
             val actualSlabWidth = if (showBandSlab) bandSlabWidth else 0.dp
             val actualActionGap = if (showBandSlab) actionGap else 0.dp
@@ -1349,7 +1351,8 @@ private fun GalleryViewerSnapshot(
         } }
         // One overflow popup is anchored to the viewer root so both the normal
         // narrow slab and the extreme-width top fallback retain the same actions.
-        if (landscapeChrome && (useTopLandscapeOverflow || fallbackActionCount > 0)) Box(
+        if (landscapeChrome && fallbackActionCount > 0 &&
+            (useTopLandscapeOverflow || landscapeActionMenuOpen)) Box(
             Modifier.align(Alignment.TopEnd)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(
                     WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
