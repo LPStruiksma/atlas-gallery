@@ -59,6 +59,11 @@ import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.ScopedMediaSearchSnapshot
 import nl.atlas.gallery.featuresearch.currentScopedMediaSearchOrNull
 import nl.atlas.gallery.featuresearch.scopedMediaMatches
+import nl.atlas.gallery.featuresearch.LocalSearchFacets
+import nl.atlas.gallery.featuresearch.ScopedFacetPanel
+import nl.atlas.gallery.featuresearch.hasScopedChips
+import nl.atlas.gallery.featuresearch.rememberScopedFacetSuggestions
+import nl.atlas.gallery.featuresearch.withSuggestion
 import nl.atlas.gallery.featureface.search.FaceMatchTier
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
 
@@ -280,34 +285,45 @@ fun FaceSearchResultsScreen(
     onSearchWholeLibrary: (() -> Unit)? = null
 ) {
     var searchText by remember { mutableStateOf("") }
+    var searchFacets by remember { mutableStateOf(LocalSearchFacets()) }
+    val facetsActive = searchFacets.hasScopedChips()
     val results = state as? FaceSearchState.Results
     val source = results?.records
     val searchSnapshot by produceState<ScopedMediaSearchSnapshot?>(
-        null, results, searchText, facetPeople
+        null, results, searchText, searchFacets, facetPeople
     ) {
         value = null
-        if (results != null && source != null && searchText.isNotBlank()) {
+        if (results != null && source != null && (searchText.isNotBlank() || facetsActive)) {
             val worker = currentCoroutineContext()
             val matches = withContext(Dispatchers.Default) {
                 scopedMediaMatches(source, source, facetPeople, searchText,
+                    facets = searchFacets,
                     cancellationCheckpoint = { worker.ensureActive() })
             }
             value = ScopedMediaSearchSnapshot(source, source, facetPeople, results.epoch,
-                searchText, AtlasSearchScope.THIS_SCREEN, matches)
+                searchText, AtlasSearchScope.THIS_SCREEN, matches, searchFacets)
         }
     }
     val visibleRecords = when {
         results == null -> null
-        searchText.isBlank() -> source
+        searchText.isBlank() && !facetsActive -> source
         source == null -> null
         else -> currentScopedMediaSearchOrNull(searchSnapshot, source, source,
-            facetPeople, results.epoch, searchText, AtlasSearchScope.THIS_SCREEN)
+            facetPeople, results.epoch, searchText, AtlasSearchScope.THIS_SCREEN, searchFacets)
     }
+    val facetSuggestions by rememberScopedFacetSuggestions(
+        source, facetPeople, searchFacets, searchText)
     Column(Modifier.fillMaxSize().testTag("atlas-face-results")) {
         Header("Search by face", "Matches found on this device, best first")
         AtlasSearch(query = searchText, onQueryChange = { searchText = it },
             onScopeChange = { next ->
                 if (next == AtlasSearchScope.LIBRARY) onSearchWholeLibrary?.invoke()
+            },
+            onClosed = { searchFacets = LocalSearchFacets() },
+            suggestionsTool = {
+                ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
+                    onFacetsChange = { searchFacets = it },
+                    onPick = { searchFacets = searchFacets.withSuggestion(it); searchText = "" })
             })
         when (state) {
             is FaceSearchState.Results -> ResultsGrid(state, visibleRecords, onOpen, onOpenAlbum,

@@ -41,6 +41,26 @@ fun AtlasBatchSelectionBar(
         if (onRestore != null) add(BatchSelectionAction.RESTORE)
     }
     val plan = planBatchSelection(state, offered)
+    val context = MediaActionContext(
+        place = if (state.mode == BatchSelectionMode.TRASH)
+            MediaActionPlace.TRASH else MediaActionPlace.PICTURES,
+        kind = MediaActionKind.MIXED,
+        selectedCount = state.selectedCount,
+        inTrash = state.mode == BatchSelectionMode.TRASH
+    )
+    val mapped = mapOf(
+        BatchSelectionAction.SHARE to MediaAction.SHARE,
+        BatchSelectionAction.FAVORITE to MediaAction.FAVOURITE,
+        BatchSelectionAction.COPY to MediaAction.COPY_TO_FOLDER,
+        BatchSelectionAction.MOVE to MediaAction.MOVE_TO_FOLDER,
+        BatchSelectionAction.TRASH to MediaAction.DELETE,
+        BatchSelectionAction.RESTORE to MediaAction.RESTORE
+    )
+    val actionSet = mediaActionSet(context,
+        plan.presentedActions.mapNotNull { mapped[it] }.toSet())
+    val orderedActions = (actionSet.visible + actionSet.more).mapNotNull { action ->
+        mapped.entries.firstOrNull { it.value == action }?.key
+    }
     // Selection cancellation also works when hosted by another Albums route.
     BackHandler { onExit() }
     // Actions are disabled synchronously before this stale-state cleanup runs.
@@ -61,7 +81,7 @@ fun AtlasBatchSelectionBar(
                     Icon(Icons.Filled.Close, contentDescription = "Exit selection")
                 }
             }
-            if ((plan.canSelectAll && onSelectAll != null) || plan.presentedActions.isNotEmpty()) {
+            if ((plan.canSelectAll && onSelectAll != null) || orderedActions.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -71,7 +91,7 @@ fun AtlasBatchSelectionBar(
                             modifier = Modifier.heightIn(min = 48.dp)
                                 .testTag("atlas-selection-all")) { Text("Select all") }
                     }
-                    plan.presentedActions.forEach { action ->
+                    orderedActions.forEach { action ->
                         val callback: (() -> Unit)? = when (action) {
                             BatchSelectionAction.SHARE -> onShare
                             BatchSelectionAction.FAVORITE -> onFavorite
@@ -86,10 +106,10 @@ fun AtlasBatchSelectionBar(
                                     .testTag("atlas-selection-" + action.name.lowercase())) {
                                 Text(when (action) {
                                     BatchSelectionAction.SHARE -> "Share"
-                                    BatchSelectionAction.FAVORITE -> "Favorite"
+                                    BatchSelectionAction.FAVORITE -> "Favourite"
                                     BatchSelectionAction.COPY -> "Copy"
                                     BatchSelectionAction.MOVE -> "Move"
-                                    BatchSelectionAction.TRASH -> "Trash"
+                                    BatchSelectionAction.TRASH -> "Delete"
                                     BatchSelectionAction.RESTORE -> "Restore"
                                 })
                             }
