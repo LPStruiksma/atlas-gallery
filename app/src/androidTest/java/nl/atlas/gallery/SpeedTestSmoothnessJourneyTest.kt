@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.leaveAndReturn
 import nl.atlas.gallery.testkit.tap
 import nl.atlas.gallery.testkit.withAnimatorScale
 import org.junit.Assert.assertNull
@@ -28,6 +29,10 @@ import org.junit.runner.RunWith
  * itself, and the report carries one frame row per journey. This proves the
  * journeys run and produce rows; the hosted emulator renders in software, so
  * its jank numbers are not judged (FEEL-1 #1817).
+ *
+ * REAL-USE-1 (#1925), autodev#2276: the owner left the app during a speed
+ * test and came back to nothing. The run is now left mid-way (Home, back from
+ * the launcher) during a timed step and must still end with its report.
  *
  * The whole report is written to the UI-evidence folder
  * (`feel1-phone-speed-test.txt`) and logged on `ATLAS_SCALE`.
@@ -69,6 +74,25 @@ class SpeedTestSmoothnessJourneyTest {
         compose.tap(hasTestTag("atlas-library-status"))
         compose.awaitThat("Settings open") { compose.exists(hasTestTag("atlas-settings-screen")) }
         compose.onNodeWithTag("atlas-settings-speed-test").performScrollTo().performClick()
+
+        // Leave during a timed step, before the on-screen smoothness journeys.
+        compose.awaitThat("speed test running a timed step", 120_000L) {
+            SpeedTestSession.state.value.let {
+                it.report != null || it.failed != null ||
+                    it.progress?.startsWith("Step ") == true && "Smoothness" !in it.progress
+            }
+        }
+        SpeedTestSession.state.value.let {
+            if (it.report != null || it.failed != null) throw AssertionError(
+                "speed test ended before it could be left mid-run: ${it.failed ?: "report"}")
+        }
+        val leftAt = SpeedTestSession.state.value.progress
+        val trace = compose.leaveAndReturn()
+        Log.i("ATLAS_SCALE", "feel1-phone left at '$leftAt': $trace")
+        SpeedTestSession.state.value.let {
+            assertTrue("speed test lost after leaving at '$leftAt' and coming back ($trace): $it",
+                it.running || it.report != null || it.failed != null)
+        }
 
         compose.awaitThat("speed test finished", 420_000L) {
             SpeedTestSession.state.value.let { it.report != null || it.failed != null }

@@ -2,7 +2,7 @@
 
 One pattern for every instrumented test in `app/src/androidTest`. It comes from the 2026-11-18 audit of the whole emulator suite (#437). The kit lives in `app/src/androidTest/java/nl/atlas/gallery/testkit/`; `TestKitSelfTest` proves each helper and each fact below on the emulator, and `test/additive-regressions/ui-test-reliability.mjs` stops the old patterns from growing.
 
-## The nine rules
+## The ten rules
 
 **1. Wait for an outcome, never for a time.** Every wait is `awaitThat("label") { condition }` (or `waitForNode(matcher)` for "this node exists"). On timeout it reports the label, the test line, the screen and the device. No `Thread.sleep`, no bare `waitUntil`.
 
@@ -47,6 +47,13 @@ compose.tap(hasTestTag("atlas-photos-sort-date"))
 
 Exception for **failure-only forensics**: `node.captureTimeoutViewport()` (testkit) intentionally records the current clipped viewport *without scrolling*. Use it only after an assertion timeout when the cut-off or moving state itself is evidence, never for passing assertions or acceptance screenshots. Compare it with the node's geometry in the same failure log.
 
+**10. Use the app the way the owner does** (REAL-USE-1, [#1925](https://github.com/LPStruiksma/atlas-gallery/issues/1925)). Five owner-found incidents in one week passed every journey because the journeys ran with animations off, on a still library, never left a screen and pressed Back one page at a time. So, in the journey that already covers the screen (`testkit/RealUse.kt`, proven in `TestKitSelfTest` and `RealUseSelfTest`):
+- a screen that loads, saves or runs work for more than a second also runs its **busy-library** variant (`busyLibrary { busy -> … }`) and its **leave-and-return** variant (`leaveAndReturn()`, and `recreateMidTask()` on the real `MainActivity`: the debug test host declares `configChanges`, so rotation never recreates it);
+- a jump from one place to another gets a **Back chain** (`backChain(BackStop(…), …)`) of real Back keys back to where it started;
+- a claim about motion runs under **`withRealMotion { … }`** (window, transition and animator scale 1). CI keeps `disable-animations: true`; the test turns motion on for its own block.
+
+A variant that is red on `main` only because its product fix has not landed is handed to that fix's unit with the raw failure and the ready test; it is never merged red and never skipped.
+
 ## Which helper do I use
 
 | I want to | Use | Not |
@@ -61,6 +68,10 @@ Exception for **failure-only forensics**: `node.captureTimeoutViewport()` (testk
 | change the animator scale | `withAnimatorScale(scale) { … }` | a private `settings put` |
 | let a product timer pass | `advanceVirtualTime(ms)` | sleeping |
 | choose the keyboard | `KeyboardRule()` (none), `KeyboardRule(TestKeyboard.Fixed)` | the emulator's own |
+| show the owner's motion (all three scales at 1) | `withRealMotion { … }` | `withAnimatorScale("1")` alone, which leaves window and transition at 0 |
+| load a screen while the library is busy | `busyLibrary { busy -> … }`, `awaitThat(busy, label) { … }` | a still fixture library only |
+| leave mid-task and come back, or recreate the real activity | `leaveAndReturn()`, `recreateMidTask(Recreate.ROTATION)` / `Recreate.DONT_KEEP_ACTIVITIES` | `scenario.moveToState`, a rotation on the `configChanges` test host |
+| check Back across places | `backChain(BackStop(label, page, firstItem), …)` | `onBackPressedDispatcher.onBackPressed()` one page at a time |
 | describe the device in a failure | `describeDevice()` | a private `shell("dumpsys …")` |
 
 ## Why

@@ -34,7 +34,9 @@ import nl.atlas.gallery.featureface.work.PeopleScanWorkRuntime
 import nl.atlas.gallery.featureface.work.runPeopleScanBatch
 import nl.atlas.gallery.featurepersistence.FaceIndexStore
 import nl.atlas.gallery.testkit.DisplayPrefsRule
+import nl.atlas.gallery.testkit.BackStop
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.backChain
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import org.junit.Assert.assertTrue
@@ -168,15 +170,30 @@ abstract class DetailsPersonBackJourney(private val dark: Boolean, private val f
         compose.waitForIdle()
         saveUiEvidence("details-people-1802-$suffix-person-page.png")
 
-        // Back: the same photo, Details still open (not Collections).
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
+        // Back: the same photo, Details still open (not Collections). A real
+        // Back key (REAL-USE-1 #1925), as the owner pressed it.
+        compose.backChain(BackStop("Details of the same photo", hasTestTag("atlas-viewer-details"),
+            hasTestTag("atlas-details-value-Name") and hasText(names.getValue(first))))
         gone("person page layer", hasTestTag("atlas-details-layer-person"))
-        shown("Details after Back", hasTestTag("atlas-viewer-details"))
-        shown("Details of the same photo",
-            hasTestTag("atlas-details-value-Name") and hasText(names.getValue(first)))
         assertTrue("Back must not leave the viewer for Collections",
             compose.exists(hasTestTag("atlas-viewer")))
+
+        // REAL-USE-1 (#1925), autodev#2282 on the emulator (NAV-1 left it
+        // JVM-only): Find this person → results → their album → Back →
+        // results → Back → the photo it started from.
+        compose.backChain(BackStop("the photo without Details", hasTestTag("atlas-viewer")))
+        gone("Details", hasTestTag("atlas-viewer-details"))
+        shown("Find this person", hasTestTag("atlas-viewer-find-person"))
+        compose.tap(hasTestTag("atlas-viewer-find-person"))
+        shown("face results", hasTestTag("atlas-face-results-grid"))
+        compose.tap(hasTestTag("atlas-face-results-album"))
+        gone("face results", hasTestTag("atlas-face-results-grid"))
+        saveUiEvidence("real-use-1925-find-person-album-$suffix.png")
+        compose.backChain(
+            BackStop("face results", hasTestTag("atlas-face-results-grid")),
+            BackStop("the photo Find this person started from", hasTestTag("atlas-viewer"),
+                hasTestTag("atlas-viewer-find-person"))
+        )
     }
 
     private fun scanAndNameOnePerson() {

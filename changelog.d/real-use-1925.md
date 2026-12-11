@@ -1,0 +1,2 @@
+type: internal
+- Emulator journeys now also use Atlas the way the owner does: Collections and People load while the library is busy, the speed test and People are left with Home and come back from the launcher, People survive a rotation of the real app, Back is pressed as real keys across places (Find this person included), and the Pictures day-rows pinch is recorded with motion on. New test-kit helpers withRealMotion, busyLibrary, leaveAndReturn, recreateMidTask and backChain, with self-tests (REAL-USE-1 #1925).

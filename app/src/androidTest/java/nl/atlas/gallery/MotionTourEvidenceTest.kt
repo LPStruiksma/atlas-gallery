@@ -12,6 +12,7 @@ import android.provider.MediaStore
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.util.Log
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -22,13 +23,17 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import nl.atlas.gallery.testkit.motionScales
 import nl.atlas.gallery.testkit.withAnimatorScale
+import nl.atlas.gallery.testkit.withRealMotion
 import org.junit.rules.ExternalResource
 import org.junit.Rule
 import org.junit.Test
@@ -254,6 +259,66 @@ class MotionTourEvidenceTest {
             compose.waitForNode(hasTestTag("atlas-stories-grid"))
         }) {
             compose.onNodeWithTag("atlas-story-on_this_day").performClick()
+        }
+    }
+
+    /**
+     * REAL-USE-1 (#1925), autodev#2365: the owner pinches Pictures with
+     * animations on, from the day rows into the square columns and back. CI
+     * runs with every scale at 0, so FLOW-EV never saw that path. This pass
+     * turns window, transition and animator scale to 1 (withRealMotion) and
+     * records one sheet for the pinch in from the day rows and one for the
+     * spread back. Like the tour, it asserts capture and the starting view,
+     * never a pose; the grid shown before and after each pinch is logged.
+     */
+    @Test fun dayRowsPinchWithRealMotion() = withRealMotion {
+        context.getSharedPreferences("atlas_featuregrid_density", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        try {
+            Log.i("ATLAS_MOTION_TOUR", "day-rows pinch with motion scales ${motionScales()}")
+            compose.waitForNode(hasTestTag("atlas-nav-photos"))
+            journey("day-rows-pinch-in", prepare = {
+                goPictures()
+                // Spread until Pictures shows the day rows (the default can be squares).
+                var spreads = 0
+                while (!shownGrid().contains("atlas-ratio-gallery") && spreads++ < 4) {
+                    compose.waitForNode(gridMatcher())
+                    pinchPictures(spread = true)
+                    compose.waitForIdle()
+                }
+                compose.waitForNode(hasTestTag("atlas-ratio-gallery"))
+                Log.i("ATLAS_MOTION_TOUR", "day-rows-pinch-in starts on ${shownGrid()}")
+            }) { pinchPictures(spread = false) }
+            Log.i("ATLAS_MOTION_TOUR", "day-rows-pinch-in ends on ${shownGrid()}")
+            journey("day-rows-pinch-out", prepare = {
+                compose.waitForNode(gridMatcher())
+                Log.i("ATLAS_MOTION_TOUR", "day-rows-pinch-out starts on ${shownGrid()}")
+            }) { pinchPictures(spread = true) }
+            Log.i("ATLAS_MOTION_TOUR", "day-rows-pinch-out ends on ${shownGrid()}")
+        } finally {
+            context.getSharedPreferences("atlas_featuregrid_density", android.content.Context.MODE_PRIVATE)
+                .edit().clear().commit()
+        }
+    }
+
+    // A pinch can leave Pictures in the original-ratio day rows (atlas-ratio-gallery).
+    private fun gridMatcher() = hasTestTag("atlas-timeline-grid") or hasTestTag("atlas-feature-grid") or
+        hasTestTag("atlas-ratio-gallery")
+
+    private fun shownGrid(): String = listOf("atlas-ratio-gallery", "atlas-timeline-grid", "atlas-feature-grid")
+        .filter { compose.onAllNodes(hasTestTag(it)).fetchSemanticsNodes().isNotEmpty() }
+        .joinToString("+").ifEmpty { "no grid" }
+
+    /** Two fingers on the grid's centre line, far apart to close together, or the reverse. */
+    private fun pinchPictures(spread: Boolean) {
+        val grid = compose.onNode(gridMatcher()).fetchSemanticsNode().boundsInRoot
+        compose.onRoot().performTouchInput {
+            val mid = grid.center
+            val far = grid.width * .4f
+            val near = 40f
+            val (from, to) = if (spread) near to far else far to near
+            pinch(mid - Offset(from, 0f), mid - Offset(to, 0f),
+                mid + Offset(from, 0f), mid + Offset(to, 0f), 400L)
         }
     }
 
