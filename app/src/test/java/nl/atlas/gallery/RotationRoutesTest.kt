@@ -91,13 +91,14 @@ class RotationRoutesTest {
         assertNull(retention.restoredReview(key))
         val session = DeclutterSession().decide(items, discard = true)
             .decide(items, discard = true)
-        retention.saveReview(key, session, reviewing = true, searchText = "x",
+        retention.saveReview(key, items, session, reviewing = true, searchText = "x",
             searchScope = AtlasSearchScope.LIBRARY)
 
         val same = retention.restoredReview(
             DeclutterReviewRetention.Key(items, "scope", chosen = false, generation = 0))
         assertNotNull(same)
         assertSame(session, same!!.session)
+        assertSame(items, same.reviewDeck)
         assertEquals(2, same.session.stagedCount)
         assertEquals(2, same.session.position)
         assertTrue(same.reviewing)

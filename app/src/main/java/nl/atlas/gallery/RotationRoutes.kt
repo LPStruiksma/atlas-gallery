@@ -31,9 +31,6 @@ internal class RotationRoutes {
         val grant: String?
     )
 
-    /** The legacy person page, valid only for the exact roster object it was opened on. */
-    class PersonRoute(val roster: Any, val personId: Long, val bwFolderOnly: Boolean)
-
     /** A Declutter source and its frozen deck, with what admitted it. */
     class DeclutterRoute(
         val label: String,
@@ -50,7 +47,6 @@ internal class RotationRoutes {
 
     var viewer: ViewerRoute? = null
     var search: SearchRoute? = null
-    var person: PersonRoute? = null
     var declutter: DeclutterRoute? = null
     val playback = ViewerRotationPlayback()
     val declutterReview = DeclutterReviewRetention()
@@ -123,6 +119,8 @@ internal class DeclutterReviewRetention {
 
     class Review(
         val key: Key,
+        /** The exact frozen review deck: DeclutterSession insists on reference identity. */
+        val reviewDeck: List<MediaRecord>,
         val session: DeclutterSession,
         val reviewing: Boolean,
         val searchText: String,
@@ -149,10 +147,10 @@ internal class DeclutterReviewRetention {
     fun restoredReview(key: Key): Review? = review?.takeIf { it.key == key }
 
     fun saveReview(
-        key: Key, session: DeclutterSession, reviewing: Boolean,
+        key: Key, reviewDeck: List<MediaRecord>, session: DeclutterSession, reviewing: Boolean,
         searchText: String, searchScope: AtlasSearchScope
     ) {
-        review = Review(key, session, reviewing, searchText, searchScope)
+        review = Review(key, reviewDeck, session, reviewing, searchText, searchScope)
     }
 
     fun clear() {

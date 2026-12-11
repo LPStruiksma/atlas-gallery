@@ -2180,24 +2180,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // A V4 CSV replacement may reuse numeric Person IDs for different names.
     // Never restore an old selected Person into a newly confirmed roster.
     // In-memory per-roster state intentionally does not survive process death.
-    // ROT-1: a rotation keeps the open person page, only for the very same roster object.
-    var personFilter by remember(peopleGeneration) {
-        mutableStateOf<Long?>(vm.rotation.person?.takeIf { it.roster === people }?.personId)
-    }
+    var personFilter by remember(peopleGeneration) { mutableStateOf<Long?>(null) }
     var personEntryStartNs by remember { mutableLongStateOf(0L) }
-    var personBwFolderOnly by remember(peopleGeneration) {
-        mutableStateOf(vm.rotation.person?.takeIf { it.roster === people }?.bwFolderOnly ?: false)
-    }
-    SideEffect {
-        val id = personFilter
-        val kept = vm.rotation.person
-        if (id == null) {
-            if (kept != null) vm.rotation.person = null
-        } else if (kept == null || kept.roster !== people || kept.personId != id ||
-            kept.bwFolderOnly != personBwFolderOnly) {
-            vm.rotation.person = RotationRoutes.PersonRoute(people, id, personBwFolderOnly)
-        }
-    }
+    var personBwFolderOnly by remember(peopleGeneration) { mutableStateOf(false) }
     // These are immutable gallery generations, NOT value-equal collections.
     // A newly refreshed but equal-content list must replace its predecessor
     // without 150k-item List.equals work on Compose's UI thread.

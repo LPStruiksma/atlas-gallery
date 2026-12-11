@@ -164,8 +164,11 @@ internal fun DeclutterScreen(
     }
     // `progress` is frozen per source, so new Keeps never reshuffle this deck.
     // Fresh start keeps the full source; resume leaves only unkept items.
+    val retentionKey = DeclutterReviewRetention.Key(deck, scopeKey, chosen, generation)
     val reviewDeck = remember(sourceKey, scopeKey, chosen, generation) {
-        sourceDeclutterDeck(if (chosen) progress.unreviewed else deck)
+        // ROT-1: after a rotation reuse the very deck the kept session was made on.
+        retention?.restoredReview(retentionKey)?.reviewDeck
+            ?: sourceDeclutterDeck(if (chosen) progress.unreviewed else deck)
     }
     DeclutterReviewScreen(
         folder, reviewDeck, onExit, onSearchWholeLibrary, onTrashRequest, verifying,
@@ -178,7 +181,7 @@ internal fun DeclutterScreen(
         completedBatch = completedBatch,
         onBatchConsumed = onBatchConsumed,
         retention = retention,
-        retentionKey = DeclutterReviewRetention.Key(deck, scopeKey, chosen, generation)
+        retentionKey = retentionKey
     )
 }
 
@@ -278,7 +281,7 @@ private fun DeclutterReviewScreen(
     }
     SideEffect {
         if (retention != null && retentionKey != null)
-            retention.saveReview(retentionKey, session, reviewing, searchText, searchScope)
+            retention.saveReview(retentionKey, deck, session, reviewing, searchText, searchScope)
     }
     // null: no dialog; true: whole library; false: return to gallery.
     var confirmingLeave by remember(CatalogSourceKey(deck)) { mutableStateOf<Boolean?>(null) }
