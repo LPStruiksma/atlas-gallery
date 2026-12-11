@@ -3,6 +3,7 @@ package nl.atlas.gallery.featuresearch.visual
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featurepersistence.HiddenMedia
 import nl.atlas.gallery.featurevisual.pose.PoseDescriptor
 import nl.atlas.gallery.featurevisual.search.VisualMatchBand
 import nl.atlas.gallery.featurevisual.search.VisualPoseState
@@ -128,6 +129,24 @@ class FindSimilarSessionTest {
         assertEquals(state.hits.map { it.hit }, state.semantic.hits)
         assertTrue(state.ui() is VisualSearchUiState.Results)
         assertEquals(state.hits[1], state.hitFor(media(30, 4000L)))
+    }
+
+    @Test fun hiddenPositiveControlVisualHitIsExcludedFromResolvedResults() {
+        // All three candidates must be below the 0.95 near-duplicate cutoff;
+        // otherwise the unfiltered control would already discard a hidden hit.
+        val source = FakeSource(model, listOf(media(1) to at(0.93f),
+            media(2) to at(0.90f, 2), media(30, 1000L) to at(0.92f, 3)))
+        val port = FakePort({ source })
+        val control = session(port).searchNow(photoRef()) as FindSimilarState.Results
+        assertEquals(listOf(uri(1), uri(30, true), uri(2)), control.records.map { it.uri })
+        val excluded = setOf(HiddenMedia.keyOf(record(1)), HiddenMedia.keyOf(record(30, true)))
+        val filtered = FindSimilarSession(port, records = { uris ->
+            HiddenMedia.visible(gallery.values.toList(), excluded)
+                .filter { it.uri in uris }.associateBy { it.uri }
+        }, worker = Dispatchers.Unconfined).searchNow(photoRef()) as FindSimilarState.Results
+        assertEquals(listOf(uri(2)), filtered.records.map { it.uri })
+        assertEquals(1, filtered.semantic.hits.size)
+        assertTrue(filtered.startPositions.isEmpty())
     }
 
     @Test fun aVideoFrameReferenceEmbedsTheFrameOnScreen() {
