@@ -332,7 +332,7 @@ fun PeopleHomeScreen(
                                 onPick = { source ->
                                     scopedChips = scopedChips.withSuggestion(source)
                                     searchText = ""
-                                })
+                                }, scopeLabel = "People")
                         }
                     },
                     onScopeChange = { scope ->
