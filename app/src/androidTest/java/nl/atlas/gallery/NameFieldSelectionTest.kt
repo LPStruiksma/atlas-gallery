@@ -8,6 +8,7 @@ import nl.atlas.gallery.testkit.tap
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -175,6 +176,33 @@ class NameFieldSelectionTest {
             assertEquals(1, submitted)
             assertEquals("Ada", query)
         }
+    }
+
+    @Test fun nameSheetRejectThenEditAllowsSecondSubmissionOnce() {
+        val attempts = mutableListOf<String>()
+        compose.setContent {
+            nl.atlas.gallery.featurecollections.NameSheet(
+                title = "Rename folder",
+                initial = "Trips",
+                confirmLabel = "Save",
+                placeholder = "Folder name",
+                check = { nl.atlas.gallery.featurecollections.AlbumNameCheck.Ok },
+                // Simulate a destination collision: the caller refuses the first
+                // request and deliberately leaves the sheet open for correction.
+                onConfirm = { attempts += it },
+                onDismiss = {}
+            )
+        }
+        compose.typeText(hasTestTag("atlas-album-name-field"), "Taken")
+        compose.tap(hasTestTag("atlas-album-name-confirm"))
+        compose.tap(hasTestTag("atlas-album-name-confirm"))
+        compose.runOnIdle { assertEquals(listOf("Taken"), attempts) }
+
+        compose.onNodeWithTag("atlas-album-name-field").performTextClearance()
+        compose.typeText(hasTestTag("atlas-album-name-field"), "Available")
+        compose.tap(hasTestTag("atlas-album-name-confirm"))
+        compose.tap(hasTestTag("atlas-album-name-confirm"))
+        compose.runOnIdle { assertEquals(listOf("Taken", "Available"), attempts) }
     }
 
     @Test fun albumDoneConfirmsOnce() {
