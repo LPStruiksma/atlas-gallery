@@ -41,7 +41,7 @@ data class PersonGroupState(val members: Map<String, PersonGroups> = emptyMap())
     fun merge(source: String, destination: String): PersonGroupState {
         require(source.isNotBlank() && destination.isNotBlank())
         if (source == destination) return this
-        val from = members[source] ?: return this
+        val from = members[source] ?: return copy(members = members - source)
         val to = members[destination] ?: PersonGroups()
         val combined = PersonGroups(
             relationship = to.relationship ?: from.relationship,
@@ -78,8 +78,8 @@ data class PersonGroupState(val members: Map<String, PersonGroups> = emptyMap())
         if (normalized.isEmpty()) return emptyList()
         return members.asSequence().filter { it.key in authorizedKeys }
             .flatMap { it.value.labels().asSequence() }
-            .distinct()
             .filter { it.lowercase(Locale.ROOT).contains(normalized) }
+            .distinctBy { it.lowercase(Locale.ROOT) }
             .sortedWith(compareBy<String> { !it.lowercase(Locale.ROOT).startsWith(normalized) }
                 .thenBy { it.lowercase(Locale.ROOT) })
             .toList()
