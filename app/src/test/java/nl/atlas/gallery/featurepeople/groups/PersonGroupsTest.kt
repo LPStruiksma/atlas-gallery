@@ -32,6 +32,17 @@ class PersonGroupsTest {
         assertEquals(PersonGroups("Partner"), first.undo(newer.after).members["a"])
     }
 
+    @Test fun undoOfOlderEditDoesNotEraseLaterDeleteOrMerge() {
+        val original = PersonGroupState(mapOf("source" to PersonGroups("Friend")))
+        val edit = original.edit("source", PersonGroups("Partner"))
+        val deleted = edit.after.delete("source")
+        assertEquals(deleted, edit.undo(deleted))
+
+        val merged = edit.after.merge("source", "target")
+        assertEquals(merged, edit.undo(merged))
+        assertFalse("source" in edit.undo(merged).members)
+    }
+
     @Test fun deleteAbsentMemberDoesNotCreateAnUndoEntry() {
         val original = PersonGroupState(mapOf("b" to PersonGroups("Family")))
         val changed = original.edit("a", PersonGroups("Friend"))
