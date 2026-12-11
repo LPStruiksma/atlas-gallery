@@ -48,7 +48,7 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 | Source | Screen and trigger | Purpose | Verdict and rationale |
 |---|---|---|---|
 | `AtlasSettingsScreen.kt:413` | Settings → What's new | Full-screen release notes | **Fold** into an ordinary Settings sub-page (ONE-4); it already behaves like one. |
-| `MainActivity.kt:4990` | Settings → Visual search index | Full-screen index controls/diagnostics | **Fold** into Help and diagnostics (ONE-4), retaining every control. |
+| `MainActivity.kt:4990` | Settings → Visual search index | Card dialog with the index switch, progress, counts and Delete visual index (`VisualSearchIndexPanel`, `PeopleDiscoveryHost.kt:3096`); the first inventory pass called it full-screen, corrected in the ONE-14 takeover | **Fold** into Help and diagnostics (ONE-4), retaining every control. |
 | `PersonFaceCoverChooser.kt:56` | Person → change cover photo | Full-screen chooser task | **Keep** as a task surface; migrate to page navigation in ONE-10 so Back works normally. |
 | `PersonPageScreen.kt:472` | Person → edit name | Focused rename surface | **Fold** into an anchored/inline edit on the person headline, preserving conflict handling. |
 | `SamePersonQueueScreen.kt:203` | People → Same person? → pair | Full-screen comparison | **Keep** as a focused task; present as a navigated page in ONE-6. |
@@ -153,26 +153,53 @@ Replace the four sort sheets/menus and the reference chooser sort popup with the
 
 Move People numbers, visual-index details, AI Edit explanations, What's new, and the existing diagnostics tools into Settings → About → Help and diagnostics. This is ordinary page navigation with a back arrow, editorial headings and rules—not full-screen dialogs. Acceptance: each old Settings row still reaches the same information/control and no diagnostic value is dropped.
 
-### E. Focused identity work is a page — **unfiled; relaying Dev files under #120**
+### E. Focused identity work is a page — filed as #1898
 
 **Title:** `ONE-14A: turn identity browse dialogs into Editorial task pages`. **Context:** One Atlas §§3,6; Editorial §§1,6; builds on ONE-6/ONE-10. Convert Same person?, cover chooser, See all faces, rename and reference-photo browsing to navigated task pages or inline headline editing. Keep comparison previews, conflict decisions, reference limits, save/cancel and every originating entry. Do not alter identity algorithms. Evidence: light/dark, 100%/200% font, back restoration, and before/after states for See all faces and cover choice.
 
-### F. AI Edit supporting surfaces — **unfiled; relaying Dev files under #120**
+### F. AI Edit supporting surfaces — filed as #1899
 
 **Title:** `ONE-14B: integrate AI Edit history, suggestions and settings`. **Context:** One Atlas §§3,6; Editorial one-idea-per-screen; QUICK-1. Give History/Recent one secondary page, suggestions a rail or choice sheet, and settings normal navigation. Keep service selection anchored, all history entries, clear confirmation, error reasons and discard protection. Evidence: empty/populated history, provider unavailable, result error, large text, and back restoration.
 
-### G. Review re-entry belongs to the review — **unfiled; relaying Dev files under #120**
+### G. Review re-entry belongs to the review — filed as #1900
 
 **Title:** `ONE-14C: integrate Keep-or-delete resume and pending-choice states`. **Context:** One Atlas Clean up and §6; Editorial. Put Resume / Start again / Leave in the review landing composition, and use shared confirmation only when abandoning pending choices. Preserve frozen-deck behaviour, counts, search routes and Android Trash consent. Evidence: fresh, resumable, pending-choice and catalogue-changed states.
 
-## Five comparison renders: evidence boundary and reproducible plan
+## Drift since the snapshot (spot-check, ONE-14 takeover)
 
-The requested five comparisons necessarily produce image files. This pickup is explicitly restricted to one regular-text commit with no binary images, and the parent contains no renderer that can create truthful app frames from these proposed (not implemented) states. Therefore **no render is claimed or embedded**. Invented frames would violate the task. The following are ready render briefs, not evidence:
+The reproduction command run on `main` at `e99609703a1a` (2026-12-11) matches 99 lines against 87 at the snapshot (the raw grep also hits wrapper definitions, so 87 is not the 82 occurrences above). Comparing the two result sets line by line, the snapshot rows still stand, except one move and these additions. They are **not yet classified** and belong to the follow-up that touches each owner:
 
-1. People → See all faces alert **before** / Editorial identity task page **after** (brief E).
-2. Settings → Visual search index dialog **before** / Help and diagnostics page section **after** (brief D).
-3. AI Edit prompt History alert **before** / history page **after** (brief F).
-4. Keep-or-delete Resume sheet **before** / integrated review landing **after** (brief G).
-5. People sort sheet **before** / anchored headline order line **after** (#1797).
+| Source on `main` | What | Provisional verdict |
+|---|---|---|
+| `ViewerMoreMenu.kt:249` | `Popup(` now replaces `GalleryViewer.kt`'s AI Edit `DropdownMenu` (the `:1166` row): the viewer More menu is a custom popup | **Keep/merge** under ONE-8/QUICK-1, same as the old row |
+| `ViewerMoreMenu.kt:362` | `AlertDialog` for a viewer image-action error (OK only, scrolling text) | **Merge** into the shared message host (ONE-2) |
+| `featureorganization/MediaLocationDialogs.kt:13, :35, :55` | Three `AlertDialog`s: "Keep photo locations?" (two variants) and "Photo location access" | **Keep/merge** into shared confirm where the question is irreversible; location access is a consent explanation, check against ORG units |
+| `featureorganization/HiddenUndoSnackbar.kt` + `MainActivity.kt` | `HiddenUndoSnackbarHost`, a fourth local snackbar host with Undo | **Merge** into the one global host (ONE-2) |
+| `MainActivity.kt:1663, 3098, 4876, 6457` | Four more `Toast.makeText` (retry notice, album no longer available, a result message, home-screen shortcut unavailable) | **Merge** into shared snackbar |
 
-For each follow-up implementation: use a clean emulator with the checked-in synthetic fixture catalogue; build with `gradle :app:assembleDebug --no-daemon`; install the exact-head APK; set light theme, 1080×2340, font scale 1.0 and animation scale 0; navigate using the trigger named in this inventory; capture PNG with `adb exec-out screencap -p > <unit>-<before|after>.png`; repeat the same fixture, viewport, scroll position and selected item on parent and implementation heads; record both SHAs, fixture command and navigation steps beside the images. Use only the repository synthetic fixtures or an explicitly recorded licensed asset source. The relaying Dev must not mark ONE-14 rendered-proof complete until all ten captures exist and are visually reviewed.
+Counts for the changed primitives on `main`: 28 `AlertDialog` lines, 10 `DropdownMenu`, 34 `Toast.makeText`, 10 `SnackbarHost` (including wrapper definitions and callers). A rerun of the census on the commit that lands the first fold unit should refresh the tables; none of these additions changes a fold proposal A–G.
+
+## Follow-up units
+
+| Brief | Unit |
+|---|---|
+| A message lane, B confirm language | ONE-2 [#1210](https://github.com/LPStruiksma/atlas-gallery/issues/1210) |
+| C order under the headline | SORT-UI [#1797](https://github.com/LPStruiksma/atlas-gallery/issues/1797) |
+| D diagnostics are a place | ONE-4 [#1213](https://github.com/LPStruiksma/atlas-gallery/issues/1213) |
+| E focused identity work is a page | ONE-14A [#1898](https://github.com/LPStruiksma/atlas-gallery/issues/1898) |
+| F AI Edit supporting surfaces | ONE-14B [#1899](https://github.com/LPStruiksma/atlas-gallery/issues/1899) |
+| G review re-entry | ONE-14C [#1900](https://github.com/LPStruiksma/atlas-gallery/issues/1900) |
+
+## Five comparison renders
+
+Ten frames (five before/after pairs), drawn with the #1789 pipeline in [`one14-fold-frames/`](one14-fold-frames/README.md): Atlas Editorial tokens, 1080 × 2340 px sheets, licence-clean stock photos. **Before frames are redrawn from the source strings and shapes in this inventory, not emulator captures; after frames are design proposals, not implemented.** Capturing true emulator frames for each fold stays in the implementing unit (procedure below).
+
+| # | Fold | Before | After | Brief |
+|---|---|---|---|---|
+| 1 | People → See all faces | [before](one14-fold-frames/frames/01-people-all-faces-before.png) | [after](one14-fold-frames/frames/01-people-all-faces-after.png) | E / #1898 |
+| 2 | Settings → Visual search index | [before](one14-fold-frames/frames/02-visual-search-index-before.png) | [after](one14-fold-frames/frames/02-visual-search-index-after.png) | D / #1213 |
+| 3 | AI Edit → Recent prompts (with Suggestions) | [before](one14-fold-frames/frames/03-ai-edit-prompts-before.png) | [after](one14-fold-frames/frames/03-ai-edit-prompts-after.png) | F / #1899 |
+| 4 | Keep or delete → Resume | [before](one14-fold-frames/frames/04-keep-or-delete-resume-before.png) | [after](one14-fold-frames/frames/04-keep-or-delete-resume-after.png) | G / #1900 |
+| 5 | People → sort | [before](one14-fold-frames/frames/05-people-sort-before.png) | [after](one14-fold-frames/frames/05-people-sort-after.png) | C / #1797 |
+
+Real-device capture procedure for each implementing unit: clean emulator with the checked-in synthetic fixture catalogue; `gradle :app:assembleDebug --no-daemon`; install the exact-head APK; light theme, 1080 × 2340, font scale 1.0, animation scale 0; navigate with the trigger named in the table; `adb exec-out screencap -p > <unit>-<before|after>.png`; repeat on the parent and implementation heads with the same fixture, viewport, scroll and selection; record both SHAs beside the images.
