@@ -42,9 +42,20 @@ internal object SpeedTestReport {
 
     /** Snapshot values only: no People identifiers, grant epochs or media paths. */
     fun peopleSkipReason(reason: String, phase: String, optedIn: Boolean,
-                         scopePresent: Boolean, backgroundAttempts: Int?): String =
+                         scopePresent: Boolean, backgroundAttempts: Int?,
+                         lastStep: String? = null): String =
         "$reason; phase=$phase; opted_in=$optedIn; scope_present=$scopePresent; " +
-            "background_attempts=${backgroundAttempts?.toString() ?: "unavailable"}"
+            "background_attempts=${backgroundAttempts?.toString() ?: "unavailable"}" +
+            (lastStep?.let { "; last_step=$it" } ?: "")
+
+    /**
+     * The People step record as `step/STATE`, with its age and duration when
+     * known, e.g. `restage/STARTED age=95 s` or `restage/DONE age=46800 s took=256 s`.
+     * Fixed step and state codes only.
+     */
+    fun peopleStep(step: String, state: String, atMs: Long, nowMs: Long, durationMs: Long?): String =
+        "$step/$state age=${((nowMs - atMs).coerceAtLeast(0L)) / 1000} s" +
+            (durationMs?.let { " took=${it / 1000} s" } ?: "")
 
     fun ms(value: Double): String = when {
         value >= 10_000.0 -> String.format(Locale.US, "%.1f s", value / 1000.0)
@@ -110,6 +121,7 @@ internal object SpeedTestSteps {
     const val SEARCH = "search_year"
     const val THUMBS = "thumbnails"
     const val FULL_PHOTO = "full_photo"
+    const val PEOPLE_READY = "people_ready"
     const val PEOPLE_STATUS = "people_status"
     const val PEOPLE_REBUILD = "people_rebuild"
     const val PERSON_OPEN = "person_open"
@@ -117,13 +129,14 @@ internal object SpeedTestSteps {
     const val SWAP_REFS = "swap_person_photos"
     const val FACE_FIND = "face_find"
 
-    val peopleSteps = setOf(PEOPLE_STATUS, PEOPLE_REBUILD, PERSON_OPEN, PHOTO_PEOPLE, SWAP_REFS)
+    val peopleSteps = setOf(PEOPLE_READY, PEOPLE_STATUS, PEOPLE_REBUILD, PERSON_OPEN, PHOTO_PEOPLE, SWAP_REFS)
 
     val labels = linkedMapOf(
         LIBRARY to "Read photo library (cold full scan)",
         SEARCH to "Search a year over all photos",
         THUMBS to "Make 30 thumbnails",
         FULL_PHOTO to "Open 3 photos at full size",
+        PEOPLE_READY to "People ready to read (wait for the current catalogue)",
         PEOPLE_STATUS to "People status",
         PEOPLE_REBUILD to "People grouping, full rebuild",
         PERSON_OPEN to "Open the biggest person",
