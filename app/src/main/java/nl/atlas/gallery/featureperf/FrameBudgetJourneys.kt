@@ -206,7 +206,17 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
                     swipe(pager, from = .6f, to = .2f, vertical = true, durationMs = 250L)
                     // The open spring can take seconds on a slow device: settle first, then look.
                     awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
-                    val details = awaitNode(TAG_DETAILS, SETTLE_TIMEOUT_MS) ?: throw Skip("details did not open")
+                    val notes = ArrayList<String>()
+                    val details = awaitNode(TAG_DETAILS, 5_000L) ?: run {
+                        // Strategy (#1861, option A): the swipe stays the measured gesture; when it
+                        // leaves details shut, open with the viewer's Info button and say so on the row.
+                        val info = awaitNode(TAG_DETAILS_INFO, 2_000L)
+                            ?: throw Skip("details did not open (swipe up; Info button not shown)")
+                        tap(info)
+                        awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
+                        notes += "swipe up left details shut; opened with Info"
+                        awaitNode(TAG_DETAILS, SETTLE_TIMEOUT_MS) ?: throw Skip("details did not open (swipe up, then Info)")
+                    }
                     swipe(details, from = .2f, to = .9f, vertical = true, durationMs = 250L)
                     // The close animation can take seconds on a slow device: settle first, then look.
                     awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
@@ -216,8 +226,9 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
                         (act as ComponentActivity).onBackPressedDispatcher.onBackPressed()
                         if (!awaitGone(open, SETTLE_TIMEOUT_MS)) throw Skip("details did not close (swipe down, then Back)")
                         awaitQuiet(rec, SETTLE_MS, SETTLE_TIMEOUT_MS)
-                        journeyNote = "swipe down left details open; closed with Back"
+                        notes += "swipe down left details open; closed with Back"
                     }
+                    journeyNote = notes.joinToString("; ").ifEmpty { null }
                 }
             }
             FILMSTRIP -> {
@@ -517,6 +528,7 @@ internal class FrameBudgetJourneys(private val activity: () -> Activity?) {
         private const val TAG_DETAILS_DRAG = "atlas-details-drag-preview"
         private const val TAG_FILMSTRIP = "atlas-filmstrip"
         private const val TAG_COUNTER = "atlas-photo-counter"
+        private const val TAG_DETAILS_INFO = "atlas-viewer-details-open"
         private const val TAG_HEADER_MORE = "atlas-header-more"
         private const val TAG_SETTINGS_ITEM = "atlas-library-status"
         // A pinch can leave Pictures in the original-ratio rows.

@@ -29,3 +29,9 @@ test("a journey that cannot run reports a typed reason, never zero frames", () =
   assert.match(journeys, /throw Skip\("no frames drawn"\)/);
   assert.match(journeys, /too few photos \(\$have, needs \$needs\)/);
 });
+
+test("details keeps the swipe as the gesture and names any fallback on its row (Strategy option A)", () => {
+  assert.match(journeys, /"atlas-viewer-details-open"/);
+  assert.match(journeys, /swipe up left details shut; opened with Info/);
+  assert.match(journeys, /swipe down left details open; closed with Back/);
+});
