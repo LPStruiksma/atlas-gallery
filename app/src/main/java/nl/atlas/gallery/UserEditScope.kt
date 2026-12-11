@@ -42,10 +42,15 @@ internal class UserEditScope(
 
     /** The process lifetime ends at Application.onTerminate (or process death). */
     fun close() { scope.coroutineContext[Job]?.cancel() }
+
+    companion object {
+        /** Process-wide fallback for hosts that do not provide the app-owned instance (tests, previews). */
+        val fallback: UserEditScope by lazy { UserEditScope() }
+    }
 }
 
 /** All screen routes share the app-owned instance, not a remembered route job. */
-internal val LocalUserEdits = compositionLocalOf<UserEditScope> { error("UserEditScope not provided") }
+internal val LocalUserEdits = compositionLocalOf { UserEditScope.fallback }
 
 /** The latest Activity's result host; the edit scope itself survives recreation. */
 internal class UserEditFeedback {
