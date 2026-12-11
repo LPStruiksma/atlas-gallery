@@ -612,7 +612,7 @@ internal fun NativePersonAlbumRoute(
                 userEdits.submit("Person cover", {
                     host.choosePersonCover(galleryGrant, coverPerson, face.localHex)
                 }, completed = { saved ->
-                    if (saved) choosingCover = false
+                    if (saved) { if (pageActive.get()) choosingCover = false }
                     else editFeedback?.show("Person cover wasn't saved: stale or rejected cover choice")
                 })
             },
@@ -620,7 +620,7 @@ internal fun NativePersonAlbumRoute(
                 userEdits.submit("Automatic person cover", {
                     host.choosePersonCover(galleryGrant, coverPerson, null)
                 }, completed = { cleared ->
-                    if (cleared) choosingCover = false
+                    if (cleared) { if (pageActive.get()) choosingCover = false }
                     else editFeedback?.show("Automatic person cover wasn't saved: stale or rejected cover choice")
                 })
             }) else null,
