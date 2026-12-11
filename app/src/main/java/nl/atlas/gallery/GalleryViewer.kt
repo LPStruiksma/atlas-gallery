@@ -1135,6 +1135,8 @@ private fun GalleryViewerSnapshot(
             val showBandSlab = actionCount > 0 &&
                 (!landscapeChrome || availableBandWidth >= 8.dp + actionSlot +
                     videoMinimum + actionGap)
+            // Synchronize this measured result after layout, avoiding state
+            // writes during composition and keeping the top fallback in sync.
             SideEffect {
                 useTopLandscapeOverflow = landscapeChrome && actionCount > 0 && !showBandSlab
             }
