@@ -226,6 +226,7 @@ class FalImageEditProviderTest {
                 assertEquals("Key $FAKE_KEY", it.headers["authorization"])
             }
             assertTrue(gets.none { it.headers.containsKey("x-fal-object-lifecycle-preference") })
+            assertTrue(gets.none { it.headers.containsKey("x-fal-store-io") })
             val download = gets.single { it.path == "/files/synthetic/out.png" }
             assertEquals("v3b.fal.media", download.host)
             assertNull("key never sent to the media host", download.headers["authorization"])

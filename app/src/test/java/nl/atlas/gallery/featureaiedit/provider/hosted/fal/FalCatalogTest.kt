@@ -1,325 +1,198 @@
 package nl.atlas.gallery.featureaiedit.provider.hosted.fal
 
+import nl.atlas.gallery.featureaiedit.network.EditHttpResult
 import nl.atlas.gallery.featureaiedit.provider.CapabilityKey
+import nl.atlas.gallery.featureaiedit.provider.ImageFormat
 import nl.atlas.gallery.featureaiedit.provider.OptionSchema
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.File
 import java.nio.file.Files
 
-/** Public Platform API response shape with synthetic OpenAPI schemas; no key or paid request. */
+/**
+ * Real fal Platform API replies recorded keyless on 2026-12-11 (`src/test/resources/fal`, metadata
+ * trimmed) drive the parser; no key, no image and no paid request is involved.
+ */
 class FalCatalogTest {
-    private val page = """
-      {"models":[
-        {"endpoint_id":"fal-ai/qwen-image-edit-2511","metadata":{"display_name":"Qwen Image Edit 2511"},
-         "openapi":{"openapi":"3.0.4","paths":{"/":{"post":{"requestBody":{"content":{"application/json":{"schema":{"${'$'}ref":"#/components/schemas/QwenInput"}}}}}}},
-          "components":{"schemas":{"QwenInput":{"type":"object","properties":{
-            "prompt":{"type":"string"},"image_urls":{"type":"array","items":{"type":"string"},"maxItems":4},
-            "image_size":{"type":"object"},"num_images":{"type":"integer","maximum":4},
-            "output_format":{"type":"string","enum":["png","jpeg","webp"]},
-            "enable_safety_checker":{"type":"boolean"}}}}}}},
-        {"endpoint_id":"fal-ai/flux-pro/kontext","metadata":{"display_name":"Kontext pro"},
-         "openapi":{"openapi":"3.0.4","components":{"schemas":{"KontextInput":{"type":"object","properties":{
-            "image_url":{"type":"string"},"prompt":{"type":"string"},
-            "aspect_ratio":{"type":"string","enum":["1:1","16:9"]},
-            "num_images":{"type":"integer","maximum":2},
-            "safety_tolerance":{"type":"integer","minimum":1,"maximum":6}}}}}}},
-        {"endpoint_id":"fal-ai/seedream/v4/edit","metadata":{"display_name":"Seedream edit"},
-         "openapi":{"openapi":"3.0.4","components":{"schemas":{"SeedreamInput":{"type":"object","properties":{
-            "image_urls":{"type":"array","items":{"type":"string"},"maxItems":6},
-            "image_size":{"type":"object"},"num_images":{"type":"integer","maximum":3},
-            "enable_safety_checker":{"type":"boolean"}}}}}}}
-      ],"has_more":false,"next_cursor":null}
-    """.trimIndent()
+    private fun fixture(name: String) = checkNotNull(javaClass.getResource("/fal/$name")) { name }.readText()
 
-    @Test fun parsesThreePublishedEndpointShapesAndSafetyOption() {
+    private class FakeFal(private val reply: (FalCall) -> EditHttpResult) : FalExchange {
+        val calls = ArrayList<FalCall>()
+        val keys = ArrayList<String>()
+        override fun execute(call: FalCall, key: String, cancellation: nl.atlas.gallery.featureaiedit.network.EditRequestCancellation): EditHttpResult {
+            calls += call; keys += key
+            return reply(call)
+        }
+    }
+
+    private fun ok(body: String) = EditHttpResult.Success(200, body.toByteArray())
+
+    private fun modelReply(call: FalCall): EditHttpResult {
+        val id = call.query.first { it.first == "endpoint_id" }.second
+        return ok(fixture("model-" + id.replace('/', '_') + ".json"))
+    }
+
+    private inline fun withDir(block: (File) -> Unit) {
         val dir = Files.createTempDirectory("fal-catalog-test").toFile()
-        try {
-            val catalog = FalCatalog(dir.resolve("models.jsonl"), fetchPage = { page })
-            val models = catalog.list()
-            assertEquals(3, models.size)
-            val qwen = models[0].model!!
-            assertEquals(4, qwen.maxInputImages)
-            assertTrue(qwen.multiImageField)
-            assertEquals(4, qwen.maxImages)
-            assertEquals(OptionSchema.BooleanFlag, qwen.options[CapabilityKey("enable_safety_checker")]?.schema)
-            val kontext = models[1].model!!
-            assertFalse(kontext.multiImageField)
-            assertEquals(1, kontext.maxInputImages)
-            assertEquals(2, kontext.maxImages)
-            assertEquals(OptionSchema.IntegerRange(1, 6), kontext.options[CapabilityKey("safety_tolerance")]?.schema)
-            assertEquals(6, models[2].model!!.maxInputImages)
-            assertNull(models[2].model!!.price)
-        } finally { dir.deleteRecursively() }
+        try { block(dir) } finally { dir.deleteRecursively() }
     }
 
-    @Test fun offlineAndMalformedPageUseBuiltInModelsWithoutPretendingPriceIsZero() {
-        val dir = Files.createTempDirectory("fal-catalog-offline").toFile()
-        val errors = mutableListOf<String>()
-        try {
-            val catalog = FalCatalog(dir.resolve("models.jsonl"), fetchPage = { error("offline: synthetic 503") },
-                diagnostics = errors::add)
-            assertEquals(3, catalog.list().size)
-            assertTrue(errors.any { it.contains("offline: synthetic 503") })
-            assertNull(catalog.resolve("nonexistent/model"))
-            assertNull(catalog.resolve(FalModel.DEFAULT.endpoint)?.price)
-            val malformed = FalCatalog(dir.resolve("absent.jsonl"), fetchPage = { "{bad" },
-                diagnostics = errors::add)
-            assertEquals(3, malformed.list().size)
-            assertTrue(errors.any { it.contains("Malformed JSON") })
-        } finally { dir.deleteRecursively() }
+    private fun resolved(r: FalResolution) = (r as FalResolution.Found).model
+
+    @Test fun pinnedModelsResolveWithNoNetwork() = withDir { dir ->
+        val fake = FakeFal(::modelReply)
+        assertSame(FalModel.KONTEXT_PRO, resolved(FalCatalog(dir, fake).resolve("fal-ai/flux-pro/kontext")))
+        assertEquals(0, fake.calls.size)
     }
 
-    @Test fun cachedMultilinePagesAreReloadableWithoutNetwork() {
-        val dir = Files.createTempDirectory("fal-catalog-persist").toFile()
-        try {
-            val file = dir.resolve("models.jsonl")
-            val initial = FalCatalog(file, fetchPage = { page })
-            assertEquals(3, initial.list().size)
-            val reused = FalCatalog(file, fetchPage = { error("must not fetch") })
-            assertEquals(3, reused.list().size)
-            assertNotNull(reused.resolve("fal-ai/seedream/v4/edit"))
-        } finally { dir.deleteRecursively() }
+    @Test fun qwenAndNanoBananaAndSeedreamParseFromRealSchemas() = withDir { dir ->
+        val fake = FakeFal(::modelReply)
+        val catalog = FalCatalog(dir, fake)
+        val nano = resolved(catalog.resolve("fal-ai/nano-banana-pro/edit"))
+        assertTrue(nano.multiImageField)
+        assertEquals(1, nano.maxInputImages) // schema states no maxItems: never claim more than one
+        assertEquals(4, nano.maxImages)
+        assertEquals(setOf(ImageFormat.PNG, ImageFormat.JPEG, ImageFormat.WEBP), nano.outputFormats)
+        val ratios = nano.aspectRatios!!.map { it.first }
+        assertTrue("auto" !in ratios && "16:9" in ratios && "1:8" in ratios)
+        assertFalse(nano.acceptsImageSize)
+        assertTrue(nano.acceptsSeed)
+        assertEquals(OptionSchema.Choices(setOf("1", "2", "3", "4", "5", "6")),
+            nano.options[CapabilityKey("safety_tolerance")]?.schema)
+        assertEquals(OptionSchema.DecimalRange(0.0, 2.0), nano.options[CapabilityKey("temperature")]?.schema)
+        assertEquals(OptionSchema.BooleanFlag, nano.options[CapabilityKey("enable_web_search")]?.schema)
+        assertNull("sync_mode returns data URIs the adapter does not read", nano.options[CapabilityKey("sync_mode")])
+        assertNull("array-of-object input is not an option", nano.options[CapabilityKey("history")])
+        assertNull(nano.price)
+
+        val seedream = resolved(catalog.resolve("bytedance/seedream/v5.5/edit"))
+        assertEquals(6, seedream.maxImages)
+        assertNull(seedream.aspectRatios)
+        assertTrue(seedream.acceptsImageSize)
+        assertEquals(OptionSchema.BooleanFlag, seedream.options[CapabilityKey("enable_safety_checker")]?.schema)
+        assertEquals(setOf(ImageFormat.JPEG, ImageFormat.PNG), seedream.outputFormats)
+        assertEquals(2, fake.calls.size)
     }
 
-    @Test fun removedBuiltinStaysUnavailableAfterSuccessfulLiveFetch() {
-        val dir = Files.createTempDirectory("fal-catalog-removed").toFile()
-        try {
-            val catalog = FalCatalog(dir.resolve("models.jsonl"), fetchPage = { page })
-            assertNull(catalog.resolve("fal-ai/flux-pro/kontext/max"))
-        } finally { dir.deleteRecursively() }
+    @Test fun lookupCallCarriesOnlyDocumentedPublicQueryAndNoImageOrPrompt() = withDir { dir ->
+        val fake = FakeFal(::modelReply)
+        FalCatalog(dir, fake).resolve("bytedance/seedream/v5.5/edit")
+        val call = fake.calls.single()
+        assertEquals(FalMethod.GET, call.method)
+        assertEquals(setOf("api.fal.ai"), call.config.allowedHosts)
+        assertEquals("https://api.fal.ai/v1/", call.config.baseUrl)
+        assertEquals("models", call.path)
+        assertEquals(listOf("endpoint_id" to "bytedance/seedream/v5.5/edit", "expand" to "openapi-3.0"), call.query)
+        assertNull(call.json)
+        assertFalse(call.withKey)
     }
 
-    @Test fun unknownImageShapeRemainsListedButUnavailable() {
-        val dir = Files.createTempDirectory("fal-catalog-unsupported").toFile()
-        try {
-            val body = """{"models":[{"endpoint_id":"fal-ai/unknown/edit","openapi":{"components":{"schemas":{"UnknownInput":{"properties":{"image":{"type":"object"}}}}}}}],"has_more":false}"""
-            val entry = FalCatalog(dir.resolve("models.jsonl"), fetchPage = { body }).list().single()
-            assertNull(entry.model)
-            assertTrue(entry.unsupportedReason!!.contains("Not supported"))
-        } finally { dir.deleteRecursively() }
-    }
-}
-}ref":"#/components/schemas/QwenInput"}}}}}}},
-          "components":{"schemas":{"QwenInput":{"type":"object","properties":{
-            "prompt":{"type":"string"},"image_urls":{"type":"array","items":{"type":"string"},"maxItems":4},
-            "image_size":{"type":"object"},"num_images":{"type":"integer","maximum":4},
-            "output_format":{"type":"string","enum":["png","jpeg","webp"]},
-            "enable_safety_checker":{"type":"boolean"}}}}}}},
-        {"endpoint_id":"fal-ai/flux-pro/kontext","metadata":{"display_name":"Kontext pro"},
-         "openapi":{"openapi":"3.0.4","components":{"schemas":{"KontextInput":{"type":"object","properties":{
-            "image_url":{"type":"string"},"prompt":{"type":"string"},
-            "aspect_ratio":{"type":"string","enum":["1:1","16:9"]},
-            "num_images":{"type":"integer","maximum":2},
-            "safety_tolerance":{"type":"integer","minimum":1,"maximum":6}}}}}}},
-        {"endpoint_id":"fal-ai/seedream/v4/edit","metadata":{"display_name":"Seedream edit"},
-         "openapi":{"openapi":"3.0.4","components":{"schemas":{"SeedreamInput":{"type":"object","properties":{
-            "image_urls":{"type":"array","items":{"type":"string"},"maxItems":6},
-            "image_size":{"type":"object"},"num_images":{"type":"integer","maximum":3},
-            "enable_safety_checker":{"type":"boolean"}}}}}}}
-      ],"has_more":false,"next_cursor":null}
-    """.trimIndent()
-
-    @Test fun parsesThreePublishedEndpointShapesAndSafetyOption() {
-        val dir = Files.createTempDirectory("fal-catalog-test").toFile()
-        try {
-            val catalog = FalCatalog(dir.resolve("models.jsonl"), fetchPage = { page })
-            val models = catalog.list()
-            assertEquals(3, models.size)
-            val qwen = models[0].model!!
-            assertEquals(4, qwen.maxInputImages)
-            assertTrue(qwen.multiImageField)
-            assertEquals(4, qwen.maxImages)
-            assertEquals(OptionSchema.BooleanFlag, qwen.options[CapabilityKey("enable_safety_checker")]?.schema)
-            val kontext = models[1].model!!
-            assertFalse(kontext.multiImageField)
-            assertEquals(1, kontext.maxInputImages)
-            assertEquals(2, kontext.maxImages)
-            assertEquals(OptionSchema.IntegerRange(1, 6), kontext.options[CapabilityKey("safety_tolerance")]?.schema)
-            assertEquals(6, models[2].model!!.maxInputImages)
-            assertNull(models[2].model!!.price)
-        } finally { dir.deleteRecursively() }
+    @Test fun keyIsSentOnlyWhenTheUserHasOne() = withDir { dir ->
+        val fake = FakeFal(::modelReply)
+        FalCatalog(dir, fake, key = { "k-synthetic" }).resolve("bytedance/seedream/v5.5/edit")
+        assertTrue(fake.calls.single().withKey)
+        assertEquals("k-synthetic", fake.keys.single())
     }
 
-    @Test fun offlineAndMalformedPageUseBuiltInModelsWithoutPretendingPriceIsZero() {
-        val dir = Files.createTempDirectory("fal-catalog-offline").toFile()
-        val errors = mutableListOf<String>()
-        try {
-            val catalog = FalCatalog(dir.resolve("models.jsonl"), fetchPage = { error("offline: synthetic 503") },
-                diagnostics = errors::add)
-            assertEquals(3, catalog.list().size)
-            assertTrue(errors.any { it.contains("offline: synthetic 503") })
-            assertNull(catalog.resolve("nonexistent/model"))
-            assertNull(catalog.resolve(FalModel.DEFAULT.endpoint)?.price)
-            val malformed = FalCatalog(dir.resolve("absent.jsonl"), fetchPage = { "{bad" },
-                diagnostics = errors::add)
-            assertEquals(3, malformed.list().size)
-            assertTrue(errors.any { it.contains("Malformed JSON") })
-        } finally { dir.deleteRecursively() }
+    @Test fun schemaIsCachedForADayThenRefetched() = withDir { dir ->
+        var clock = 1_000_000_000L
+        val fake = FakeFal(::modelReply)
+        val catalog = { FalCatalog(dir, fake, now = { clock }) }
+        catalog().resolve("bytedance/seedream/v5.5/edit")
+        clock += 3_600_000L
+        catalog().resolve("bytedance/seedream/v5.5/edit")
+        assertEquals("second use within a day reads the cache", 1, fake.calls.size)
+        clock += 25L * 3_600_000L
+        catalog().resolve("bytedance/seedream/v5.5/edit")
+        assertEquals(2, fake.calls.size)
     }
 
-    @Test fun unknownImageShapeRemainsListedButUnavailable() {
-        val dir = Files.createTempDirectory("fal-catalog-unsupported").toFile()
-        try {
-            val body = """{"models":[{"endpoint_id":"fal-ai/unknown/edit","openapi":{"components":{"schemas":{"UnknownInput":{"properties":{"image":{"type":"object"}}}}}}}],"has_more":false}"""
-            val entry = FalCatalog(dir.resolve("models.jsonl"), fetchPage = { body }).list().single()
-            assertNull(entry.model)
-            assertTrue(entry.unsupportedReason!!.contains("Not supported"))
-        } finally { dir.deleteRecursively() }
-    }
-}
-}ref":"#/components/schemas/QwenInput"}}}}}}},
-          "components":{"schemas":{"QwenInput":{"type":"object","properties":{
-            "prompt":{"type":"string"},"image_urls":{"type":"array","items":{"type":"string"},"maxItems":4},
-            "image_size":{"type":"object"},"num_images":{"type":"integer","maximum":4},
-            "output_format":{"type":"string","enum":["png","jpeg","webp"]},
-            "enable_safety_checker":{"type":"boolean"}}}}}}},
-        {"endpoint_id":"fal-ai/flux-pro/kontext","metadata":{"display_name":"Kontext pro"},
-         "openapi":{"openapi":"3.0.4","components":{"schemas":{"KontextInput":{"type":"object","properties":{
-            "image_url":{"type":"string"},"prompt":{"type":"string"},
-            "aspect_ratio":{"type":"string","enum":["1:1","16:9"]},
-            "num_images":{"type":"integer","maximum":2},
-            "safety_tolerance":{"type":"integer","minimum":1,"maximum":6}}}}}}},
-        {"endpoint_id":"fal-ai/seedream/v4/edit","metadata":{"display_name":"Seedream edit"},
-         "openapi":{"openapi":"3.0.4","components":{"schemas":{"SeedreamInput":{"type":"object","properties":{
-            "image_urls":{"type":"array","items":{"type":"string"},"maxItems":6},
-            "image_size":{"type":"object"},"num_images":{"type":"integer","maximum":3},
-            "enable_safety_checker":{"type":"boolean"}}}}}}}
-      ],"has_more":false,"next_cursor":null}
-    """.trimIndent()
-
-    @Test fun parsesThreePublishedEndpointShapesAndSafetyOption() {
-        val dir = Files.createTempDirectory("fal-catalog-test").toFile()
-        try {
-            val catalog = FalCatalog(dir.resolve("models.jsonl"), fetchPage = { page })
-            val models = catalog.list()
-            assertEquals(3, models.size)
-            val qwen = models[0].model!!
-            assertEquals(4, qwen.maxInputImages)
-            assertTrue(qwen.multiImageField)
-            assertEquals(4, qwen.maxImages)
-            assertEquals(OptionSchema.BooleanFlag, qwen.options[CapabilityKey("enable_safety_checker")]?.schema)
-            val kontext = models[1].model!!
-            assertFalse(kontext.multiImageField)
-            assertEquals(1, kontext.maxInputImages)
-            assertEquals(2, kontext.maxImages)
-            assertEquals(OptionSchema.IntegerRange(1, 6), kontext.options[CapabilityKey("safety_tolerance")]?.schema)
-            assertEquals(6, models[2].model!!.maxInputImages)
-            assertNull(models[2].model!!.price)
-        } finally { dir.deleteRecursively() }
+    @Test fun offlineUsesStaleCacheButNeverInventsAnotherModel() = withDir { dir ->
+        var clock = 1_000_000_000L
+        val diag = ArrayList<String>()
+        FalCatalog(dir, FakeFal(::modelReply), now = { clock }).resolve("bytedance/seedream/v5.5/edit")
+        clock += 30L * 3_600_000L
+        val offline = FakeFal { EditHttpResult.Failed(nl.atlas.gallery.featureaiedit.network.FailureCode.NETWORK, true) }
+        val catalog = FalCatalog(dir, offline, now = { clock }, diagnostics = diag::add)
+        assertEquals("bytedance/seedream/v5.5/edit", resolved(catalog.resolve("bytedance/seedream/v5.5/edit")).endpoint)
+        val none = catalog.resolve("fal-ai/never-seen")
+        assertTrue(none is FalResolution.Unavailable)
+        assertTrue(diag.any { "NETWORK" in it })
+        assertTrue((none as FalResolution.Unavailable).reason.contains("NETWORK"))
     }
 
-    @Test fun offlineAndMalformedPageUseBuiltInModelsWithoutPretendingPriceIsZero() {
-        val dir = Files.createTempDirectory("fal-catalog-offline").toFile()
-        val errors = mutableListOf<String>()
-        try {
-            val catalog = FalCatalog(dir.resolve("models.jsonl"), fetchPage = { error("offline: synthetic 503") },
-                diagnostics = errors::add)
-            assertEquals(3, catalog.list().size)
-            assertTrue(errors.any { it.contains("offline: synthetic 503") })
-            assertNull(catalog.resolve("nonexistent/model"))
-            assertNull(catalog.resolve(FalModel.DEFAULT.endpoint)?.price)
-            val malformed = FalCatalog(dir.resolve("absent.jsonl"), fetchPage = { "{bad" },
-                diagnostics = errors::add)
-            assertEquals(3, malformed.list().size)
-            assertTrue(errors.any { it.contains("Malformed JSON") })
-        } finally { dir.deleteRecursively() }
+    @Test fun httpFailureKeepsStatusAndBodyInDiagnostics() = withDir { dir ->
+        val diag = ArrayList<String>()
+        val rate = FakeFal {
+            EditHttpResult.Failed(nl.atlas.gallery.featureaiedit.network.FailureCode.QUOTA, true, 429,
+                "{\"error\":{\"type\":\"rate_limited\"}}".toByteArray())
+        }
+        val r = FalCatalog(dir, rate, diagnostics = diag::add).resolve("fal-ai/some-edit")
+        assertTrue(r is FalResolution.Unavailable)
+        assertTrue(diag.single().contains("status=429") && diag.single().contains("rate_limited"))
     }
 
-    @Test fun cachedMultilinePagesAreReloadableWithoutNetwork() {
-        val dir = Files.createTempDirectory("fal-catalog-persist").toFile()
-        try {
-            val file = dir.resolve("models.jsonl")
-            val initial = FalCatalog(file, fetchPage = { page })
-            assertEquals(3, initial.list().size)
-            val reused = FalCatalog(file, fetchPage = { error("must not fetch") })
-            assertEquals(3, reused.list().size)
-            assertNotNull(reused.resolve("fal-ai/seedream/v4/edit"))
-        } finally { dir.deleteRecursively() }
+    @Test fun modelWithoutAnImageInputIsUnsupportedWithItsReason() = withDir { dir ->
+        val body = """{"models":[{"endpoint_id":"acme/text-only","metadata":{"display_name":"T"},
+          "openapi":{"paths":{"/acme/text-only":{"post":{"requestBody":{"content":{"application/json":{"schema":{"${'$'}ref":"#/components/schemas/In"}}}}}}},
+          "components":{"schemas":{"In":{"type":"object","properties":{"prompt":{"type":"string"}},"required":["prompt"]}}}}}]}"""
+        val r = FalCatalog(dir, FakeFal { ok(body) }).resolve("acme/text-only")
+        assertTrue(r is FalResolution.Unsupported)
+        assertTrue((r as FalResolution.Unsupported).reason.contains("no image input"))
     }
 
-    @Test fun removedBuiltinStaysUnavailableAfterSuccessfulLiveFetch() {
-        val dir = Files.createTempDirectory("fal-catalog-removed").toFile()
-        try {
-            val catalog = FalCatalog(dir.resolve("models.jsonl"), fetchPage = { page })
-            assertNull(catalog.resolve("fal-ai/flux-pro/kontext/max"))
-        } finally { dir.deleteRecursively() }
+    @Test fun requiredInputAtlasCannotSupplyMakesTheModelUnsupported() = withDir { dir ->
+        val body = """{"models":[{"endpoint_id":"acme/inpaint","metadata":{"display_name":"I"},
+          "openapi":{"paths":{"/acme/inpaint":{"post":{"requestBody":{"content":{"application/json":{"schema":{"${'$'}ref":"#/components/schemas/In"}}}}}}},
+          "components":{"schemas":{"In":{"type":"object","required":["prompt","image_url","mask_url"],"properties":{
+            "prompt":{"type":"string"},"image_url":{"type":"string"},"mask_url":{"type":"string","format":"uri"}}}}}}}]}"""
+        val r = FalCatalog(dir, FakeFal { ok(body) }).resolve("acme/inpaint")
+        assertTrue(r is FalResolution.Unsupported)
+        assertTrue((r as FalResolution.Unsupported).reason.contains("mask_url"))
     }
 
-    @Test fun unknownImageShapeRemainsListedButUnavailable() {
-        val dir = Files.createTempDirectory("fal-catalog-unsupported").toFile()
-        try {
-            val body = """{"models":[{"endpoint_id":"fal-ai/unknown/edit","openapi":{"components":{"schemas":{"UnknownInput":{"properties":{"image":{"type":"object"}}}}}}}],"has_more":false}"""
-            val entry = FalCatalog(dir.resolve("models.jsonl"), fetchPage = { body }).list().single()
-            assertNull(entry.model)
-            assertTrue(entry.unsupportedReason!!.contains("Not supported"))
-        } finally { dir.deleteRecursively() }
-    }
-}
-}ref":"#/components/schemas/QwenInput"}}}}}}},
-          "components":{"schemas":{"QwenInput":{"type":"object","properties":{
-            "prompt":{"type":"string"},"image_urls":{"type":"array","items":{"type":"string"},"maxItems":4},
-            "image_size":{"type":"object"},"num_images":{"type":"integer","maximum":4},
-            "output_format":{"type":"string","enum":["png","jpeg","webp"]},
-            "enable_safety_checker":{"type":"boolean"}}}}}}},
-        {"endpoint_id":"fal-ai/flux-pro/kontext","metadata":{"display_name":"Kontext pro"},
-         "openapi":{"openapi":"3.0.4","components":{"schemas":{"KontextInput":{"type":"object","properties":{
-            "image_url":{"type":"string"},"prompt":{"type":"string"},
-            "aspect_ratio":{"type":"string","enum":["1:1","16:9"]},
-            "num_images":{"type":"integer","maximum":2},
-            "safety_tolerance":{"type":"integer","minimum":1,"maximum":6}}}}}}},
-        {"endpoint_id":"fal-ai/seedream/v4/edit","metadata":{"display_name":"Seedream edit"},
-         "openapi":{"openapi":"3.0.4","components":{"schemas":{"SeedreamInput":{"type":"object","properties":{
-            "image_urls":{"type":"array","items":{"type":"string"},"maxItems":6},
-            "image_size":{"type":"object"},"num_images":{"type":"integer","maximum":3},
-            "enable_safety_checker":{"type":"boolean"}}}}}}}
-      ],"has_more":false,"next_cursor":null}
-    """.trimIndent()
-
-    @Test fun parsesThreePublishedEndpointShapesAndSafetyOption() {
-        val dir = Files.createTempDirectory("fal-catalog-test").toFile()
-        try {
-            val catalog = FalCatalog(dir.resolve("models.jsonl"), fetchPage = { page })
-            val models = catalog.list()
-            assertEquals(3, models.size)
-            val qwen = models[0].model!!
-            assertEquals(4, qwen.maxInputImages)
-            assertTrue(qwen.multiImageField)
-            assertEquals(4, qwen.maxImages)
-            assertEquals(OptionSchema.BooleanFlag, qwen.options[CapabilityKey("enable_safety_checker")]?.schema)
-            val kontext = models[1].model!!
-            assertFalse(kontext.multiImageField)
-            assertEquals(1, kontext.maxInputImages)
-            assertEquals(2, kontext.maxImages)
-            assertEquals(OptionSchema.IntegerRange(1, 6), kontext.options[CapabilityKey("safety_tolerance")]?.schema)
-            assertEquals(6, models[2].model!!.maxInputImages)
-            assertNull(models[2].model!!.price)
-        } finally { dir.deleteRecursively() }
+    @Test fun endpointFalDoesNotListIsUnavailableNeverSwapped() = withDir { dir ->
+        val r = FalCatalog(dir, FakeFal { ok("""{"models":[],"has_more":false,"next_cursor":null}""") })
+            .resolve("acme/gone")
+        assertEquals(FalResolution.Unavailable("fal does not list acme/gone"), r)
     }
 
-    @Test fun offlineAndMalformedPageUseBuiltInModelsWithoutPretendingPriceIsZero() {
-        val dir = Files.createTempDirectory("fal-catalog-offline").toFile()
-        val errors = mutableListOf<String>()
-        try {
-            val catalog = FalCatalog(dir.resolve("models.jsonl"), fetchPage = { error("offline: synthetic 503") },
-                diagnostics = errors::add)
-            assertEquals(3, catalog.list().size)
-            assertTrue(errors.any { it.contains("offline: synthetic 503") })
-            assertNull(catalog.resolve("nonexistent/model"))
-            assertNull(catalog.resolve(FalModel.DEFAULT.endpoint)?.price)
-            val malformed = FalCatalog(dir.resolve("absent.jsonl"), fetchPage = { "{bad" },
-                diagnostics = errors::add)
-            assertEquals(3, malformed.list().size)
-            assertTrue(errors.any { it.contains("Malformed JSON") })
-        } finally { dir.deleteRecursively() }
+    @Test fun listFollowsCursorsAndFiltersToActiveImageToImage() = withDir { dir ->
+        val first = fixture("list-page-1.json")
+        val second = """{"models":[{"endpoint_id":"fal-ai/flux-pro/kontext","metadata":{"display_name":"Kontext"}},{"endpoint_id":"acme/second","metadata":{"display_name":"Second"}}],"has_more":false,"next_cursor":null}"""
+        val fake = FakeFal { call -> if (call.query.any { it.first == "cursor" }) ok(second) else ok(first) }
+        val listing = FalCatalog(dir, fake).list()
+        assertEquals(14, listing.size)
+        assertEquals("acme/second", listing.last().endpoint)
+        assertTrue(listing.first { it.endpoint == "fal-ai/flux-pro/kontext" }.builtIn)
+        assertFalse(listing.first().builtIn)
+        val firstCall = fake.calls[0].query.toMap()
+        assertEquals("image-to-image", firstCall["category"])
+        assertEquals("active", firstCall["status"])
+        assertEquals("100", firstCall["limit"])
+        assertFalse("the plain list must not expand schemas", "expand" in firstCall)
+        assertEquals("Mg", fake.calls[1].query.toMap()["cursor"])
     }
 
-    @Test fun unknownImageShapeRemainsListedButUnavailable() {
-        val dir = Files.createTempDirectory("fal-catalog-unsupported").toFile()
-        try {
-            val body = """{"models":[{"endpoint_id":"fal-ai/unknown/edit","openapi":{"components":{"schemas":{"UnknownInput":{"properties":{"image":{"type":"object"}}}}}}}],"has_more":false}"""
-            val entry = FalCatalog(dir.resolve("models.jsonl"), fetchPage = { body }).list().single()
-            assertNull(entry.model)
-            assertTrue(entry.unsupportedReason!!.contains("Not supported"))
-        } finally { dir.deleteRecursively() }
+    @Test fun listFallsBackToCacheThenPinnedModels() = withDir { dir ->
+        var clock = 1_000_000_000L
+        val diag = ArrayList<String>()
+        val down = FakeFal { EditHttpResult.Failed(nl.atlas.gallery.featureaiedit.network.FailureCode.SERVER, true, 503) }
+        val pinned = FalCatalog(dir, down, now = { clock }, diagnostics = diag::add).list()
+        assertEquals(FalModel.CATALOG.map { it.endpoint }, pinned.map { it.endpoint })
+        assertTrue(diag.single().contains("status=503"))
+        FalCatalog(dir, FakeFal { ok(fixture("list-page-1.json").replace("\"has_more\": true", "\"has_more\": false")) }, now = { clock }).list()
+        clock += 48L * 3_600_000L
+        val stale = FalCatalog(dir, down, now = { clock }).list()
+        assertEquals(12, stale.size)
+    }
+
+    @Test fun pinnedModelDroppedByALiveListBecomesUnavailable() = withDir { dir ->
+        val list = """{"models":[{"endpoint_id":"acme/only","metadata":{"display_name":"Only"}}],"has_more":false,"next_cursor":null}"""
+        val catalog = FalCatalog(dir, FakeFal { ok(list) })
+        assertTrue(catalog.resolve("fal-ai/flux-pro/kontext") is FalResolution.Found)
+        catalog.list(refresh = true)
+        assertEquals(FalResolution.Unavailable("fal no longer lists fal-ai/flux-pro/kontext"),
+            catalog.resolve("fal-ai/flux-pro/kontext"))
     }
 }

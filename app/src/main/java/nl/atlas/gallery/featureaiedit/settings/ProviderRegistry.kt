@@ -6,10 +6,11 @@ import nl.atlas.gallery.featureaiedit.provider.hosted.SourceImageLoader
 import nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalCatalog
 import nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalImageEditProvider
 import nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalModel
+import nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalResolution
+import nl.atlas.gallery.featureaiedit.provider.hosted.fal.UnavailableFalProvider
 import nl.atlas.gallery.featureaiedit.provider.hosted.gemini.GeminiImageEditProvider
 import nl.atlas.gallery.featureaiedit.provider.hosted.gemini.GeminiModel
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * AIE-19 (#430): the kinds of service a stored profile can point at. A profile stored by a
@@ -71,7 +72,7 @@ class HostedInputs(
     val apiKey: () -> String?,
     val images: SourceImageLoader,
     val outputDirectory: File,
-    val falCatalog: FalCatalog = FalCatalog(File(outputDirectory.parentFile ?: outputDirectory, "fal-models-cache.jsonl"))
+    val falCatalog: FalCatalog = FalCatalog(File(outputDirectory.parentFile ?: outputDirectory, "fal-catalog"), key = apiKey)
 ) {
     override fun toString(): String = "HostedInputs(${outputDirectory.name})"
 }
@@ -156,11 +157,15 @@ class ProviderRegistry(private val runtimes: Map<ProviderKind, ProviderRuntime>)
 
         /** Resolve exactly the saved endpoint; never substitute another billable model. */
         val FAL_RUNTIME = ProviderRuntime.Adapter { profile, inputs ->
-            val chosen = profile.modelId.ifBlank { FalModel.DEFAULT.endpoint }
-            val model = inputs.falCatalog.resolve(chosen)
-            if (model == null) UnavailableFalProvider(chosen) else FalImageEditProvider(
-                model = model, apiKey = inputs.apiKey, images = inputs.images, outputDirectory = inputs.outputDirectory
-            )
+            val chosen = profile.modelId?.ifBlank { null } ?: FalModel.DEFAULT.endpoint
+            when (val found = inputs.falCatalog.resolve(chosen)) {
+                is FalResolution.Found -> FalImageEditProvider(
+                    model = found.model, apiKey = inputs.apiKey, images = inputs.images,
+                    outputDirectory = inputs.outputDirectory
+                )
+                is FalResolution.Unsupported -> UnavailableFalProvider(chosen, found.reason)
+                is FalResolution.Unavailable -> UnavailableFalProvider(chosen, found.reason)
+            }
         }
 
         /**

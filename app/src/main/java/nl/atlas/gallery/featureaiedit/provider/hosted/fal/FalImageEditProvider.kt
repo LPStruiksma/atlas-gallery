@@ -448,7 +448,8 @@ class FalModel(
     val multiImageField: Boolean,
     val acceptsNumImages: Boolean = true,
     val acceptsOutputFormat: Boolean = true,
-    val acceptsSeed: Boolean = true
+    val acceptsSeed: Boolean = true,
+    val acceptsImageSize: Boolean = true
 ) {
     /** `{owner}/{alias}`: status, result and cancel live under this path, not the full id. */
     val appPath: String get() = endpoint.split('/').take(2).joinToString("/")
@@ -465,7 +466,7 @@ class FalModel(
         if (aspectRatios != null) {
             val wanted = ln(request.output.width.toDouble() / request.output.height)
             fields += "\"aspect_ratio\":" + HostedJson.quote(aspectRatios.minBy { abs(ln(it.second) - wanted) }.first)
-        } else {
+        } else if (acceptsImageSize) {
             fields += "\"image_size\":{\"width\":${request.output.width},\"height\":${request.output.height}}"
         }
         if (acceptsSeed) (request.options[CapabilityKey("seed")] as? OptionValue.IntegerValue)?.let { fields += "\"seed\":${it.value}" }
