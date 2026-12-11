@@ -1145,6 +1145,8 @@ private fun GalleryViewerSnapshot(
             val bandSlabWidth = if (overflowOnly) 8.dp + actionSlot else slabWidth
             val actualSlabWidth = if (showBandSlab) bandSlabWidth else 0.dp
             val actualActionGap = if (showBandSlab) actionGap else 0.dp
+            // The compact video row needs its 48 dp play target even when the
+            // window cannot fit any bottom action. Preserve that target first.
             val transportWidth = if (landscapeChrome && current.isVideo)
                 (availableBandWidth - actualSlabWidth - actualActionGap).coerceIn(0.dp, 156.dp)
                 else 0.dp
