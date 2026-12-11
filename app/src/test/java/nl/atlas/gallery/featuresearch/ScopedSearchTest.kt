@@ -460,4 +460,11 @@ class ScopedSearchTest {
             arrayListOf<MediaRecord>(), library, people, "epoch-1", "2019",
             AtlasSearchScope.THIS_SCREEN))
     }
+
+    @Test fun eitherNativePersonWithNoAuthorizedPhotosYieldsNothing() {
+        val a = photo(1501, "Pictures/Holiday/", "a.jpg")
+        assertTrue(scopedMediaMatches(listOf(a), listOf(a), emptyList(), "",
+            facets = LocalSearchFacets(anyNativePersonKeys = setOf("alice")),
+            nativePersonUris = mapOf("alice" to emptySet())).isEmpty())
+    }
 }

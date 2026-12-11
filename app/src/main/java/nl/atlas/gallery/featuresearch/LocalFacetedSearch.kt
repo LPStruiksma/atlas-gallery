@@ -279,7 +279,7 @@ fun searchWithFacets(
             )
         val matchesEitherReviewed = hasAnyReviewedSelection &&
             reviewedPrimaryImage && path in anyReviewedPaths && path !in ambiguousPaths
-        if ((hasAnyReviewedSelection || anyNativeUris.isNotEmpty()) &&
+        if ((hasAnyReviewedSelection || hasAnyNativeSelection) &&
             !matchesEitherReviewed && !matchesEitherNative) return@forEachIndexed
         if (selectedPathIntersection != null &&
             (!reviewedPrimaryImage || path !in selectedPathIntersection ||
