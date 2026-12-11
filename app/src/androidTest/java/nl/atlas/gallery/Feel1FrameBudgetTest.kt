@@ -46,8 +46,9 @@ import java.util.Collections
  * screen recording of each.
  *
  * Measurement: the platform's FrameMetrics per drawn frame on the Activity
- * window, in real time (the Compose clock runs free, so frames are paced by
- * the display, as on a phone). A frame is janky when its TOTAL_DURATION
+ * window, in real time: UiAutomation input uses device uptime and the
+ * Compose clock is stepped at actual display-frame cadence throughout touch
+ * injection and settle. A frame is janky when its TOTAL_DURATION
  * passes its own DEADLINE (API 31+; the frame interval before that). The
  * report is one JSON object written to the UI-evidence folder
  * (`feel1-frame-budget.json`) and logged on `ATLAS_SCALE`.
