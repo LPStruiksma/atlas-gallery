@@ -53,11 +53,12 @@ internal fun DeclutterScreen(
     onTrashRequest: (List<MediaRecord>) -> Unit,
     verifying: Boolean = false,
     scopeKey: String? = null,
-    keepStore: DeclutterKeepStore? = null
+    keepStore: DeclutterKeepStore? = null,
+    onSwipePerformed: (() -> Unit)? = null
 ) {
     if (scopeKey == null || keepStore == null) {
         DeclutterReviewScreen(folder, deck, onExit, onSearchWholeLibrary,
-            onTrashRequest, verifying, 0, deck.size, null, null, null)
+            onTrashRequest, verifying, 0, deck.size, null, null, null, onSwipePerformed)
         return
     }
     val sourceKey = CatalogSourceKey(deck)
@@ -155,7 +156,8 @@ internal fun DeclutterScreen(
         sourceTotal = progress.total,
         onKeep = { keepStore.add(scopeKey, declutterKeepIdentity(it)) },
         onUnkeep = { keepStore.remove(scopeKey, declutterKeepIdentity(it)) },
-        onRestartSource = { keepStore.clear(scopeKey); generation++ }
+        onRestartSource = { keepStore.clear(scopeKey); generation++ },
+        onSwipePerformed = onSwipePerformed
     )
 }
 
@@ -230,7 +232,8 @@ private fun DeclutterReviewScreen(
     sourceTotal: Int,
     onKeep: ((MediaRecord) -> Unit)?,
     onUnkeep: ((MediaRecord) -> Unit)?,
-    onRestartSource: (() -> Unit)?
+    onRestartSource: (() -> Unit)?,
+    onSwipePerformed: (() -> Unit)?
 ) {
     // The review deck may contain 150k entries; never ask Compose to
     // structurally compare List contents in remember/effect keys. Fresh
@@ -610,8 +613,12 @@ private fun DeclutterReviewScreen(
                                     val delta = dragX
                                     dragX = 0f
                                     dragging = false
-                                    if (delta < -threshold) decide(true)
-                                    else if (delta > threshold) decide(false)
+                                    if (delta < -threshold || delta > threshold) {
+                                        if (deck.getOrNull(session.position) != null) {
+                                            decide(delta < 0f)
+                                            onSwipePerformed?.invoke()
+                                        }
+                                    }
                                 },
                                 onHorizontalDrag = { change, amount ->
                                     change.consume()
