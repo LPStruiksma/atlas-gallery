@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import nl.atlas.gallery.featureorganization.FolderRenameAvailability
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,12 +58,22 @@ internal fun photosHeaderMenu(
     timelineSelected: Boolean,
     canDeclutter: Boolean,
     onToggleTimeline: () -> Unit,
-    onDeclutter: () -> Unit
+    onDeclutter: () -> Unit,
+    folderRename: FolderRenameAvailability = FolderRenameAvailability.Absent,
+    onRenameFolder: () -> Unit = {}
 ): List<AtlasHeaderMenuItem> = buildList {
     add(AtlasHeaderMenuItem("Timeline & dates", "atlas-timeline-toggle",
         checked = timelineSelected, onClick = onToggleTimeline))
     if (canDeclutter) add(AtlasHeaderMenuItem("Declutter", "atlas-open-declutter",
         onClick = onDeclutter))
+    // #1853: folder page only. Dimmed with one line why when the folder can't be renamed now.
+    when (folderRename) {
+        FolderRenameAvailability.Offer -> add(AtlasHeaderMenuItem("Rename folder",
+            "atlas-folder-rename", onClick = onRenameFolder))
+        is FolderRenameAvailability.Unavailable -> add(AtlasHeaderMenuItem("Rename folder",
+            "atlas-folder-rename", enabled = false, subtitle = folderRename.reason, onClick = {}))
+        FolderRenameAvailability.Absent -> Unit
+    }
 }
 
 internal fun SortOrder.label(): String = name.lowercase().replaceFirstChar { it.uppercase() }

@@ -18,5 +18,7 @@ for (const predicate of ["albumVisible", "peopleIdentical", "reviewedMemberPrese
 const fence = readFileSync("app/src/main/java/nl/atlas/gallery/featurealbums/AtlasAlbumsScreen.kt", "utf8");
 assert.match(fence, /currentCollectionsGrant\(currentPublication, actual, requiredEpoch\)/);
 assert.match(landing, /media, renderedPeople,\s*collectionsGrant, renderedHidden/);
-assert.match(landing, /nativeProjection, media, roster, collectionsGrant, renderedHidden/);
+// #1798 rev 2: native rows keep the last good projection across a newer library
+// list, but stay fenced by the exact grant, hidden albums and current roster.
+assert.match(landing, /displayedNativeCollectionsRows\(\s*nativeProjection, roster, collectionsGrant, renderedHidden\)/);
 assert.match(landing, /collectionsGrant == null -> CollectionLoad\.LOADING/);

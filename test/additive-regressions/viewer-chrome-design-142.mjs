@@ -24,5 +24,7 @@ test('tap-to-hide also toggles system bars, leaving video controls inside safe a
   assert.match(viewer, /else controller\.hide\(WindowInsetsCompat\.Type\.systemBars\(\)\)/);
   // A tap toggles the chrome; while swipe-up Details is shown the same tap closes Details first.
   assert.match(viewer, /onToggleChrome = \{\s*if \(detailsShownMedia != null\) settleDetails\(false\)\s*else chromeVisible = !chromeVisible\s*\}/);
-  assert.match(viewer, /AnimatedVisibility\(chromeVisible,[\s\S]*?WindowInsets\.safeDrawing\.only\(\s*WindowInsetsSides\.Bottom \+ WindowInsetsSides\.Horizontal\)/);
+  assert.match(viewer, /AnimatedVisibility\(chromeVisible && playbackFailure == null && !retrying,\s*modifier = Modifier\.align\(Alignment\.BottomCenter\)\s*\.windowInsetsPadding\(WindowInsets\.safeDrawing\.only\(\s*WindowInsetsSides\.Bottom \+ WindowInsetsSides\.Horizontal\)/);
+  // The compact failure/retry overlay stays inset-safe even with normal chrome hidden.
+  assert.match(viewer, /if \(playbackFailure != null \|\| retrying\) \{\s*AtlasGalleryTheme\(dark = true\) \{\s*val panel = Modifier\.align\(Alignment\.BottomCenter\)\s*\.windowInsetsPadding\(WindowInsets\.safeDrawing\.only\(\s*WindowInsetsSides\.Bottom \+ WindowInsetsSides\.Horizontal\)/);
 });
