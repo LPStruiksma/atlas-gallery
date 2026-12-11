@@ -15,7 +15,7 @@ The log-mel implementation uses the SPEECH-0 400-point periodic Hann, 160-sample
 
 ## Decoder implementation checkpoint
 
-`WhisperByteDecoder` reverses the GPT-2 byte alphabet and joins bytes across token boundaries before UTF-8 decoding; special IDs are skipped. `WhisperGreedy` forces the caller's language, transcribe and no-timestamps prompt, applies generation-config suppression, and advances a single token on the cache branch. It chooses the lowest ID on a tie. A repeated four-token cycle or exhaustion of the 200-step budget fails the entire window rather than returning clipped text (SPEECH-0 observed zero repeat stops for small; actual parity must still be measured). Synthetic contract tests cover prompt, cache flag, suppression, UTF-8, EOS and failure cases.
+`WhisperByteDecoder` reverses the GPT-2 byte alphabet and joins bytes across token boundaries before UTF-8 decoding; special IDs are skipped. `WhisperGreedy` forces the caller's language, transcribe and no-timestamps prompt, applies generation-config suppression, and advances a single token on the cache branch. It chooses the lowest ID on a tie. A repeated four-token cycle or exhaustion of the 200-step budget fails the entire window rather than returning clipped text (SPEECH-0 observed zero repeat stops for small; host parity has since been measured on the pinned own-export model). Synthetic contract tests cover prompt, cache flag, suppression, UTF-8, EOS and failure cases.
 
 `WhisperOrtDecoder` opens only caller-local graphs and JSON files, shares the encoder result within one window, keeps the first result for cross-attention KV and the latest result for self-attention KV, and closes superseded results and all remaining owned resources. Partial session-open errors close any opened sessions. ORT's process-global environment is not owned. The production adapter is authored against the existing SPEECH-0 merged graph interface; its graph shape, zero-sized KV input and JSON/tokenizer behaviour were executed on the own-export bytes on 2026-12-11 (see "Kotlin host proof"); native-leak measurement and noisy-silence behaviour are still unproven. The model directory requires `tokenizer.json`, `generation_config.json`, `preprocessor_config.json`, and the two quantized graphs under `onnx/`. No model is downloaded by the engine.
 
@@ -41,7 +41,7 @@ Still required:
 
 - Prove real no-speech/noisy-silence semantics; exact digital zeros alone are insufficient.
 - Measure native resource release (a close contract alone is not leak proof).
-- A new read-only path-scoped standard-runner proof workflow in its **own protected commit**, using fixed source revisions/verified hashes and exact-head execution, so the host proof is repeatable in CI. Do not edit the existing Android workflow or app Gradle. Normal exact-head Android checks and independent Review remain required, and Lukas merges this protected-path PR.
+- The read-only path-scoped standard-runner proof workflow landed in isolated protected-path commit `e436849a` and passed on that exact head ([Actions run 48753677569](https://github.com/LPStruiksma/atlas-gallery/actions/runs/48753677569)). Normal exact-head Android checks and independent Review remain required, and Lukas merges this protected-path PR.
 - SPEECH-2/3 device timing proof (this engine has no wired app caller or device timing).
 
 ## Kotlin host proof (executed)
@@ -61,7 +61,7 @@ Kotlin differs from the Python reference by -0.16 points EN and -1.00 point NL m
 
 Local-run notes: the committed host build asks for a JDK 17 toolchain; the container only had JDK 21, so the run used a local, uncommitted toolchain edit. `compare_host.py` needs `/usr/bin/time` (GNU time).
 
-Still not proven: noisy no-speech behaviour (only exact digital zeros were tested), native-leak measurement, a path-scoped proof workflow (protected path, needs Lukas), and any device timing or battery figure.
+Still not proven: noisy no-speech behaviour (only exact digital zeros were tested), native-leak measurement, and any device timing or battery figure. The protected path-scoped proof workflow passed on head `e436849a`; it must still be checked on the final PR head.
 
 ## Host proof scaffold
 
