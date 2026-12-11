@@ -1465,31 +1465,37 @@ class FaceIndexStore(
     private fun carryMetadataOnlyRevisions(db: SQLiteDatabase) {
         val carried = """c.content_sig IS NOT NULL AND c.content_sig=s.content_sig
             AND c.revision!=s.revision"""
-        db.execSQL("""UPDATE embeddings SET source_revision=(
-                SELECT s.revision FROM faces f JOIN catalog c ON c.media_key=f.media_key
-                JOIN stage s ON s.media_key=c.media_key
-                WHERE f.face_uid=embeddings.face_uid AND $carried)
-            WHERE face_uid IN (SELECT f.face_uid FROM faces f
-                JOIN catalog c ON c.media_key=f.media_key
-                JOIN stage s ON s.media_key=c.media_key
-                WHERE $carried AND embeddings.source_revision=c.revision)""")
-        db.execSQL("""UPDATE people_model_carry SET revision=(
-                SELECT s.revision FROM catalog c JOIN stage s ON s.media_key=c.media_key
-                WHERE c.media_key=people_model_carry.media_key AND $carried)
-            WHERE EXISTS (SELECT 1 FROM catalog c JOIN stage s ON s.media_key=c.media_key
-                WHERE c.media_key=people_model_carry.media_key AND $carried
-                AND people_model_carry.revision=c.revision)""")
-        db.execSQL("""UPDATE people_cover_override SET source_revision=(
-                SELECT s.revision FROM catalog c JOIN stage s ON s.media_key=c.media_key
-                WHERE c.media_key=people_cover_override.media_key AND $carried)
-            WHERE EXISTS (SELECT 1 FROM catalog c JOIN stage s ON s.media_key=c.media_key
-                WHERE c.media_key=people_cover_override.media_key AND $carried
-                AND people_cover_override.source_revision=c.revision)""")
-        db.execSQL("""UPDATE catalog SET revision=(
-                SELECT s.revision FROM stage s WHERE s.media_key=catalog.media_key)
-            WHERE content_sig IS NOT NULL AND EXISTS (SELECT 1 FROM stage s
-                WHERE s.media_key=catalog.media_key
-                AND s.content_sig=catalog.content_sig AND s.revision!=catalog.revision)""")
+        // Nothing to carry on an ordinary refresh: one indexed look, no table scans.
+        val any = db.rawQuery("""SELECT 1 FROM catalog c JOIN stage s ON s.media_key=c.media_key
+            WHERE $carried LIMIT 1""", null).use { it.moveToFirst() }
+        if (any) {
+            db.execSQL("""UPDATE embeddings SET source_revision=(
+                    SELECT s.revision FROM faces f JOIN catalog c ON c.media_key=f.media_key
+                    JOIN stage s ON s.media_key=c.media_key
+                    WHERE f.face_uid=embeddings.face_uid AND $carried)
+                WHERE EXISTS (SELECT 1 FROM faces f
+                    JOIN catalog c ON c.media_key=f.media_key
+                    JOIN stage s ON s.media_key=c.media_key
+                    WHERE f.face_uid=embeddings.face_uid AND $carried
+                    AND embeddings.source_revision=c.revision)""")
+            db.execSQL("""UPDATE people_model_carry SET revision=(
+                    SELECT s.revision FROM catalog c JOIN stage s ON s.media_key=c.media_key
+                    WHERE c.media_key=people_model_carry.media_key AND $carried)
+                WHERE EXISTS (SELECT 1 FROM catalog c JOIN stage s ON s.media_key=c.media_key
+                    WHERE c.media_key=people_model_carry.media_key AND $carried
+                    AND people_model_carry.revision=c.revision)""")
+            db.execSQL("""UPDATE people_cover_override SET source_revision=(
+                    SELECT s.revision FROM catalog c JOIN stage s ON s.media_key=c.media_key
+                    WHERE c.media_key=people_cover_override.media_key AND $carried)
+                WHERE EXISTS (SELECT 1 FROM catalog c JOIN stage s ON s.media_key=c.media_key
+                    WHERE c.media_key=people_cover_override.media_key AND $carried
+                    AND people_cover_override.source_revision=c.revision)""")
+            db.execSQL("""UPDATE catalog SET revision=(
+                    SELECT s.revision FROM stage s WHERE s.media_key=catalog.media_key)
+                WHERE content_sig IS NOT NULL AND EXISTS (SELECT 1 FROM stage s
+                    WHERE s.media_key=catalog.media_key
+                    AND s.content_sig=catalog.content_sig AND s.revision!=catalog.revision)""")
+        }
         // Verified unchanged (same revision): record the signature so the
         // next metadata-only write can carry. This is the v1 -> sig upgrade.
         db.execSQL("""UPDATE catalog SET content_sig=(
