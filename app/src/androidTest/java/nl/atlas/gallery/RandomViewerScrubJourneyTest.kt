@@ -120,7 +120,8 @@ class RandomViewerScrubJourneyTest {
         compose.onNodeWithTag("atlas-header-back").performClick()
         compose.onNodeWithTag("atlas-nav-photos").performClick()
         waitFor(hasText("photos & videos", substring = true))
-        pickInSortSheet("atlas-photos-reshuffle")
+        // SORT-UI #1797: Random reshuffles from the order line's direction part.
+        compose.tap(hasTestTag("atlas-photos-sort-direction"))
         waitFor(hasText("photos & videos", substring = true))
         compose.openAlbumsSection()
         waitFor(card)
@@ -212,13 +213,13 @@ class RandomViewerScrubJourneyTest {
 
     private fun waitFor(matcher: SemanticsMatcher) = compose.waitForNode(matcher)
 
-    /** Opens the Photos sort sheet, waits for [item] in it (rule 5), taps it and waits for the sheet to close. */
+    /** Opens the Photos sort dropdown, waits for [item] in it (rule 5), taps it and waits for it to close. */
     private fun pickInSortSheet(item: String) {
         compose.tap(hasTestTag("atlas-photos-sort"))
         compose.awaitThat("the sort sheet open with $item") { compose.exists(hasTestTag(item)) }
         compose.tap(hasTestTag(item))
         compose.awaitThat("the sort sheet closed after $item") {
-            !compose.exists(hasTestTag("atlas-photos-sort-sheet"))
+            !compose.exists(hasTestTag("atlas-photos-sort-menu"))
         }
     }
 

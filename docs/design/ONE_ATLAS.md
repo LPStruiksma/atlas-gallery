@@ -28,7 +28,7 @@
 ### 1.3 One job, several builds
 | Job | Builds on main |
 |---|---|
-| Sort sheet | Three separate builds in three files: `MediaSortSheet` in `PhotosHeader.kt` (two overloads; the older `SortOrder` one is kept for tests and older callers), `AtlasAlbumSortMenu` in `AtlasAlbumsScreen.kt`, `PeopleSortSheet` in `PeopleHomeScreen.kt`, with different containers, titles ("Sort by", "Sort people") and direction models (separate Direction section, none, or baked into the label "Media count · most first") |
+| Sort sheet | Three separate builds in three files: `MediaSortSheet` in `PhotosHeader.kt` (two overloads; the older `SortOrder` one is kept for tests and older callers), `AtlasAlbumSortMenu` in `AtlasAlbumsScreen.kt`, `PeopleSortSheet` in `PeopleHomeScreen.kt`, with different containers, titles ("Sort by", "Sort people") and direction models (separate Direction section, none, or baked into the label "Media count · most first") **Done by SORT-UI #1797:** all three replaced by the shared `AtlasOrderLine`; `test/additive-regressions/sort-order-line-1797.mjs` fails if a screen builds its own sort sheet or menu again. |
 | View controls | "Timeline & dates" checkbox in ⋮, "View as" chips on some grids, pinch-only on others, "Original proportions" only by pinching past the largest size |
 | Selection bar | Two (`SamsungSelectionChrome.kt`, `AtlasBatchSelectionBar.kt`): "Delete" vs "Trash", "Favourite" vs "Favorite" |
 | Feedback | 26 `Toast` call sites, 5 snackbar hosts, and one mint text line at the top of the screen (the #1183 bug) |
@@ -60,7 +60,7 @@ See the vocabulary table in section 3. Worst cases: five names for the face scan
 
 ### Patterns
 - **Top of a screen:** title, at most two icons, then More. Back arrow on pages; a cross only on tasks you can abandon (select, edit, review).
-- **View:** one shared sheet for sort, order, tile size and filters, opened by one icon, on every grid and list. Direction labels follow the sort ("Newest first", "Largest first", "A to Z").
+- **View:** sort lives on the page itself, as one quiet order line under the headline (`featuredesign/AtlasOrderLine`, SORT-UI #1797, Lukas 2026-12-10): "Date taken, newest first" (a comma, never a middle dot). The key opens a compact anchored dropdown (current key by weight and the lapis dot; a choice applies at once); the direction flips in one tap; Random reads "Shuffled" and reshuffles. Direction labels follow the sort ("Newest first", "Largest first", "A to Z", "Most first"); a key with one fixed order shows no direction. Tile size and filters stay in the shared View sheet, opened by one icon, on every grid and list.
 - **More:** only things you do to what is on screen. On a grid, Select is first. Never a place, never Settings.
 - **Sheet, page, dialog:** a sheet to choose; a page to go somewhere; a dialog is the exception. **This rule adds no confirmation anywhere** (`SAMSUNG_PARITY_SPEC.md` rule 3, `OWNER_INTENT.md` rule 4). Delete moves to Trash with Undo and no Atlas dialog. Where Android asks itself (the system trash or delete confirmation), Atlas asks nothing on top. The shared confirm dialog only gives one shape to the questions Atlas already asks today before something it cannot undo and Android does not cover (for example "Discard changes"); its button names the action and the other button is "Cancel". A dialog that guards something undoable is removed, not restyled.
 - **Messages:** one snackbar above the slab, with Undo when one exists. No toasts, no top-of-screen lines.
