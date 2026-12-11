@@ -45,6 +45,14 @@ class CarryForwardTest(unittest.TestCase):
             eligible, _, reason = classify("old", "new")
         self.assertTrue(eligible, reason)
 
+    def test_status_query_rejects_malformed_pairs(self):
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="docs/x.md\\0"),
+                result(stdout="D\\0")]):
+            eligible, _, reason = classify("old", "new")
+        self.assertFalse(eligible)
+        self.assertIn("malformed changed statuses", reason)
+
     def test_unknown_diff_status_forces_full_suite(self):
         with patch("ci_emulator_carry_forward.git", side_effect=[
                 result(), result(stdout="docs/x.md\\0"), result(stdout="Z\\0docs/x.md\\0")]):
