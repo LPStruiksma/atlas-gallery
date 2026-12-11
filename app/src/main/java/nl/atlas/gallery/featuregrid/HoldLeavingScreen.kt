@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -13,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -71,19 +73,31 @@ internal fun HoldLeavingScreen(
             "after=${android.os.SystemClock.uptimeMillis() - start}ms")
         shown = screen
     }
+    // One stable slot per screen, so the leaving screen keeps its composition (and its plan,
+    // scroll and loaded tiles) while it is held: the same screen drawn at another call site
+    // would start from nothing and be blank itself (run 48817179291).
     Box(modifier) {
-        Box(Modifier.fillMaxSize()) { content(screen) }
-        if (holding) {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-                    }
-                }
-            }) { content(shown) }
+        for (id in 0 until HOLD_SCREENS) key(id) {
+            val leaving = holding && id == shown
+            if (id == screen || leaving) {
+                Box(Modifier.fillMaxSize().zIndex(if (leaving) 1f else 0f)
+                    .then(if (!leaving) Modifier else Modifier
+                        .background(MaterialTheme.colorScheme.background)
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(PointerEventPass.Initial)
+                                        .changes.forEach { it.consume() }
+                                }
+                            }
+                        })) { content(id) }
+            }
         }
     }
 }
+
+/** Screens [HoldLeavingScreen] can switch between (ids 0 until this). */
+internal const val HOLD_SCREENS = 3
 
 internal const val HOLD_MAX_MS = 1_500L
 

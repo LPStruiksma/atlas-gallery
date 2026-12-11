@@ -7193,7 +7193,8 @@ private fun GridTilePreview(
     Box(modifier) {
         val shown = fallback ?: micro
         if (shown != null) {
-            SideEffect { nl.atlas.gallery.featuregrid.PhotoDrawSignal.drawn() }
+            // Once per tile instance when its picture first exists (not per recomposition).
+            LaunchedEffect(shown) { nl.atlas.gallery.featuregrid.PhotoDrawSignal.drawn() }
             val image = remember(shown) { shown.asImageBitmap() }
             Image(image, contentDescription = null, contentScale = scale,
                 modifier = Modifier.matchParentSize())
