@@ -1,32 +1,26 @@
 package nl.atlas.gallery.featuredesign
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 
 /**
- * The host owns one saveable semantic route stack. The saver stores stable route
- * keys only: never a media list, Bitmap, Compose scroll holder, or grant token.
- * The caller resolves saved media keys under the current permission publication.
+ * Save the committed semantic stack, not mutable media lists, Android grants
+ * or Compose scroll holders. The Activity must resolve restored keys against
+ * its current permission-gated publication before rendering their contents.
  */
-val GalleryNavigationSaver: Saver<GalleryNavigation, List<String>> =
-    Saver(
-        save = { GalleryNavigationCodec.encode(it) },
-        restore = { GalleryNavigationCodec.decode(it) }
-    )
+private val SavedGalleryStack = Saver<MutableState<GalleryNavigation>, List<String>>(
+    save = { state -> GalleryNavigationCodec.encode(state.value) },
+    restore = { encoded -> mutableStateOf(GalleryNavigationCodec.decode(encoded)) }
+)
 
 @Composable
 fun rememberGalleryNavigation(
     root: GalleryTab = GalleryTab.PICTURES,
     underlayId: String = "pictures-root"
-): androidx.compose.runtime.MutableState<GalleryNavigation> =
-    rememberSaveable(saver = androidx.compose.runtime.saveable.Saver(
-        save = { state: androidx.compose.runtime.MutableState<GalleryNavigation> ->
-            GalleryNavigationCodec.encode(state.value)
-        },
-        restore = { stored: List<String> ->
-            androidx.compose.runtime.mutableStateOf(GalleryNavigationCodec.decode(stored))
-        }
-    )) {
-        androidx.compose.runtime.mutableStateOf(GalleryNavigation.root(root, underlayId))
+): MutableState<GalleryNavigation> =
+    rememberSaveable(saver = SavedGalleryStack) {
+        mutableStateOf(GalleryNavigation.root(root, underlayId))
     }
