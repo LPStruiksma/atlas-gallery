@@ -1561,7 +1561,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         tipLifecycle.lifecycle.addObserver(observer)
         if (tipLifecycle.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            gestureTips.foreground(SystemClock.elapsedRealtime())
+            foregroundTipStartMs = SystemClock.elapsedRealtime()
+            gestureTips.foreground(foregroundTipStartMs)
             gestureTipTick++
         }
         onDispose { tipLifecycle.lifecycle.removeObserver(observer) }
