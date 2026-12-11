@@ -185,6 +185,13 @@ abstract class DetailsPersonBackJourney(private val dark: Boolean, private val f
         gone("Details", hasTestTag("atlas-viewer-details"))
         shown("Find this person", hasTestTag("atlas-viewer-find-person"))
         compose.tap(hasTestTag("atlas-viewer-find-person"))
+        // One face: Atlas asks to confirm it first (run 48887254449: "One face
+        // detected. Confirm it to search.").
+        shown("face picker or results", hasTestTag("atlas-query-face-confirm") or
+            hasTestTag("atlas-face-results-grid"))
+        if (compose.exists(hasTestTag("atlas-query-face-confirm"))) {
+            compose.tap(hasTestTag("atlas-query-face-confirm"))
+        }
         shown("face results", hasTestTag("atlas-face-results-grid"))
         compose.tap(hasTestTag("atlas-face-results-album"))
         gone("face results", hasTestTag("atlas-face-results-grid"))

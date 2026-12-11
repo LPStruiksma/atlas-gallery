@@ -363,16 +363,20 @@ fun ComposeTestRule.recreateMidTask(how: Recreate = Recreate.ROTATION): Lifecycl
                 awaitWindowSettled()
             }
             Recreate.DONT_KEEP_ACTIVITIES -> {
+                // The setting alone does not reach the running system (run 48887254449,
+                // shard 1: Home stopped the activity but never destroyed it). Developer
+                // options call IActivityManager.setAlwaysFinish, which also updates the
+                // live flag; the kit does the same under the shell's permission.
                 val keep = testShell("settings get global always_finish_activities")
                 try {
-                    testShell("settings put global always_finish_activities 1")
+                    setAlwaysFinish(true)
                     pressHome(trace)
                     awaitThat("${trace.variant}: the system destroyed the activity") {
                         trace.saw(Stage.DESTROYED)
                     }
                 } finally {
+                    setAlwaysFinish(keep == "1")
                     if (keep == "null" || keep.isEmpty()) testShell("settings delete global always_finish_activities")
-                    else testShell("settings put global always_finish_activities $keep")
                 }
                 launchFromLauncher(trace)
                 awaitResumed(trace, sameInstance = false)
@@ -380,6 +384,24 @@ fun ComposeTestRule.recreateMidTask(how: Recreate = Recreate.ROTATION): Lifecycl
         }
         assertStep(trace, "the old activity was destroyed") { trace.saw(Stage.DESTROYED) }
     }
+
+/** "Don't keep activities" on or off, as Developer options sets it (setting and live flag). */
+private fun setAlwaysFinish(on: Boolean) {
+    val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+    automation.adoptShellPermissionIdentity("android.permission.SET_ALWAYS_FINISH")
+    try {
+        val service = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null)
+        Class.forName("android.app.IActivityManager")
+            .getMethod("setAlwaysFinish", Boolean::class.javaPrimitiveType).invoke(service, on)
+    } catch (failure: Throwable) {
+        throw AssertionError("could not set Don't keep activities to $on: " +
+            Log.getStackTraceString(failure), failure)
+    } finally {
+        automation.dropShellPermissionIdentity()
+    }
+    Log.i(REAL_USE_TAG, "always_finish_activities=$on (setting now " +
+        testShell("settings get global always_finish_activities") + ")")
+}
 
 private fun restoreSystem(name: String, value: String) {
     if (value == "null" || value.isEmpty()) testShell("settings delete system $name")
