@@ -88,6 +88,40 @@ def validate_previous_result_roots(results: Path) -> dict[str, set[tuple[str, st
     return by_shard
 
 
+def previous_baseline(results: Path, evidence: Path) -> set[tuple[str, str]]:
+    """Prove that the previous four shards are complete against full discovery.
+
+    Each prior shard must retain the exact same unfiltered discovery and the
+    original full-suite partition selector; results must cover its identities.
+    This is not a substitute for workflow run/head/artifact provenance checks.
+    """
+    from ci_suite_partition import SHARD_COUNT, ISOLATED_1040, inventory, partition
+
+    roots = validate_previous_result_roots(results)
+    discovered: set[tuple[str, str]] | None = None
+    for index in range(SHARD_COUNT):
+        shard = f"shard-{index}"
+        discovered_path = evidence / shard / "suite-discovery.txt"
+        selector_path = evidence / shard / "suite-selector.txt"
+        observed = inventory(discovered_path.read_text())
+        if discovered is None:
+            discovered = observed
+        elif observed != discovered:
+            raise ValueError(f"{shard}: previous discovery identity mismatch")
+        expected_classes = partition(discovered)[index]
+        selector = selector_path.read_text().strip()
+        if selector != ",".join(sorted(expected_classes)):
+            raise ValueError(f"{shard}: previous selector mismatch: {selector!r}")
+        if index == SHARD_COUNT - 1:
+            expected_classes = expected_classes | {cls for cls, _ in discovered if cls in ISOLATED_1040}
+        expected = {item for item in discovered if item[0] in expected_classes}
+        if roots[shard] != expected:
+            raise ValueError(f"{shard}: previous missing {sorted(expected - roots[shard])}, unexpected {sorted(roots[shard] - expected)}")
+    if discovered is None or set().union(*roots.values()) != discovered:
+        raise ValueError("previous full discovery does not equal shard XML union")
+    return discovered
+
+
 def classes_in_source(text: str, path: str) -> set[str]:
     package = re.search(r"(?m)^\s*package\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)", text)
     if not package:
