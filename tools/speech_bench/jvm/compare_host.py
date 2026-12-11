@@ -116,7 +116,15 @@ def main():
             raise RuntimeError(f"JVM inference exited {status}")
         if seen != set(lookup) or metadata is None:
             raise ValueError(f"Missing JVM clips: {set(lookup) - seen}")
-        kotlin_rss = int(rss.read_text().strip()) / 1024
+        # GNU time reports peak RSS in KiB. Reject empty, malformed or
+        # impossible measurements rather than publishing a false proof value.
+        try:
+            peak_rss_kib = int(rss.read_text().strip())
+        except ValueError as error:
+            raise ValueError(f"Invalid JVM peak RSS measurement: {error}") from error
+        if peak_rss_kib <= 0:
+            raise ValueError(f"Invalid JVM peak RSS measurement: {peak_rss_kib} KiB")
+        kotlin_rss = peak_rss_kib / 1024
 
     pre = json.loads((a.model / "preprocessor_config.json").read_text())
     python = Whisper(str(a.model), MODEL_FILES[0], MODEL_FILES[1],
