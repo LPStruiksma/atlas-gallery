@@ -50,10 +50,21 @@ internal fun scopedFacetSuggestionSources(
 ): List<SearchSuggestionSource> {
     val out = ArrayList<SearchSuggestionSource>()
     val seenAlbums = HashSet<Pair<String, String>>()
+    // Person suggestions use EXACTLY the matcher's attribution rule: only a
+    // primary-volume image row may carry a reviewed path, and a path claimed by
+    // two different URIs is ambiguous and attributes to nobody. Otherwise a
+    // suggestion could be offered whose chip then deterministically matches nothing.
     val screenPaths = HashSet<String>()
+    val firstUriByPath = HashMap<String, String>()
+    val ambiguousPaths = HashSet<String>()
     screen.forEachIndexed { index, item ->
         if ((index and 511) == 0) cancellationCheckpoint()
-        screenPaths.add(item.absolutePath)
+        val path = item.absolutePath
+        if (mayAttributeReviewedV4Person(item.uri, item.isVideo, item.volumeName, path)) {
+            screenPaths.add(path)
+            val earlier = firstUriByPath.putIfAbsent(path, item.uri)
+            if (earlier != null && earlier != item.uri) ambiguousPaths.add(path)
+        }
         val key = item.volumeName to item.relativePath
         if (item.volumeName.isBlank() || item.relativePath.isBlank() || !seenAlbums.add(key)) return@forEachIndexed
         if (chosen.albumLocations.any { it.volumeName == key.first && it.relativePath == key.second }) return@forEachIndexed
@@ -66,7 +77,7 @@ internal fun scopedFacetSuggestionSources(
     people.forEachIndexed { index, person ->
         if ((index and 31) == 0) cancellationCheckpoint()
         if (person.name.isBlank() || person.id in chosen.confirmedPersonIds) return@forEachIndexed
-        if (person.imagePaths.any { it in screenPaths }) {
+        if (person.imagePaths.any { it in screenPaths && it !in ambiguousPaths }) {
             out.add(SearchSuggestionSource(
                 kind = SearchSuggestionKind.CONFIRMED_PERSON,
                 title = person.name, personId = person.id))

@@ -78,4 +78,25 @@ class ScopedFacetSearchTest {
         // Informational only: no machine-specific cutoff (R-CHECKS earn their keep).
         println("scopedFacetSuggestions 150k rows: ${(System.nanoTime() - start) / 1_000_000} ms")
     }
+
+    @Test fun personSuggestionsFollowTheMatchersProvenanceRules() {
+        val video = MediaRecord(21, "content://media/external/video/media/21", "v.mp4",
+            "Pictures/Holiday 2024/", 1, 1, true)
+        val removable = MediaRecord(22, "content://media/external_secondary/images/media/22", "r.jpg",
+            "Pictures/Holiday 2024/", 1, 1, false, volumeName = "external_secondary")
+        val dupA = photo(23, "Pictures/Twin/")
+        val dupB = photo(24, "Pictures/Twin/").let { it.copy(uri = "content://media/external/images/media/24", name = dupA.name) }
+        val adverse = listOf(video, removable, dupA, dupB)
+        val owner = PersonEntry(50L, "Casey", setOf(video.absolutePath, removable.absolutePath, dupA.absolutePath))
+        // Video row, removable volume and an ambiguous (twice-claimed) path attribute to nobody.
+        assertTrue(scopedFacetSuggestions(adverse, listOf(owner), LocalSearchFacets(), "casey").isEmpty())
+        assertTrue(scopedMediaMatches(adverse, adverse, listOf(owner), "",
+            facets = LocalSearchFacets(confirmedPersonIds = setOf(50L))).isEmpty())
+        // A clean primary-volume photo is both suggested and matched.
+        val clean = PersonEntry(51L, "Casey Clean", setOf(h1.absolutePath))
+        assertEquals(listOf(51L), scopedFacetSuggestions(screen, listOf(clean), LocalSearchFacets(), "casey")
+            .map { it.source.personId })
+        assertEquals(listOf(h1), scopedMediaMatches(screen, screen, listOf(clean), "",
+            facets = LocalSearchFacets(confirmedPersonIds = setOf(51L))))
+    }
 }

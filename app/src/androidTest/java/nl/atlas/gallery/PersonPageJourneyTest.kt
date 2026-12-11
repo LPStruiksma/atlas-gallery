@@ -142,6 +142,10 @@ class PersonPageJourneyTest {
     private lateinit var inventory: List<FaceVisibleMedia>
     private lateinit var records: List<MediaRecord>
 
+    /** FIND-COMBO (#1757): even-numbered photos live in a second synthetic album. */
+    private fun fixtureFolder(i: Int) =
+        if (i % 2 == 0) "Pictures/ATLAS-Person-Second/" else "Pictures/ATLAS-Person-Fixture/"
+
     @Before fun insertSyntheticFaces() {
         listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
             .forEach { instrumentation.uiAutomation.grantRuntimePermission(target.packageName, it) }
@@ -155,7 +159,7 @@ class PersonPageJourneyTest {
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, "IMG_PERSON_PAGE_FIXTURE_$i.png")
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ATLAS-Person-Fixture/")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, fixtureFolder(i))
                     put(MediaStore.Images.Media.DATE_TAKEN, taken)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 })) { "Could not create synthetic face fixture $i" }
@@ -182,7 +186,7 @@ class PersonPageJourneyTest {
                 sizeBytes = 1000 + id, modifiedAtSeconds = 1_700_000_000L, editorRevision = 0,
                 widthPixels = 480, heightPixels = 480, orientationDegrees = 0)
             rows += MediaRecord(id, canonical, "IMG_PERSON_PAGE_FIXTURE_$i.png",
-                "Pictures/ATLAS-Person-Fixture/", 1000 + id, taken, false,
+                fixtureFolder(i), 1000 + id, taken, false,
                 volumeName = "external_primary")
         }
         inventory = media
@@ -583,6 +587,36 @@ class PersonPageJourneyTest {
         compose.typeText(hasTestTag("atlas-scoped-search-field"), "FIXTURE_")
         compose.awaitScreenStill("find-0-person-scoped")
         saveUiEvidence("find-0-person-scoped.png")
+        // FIND-COMBO (#1757): on this person's page type an album name, pick the
+        // Album suggestion, and see only this person's photos in that album.
+        fun visibleTileIds(): Set<Long> = compose.onAllNodes(SemanticsMatcher("person tile") {
+            it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }?.startsWith("atlas-timeline-media-") == true
+        }, useUnmergedTree = true).fetchSemanticsNodes().mapNotNull {
+            it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }?.removePrefix("atlas-timeline-media-")?.toLongOrNull()
+        }.toSet()
+        compose.tap(hasTestTag("atlas-search-clear"))
+        compose.awaitThat("all of the person's photos are back", WAIT_MS) { visibleTileIds().isNotEmpty() }
+        val before = visibleTileIds()
+        val secondAlbum = records.filter { it.relativePath == "Pictures/ATLAS-Person-Second/" }
+            .map { it.id }.toSet()
+        val expected = before intersect secondAlbum
+        assertTrue("fixture spans both albums ($before)", expected.isNotEmpty() && expected.size < before.size)
+        compose.typeText(hasTestTag("atlas-scoped-search-field"), "ATLAS-Person-Sec")
+        compose.waitForNode(hasTestTag("atlas-scoped-suggestion"), WAIT_MS, useUnmergedTree = true)
+        compose.awaitScreenStill("find-combo-1757-suggestion")
+        saveUiEvidence("find-combo-1757-person-album-suggestion.png")
+        compose.tap(hasTestTag("atlas-scoped-suggestion"))
+        compose.waitForNode(hasTestTag("atlas-scoped-chip"), WAIT_MS, useUnmergedTree = true)
+        compose.awaitThat("only this person's photos in the picked album remain", WAIT_MS) {
+            visibleTileIds() == expected
+        }
+        compose.awaitScreenStill("find-combo-1757-chip")
+        saveUiEvidence("find-combo-1757-person-album-chip.png")
+        // Removing the chip restores the person's whole set.
+        compose.tap(hasTestTag("atlas-scoped-chip"))
+        compose.awaitThat("chip removal restores the prior scoped set", WAIT_MS) {
+            visibleTileIds() == before
+        }
         compose.tap(hasContentDescription("Close search"))
         compose.awaitThat("scoped person search closes", WAIT_MS) {
             compose.onAllNodesWithTag("atlas-scoped-search-field").fetchSemanticsNodes().isEmpty()
