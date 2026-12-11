@@ -238,14 +238,13 @@ class PeoplePrototypeJourneyTest {
         compose.awaitScreenStill("prototype-people-unnamed")
         saveUiEvidence("prototype-people-unnamed.png")
 
-        // 3. Name the group in the app's review.
+        // #1646: open the specific unnamed group's person page, then name it.
         compose.tap(hasTestTag("atlas-people-unnamed"))
-        // #424: a person types the name on the keyboard, so Create is tapped
-        // once the keyboard is up and still and the screen has brought the
-        // name form above it. tap() refuses a Create that is cut off or under
-        // the keyboard instead of losing the touch (#411).
-        compose.typeText(hasTestTag("atlas-group-name"), NAME, KeyboardAfter.Shown)
-        compose.tap(hasTestTag("atlas-group-create-person") and isEnabled())
+        compose.waitForNode(hasTestTag("atlas-person-page"), WAIT_MS, useUnmergedTree = true)
+        compose.tap(hasTestTag("atlas-person-name"))
+        compose.waitForNode(hasTestTag("atlas-person-name-field"), WAIT_MS, useUnmergedTree = true)
+        compose.typeText(hasTestTag("atlas-person-name-field"), NAME, KeyboardAfter.Shown)
+        compose.tap(hasTestTag("atlas-person-name-save") and isEnabled())
         compose.awaitThat("the name is stored", WAIT_MS) {
             store.peopleReview(epoch1)?.names?.containsValue(NAME) == true
         }
@@ -254,7 +253,7 @@ class PeoplePrototypeJourneyTest {
         assertEquals("every photo of the identity belongs to the named person",
             specs.size, store.personMedia(epoch1, person).size)
         // ONE-6A (#1806): the shared page header's back arrow, fixed above the list.
-        compose.tap(hasContentDescription("Back to People"))
+        compose.tap(hasTestTag("atlas-header-back"))
         compose.waitForNode(hasTestTag("atlas-native-person-album"), WAIT_MS, useUnmergedTree = true)
         assertEquals("one named tile", 1,
             compose.onAllNodesWithTag("atlas-native-person-album").fetchSemanticsNodes().size)

@@ -299,6 +299,7 @@ import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeopleui.peopleHomeAlbumsForGrant
 import nl.atlas.gallery.featurepeopleui.ReviewReferenceKey
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
 
 /**
  * The app root background (status bar, Photos, People, person page): the
@@ -2085,6 +2086,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     BackHandler(enabled = tab == 2 && peopleReviewOpen) { peopleReviewOpen = false }
     // #584: People ⋮ → Hidden (Samsung). A person opened from it returns here.
     var hiddenPeopleOpen by rememberSaveable { mutableStateOf(false) }
+    // #1646: retain origin list state when a person route covers it.
+    var peopleHomeQuery by rememberSaveable { mutableStateOf("") }
+    var hiddenPeopleQuery by rememberSaveable { mutableStateOf("") }
+    val peopleHomeListState = rememberLazyListState()
+    val hiddenPeopleListState = rememberLazyListState()
     var needsSplittingOpen by rememberSaveable { mutableStateOf(false) }
     var hiddenNeedsSplittingOpen by rememberSaveable { mutableStateOf(false) }
     // #643: People maintenance tools live in Settings.
@@ -6453,7 +6459,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         } else if (nativeAlbum != null) {
                             fun closeNativeAlbum() {
                                 nativePersonAlbum = null
-                                if (collectionsLandingOpen) tab = 1
                             }
                             BackHandler { closeNativeAlbum() }
                             NativePersonAlbumRoute(
@@ -6553,6 +6558,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             HiddenPeopleRoute(
                                 host = discoveryHost,
                                 people = discovery.status?.people,
+                                searchQuery = hiddenPeopleQuery,
+                                onSearchQueryChange = { hiddenPeopleQuery = it },
+                                listState = hiddenPeopleListState,
                                 onBack = { hiddenPeopleOpen = false },
                                 onOpen = { nativePersonAlbum = it },
                                 onSearchWholeLibrary = { hiddenPeopleOpen = false; tab = 3 },
@@ -6613,6 +6621,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             val currentNativeRows = discoveryHost.displayedNativeCollectionsRows(
                                 nativeProjection, roster, collectionsGrant, hiddenAlbums)
                             PeopleHomeScreen(
+                                searchQuery = peopleHomeQuery,
+                                onSearchQueryChange = { peopleHomeQuery = it },
+                                listState = peopleHomeListState,
                                 importedPhotoRows = currentImportedRows.orEmpty()
                                     .associate { it.personId to it.photos },
                                 nativePhotoRows = currentNativeRows.orEmpty()
@@ -6646,6 +6657,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 onPauseDiscovery = discovery.onPause,
                                 onResumeDiscovery = discovery.onResume,
                                 onOpenReview = { peopleReviewOpen = true },
+                                onOpenUnnamedGroup = { cluster ->
+                                    val epoch = discovery.status?.people?.permissionEpoch
+                                    val live = discoveryHost.liveReview(epoch)
+                                    if (live != null && discoveryHost.scopeCurrent(live.permissionEpoch) &&
+                                        live.clusters.unknownClusters.any { it.id == cluster }) {
+                                        nativePersonAlbum = NativePersonAlbumRequest(
+                                            PersonPageTarget.Unnamed(cluster), "Unnamed group")
+                                    }
+                                },
                                 // Native reviewed people (#434): the host's snapshot of
                                 // names that still hold a confirmed face, opened as a
                                 // grant-resolved person album.
