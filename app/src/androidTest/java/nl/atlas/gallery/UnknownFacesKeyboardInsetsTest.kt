@@ -551,13 +551,14 @@ class UnknownFacesKeyboardInsetsTest {
                 return
             }
             compose.awaitThat("Unknown review or actionable People tile") {
-                reviewActive() ||
-                    compose.exists(hasTestTag("atlas-people-unnamed"), useUnmergedTree = true)
+                reviewActive() || compose.exists(unknownEntry(), useUnmergedTree = true)
             }
             if (!reviewActive()) {
-                val tile = hasTestTag("atlas-people-unnamed") and hasClickAction()
+                // ONE-6A (#1806) moved the visible entry into the help card's
+                // "New faces to name" row; the unnamed-group row remains when listed.
+                val tile = unknownEntry()
                 check(compose.exists(tile, useUnmergedTree = true)) {
-                    "People Unknown group tile is not actionable"
+                    "People Unknown faces entry is not actionable"
                 }
                 compose.tap(tile) { reviewActive() }
             }
@@ -569,6 +570,14 @@ class UnknownFacesKeyboardInsetsTest {
             throw AssertionError("openReview route setup failed: " + failure.stackTraceToString() +
                 "\n" + diagnostics, failure)
         }
+    }
+
+    /** The visible, clickable People entry into the Unknown faces review. */
+    private fun unknownEntry(): SemanticsMatcher {
+        val helpRow = hasTestTag("atlas-people-review") and hasClickAction()
+        // Exactly one node: prefer the help-card row, else the unnamed-group row.
+        return if (compose.exists(helpRow, useUnmergedTree = true)) helpRow
+        else hasTestTag("atlas-people-unnamed") and hasClickAction()
     }
 
     private fun headerBounds(): Rect {
