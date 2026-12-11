@@ -27,12 +27,13 @@ class Nav1RouteAuditTest {
     }
 
     @Test fun personPhotoDetailsPersonIsReversible() {
-        val nav = push(push(push(push(GalleryNavigation(listOf(collections)),
-            GalleryPage.Person("native:1"), "person:1"),
-            GalleryPage.Viewer("person:1", "media:101", true), "viewer:101"),
-            GalleryPage.Person("native:2"), "person:2"),
+        val root = GalleryNavigation(listOf(collections))
+        val firstPerson = push(root, GalleryPage.Person("native:1"), "person:1")
+        val firstPhoto = push(firstPerson,
+            GalleryPage.Viewer("person:1", "media:101", true), "viewer:101")
+        val nextPerson = push(firstPhoto, GalleryPage.Person("native:2"), "person:2")
+        val nav = push(nextPerson,
             GalleryPage.Viewer("person:2", "media:202", true), "viewer:202")
-        )
         assertEquals(GalleryPage.Person("native:2"), back(nav).current.page)
         assertEquals(GalleryPage.Viewer("person:1", "media:101", true),
             back(back(nav)).current.page)
