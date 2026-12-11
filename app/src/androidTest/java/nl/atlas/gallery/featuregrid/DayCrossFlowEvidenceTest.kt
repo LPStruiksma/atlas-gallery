@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.AtlasEvidenceHarness
+import nl.atlas.gallery.LocalGalleryPublicationEpoch
 import nl.atlas.gallery.MediaRecord
 import nl.atlas.gallery.S24DisplayRule
 import nl.atlas.gallery.displayAspectRatioOrNull
@@ -90,6 +92,9 @@ class DayCrossFlowEvidenceTest {
     private fun show(items: List<MediaRecord>, dark: Boolean) {
         compose.setContent {
             AtlasEvidenceHarness(dark = dark) {
+                // A real publication epoch, as the app provides: tiles are cached
+                // and warmed under it (the default -1 turns warming off).
+                CompositionLocalProvider(LocalGalleryPublicationEpoch provides 1912L) {
                 AtlasRatioGallery(
                     items = items,
                     aspectRatioOf = { it.displayAspectRatioOrNull() },
@@ -102,6 +107,7 @@ class DayCrossFlowEvidenceTest {
                     onDayStopChange = { stop = it },
                     dateMillisOf = { it.takenAtMillis }
                 )
+                }
             }
         }
     }
