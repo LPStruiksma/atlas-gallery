@@ -20,3 +20,9 @@ test('SPEECH-1 host proof requires finite positive model load time', () => {
   assert.match(source, /math\.isfinite\(load\)/);
   assert.match(source, /load <= 0/);
 });
+
+test('SPEECH-1 rejects malformed model provenance rather than accepting a matching malformed map', () => {
+  assert.match(source, /re\.fullmatch\(r"\[0-9a-f\]\{40\}", revision\)/);
+  assert.match(source, /set\(expected_files\) != set\(MODEL_FILES\)/);
+  assert.match(source, /re\.fullmatch\(r"\[0-9a-f\]\{64\}", digest\)/);
+});
