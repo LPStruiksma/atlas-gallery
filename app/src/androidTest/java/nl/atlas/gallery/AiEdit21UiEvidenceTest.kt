@@ -309,8 +309,7 @@ class AiEdit21UiEvidenceTest {
             shot("a-recent-list")
             // The new page returns through its header; the underlying editor stays alive.
             compose.onNodeWithTag("atlas-ai-edit-history-sheet").assertExists()
-            compose.onAllNodes(hasContentDescription("Back") and hasClickAction())
-                .apply { get(size - 1).performClick() }
+            compose.onNodeWithTag("atlas-ai-edit-prompts-back").performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("atlas-ai-edit-history-sheet").assertDoesNotExist()
             set(composing)
