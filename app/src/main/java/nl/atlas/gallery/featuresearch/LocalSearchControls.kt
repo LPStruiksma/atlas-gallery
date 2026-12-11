@@ -303,11 +303,7 @@ fun LocalSearchControls(
         if (recentSearches != null) {
             if (filters.text.isBlank() && pickedPeople.isEmpty()) RecentSearchPills(
                 entries = recentSearches,
-                labelOf = { entry ->
-                    personSearchLabel(namedPeople, LocalSearchFacets(text = entry.text,
-                        nativePersonKeys = entry.personKeys.toSet(),
-                        peopleMode = entry.effectivePeopleMode))
-                },
+                labelOf = { entry -> recentPillLabel(namedPeople, entry) },
                 onPick = { entry ->
                     val next = replayRecentSearch(filters, entry)
                     onFiltersChange(next)
@@ -768,6 +764,17 @@ internal fun searchHistoryDisplay(names: List<String>, text: String, mode: Searc
     val people = names.filter { it.isNotBlank() }
         .joinToString(if (mode == SearchPeopleMode.EITHER && names.size >= 2) " or " else " ")
     return listOf(people, text.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+}
+
+/**
+ * #1931: a one-line recent pill for two or more people names each by their
+ * first name ("Mila or Daan beach"), so the Together/Either word stays in view
+ * even when full names are long. One person keeps the full name.
+ */
+internal fun recentPillLabel(people: List<SearchPerson>, entry: SearchHistoryEntry): String {
+    val names = people.filter { it.key in entry.personKeys }.map { it.name }
+    val shown = if (names.size >= 2) names.map { it.trim().substringBefore(' ') } else names
+    return searchHistoryDisplay(shown, entry.text, entry.effectivePeopleMode)
 }
 
 /**

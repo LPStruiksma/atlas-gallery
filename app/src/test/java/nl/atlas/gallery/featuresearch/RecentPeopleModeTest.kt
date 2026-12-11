@@ -85,6 +85,18 @@ class RecentPeopleModeTest {
             peopleMode = SearchPeopleMode.EITHER)).contains(" or "))
     }
 
+    @Test fun recentPillKeepsTheModeWordInViewWithLongNames() {
+        val people = listOf(SearchPerson("k-mila", "Mila Anna Josephine van der Berg-Hoekstra"),
+            SearchPerson("k-daan", "Daan Willem Frederik de Vries van Amstel"))
+        val keys = listOf("k-mila", "k-daan")
+        assertEquals("Mila or Daan beach",
+            recentPillLabel(people, SearchHistoryEntry("beach", keys, SearchPeopleMode.EITHER)))
+        assertEquals("Mila Daan", recentPillLabel(people, SearchHistoryEntry("", keys)))
+        // One person keeps the full name.
+        assertEquals("Mila Anna Josephine van der Berg-Hoekstra",
+            recentPillLabel(people, SearchHistoryEntry("", listOf("k-mila"))))
+    }
+
     @Test fun autocompleteKeepsTheModeOfAHistoryRow() {
         val state = full().remember(g, either)
         val people = listOf(AutocompletePerson(SearchPerson("k-mila", "Mila"), 0),

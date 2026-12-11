@@ -288,6 +288,7 @@ class FindCombo2EvidenceTest {
         // The recent pill says what it replays; picking it restores Either.
         compose.waitForNode(hasTestTag("atlas-search-recent"), 30_000L, useUnmergedTree = true)
         compose.waitForIdle()
+        compose.waitForNode(hasText("Mila or Daan"), 5_000L, useUnmergedTree = true)
         saveUiEvidence("find-combo-1931-recent-either-pill.png")
         compose.tap(hasTestTag("atlas-search-recent"))
         compose.waitForNode(hasTestTag("atlas-people-mode"), 30_000L, useUnmergedTree = true)
