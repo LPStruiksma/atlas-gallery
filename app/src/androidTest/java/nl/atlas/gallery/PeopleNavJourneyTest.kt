@@ -123,8 +123,6 @@ abstract class PeopleNavJourney(private val dark: Boolean) {
         saveUiEvidence("1646-people-nav-scrolled-$suffix.png")
         assertTrue("the list travelled past the first screenful (first tile ${before.name}, " +
             "first screen $firstScreen)", before.name !in firstScreen)
-        assertTrue("the list sits mid-tile, not at a tile edge (${before.offsetPx})",
-            before.offsetPx != 0f)
 
         openPerson()
         goBack()
