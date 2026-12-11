@@ -2814,11 +2814,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     LaunchedEffect(overviewRoute, searchGrant) {
         val pending = searchRestore
         if (pending != null) {
-            // First run after a rotation on the very route and grant the text was typed on.
-            if (overviewRoute == pending.route && (searchGrant == null || searchGrant == pending.grant)) {
-                if (searchGrant != null) searchRestore = null
-                return@LaunchedEffect
-            }
+            // After a rotation the text stays on the route and permission it was typed on, even when
+            // the recreated Activity republishes the same catalogue under a new epoch. A route
+            // change or the first edit ends the hold.
+            if (overviewRoute == pending.route && pending.grants == grants) return@LaunchedEffect
             searchRestore = null
         }
         overviewQuery = ""
@@ -2829,9 +2828,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (overviewQuery.isEmpty()) {
             if (kept != null) vm.rotation.search = null
         } else if (kept == null || kept.route != overviewRoute || kept.query != overviewQuery ||
-            kept.scope != overviewScope || kept.grant != searchGrant) {
+            kept.scope != overviewScope || kept.grants != grants) {
             vm.rotation.search = RotationRoutes.SearchRoute(
-                overviewRoute, overviewQuery, overviewScope, searchGrant)
+                overviewRoute, overviewQuery, overviewScope, grants)
         }
     }
     // SELECT-P1 (#1747): an open person page selects over the list it shows.
@@ -5510,7 +5509,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     actions = {
                         if ((photosControls || personFilter != null) && !settingsOpen && !statusOpen) AtlasSearch(
                             query = overviewQuery,
-                            onQueryChange = { overviewQuery = it },
+                            onQueryChange = { searchRestore = null; overviewQuery = it },
                             selectedScope = overviewScope,
                             historyScope = when {
                                 personFilter != null -> SearchHistoryScope.PERSON
@@ -6403,7 +6402,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     tab == 3 -> {
                         AtlasSearch(
                             query = overviewQuery,
-                            onQueryChange = { overviewQuery = it },
+                            onQueryChange = { searchRestore = null; overviewQuery = it },
                             initialExpanded = true,
                             persistentInline = true,
                             initialScope = AtlasSearchScope.LIBRARY,

@@ -28,7 +28,7 @@ internal class RotationRoutes {
         val route: String,
         val query: String,
         val scope: AtlasSearchScope,
-        val grant: String?
+        val grants: GalleryMediaGrant
     )
 
     /** A Declutter source and its frozen deck, with what admitted it. */

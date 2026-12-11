@@ -54,7 +54,7 @@ class RotationRoutesTest {
 
     @Test fun searchRouteKeepsTheTextAndScopeItWasTypedWith() {
         val search = RotationRoutes.SearchRoute("3:null:null:null:null:false:false", "beach",
-            AtlasSearchScope.LIBRARY, "12")
+            AtlasSearchScope.LIBRARY, full)
         assertEquals("beach", search.query)
         assertEquals(AtlasSearchScope.LIBRARY, search.scope)
     }

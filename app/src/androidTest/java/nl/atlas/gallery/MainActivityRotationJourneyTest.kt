@@ -334,7 +334,7 @@ class MainActivityRotationJourneyTest {
                     ContentValues().apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME, "ATLAS_ROT1_clip.mp4")
                         put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/$album/")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/ATLAS-CLIPS-${album.removePrefix("ATLAS-ROT1-")}/")
                         put(MediaStore.Video.Media.DATE_TAKEN, taken)
                         put(MediaStore.MediaColumns.IS_PENDING, 1)
                     })).also { videoUri = it }
