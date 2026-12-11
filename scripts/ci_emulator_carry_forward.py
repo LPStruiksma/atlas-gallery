@@ -43,6 +43,8 @@ def classify(parent: str, head: str) -> tuple[bool, list[str], str]:
     for code, path in zip(entries[::2], entries[1::2]):
         if not re.fullmatch(r"[ACDMRTUXB][0-9]*", code):
             return False, paths, f"full suite: unknown changed status {code!r} for {path}"
+        if code.startswith(("R", "C")):
+            return False, paths, f"full suite: rename or copy in changed statuses: {code} {path}"
         if code.startswith("D") and path.startswith("app/src/androidTest/"):
             return False, paths, f"full suite: deleted Android test: {path}"
     return True, paths, f"carry eligible: {len(paths)} changed paths"
