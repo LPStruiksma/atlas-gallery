@@ -34,7 +34,8 @@ test("return still uses the settled Viewer URI, and never shrinks to a different
   assert.match(main, /returnPreparation = MeasuredViewerReturn\(request\)/);
   assert.match(main, /viewerReturnMatchesCurrentRoute\(preparation\.request, visible, returnRoute,/);
   assert.match(main, /measuredReturnOrigin = target/);
-  assert.match(main, /returnOrigin = measuredReturnOrigin\?\.takeIf\s*\{\s*returnAuthorized && preparation\?\.measured\?\.bounds == it\.bounds/);
+  assert.match(main, /val committedReturnOrigin = measuredReturnOrigin\?\.takeIf\s*\{\s*returnAuthorized && preparation\?\.measured\?\.bounds == it\.bounds/);
+  assert.match(main, /returnOrigin = committedReturnOrigin/);
   assert.match(motion, /media\.uri != request\.uri \|\| epoch != request\.accessEpoch/);
   assert.match(motion, /val movingOrigin = if \(exiting\) returnOrigin else origin/);
   assert.match(motion, /sharedPhotoReturnCrop\(it, movingOrigin\.bounds, progress\.value\)/);
