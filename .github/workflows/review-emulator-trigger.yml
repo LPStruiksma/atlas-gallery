@@ -64,7 +64,7 @@ jobs:
           # pass the identifiers explicitly to jq, without widening the API token.
           live_runs=$(gh api --paginate --slurp "repos/$GH_REPO/actions/workflows/build-apk.yml/runs?event=pull_request&per_page=100")
           live_run=$(jq -r --arg branch "$HEAD_REF" --argjson number "$PR_NUMBER" --arg head "$HEAD_SHA" \
-            '[.[][] | select(.status == "queued" or .status == "in_progress") | select(.head_branch == $branch) | select(any(.pull_requests[]?; .number == $number and .head.sha == $head)) | .id] | first // empty' <<< "$live_runs")
+            '[.[].workflow_runs[] | select(.status == "queued" or .status == "in_progress") | select(.head_branch == $branch) | select(any(.pull_requests[]?; .number == $number and .head.sha == $head)) | .id] | first // empty' <<< "$live_runs")
           if [[ -n "$live_run" ]]; then
             echo "PR run $live_run already covers $HEAD_REF at $HEAD_SHA; no dispatch."
             gh api "repos/$GH_REPO/issues/$PR_NUMBER/comments" -f "body=Skipped emulator dispatch: [PR run $live_run](https://github.com/$GH_REPO/actions/runs/$live_run) is already queued or in progress for head $HEAD_SHA."
