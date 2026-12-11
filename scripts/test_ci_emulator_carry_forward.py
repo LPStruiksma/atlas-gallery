@@ -100,6 +100,21 @@ class CarryForwardTest(unittest.TestCase):
         self.assertFalse(eligible)
         self.assertIn("fatal: bad object old", reason)
 
+    def test_select_rejects_nonexistent_prior_head_even_with_complete_shards(self):
+        # The select command must never trust an unverified ancestor merely
+        # because four parseable JUnit shard trees were downloaded.
+        from ci_emulator_carry_forward import select_methods
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for index in range(4):
+                shard = root / f"shard-{index}"
+                shard.mkdir()
+                (shard / "TEST-x.xml").write_text(
+                    f'<testsuite><testcase classname="n.X{index}" name="passes"/></testsuite>')
+            with patch("ci_emulator_carry_forward.git", return_value=result(128, stderr="fatal: bad object old")):
+                with self.assertRaisesRegex(ValueError, "fatal: bad object old"):
+                    select_methods("old", "new", root)
+
     def test_previous_failed_methods_are_selected(self):
         xml = ('<testsuite><testcase classname="n.X" name="passes"/>'
                '<testcase classname="n.X" name="fails"><failure>boom</failure>'
