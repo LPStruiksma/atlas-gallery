@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -133,7 +134,13 @@ class TripRouteJourneyTest {
         compose.runOnIdle {
             trip.playback.position = StoryPlaybackPosition(TRIP_GRANT, TRIP_REVISION, trip.card.key, index, playing = true)
         }
+        // The clock is held: let one frame pass so this moment is composed before the next step.
+        compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
+        val moment = "Moment ${index + 1} of ${trip.card.items.size}"
+        compose.awaitThat("player on $moment", 10_000L) {
+            compose.onAllNodes(hasContentDescription(moment)).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     private fun await(tag: String) =
