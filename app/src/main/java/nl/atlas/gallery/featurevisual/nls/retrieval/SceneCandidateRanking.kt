@@ -56,7 +56,10 @@ object SceneCandidateRanking {
         candidates: Iterator<Candidate>,
         limit: Int = MAX_TOP_K,
         stillAuthorized: () -> Boolean,
-        isCancelled: () -> Boolean = { false }
+        isCancelled: () -> Boolean = { false },
+        // Canonical exclusion keys from the current persisted Hidden set.
+        // Null means the set has not been read: never publish scene hits.
+        excludedMediaKeys: Set<String>?
     ): Result {
         require(limit in 1..MAX_TOP_K) { "top-K must be 1..$MAX_TOP_K" }
         require(query.size == DIMENSION && query.all { it.isFinite() }) {
@@ -70,7 +73,7 @@ object SceneCandidateRanking {
         fun stopped(): Boolean = isCancelled() || !stillAuthorized() ||
             Thread.currentThread().isInterrupted
 
-        if (stopped()) return Result.Aborted
+        if (excludedMediaKeys == null || stopped()) return Result.Aborted
         val heap = PriorityQueue<Hit>(limit + 1, WORST_FIRST)
         var scanned = 0
         var invalid = 0
@@ -80,6 +83,7 @@ object SceneCandidateRanking {
             if (stopped()) return Result.Aborted
             val candidate = candidates.next()
             scanned++
+            if (candidate.mediaKey in excludedMediaKeys) continue
             val vector = candidate.vector
             if (candidate.mediaKey.isBlank() || candidate.revision.isBlank() ||
                 (candidate.frameMs != null && candidate.frameMs < 0L) ||
