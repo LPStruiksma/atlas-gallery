@@ -1,0 +1,156 @@
+name: SPEECH-1 engine host proof
+
+# SPEECH-1 (#1268). Repeatable exact-head proof of the Kotlin speech engine on a
+# standard runner: rebuilds the own-export Whisper-small int8 graphs from OpenAI's
+# pinned MIT weights, checks their SHA-256 against the pins in
+# docs/visual-search/SPEECH_1_PROVENANCE.md, runs the Kotlin host and the Python
+# reference on the same 60 FLEURS clips and enforces the WER gates. Read-only,
+# no secrets, path-scoped. Model files, audio and transcripts stay in RUNNER_TEMP
+# and are never uploaded; the uploaded report holds aggregate counts only.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'app/src/main/java/nl/atlas/gallery/featurespeech/**'
+      - 'app/src/test/java/nl/atlas/gallery/featurespeech/**'
+      - 'tools/speech_bench/**'
+      - '.github/workflows/speech-engine-proof.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: speech-engine-proof-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  speech-proof:
+    name: SPEECH-1 Kotlin vs Python proof (exact head)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Check out exact head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify tested head SHA
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          echo "Tested head: $actual"
+          [[ "$actual" == "$EXPECTED_SHA" ]] || { echo "::error::Checkout is not the requested exact head $EXPECTED_SHA"; exit 1; }
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+      - name: Install GNU time
+        run: command -v /usr/bin/time >/dev/null || sudo apt-get install -y time
+      - name: Download pinned inputs and verify digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/speech"; mkdir -p "$W/in" "$W/fx"
+          R=https://huggingface.co/openai/whisper-small/resolve/973afd24965f72e36ca33b3055d56a652f456b4d
+          cat > "$W/in.sha256" <<'PINS'
+          1d7734884874f1a1513ed9aa760a4f8e97aaa02fd6d93a3a85d27b2ae9ca596b  model.safetensors
+          e6a2b489da1b5aed65a8eb8d1e7466fa867ad5643a8bc138ba708bd56b2875c4  config.json
+          71565b8ef50d0bf7a1193ed4bbed195b94e70c18894d81bba2f1233dcec3ab53  generation_config.json
+          27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566  tokenizer.json
+          2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce  tokenizer_config.json
+          9b5cd03a36fbb8a627c64d98a5b5b126ead95a77720723944487311f0110b666  preprocessor_config.json
+          8f680bba319e01a653d2e8a5dbc17a9157179e0576e6ce74ce0c06356c6e24f9  vocab.json
+          2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6  merges.txt
+          9715fd2243b6f06a5858b5e32950d2853f73dd5bc201aafcf76f5082a2d8acd1  added_tokens.json
+          e67ae3a0aaa99abcd9f187138e12db1f65c16a14761c50ef10eef2c174a7a691  special_tokens_map.json
+          bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd  normalizer.json
+          PINS
+          while read -r h f; do curl -sSfL --retry 3 -o "$W/in/$f" "$R/$f"; done < "$W/in.sha256"
+          (cd "$W/in" && sha256sum -c ../in.sha256)
+          Q=https://huggingface.co/onnx-community/whisper-small/resolve/36050c46d777d46dc4b5f43f6d90574fc38f8732/quantize_config.json
+          curl -sSfL --retry 3 -o "$W/quantize_config.json" "$Q"
+          echo "6e0e27f293a5c17ff2ca8046f06079c0120aa2ede6456faac8ec4b3203471a55  $W/quantize_config.json" | sha256sum -c -
+          D=https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/parquet-data
+          curl -sSfL --retry 3 -o "$W/fx/en.parquet" "$D/en_us/test-00000-of-00001.parquet"
+          curl -sSfL --retry 3 -o "$W/fx/nl.parquet" "$D/nl_nl/test-00000-of-00001.parquet"
+          echo "6428a4d04d3aac29e16b45e039bb1470a8bd7aa334cf92f7984c9c520d1f234d  $W/fx/en.parquet" | sha256sum -c -
+          echo "a89456e5219b9cd311d1fedc9088a8fcaa4724c840de6db32df613a7968b15a1  $W/fx/nl.parquet" | sha256sum -c -
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Rebuild own-export graphs and verify output digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/speech"
+          python -m venv "$W/exp"
+          "$W/exp/bin/pip" install -q --extra-index-url https://download.pytorch.org/whl/cpu \
+            torch==2.2.2+cpu transformers==4.38.2 "optimum[exporters]==1.17.1" onnx==1.16.2 \
+            onnxruntime==1.23.2 numpy==1.26.4 tokenizers==0.15.2 safetensors==0.8.0 \
+            huggingface-hub==0.36.2 protobuf==7.36.2
+          PYTHONHASHSEED=0 "$W/exp/bin/optimum-cli" export onnx --model "$W/in" \
+            --task automatic-speech-recognition-with-past "$W/out/"
+          mkdir -p "$W/model/onnx"
+          cat > "$W/quantize.py" <<'PY'
+          import json, sys
+          from onnxruntime.quantization import quantize_dynamic, QuantType
+          w = sys.argv[1]
+          cfg = json.load(open(f"{w}/quantize_config.json"))["q8"]["per_model_config"]
+          for name in ("encoder_model", "decoder_model_merged"):
+              quantize_dynamic(f"{w}/out/{name}.onnx", f"{w}/model/onnx/{name}_quantized.onnx",
+                  op_types_to_quantize=cfg[name]["op_types"],
+                  weight_type=QuantType.QUInt8 if name == "encoder_model" else QuantType.QInt8,
+                  per_channel=False, reduce_range=False,
+                  extra_options=dict(EnableSubgraph=True, MatMulConstBOnly=True))
+          PY
+          "$W/exp/bin/python" "$W/quantize.py" "$W"
+          cp "$W/in/tokenizer.json" "$W/in/generation_config.json" "$W/in/preprocessor_config.json" "$W/model/"
+          cat > "$W/out.sha256" <<'PINS'
+          a43a83f3c5361cd591cfa7c36f14b43cf7cb22f47a415cc14a8d557be800fa92  onnx/encoder_model_quantized.onnx
+          9b969eb7f33bca9abdab5594490a5f5990bf29012c1fa5801a8cb8325256c287  onnx/decoder_model_merged_quantized.onnx
+          PINS
+          (cd "$W/model" && sha256sum -c ../out.sha256)
+      - name: Python 3.12 reference environment
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare fixtures, build the Kotlin host, run the comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/speech"
+          python -m venv "$W/bench"
+          "$W/bench/bin/pip" install -q numpy onnxruntime==1.23.2 tokenizers pyarrow soundfile
+          cat > "$W/pins.json" <<'PINS'
+          {"revision":"973afd24965f72e36ca33b3055d56a652f456b4d","files":{
+          "onnx/encoder_model_quantized.onnx":"a43a83f3c5361cd591cfa7c36f14b43cf7cb22f47a415cc14a8d557be800fa92",
+          "onnx/decoder_model_merged_quantized.onnx":"9b969eb7f33bca9abdab5594490a5f5990bf29012c1fa5801a8cb8325256c287",
+          "tokenizer.json":"27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566",
+          "generation_config.json":"71565b8ef50d0bf7a1193ed4bbed195b94e70c18894d81bba2f1233dcec3ab53",
+          "preprocessor_config.json":"9b5cd03a36fbb8a627c64d98a5b5b126ead95a77720723944487311f0110b666"}}
+          PINS
+          "$W/bench/bin/python" tools/speech_bench/prepare_speech1_fixtures.py \
+            --en-parquet "$W/fx/en.parquet" --nl-parquet "$W/fx/nl.parquet" \
+            --en-sha256 6428a4d04d3aac29e16b45e039bb1470a8bd7aa334cf92f7984c9c520d1f234d \
+            --nl-sha256 a89456e5219b9cd311d1fedc9088a8fcaa4724c840de6db32df613a7968b15a1 \
+            --out "$W/pcm" > "$W/fixture-report.json"
+          gradle -p tools/speech_bench/jvm installDist --no-daemon
+          mkdir -p "$W/report"
+          "$W/bench/bin/python" tools/speech_bench/jvm/compare_host.py --model "$W/model" --model-pins "$W/pins.json" \
+            --fixtures "$W/pcm" --fixture-report "$W/fixture-report.json" \
+            --launcher tools/speech_bench/jvm/build/install/speech1-host/bin/speech1-host \
+            --out "$W/report/speech-proof.json"
+      - name: Upload aggregate report (counts and hashes only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: speech1-host-proof
+          path: ${{ runner.temp }}/speech/report/speech-proof.json
+          if-no-files-found: ignore
