@@ -15,10 +15,7 @@ import nl.atlas.gallery.featurepeople.cluster.RejectedPerson
 import nl.atlas.gallery.featurepeople.cluster.UnknownFaceCluster
 import nl.atlas.gallery.featurepeople.cluster.withOnlyMixedGroupsChanged
 import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptancePlan
-import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceSnapshot
-import nl.atlas.gallery.featurepeople.splitplan.SplitAcceptancePlanner
 import nl.atlas.gallery.featurepeople.splitplan.SplitFactCounts
-import nl.atlas.gallery.featurepeople.splitplan.SplitPlanResult
 
 /**
  * Human-authored identity decisions only. FaceClusterer supplies UNKNOWN groups
@@ -445,13 +442,6 @@ fun reviewPeopleCluster(
                     confirmed.filterValues { it == action.sourcePerson }.keys != selected.filterTo(
                         HashSet()) { it in confirmed })) return null
             if (plan.keptNames.any { it.person !in names }) return null
-            val groups = (plan.keptNames.map {
-                nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceGroup(
-                    it.groupKey, it.members, listOf(it.members.first()))
-            } + plan.unnamedGroups.map {
-                nl.atlas.gallery.featurepeople.splitplan.SplitAcceptanceGroup(
-                    it.groupKey, it.members, listOf(it.members.first()))
-            })
             // The caller's exemplar choices are part of the approval. Replay them
             // from the original action rather than manufacturing a new partition.
             val barriers = plan.newCannotLinks.toSet()
