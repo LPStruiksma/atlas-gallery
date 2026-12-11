@@ -100,6 +100,21 @@ data class PersonGroupState(val members: Map<String, PersonGroups> = emptyMap())
     }
 }
 
+/**
+ * Save a sheet edit against its opened snapshot, not against an unexamined
+ * newer value. The host supplies its live, grant-authorized person roster at
+ * commit time; a revoked or deleted identity must never be recreated.
+ */
+fun PersonGroupState.editIfUnchanged(
+    personKey: String,
+    opened: PersonGroups?,
+    replacement: PersonGroups,
+    currentAuthorizedPersonKeys: Set<String>
+): PersonGroupChange? {
+    if (personKey !in currentAuthorizedPersonKeys || members[personKey] != opened) return null
+    return edit(personKey, replacement)
+}
+
 /** Undo holds the prior value rather than a stale complete map. */
 data class PersonGroupChange(
     val after: PersonGroupState,
