@@ -115,6 +115,21 @@ class CarryForwardTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "fatal: bad object old"):
                     select_methods("old", "new", root)
 
+    def test_select_rejects_ineligible_main_code_even_with_complete_shards(self):
+        # Four shard trees are not authorization to carry across production changes.
+        from ci_emulator_carry_forward import select_methods
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for index in range(4):
+                shard = root / f"shard-{index}"
+                shard.mkdir()
+                (shard / "TEST-x.xml").write_text(
+                    f'<testsuite><testcase classname="n.X{index}" name="passes"/></testsuite>')
+            with patch("ci_emulator_carry_forward.git", side_effect=[
+                    result(), result(stdout="app/src/main/Changed.kt\\0")]):
+                with self.assertRaisesRegex(ValueError, "ineligible path: app/src/main/Changed.kt"):
+                    select_methods("old", "new", root)
+
     def test_previous_failed_methods_are_selected(self):
         xml = ('<testsuite><testcase classname="n.X" name="passes"/>'
                '<testcase classname="n.X" name="fails"><failure>boom</failure>'
