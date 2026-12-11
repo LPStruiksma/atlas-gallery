@@ -148,11 +148,18 @@ internal fun ScopedFacetPanel(
     people: List<PersonEntry>,
     suggestions: List<SearchSuggestion>,
     onFacetsChange: (LocalSearchFacets) -> Unit,
-    onPick: (SearchSuggestionSource) -> Unit
+    onPick: (SearchSuggestionSource) -> Unit,
+    scopeLabel: String? = null
 ) {
     val chips = scopedFacetChips(facets, people)
     Column(Modifier.fillMaxWidth().testTag("atlas-scoped-facets"),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (scopeLabel != null) {
+            Text("Inside $scopeLabel, also matching",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("atlas-scoped-facet-heading"))
+        }
         if (chips.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 chips.forEach { chip ->
