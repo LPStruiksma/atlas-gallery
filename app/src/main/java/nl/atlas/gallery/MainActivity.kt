@@ -4553,6 +4553,23 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 NativePersonAlbumRequest(person.person, person.name)))
         }
     }
+    // SAME-SPOT (#1774): "You stood here before". Photo positions are read on
+    // this phone (ACCESS_MEDIA_LOCATION, #1460) and a visit opens as a layer
+    // above the viewer, so Back returns to the photo as it was.
+    val sameSpotService = remember { nl.atlas.gallery.featureplaces.SameSpotService.create(context) }
+    val latestSameSpotLibrary = rememberUpdatedState(media)
+    LaunchedEffect(viewerUri != null, media) {
+        if (viewerUri != null) sameSpotService.prepare(media)
+    }
+    val viewerSameSpot = remember(sameSpotService) {
+        ViewerSameSpot(sameSpotService.revision,
+            find = { photo -> sameSpotService.find(photo, latestSameSpotLibrary.value) },
+            openVisit = { result, visit ->
+                val here = latestSameSpotLibrary.value.firstOrNull { it.uri == result.currentUri }
+                openDetailsLayer(DetailsLayer.Photo(result.visits + listOfNotNull(here),
+                    visit.uri, sameSpot = true))
+            })
+    }
     /** One layer of [detailsLayers]: an album-style page or a viewer. */
     @Composable
     fun DetailsLayerPage(layer: DetailsLayer, phoneDark: Boolean, barsDark: Boolean) {
@@ -4570,6 +4587,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     photoPeople = detailsPhotoPeople,
                     onOpenDetailsFolder = ::openDetailsFolder,
                     onOpenDetailsDay = ::openDetailsDay,
+                    // A same-spot viewer never chains to a further same-spot set.
+                    sameSpot = if (layer.sameSpot) null else viewerSameSpot,
+                    topLabel = if (!layer.sameSpot) null else { photo ->
+                        "Same spot" to sameSpotMonthLabel(photo.takenAtMillis)
+                    },
                     onBack = { detailsLayers = detailsLayers.popDetailsLayer() })
             }
             is DetailsLayer.Person -> AtlasPhoneThemeLayer(phoneDark, darkBars = barsDark) {
@@ -4690,6 +4712,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             onViewerTimingUpdated = PerformanceSession::updateViewer,
             onOpenDetailsFolder = ::openDetailsFolder,
             onOpenDetailsDay = ::openDetailsDay,
+            sameSpot = viewerSameSpot,
             // Trash went through Android's own consent dialog; only RESULT_OK lands here.
             // Drop the photo from this viewer and show its neighbour, like Samsung does.
             onTrashed = { gone ->
