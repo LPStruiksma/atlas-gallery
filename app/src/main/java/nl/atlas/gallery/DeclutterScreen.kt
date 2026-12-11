@@ -206,8 +206,10 @@ private fun DeclutterResumeLanding(
                 .testTag("atlas-declutter-resume-landing")
                 .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
-            // About 45% of a portrait window (frame 04), never under 120 dp.
-            val heroHeight = (maxHeight * 0.38f).coerceIn(120.dp, 420.dp)
+            // Frame 04: the hero takes the room text does not need. Large text
+            // shrinks it first so Resume stays on screen; never under 120 dp.
+            val heroShare = if (LocalDensity.current.fontScale >= 1.5f) 0.22f else 0.38f
+            val heroHeight = (maxHeight * heroShare).coerceIn(120.dp, 420.dp)
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                     .padding(bottom = 16.dp)

@@ -348,7 +348,10 @@ class DeclutterResumeEvidenceTest {
         val key = declutterScopeKey("album", folder, sort = "size")
         store.add(key, declutterKeepIdentity(deck[0]))
         var exits by mutableStateOf(0)
+        var dispatcher: androidx.activity.OnBackPressedDispatcher? = null
         rule.setContent {
+            dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current
+                ?.onBackPressedDispatcher
             AtlasGalleryTheme(dark = false) {
                 DeclutterScreen(folder, deck, onExit = { exits++ }, onTrashRequest = {},
                     scopeKey = key, keepStore = store)
@@ -358,7 +361,7 @@ class DeclutterResumeEvidenceTest {
         rule.runOnIdle { assertEquals(1, exits) }
         rule.onNodeWithContentDescription("Back").performClick()
         rule.runOnIdle { assertEquals(2, exits) }
-        androidx.test.espresso.Espresso.pressBackUnconditionally()
+        rule.runOnIdle { requireNotNull(dispatcher).onBackPressed() }
         rule.runOnIdle { assertEquals(3, exits) }
         assertEquals(setOf(declutterKeepIdentity(deck[0])), store.load(key))
     }
