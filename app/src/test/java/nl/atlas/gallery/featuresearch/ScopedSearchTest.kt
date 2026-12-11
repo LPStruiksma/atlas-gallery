@@ -390,6 +390,33 @@ class ScopedSearchTest {
             nativePersonUris = native))
     }
 
+
+    @Test fun quickScreenshotFacetStillIntersectsCombinedAlbumAndPeopleChips() {
+        val screenshot = photo(1601, "Pictures/Screenshots/", "capture.jpg")
+        val regular = photo(1602, "Pictures/Holiday/", "holiday.jpg")
+        val outside = photo(1603, "Pictures/Screenshots/", "outside.jpg")
+        val screen = listOf(regular, screenshot)
+        val people = listOf(PersonEntry(61L, "Alice",
+            setOf(screenshot.absolutePath, regular.absolutePath, outside.absolutePath)))
+        val facets = LocalSearchFacets(
+            quickFacet = SearchQuickFacet.SCREENSHOTS,
+            anyConfirmedPersonIds = setOf(61L),
+            albumPaths = setOf("Pictures/Screenshots/", "Pictures/Holiday/")
+        )
+        assertEquals(listOf(screenshot), scopedMediaMatches(
+            screen, screen + outside, people, "", facets = facets))
+        assertEquals(listOf(regular, screenshot), scopedMediaMatches(
+            screen, screen + outside, people, "",
+            facets = facets.copy(quickFacet = null)))
+    }
+
+    @Test fun largestFilesWithoutCallerFloorMustNotBecomeUnfilteredResults() {
+        val item = photo(1701, "Pictures/Holiday/", "big.jpg")
+        val facets = LocalSearchFacets(quickFacet = SearchQuickFacet.LARGEST_FILES)
+        assertTrue(scopedMediaMatches(listOf(item), listOf(item),
+            emptyList(), "", facets = facets).isEmpty())
+    }
+
     @Test fun scopedSnapshotRejectsChangedSourceAndPermission() {
         val screen = arrayListOf<MediaRecord>()
         val library = arrayListOf<MediaRecord>()
