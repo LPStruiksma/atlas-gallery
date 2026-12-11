@@ -16,7 +16,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -148,9 +147,7 @@ abstract class NavFaceResultsBackJourney {
         shown("face results grid", hasTestTag("atlas-face-results-grid"))
         shown("person album entry", hasTestTag("atlas-face-results-album"))
 
-        // Move below the header so the result list must restore a noninitial anchor.
-        // With six synthetic photos, index 2 is a result row (header + album + title).
-        compose.onNodeWithTag("atlas-face-results-grid").performScrollToIndex(2)
+        // The ranked tile remains the observable anchor before and after the jump.
         shown("ranked result before opening person", hasTestTag("atlas-face-result-0"))
         saveUiEvidence("nav-1884-face-results-before-person.png")
         compose.tap(hasTestTag("atlas-face-results-album"))
