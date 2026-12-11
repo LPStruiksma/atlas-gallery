@@ -94,11 +94,11 @@ class TripRouteJourneyTest {
             compose.advanceVirtualTime(2_400)   // day 1's lede has passed: its first photo and day line
             await("atlas-story-day-line")
             evidence("play-photo", mode)
-            jumpTo(trip.firstIndexOfDay(3))     // the line travels from day 2 to day 3
-            compose.advanceVirtualTime(900)
+            stepInto(trip.firstIndexOfDay(3))   // the line travels from day 2 to day 3
+            compose.advanceVirtualTime(600)    // inside the 1 s (Remove animations) or 1.6 s moment
             await("atlas-trip-between")
             evidence("play-between", mode)
-            jumpTo(trip.firstIndexOfDay(4))     // N4: day 4 has no location, lede only
+            stepInto(trip.firstIndexOfDay(4))   // N4: day 4 has no location, lede only
             compose.advanceVirtualTime(600)
             await("atlas-trip-between")
             evidence("play-no-location", mode)
@@ -116,13 +116,20 @@ class TripRouteJourneyTest {
             trip.playback.restoreRoute(RestoredTripRoute(trip.card.key, storyFingerprint(trip.card), 2, null))
         }
         await("atlas-stories-planning")
+        await("atlas-quiet-loading-line")   // the line appears after the shared 300 ms quiet period
         evidence("loading", "light")
         compose.runOnIdle { trip.deck = trip.liveDeck }
         await("atlas-trip-route")
         compose.runOnIdle { assertEquals(2, trip.playback.route?.selectedDay) }
     }
 
-    private fun jumpTo(index: Int) {
+    /** Steps forward into [index] from the moment before it, as "next" does (a jump shows no between-days moment). */
+    private fun stepInto(index: Int) {
+        set(index - 1)
+        set(index)
+    }
+
+    private fun set(index: Int) {
         compose.runOnIdle {
             trip.playback.position = StoryPlaybackPosition(TRIP_GRANT, TRIP_REVISION, trip.card.key, index, playing = true)
         }
