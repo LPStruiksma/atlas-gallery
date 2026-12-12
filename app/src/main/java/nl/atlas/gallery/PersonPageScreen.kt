@@ -464,7 +464,9 @@ internal fun PersonNameDialog(
     onRetry: ((String) -> Unit)? = null,
     expandedMatches: Boolean = false,
     onExpandedChange: (Boolean) -> Unit = {},
-    onQueryChange: (String) -> Unit = {}
+    onQueryChange: (String) -> Unit = {},
+    // The restored query after cancelling a merge suggestion is not the saved name.
+    originalName: String = initial
 ) {
     val (field, updateField) = rememberSelectedNameText(initial)
     val text = field.text
@@ -479,7 +481,7 @@ internal fun PersonNameDialog(
     fun save(candidate: String) {
         if (submitted || candidate.isBlank() || busy || loading || error != null || !valid) return
         submitted = true
-        if (candidate == initial) onDismiss() else onSave(candidate)
+        if (candidate == originalName) onDismiss() else onSave(candidate)
     }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
