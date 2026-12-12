@@ -23,7 +23,9 @@ class ThumbnailPrefetchPlanTest {
         // Valid speculative neighbour 4997 remains eligible after the clipped visible range.
         assertArrayEquals(intArrayOf(4998, 4999, 4997), ThumbnailPrefetchPlan.microSlots(
             4998, 5050, 5000, intArrayOf(4997, 4999, -1, 5000)))
-        assertArrayEquals(intArrayOf(), ThumbnailPrefetchPlan.microSlots(
+        // An invalid transient layout range cannot describe visible tiles, but
+        // in-range neighbours may still be warmed while layout catches up.
+        assertArrayEquals(intArrayOf(10), ThumbnailPrefetchPlan.microSlots(
             5, 2, 5000, intArrayOf(10)))
         assertArrayEquals(intArrayOf(), ThumbnailPrefetchPlan.microSlots(
             0, 4, 0, intArrayOf(6)))
