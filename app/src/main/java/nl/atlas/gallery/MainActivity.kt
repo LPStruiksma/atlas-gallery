@@ -5651,7 +5651,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             isSearchActive = overviewQuery.isNotBlank() || overviewFacets.hasScopedChips(),
                             onClosed = { overviewFacets = LocalSearchFacets() },
                             suggestionsTool = {
-                                if (overviewFacets.hasScopedChips() || scopedSuggestions.isNotEmpty()) {
+                                if (overviewFacets.hasScopedChips() || scopedSuggestions.isNotEmpty() || overviewQuery.isNotBlank()) {
                                     ScopedFacetPanel(
                                         facets = overviewFacets,
                                         people = people,
