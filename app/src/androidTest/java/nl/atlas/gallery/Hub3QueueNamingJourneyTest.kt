@@ -851,10 +851,11 @@ class Hub3QueueNamingJourneyTest {
         compose.awaitScreenStill("hub3-host-confirm-ready-$mode")
         saveUiEvidence("hub3-host-confirm-ready-$mode.png")
         compose.tap(hasText("Cancel"))
-        // The returned unnamed editor has no text to save until the user types.
+        // Cancelling the suggested merge must restore the typed query without
+        // committing a name, for both normal and reduced-motion flows.
         compose.onNodeWithTag("atlas-person-name-field", useUnmergedTree = true)
-            .assert(androidx.compose.ui.test.hasText(""))
-        compose.onNodeWithTag("atlas-person-name-save").assertIsNotEnabled()
+            .assert(androidx.compose.ui.test.hasText("Synthetic separate"))
+        enabled("atlas-person-name-save")
         assertEquals(named.clusters.reviews, checkNotNull(store.peopleReview(epoch)).clusters.reviews)
         compose.hideKeyboard()
     }
