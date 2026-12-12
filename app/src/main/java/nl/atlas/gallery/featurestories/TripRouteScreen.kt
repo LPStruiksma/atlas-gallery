@@ -50,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -415,9 +416,10 @@ internal fun RouteMap(
         val land = remember(coastline, projection, density.density) {
             coastline?.let { tripLandPath(it, projection, density.density) }
         }
-        // No offscreen layer (#1918): the edge fade is drawn in the solid [backdrop] colour
-        // over the land, which gives the same pixels without a full-size buffer per frame.
-        Canvas(Modifier.fillMaxSize()) {
+        // No offscreen layer (#1918): a clip rect keeps the land path's 8 dp overhang inside the
+        // map, and the edge fade is drawn in the solid [backdrop] colour over the land, which
+        // gives the same pixels without a full-size buffer per frame.
+        Canvas(Modifier.fillMaxSize().clipToBounds()) {
             val px = density.density
             if (land != null) {
                 drawPath(land, c.land)
