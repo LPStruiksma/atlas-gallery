@@ -35,6 +35,46 @@ internal class RotationRoutes {
     var viewer: ViewerRoute? = null
     var search: SearchRoute? = null
 
+    /**
+     * Activity-only Details overlays are children of one exact viewer route.
+     * The parent list is compared by identity, not by walking media records.
+     * Opening the same URI from another route is deliberately a different parent.
+     */
+    class DetailsRoute(
+        val parent: ViewerRoute,
+        val layers: List<DetailsLayer>,
+        val detailsOpen: Boolean,
+        val nestedDetailsOpen: Map<Int, Boolean> = emptyMap()
+    )
+
+    private var details: DetailsRoute? = null
+
+    fun captureDetailsLayers(
+        parent: ViewerRoute, layers: List<DetailsLayer>, detailsOpen: Boolean,
+        nestedDetailsOpen: Map<Int, Boolean> = emptyMap()
+    ) {
+        details = if (layers.isEmpty() && !detailsOpen) null
+            else DetailsRoute(parent, layers, detailsOpen,
+                nestedDetailsOpen.filter { (index, open) -> index in layers.indices && open && layers[index] is DetailsLayer.Photo })
+    }
+
+    fun clearDetailsLayers() {
+        details = null
+    }
+
+    /** Only the same retained viewer, current grant and epoch may bring back overlays. */
+    fun restorableDetailsLayers(
+        grants: GalleryMediaGrant, epoch: Long, showable: Boolean
+    ): DetailsRoute? {
+        val route = restorableViewer(grants, epoch, showable) ?: return null
+        return details?.takeIf { kept ->
+            val parent = kept.parent
+            parent.items === route.items && parent.focusedUri == route.focusedUri &&
+                parent.hidden == route.hidden && parent.grants == route.grants &&
+                parent.epoch == route.epoch
+        }
+    }
+
     /** The Search tab's own state (text, facets, recents), scoped to a grant and a People generation. */
     var searchSession: GrantScopedSearchSession? = null
     private var generationFor: Any? = null

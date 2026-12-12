@@ -128,4 +128,60 @@ class RotationRoutesTest {
         assertNull(retention.restoredResume(items, "scope", 0))
         assertFalse(retention.restoredResume(items, "other", 0) == true)
     }
+
+    @Test fun detailsStackRestoresOnlyForItsExactViewerGrantAndEpoch() {
+        val routes = RotationRoutes()
+        val parent = viewer()
+        routes.viewer = parent
+        val layers = listOf(
+            DetailsLayer.Day(20000L),
+            DetailsLayer.Photo(items, items[1].uri),
+            DetailsLayer.Folder(nl.atlas.gallery.featurealbums.AlbumRoute(
+                "Pictures/ROT/", nl.atlas.gallery.featurealbums.AlbumMediaFilter.ALL, "external"))
+        )
+        routes.captureDetailsLayers(parent, layers, detailsOpen = true)
+
+        val restored = routes.restorableDetailsLayers(full, 7L, true)
+        assertNotNull(restored)
+        assertSame(layers, restored!!.layers)
+        assertTrue(restored.detailsOpen)
+        assertEquals(3, restored.layers.size)
+
+        assertNull(routes.restorableDetailsLayers(full.copy(videos = false), 7L, true))
+        assertNull(routes.restorableDetailsLayers(full, 8L, true))
+        assertNull(routes.restorableDetailsLayers(full, 7L, false))
+        routes.viewer = viewer().let {
+            RotationRoutes.ViewerRoute(items.toList(), it.focusedUri, it.hidden, it.grants, it.epoch)
+        }
+        assertNull("an equal-content replacement must not inherit Details",
+            routes.restorableDetailsLayers(full, 7L, true))
+        routes.viewer = RotationRoutes.ViewerRoute(items, items[0].uri, false, full, 7L)
+        assertNull("a different parent photo cannot inherit Details",
+            routes.restorableDetailsLayers(full, 7L, true))
+    }
+
+    @Test fun detailsBackPopAndNewViewerClearNeverReopenAnOldStack() {
+        val routes = RotationRoutes()
+        val parent = viewer()
+        routes.viewer = parent
+        val day = DetailsLayer.Day(20000L)
+        val photo = DetailsLayer.Photo(items, items[0].uri)
+        routes.captureDetailsLayers(parent, listOf(day, photo), detailsOpen = true)
+        val once = requireNotNull(routes.restorableDetailsLayers(full, 7L, true))
+            .layers.popDetailsLayer()
+        assertEquals(listOf(day), once)
+        routes.captureDetailsLayers(parent, once, detailsOpen = true)
+        assertEquals(listOf(day), routes.restorableDetailsLayers(full, 7L, true)?.layers)
+        routes.captureDetailsLayers(parent, once.popDetailsLayer(), detailsOpen = true)
+        assertEquals(emptyList<DetailsLayer>(), routes.restorableDetailsLayers(full, 7L, true)?.layers)
+        routes.captureDetailsLayers(parent, emptyList(), detailsOpen = false)
+        assertNull(routes.restorableDetailsLayers(full, 7L, true))
+        routes.captureDetailsLayers(parent, listOf(day), detailsOpen = true)
+        routes.clearDetailsLayers()
+        assertNull(routes.restorableDetailsLayers(full, 7L, true))
+        routes.viewer = null
+        assertNull(routes.restorableDetailsLayers(full, 7L, true))
+        // A fresh Activity ViewModel starts with no mirror; there is no disk/Bundle path.
+        assertNull(RotationRoutes().restorableDetailsLayers(full, 7L, true))
+    }
 }
