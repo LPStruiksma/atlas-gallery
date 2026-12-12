@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.content.Context
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -17,15 +18,16 @@ import kotlinx.coroutines.launch
  * `remember` state: leaving Settings cancelled the job and returning showed
  * the idle row again (owner report 2026-12-09).
  *
- * Scope is the app process: a run still ends if Android kills the process.
- * The last report is kept in memory for the same lifetime.
+ * Scope is the app process: Android can still stop a run when the process dies.
+ * A completed report is also stored app-privately for the next launch.
  */
 internal object SpeedTestSession {
     data class State(
         val running: Boolean = false,
         val progress: String? = null,
         val report: String? = null,
-        val failed: String? = null
+        val failed: String? = null,
+        val completedAtMs: Long? = null
     )
 
     private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
@@ -33,6 +35,17 @@ internal object SpeedTestSession {
     private var job: Job? = null
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
+    @Volatile private var reportStore: SpeedTestReportStore? = null
+
+    /** App startup and Settings both may call this; reloading never starts a test. */
+    fun install(context: Context) {
+        reportStore = SpeedTestReportStore(context.applicationContext)
+        if (job?.isActive != true) {
+            reportStore?.read()?.let { saved ->
+                _state.value = State(report = saved.report, completedAtMs = saved.completedAtMs)
+            }
+        }
+    }
 
     /** Starts a run unless one is active. Returns false when a run was already going. */
     fun start(runTest: suspend ((Int, Int, String) -> Unit, () -> Boolean) -> String): Boolean =
@@ -51,7 +64,10 @@ internal object SpeedTestSession {
                 val report = runTest({ step, steps, label ->
                     if (!stop.get()) _state.value = _state.value.copy(progress = "Step $step of $steps · $label")
                 }, { stop.get() })
-                _state.value = State(report = report)
+                val completed = System.currentTimeMillis()
+                // Persistence is part of completion; failures remain visible in full.
+                reportStore?.write(report, completed)
+                _state.value = State(report = report, completedAtMs = completed)
             } catch (cancelled: CancellationException) {
                 _state.value = State()
                 throw cancelled
@@ -75,5 +91,6 @@ internal object SpeedTestSession {
         job = null
         stop.set(false)
         _state.value = State()
+        reportStore = null
     }
 }
