@@ -370,6 +370,7 @@ class FaceIndexStore(
         createMixedGroupTable(db)
         createReviewTallyTable(db)
         createPeopleUndoTable(db)
+        createPeopleUndoCoverTable(db)
         createPeopleMatchedTable(db)
         createPersonMediaIndexes(db)
         createModelCarryTable(db)
@@ -1123,9 +1124,99 @@ class FaceIndexStore(
                 }
         }
 
+    /**
+     * The only Undo payload for a batch merge includes exact manual cover
+     * metadata. Keep it in a child table tied to the singleton journal, not
+     * a second independently committed inverse. The source geometry remains
+     * private in SQLite and is never exported.
+     */
+    private fun createPeopleUndoCoverTable(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS people_undo_covers(
+            person_key TEXT PRIMARY KEY NOT NULL,
+            face_uid TEXT NOT NULL,
+            media_key TEXT NOT NULL, source_revision TEXT NOT NULL,
+            detector_version TEXT NOT NULL, ordinal INTEGER NOT NULL,
+            l REAL NOT NULL, t REAL NOT NULL, r REAL NOT NULL, b REAL NOT NULL,
+            frame_ms INTEGER)""")
+    }
+
+    private data class ManualCoverRow(val values: ContentValues)
+
+    private fun manualCoverRows(db: SQLiteDatabase): Map<String, ManualCoverRow> {
+        val fields = arrayOf("person_key", "face_uid", "media_key", "source_revision",
+            "detector_version", "ordinal", "l", "t", "r", "b", "frame_ms")
+        return db.query("people_cover_override", fields, null, null, null, null, null).use { c ->
+            buildMap {
+                while (c.moveToNext()) {
+                    val row = ContentValues().apply {
+                        for (i in fields.indices) {
+                            when (i) {
+                                5 -> put(fields[i], c.getInt(i))
+                                in 6..9 -> put(fields[i], c.getDouble(i))
+                                10 -> if (c.isNull(i)) putNull(fields[i])
+                                    else put(fields[i], c.getLong(i))
+                                else -> put(fields[i], c.getString(i))
+                            }
+                        }
+                    }
+                    put(c.getString(0), ManualCoverRow(row))
+                }
+            }
+        }
+    }
+
+    private fun saveUndoCoverRows(db: SQLiteDatabase, covers: Map<String, ManualCoverRow>) {
+        for (row in covers.values) {
+            check(db.insertOrThrow("people_undo_covers", null, row.values) != -1L) {
+                "People batch Undo cover row was not persisted"
+            }
+        }
+    }
+
+    private fun readUndoCoverRows(
+        db: SQLiteDatabase, epoch: String, generation: String, operationId: String
+    ): Map<String, ManualCoverRow>? {
+        val current = db.rawQuery("""SELECT 1 FROM people_undo_journal WHERE
+            singleton=1 AND epoch=? AND generation=? AND operation_id=?
+            AND operation='MergeGroups'""", arrayOf(epoch, generation, operationId))
+            .use { it.moveToFirst() }
+        return if (current) {
+            val fields = arrayOf("person_key", "face_uid", "media_key", "source_revision",
+                "detector_version", "ordinal", "l", "t", "r", "b", "frame_ms")
+            db.query("people_undo_covers", fields, null, null, null, null, null).use { c ->
+                buildMap {
+                    while (c.moveToNext()) {
+                        val row = ContentValues().apply {
+                            for (i in fields.indices) when (i) {
+                                5 -> put(fields[i], c.getInt(i))
+                                in 6..9 -> put(fields[i], c.getDouble(i))
+                                10 -> if (c.isNull(i)) putNull(fields[i])
+                                    else put(fields[i], c.getLong(i))
+                                else -> put(fields[i], c.getString(i))
+                            }
+                        }
+                        put(c.getString(0), ManualCoverRow(row))
+                    }
+                }
+            }
+        } else null
+    }
+
+    private fun restoreManualCoverRows(
+        db: SQLiteDatabase, covers: Map<String, ManualCoverRow>
+    ) {
+        db.delete("people_cover_override", null, null)
+        for (row in covers.values) {
+            check(db.insertOrThrow("people_cover_override", null, row.values) != -1L) {
+                "People batch Undo cover restoration failed"
+            }
+        }
+    }
+
     /** The next commit replaces the only journal row, atomically with the write. */
     private fun persistPeopleUndo(db: SQLiteDatabase, epoch: String, generation: String,
                                   pending: PendingPeopleUndo?) {
+        db.delete("people_undo_covers", null, null)
         db.delete("people_undo_journal", null, null)
         if (pending == null) return
         val row = ContentValues().apply {
@@ -2753,6 +2844,15 @@ class FaceIndexStore(
                 if (!stillCurrent) return@write null
             }
             val old = reviewRows(db)
+            // MERGE-2 captures the exact manual cover row (including source geometry)
+            // *before* reconciliation drops merged source portraits.
+            // The journal is still written in this transaction, never separately.
+            val oldCovers = if (pendingUndo?.operation == "MergeGroups")
+                manualCoverRows(db) else emptyMap()
+            val inverseCovers = if (requiredUndoId != null)
+                readUndoCoverRows(db, epoch, expectedGeneration, requiredUndoId)
+                    ?: return@write null
+                else emptyMap()
             fun pairDelta(table: String, a: String, b: String,
                           delta: PeopleReviewRecords.SetDelta<Pair<String, String>>) {
                 for ((x, y) in delta.delete)
@@ -2798,6 +2898,13 @@ class FaceIndexStore(
             bumpReviewRevision(db, revision)
             refreshPeopleHome(db, clusters.modelVersion)
             reconcilePersonCovers(db, clusters.modelVersion, pruneMissing = true)
+            if (requiredUndoId != null) {
+                // Undo recreates the old source names/membership before restoring
+                // the exact saved override metadata; revalidation occurs in the
+                // same writer, with no intermediate successful read.
+                restoreManualCoverRows(db, inverseCovers)
+                reconcilePersonCovers(db, clusters.modelVersion, pruneMissing = true)
+            }
             markMatchedCurrent(db)
             if (tally != null) {
                 db.execSQL("INSERT OR IGNORE INTO people_review_tally(kind) VALUES(?)",
@@ -2813,6 +2920,8 @@ class FaceIndexStore(
             }
             val committedGeneration = PeopleReviewRecords.generation(revision + 1)
             persistPeopleUndo(db, epoch, committedGeneration, pendingUndo)
+            if (pendingUndo?.operation == "MergeGroups")
+                saveUndoCoverRows(db, oldCovers)
             invalidatePublicationSeed()
             committedGeneration
         }
