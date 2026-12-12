@@ -2847,19 +2847,22 @@ class FaceIndexStore(
             // MERGE-2 snapshots only changed source and survivor manual
             // portraits, including source geometry, before reconciliation.
             // Other people's portrait selections must not be replayed by Undo.
-            val priorNames = personNames(db)
-            val previousNames = priorNames.keys.mapTo(HashSet()) { it.value }
-            val changedPeople = (old.confirmed.keys + newRows.confirmed.keys)
-                .filter { old.confirmed[it] != newRows.confirmed[it] }
-                .flatMap { listOfNotNull(old.confirmed[it], newRows.confirmed[it]) }
-                .toSet() + (previousNames - nameRows.keys) + (nameRows.keys - previousNames) +
-                nameRows.keys.filter { previousNames.contains(it) &&
-                    priorNames[PersonKey(it)] != nameRows[it] }
-            val oldCovers = if (pendingUndo?.operation == "MergeGroups")
-                manualCoverRows(db).filterKeys { it in changedPeople } else emptyMap()
+            val batchCovers = pendingUndo?.operation == "MergeGroups"
             val inverseCovers = if (requiredUndoId != null)
                 readUndoCoverRows(db, epoch, expectedGeneration, requiredUndoId)
                 else null
+            val changedPeople = if (batchCovers || inverseCovers != null) {
+                val priorNames = personNames(db)
+                val previousNames = priorNames.keys.mapTo(HashSet()) { it.value }
+                (old.confirmed.keys + newRows.confirmed.keys)
+                    .filter { old.confirmed[it] != newRows.confirmed[it] }
+                    .flatMap { listOfNotNull(old.confirmed[it], newRows.confirmed[it]) }
+                    .toSet() + (previousNames - nameRows.keys) + (nameRows.keys - previousNames) +
+                    nameRows.keys.filter { previousNames.contains(it) &&
+                        priorNames[PersonKey(it)] != nameRows[it] }
+            } else emptySet()
+            val oldCovers = if (batchCovers)
+                manualCoverRows(db).filterKeys { it in changedPeople } else emptyMap()
             if (inverseCovers != null) {
                 val expected = db.rawQuery("""SELECT cover_count FROM people_undo_journal
                     WHERE singleton=1 AND epoch=? AND generation=? AND operation_id=?""",
