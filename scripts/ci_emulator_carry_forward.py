@@ -27,6 +27,8 @@ def classify(parent: str, head: str) -> tuple[bool, list[str], str]:
         detail = diff.stderr.strip() or diff.stdout.strip() or f"exit {diff.returncode}"
         return False, [], f"full suite: changed paths unavailable: {detail}"
     paths = [path for path in diff.stdout.split("\0") if path]
+    if not paths:
+        return False, paths, "full suite: no changed paths to rerun"
     ineligible = [path for path in paths if not path.startswith(ELIGIBLE_PREFIXES)]
     if ineligible:
         return False, paths, f"full suite: ineligible path: {ineligible[0]}"
