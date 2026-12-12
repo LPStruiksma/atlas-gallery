@@ -65,7 +65,7 @@ test('runner logs the exact refusal when the receipt POST returns HTTP 403', () 
   }
 });
 
-test('runner refuses a well-formed patch to a human-only path from trusted policy, before cloning', () => {
+test('runner refuses a well-formed manifest patch before git, including after legacy policy opt-in', () => {
   const dir = mkdtempSync(join(tmpdir(), 'codex-apply-policy-'));
   try {
     const head = 'a'.repeat(40);
@@ -102,7 +102,7 @@ test('runner refuses a well-formed patch to a human-only path from trusted polic
         GH_TOKEN: 'local-mock-not-a-secret' },
     });
     assert.equal(result.status, 1, result.stderr);
-    assert.match(result.stderr, /outcome=REFUSED reason=path refused \(human-only or hard-denied path\): app\/src\/main\/AndroidManifest\.xml/);
+    assert.match(result.stderr, /outcome=REFUSED reason=path refused \(AndroidManifest\.xml is not Codex-writable\): app\/src\/main\/AndroidManifest\.xml/);
     assert.doesNotMatch(result.stderr, /git must not run/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
