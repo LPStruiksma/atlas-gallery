@@ -22,31 +22,31 @@ class PersonGroupsTest {
         val initial = PersonGroupState()
         val change = initial.edit("native-1", PersonGroups("Partner", setOf("University of Amsterdam")))
         assertEquals(setOf("native-1"), change.after.peopleIn("Partner", setOf("native-1")))
-        assertEquals(initial, change.undo(change.after))
+        assertEquals(initial, change.undo(change.after, setOf("native-1")))
         assertTrue(change.after.delete("native-1").members.isEmpty())
     }
 
     @Test fun undoOfOlderEditDoesNotOverwriteNewerMembership() {
         val first = PersonGroupState().edit("a", PersonGroups("Friend"))
         val newer = first.after.edit("a", PersonGroups("Partner"))
-        assertEquals(PersonGroups("Partner"), first.undo(newer.after).members["a"])
+        assertEquals(PersonGroups("Partner"), first.undo(newer.after, setOf("a")).members["a"])
     }
 
     @Test fun undoOfOlderEditDoesNotEraseLaterDeleteOrMerge() {
         val original = PersonGroupState(mapOf("source" to PersonGroups("Friend")))
         val edit = original.edit("source", PersonGroups("Partner"))
         val deleted = edit.after.delete("source")
-        assertEquals(deleted, edit.undo(deleted))
+        assertEquals(deleted, edit.undo(deleted, emptySet()))
 
         val merged = edit.after.merge("source", "target")
-        assertEquals(merged, edit.undo(merged))
-        assertFalse("source" in edit.undo(merged).members)
+        assertEquals(merged, edit.undo(merged, setOf("target")))
+        assertFalse("source" in edit.undo(merged, setOf("target")).members)
     }
 
     @Test fun undoOfNewMembershipDoesNotEraseLaterIndependentEdit() {
         val added = PersonGroupState().edit("person", PersonGroups("Friend"))
         val later = added.after.edit("person", PersonGroups("Friend", setOf("Alumni")))
-        assertEquals(later.after, added.undo(later.after))
+        assertEquals(later.after, added.undo(later.after, setOf("person")))
     }
 
     @Test fun undoOfGroupEditDoesNotRecreateSourceAfterMergeIntoAnotherPerson() {
@@ -57,8 +57,8 @@ class PersonGroupsTest {
         val edit = original.edit("source", PersonGroups("Friend", setOf("University")))
         val merged = edit.after.afterCommittedLifecycle(
             PersonGroupLifecycle.Merge("source", "destination"))
-        assertEquals(merged, edit.undo(merged))
-        assertFalse("source" in edit.undo(merged).members)
+        assertEquals(merged, edit.undo(merged, setOf("destination")))
+        assertFalse("source" in edit.undo(merged, setOf("destination")).members)
         assertEquals(setOf("University", "Friend"),
             merged.members["destination"]?.groups)
     }
@@ -67,7 +67,7 @@ class PersonGroupsTest {
         val original = PersonGroupState(mapOf("b" to PersonGroups("Family")))
         val changed = original.edit("a", PersonGroups("Friend"))
         val later = changed.after.delete("a")
-        assertEquals(original, changed.undo(later))
+        assertEquals(original, changed.undo(later, emptySet()))
     }
 
     @Test fun mergeUnionsAndPreservesBothDifferentRelationshipLabels() {
@@ -224,7 +224,7 @@ class PersonGroupsTest {
         val prior = PersonGroups(relationship = "Friend")
         val change = PersonGroupState(mapOf("person" to prior))
             .edit("person", PersonGroups(relationship = "Partner"))
-        assertEquals(prior, change.undo(change.after).members["person"])
+        assertEquals(prior, change.undo(change.after, setOf("person")).members["person"])
     }
 
     @Test fun undoOfRelationshipOnlyEditDoesNotOverwriteLaterGroupAdd() {
@@ -233,7 +233,7 @@ class PersonGroupsTest {
             .edit("person", PersonGroups(relationship = "Partner"))
         val later = first.after.edit("person",
             PersonGroups(relationship = "Partner", groups = setOf("University")))
-        assertEquals(later.after, first.undo(later.after))
+        assertEquals(later.after, first.undo(later.after, setOf("person")))
     }
 
     @Test fun undoOfLastMembershipRemovalRequiresLiveIdentityAndPreservesOtherEdits() {
