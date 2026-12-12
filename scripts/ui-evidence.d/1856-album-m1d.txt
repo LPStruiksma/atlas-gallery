@@ -3,6 +3,7 @@ album-m1d-name-row-light
 album-m1d-edit-light
 album-m1d-invalid-light
 album-m1d-collision-light
+album-m1d-error-light
 album-m1d-consent-light
 album-m1d-consent-allowed-light
 album-m1d-success-light
