@@ -275,6 +275,27 @@ class CarryForwardTest(unittest.TestCase):
         self.assertEqual(classes_in_source(text, "NewTest.kt"),
                          {"nl.atlas.gallery.NewTest", "nl.atlas.gallery.Fixture"})
 
+    def test_changed_source_recognizes_line_and_block_comments(self):
+        # The comment skipper must distinguish real declarations from commented
+        # ones; a literal backslash in the regex would miss both forms.
+        source = (
+            "package nl.atlas.gallery\n"
+            "// class PhantomLine\n"
+            "/* class PhantomBlock */\n"
+            "class RealTest {}\n"
+        )
+        self.assertEqual(classes_in_source(source, "RealTest.kt"),
+                         {"nl.atlas.gallery.RealTest"})
+
+    def test_changed_source_comment_only_fails_closed(self):
+        source = (
+            "package nl.atlas.gallery\n"
+            "// class PhantomLine\n"
+            "/* class PhantomBlock */\n"
+        )
+        with self.assertRaisesRegex(ValueError, "declares no class"):
+            classes_in_source(source, "CommentOnly.kt")
+
     def test_ambiguous_changed_source_fails_closed(self):
         with self.assertRaisesRegex(ValueError, "package"):
             classes_in_source("class NewTest", "NewTest.kt")
