@@ -182,17 +182,82 @@ def previous_baseline(results: Path, evidence: Path) -> set[tuple[str, str]]:
 
 
 def classes_in_source(text: str, path: str) -> set[str]:
-    package = re.search(r"(?m)^\s*package\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)", text)
-    if not package:
+    # Only ordinary top-level declarations are safe selectors. Comments and
+    # quoted sample code can contain plausible but non-executable classes.
+    # Refuse ambiguous unterminated blocks instead of creating fake coverage.
+    masked = []
+    pos = 0
+    state = "code"
+    while pos < len(text):
+        if state == "code":
+            if text.startswith("//", pos):
+                masked.extend("  ")
+                pos += 2
+                state = "line-comment"
+                continue
+            if text.startswith("/*", pos):
+                masked.extend("  ")
+                pos += 2
+                state = "block-comment"
+                continue
+            if text.startswith('"""', pos):
+                masked.extend("   ")
+                pos += 3
+                state = "triple-string"
+                continue
+            if text[pos] in {'"', "'"}:
+                quote = text[pos]
+                masked.append(" ")
+                pos += 1
+                state = "double-string" if quote == '"' else "single-string"
+                continue
+            masked.append(text[pos])
+            pos += 1
+        elif state == "line-comment":
+            if text[pos] == "\\n":
+                masked.append("\\n")
+                state = "code"
+            else:
+                masked.append(" ")
+            pos += 1
+        elif state == "block-comment":
+            if text.startswith("*/", pos):
+                masked.extend("  ")
+                pos += 2
+                state = "code"
+            else:
+                masked.append("\\n" if text[pos] == "\\n" else " ")
+                pos += 1
+        elif state == "triple-string":
+            if text.startswith('"""', pos):
+                masked.extend("   ")
+                pos += 3
+                state = "code"
+            else:
+                masked.append("\\n" if text[pos] == "\\n" else " ")
+                pos += 1
+        else:
+            quote = '"' if state == "double-string" else "'"
+            if text[pos] == "\\\\":
+                masked.extend("  " if pos + 1 < len(text) else " ")
+                pos += 2 if pos + 1 < len(text) else 1
+            elif text[pos] == quote:
+                masked.append(" ")
+                pos += 1
+                state = "code"
+            else:
+                masked.append("\\n" if text[pos] == "\\n" else " ")
+                pos += 1
+    if state not in {"code", "line-comment"}:
+        raise ValueError(f"changed Android test has unterminated {state}: {path}")
+    code = "".join(masked)
+    packages = re.findall(r"(?m)^\\s*package\\s+([A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*)\\s*$", code)
+    if len(packages) != 1:
         raise ValueError(f"changed Android test has no unambiguous package: {path}")
-    # Comments are not executable declarations. Strip both Kotlin/Java line
-    # and block comments before looking for a class, or a comment-only edit
-    # could manufacture a class selector and incorrectly authorize carry.
-    without_comments = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.DOTALL)
-    names = re.findall(r"(?m)^\s*(?:(?:public|internal|private|protected|abstract|open|final)\s+)*(?:class|object)\s+([A-Za-z_]\w*)", without_comments)
+    names = re.findall(r"(?m)^\\s*(?:(?:public|internal|private|protected|abstract|open|final)\\s+)*(?:class|object)\\s+([A-Za-z_]\\w*)", code)
     if not names:
         raise ValueError(f"changed Android test declares no class: {path}")
-    return {f"{package.group(1)}.{name}" for name in names}
+    return {f"{packages[0]}.{name}" for name in names}
 
 
 def changed_test_classes(parent: str, head: str) -> set[str]:
