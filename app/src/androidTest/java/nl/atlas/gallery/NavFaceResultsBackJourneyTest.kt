@@ -188,8 +188,7 @@ abstract class NavFaceResultsBackJourney {
 
     private fun gridScrollAnchor(): Float =
         compose.onNodeWithTag("atlas-face-results-grid").fetchSemanticsNode()
-            .config[SemanticsProperties.ScrollAxisRange].vertical?.value?.invoke()
-            ?: error("Face-results grid lacks vertical scroll semantics")
+            .config[SemanticsProperties.VerticalScrollAxisRange].value()
 
     private fun systemBack() {
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
