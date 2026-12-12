@@ -26,7 +26,7 @@ class SpeedTestSessionTest {
             gate.await()
             "report"
         })
-        assertEquals("Step 1 of 2 · Library", SpeedTestSession.state.value.progress)
+        assertEquals("Running step 1 of 2: Library", SpeedTestSession.state.value.progress)
         screenScope.cancel() // leave Settings
         gate.complete(Unit)
         assertFalse(SpeedTestSession.state.value.running)
