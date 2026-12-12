@@ -469,6 +469,13 @@ internal fun PersonNameDialog(
     val (field, updateField) = rememberSelectedNameText(initial)
     val text = field.text
     var submitted by remember(initial) { mutableStateOf(false) }
+    // One submission per unchanged attempt. A failed save can leave the dialog
+    // open with a retry affordance, and a new edit is a new attempt.
+    LaunchedEffect(error) { if (error != null) submitted = false }
+    fun changeField(next: androidx.compose.ui.text.input.TextFieldValue) {
+        if (next.text != field.text) submitted = false
+        updateField(next)
+    }
     fun save(candidate: String) {
         if (submitted || candidate.isBlank() || busy || loading || error != null || !valid) return
         submitted = true
@@ -497,7 +504,7 @@ internal fun PersonNameDialog(
                         sourcePreview(compact)
                         if (valid) {
                             OutlinedTextField(value = field,
-                                onValueChange = { if (it.text.length <= 80) { updateField(it); onQueryChange(it.text) } },
+                                onValueChange = { if (it.text.length <= 80) { changeField(it); onQueryChange(it.text) } },
                                 enabled = !busy, singleLine = true,
                                 placeholder = { Text("Name") },
                                 keyboardOptions = KeyboardOptions(
@@ -584,7 +591,7 @@ internal fun PersonNameDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = field,
-                    onValueChange = { if (it.text.length <= 80) updateField(it) },
+                    onValueChange = { if (it.text.length <= 80) changeField(it) },
                     singleLine = true,
                     placeholder = { Text("Name") },
                     keyboardOptions = KeyboardOptions(
