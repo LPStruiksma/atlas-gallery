@@ -132,9 +132,7 @@ class NameFieldSelectionTest {
                 suggestionPortrait = {},
                 onDismiss = { dismissed++ },
                 onSave = { saved++ },
-                sourcePreview = { _ -> },
-                onRetry = {},
-                onQueryChange = {}
+                sourcePreview = { _ -> }
             )
         }
         compose.tap(hasTestTag("atlas-person-name-save"))
