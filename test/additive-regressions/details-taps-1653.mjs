@@ -20,7 +20,8 @@ test('Path navigation is a dedicated accessible 48dp target with no external act
     assert.match(viewer, /onOpenFolder = if \(access == ViewerAccess\.LIBRARY\)/);
     assert.match(host, /active\.epoch == viewerAccessEpoch && active\.showable\(grants\)/);
     assert.match(host, /it\.relativePath == photo\.relativePath/);
-    assert.match(host, /BackHandler \{[\s\S]*?nestedDetailsOpen = nestedDetailsOpen - detailsLayers\.lastIndex[\s\S]*?detailsLayers = detailsLayers\.popDetailsLayer\(\)/);
+    assert.match(host, /fun popDetailsLayerNow\(\) \{[\s\S]*?val next = detailsLayers\.popDetailsLayer\(\)[\s\S]*?nestedDetailsOpen = nestedDetailsOpen\.filterKeys \{ it < next\.size \}[\s\S]*?detailsLayers = next[\s\S]*?retainDetailsNow\(\)/);
+    assert.match(host, /BackHandler \{\s*popDetailsLayerNow\(\)/);
     assert.match(host, /rememberAsyncRoutedAlbumSelection\(sorted, folder\)/);
     assert.match(host, /"atlas-details-folder-album"/);
     assert.match(host, /AtlasFeatureGrid\(/);
