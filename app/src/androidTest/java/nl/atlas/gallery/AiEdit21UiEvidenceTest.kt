@@ -342,12 +342,18 @@ class AiEdit21UiEvidenceTest {
             compose.onNodeWithTag("atlas-ai-edit-lineage-sheet").assertExists()
             // With a non-empty trail, More must land at Suggestions rather than its divider.
             compose.onNodeWithTag("atlas-ai-edit-prompts-back").performClick()
+            // Suggestions live in Composing; preserve the selected candidates and lineage.
+            set(resultDeep.copy(phase = AiEditPhase.Composing))
+            compose.onNodeWithTag("atlas-ai-edit-suggestions").performScrollToNode(
+                hasTestTag("atlas-ai-edit-more-suggestions"))
             compose.onNodeWithTag("atlas-ai-edit-more-suggestions").performClick()
             compose.onNodeWithTag("atlas-ai-edit-suggestion-sheet").assertExists()
             compose.onNodeWithTag("atlas-ai-edit-prompts-list").performScrollToNode(
                 hasTestTag("atlas-ai-edit-suggestion-sheet-0"))
             compose.onNodeWithTag("atlas-ai-edit-suggestion-sheet-0").assertExists()
             compose.onNodeWithTag("atlas-ai-edit-prompts-back").performClick()
+            // History is a Result action. Return to the same selected deep result.
+            set(resultDeep, AiEditExtras(services = services, showHoldHint = false))
             compose.onNodeWithTag("atlas-ai-edit-history").performClick()
             shot("c-history-sheet")
             compose.onNodeWithTag("atlas-ai-edit-history-original").performClick()
