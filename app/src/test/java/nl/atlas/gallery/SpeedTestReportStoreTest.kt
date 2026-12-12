@@ -64,6 +64,23 @@ class SpeedTestReportStoreTest {
         }
     }
 
+    @Test fun directoryInPlaceOfCompletedReportIsNotSilentlyTreatedAsMissing() {
+        val directory = Files.createTempDirectory("atlas-speed-report-target-directory").toFile()
+        try {
+            val store = SpeedTestReportStore.inDirectory(directory)
+            val target = directory.resolve("last-speed-test.txt")
+            check(target.mkdir())
+            val sentinel = target.resolve("retain.txt")
+            sentinel.writeText("Do not delete this diagnostic")
+            val error = assertThrows(java.io.IOException::class.java) { store.read() }
+            assertTrue(error.message.orEmpty().contains("last-speed-test.txt"))
+            assertTrue(sentinel.isFile)
+            assertEquals("Do not delete this diagnostic", sentinel.readText())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun invalidTimestampIsNotPresentedAsCompletedReport() {
         val directory = Files.createTempDirectory("atlas-speed-report-corrupt").toFile()
         try {
