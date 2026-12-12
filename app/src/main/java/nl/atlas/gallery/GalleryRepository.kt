@@ -505,6 +505,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     // across rotation; MainActivity saves its route flags for process death.
     // A person, results and a deck stay in memory only: never saved state.
     internal val navBase = mutableStateOf(navRootOf(NavPageState()))
+    internal val scopedSearch = ScopedSearchEntryStore()
+    internal val peopleScopedSearch = PeopleScopedSearchHolder()
     /** Flags written since the last settle; null when none are pending. */
     internal val navDraft = mutableStateOf<NavPageState?>(null)
     internal val navHow = mutableStateOf(NavCommit.FOLLOW)

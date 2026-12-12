@@ -34,3 +34,17 @@ assert.match(panel, /scopeLabel != null \|\| chips\.isNotEmpty\(\)/);
 assert.match(panel, /testTag\("atlas-scoped-fixed-chip"\)/);
 assert.match(panel, /enabled = false/);
 assert.match(panel, /testTag\("atlas-scoped-chip"\)/);
+
+// Lifecycle: Back and rotation reuse in-memory entry search, while the
+// saved route format excludes all typed queries and selected identities.
+const navigation = readFileSync("app/src/main/java/nl/atlas/gallery/NavPageState.kt", "utf8");
+const store = readFileSync("app/src/main/java/nl/atlas/gallery/ScopedSearchEntryStore.kt", "utf8");
+assert.match(main, /val overviewSearch = vm\.scopedSearch/);
+assert.match(main, /overviewSearch\.entry\(currentOverviewEntry, searchGrant\)/);
+assert.match(main, /LaunchedEffect\(searchGrant\) \{ overviewSearch\.onGrant\(searchGrant\) \}/);
+assert.doesNotMatch(main, /LaunchedEffect\(overviewRoute, searchGrant\)/);
+assert.match(people, /val searchState = rememberPeopleScopedSearch\(currentPermissionEpoch\)/);
+assert.match(store, /IdentityHashMap<GalleryRoute, ScopedSearchEntryState>/);
+assert.match(store, /fun onGrant\(grant: String\?\)/);
+assert.match(navigation, /fun encode\(\): List<String> = listOf\(/);
+assert.doesNotMatch(navigation, /overviewQuery|scopedChips|searchText/);

@@ -2513,10 +2513,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val searchGridState = rememberLazyGridState()
     val personGridState = rememberLazyGridState()
 
-    // Transient only: search text must not enter Android saved instance state.
-    var overviewQuery by remember { mutableStateOf("") }
-    var overviewScope by remember { mutableStateOf(AtlasSearchScope.THIS_SCREEN) }
-    var overviewFacets by remember { mutableStateOf(LocalSearchFacets()) }
+    // Route-specific state survives Back and Activity recreation in the
+    // retained ViewModel only: private query/chip fields never enter a Bundle.
+    val overviewSearch = vm.scopedSearch
+    val currentOverviewEntry = vm.navView.value.current
+    val overviewRouteSearch = overviewSearch.entry(currentOverviewEntry, searchGrant)
+    var overviewQuery by overviewRouteSearch.query
+    var overviewScope by overviewRouteSearch.scope
+    var overviewFacets by overviewRouteSearch.facets
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -2873,12 +2877,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Selecting an already-built list is O(1). Do not use List-valued
     // Compose remember keys here: their structural equals() can compare
     // 150,000 MediaRecords on the UI thread after a catalogue refresh.
-    val overviewRoute = "$tab:$album:$albumVolume:$personFilter:$nativePersonAlbum:$storiesOpen:$photoDnaOpen"
-    LaunchedEffect(overviewRoute, searchGrant) {
-        overviewQuery = ""
-        overviewFacets = LocalSearchFacets()
-        overviewScope = if (tab == 3) AtlasSearchScope.LIBRARY else AtlasSearchScope.THIS_SCREEN
-    }
+    // Navigation entries own separate transient filters. A grant change
+    // invalidates entries below the visible page as well.
+    LaunchedEffect(searchGrant) { overviewSearch.onGrant(searchGrant) }
     // SELECT-P1 (#1747): an open person page selects over the list it shows.
     val personPageOpening = nativePersonAlbum?.opening?.takeIf {
         tab == 2 && !peopleReviewOpen && personFilter == null

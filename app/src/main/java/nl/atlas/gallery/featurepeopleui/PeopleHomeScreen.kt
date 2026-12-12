@@ -205,8 +205,10 @@ fun PeopleHomeScreen(
 ) {
     val discovery = state.discovery.restrictedToGrant(currentPermissionEpoch)
     val locale = LocalConfiguration.current.locales[0]
-    var searchText by remember(currentPermissionEpoch) { mutableStateOf("") }
-    var scopedChips by remember(currentPermissionEpoch) { mutableStateOf(LocalSearchFacets()) }
+    // Search survives rotation in the retained ViewModel, not saved state.
+    val searchState = rememberPeopleScopedSearch(currentPermissionEpoch)
+    var searchText by searchState.query
+    var scopedChips by searchState.facets
     val scopedAlbumSources = remember(importedPhotoRows, nativePhotoRows, currentPermissionEpoch) {
         if (currentPermissionEpoch.isNullOrBlank()) emptyList() else
             (importedPhotoRows.values.asSequence().flatten() +
