@@ -164,6 +164,38 @@ class NameFieldSelectionTest {
         }
     }
 
+    @Test fun richPersonFailedSaveAllowsCorrectedSubmission() {
+        var error by androidx.compose.runtime.mutableStateOf<String?>(null)
+        val attempts = mutableListOf<String>()
+        compose.setContent {
+            PersonNameDialog(
+                initial = "Ada",
+                suggestions = { emptyList() },
+                suggestionPortrait = {},
+                onDismiss = {},
+                onSave = { value ->
+                    attempts += value
+                    if (value == "Rejected") error = "Couldn’t save name. Try again."
+                },
+                sourcePreview = { _ -> },
+                error = error,
+                onRetry = { value ->
+                    attempts += value
+                    error = null
+                }
+            )
+        }
+        compose.typeText(hasTestTag("atlas-person-name-field"), "Rejected")
+        compose.tap(hasTestTag("atlas-person-name-save"))
+        compose.runOnIdle { assertEquals(listOf("Rejected"), attempts) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("atlas-person-name-field").performTextClearance()
+        compose.typeText(hasTestTag("atlas-person-name-field"), "Corrected")
+        compose.runOnIdle { error = null }
+        compose.tap(hasTestTag("atlas-person-name-save"))
+        compose.runOnIdle { assertEquals(listOf("Rejected", "Corrected"), attempts) }
+    }
+
     @Test fun personUnchangedSaveDismissesWithoutWrite() {
         var dismissed = 0
         var saved = 0
