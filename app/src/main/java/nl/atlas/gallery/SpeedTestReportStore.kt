@@ -44,6 +44,8 @@ internal class SpeedTestReportStore private constructor(private val directory: F
     }
 
     @Synchronized fun read(): Saved? {
+        // An orphaned pending write is not a committed report. It may be left
+        // after process death; only the published target is ever restored.
         if (!target.exists()) return null
         if (!target.isFile) {
             throw IOException("Completed speed-test report path is not a regular file: ${target.absolutePath}")
