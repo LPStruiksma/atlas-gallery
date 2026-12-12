@@ -79,6 +79,7 @@ test('direct in-app framework BiometricPrompt requires secure lock and never sta
   const main = read('app/src/main/java/nl/atlas/gallery/MainActivity.kt');
   const guest = read('app/src/main/java/nl/atlas/gallery/featureguest/GuestAndroid.kt');
   const manifest = read('app/src/main/AndroidManifest.xml');
+  const journey = read('app/src/androidTest/java/nl/atlas/gallery/GuestViewJourneyTest.kt');
   assert.match(main, /android\.hardware\.biometrics\.BiometricPrompt/);
   assert.match(main, /setAllowedAuthenticators\([\s\S]*BiometricManager\.Authenticators\.BIOMETRIC_STRONG or[\s\S]*BiometricManager\.Authenticators\.DEVICE_CREDENTIAL/);
   assert.match(main, /setDeviceCredentialAllowed\(true\)/);
