@@ -1243,4 +1243,91 @@ class FaceIndexStoreIdentityReviewTest {
         assertEquals("Ana Two", requireNotNull(store.peopleReview(epoch)).names[ana])
     }
 
+    /**
+     * MERGE-2: one SQLite generation and journal for named+unnamed merge.
+     * The old source manual cover row is pruned by the forward merge but its
+     * exact geometry must return after cold reopen and a fenced inverse.
+     */
+    @Test fun batchMergeRestoresManualSourceCoverAfterColdReopen() = withFile { file ->
+        val epoch = "batch-epoch"
+        lateinit var beforeNames: Map<PersonKey, String>
+        lateinit var beforeConfirmed: Map<NativeFaceObservationId, PersonKey>
+        lateinit var token: nl.atlas.gallery.featurepersistence.PeopleUndoToken
+        var sourceCover: String? = null
+        FaceIndexStore(contextFor(file)).use { store ->
+            grant(store, epoch, (1..4).map { media(it) })
+            scanAll(store, epoch) { if (it.endsWith("/1#photo")) 0
+                else if (it.endsWith("/2#photo")) 5 else if (it.endsWith("/3#photo")) 8 else 12 }
+            var stored = requireNotNull(store.peopleReview(epoch))
+            val people = listOf(ana, PersonKey("batch-bo"), PersonKey("batch-cy"))
+            for ((n, person) in listOf(1, 2, 3).zip(people)) {
+                val state = PeopleClusterReviewState(epoch, stored.generation,
+                    stored.clusters, stored.names, hidden = stored.hidden)
+                val cluster = state.clusters.unknownClusters.first {
+                    it.members.any { face -> face in store.photoFaces(epoch,
+                        media(n).key, media(n).revision).map { f ->
+                            NativeFaceObservationId(f.uid)
+                        } }
+                }
+                val named = requireNotNull(reviewPeopleCluster(state,
+                    PeopleReviewAction.NameCluster(cluster.id, person, "Person $n")))
+                requireNotNull(store.commitPeopleReview(epoch, stored.generation,
+                    named.clusters, named.names, named.hidden))
+                stored = requireNotNull(store.peopleReview(epoch))
+            }
+            val source = people[1]
+            val uid = store.photoFaces(epoch, media(2).key, media(2).revision).single().uid
+            assertTrue(store.setPersonCoverOverride(epoch, source, uid))
+            sourceCover = store.personCoverOverride(epoch, source)
+            assertEquals(uid, sourceCover)
+            stored = requireNotNull(store.peopleReview(epoch))
+            val before = PeopleClusterReviewState(epoch, stored.generation,
+                stored.clusters, stored.names, hidden = stored.hidden)
+            beforeNames = before.names
+            beforeConfirmed = before.clusters.reviews.confirmed
+            val unnamed = before.clusters.unknownClusters.single().id
+            val action = PeopleReviewAction.MergeGroups(ana, setOf(
+                nl.atlas.gallery.featurepeopleui.PersonPageTarget.Named(source),
+                nl.atlas.gallery.featurepeopleui.PersonPageTarget.Named(people[2]),
+                nl.atlas.gallery.featurepeopleui.PersonPageTarget.Unnamed(unnamed)), "Merged")
+            val merged = requireNotNull(reviewPeopleCluster(before, action))
+            val delta = requireNotNull(PeopleUndoJournal.capture(before, merged, action))
+            val pending = PendingPeopleUndo("batch-inverse", "MergeGroups", delta,
+                reviewTally(before, action))
+            val nextGeneration = requireNotNull(store.commitPeopleReview(epoch,
+                stored.generation, merged.clusters, merged.names, merged.hidden,
+                pending.tally, pendingUndo = pending))
+            token = requireNotNull(store.peopleUndo(epoch)).token
+            assertEquals(nextGeneration, token.generation)
+            assertNull(store.personCoverOverride(epoch, source))
+            assertNull("an old generation cannot write", store.commitPeopleReview(epoch,
+                stored.generation, before.clusters, before.names, before.hidden))
+        }
+        // Opening a new SQLite helper must not itself grant photo access.
+        FaceIndexStore(contextFor(file)).use { reopened ->
+            assertNull(reopened.peopleUndo(epoch))
+            assertEquals(epoch, reopened.reviveDormantEpoch())
+            val saved = requireNotNull(reopened.peopleUndo(epoch))
+            assertEquals(token, saved.token)
+            val cold = requireNotNull(reopened.peopleReview(epoch))
+            val current = PeopleClusterReviewState(epoch, cold.generation,
+                cold.clusters, cold.names, hidden = cold.hidden)
+            val restored = requireNotNull(PeopleUndoJournal.restore(current, saved.delta))
+            assertNull(reopened.commitPeopleReview(epoch, cold.generation,
+                restored.clusters, restored.names, restored.hidden,
+                requiredUndoId = "wrong-token"))
+            assertNotNull(reopened.peopleUndo(epoch))
+            requireNotNull(reopened.commitPeopleReview(epoch, cold.generation,
+                restored.clusters, restored.names, restored.hidden,
+                ReviewTally(ReviewTap.UNDONE, 0, undoes = saved.tally),
+                requiredUndoId = token.id))
+            assertEquals(beforeNames, requireNotNull(reopened.peopleReview(epoch)).names)
+            assertEquals(beforeConfirmed,
+                requireNotNull(reopened.peopleReview(epoch)).clusters.reviews.confirmed)
+            assertEquals(sourceCover, reopened.personCoverOverride(epoch, PersonKey("batch-bo")))
+            assertNull(reopened.peopleUndo(epoch))
+        }
+    }
+
+
 }
