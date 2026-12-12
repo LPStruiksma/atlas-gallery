@@ -75,6 +75,7 @@ import nl.atlas.gallery.featurepersistence.IndexedFaceBox
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.security.MessageDigest
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -699,6 +700,9 @@ internal class AtlasSwapPersonHost(
         return if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
         else EditImage(file.path, bounds.outWidth, bounds.outHeight, ImageFormat.JPEG)
     }
+
+    private fun digest(text: String): String =
+        MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
 
     companion object {
         @Volatile private var sharedStore: IdentityProfileStore? = null

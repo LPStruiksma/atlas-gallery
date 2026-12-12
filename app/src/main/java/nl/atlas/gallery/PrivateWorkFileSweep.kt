@@ -80,7 +80,7 @@ internal object PrivateWorkFileSweep {
             val label = "$KEPT/$name"
             var unreadable = false
             val owner = try { File(dir, OWNER_MARKER).takeIf { it.isFile && !isLink(it) }?.readText() }
-            catch (e: Exception) { unreadable = true; failures += "$label/$OWNER_MARKER unreadable, folder retained: $e"; null }
+            catch (e: Exception) { unreadable = true; failures += "$label/$OWNER_MARKER unreadable, folder retained: ${e.stackTraceToString()}"; null }
             when {
                 unreadable -> retained += "$label (owner marker unreadable, see failures)"
                 !dir.isDirectory -> retained += "$label (not a folder)"
@@ -141,7 +141,7 @@ internal object PrivateWorkFileSweep {
     private fun deleteTree(f: File, label: String, failures: MutableList<String>) {
         if (isLink(f)) {
             try { Files.delete(f.toPath()) }
-            catch (e: Exception) { failures += "$label (${f.path}): $e" }
+            catch (e: Exception) { failures += "$label (${f.path}): ${e.stackTraceToString()}" }
             return
         }
         if (f.isDirectory) {
@@ -153,7 +153,7 @@ internal object PrivateWorkFileSweep {
             entries.forEach { deleteTree(it, label, failures) }
         }
         try { Files.delete(f.toPath()) }
-        catch (e: Exception) { failures += "$label (${f.path}): $e" }
+        catch (e: Exception) { failures += "$label (${f.path}): ${e.stackTraceToString()}" }
     }
 
     private fun sha(text: String): String =
