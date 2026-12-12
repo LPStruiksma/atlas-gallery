@@ -43,27 +43,31 @@ data class PersonEntry(val id: Long, val name: String, val imagePaths: Set<Strin
  */
 internal class LazyStoreAdmission<T>(
     private val executor: Executor = IO,
-    initializer: () -> T
+    private val initializer: () -> T
 ) {
-    private val task = FutureTask(initializer)
     private val startLock = Any()
-    @Volatile private var started = false
+    private var task: FutureTask<T>? = null
 
     fun get(): T {
-        if (!started) synchronized(startLock) {
-            if (!started) {
-                started = true
-                executor.execute(task)
+        val running = synchronized(startLock) {
+            task ?: FutureTask(initializer).also {
+                task = it
+                executor.execute(it)
             }
         }
-        return await()
+        return await(running)
     }
 
-    fun getIfStarted(): T? = if (started) await() else null
+    fun getIfStarted(): T? {
+        val running = synchronized(startLock) { task } ?: return null
+        return await(running)
+    }
 
-    private fun await(): T = try {
-        task.get()
+    /** A failed admission is dropped so a later call retries; concurrent callers still share one run. */
+    private fun await(running: FutureTask<T>): T = try {
+        running.get()
     } catch (error: ExecutionException) {
+        synchronized(startLock) { if (task === running) task = null }
         throw error.cause ?: error
     }
 

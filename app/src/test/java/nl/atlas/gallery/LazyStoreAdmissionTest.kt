@@ -37,4 +37,19 @@ class LazyStoreAdmissionTest {
         assertFalse(holder.getIfStarted() != null)
         assertEquals(0, opens.get())
     }
+
+    @Test fun failedAdmissionIsRetriedByALaterCall() {
+        val attempts = AtomicInteger()
+        val holder = LazyStoreAdmission(Runnable::run) {
+            if (attempts.incrementAndGet() == 1) throw IllegalStateException("storage full")
+            "ready"
+        }
+
+        try {
+            holder.get()
+            org.junit.Assert.fail("first admission should fail")
+        } catch (_: IllegalStateException) { }
+        assertEquals("ready", holder.get())
+        assertEquals(2, attempts.get())
+    }
 }
