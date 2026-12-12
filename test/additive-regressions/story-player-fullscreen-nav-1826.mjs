@@ -1,0 +1,27 @@
+// #1826: a story is a full-screen place and must not inherit Collections' slab.
+// Source contract for the existing Scaffold; runtime evidence is supplied separately.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const source = readFileSync(new URL('../../app/src/main/java/nl/atlas/gallery/MainActivity.kt', import.meta.url), 'utf8');
+const scaffold = source.slice(source.indexOf('    Scaffold(\n'), source.indexOf('    ) { insets ->', source.indexOf('    Scaffold(\n')));
+
+test('the Story route hides only ordinary slab navigation while retaining the selection branch', () => {
+  assert.ok(scaffold.startsWith('    Scaffold(\n'), 'read the real host Scaffold');
+  assert.match(scaffold, /bottomBar = \{\s*if \(!settingsOpen && !statusOpen && !\(tab == 1 && storiesOpen\)\) \{/,
+    'Stories must hide the Scaffold bottomBar rather than adjust its padding alone');
+  assert.match(scaffold, /if \(photosSelection != null\) \{/,
+    'the existing selection bar remains available outside Stories');
+  assert.match(scaffold, /\} else \{\s*AtlasGalleryNavigation\(/,
+    'the ordinary slab must retain its original branch');
+});
+
+test('story close and story viewer keep their original navigation behavior', () => {
+  assert.match(source, /AtlasCollectionsSection\.STORIES -> \{ tab = 1; storiesOpen = true \}/);
+  assert.match(source, /tab == 1 && storiesOpen -> \{\s*AtlasStoriesScreen\(/);
+  assert.match(source, /onBack = \{ storiesOpen = false \}/);
+  assert.match(source, /if \(target != null\) openViewer\(curationRecords, target\)/);
+  assert.match(source, /tab == 1 && !storiesOpen && !photoDnaOpen/,
+    'only regular Collections draws beneath its own slab');
+});
