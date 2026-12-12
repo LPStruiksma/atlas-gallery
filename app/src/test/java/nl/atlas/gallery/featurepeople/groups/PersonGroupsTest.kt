@@ -200,6 +200,18 @@ class PersonGroupsTest {
         assertEquals(setOf("Alumni"), PersonGroups(groups = setOf("Alumni")).withGroup("ALUMNI").groups)
     }
 
+    @Test fun undoOfLastMembershipRemovalDoesNotRecreateDeletedPerson() {
+        val prior = PersonGroups(relationship = "Friend")
+        val change = PersonGroupState(mapOf("person" to prior))
+            .edit("person", PersonGroups())
+        // A later committed deletion has the same empty map representation as
+        // removal of the final label. Undo must not resurrect that identity.
+        val deleted = change.after.afterCommittedLifecycle(
+            PersonGroupLifecycle.Delete("person"))
+        assertEquals(deleted, change.undo(deleted))
+        assertFalse("person" in change.undo(deleted).members)
+    }
+
     @Test fun undoOfLastMembershipRemovalRestoresPriorValue() {
         val prior = PersonGroups(relationship = "Friend")
         val change = PersonGroupState(mapOf("person" to prior))
