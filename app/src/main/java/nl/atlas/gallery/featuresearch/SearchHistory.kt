@@ -56,11 +56,28 @@ fun searchGrantLevel(images: Boolean, videos: Boolean, selected: Boolean): Searc
  * picked as chips ([personKeys], opaque, in pick order). Display labels are
  * built at display time from the current names, never stored.
  */
-data class SearchHistoryEntry(val text: String, val personKeys: List<String> = emptyList()) {
-    /** One entry per query: same people (any order) and same words, ignoring case. */
+data class SearchHistoryEntry(
+    val text: String,
+    val personKeys: List<String> = emptyList(),
+    /**
+     * #1931: how the picked people combined when the search ran. Only
+     * meaningful with two or more people; below that it is always Together.
+     */
+    val peopleMode: SearchPeopleMode = SearchPeopleMode.TOGETHER
+) {
+    /** The mode this entry really replays: Either needs two or more people. */
+    val effectivePeopleMode: SearchPeopleMode
+        get() = if (personKeys.size >= 2) peopleMode else SearchPeopleMode.TOGETHER
+
+    /**
+     * One entry per query: same people (any order), same words ignoring case,
+     * and the same Together/Either. A Together identity is unchanged from
+     * before #1931, so older files dedupe exactly as they did.
+     */
     val identity: String
         get() = personKeys.sorted().joinToString("\u0001") + "\u0000" +
-            text.trim().lowercase(Locale.ROOT)
+            text.trim().lowercase(Locale.ROOT) +
+            (if (effectivePeopleMode == SearchPeopleMode.EITHER) "\u0000either" else "")
 
     /** Admitted by the same rule as the search engine; never truncated. */
     val admissible: Boolean
@@ -167,7 +184,10 @@ fun encodeSearchHistory(state: SearchHistoryState): String = buildString {
     for (scope in SearchHistoryScope.entries) {
         for (entry in state.entries(scope)) {
             append("e\t").append(scope.key).append('\t').append(enc(entry.text)).append('\t')
-                .append(entry.personKeys.joinToString(",") { enc(it) }).append('\n')
+                .append(entry.personKeys.joinToString(",") { enc(it) })
+            // #1931: a fifth field only for Either, so Together lines stay byte-identical.
+            if (entry.effectivePeopleMode == SearchPeopleMode.EITHER) append("\teither")
+            append('\n')
         }
     }
 }
@@ -190,10 +210,16 @@ fun decodeSearchHistory(text: String): SearchHistoryState? = try {
                 "grant" -> grant = parts.getOrNull(1)?.takeIf { it != "-" }
                     ?.let { name -> SearchGrantLevel.entries.firstOrNull { it.name == name } }
                 "e" -> {
-                    if (parts.size != 4) continue
+                    // 4 fields: written before #1931 or Together; 5th "either" = Either.
+                    if (parts.size != 4 && parts.size != 5) continue
                     val scope = SearchHistoryScope.fromKey(parts[1]) ?: continue
                     val keys = if (parts[3].isEmpty()) emptyList() else parts[3].split(',').map(::dec)
-                    val entry = SearchHistoryEntry(dec(parts[2]).trim(), keys)
+                    val mode = when (parts.getOrNull(4)) {
+                        null -> SearchPeopleMode.TOGETHER
+                        "either" -> SearchPeopleMode.EITHER
+                        else -> continue // an unknown mode is not silently read as Together
+                    }
+                    val entry = SearchHistoryEntry(dec(parts[2]).trim(), keys, mode)
                     val list = scopes.getOrPut(scope) { ArrayList() }
                     if (entry.admissible && list.size < SearchHistoryState.KEPT &&
                         list.none { it.identity == entry.identity }) list += entry
