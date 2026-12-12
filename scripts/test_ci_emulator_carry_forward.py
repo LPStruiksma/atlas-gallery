@@ -269,6 +269,43 @@ class CarryForwardTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "package"):
             classes_in_source("class NewTest", "NewTest.kt")
 
+    def test_baseline_accepts_complete_discovery_partition(self):
+        # Positive proof: four complete shards reconcile with unfiltered
+        # discovery using the same actual partition algorithm as the CI job.
+        from ci_emulator_carry_forward import previous_baseline
+        from ci_suite_partition import SHARD_COUNT, partition
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            results, evidence = root / "results", root / "evidence"
+            identities = {(f"n.X{index}", "passes") for index in range(8)}
+            bins = partition(identities, weights=(1, {}))
+            records = []
+            for cls, method in sorted(identities):
+                for code in (1, 0):
+                    records.extend((
+                        f"INSTRUMENTATION_STATUS: class={cls}",
+                        f"INSTRUMENTATION_STATUS: test={method}",
+                        f"INSTRUMENTATION_STATUS: numtests={len(identities)}",
+                        f"INSTRUMENTATION_STATUS_CODE: {code}",
+                    ))
+            raw = "\n".join(records + ["INSTRUMENTATION_CODE: -1", ""])
+            for index in range(SHARD_COUNT):
+                shard = f"shard-{index}"
+                out = results / shard
+                proof = evidence / shard
+                out.mkdir(parents=True)
+                proof.mkdir(parents=True)
+                (proof / "suite-discovery.txt").write_text(raw)
+                (proof / "suite-selector.txt").write_text(
+                    ",".join(sorted(bins[index])) + "\n"
+                )
+                for cls in sorted(bins[index]):
+                    (out / f"TEST-{cls}.xml").write_text(
+                        f'<testsuite><testcase classname="{cls}" name="passes"/>'
+                        "</testsuite>"
+                    )
+            self.assertEqual(previous_baseline(results, evidence), identities)
+
     def test_previous_baseline_rejects_incomplete_discovery(self):
         from ci_emulator_carry_forward import previous_baseline
         with tempfile.TemporaryDirectory() as tmp:
