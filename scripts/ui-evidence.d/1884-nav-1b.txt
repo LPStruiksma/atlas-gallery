@@ -1,0 +1,6 @@
+# #1884 NAV-1B: real MainActivity, isolated synthetic face index and dark Collections.
+nav-1884-face-results-before-person
+nav-1884-face-results-person
+nav-1884-face-results-after-person-back
+nav-1884-face-results-photo
+nav-1884-collections-album-dark
