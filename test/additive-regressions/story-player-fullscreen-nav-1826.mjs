@@ -30,7 +30,7 @@ test('story close and story viewer keep their original navigation behavior', () 
 // Compose state so the regular Collections slab reappears on the Stories grid.
 test('closing Story playback restores the normal navigation slab on the Stories grid', () => {
   assert.match(source, /val storyPlayback = rememberStoryPlaybackState\(storyDeck\)/);
-  assert.match(source, /storyPlayback\.resolvedOrNull\(storyDeck, storyTokens\?\.grantEpoch, storyTokens\?\.catalogRevision\) != null/);
+  assert.match(scaffold, /storyPlayback\.resolvedOrNull\(storyDeck,\s*storyTokens\?\.grantEpoch, storyTokens\?\.catalogRevision\) != null/);
   assert.doesNotMatch(scaffold, /!\(tab == 1 && storiesOpen\)\)/,
     'the route may remain open after its player closes');
 });
