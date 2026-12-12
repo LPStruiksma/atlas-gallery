@@ -1202,7 +1202,6 @@ class FaceIndexStore(
     private fun restoreManualCoverRows(
         db: SQLiteDatabase, covers: Map<String, ManualCoverRow>
     ) {
-        db.delete("people_cover_override", null, null)
         for (row in covers.values) {
             check(db.insertOrThrow("people_cover_override", null, row.values) != -1L) {
                 "People batch Undo cover restoration failed"
@@ -2845,11 +2844,18 @@ class FaceIndexStore(
                 if (!stillCurrent) return@write null
             }
             val old = reviewRows(db)
-            // MERGE-2 captures the exact manual cover row (including source geometry)
-            // *before* reconciliation drops merged source portraits.
-            // The journal is still written in this transaction, never separately.
+            // MERGE-2 snapshots only changed source and survivor manual
+            // portraits, including source geometry, before reconciliation.
+            // Other people's portrait selections must not be replayed by Undo.
+            val previousNames = personNames(db).keys.mapTo(HashSet()) { it.value }
+            val changedPeople = (old.confirmed.keys + newRows.confirmed.keys)
+                .filter { old.confirmed[it] != newRows.confirmed[it] }
+                .flatMap { listOfNotNull(old.confirmed[it], newRows.confirmed[it]) }
+                .toSet() + (previousNames - nameRows.keys) + (nameRows.keys - previousNames) +
+                nameRows.keys.filter { previousNames.contains(it) &&
+                    personNames(db)[PersonKey(it)] != nameRows[it] }
             val oldCovers = if (pendingUndo?.operation == "MergeGroups")
-                manualCoverRows(db) else emptyMap()
+                manualCoverRows(db).filterKeys { it in changedPeople } else emptyMap()
             val inverseCovers = if (requiredUndoId != null)
                 readUndoCoverRows(db, epoch, expectedGeneration, requiredUndoId)
                 else null
@@ -2909,9 +2915,10 @@ class FaceIndexStore(
             refreshPeopleHome(db, clusters.modelVersion)
             reconcilePersonCovers(db, clusters.modelVersion, pruneMissing = true)
             if (inverseCovers != null) {
-                // Undo recreates source memberships before replacing the exact
-                // manual override metadata. The other Undo actions have no cover
-                // snapshot and must retain the ordinary reconciled choices.
+                // An Undo changes the same source/survivor identities as the
+                // forward merge; retain choices belonging to other people.
+                for (person in changedPeople)
+                    db.delete("people_cover_override", "person_key=?", arrayOf(person))
                 restoreManualCoverRows(db, inverseCovers)
                 reconcilePersonCovers(db, clusters.modelVersion, pruneMissing = true)
             }
