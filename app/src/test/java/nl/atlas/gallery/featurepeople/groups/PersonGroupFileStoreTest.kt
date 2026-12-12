@@ -66,6 +66,35 @@ class PersonGroupFileStoreTest {
         }
     }
 
+
+    @Test fun failedEncodingPreservesPreviouslyCommittedSnapshot() {
+        val directory = Files.createTempDirectory("atlas-groups").toFile()
+        try {
+            val file = directory.resolve("groups.txt")
+            val store = PersonGroupFileStore(file)
+            val committed = PersonGroupState(mapOf("valid-key" to PersonGroups(groups = setOf("Family"))))
+            store.write(committed)
+            val bytesBefore = Files.readAllBytes(file.toPath())
+
+            // PersonGroupState is a public value type; persistence must reject an invalid
+            // identity rather than replace the committed snapshot with a partial encode.
+            val invalid = PersonGroupState(mapOf(
+                "valid-key" to PersonGroups(groups = setOf("Family")),
+                "bad\\nkey" to PersonGroups(relationship = "Friend")
+            ))
+            try {
+                store.write(invalid)
+                fail("Encoding an invalid stable person key must fail")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message!!.isNotBlank())
+            }
+            assertArrayEquals(bytesBefore, Files.readAllBytes(file.toPath()))
+            assertEquals(committed, store.read())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun invalidPersistedRelationshipAndGroupLabelsFailWithoutPartialRestore() {
         val valid = PersonGroupCodec.encode(PersonGroupState(mapOf(
             "key" to PersonGroups("Friend", setOf("Family")))))
