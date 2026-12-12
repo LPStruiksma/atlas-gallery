@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import java.nio.file.Files
 import org.junit.Test
 
 // Dispatchers.Unconfined runs each launch inline until it suspends, so the steps below are deterministic.
@@ -45,6 +46,28 @@ class SpeedTestSessionTest {
         assertFalse(SpeedTestSession.state.value.running)
         assertTrue(SpeedTestSession.state.value.failed.orEmpty().contains("Process-owned work was cancelled"))
         assertNull(SpeedTestSession.state.value.completedAtMs)
+    }
+
+    @Test fun repeatedRestoreDoesNotOverwriteTheLastInMemoryResult() {
+        val directory = Files.createTempDirectory("atlas-speed-session-restore").toFile()
+        try {
+            val store = SpeedTestReportStore.inDirectory(directory)
+            store.write("Old completed report", 1790000000000L)
+            SpeedTestSession.restoreFromStore(store)
+            assertEquals("Old completed report", SpeedTestSession.state.value.report)
+
+            val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            SpeedTestSession.start(appScope) { _, _ -> "New completed report" }
+            assertEquals("New completed report", SpeedTestSession.state.value.report)
+
+            // An activity returning from background must not replay old disk state
+            // over the process-local result or its completion timestamp.
+            SpeedTestSession.restoreFromStore(store)
+            assertEquals("New completed report", SpeedTestSession.state.value.report)
+            appScope.cancel()
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 
     @Test fun secondStartWhileRunningIsIgnored() {
