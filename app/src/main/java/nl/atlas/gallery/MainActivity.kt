@@ -168,6 +168,8 @@ import nl.atlas.gallery.featuredesign.CollectionAccess
 import nl.atlas.gallery.featuredesign.CollectionLoad
 import nl.atlas.gallery.featuredesign.recentCollectionMembers
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasScaffoldBottomPadding
+import nl.atlas.gallery.featuredesign.atlasImePadding
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -5443,15 +5445,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val drawUnderBar = access && !statusOpen && !settingsOpen && personFilter == null &&
             (tab == 0 || (tab == 1 && !storiesOpen && !photoDnaOpen))
         val layoutDirection = LocalLayoutDirection.current
+        // #448: consume the exact scaffold bottom padding before the IME inset.
+        val appliedBottom = if (drawUnderBar) 0.dp else insets.calculateBottomPadding()
         CompositionLocalProvider(LocalAtlasBottomChrome provides
-            (if (drawUnderBar) insets.calculateBottomPadding() else 0.dp)) {
+            (if (drawUnderBar) insets.calculateBottomPadding() else 0.dp),
+            LocalAtlasScaffoldBottomPadding provides appliedBottom) {
         // BRAND-L4: the lapis slab is opaque, so no backdrop is captured or blurred.
         val contentModifier = Modifier.fillMaxSize()
         Column(contentModifier.padding(
             start = insets.calculateStartPadding(layoutDirection),
             top = insets.calculateTopPadding(),
             end = insets.calculateEndPadding(layoutDirection),
-            bottom = if (drawUnderBar) 0.dp else insets.calculateBottomPadding())) {
+            bottom = appliedBottom)) {
             // #492: one slim Samsung-style bar. Photos' sort, view toggles and
             // Declutter moved from two extra rows into its icon + overflow menu;
             // the toggles keep their exact former handlers and test tags.
@@ -6537,7 +6542,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 LocalSearchControls(
                             // #654: no title bar above Search (#644), so the field
                             // keeps a little air under the status bar.
-                            modifier = Modifier.padding(top = 12.dp).imePadding(),
+                            modifier = Modifier.padding(top = 12.dp).atlasImePadding(),
                             filters = searchFacets,
                             people = people,
                             history = ephemeralSearchHistory,
