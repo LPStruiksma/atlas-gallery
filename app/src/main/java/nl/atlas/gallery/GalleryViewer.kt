@@ -4217,11 +4217,45 @@ private fun rememberViewerFileRename(
     val context = LocalContext.current
     // ALBUM-M1d: keep the file rename state out of the large viewer composable.
     // The pending exact URI and target survive Activity recreation around Android consent.
-    var renameSource by remember { mutableStateOf<MediaRecord?>(null) }
-    var renameBase by remember { mutableStateOf("") }
-    var renameBusy by remember { mutableStateOf(false) }
-    var renameError by remember { mutableStateOf<String?>(null) }
-    val renamedNames = remember { mutableStateMapOf<String, String>() }
+    // The consent UI is owned by Android and may outlive this Activity. Preserve
+    // the selected row snapshot as well as the request fields, so the result
+    // callback does not depend on the gallery list having finished reloading.
+    var renameSource by rememberSaveable(
+        stateSaver = androidx.compose.runtime.saveable.listSaver<MediaRecord?, Any>(
+            save = { source ->
+                if (source == null) emptyList()
+                else listOf(source.id, source.uri, source.name, source.relativePath,
+                    source.sizeBytes, source.takenAtMillis, source.isVideo,
+                    source.durationMillis, source.volumeName)
+            },
+            restore = { saved ->
+                if (saved.isEmpty()) null else MediaRecord(
+                    id = saved[0] as Long,
+                    uri = saved[1] as String,
+                    name = saved[2] as String,
+                    relativePath = saved[3] as String,
+                    sizeBytes = saved[4] as Long,
+                    takenAtMillis = saved[5] as Long,
+                    isVideo = saved[6] as Boolean,
+                    durationMillis = saved[7] as Long,
+                    volumeName = saved[8] as String
+                )
+            }
+        )
+    ) { mutableStateOf<MediaRecord?>(null) }
+    var renameBase by rememberSaveable { mutableStateOf("") }
+    var renameBusy by rememberSaveable { mutableStateOf(false) }
+    var renameError by rememberSaveable { mutableStateOf<String?>(null) }
+    var renamedNames by rememberSaveable(
+        stateSaver = androidx.compose.runtime.saveable.listSaver<Map<String, String>, String>(
+            save = { names -> names.entries.flatMap { listOf(it.key, it.value) } },
+            restore = { pairs ->
+                pairs.chunked(2).mapNotNull { pair ->
+                    if (pair.size == 2) pair[0] to pair[1] else null
+                }.toMap()
+            }
+        )
+    ) { mutableStateOf<Map<String, String>>(emptyMap()) }
     val renameScope = rememberCoroutineScope()
     val latestFileRenamed by rememberUpdatedState(onFileRenamed)
     var pendingRenameUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -4233,7 +4267,7 @@ private fun rememberViewerFileRename(
         when (result) {
             is FileRenameOutcome.Confirmed -> {
                 val uri = result.source.uri
-                renamedNames[uri] = result.actualName
+                renamedNames = renamedNames + (uri to result.actualName)
                 renameSource = null
                 renameError = null
                 latestFileRenamed?.invoke(result.source, result.actualName)
@@ -4261,21 +4295,27 @@ private fun rememberViewerFileRename(
         pendingRenameUri = null
         pendingRenameOriginal = null
         pendingRenameTarget = null
-        val source = uri?.let { exact -> items.firstOrNull { it.uri == exact } }
-            ?.let { original ->
-                if (oldName == null || (original.name != oldName &&
-                    renamedNames[original.uri] != oldName)) null
-                else original.copy(name = oldName)
-            }
+        val source = uri?.let { exact ->
+            (renameSource?.takeIf { it.uri == exact } ?: items.firstOrNull { it.uri == exact })
+                ?.let { original ->
+                    if (oldName == null || (original.name != oldName &&
+                        renamedNames[original.uri] != oldName)) null
+                    else original.copy(name = oldName)
+                }
+        }
         if (result.resultCode != android.app.Activity.RESULT_OK) {
             renameBusy = false
             renameSource = null
             renameError = "Android rename consent was canceled"
+            Toast.makeText(context, "Rename canceled", Toast.LENGTH_SHORT).show()
+            android.util.Log.i("AtlasFileRename", "Android rename consent was canceled")
         } else if (source == null || oldName == null || target == null ||
             !viewerCanChangeInMediaStore(source.uri, Build.VERSION.SDK_INT)) {
             renameBusy = false
             renameSource = null
             renameError = "Selected file changed while Android consent was open"
+            Toast.makeText(context, "Couldn't rename file: $renameError", Toast.LENGTH_LONG).show()
+            android.util.Log.w("AtlasFileRename", renameError!!)
         } else {
             renameScope.launch {
                 val outcome = withContext(Dispatchers.IO) {
@@ -4296,6 +4336,7 @@ private fun rememberViewerFileRename(
             renameError = (draft as FileNameRenameDecision.Refused).reason
             return
         }
+        renameSource = current
         renameBusy = true
         renameError = null
         renameScope.launch {
