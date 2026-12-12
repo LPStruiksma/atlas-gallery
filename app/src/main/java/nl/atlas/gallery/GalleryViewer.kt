@@ -2176,7 +2176,9 @@ internal fun viewerBaseRequestOrNull(
             if (key != null) memoryCacheKey(key)
             if (forceFresh) diskCachePolicy(CachePolicy.DISABLED)
         }
-        .crossfade(true).build()
+        // FLOW-6 (#715): the page owns the one fade (over an opaque preview);
+        // Coil's own crossfade would fade the layer twice.
+        .crossfade(false).build()
 }
 
 @Composable
@@ -2317,6 +2319,9 @@ private fun PhotoPage(
     // PERF-3 timing, published to semantics for the emulator proof only:
     // when the first image (borrowed or decoded) and the sharp base landed.
     var firstFrameAt by remember(media.uri, imageRevision) { mutableLongStateOf(0L) }
+    // FLOW-6 (#715): how the focused page's base arrived ("dissolve" over the
+    // preview, "cut" onto the black ground of a cold open), for emulator proof.
+    var arrival by remember(media.uri, imageRevision) { mutableStateOf("") }
     var sharpAt by remember(media.uri, imageRevision) { mutableLongStateOf(0L) }
     var previewMemoryHit by remember(media.uri, imageRevision) { mutableStateOf(false) }
     // Zoom transforms are intentionally applied only to the photo. Clip its
@@ -2601,6 +2606,7 @@ private fun PhotoPage(
                         this[ViewerPhotoDecodedKey] = decodedSize != IntSize.Zero
                         this[ViewerPhotoFirstFrameAtKey] = firstFrameAt
                         this[ViewerPhotoSharpAtKey] = sharpAt
+                        this[ViewerPhotoArrivalKey] = arrival
                         this[ViewerPhotoSettledAtKey] = settledAt
                         if (observePreviewLoads) this[ViewerPhotoPreviewMemoryHitKey] = previewMemoryHit
                         if (zoomPoseProbe) this[ViewerZoomPoseKey] = zoomPose
@@ -2642,17 +2648,29 @@ private fun PhotoPage(
                         viewerBaseRequestOrNull(context, media, epoch, forceFresh, imageRevision,
                             requireKey = false)!!
                     }
+                    // FLOW-6 (#715): the base fades in once over the opaque preview
+                    // (or borrowed grid bitmap); nothing underneath is ever faded,
+                    // so the black ground never shows through. Keyed to this
+                    // request: a new photo, revision or focus starts from 0.
+                    var hqArrived by remember(request) { mutableStateOf(false) }
+                    val hqAlpha = rememberViewerArrivalAlpha(key = request, arrived = hqArrived,
+                        lowerPainted = firstFrameAt != 0L, durationMs = AtlasMotion.IMAGE_ARRIVAL_MS)
                     AsyncImage(model = request, contentDescription = media.name,
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize().testTag("atlas-photo-hires")
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = hqAlpha.value }
+                            .testTag("atlas-photo-hires")
                             .clearAndSetSemantics {},
                         onSuccess = { result ->
                             previewFailed = false
+                            if (!hqArrived) arrival = viewerArrival(true, firstFrameAt != 0L,
+                                AtlasMotion.animationsDisabled(context)).name.lowercase()
+                            hqArrived = true
                             decodedSize = IntSize(result.result.image.width, result.result.image.height)
                             if (sharpAt == 0L) sharpAt = System.nanoTime()
                             onGainmapDecoded(imageRevision, viewerImageHasGainmap(result.result.image))
                         },
                         // A failed decode is ordinary SDR, never a kept older fact.
+                        // hqArrived stays false: the preview stays on screen.
                         onError = { onGainmapDecoded(imageRevision, false) })
                     // PERF-32 (#334): full-resolution tiles over this base
                     // once the photo is magnified past what 2400 px can show.
@@ -2779,6 +2797,9 @@ internal val ViewerPhotoSettledAtKey = SemanticsPropertyKey<Long>("AtlasViewerPh
 
 /** System.nanoTime() when the focused page first showed an image, or 0. */
 internal val ViewerPhotoFirstFrameAtKey = SemanticsPropertyKey<Long>("AtlasViewerPhotoFirstFrameAt")
+
+/** FLOW-6 (#715): "dissolve" or "cut" once the focused page's base arrived, else "". */
+internal val ViewerPhotoArrivalKey = SemanticsPropertyKey<String>("AtlasViewerPhotoArrival")
 
 /** System.nanoTime() when the focused page's 2400 px base landed, or 0. */
 internal val ViewerPhotoSharpAtKey = SemanticsPropertyKey<Long>("AtlasViewerPhotoSharpAt")
@@ -3912,9 +3933,18 @@ internal fun VideoPage(
                 )
             }
         }
-        if (poster != null && viewerVideoLayers(focused = true, rapidlyChanging = false,
-                settled = true, firstFrameRendered = firstFrameRendered).poster) {
-            Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-first-frame-poster")) {
+        // FLOW-6 (#715, VIEW:V17): the poster stays opaque until Media3 has
+        // rendered the first frame, then dissolves over it instead of
+        // vanishing in one frame (the surface may present a vsync later).
+        // A retry or new attempt resets firstFrameRendered: it shows at once.
+        val posterAlpha = rememberViewerPosterAlpha(key = uri to activeOwnerToken,
+            firstFrame = firstFrameRendered, durationMs = AtlasMotion.VIDEO_FIRST_FRAME_MS)
+        // Read the alpha only in the layer below; composition sees one flip.
+        val posterFading by remember(posterAlpha) { derivedStateOf { posterAlpha.value > 0f } }
+        if (poster != null && (viewerVideoLayers(focused = true, rapidlyChanging = false,
+                settled = true, firstFrameRendered = firstFrameRendered).poster || posterFading)) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = posterAlpha.value }
+                .testTag("atlas-viewer-video-first-frame-poster")) {
                 poster()
             }
         }
