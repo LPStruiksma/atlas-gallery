@@ -2866,7 +2866,7 @@ class FaceIndexStore(
             if (inverseCovers != null) {
                 val expected = db.rawQuery("""SELECT cover_count FROM people_undo_journal
                     WHERE singleton=1 AND epoch=? AND generation=? AND operation_id=?""",
-                    arrayOf(epoch, expectedGeneration, requiredUndoId)).use {
+                    arrayOf(epoch, expectedGeneration, requiredUndoId!!)).use {
                     check(it.moveToFirst()); if (it.isNull(0)) null else it.getInt(0)
                 }
                 check(expected == inverseCovers.size) {
