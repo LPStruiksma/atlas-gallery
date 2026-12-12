@@ -1754,38 +1754,6 @@ private fun GalleryViewerSnapshot(
                     ?.let { port -> { result, visit -> port.openVisit(result, visit) } }
             )
         }
-        val sourceToRename = renameSource
-        if (sourceToRename != null) {
-            val currentName = renamedNames[sourceToRename.uri] ?: sourceToRename.name
-            val draft = planFileNameRename(currentName, renameBase, emptySet())
-            AlertDialog(
-                onDismissRequest = { if (!renameBusy) renameSource = null },
-                title = { Text("Rename file") },
-                text = {
-                    Column {
-                        OutlinedTextField(
-                            value = renameBase, onValueChange = { renameBase = it; renameError = null },
-                            label = { Text("File name") }, singleLine = true,
-                            suffix = { Text(fileRenameExtension(currentName)) },
-                            modifier = Modifier.fillMaxWidth().testTag("atlas-file-rename-input")
-                        )
-                        val problem = renameError ?: (draft as? FileNameRenameDecision.Refused)?.reason
-                        if (problem != null) Text(problem,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.testTag("atlas-file-rename-error"))
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = { startRename(sourceToRename, renameBase) },
-                        enabled = !renameBusy && draft is FileNameRenameDecision.Ready,
-                        modifier = Modifier.testTag("atlas-file-rename-save")) { Text("Save") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { renameSource = null }, enabled = !renameBusy) { Text("Cancel") }
-                },
-                modifier = Modifier.testTag("atlas-file-rename-dialog")
-            )
-        }
         renameController.dialog()
         // Registered after the viewer's own Back, so it wins while shown.
         BackHandler(enabled = detailsShown) { settleDetails(false) }
