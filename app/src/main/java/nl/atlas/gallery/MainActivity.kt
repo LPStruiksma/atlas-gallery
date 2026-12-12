@@ -2799,7 +2799,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     detailsLayers = emptyList()
                     vm.rotation.clearDetailsLayers()
                     viewerDetailsOpen = false
-                                closeDeclutter()
+                    closeDeclutter()
                 }
                 if (!currentGrants.hasAny) {
                     // Also covers retained ViewModels after Activity recreation.
