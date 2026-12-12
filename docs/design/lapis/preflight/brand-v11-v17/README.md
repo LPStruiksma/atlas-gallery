@@ -29,3 +29,22 @@ The paired full-size primary frames remain independent 1080 × 2340 design examp
 V11 provider-settings keyboard and remove-animations; V12 reference-photo/face-choice sheets, comparison at actual 200%/IME; V13 face-reference keyboard, loading and error; V14 actual OS Picker, Sharesheet, editor, external-view failure and editor-return failure; V15 permission and generic error; V16 long-album rotation, missing-media dialog and partial-grant actual OS dialog; V17 Android notification template progress/failure and notification-permission denial.
 
 **Remaining checks:** render every state at readable viewport, visually inspect light/dark contrast and clipping, check real Funnel 100%/200% layouts, safe insets, physical 48 dp targets, keyboard, focus/TalkBack order, gestures, one-handed reach, actual platform UI, 200 ms Lift and remove-animations. Source inspection alone does not close these gaps. Hold V11–V17 implementation children until merged evidence and independent pre-build verdict.
+
+### BRAND-VE3b incremental correction (not completion)
+
+The V11/V16/V17 dark warning exclamation marks now use Quiet Frame ink `#0E1030` on `#8C9BFF` (calculated sRGB contrast 7.26:1, previously 2.55:1). Light warning marks remain white on `#2639C9` (8.36:1). This is a source-level color correction only; full readable raster inspection, missing state studies, exact-head CI and independent Review remain required. See [completion brief](COMPLETION_BRIEF.md).
+
+
+## BRAND-VE3b additional source artwork
+
+| Child | Additional paired states |
+|---|---|
+| [V11 #795](https://github.com/LPStruiksma/atlas-gallery/issues/795) | [4 paired states](v11-completion.svg): settings, processing, cancel, absent |
+| [V12 #796](https://github.com/LPStruiksma/atlas-gallery/issues/796) | [7 paired states](v12-completion.svg): reference, faces, missing, noface, model, compare, failure |
+| [V13 #799](https://github.com/LPStruiksma/atlas-gallery/issues/799) | [7 paired states](v13-completion.svg): reference, loading, index, error, uncertain, single, large |
+| [V14 #800](https://github.com/LPStruiksma/atlas-gallery/issues/800) | [8 paired states](v14-completion.svg): view, grant, media, missing, cancel, share, editor, return |
+| [V15 #801](https://github.com/LPStruiksma/atlas-gallery/issues/801) | [5 paired states](v15-completion.svg): permission, retrieval, known, unknown, fast |
+| [V16 #802](https://github.com/LPStruiksma/atlas-gallery/issues/802) | [8 paired states](v16-completion.svg): empty, missing, long, rotation, search, selection, delete, partial |
+| [V17 #803](https://github.com/LPStruiksma/atlas-gallery/issues/803) | [5 paired states](v17-completion.svg): initial, unknown, complete, denied, network |
+
+Source phase only: 44 new paired state studies. The previous seven SVGs and 21 paired studies are retained, including the warning correction above. The matrix indexes each new state and the reference decisions identify OS boundaries. Each row is native-sized and independently zoomable; landscape is separate. The new files use Arial as a fallback. No actual raster inspection performed in this phase; readable raster inspection of every new and changed panel, exact-head CI and independent Review remain required. Prior gaps listed above now have source proposals or explicit platform documentation boundaries, not runtime proof.
