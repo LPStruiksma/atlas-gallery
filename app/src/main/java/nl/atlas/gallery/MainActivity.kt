@@ -1736,6 +1736,20 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
 
     val failedInventoryEpoch by vm.failedInventoryEpoch.collectAsState()
+    // The preference is install-local, independent of scan jobs and media IDs.
+    val worldStartPrefs = remember(context) {
+        context.applicationContext.getSharedPreferences("atlas_world_start",
+            android.content.Context.MODE_PRIVATE)
+    }
+    var worldStartVisible by rememberSaveable { mutableStateOf(false) }
+    var worldStartSeen by remember {
+        mutableStateOf(worldStartPrefs.getBoolean("seen", false))
+    }
+    fun dismissWorldStart() {
+        worldStartPrefs.edit().putBoolean("seen", true).apply()
+        worldStartSeen = true
+        worldStartVisible = false
+    }
     // Primary destinations: Photos=0, Albums=1, People=2, Search=3.
     // NAV-1 (#1808): ONE back stack for the whole app (NavPageState.kt). The
     // page flags below are views of its current entry: an open pushes, a
@@ -4299,6 +4313,38 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
     }
 
+    // #1777: A first-ever authorised scan can show the one-shot welcome.
+    // Once a catalogue is ready, it must never obscure the ready grid; ordinary
+    // background refresh continues with the last published catalogue.
+    LaunchedEffect(worldStartSeen, access, publishedGallery.epoch, grants) {
+        if (!worldStartSeen) {
+            if (publishedGallery.showable(grants)) {
+                // App updates must not celebrate an already established library.
+                worldStartPrefs.edit().putBoolean("seen", true).apply()
+                worldStartSeen = true
+                worldStartVisible = false
+            } else if (access && !worldStartVisible) {
+                worldStartVisible = true
+            } else if (!access) {
+                // A revocation does not consume the first-run experience.
+                worldStartVisible = false
+            }
+        }
+    }
+    // Permission revocation must never leave the first-run overlay over a denied gallery.
+    // The failed scan is also a first-class state: keep its retry inside the
+    // welcome rather than hiding the existing recovery path underneath it.
+    val worldStartAllowed = access && !publishedGallery.showable(grants) &&
+        !worldStartSeen && worldStartVisible
+    BackHandler(enabled = worldStartAllowed) { dismissWorldStart() }
+    if (worldStartAllowed) {
+        nl.atlas.gallery.featuredesign.AtlasWorldStart(
+            onBrowse = ::dismissWorldStart,
+            scanFailed = failedInventoryEpoch >= awaitingScopedRefresh,
+            onRetry = { requestScopedRefresh(grants) }
+        )
+        return
+    }
     // #505: no blocking "Updating your allowed photos" screen. The last
     // published or cached catalogue is shown at once and refreshed in the
     // background. Only a first-ever scan with nothing to show yet lands here.
