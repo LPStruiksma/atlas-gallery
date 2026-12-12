@@ -251,10 +251,10 @@ def classes_in_source(text: str, path: str) -> set[str]:
     if state not in {"code", "line-comment"}:
         raise ValueError(f"changed Android test has unterminated {state}: {path}")
     code = "".join(masked)
-    packages = re.findall(r"(?m)^\\s*package\\s+([A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*)\\s*$", code)
+    packages = re.findall(r"(?m)^\s*package\s+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*;?\s*$", code)
     if len(packages) != 1:
         raise ValueError(f"changed Android test has no unambiguous package: {path}")
-    names = re.findall(r"(?m)^\\s*(?:(?:public|internal|private|protected|abstract|open|final)\\s+)*(?:class|object)\\s+([A-Za-z_]\\w*)", code)
+    names = re.findall(r"(?m)^\s*(?:(?:public|internal|private|protected|abstract|open|final)\s+)*(?:class|object)\s+([A-Za-z_]\w*)", code)
     if not names:
         raise ValueError(f"changed Android test declares no class: {path}")
     return {f"{packages[0]}.{name}" for name in names}
