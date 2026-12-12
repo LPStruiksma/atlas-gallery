@@ -1266,7 +1266,7 @@ class FaceIndexStoreIdentityReviewTest {
                 val cluster = state.clusters.unknownClusters.first {
                     it.members.any { face -> face in store.photoFaces(epoch,
                         media(n).key, media(n).revision).map { f ->
-                            NativeFaceObservationId(f.uid)
+                            NativeFaceObservationId(f.nativeFaceUid)
                         } }
                 }
                 val named = requireNotNull(reviewPeopleCluster(state,
@@ -1276,7 +1276,7 @@ class FaceIndexStoreIdentityReviewTest {
                 stored = requireNotNull(store.peopleReview(epoch))
             }
             val source = people[1]
-            val uid = store.photoFaces(epoch, media(2).key, media(2).revision).single().uid
+            val uid = store.photoFaces(epoch, media(2).key, media(2).revision).single().nativeFaceUid
             assertTrue(store.setPersonCoverOverride(epoch, source, uid))
             sourceCover = store.personCoverOverride(epoch, source)
             assertEquals(uid, sourceCover)
