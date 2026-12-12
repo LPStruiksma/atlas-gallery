@@ -61,6 +61,8 @@ def classify(parent: str, head: str) -> tuple[bool, list[str], str]:
             return False, paths, f"full suite: unknown changed status {code!r} for {path}"
         if code.startswith(("R", "C")):
             return False, paths, f"full suite: rename or copy in changed statuses: {code} {path}"
+        if code == "T" and path.startswith("app/src/androidTest/"):
+            return False, paths, f"full suite: type changed Android test: {path}"
         if code.startswith("D") and path.startswith("app/src/androidTest/"):
             return False, paths, f"full suite: deleted Android test: {path}"
     return True, paths, f"carry eligible: {len(paths)} changed paths"
