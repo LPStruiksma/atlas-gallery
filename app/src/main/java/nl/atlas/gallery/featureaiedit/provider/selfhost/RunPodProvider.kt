@@ -118,8 +118,9 @@ class RunPodProvider(
         if (mask != null) imageList.add(imagePayload("mask.png", mask))
         val json = SelfHostedWire.json(mapOf("input" to mapOf("workflow" to workflow, "images" to imageList)))
         if (ctx.isCancelled) return EditOutcome.Cancelled
-        val permitted = try { journal.beforeSend() } catch (_: Exception) {
-            return EditOutcome.Failed(FailureKind.UNKNOWN, false, "JOURNAL_UNAVAILABLE", Delivery.NOT_SENT)
+        val permitted = try { journal.beforeSend() } catch (failure: Exception) {
+            return EditOutcome.Failed(FailureKind.UNKNOWN, false,
+                "JOURNAL_UNAVAILABLE: ${failure.javaClass.name}: ${failure.message}", Delivery.NOT_SENT)
         }
         if (!permitted || ctx.isCancelled) return EditOutcome.Cancelled
         val response = transport.execute(config, EditHttpRequest(
@@ -133,9 +134,10 @@ class RunPodProvider(
         }
         remote.set(id)
         try { journal.remoteAccepted(RemoteHandle(this.id, endpoint, id)) }
-        catch (_: Exception) {
+        catch (failure: Exception) {
             cancelRemote(id, key)
-            return EditOutcome.Failed(FailureKind.UNKNOWN, false, "JOURNAL_UNAVAILABLE")
+            return EditOutcome.Failed(FailureKind.UNKNOWN, false,
+                "JOURNAL_UNAVAILABLE: ${failure.javaClass.name}: ${failure.message}")
         }
         return follow(local, id, key, ctx)
     }
@@ -154,13 +156,16 @@ class RunPodProvider(
                 is EditHttpResult.Failed -> {
                     scratch.delete()
                     if (resumed && reply.status in setOf(401, 403, 404))
-                        return EditOutcome.Failed(FailureKind.CANNOT_CHECK, false, "LOOKUP_REFUSED")
+                        return EditOutcome.Failed(FailureKind.CANNOT_CHECK, false,
+                            "LOOKUP_REFUSED: status=${reply.status}, code=${reply.code}, phase=${reply.phase}")
                     return hostedFailure(reply, afterAccepted = true)
                 }
                 is EditHttpResult.Success -> HostedJsonFile.parseOrNull(scratch).let { SelfHostedWire.map(it) }
                     ?: run {
+                        val byteCount = scratch.length()
                         scratch.delete()
-                        return EditOutcome.Failed(FailureKind.SERVER, false, "INVALID_STATUS_REPLY")
+                        return EditOutcome.Failed(FailureKind.SERVER, false,
+                            "INVALID_STATUS_REPLY: HTTP ${reply.status}, bytes=$byteCount")
                     }
             }
             val state = RunPodWire.status(root)
