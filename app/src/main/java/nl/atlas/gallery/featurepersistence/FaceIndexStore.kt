@@ -677,6 +677,7 @@ class FaceIndexStore(
         db.execSQL("INSERT OR IGNORE INTO people_review_generation(singleton) VALUES(1)")
         createPeopleHomeTables(db)
         createPeopleUndoTable(db)
+        createPeopleUndoCoverTable(db)
     }
 
 
