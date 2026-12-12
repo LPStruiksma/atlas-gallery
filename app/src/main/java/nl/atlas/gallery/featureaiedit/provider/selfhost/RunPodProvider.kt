@@ -199,7 +199,10 @@ class RunPodProvider(
                         return EditOutcome.Failed(FailureKind.SERVER, false, "INVALID_RESULT_IMAGE")
                     }
                     val result = results.finalizeFile(output, capabilities().maxOutputPixels)
-                        ?: return EditOutcome.Failed(FailureKind.SERVER, false, "UNREADABLE_IMAGE")
+                        ?: run {
+                            output.delete()
+                            return EditOutcome.Failed(FailureKind.SERVER, false, "UNREADABLE_IMAGE")
+                        }
                     if (ctx.isCancelled) {
                         File(result.handle).delete()
                         return EditOutcome.Cancelled
