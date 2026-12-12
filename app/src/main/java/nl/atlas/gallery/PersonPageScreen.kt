@@ -583,7 +583,7 @@ internal fun PersonNameDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = text,
+                    value = field,
                     onValueChange = { if (it.text.length <= 80) updateField(it) },
                     singleLine = true,
                     placeholder = { Text("Name") },
