@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import nl.atlas.gallery.testkit.awaitScreenStill
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -53,6 +54,9 @@ class NavBackHistoryJourneyTest {
         compose.waitForNode(hasTestTag("atlas-nav-albums"))
         compose.tap(hasTestTag("atlas-nav-albums"))
         compose.waitForNode(hasTestTag("atlas-collections-category-albums"))
+        // Run 49018361701 (twice): the landing was still settling, and the Albums row moved
+        // 269 px up between DOWN and UP. Tap only once the page holds still.
+        compose.awaitScreenStill("nav-1808 Collections landing")
         compose.tap(hasTestTag("atlas-collections-category-albums"))
         compose.waitForNode(albumCard)
         compose.tap(albumCard)
