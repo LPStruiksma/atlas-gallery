@@ -9,6 +9,25 @@ import org.junit.Test
 class ThumbnailPrefetchPlanTest {
     private val cols = 4
 
+    @Test fun visibleMicroSlotsComeBeforeSpeculativeNeighboursAt28Columns() {
+        val neighbours = ThumbnailPrefetchPlan.slots(
+            1100, 1871, 5000, 28, direction = 0, rowsPerSecond = 0f)
+        val priority = ThumbnailPrefetchPlan.microSlots(
+            1100, 1871, 5000, neighbours)
+        assertArrayEquals((1100..1871).toList().toIntArray(), priority.copyOfRange(0, 772))
+        assertArrayEquals(neighbours, priority.copyOfRange(772, priority.size))
+        assertEquals(priority.size, priority.toSet().size)
+    }
+
+    @Test fun visibleMicroSlotsClampToLibraryAndRejectInvalidRange() {
+        assertArrayEquals(intArrayOf(4998, 4999), ThumbnailPrefetchPlan.microSlots(
+            4998, 5050, 5000, intArrayOf(4997, 4999, -1, 5000)))
+        assertArrayEquals(intArrayOf(), ThumbnailPrefetchPlan.microSlots(
+            5, 2, 5000, intArrayOf(10)))
+        assertArrayEquals(intArrayOf(), ThumbnailPrefetchPlan.microSlots(
+            0, 4, 0, intArrayOf(6)))
+    }
+
     @Test fun idleWindowWarmsTwoRowsEachSideNearestFirst() {
         val slots = ThumbnailPrefetchPlan.slots(firstVisible = 40, lastVisible = 75,
             slotCount = 1000, columns = cols, direction = 0, rowsPerSecond = 0f)
