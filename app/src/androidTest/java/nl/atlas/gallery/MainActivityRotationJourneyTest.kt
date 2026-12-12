@@ -107,7 +107,7 @@ class MainActivityRotationJourneyTest {
         awaitTimeline()
         val originalId = fixtures.photoIds[0]
         val siblingId = fixtures.photoIds[1]
-        compose.tap(hasTestTag("atlas-timeline-media-$"+"{originalId}"))
+        compose.tap(hasTestTag("atlas-timeline-media-${originalId}"))
         awaitViewerPhoto()
         val original = settledPhotoName()
 
@@ -121,9 +121,9 @@ class MainActivityRotationJourneyTest {
         }
         val inFolder = hasAnyAncestor(hasTestTag("atlas-details-folder-album"))
         compose.awaitThat("sibling in folder", timeoutMs = 60_000L) {
-            compose.exists(hasTestTag("atlas-grid-media-$"+"{siblingId}-photo") and inFolder)
+            compose.exists(hasTestTag("atlas-grid-media-${siblingId}-photo") and inFolder)
         }
-        compose.tap(hasTestTag("atlas-grid-media-$"+"{siblingId}-photo") and inFolder)
+        compose.tap(hasTestTag("atlas-grid-media-${siblingId}-photo") and inFolder)
         compose.awaitThat("nested photo above folder", timeoutMs = 30_000L) {
             compose.exists(hasTestTag("atlas-details-layer-photo"))
         }
@@ -168,7 +168,7 @@ class MainActivityRotationJourneyTest {
     /** A dismissed Details stack cannot spring back on another ordinary rotation. */
     @Test fun dismissedDetailsDoNotReappearAfterRotation() {
         awaitTimeline()
-        compose.tap(hasTestTag("atlas-timeline-media-$"+"{fixtures.photoIds[0]}"))
+        compose.tap(hasTestTag("atlas-timeline-media-${fixtures.photoIds[0]}"))
         awaitViewerPhoto()
         compose.tap(hasTestTag("atlas-viewer-details-open"))
         compose.awaitThat("Details", timeoutMs = 30_000L) {
