@@ -95,6 +95,25 @@ class PersonGroupFileStoreTest {
         }
     }
 
+    @Test fun duplicateFoldedGroupLabelsAreRejectedRatherThanSilentlyCollapsed() {
+        val valid = PersonGroupCodec.encode(PersonGroupState(mapOf(
+            "key" to PersonGroups(groups = setOf("University"))
+        )))
+        val fields = valid.lines()[1].split('\t').toMutableList()
+        val secondLabel = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("university".toByteArray(Charsets.UTF_8))
+        fields[2] = "2"
+        fields.add(secondLabel)
+        val invalid = "atlas-person-groups-v1\n" + fields.joinToString("\t") + "\n"
+
+        try {
+            PersonGroupCodec.decode(invalid)
+            fail("Equivalent labels in a persisted record must not be accepted twice")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message!!.contains("line 2"))
+        }
+    }
+
     @Test fun invalidPersistedRelationshipAndGroupLabelsFailWithoutPartialRestore() {
         val valid = PersonGroupCodec.encode(PersonGroupState(mapOf(
             "key" to PersonGroups("Friend", setOf("Family")))))
