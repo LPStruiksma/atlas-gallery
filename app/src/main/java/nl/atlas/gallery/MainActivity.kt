@@ -5648,6 +5648,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                     overviewScope = AtlasSearchScope.THIS_SCREEN
                                 }
                             },
+                            isSearchActive = overviewQuery.isNotBlank() || overviewFacets.hasScopedChips(),
                             onClosed = { overviewFacets = LocalSearchFacets() },
                             suggestionsTool = {
                                 if (overviewFacets.hasScopedChips() || scopedSuggestions.isNotEmpty()) {
