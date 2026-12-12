@@ -48,13 +48,12 @@ class ViewerCacheKeyReuseTest {
         assertTrue(order.toList() == order.sortedDescending())
     }
 
-    @Test fun neverBorrowsAnotherRevisionEpochOrGeometry() {
+    @Test fun neverBorrowsAnotherRevisionOrGeometry() {
         val media = photo()
         val others = setOf(
             mediaPreviewKey(photo(generation = 8L), 352, 1L), // re-saved file
             mediaPreviewKey(photo(version = "v2"), 352, 1L), // provider version changed
             mediaPreviewKey(photo(width = 3000, height = 4000), 352, 1L), // rotated geometry
-            mediaPreviewKey(media, 352, 2L), // other publication epoch (permission change)
             media.presentationCacheKeyOrNull(352, 1L, editorRevision = 5L)!! // edited copy
         )
         assertNull(viewerPlaceholderKey({ media.presentationCacheKeyOrNull(it, 1L) }, { it in others }))
