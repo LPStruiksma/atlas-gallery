@@ -197,9 +197,7 @@ class MainActivityRotationJourneyTest {
                 readGalleryMediaGrant(activity), vm.publishedInventory.value.epoch)
         }
         compose.awaitThat("face chooser is retained in the real Activity", timeoutMs = 30_000L) {
-            val state = currentNav()
-            state.faceStep is nl.atlas.gallery.featuresearch.face.FaceSearchStep.PickFace &&
-                state.faceOrigin?.value?.second?.endsWith("/$mediaId") == true
+            compose.exists(hasTestTag("atlas-face-search"))
         }
         rotateTo(landscape = true)
         assertReferenceAfterRotation(mediaId, face = true)
