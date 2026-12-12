@@ -166,7 +166,7 @@ internal fun GalleryNavigation.editCurrent(change: (NavPageState) -> NavPageStat
 
 /** Opens a page: a copy of the current entry on top, edited by what follows. */
 internal fun GalleryNavigation.pushCopy(): GalleryNavigation =
-    GalleryNavigation(pages + navRoute(state, nested = true))
+    GalleryNavigation(pages + navRoute(state.copy(scopedSearchKey = Any()), nested = true))
 
 /**
  * An entry that came back to exactly the entry under it is closed: one Back
@@ -241,7 +241,7 @@ internal fun GalleryNavigation.commit(draft: NavPageState, how: NavCommit = NavC
         if (draft.level < top.level) return popped() ?: navRootOf(draft)
         if (depth == 0 && draft.level == 0 && top.level == 0) return navRootOf(draft)
     }
-    return GalleryNavigation(pages + navRoute(draft, nested = true)).collapsed()
+    return GalleryNavigation(pages + navRoute(draft.copy(scopedSearchKey = Any()), nested = true)).collapsed()
 }
 
 /** Changes every entry (for example a new People roster clears person filters). */
