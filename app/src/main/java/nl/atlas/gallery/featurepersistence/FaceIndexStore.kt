@@ -2852,8 +2852,7 @@ class FaceIndexStore(
                 manualCoverRows(db) else emptyMap()
             val inverseCovers = if (requiredUndoId != null)
                 readUndoCoverRows(db, epoch, expectedGeneration, requiredUndoId)
-                    ?: return@write null
-                else emptyMap()
+                else null
             fun pairDelta(table: String, a: String, b: String,
                           delta: PeopleReviewRecords.SetDelta<Pair<String, String>>) {
                 for ((x, y) in delta.delete)
@@ -2899,10 +2898,10 @@ class FaceIndexStore(
             bumpReviewRevision(db, revision)
             refreshPeopleHome(db, clusters.modelVersion)
             reconcilePersonCovers(db, clusters.modelVersion, pruneMissing = true)
-            if (requiredUndoId != null) {
-                // Undo recreates the old source names/membership before restoring
-                // the exact saved override metadata; revalidation occurs in the
-                // same writer, with no intermediate successful read.
+            if (inverseCovers != null) {
+                // Undo recreates source memberships before replacing the exact
+                // manual override metadata. The other Undo actions have no cover
+                // snapshot and must retain the ordinary reconciled choices.
                 restoreManualCoverRows(db, inverseCovers)
                 reconcilePersonCovers(db, clusters.modelVersion, pruneMissing = true)
             }
