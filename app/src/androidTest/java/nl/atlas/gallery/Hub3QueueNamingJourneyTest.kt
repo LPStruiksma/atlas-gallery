@@ -851,7 +851,10 @@ class Hub3QueueNamingJourneyTest {
         compose.awaitScreenStill("hub3-host-confirm-ready-$mode")
         saveUiEvidence("hub3-host-confirm-ready-$mode.png")
         compose.tap(hasText("Cancel"))
-        enabled("atlas-person-name-save")
+        // The returned unnamed editor has no text to save until the user types.
+        compose.onNodeWithTag("atlas-person-name-field", useUnmergedTree = true)
+            .assert(androidx.compose.ui.test.hasText(""))
+        compose.onNodeWithTag("atlas-person-name-save").assertIsNotEnabled()
         assertEquals(named.clusters.reviews, checkNotNull(store.peopleReview(epoch)).clusters.reviews)
         compose.hideKeyboard()
     }
