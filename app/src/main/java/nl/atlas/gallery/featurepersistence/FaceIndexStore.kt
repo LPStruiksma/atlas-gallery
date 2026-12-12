@@ -1143,28 +1143,30 @@ class FaceIndexStore(
 
     private data class ManualCoverRow(val values: ContentValues)
 
-    private fun manualCoverRows(db: SQLiteDatabase): Map<String, ManualCoverRow> {
-        val fields = arrayOf("person_key", "face_uid", "media_key", "source_revision",
-            "detector_version", "ordinal", "l", "t", "r", "b", "frame_ms")
-        return db.query("people_cover_override", fields, null, null, null, null, null).use { c ->
+    /** Two copies are held only while the writer owns the SQLite transaction. */
+    private val undoCoverColumns = arrayOf("person_key", "face_uid", "media_key",
+        "source_revision", "detector_version", "ordinal", "l", "t", "r", "b", "frame_ms")
+
+    private fun readCoverRows(db: SQLiteDatabase, table: String): Map<String, ManualCoverRow> =
+        db.query(table, undoCoverColumns, null, null, null, null, null).use { c ->
             buildMap {
                 while (c.moveToNext()) {
                     val row = ContentValues().apply {
-                        for (i in fields.indices) {
-                            when (i) {
-                                5 -> put(fields[i], c.getInt(i))
-                                in 6..9 -> put(fields[i], c.getDouble(i))
-                                10 -> if (c.isNull(i)) putNull(fields[i])
-                                    else put(fields[i], c.getLong(i))
-                                else -> put(fields[i], c.getString(i))
-                            }
+                        for (i in undoCoverColumns.indices) when (i) {
+                            5 -> put(undoCoverColumns[i], c.getInt(i))
+                            in 6..9 -> put(undoCoverColumns[i], c.getDouble(i))
+                            10 -> if (c.isNull(i)) putNull(undoCoverColumns[i])
+                                else put(undoCoverColumns[i], c.getLong(i))
+                            else -> put(undoCoverColumns[i], c.getString(i))
                         }
                     }
                     put(c.getString(0), ManualCoverRow(row))
                 }
             }
         }
-    }
+
+    private fun manualCoverRows(db: SQLiteDatabase): Map<String, ManualCoverRow> =
+        readCoverRows(db, "people_cover_override")
 
     private fun saveUndoCoverRows(db: SQLiteDatabase, covers: Map<String, ManualCoverRow>) {
         for (row in covers.values) {
@@ -1181,26 +1183,7 @@ class FaceIndexStore(
             singleton=1 AND epoch=? AND generation=? AND operation_id=?
             AND operation='MergeGroups'""", arrayOf(epoch, generation, operationId))
             .use { it.moveToFirst() }
-        return if (current) {
-            val fields = arrayOf("person_key", "face_uid", "media_key", "source_revision",
-                "detector_version", "ordinal", "l", "t", "r", "b", "frame_ms")
-            db.query("people_undo_covers", fields, null, null, null, null, null).use { c ->
-                buildMap {
-                    while (c.moveToNext()) {
-                        val row = ContentValues().apply {
-                            for (i in fields.indices) when (i) {
-                                5 -> put(fields[i], c.getInt(i))
-                                in 6..9 -> put(fields[i], c.getDouble(i))
-                                10 -> if (c.isNull(i)) putNull(fields[i])
-                                    else put(fields[i], c.getLong(i))
-                                else -> put(fields[i], c.getString(i))
-                            }
-                        }
-                        put(c.getString(0), ManualCoverRow(row))
-                    }
-                }
-            }
-        } else null
+        return if (current) readCoverRows(db, "people_undo_covers") else null
     }
 
     private fun restoreManualCoverRows(
