@@ -12,21 +12,41 @@ on:
         type: choice
         options: [probe, capture]
         default: probe
+  issue_comment:
+    types: [created]
 permissions:
   contents: read
 jobs:
   isolated-evidence:
+    # `/run perf-first-photo-frame-evidence.yml diagnostic_sha=<40 hex> [mode=probe|capture]` from the shared seat login also starts it (autodev#2316).
+    if: >-
+      (github.event_name != 'issue_comment' ||
+       (github.event.comment.user.login == 'LPStruiksma' &&
+        startsWith(github.event.comment.body, '/run perf-first-photo-frame-evidence.yml')))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       DIAGNOSTIC_SHA: ${{ inputs.diagnostic_sha }}
       EVIDENCE_MODE: ${{ inputs.mode }}
-      EVIDENCE_DIR: ${{ runner.temp }}/first-photo-frame-evidence
     steps:
+      - name: Read key=value words from a /run comment
+        if: github.event_name == 'issue_comment'
+        shell: bash
+        env:
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          set -euo pipefail
+          first="$(printf '%s\n' "$COMMENT_BODY" | head -n1)"
+          sha="$(printf '%s' "$first" | grep -oE '(^| )diagnostic_sha=[0-9a-f]{40}( |$)' | head -n1 | sed -E 's/.*=//; s/ //g' || true)"
+          mode="$(printf '%s' "$first" | grep -oE '(^| )mode=(probe|capture)( |$)' | head -n1 | sed -E 's/.*=//; s/ //g' || true)"
+          echo "DIAGNOSTIC_SHA=$sha" >> "$GITHUB_ENV"
+          echo "EVIDENCE_MODE=${mode:-probe}" >> "$GITHUB_ENV"
       - name: Validate dispatch input
         shell: bash
         run: |
           set -euo pipefail
+          export EVIDENCE_DIR="$RUNNER_TEMP/first-photo-frame-evidence"
+          echo "EVIDENCE_DIR=$EVIDENCE_DIR" >> "$GITHUB_ENV"
           mkdir -p "$EVIDENCE_DIR"
           {
             printf 'workflow_ref=%s\nworkflow_sha=%s\nrequested_sha=%s\nmode=%s\n' "$GITHUB_REF" "$GITHUB_SHA" "$DIAGNOSTIC_SHA" "$EVIDENCE_MODE"
@@ -37,7 +57,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ${{ github.repository }}
-          ref: ${{ inputs.diagnostic_sha }}
+          ref: ${{ env.DIAGNOSTIC_SHA }}
           fetch-depth: 0
           persist-credentials: false
       - name: Verify same-repository branch and exact checkout

@@ -32,10 +32,12 @@ data class ListedMatchReport(val matches: List<ListedMatch>) {
  * already on the phone. Names that fit several different files are reported
  * for a person to choose; names with no file are reported as not found.
  *
- * Copies of one file in several folders (same name and same size) count as
- * one photo: the row MediaStore has known longest wins, so the album points
- * at the earliest file rather than at a later copy. Byte proof of a copy is
- * the fingerprint's job (see [MediaRefResolver]), not this name match.
+ * Distinct catalogue rows with the same name and size (including identical-byte
+ * copies in different folders) are never coalesced in name-only matching.
+ * When more than one row matches without byte proof, [ListedMatch.Several]
+ * reports every distinct candidate in deterministic `(volumeName, id)` order
+ * rather than guessing [ListedMatch.Found] from row order. Byte proof of a
+ * copy is the fingerprint's job (see [MediaRefResolver]), not this name match.
  *
  * Pure Kotlin, one pass over the catalogue, no file reads.
  */
@@ -81,12 +83,11 @@ object ReferenceListMatcher {
         return ListedMatchReport(listed.map { reference ->
             val named = byName[key(reference.fileName)].orEmpty()
             val sized = if (reference.sizeBytes != null) named.filter { it.sizeBytes == reference.sizeBytes } else named
-            // Same name and same size in several folders: copies of one photo.
-            val distinct = sized.groupBy { it.sizeBytes to it.isVideo }.values.map { copies -> copies.sortedWith(ORIGINAL_FIRST).first() }
-            when (distinct.size) {
+            val candidates = sized.distinctBy { it.volumeName to it.id }.sortedWith(CANDIDATE_ORDER)
+            when (candidates.size) {
                 0 -> ListedMatch.NotFound(reference)
-                1 -> ListedMatch.Found(reference, distinct[0])
-                else -> ListedMatch.Several(reference, distinct.sortedWith(ORIGINAL_FIRST))
+                1 -> ListedMatch.Found(reference, candidates[0])
+                else -> ListedMatch.Several(reference, candidates)
             }
         })
     }
@@ -94,10 +95,9 @@ object ReferenceListMatcher {
     private fun key(name: String): String = name.lowercase(Locale.ROOT)
 
     /**
-     * Originals live all over a phone (camera roll, chat apps, downloads), so no
-     * folder is preferred. The lowest row id on a volume is the file MediaStore
-     * has known longest.
+     * Deterministic candidate ordering across volumes and MediaStore row ids.
+     * Never used to collapse distinct catalogue rows into [ListedMatch.Found].
      */
-    private val ORIGINAL_FIRST: Comparator<MediaRecord> =
+    private val CANDIDATE_ORDER: Comparator<MediaRecord> =
         compareBy<MediaRecord> { it.volumeName }.thenBy { it.id }
 }

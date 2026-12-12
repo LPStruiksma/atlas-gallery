@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 1080 2340"><title>SEARCH-START Person facet selected and keyboard dismissed, synthetic design only</title><rect width="1080" height="2340" fill="#FFFFFF"/>
+<defs><clipPath id="scroll"><rect x="0" y="300" width="1080" height="1735"/></clipPath></defs>
+<text x="48" y="50" font-family="Funnel Sans, Arial, sans-serif" font-size="36" font-weight="700" fill="#0E1030">9:41</text>
+<text x="850" y="50" font-family="Funnel Sans, Arial, sans-serif" font-size="30" font-weight="400" fill="#0E1030">LTE 83%</text>
+<text x="52" y="204" font-family="Funnel Sans, Arial, sans-serif" font-size="114" font-weight="700" fill="#2639C9">Search</text>
+<text x="52" y="259" font-family="Funnel Sans, Arial, sans-serif" font-size="36" font-weight="400" fill="#5A5F7A">Search photos, people and places</text>
+<g clip-path="url(#scroll)">
+<text x="52" y="425" font-family="Funnel Sans, Arial, sans-serif" font-size="58" font-weight="600" fill="#0E1030">Results</text>
+<rect x="52" y="475" width="315" height="151" rx="68" fill="#2639C9"/>
+<text x="88" y="571" font-family="Funnel Sans, Arial, sans-serif" font-size="47" font-weight="600" fill="#FFFFFF">Ada ×</text>
+<text x="52" y="687" font-family="Funnel Sans, Arial, sans-serif" font-size="42" font-weight="400" fill="#5A5F7A">42 photos</text>
+<rect x="52" y="735" width="304" height="269" rx="16" fill="#76849C"/>
+<rect x="380" y="735" width="304" height="269" rx="16" fill="#879B91"/>
+<rect x="708" y="735" width="304" height="269" rx="16" fill="#9991A6"/>
+<rect x="52" y="1025" width="304" height="269" rx="16" fill="#76849C"/>
+<rect x="380" y="1025" width="304" height="269" rx="16" fill="#879B91"/>
+<rect x="708" y="1025" width="304" height="269" rx="16" fill="#9991A6"/>
+<rect x="52" y="1315" width="304" height="269" rx="16" fill="#76849C"/>
+<rect x="380" y="1315" width="304" height="269" rx="16" fill="#879B91"/>
+<rect x="708" y="1315" width="304" height="269" rx="16" fill="#9991A6"/>
+<rect x="52" y="1605" width="304" height="269" rx="16" fill="#76849C"/>
+<rect x="380" y="1605" width="304" height="269" rx="16" fill="#879B91"/>
+<rect x="708" y="1605" width="304" height="269" rx="16" fill="#9991A6"/>
+</g>
+<rect x="32" y="2050" width="1016" height="140" rx="65" fill="#F2F3F8"/>
+<text x="92" y="2140" font-family="Funnel Sans, Arial, sans-serif" font-size="47" font-weight="400" fill="#5A5F7A">Search</text>
+<rect x="178" y="2202" width="724" height="116" rx="55" fill="#2639C9"/>
+<rect x="196" y="2215" width="229" height="90" rx="41" fill="#FFFFFF"/>
+<text x="228" y="2280" font-family="Funnel Sans, Arial, sans-serif" font-size="36" font-weight="600" fill="#2639C9">Pictures</text>
+<text x="464" y="2280" font-family="Funnel Sans, Arial, sans-serif" font-size="36" font-weight="600" fill="#FFFFFF">Collections</text>
+<circle cx="825" cy="2260" r="48" fill="#FFFFFF"/>
+<text x="804" y="2277" font-family="Funnel Sans, Arial, sans-serif" font-size="45" font-weight="700" fill="#2639C9">S</text>
+<rect x="415" y="2320" width="250" height="10" rx="5" fill="#0E1030"/>
+<path d="M1048 2050h24 M1048 2190h24 M1048 2202h24 M1048 2318h24" stroke="#2639C9" stroke-width="4"/>
+</svg>

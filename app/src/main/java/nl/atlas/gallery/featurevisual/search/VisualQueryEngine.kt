@@ -52,6 +52,13 @@ data class SceneObservedCounts(val faceCount: Int? = null, val personCount: Int?
  */
 class VisualQueryEngine(
     private val source: VisualVectorSource,
+    /**
+     * HIDE-1 (#585): canonical keys of the current persisted Hidden set, read per
+     * scene search. Null means the set is not read yet, so scene ranking publishes
+     * nothing. No production host calls [searchScene] yet; the host that wires it
+     * must pass its live Hidden set here (the default only serves host-less tests).
+     */
+    private val excludedMediaKeys: () -> Set<String>? = { emptySet() },
     private val stillGranted: () -> Boolean = { true }
 ) {
     /**
@@ -150,7 +157,8 @@ class VisualQueryEngine(
         }.iterator()
         val ranked = SceneCandidateRanking.rank(
             embedding, candidates, if (hasCue) SceneCountNegationRerank.TOP_K else limit,
-            stillAuthorized = { !stopped() }, isCancelled = { stopped() }
+            stillAuthorized = { !stopped() }, isCancelled = { stopped() },
+            excludedMediaKeys = excludedMediaKeys()
         )
         if (stopped()) return aborted()
         if (ranked is SceneCandidateRanking.Result.Aborted) {
@@ -187,7 +195,8 @@ class VisualQueryEngine(
                 }
             }.iterator()
             val negative = SceneCandidateRanking.rank(negativeEmbedding, negativeCandidates,
-                stillAuthorized = { !stopped() }, isCancelled = { stopped() })
+                stillAuthorized = { !stopped() }, isCancelled = { stopped() },
+                excludedMediaKeys = excludedMediaKeys())
             if (stopped()) return aborted()
             if (negative is SceneCandidateRanking.Result.Aborted) return SceneSearchResult.Stopped("CANCELLED")
             negative as SceneCandidateRanking.Result.Ranked

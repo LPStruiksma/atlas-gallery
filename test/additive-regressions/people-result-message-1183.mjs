@@ -13,5 +13,5 @@ test('MSG-1: every People document result uses the single expiring host', () => 
   assert.match(block, /Exported \$\{it\.names\} People names and \$\{it\.reviewDecisions\} reviews/);
   assert.match(block, /Names import: \$\{it\.applied\} applied, \$\{it\.skipped\} skipped/);
   for (const copy of ['Couldn’t export People names', 'That file is not a People names backup', 'Couldn’t open the People names backup', 'Couldn’t import People names']) assert.ok(block.includes(copy), copy);
-  assert.equal((source.match(/SelectionResultSnackbarHost\(selectionResults\)/g) || []).length, 1);
+  assert.equal((source.match(/SelectionResultSnackbarHost\(selectionResults,\s*onRetryLocation\s*=\s*\{\s*retryLocationChoice\s*=\s*true\s*\}\)/g) || []).length, 1);
 });

@@ -63,20 +63,20 @@ class CompactHeaderJourneyTest {
         waitFor(hasText("photos & videos", substring = true))
         assertSlimHeader()
 
-        // Sort is one icon; its menu marks the current order and offers Reshuffle for Random.
+        // SORT-UI #1797: the order line's dropdown marks the current key;
+        // Random reads "Shuffled" on the line and reshuffles from there.
         openPopup("atlas-photos-sort", "atlas-media-sort-date_created")
         compose.onNodeWithTag("atlas-media-sort-date_created").assertIsSelected()
         compose.tap(hasTestTag("atlas-media-sort-random"))
-        awaitClosed("atlas-photos-sort-sheet")
+        awaitClosed("atlas-photos-sort-menu")
         // A new order is computed off Main and republishes the Photos header
         // when it lands; a menu opened before that is closed with it. Wait for
         // "Ordering library…" to settle, as a user would see it (#530).
         waitForSortSettled()
         openPopup("atlas-photos-sort", "atlas-media-sort-random")
         compose.onNodeWithTag("atlas-media-sort-random").assertIsSelected()
-        compose.onNodeWithTag("atlas-photos-reshuffle").assertExists()
         compose.tap(hasTestTag("atlas-media-sort-date_created"))
-        awaitClosed("atlas-photos-sort-sheet")
+        awaitClosed("atlas-photos-sort-menu")
         waitForSortSettled()
 
         // Former chip row + settings gear now live in the overflow menu.

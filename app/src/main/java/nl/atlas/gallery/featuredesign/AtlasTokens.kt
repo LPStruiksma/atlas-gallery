@@ -61,6 +61,17 @@ object AtlasTokens {
             val SurfaceHigh = Surface
         }
 
+        /**
+         * EDITORIAL.md (direction C) colours not yet in the Light/Dark roles: the
+         * light paper ground and the rule line. BRAND units fold these into the
+         * roles; until then only Editorial pages (TRIP-ROUTE #1786) use them.
+         */
+        object Editorial {
+            val LightPaper = Color(0xFFFBFBF8)
+            val LightRule = Color(0xFFE3E4EC)
+            val DarkRule = Color(0xFF24263A)
+        }
+
         // Compatibility names kept so feature call sites inherit the Lapis palette
         // without a navigation/component rewrite (those changes belong to BRAND-L4+).
         val Ink = Light.Ink

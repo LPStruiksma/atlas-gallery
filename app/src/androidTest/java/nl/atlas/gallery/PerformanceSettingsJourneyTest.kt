@@ -99,7 +99,9 @@ class PerformanceSettingsJourneyTest {
                         bottom <= viewportBottom + 1f)
                 }
                 if (!populated) {
-                    assertEquals(5 + PerformanceReport.INSTRUMENTED_ACTIONS - 4,
+                    // SWAP-L1 (#1531): the five "Swap person: …" rows follow the actions.
+                    assertEquals(6 + PerformanceReport.INSTRUMENTED_ACTIONS - 4 +
+                        PerformanceAggregates.SWAP_KEYS.size,
                         compose.onAllNodesWithText(PerformanceReport.NO_DATA)
                             .fetchSemanticsNodes().size)
                 }
@@ -107,6 +109,7 @@ class PerformanceSettingsJourneyTest {
                 listOf("viewer_ms", "action_a1_ms", "action_a2_ms", "action_a5_ms", "action_a8_ms").forEach { tag ->
                     compose.onNodeWithTag("atlas-perf-$tag").assertDoesNotExist()
                 }
+                compose.onNodeWithTag("atlas-perf-warm_resume_ms").assertExists()
                 saveUiEvidence("perf-0-overview-$theme-$state.png")
 
                 scrollToTop("atlas-perf-actions-heading")

@@ -152,7 +152,10 @@ class PerfVideo1TimingTest {
             compose.setContent {
                 AtlasGalleryTheme(dark = true) {
                     CompositionLocalProvider(LocalViewerVideoTimingProbe provides probe) {
-                        GalleryViewer(listOf(record), record.uri, onBack = {})
+                        // VIDEO-V2 (#961): the full viewer scrubs through its
+                        // frame strip; the seek bar and its per-gesture
+                        // retriever remain on the standalone VideoPage.
+                        VideoPage(record.uri)
                     }
                 }
             }
@@ -244,7 +247,7 @@ class PerfVideo1TimingTest {
             }
             compose.waitUntil(25_000L) {
                 probe.snapshotLandings().size >= 1 &&
-                    runCatching { compose.onNodeWithTag("atlas-video-seek").assertIsEnabled() }.isSuccess
+                    compose.onAllNodesWithTag("atlas-video-frame-strip").fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(1, probe.playerCreateCount.get())
             assertEquals(0, probe.playerReleaseCount.get())
@@ -258,30 +261,29 @@ class PerfVideo1TimingTest {
             compose.awaitWindowSettled()
             compose.waitUntil(25_000L) {
                 probe.playerCreateCount.get() >= 2 &&
-                    runCatching { compose.onNodeWithTag("atlas-video-seek").assertIsEnabled() }.isSuccess
+                    compose.onAllNodesWithTag("atlas-video-frame-strip").fetchSemanticsNodes().isNotEmpty()
             }
             compose.awaitThat("video stays paused after returning from background") {
                 compose.exists(hasContentDescription("Play video"))
             }
 
-            // Start a seek gesture on video A, wait for a preview frame, then switch to video B
-            // without lifting the seek thumb first (tests mid-seek page change disposal).
-            val seek = compose.onNodeWithTag("atlas-video-seek")
-            seek.performTouchInput {
-                down(Offset(width * 0.20f, height * 0.5f))
-                moveTo(Offset(width * 0.60f, height * 0.5f))
+            // VIDEO-V2 (#961): start a frame-strip drag on video A, then switch
+            // to video B without lifting the finger (mid-scrub page change).
+            val strip = compose.onNodeWithTag("atlas-video-frame-strip")
+            strip.performTouchInput {
+                down(Offset(width * 0.5f, height * 0.6f))
+                moveTo(Offset(width * 0.35f, height * 0.6f))
+                moveTo(Offset(width * 0.25f, height * 0.6f))
             }
-            compose.waitUntil(15_000L) { probe.snapshotSeekSamples().isNotEmpty() }
-            assertEquals(1, probe.retrieverOpenCount.get())
-
             compose.onNodeWithTag("atlas-thumbnail-1").performSemanticsAction(
                 androidx.compose.ui.semantics.SemanticsActions.OnClick
             )
-            compose.waitUntil(15_000L) {
-                probe.retrieverReleaseCount.get() >= probe.retrieverOpenCount.get()
+            compose.waitUntil(25_000L) {
+                compose.onAllNodesWithTag("atlas-video-frame-strip").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.exists(hasContentDescription("Play video"))
             }
-            compose.awaitThat("no stale seek preview leaks onto video B") {
-                !compose.exists(hasTestTag("atlas-video-seek-preview"))
+            compose.awaitThat("video B is not left playing or scrubbing by A's gesture") {
+                compose.exists(hasContentDescription("Play video"))
             }
             // Still reusing the single foreground player across video A -> video B!
             assertEquals(2, probe.playerCreateCount.get())

@@ -71,6 +71,15 @@ An album shows what is here and says what is not: "3 photos are not on this phon
 
 **Where it lives (One Atlas):** Collections, Albums. One Albums home with two sections, Albums and Folders. "Add to album" in the selection bar and the viewer's More menu opens one sheet: albums first (adds, no copy), then "Move to folder" and "Copy to folder". No new top-level place, no new chrome on Pictures. `ONE_ATLAS.md`'s line "Copy to album, Move to album → Add to album, then Copy or Move" is amended in the UI unit ORG-2, with its design brief and preflight.
 
+### Portable `atlas-collections` v1 manifest contract (#1587)
+
+The JSON export is an independently readable interchange file, **not** a snapshot that replaces a local album database. The root has `format: "atlas-collections"`, `version: 1`, `exportedAtMillis`, `collections` and `refs`. A `list` collection has a portable `uid`, `kind: "list"`, `title`, creation/update timestamps, and `items`, each linking a portable reference `uid` by `ref` and `addedAtMillis`. A reference has its portable `uid`, `video`, `volume`, `mediaId`, optional or null `providerVersion`, `relativePath`, `name`, `sizeBytes`, `takenAtMillis`, `takenIsCapture`, `width`, `height` and `durationMillis`. Optional `fingerprint` holds `algorithm`, `view` (`REDACTED` or `ORIGINAL`), `sizeBytes` (the fingerprint's source-byte length), and lowercase 64-character `sha256`. These are file hints, not permission to bind a foreign MediaStore row.
+
+Import is **additive by collection UID and reference UID**: previously stored collections, references and memberships stay intact; importing again does not duplicate memberships. V1 contains no tombstones, deletion synchronization or replacement semantics. If an imported collection UID already exists with a different title, the local title wins; the divergence must be surfaced as a specific conflict reason by the conflict-reporting integration (follow-up serialized after #1585), never silently presented as a successful rename. Every imported ref starts locally unbound; `providerVersion` is only a portable hint, even if it matches the local device. Installation/provider-generation binding provenance is never exported.
+
+Readers ignore unknown object fields. An unknown collection `kind` is skipped as a whole and its kind/index is available through `decodeWithReport`; known collection entries must be structurally valid. An unsupported version, malformed known entry, duplicate reference UID, repeated known collection UID or repeated membership refuses the entire manifest before any ledger mutation. A missing or JSON-null `providerVersion` decodes to Kotlin null. Missing optional `fingerprint` means no byte proof. No v1 version bump is implied.
+
+Canonical, synthetic, independently parseable golden files live in [`test-fixtures/collections-v1/`](../../test-fixtures/collections-v1/). Consumers can use `minimal-v1.json` as a reference without running Atlas or opening its SQLite database. Imports should never be used to delete media or infer that a missing photo is gone.
 ## 4. Identity and reconciliation
 
 A reference attaches to a photo only with one of these proofs, strongest and cheapest first:
@@ -98,6 +107,10 @@ Anything less is reported, never attached: several look-alikes, a weak match on 
 | SD card out, or "selected photos" access | Inaccessible |
 
 Limits stated plainly. The fingerprint samples the file, so it tells photos apart but is not proof against a crafted file, and it never authorizes Trash: Photo DNA's full SHA-256 keeps that job. Android blanks location tags in the bytes of photos Atlas does not own until the media-location permission is held, so each fingerprint records which view it saw and views are never compared. A cloud app that removes a local file and later restores a recompressed one yields a different file; Atlas reports it for a choice.
+
+### List import (`ReferenceListMatcher`)
+
+Name-only list import (`name`, `name<TAB>size`, or `name,size`) matches entries against the catalogue without reading file bytes. Distinct catalogue rows with the same case-insensitive name, byte size, and media kind—including identical-byte copies in different folders—are never coalesced by row order. When more than one distinct row matches without byte proof, `ReferenceListMatcher` reports `ListedMatch.Several` with all matching candidates in deterministic `(volumeName, id)` order so a person can choose or a later byte-proof step can resolve them. Malformed or unknown list entries keep their original diagnostics (`ListedMatch.NotFound`).
 
 ## 5. What shares what
 
@@ -144,6 +157,15 @@ ORG-1 as built (`CollectionsRuntime`):
 Earliest safe vertical slice: ORG-0, then ORG-1 and ORG-2. After ORG-2 the first journey works on the phone: one photo in three albums, no copies, folders untouched.
 
 Rollback: every unit is a plain revert. The ledger file is private and additive; reverting the code leaves it unread, and no photo is ever written.
+
+ORG-2 as built (first part, `featurecollections/AlbumsModel.kt`, `AlbumsUi.kt`, `AlbumActions.kt`):
+
+- Albums home: an Albums section (lists; a New album card when there are none) above a Folders heading over the unchanged folder cards. Albums More starts with New album. Large type (font scale 1.5 and up) drops the home to two columns.
+- Selection: Add to album is the pill's direct action and stays out of More. It opens one sheet: New album, albums most recently used first (Find an album past eight), then Move to folder ("Moves the file") and Copy to folder ("Makes a second file"), which open the existing folder picker.
+- Album page: the normal grid, scoped by membership, with the count in words and "N photos are not on this phone" in the subtitle. More: Select, Rename album, Delete album ("Photos stay on your phone"). Inside an album the pill's direct action is Remove.
+- Every change writes ledger rows only and says so in the one message line, with an exact Undo (Add undoes only what it added; Remove restores the original times; Delete restores the album and its members). No dialog.
+- Proof: the emulator journey asserts the MediaStore row count and total bytes are unchanged after Add, Remove, Undo, Delete and Undo.
+- Still to come in ORG-2b: Add to album in the viewer's More, and "In albums" in Details (both in the viewer, which other open work is changing now).
 
 ## 7. Open owner choices
 

@@ -47,6 +47,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val freeStorageBytes: Long = 0,
     val images: Int = 0,
     val videos: Int = 0,
+    val mediaStoreImages: Int? = null,
+    val mediaStoreVideos: Int? = null,
     val volumes: Int = 0,
     val folders: Int = 0,
     val photoAccess: String = "NONE",
@@ -62,6 +64,8 @@ internal data class AtlasDiagnosticsSnapshot(
     val publicationDurationMs: Long? = null,
     /** #1546: the last long People step, kept across process death. */
     val peopleStep: PeopleStepRecord? = null,
+    /** SWAP-L1 (#1531): Swap person step timings by [PerformanceAggregates.SWAP_KEYS] key. */
+    val swapTimings: Map<String, PerformanceAggregates.Summary> = emptyMap(),
     val visualOptIn: Boolean? = null,
     val visualDone: Int? = null,
     val visualTotal: Int? = null,
@@ -90,6 +94,8 @@ private val ACCESS = setOf("NONE", "FULL", "SELECTED", "PARTIAL")
 private val OUTCOMES = setOf("SUCCESS", "FAILED", "SNAPSHOT_CHANGED", "OUT_OF_MEMORY",
     "CANCELLED", "SUPERSEDED", "PROVIDER_ERROR", "PERMISSION_DENIED")
 private val STATES = setOf("ENQUEUED", "RUNNING", "SUCCEEDED", "FAILED", "BLOCKED", "CANCELLED")
+private val CRASH_TIME = Regex("(?m)^Time: (\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z)$")
+private val CRASH_VERSION = Regex("(?m)^Version: ([A-Za-z0-9_.-]{1,64})$")
 private val CRASH_EXCEPTION = Regex(
     "(?m)^Exception: (java\\.lang\\.(?:OutOfMemoryError|IllegalStateException|" +
         "IllegalArgumentException|NullPointerException|RuntimeException|" +
@@ -156,6 +162,14 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("Free storage bytes", count(s.freeStorageBytes))
     line("Images", count(s.images))
     line("Videos", count(s.videos))
+    line("Published library items", count(s.images.toLong() + s.videos))
+    line("MediaStore images", count(s.mediaStoreImages))
+    line("MediaStore videos", count(s.mediaStoreVideos))
+    line("MediaStore items", if (s.mediaStoreImages != null && s.mediaStoreVideos != null)
+        count(s.mediaStoreImages.toLong() + s.mediaStoreVideos) else "unavailable")
+    line("Library minus MediaStore", if (s.mediaStoreImages != null && s.mediaStoreVideos != null)
+        (s.images.toLong() + s.videos - s.mediaStoreImages - s.mediaStoreVideos).toString()
+        else "unavailable")
     line("Volumes", count(s.volumes))
     line("Folders", count(s.folders))
     line("Photo access", code(s.photoAccess, ACCESS))
@@ -175,6 +189,12 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     line("People last step epoch ms", count(s.peopleStep?.atMs))
     line("People last step duration ms", count(s.peopleStep?.durationMs))
     line("People last step failure", stepFailure(s.peopleStep?.failure))
+    // SWAP-L1 (#1531): p50 / p90 / max in ms, then the sample count; numbers only.
+    for (key in PerformanceAggregates.SWAP_KEYS) {
+        val t = s.swapTimings[key]
+        line("Swap person $key", if (t == null || t.count == 0) "no samples"
+            else "p50 ${count(t.p50)} · p90 ${count(t.p90)} · max ${count(t.max)} · ${t.count} samples")
+    }
     line("Visual opted in", yesNo(s.visualOptIn))
     line("Visual done", count(s.visualDone))
     line("Visual total", count(s.visualTotal))
@@ -200,6 +220,11 @@ internal fun formatAtlasDiagnostics(s: AtlasDiagnosticsSnapshot): String = build
     // Never copy the stored report verbatim. Even a corrupted/app-modified file
     // cannot smuggle its free-text message into an export.
     line("Last crash recorded", yesNo(s.lastCrash != null))
+    // Historical crash metadata must not be mistaken for this build's failure.
+    line("Crash time", s.lastCrash?.let { CRASH_TIME.find(it)?.groupValues?.get(1) }
+        ?: "unavailable")
+    line("Crash version", s.lastCrash?.let { CRASH_VERSION.find(it)?.groupValues?.get(1) }
+        ?.takeIf(VERSION::matches) ?: "unavailable")
     line("Crash exception", s.lastCrash?.let { CRASH_EXCEPTION.find(it)?.groupValues?.get(1) }
         ?: "unavailable")
     for (exit in s.exits.takeLast(5)) {

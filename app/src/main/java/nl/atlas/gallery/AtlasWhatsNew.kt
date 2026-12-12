@@ -135,7 +135,8 @@ internal fun AtlasWhatsNewScreen(
             }
             Spacer(Modifier.width(4.dp))
             Text("What's new", Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge, maxLines = 1,
+                style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
         }
         val releases = changelog?.releases.orEmpty()
@@ -175,7 +176,8 @@ private fun WhatsNewRelease(release: AtlasChangelog.Release, installed: Boolean)
                     Spacer(Modifier.width(10.dp))
                 }
                 Text("Version ${release.version}", Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge)
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary)
             }
             whatsNewSubline(release)?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium,
@@ -183,7 +185,7 @@ private fun WhatsNewRelease(release: AtlasChangelog.Release, installed: Boolean)
             }
         }
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)

@@ -59,7 +59,17 @@ internal object PerformanceReport {
         val tag = "atlas-perf-$key"
         if (number > INSTRUMENTED_ACTIONS) Row(tag, label, NOT_MEASURED, false)
         else metric(p, key, label, ::ms).copy(tag = tag)
-    }
+    } + metric(p, "warm_resume_ms", "Resume to photos", ::ms)
+
+    /** SWAP-L1 (#1531): "Swap person: …" rows, in flow order; keys from [PerformanceAggregates.SWAP_KEYS]. */
+    val swapLabels = listOf(
+        "Swap person: list people", "Swap person: get the person's photos",
+        "Swap person: find the face", "Swap person: first version",
+        "Swap person: each later version"
+    )
+
+    fun swap(p: PerformanceAggregates): List<Row> =
+        PerformanceAggregates.SWAP_KEYS.zip(swapLabels) { key, label -> metric(p, key, label, ::ms) }
 
     private fun metric(
         p: PerformanceAggregates, key: String, label: String, unit: (Double) -> String

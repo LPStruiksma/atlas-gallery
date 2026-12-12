@@ -34,6 +34,29 @@ class AtlasDiagnosticsReportTest {
         assertEquals(1, text.lines().count { it.startsWith("Log: ATLAS_") })
     }
 
+    @Test fun historicalCrashTimeAndVersionAreNotReportedAsCurrent() {
+        val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            version = "0.15.0",
+            lastCrash = "ATLAS last crash\nTime: 2026-11-22T10:10:07.560Z\n" +
+                "Version: 0.9.2\nException: java.lang.OutOfMemoryError\n"
+        ))
+        assertTrue(text.contains("Version: 0.15.0"))
+        assertTrue(text.contains("Crash time: 2026-11-22T10:10:07.560Z"))
+        assertTrue(text.contains("Crash version: 0.9.2"))
+        assertTrue(text.contains("Crash exception: java.lang.OutOfMemoryError"))
+    }
+
+    @Test fun invalidCrashMetadataIsNotExported() {
+        val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            lastCrash = "Time: 2026-11-22T10:10:07.560Z /private/path\n" +
+                "Version: 0.9.2 content://private\nException: OtherThrowable"
+        ))
+        assertTrue(text.contains("Crash time: unavailable"))
+        assertTrue(text.contains("Crash version: unavailable"))
+        assertFalse(text.contains("/private/path"))
+        assertFalse(text.contains("content://private"))
+    }
+
     @Test fun countersAreBoundedAndLogIsStrictlyAllowListed() {
         val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
             images = 12, videos = 3, volumes = 2, folders = 6,
@@ -91,6 +114,20 @@ class AtlasDiagnosticsReportTest {
         assertTrue(text.contains("People clusters: unavailable"))
         assertTrue(text.contains("Background visual: unavailable"))
     }
+    @Test fun freshnessDiagnosticsShowBothCountsAndSignedDrift() {
+        val text = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            images = 263_331, videos = 6_695,
+            mediaStoreImages = 264_805, mediaStoreVideos = 6_695
+        ))
+        assertTrue(text.contains("Published library items: 270026"))
+        assertTrue(text.contains("MediaStore items: 271500"))
+        assertTrue(text.contains("Library minus MediaStore: -1474"))
+        val unavailable = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(
+            images = 3, videos = 2))
+        assertTrue(unavailable.contains("MediaStore items: unavailable"))
+        assertTrue(unavailable.contains("Library minus MediaStore: unavailable"))
+    }
+
 
     /** #1546: which long People step a kill cut off, with the raw failure. */
     @Test fun peopleLastStepIsReportedWithItsRawFailure() {
@@ -130,5 +167,14 @@ class AtlasDiagnosticsReportTest {
         assertEquals("java.lang.IllegalStateException: Face catalogue permission or " +
             "provider revision changed", stepFailure(PeopleStepRecord.failureOf(
                 IllegalStateException("Face catalogue permission or provider revision changed"))))
+    }
+
+    @Test fun swapPersonTimingsAreNumbersOnly() {
+        // SWAP-L1 (#1531): every Swap step has a line; numbers and sample counts only.
+        val report = formatAtlasDiagnostics(AtlasDiagnosticsSnapshot(swapTimings = mapOf(
+            "swap_refs_ms" to PerformanceAggregates.Summary(3, 1200.0, 2400.0, 2500.0, 2600.0))))
+        assertTrue(report, report.contains("Swap person swap_refs_ms: p50 1200 · p90 2400 · max 2600 · 3 samples\n"))
+        assertTrue(report, report.contains("Swap person swap_target_ms: no samples\n"))
+        PerformanceAggregates.SWAP_KEYS.forEach { assertTrue(it, report.contains("Swap person $it: ")) }
     }
 }

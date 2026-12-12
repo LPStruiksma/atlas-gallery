@@ -50,6 +50,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -127,13 +128,19 @@ internal data class AiEditExtras(
     val recentPrompts: List<String> = emptyList(),
     /** A copy was published in this screen session and may still be undone (AIE-21 E). */
     val canUndo: Boolean = false,
-    val undoing: Boolean = false
+    val undoing: Boolean = false,
+    val improveEnabled: Boolean = false,
+    val improveState: PromptImproveUi = PromptImproveUi.Idle
 )
 
 /** User actions of the stateless body. */
 internal class AiEditActions(
     val onBack: () -> Unit = {},
     val onPromptChanged: (String) -> Unit = {},
+    val onImproveToggle: (Boolean) -> Unit = {},
+    val onUseImproved: () -> Unit = {},
+    val onEditImproved: () -> Unit = {},
+    val onUseMine: () -> Unit = {},
     val onGenerate: () -> Unit = {},
     val onCancel: () -> Unit = {},
     val onAccept: () -> Unit = {},
@@ -218,7 +225,8 @@ internal fun AiEditScreen(
     AiEditScreenContent(
         state = vm.ui,
         extras = AiEditExtras(vm.services, vm.costLine, vm.sizeNotice, vm.gate, !hintSeen, vm.toast, recentPrompts,
-            canUndo = vm.lastSave != null, undoing = vm.undoing),
+            canUndo = vm.lastSave != null, undoing = vm.undoing,
+            improveEnabled = vm.improveEnabled, improveState = vm.improveState),
         refineSourceUri = refineUri,
         viewer = viewer,
         originalUri = sourceUri,
@@ -227,6 +235,10 @@ internal fun AiEditScreen(
         actions = AiEditActions(
             onBack = ::back,
             onPromptChanged = vm::promptChanged,
+            onImproveToggle = vm::togglePromptImprovement,
+            onUseImproved = vm::useImprovedPrompt,
+            onEditImproved = vm::editImprovedPrompt,
+            onUseMine = vm::useOriginalPrompt,
             onGenerate = vm::requestGenerate,
             onCancel = vm::cancel,
             onAccept = { vm.accept(app, sourceUri, store, onRefresh, onSaved) },
@@ -442,6 +454,50 @@ internal fun AiEditScreenContent(
                 }
             }
             Spacer(Modifier.size(8.dp))
+            if (!noService && composingPhase && !imeOpen) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                    .testTag("atlas-ai-edit-improve-row"),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Improve my prompt", style = Secondary, color = AiEditColors.Ink,
+                        modifier = Modifier.weight(1f))
+                    Switch(checked = extras.improveEnabled, onCheckedChange = actions.onImproveToggle,
+                        modifier = Modifier.testTag("atlas-ai-edit-improve-switch"))
+                }
+                Text("Sends only your prompt text to Gemini for a metered rewrite.",
+                    style = Secondary, color = AiEditColors.InkSecondary,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                        .testTag("atlas-ai-edit-improve-disclosure"))
+            }
+            if (!noService && extras.improveState !is PromptImproveUi.Idle) {
+                val improving = extras.improveState
+                Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                    .clip(RoundedCornerShape(24.dp)).background(AiEditColors.Slab)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag("atlas-ai-edit-improve-preview")) {
+                    when (improving) {
+                        PromptImproveUi.Working -> Text("Improving prompt…", style = Body,
+                            color = AiEditColors.OnBrand,
+                            modifier = Modifier.testTag("atlas-ai-edit-improve-working"))
+                        is PromptImproveUi.Preview -> {
+                            Text("Suggested prompt", style = Nav, color = AiEditColors.OnBrand)
+                            Text(improving.rewritten, style = Body, color = AiEditColors.OnBrand,
+                                modifier = Modifier.testTag("atlas-ai-edit-rewritten"))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                SecondaryPill("Use mine", "atlas-ai-edit-use-mine", onClick = actions.onUseMine)
+                                SecondaryPill("Edit", "atlas-ai-edit-edit-improved", onClick = actions.onEditImproved)
+                                PrimaryPill("Use", "atlas-ai-edit-use-improved", onClick = actions.onUseImproved)
+                            }
+                        }
+                        is PromptImproveUi.Error -> {
+                            Text("Couldn't improve prompt", style = Nav, color = AiEditColors.OnBrand)
+                            Text(improving.rawReason, style = Secondary, color = AiEditColors.OnBrandSecondary,
+                                modifier = Modifier.testTag("atlas-ai-edit-improve-error"))
+                            PrimaryPill("Use mine", "atlas-ai-edit-use-mine", onClick = actions.onUseMine)
+                        }
+                        PromptImproveUi.Idle -> Unit
+                    }
+                }
+            }
             Slab {
                 when {
                     noService -> {
@@ -450,6 +506,15 @@ internal fun AiEditScreenContent(
                             Text(AiEditStateCopy.NO_SERVICE_DETAIL, style = Secondary, color = AiEditColors.OnBrandSecondary)
                         }
                         PrimaryPill("Connect a service", "atlas-ai-edit-connect", onClick = actions.onConnect)
+                    }
+                    extras.improveState is PromptImproveUi.Working -> {
+                        HeldSphereArc(null, false, Modifier.size(48.dp))
+                        Text("Improving prompt…", style = Body, color = AiEditColors.OnBrand,
+                            modifier = Modifier.weight(1f))
+                    }
+                    extras.improveState is PromptImproveUi.Preview || extras.improveState is PromptImproveUi.Error -> {
+                        Text("Choose a prompt above", style = Body, color = AiEditColors.OnBrand,
+                            modifier = Modifier.weight(1f))
                     }
                     state.phase == AiEditPhase.Generating -> {
                         HeldSphereArc(state.progress, state.determinate, Modifier.size(48.dp))
