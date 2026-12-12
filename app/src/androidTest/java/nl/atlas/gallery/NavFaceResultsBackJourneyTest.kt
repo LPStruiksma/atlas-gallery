@@ -154,11 +154,18 @@ abstract class NavFaceResultsBackJourney {
         shown("face results grid", hasTestTag("atlas-face-results-grid"))
         shown("person album entry", hasTestTag("atlas-face-results-album"))
 
-        // Force a nonzero scroll position before navigating away.
+        // Verify that the synthetic result set really supports nonzero scrolling.
         compose.onNodeWithTag("atlas-face-results-grid").performScrollToIndex(5)
         compose.waitForIdle()
+        val scrolled = gridScrollAnchor()
+        check(scrolled > 0) { "Face-results grid did not scroll: anchor=$scrolled" }
+
+        // The album action is the first grid item. Scroll it into view before
+        // navigating: a nonzero offset leaves it outside the viewport.
+        compose.onNodeWithTag("atlas-face-results-grid")
+            .performScrollToNode(hasTestTag("atlas-face-results-album"))
+        compose.waitForIdle()
         val beforePerson = gridScrollAnchor()
-        check(beforePerson > 0) { "Face-results grid did not scroll: anchor=$beforePerson" }
         saveUiEvidence("nav-1884-face-results-before-person.png")
         compose.tap(hasTestTag("atlas-face-results-album"))
         shown("confirmed person page", hasText(PERSON_NAME))
@@ -172,10 +179,13 @@ abstract class NavFaceResultsBackJourney {
         }
         saveUiEvidence("nav-1884-face-results-after-person-back.png")
 
-        compose.onNodeWithTag("atlas-face-results-grid").performScrollToNode(hasTestTag("atlas-face-result-3"))
+        // Navigate to a tile farther down: this Back comparison must preserve
+        // a genuinely nonzero position rather than only the top-of-grid state.
+        compose.onNodeWithTag("atlas-face-results-grid").performScrollToIndex(12)
+        compose.waitForIdle()
         val beforePhoto = gridScrollAnchor()
         check(beforePhoto > 0) { "Photo navigation began at zero face-results scroll" }
-        compose.tap(hasTestTag("atlas-face-result-3"))
+        compose.tap(hasTestTag("atlas-face-result-12"))
         shown("photo from restored results", hasTestTag("atlas-viewer"))
         saveUiEvidence("nav-1884-face-results-photo.png")
         systemBack()
