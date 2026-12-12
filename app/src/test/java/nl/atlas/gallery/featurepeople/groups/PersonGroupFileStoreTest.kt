@@ -134,4 +134,29 @@ class PersonGroupFileStoreTest {
             }
         }
     }
+
+    @Test fun equivalentGroupSpellingsCannotBePersistedAsUnreadableSnapshot() {
+        val directory = Files.createTempDirectory("atlas-groups").toFile()
+        try {
+            val file = directory.resolve("groups.txt")
+            val store = PersonGroupFileStore(file)
+            val committed = PersonGroupState(mapOf(
+                "person" to PersonGroups(groups = setOf("University"))))
+            store.write(committed)
+            val bytesBefore = Files.readAllBytes(file.toPath())
+
+            val conflicting = PersonGroupState(mapOf(
+                "person" to PersonGroups(groups = setOf("University", "university"))))
+            try {
+                store.write(conflicting)
+                fail("A snapshot whose normalized labels collide cannot be persisted")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message!!.contains("Duplicate normalized group label"))
+            }
+            assertArrayEquals(bytesBefore, Files.readAllBytes(file.toPath()))
+            assertEquals(committed, store.read())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
 }
