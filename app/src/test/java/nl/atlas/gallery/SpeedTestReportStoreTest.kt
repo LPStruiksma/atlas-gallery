@@ -3,6 +3,7 @@ package nl.atlas.gallery
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class SpeedTestReportStoreTest {
@@ -16,6 +17,39 @@ class SpeedTestReportStoreTest {
             val saved = requireNotNull(SpeedTestReportStore.inDirectory(directory).read())
             assertEquals(1790000000000L, saved.completedAtMs)
             assertEquals(report, saved.report)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun failedReplacementDoesNotEraseLastCompletedReport() {
+        val directory = Files.createTempDirectory("atlas-speed-report-failed-write").toFile()
+        try {
+            val store = SpeedTestReportStore.inDirectory(directory)
+            store.write("Previous completed report", 1790000000000L)
+            val pending = directory.resolve("last-speed-test.pending")
+            check(pending.mkdir())
+            try {
+                assertThrows(java.io.FileNotFoundException::class.java) {
+                    store.write("Uncommitted replacement", 1790000001000L)
+                }
+                assertEquals("Previous completed report", requireNotNull(store.read()).report)
+                assertEquals(1790000000000L, requireNotNull(store.read()).completedAtMs)
+            } finally {
+                pending.delete()
+            }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun invalidTimestampIsNotPresentedAsCompletedReport() {
+        val directory = Files.createTempDirectory("atlas-speed-report-corrupt").toFile()
+        try {
+            directory.resolve("last-speed-test.txt").writeText("invalid timestamp\\npartial report")
+            val store = SpeedTestReportStore.inDirectory(directory)
+            val error = assertThrows(java.io.IOException::class.java) { store.read() }
+            assertEquals("Completed speed-test report has invalid timestamp", error.message)
         } finally {
             directory.deleteRecursively()
         }
