@@ -2090,6 +2090,16 @@ private fun ViewerVideoPage(
             videoSettled = true
         }
     }
+    // FLOW-6: retain the *same* decoded poster composition when replacing
+    // the still page with VideoPage. Creating a second MediaPreview during
+    // player mount briefly drops its image even with the same cache key;
+    // movable content carries its painter and pixels across the handoff.
+    val sharedPoster = remember(media.uri) {
+        movableContentOf {
+            MediaPreview(media, Modifier.fillMaxSize().clearAndSetSemantics {},
+                ContentScale.Fit, 700)
+        }
+    }
     // TalkBack gets a surface action to reveal gallery chrome; the player
     // itself has no native controller children to intercept playback focus.
     Box(Modifier.fillMaxSize().testTag("atlas-video-surface")
@@ -2112,11 +2122,8 @@ private fun ViewerVideoPage(
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-player")) {
                 VideoPage(media.uri, resumePositionMs, onSavePosition, onLivePosition,
                     chromeVisible = chromeVisible, onToggleChrome = onSurfaceTap,
-                    // Same 700px request as the poster below: a memory-cache hit.
-                    poster = {
-                        MediaPreview(media, Modifier.fillMaxSize().clearAndSetSemantics {},
-                            ContentScale.Fit, 700)
-                    },
+                    // Preserve the already-painted poster through the mount.
+                    poster = { sharedPoster() },
                     playerHost = playerHost,
                     scrubBridge = scrubBridge,
                     onSaveFrame = onSaveFrame)
@@ -2124,8 +2131,7 @@ private fun ViewerVideoPage(
         } else {
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-poster"),
                 contentAlignment = Alignment.Center) {
-                MediaPreview(media, Modifier.fillMaxSize().clearAndSetSemantics {},
-                    ContentScale.Fit, 700)
+                sharedPoster()
                 Icon(Icons.Filled.PlayArrow, null, Modifier.size(72.dp),
                     tint = Color.White)
             }
