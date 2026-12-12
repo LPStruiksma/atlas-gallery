@@ -46,7 +46,7 @@ class SpeedTestReportStoreTest {
     @Test fun invalidTimestampIsNotPresentedAsCompletedReport() {
         val directory = Files.createTempDirectory("atlas-speed-report-corrupt").toFile()
         try {
-            directory.resolve("last-speed-test.txt").writeText("invalid timestamp\\npartial report")
+            directory.resolve("last-speed-test.txt").writeText("invalid timestamp\npartial report")
             val store = SpeedTestReportStore.inDirectory(directory)
             val error = assertThrows(java.io.IOException::class.java) { store.read() }
             assertEquals("Completed speed-test report has invalid timestamp", error.message)
