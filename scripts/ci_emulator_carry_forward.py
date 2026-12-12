@@ -49,6 +49,8 @@ def classify(parent: str, head: str) -> tuple[bool, list[str], str]:
     if len(entries) % 2 or any(not item for item in entries):
         return False, paths, f"full suite: malformed changed statuses: {status.stdout!r}"
     status_paths = entries[1::2]
+    if len(status_paths) != len(set(status_paths)):
+        return False, paths, f"full suite: duplicate changed status paths: {status_paths!r}"
     if len(status_paths) != len(paths) or set(status_paths) != set(paths):
         return False, paths, (
             f"full suite: changed status paths mismatch: "
