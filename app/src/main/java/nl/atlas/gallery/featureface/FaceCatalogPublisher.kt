@@ -91,7 +91,11 @@ class FaceCatalogPublisher(
                     continue
                 }
                 taken[batch.size] = row.takenAtMillis
-                batch.add(IndexedMedia(key.canonicalMediaKey, key.sourceRevision))
+                batch.add(IndexedMedia(key.canonicalMediaKey, key.sourceRevision,
+                    if (row.isVideo) null else FaceMediaSourceKey.photoContentSignature(
+                        row.providerVersion, row.generationModified, row.sizeBytes,
+                        row.modifiedAtSeconds, row.editorRevision, row.widthPixels,
+                        row.heightPixels, row.orientationDegrees)))
                 stagedRows++
                 if (batch.size == batchSize) {
                     checkScope(permissionEpoch)

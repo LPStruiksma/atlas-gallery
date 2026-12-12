@@ -776,11 +776,22 @@ class PeopleDiscoveryHostTest {
         restarted.pause()
         assertEquals(PeopleOptIn(paused = true), memory.kept)
 
-        // Every photo edited: a real prune, so names wait for a rescan.
+        // #1765: every photo favourited or renamed only moves MediaStore's
+        // generation, so the names stay and nothing is scanned again.
+        store.close()
+        val favourited = host(optIn = memory)
+        favourited.onGalleryPublication("gallery-r") {
+            inventory.map { it.copy(generationModified = it.generationModified + 1) }
+        }
+        assertEquals("Synthetic Ada",
+            favourited.status("gallery-r").people?.people?.get(person)?.name)
+        assertEquals("nothing decoded again", scanned, decoded.get())
+
+        // Every photo edited (a content field changes): a real prune, so names wait for a rescan.
         store.close()
         val edited = host(optIn = memory)
         edited.onGalleryPublication("gallery-r") {
-            inventory.map { it.copy(generationModified = it.generationModified + 1) }
+            inventory.map { it.copy(sizeBytes = it.sizeBytes + 1) }
         }
         assertNotNull("pause kept: still opted in", edited.displayEpoch("gallery-r"))
         assertNull(edited.status("gallery-r").people)
