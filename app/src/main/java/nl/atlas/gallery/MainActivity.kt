@@ -2802,6 +2802,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     viewerUri = null
                     viewerItems = null
                     detailsLayers = emptyList()
+                    nestedDetailsOpen = emptyMap()
                     vm.rotation.clearDetailsLayers()
                     viewerDetailsOpen = false
                     closeDeclutter()
@@ -3500,6 +3501,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         viewerUri = null
         detailsLayers = emptyList()
+        nestedDetailsOpen = emptyMap()
         vm.rotation.clearDetailsLayers()
         viewerDetailsOpen = false
         viewerItems = null
@@ -5147,6 +5149,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             if (!authorized) {
                 LaunchedEffect(layers, grants) {
                     detailsLayers = emptyList()
+                    nestedDetailsOpen = emptyMap()
                     vm.rotation.clearDetailsLayers()
                 }
             } else {
