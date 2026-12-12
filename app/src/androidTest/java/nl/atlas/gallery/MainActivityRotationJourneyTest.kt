@@ -137,28 +137,28 @@ class MainActivityRotationJourneyTest {
             compose.exists(hasTestTag("atlas-details-layer-photo"))
         }
 
-        fun back() {
-            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            compose.waitForIdle()
-        }
-        back()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
         compose.awaitThat("Back reveals folder", timeoutMs = 30_000L) {
             !compose.exists(hasTestTag("atlas-details-layer-photo")) &&
                 compose.exists(hasTestTag("atlas-details-folder-album"))
         }
-        back()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
         compose.awaitThat("Back reveals original Details", timeoutMs = 30_000L) {
             !compose.exists(hasTestTag("atlas-details-folder-album")) &&
                 compose.exists(hasTestTag("atlas-viewer-details"))
         }
         assertEquals("Details is on original photo", original, settledPhotoName())
-        back()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
         compose.awaitThat("Back closes Details only", timeoutMs = 30_000L) {
             !compose.exists(hasTestTag("atlas-viewer-details")) &&
                 compose.exists(hasTestTag("atlas-viewer"))
         }
         assertEquals("original viewer item remains", original, settledPhotoName())
-        back()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
         compose.awaitThat("Back reaches grid", timeoutMs = 30_000L) {
             !compose.exists(hasTestTag("atlas-viewer")) &&
                 compose.exists(hasTestTag("atlas-nav-photos"))
