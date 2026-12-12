@@ -65,4 +65,25 @@ class PersonGroupFileStoreTest {
             }
         }
     }
+
+    @Test fun invalidPersistedRelationshipAndGroupLabelsFailWithoutPartialRestore() {
+        val valid = PersonGroupCodec.encode(PersonGroupState(mapOf(
+            "key" to PersonGroups("Friend", setOf("Family")))))
+        val fields = valid.lines()[1].split('\t')
+        fun token(value: String): String = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(value.toByteArray(Charsets.UTF_8))
+        val invalidLines = listOf(
+            fields.toMutableList().apply { set(1, token("")) }.joinToString("\t"),
+            fields.toMutableList().apply { set(3, token("bad\nlabel")) }.joinToString("\t"),
+            fields.toMutableList().apply { set(3, token("x".repeat(161))) }.joinToString("\t")
+        )
+        for (line in invalidLines) {
+            try {
+                PersonGroupCodec.decode("atlas-person-groups-v1\n$line\n")
+                fail("Invalid persisted membership label was accepted")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message!!.isNotBlank())
+            }
+        }
+    }
 }
