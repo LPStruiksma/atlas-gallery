@@ -90,7 +90,10 @@ internal object SpeedTestSession {
                         completedAtMs = completed)
                 }
             } catch (cancelled: CancellationException) {
-                _state.value = State()
+                // Cancellation is not a successful completion. Keep the actual
+                // cancellation reason visible rather than silently resetting
+                // the row to idle.
+                _state.value = State(failed = cancelled.stackTraceToString())
                 throw cancelled
             } catch (e: Exception) {
                 // Raw reason, shown on screen so it can be copied with a screenshot.
