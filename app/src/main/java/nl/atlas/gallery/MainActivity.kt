@@ -4859,9 +4859,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     restoredDetailsOpen = nestedDetailsOpen[detailsLayers.indexOfFirst { it === layer }] == true,
                     onDetailsOpenChanged = { open ->
                         val position = detailsLayers.indexOfFirst { it === layer }
-                        if (position >= 0) nestedDetailsOpen = if (open)
-                            nestedDetailsOpen + (position to true)
-                        else nestedDetailsOpen - position
+                        if (position >= 0) {
+                            nestedDetailsOpen = if (open) nestedDetailsOpen + (position to true)
+                                else nestedDetailsOpen - position
+                        }
                     },
                     onBack = {
                         val last = detailsLayers.lastIndex
@@ -5152,7 +5153,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 // Registered after the viewer below and BEFORE the layers, so
                 // a layer's own Back (a viewer's Details, a person page's
                 // selection) still wins while it is active.
-                BackHandler { detailsLayers = detailsLayers.popDetailsLayer() }
+                BackHandler {
+                    nestedDetailsOpen = nestedDetailsOpen - detailsLayers.lastIndex
+                    detailsLayers = detailsLayers.popDetailsLayer()
+                }
                 val barsDark = layers.detailsBarsDark(phoneDark)
                 layers.forEachIndexed { index, layer ->
                     key(index, layer.stableKey) {
