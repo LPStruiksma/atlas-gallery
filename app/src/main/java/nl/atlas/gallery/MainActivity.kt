@@ -5263,7 +5263,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         },
         bottomBar = {
-            if (!settingsOpen && !statusOpen) {
+            if (!settingsOpen && !statusOpen && !aiEditSettingsOpen) {
             val photosSelection = batchSelection?.takeIf {
                 ((tab == 0 && personFilter == null) ||
                     (personPageOpening != null && selectionPersonOpening == personPageOpening)) &&
