@@ -10,6 +10,7 @@ import android.media.ExifInterface
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.Log
+import android.view.KeyEvent
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -155,7 +156,9 @@ abstract class LivingAlbumsJourneyBase(private val theme: String) {
         compose.waitForNode(hasTestTag("atlas-living-rule-chip") and hasText(year))
         compose.waitForIdle()
         saveUiEvidence("orglive-1788-edit-rules-$theme.png")
-        back()
+        // The sheet is its own dialog window: the activity's back dispatcher
+        // never reaches it (CI run 49015127067), a real Back key does.
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.waitUntil(30_000L) { !compose.exists(hasTestTag("atlas-living-rule-sheet")) }
 
         // Add the old photo by hand from Pictures: it stays in although it does not match.
