@@ -200,6 +200,14 @@ class PersonGroupsTest {
         assertEquals(setOf("Alumni"), PersonGroups(groups = setOf("Alumni")).withGroup("ALUMNI").groups)
     }
 
+    @Test fun undoOfLastMembershipRemovalRestoresPriorValue() {
+        val prior = PersonGroups(relationship = "Friend")
+        val change = PersonGroupState(mapOf("person" to prior))
+            .edit("person", PersonGroups())
+        assertFalse("empty membership should not be stored", "person" in change.after.members)
+        assertEquals(prior, change.undo(change.after).members["person"])
+    }
+
     @Test fun undoOfRelationshipOnlyEditRestoresPreviousMembership() {
         val prior = PersonGroups(relationship = "Friend")
         val change = PersonGroupState(mapOf("person" to prior))
