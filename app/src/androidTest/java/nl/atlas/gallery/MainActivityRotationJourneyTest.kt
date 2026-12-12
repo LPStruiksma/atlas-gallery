@@ -186,7 +186,7 @@ class MainActivityRotationJourneyTest {
         compose.activityRule.scenario.onActivity { activity ->
             val vm = androidx.lifecycle.ViewModelProvider(activity)[GalleryViewModel::class.java]
             val items = vm.publishedInventory.value.items
-            val photo = items.first { it.id == mediaId }
+            val photo = items.first { android.content.ContentUris.parseId(Uri.parse(it.uri)) == mediaId }
             vm.editNav {
                 it.copy(faceOrigin = Same(items to photo.uri),
                     faceStep = nl.atlas.gallery.featuresearch.face.FaceSearchStep.PickFace(
