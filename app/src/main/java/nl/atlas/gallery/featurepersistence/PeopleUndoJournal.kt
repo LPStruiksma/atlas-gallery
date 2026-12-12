@@ -46,7 +46,7 @@ object PeopleUndoJournal {
     fun supported(action: PeopleReviewAction): Boolean = when (action) {
         is PeopleReviewAction.SplitPerson, is PeopleReviewAction.UnassignFace,
         is PeopleReviewAction.SetPersonHidden, is PeopleReviewAction.NameCluster,
-        is PeopleReviewAction.RenamePerson -> true
+        is PeopleReviewAction.RenamePerson, is PeopleReviewAction.MergeGroups -> true
         else -> false // No misleading Undo for a mutation without a proved inverse.
     }
 

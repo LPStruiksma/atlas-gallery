@@ -18,6 +18,13 @@ fun reviewTally(state: PeopleClusterReviewState, action: PeopleReviewAction): Re
             size(action.cluster)?.let { ReviewTally(ReviewTap.NAMED, it) }
         is PeopleReviewAction.AssignCluster ->
             size(action.cluster)?.let { ReviewTally(ReviewTap.ADDED, it) }
+        is PeopleReviewAction.MergeGroups ->
+            ReviewTally(ReviewTap.MERGED, action.sources.sumOf { source ->
+                when (source) {
+                    is PersonPageTarget.Named -> confirmed.values.count { it == source.person }
+                    is PersonPageTarget.Unnamed -> size(source.cluster) ?: 0
+                }
+            })
         is PeopleReviewAction.MergePeople ->
             ReviewTally(ReviewTap.MERGED, confirmed.values.count { it == action.source })
         is PeopleReviewAction.SplitUnknownCluster ->

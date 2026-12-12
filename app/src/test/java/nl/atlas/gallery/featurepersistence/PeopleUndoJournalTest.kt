@@ -114,6 +114,21 @@ class PeopleUndoJournalTest {
         assertEquals(ada, restored.clusters.reviews.confirmed[faceId(2)])
     }
 
+    @Test fun batchMergeInverseIsDurableAcrossColdStateAndRestoresReviewFacts() {
+        val original = people()
+        val unnamed = original.clusters.unknownClusters.single().id
+        val action = PeopleReviewAction.MergeGroups(ada, setOf(
+            PersonPageTarget.Named(bo), PersonPageTarget.Unnamed(unnamed)), "Ada Lovelace")
+        val merged = apply(original, action)
+        assertEquals(setOf(ada), merged.names.keys)
+        assertEquals(8, merged.clusters.reviews.confirmed.size)
+        val restored = inverse(original, action)
+        assertEquals(original.names, restored.names)
+        assertEquals(original.clusters.reviews, restored.clusters.reviews)
+        assertEquals(original.hidden, restored.hidden)
+        assertTrue(restored.clusters.unknownClusters.any { faceId(8) in it.members })
+    }
+
     @Test fun unsupportedCommandsCannotAdvertiseUndo() {
         val original = people()
         val merged = apply(original, PeopleReviewAction.MergePeople(ada, bo))

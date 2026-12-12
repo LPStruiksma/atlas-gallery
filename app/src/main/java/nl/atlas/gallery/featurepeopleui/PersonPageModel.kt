@@ -172,6 +172,7 @@ fun removeAction(
 /** Where the page goes after [action] committed: the surviving person, if it moved. */
 fun targetAfter(target: PersonPageTarget, action: PeopleReviewAction): PersonPageTarget =
     when (action) {
+        is PeopleReviewAction.MergeGroups -> PersonPageTarget.Named(action.survivor)
         is PeopleReviewAction.MergePeople -> PersonPageTarget.Named(action.target)
         is PeopleReviewAction.AssignCluster -> PersonPageTarget.Named(action.person)
         is PeopleReviewAction.NameCluster -> PersonPageTarget.Named(action.person)
