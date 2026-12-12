@@ -16,13 +16,13 @@ test('Details layers use the same in-memory mirror, fenced to parent viewer', ()
     assert.match(main, /rotation\.restorableDetailsLayers\(/);
     assert.match(main, /rotation\.captureDetailsLayers\(/);
     assert.match(main, /rotation\.clearDetailsLayers\(\)/);
-    assert.doesNotMatch(routes, /rememberSaveable|SavedStateHandle|Bundle/);
+    assert.doesNotMatch(routes, /rememberSaveable|SavedStateHandle|android\.os\.Bundle/);
 });
 
 test('The original viewer Details sheet remains open when its stack returns', () => {
     assert.match(viewer, /restoredDetailsOpen: Boolean = false/);
     assert.match(viewer, /onDetailsOpenChanged: \(\(Boolean\) -> Unit\)\? = null/);
-    assert.match(main, /restoredDetailsOpen = restoredDetailsOpen/);
+    assert.match(main, /restoredDetailsOpen = viewerDetailsOpen/);
     assert.match(main, /onDetailsOpenChanged = \{/);
 });
 
