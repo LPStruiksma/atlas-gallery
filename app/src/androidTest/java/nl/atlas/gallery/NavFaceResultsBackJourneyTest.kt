@@ -59,7 +59,7 @@ abstract class NavFaceResultsBackJourney {
     private lateinit var store: FaceIndexStore
     private lateinit var host: PeopleDiscoveryHost
 
-    /** Six cartoon faces of one invented person, dated ahead so they lead Pictures. */
+    /** Twenty-four cartoon photos of one invented person, enough to scroll the results grid. */
     private val fixtures = object : TestRule {
         override fun apply(base: Statement, description: Description): Statement = object : Statement() {
             override fun evaluate() {
@@ -231,8 +231,11 @@ abstract class NavFaceResultsBackJourney {
     private fun insert() {
         val noon = java.time.LocalDate.now().plusDays(4).atTime(12, 0)
             .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        for (i in 1..6) {
-            val spec = SyntheticFace.Spec(480, 480, 0.4f + 0.02f * i, 0.5f, 0.8f + 0.01f * i)
+        for (i in 1..24) {
+            // Reuse the six proven face variations; each photo gets a distinct MediaStore ID.
+            val variant = (i - 1) % 6 + 1
+            val spec = SyntheticFace.Spec(480, 480, 0.4f + 0.02f * variant, 0.5f,
+                0.8f + 0.01f * variant)
             val taken = noon - i * 60_000L
             val name = "IMG_nav1884_person_$i.png"
             val uri = requireNotNull(target.contentResolver.insert(
