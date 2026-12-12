@@ -83,6 +83,8 @@ The wordmark alone uses Funnel Display 800 as specified under Brand.
 
 **Lift:** the picked element rises a hair and the held sphere arrives from below it over **200 ms**. The atlas slides down with the user's finger, and pushes up to close. **Nothing moves on its own.** With the system “remove animations” setting enabled, every transition cuts immediately. Preserve the feature and gesture outcomes; motion must never introduce a blocker.
 
+**Pages (FLOW-7A #1592):** every page the back stack pushes moves the same way. Forward, **300 ms** emphasized (`CubicBezier(0.2, 0, 0, 1)`): the page beneath drifts back 3 % of the width and dims to 60 %, the new page slides in from +10 % while it fades in. Back, **250 ms**, is the exact reverse. A predictive Back gesture shows that reverse under the finger (at 50 %: beneath −1.5 %, 80 %; current +5 %, 50 %); a cancel settles back with nothing changed, a commit finishes the same move and pops once. A slab tap, a tab switch and an edit of the shown page cut. The slab and the photo viewer never take part. Tokens: `AtlasMotion.PAGE_*` and `AtlasMotion.PageEase`; code: `PageMotion.kt`.
+
 ## Order of landing
 
 1. **BRAND-L2:** tokens and bundled Funnel fonts.

@@ -513,16 +513,29 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         navDraft.value?.let { navBase.value.commit(it, navHow.value) } ?: navBase.value
     }
     internal var navRestoreChecked = false
+    /** FLOW-7A (#1592): told just before a write changes the shown page, while it is still drawn. */
+    internal var onNavWillMove: (() -> Unit)? = null
+    private var navMoveNoted = false
+    /** Slab taps so far: a reset cuts instead of animating a pop. */
+    internal var navResets = 0
+    private fun noteNavMove() {
+        if (navMoveNoted) return
+        navMoveNoted = true
+        onNavWillMove?.invoke()
+    }
     private var navHost: Any? = null
     internal fun <T> navField(get: (NavPageState) -> T, set: (NavPageState, T) -> NavPageState) =
         NavField(this, get, set)
     internal fun editNav(change: (NavPageState) -> NavPageState) {
         val from = navDraft.value ?: navBase.value.state
         val to = change(from)
-        if (to != from) navDraft.value = to
+        if (to == from) return
+        if (to.page(true) != from.page(true) || to.level != from.level) noteNavMove()
+        navDraft.value = to
     }
     /** Ends one event's batch of writes: the stack takes what it shows. */
     internal fun settleNav() {
+        navMoveNoted = false
         if (navDraft.value == null && navHow.value == NavCommit.FOLLOW) return
         val shown = navView.value
         Snapshot.withMutableSnapshot {
@@ -535,13 +548,14 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     internal fun popNav(): Boolean {
         settleNav()
         val popped = navBase.value.popped() ?: return false
+        noteNavMove()
         navBase.value = popped
         return true
     }
     /** The writes that follow go to another place: Back comes back here. */
-    internal fun jumpNav() { settleNav(); navHow.value = NavCommit.JUMP; navDraft.value = navBase.value.state }
+    internal fun jumpNav() { settleNav(); noteNavMove(); navHow.value = NavCommit.JUMP; navDraft.value = navBase.value.state }
     /** The writes that follow start over at a slab root. */
-    internal fun resetNav() { settleNav(); navHow.value = NavCommit.RESET; navDraft.value = navBase.value.state }
+    internal fun resetNav() { settleNav(); navResets++; navHow.value = NavCommit.RESET; navDraft.value = navBase.value.state }
     /**
      * A new Activity took over (rotation). What used to live in its
      * `remember` (person filter, face and similar results, a Declutter deck)

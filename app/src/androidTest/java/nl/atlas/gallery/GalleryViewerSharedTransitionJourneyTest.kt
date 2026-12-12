@@ -65,30 +65,36 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 nameOf = { step, taken -> datedFixtureName("F3S", step, taken) }
             ).apply(base, description)
         } else if (description.methodName != "offscreenSettledPhotoReturnsToItsOwnTile") {
-            SyntheticHeaderFixtures(sizes = mixedSizes).apply(base, description)
+            // A Pictures sort left by an earlier class (RandomViewerScrubJourneyTest
+            // leaves Random; PR #1886 run 48764059271 put it in this shard) reorders the
+            // mixed shapes, so the first ratio tile can be square: pin the dated order.
+            datedSort(SyntheticHeaderFixtures(sizes = mixedSizes).apply(base, description))
         } else {
-            object : Statement() {
-                override fun evaluate() {
-                    val context = InstrumentationRegistry.getInstrumentation().targetContext
-                    val prefs = context.getSharedPreferences("atlas_media_sort", Context.MODE_PRIVATE)
-                    val key = prefs.getString("pictures.key", null)
-                    val direction = prefs.getString("pictures.direction", null)
-                    try {
-                        check(prefs.edit().putString("pictures.key", "DATE_CREATED")
-                            .putString("pictures.direction", "DESCENDING").commit())
-                        SyntheticHeaderFixtures(
-                            sizes = List(OFFSCREEN_COUNT) { mixedSizes[it % mixedSizes.size] },
-                            folderOf = { OFFSCREEN_FOLDER },
-                            // The date is also in the name (IMG_yyyyMMdd_HHmmss), so the
-                            // dated order holds when the emulator's scanner drops
-                            // DATE_TAKEN on these PNGs (seen 12-08: all 40 under one day).
-                            nameOf = { step, taken -> datedFixtureName("F3O", step, taken) }
-                        ).apply(base, description).evaluate()
-                    } finally {
-                        check(prefs.edit().putString("pictures.key", key)
-                            .putString("pictures.direction", direction).commit())
-                    }
-                }
+            datedSort(SyntheticHeaderFixtures(
+                sizes = List(OFFSCREEN_COUNT) { mixedSizes[it % mixedSizes.size] },
+                folderOf = { OFFSCREEN_FOLDER },
+                // The date is also in the name (IMG_yyyyMMdd_HHmmss), so the
+                // dated order holds when the emulator's scanner drops
+                // DATE_TAKEN on these PNGs (seen 12-08: all 40 under one day).
+                nameOf = { step, taken -> datedFixtureName("F3O", step, taken) }
+            ).apply(base, description))
+        }
+    }
+
+    /** Runs [inner] with Pictures sorted newest first, then puts the saved sort back. */
+    private fun datedSort(inner: Statement) = object : Statement() {
+        override fun evaluate() {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val prefs = context.getSharedPreferences("atlas_media_sort", Context.MODE_PRIVATE)
+            val key = prefs.getString("pictures.key", null)
+            val direction = prefs.getString("pictures.direction", null)
+            try {
+                check(prefs.edit().putString("pictures.key", "DATE_CREATED")
+                    .putString("pictures.direction", "DESCENDING").commit())
+                inner.evaluate()
+            } finally {
+                check(prefs.edit().putString("pictures.key", key)
+                    .putString("pictures.direction", direction).commit())
             }
         }
     }
