@@ -83,6 +83,36 @@ remain in place. These independently computed diagnostics do not verify Kotlin e
 or a successful benchmark. Only new exact-head hosted JVM CI followed by the disposable
 matched-source carrier can establish acceptance.
 
+### Hosted repaired-algorithm acceptance (2026-12-10; source matched)
+
+[Accepted source-matched evidence](https://github.com/LPStruiksma/atlas-gallery/issues/1466#issuecomment-7608456063) and
+[complete successful Android JVM job log](https://github.com/LPStruiksma/atlas-gallery/actions/runs/48302950127/job/148299791358).
+The **disposable carrier** [#1467](https://github.com/LPStruiksma/atlas-gallery/pull/1467), at
+`8d93acd8c7f64fffde3d3594488bc8141963bbe0`, used the same seven EDIT-6 source,
+test and documentation blobs as implementation head `de736610c14fb6f57295d98235d5d7ca1ec7d7fe`;
+its only carrier-specific addition enabled Gradle benchmark stdout capture. The carrier was **closed
+unmerged**. This run validates the unchanged repaired implementation, not a future modified
+algorithm or the latest `main` integration.
+
+Host: Linux amd64, AMD EPYC 9V45 96-Core Processor, Eclipse Temurin JDK 17.0.21.1+2,
+Gradle 8.13; Kotlin compiler/plugin version 2.4.10 is recorded in this project's build context
+(the hosted job does not independently print its version). The existing
+`AutoBenchmarkTest.benchmarkAt512PixelLongEdge` uses 512×384 synthetic normal/dense images and
+neutral histograms, 20 warm-up iterations and 200 `System.nanoTime` samples per case.
+`:app:testDebugUnitTest` completed and the job ended `BUILD SUCCESSFUL in 5m 53s`.
+
+| Case | Median (ms) | p95 (ms) | Max (ms) | 30 ms p95 |
+| --- | ---: | ---: | ---: | --- |
+| straighten | 2.269742 | 2.461732 | 3.600169 | pass |
+| straighten-dense | 3.733209 | 4.773588 | 7.193788 | pass |
+| tone | 0.023896 | 0.034552 | 0.060601 | pass |
+
+All three measured p95 values meet the 30 ms JVM target; the prior dense baseline miss above
+remains for provenance. This is **hosted synthetic JVM evidence only**; not an emulator, device,
+Samsung S24+ or UI-parity measurement. A new EDIT-6 code change requires new matched-source
+benchmark evidence; a main merge with these seven blobs unchanged does not change this measured
+algorithm, but still requires new exact-head CI.
+
 ## Parity
 
 The [EDIT-0 ledger](PARITY.md) marks Transform/Auto-straighten and Tone/Auto adjust as planned for M2/M3, with Samsung S24+ specifics still needing device observation. This algorithm unit proves neither Samsung UI parity nor render/export integration.
