@@ -260,4 +260,24 @@ class PersonGroupsTest {
 
         assertEquals(newer, change.undo(newer, setOf("person")))
     }
+    @Test fun undoOfLastMembershipRemovalRejectsARevokedIdentityEvenIfValueIsStillPresent() {
+        val prior = PersonGroups(relationship = "Friend")
+        val change = PersonGroupState(mapOf("person" to prior))
+            .edit("person", PersonGroups())
+        // The current group map alone is not proof of a live, authorized
+        // identity: a revoked person may have an old membership snapshot.
+        val current = change.after.copy(members =
+            change.after.members + ("person" to PersonGroups(relationship = "Partner")))
+        assertEquals(current, change.undo(current, emptySet()))
+        assertEquals(current, change.undo(current, setOf("person")))
+    }
+
+    @Test fun undoOfRelationshipEditRequiresCurrentAuthorizedIdentity() {
+        val prior = PersonGroups(relationship = "Friend")
+        val change = PersonGroupState(mapOf("person" to prior))
+            .edit("person", PersonGroups(relationship = "Partner"))
+        assertEquals(change.after, change.undo(change.after, emptySet()))
+        assertEquals(prior, change.undo(change.after, setOf("person")).members["person"])
+    }
+
 }
