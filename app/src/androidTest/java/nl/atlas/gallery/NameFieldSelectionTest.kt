@@ -122,6 +122,50 @@ class NameFieldSelectionTest {
             .assertTextContains("", substring = false)
     }
 
+    @Test fun richPersonNameSelectionAndUnchangedDismiss() {
+        var dismissed = 0
+        var saved = 0
+        compose.setContent {
+            PersonNameDialog(
+                initial = "Åda 🐱",
+                suggestions = { emptyList() },
+                suggestionPortrait = {},
+                onDismiss = { dismissed++ },
+                onSave = { saved++ },
+                sourcePreview = { _ -> },
+                onRetry = {},
+                onQueryChange = {}
+            )
+        }
+        compose.tap(hasTestTag("atlas-person-name-save"))
+        compose.runOnIdle {
+            assertEquals(1, dismissed)
+            assertEquals(0, saved)
+        }
+    }
+
+    @Test fun richPersonDoneSubmitsOnlyOnce() {
+        var saved = 0
+        var name: String? = null
+        compose.setContent {
+            PersonNameDialog(
+                initial = "Åda 🐱",
+                suggestions = { emptyList() },
+                suggestionPortrait = {},
+                onDismiss = {},
+                onSave = { saved++; name = it },
+                sourcePreview = { _ -> }
+            )
+        }
+        compose.typeText(hasTestTag("atlas-person-name-field"), "Bea")
+        compose.onNodeWithTag("atlas-person-name-field").performImeAction()
+        compose.tap(hasTestTag("atlas-person-name-save"))
+        compose.runOnIdle {
+            assertEquals(1, saved)
+            assertEquals("Bea", name)
+        }
+    }
+
     @Test fun personUnchangedSaveDismissesWithoutWrite() {
         var dismissed = 0
         var saved = 0
