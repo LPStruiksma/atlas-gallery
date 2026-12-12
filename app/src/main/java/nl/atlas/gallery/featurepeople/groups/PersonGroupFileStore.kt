@@ -61,6 +61,9 @@ object PersonGroupCodec {
             require(key.isNotBlank() && key.none(Character::isISOControl))
             append(token(key)).append('\t')
             append(membership.relationship?.let(::token) ?: NONE).append('\t')
+            require(membership.groups.map(::groupLabelKey).distinct().size == membership.groups.size) {
+                "Duplicate normalized group label for person key: $key"
+            }
             append(membership.groups.size)
             for (group in membership.groups.sorted()) append('\t').append(token(group))
             append('\n')
