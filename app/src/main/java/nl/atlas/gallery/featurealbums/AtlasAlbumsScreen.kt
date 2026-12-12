@@ -166,7 +166,8 @@ private fun mediaSummary(album: AlbumSummary): String {
             if (album.videoCount == 1) "1 video" else
                 NumberFormat.getIntegerInstance().format(album.videoCount) + " videos")
     }
-    return parts.joinToString(" · ")
+    // #1855: an empty folder says so rather than an empty count ("Trips, ").
+    return parts.joinToString(" · ").ifEmpty { "empty" }
 }
 
 /**
@@ -391,6 +392,8 @@ fun AtlasAlbumsScreen(
     leadingItems: (LazyGridScope.() -> Unit)? = null,
     /** ORG-2: "New album" as an action in the header More (ONE-3: actions only). */
     onNewAlbum: (() -> Unit)? = null,
+    /** #1855: "New folder" (a physical folder, kept while empty) right after New album. */
+    onNewFolder: (() -> Unit)? = null,
     columnsMinSize: Dp = 96.dp
 ) {
     var searchText by remember { mutableStateOf("") }
@@ -406,6 +409,8 @@ fun AtlasAlbumsScreen(
             menuItems = buildList {
                 if (onNewAlbum != null) add(AtlasHeaderMenuItem(
                     "New album", "atlas-albums-menu-new-album", onClick = onNewAlbum))
+                if (onNewFolder != null) add(AtlasHeaderMenuItem(
+                    "New folder", "atlas-albums-menu-new-folder", onClick = onNewFolder))
                 if (onOpenStories != null) add(AtlasHeaderMenuItem(
                     "Stories", "atlas-albums-menu-stories", onClick = onOpenStories))
                 if (onOpenPhotoDna != null) add(AtlasHeaderMenuItem(
