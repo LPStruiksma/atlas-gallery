@@ -679,6 +679,7 @@ class FaceIndexStore(
         createPeopleHomeTables(db)
         createPeopleUndoTable(db)
         createPeopleUndoCoverTable(db)
+        ensurePeopleUndoCoverCount(db)
     }
 
 
