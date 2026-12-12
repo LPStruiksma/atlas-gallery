@@ -10,3 +10,6 @@ motion-tour-open-sort
 motion-tour-settings-back
 motion-tour-video-seek
 motion-tour-story-start
+# REAL-USE-1 (#1925): the Pictures day-rows pinch in and back with window, transition and animator scale 1.
+motion-tour-day-rows-pinch-in
+motion-tour-day-rows-pinch-out

@@ -308,4 +308,43 @@ class TestKitSelfTest {
         compose.advanceVirtualTime(2_000L)
         assertTrue("advancing the virtual clock runs it", fired)
     }
+
+    // REAL-USE-1 (#1925): motion on means all three scales at 1 inside the
+    // block, and every old value back after it, also after a failure.
+    @Test fun realMotionTurnsEveryScaleOnAndPutsItBack() {
+        val before = motionScales()
+        withRealMotion {
+            motionScales().forEach { (name, value) ->
+                assertEquals("$name inside withRealMotion", 1f, value.toFloatOrNull())
+            }
+        }
+        assertEquals("scales after withRealMotion", before, motionScales())
+        expectFailure("inside") { withRealMotion { throw AssertionError("inside") } }
+        assertEquals("scales after a failing block", before, motionScales())
+    }
+
+    // REAL-USE-1 (#1925): a busy library really is busy while the block runs:
+    // MediaStore keeps changing and the People scan and thumbnail warm work
+    // both ran through their real schedulers. After it, no row is left.
+    @Test fun busyLibraryRunsRealWorkDuringTheBlockAndCleansUp() {
+        val folder = "ATLAS-Busy-SelfTest-1925"
+        busyLibrary(items = 40, batch = 10, folder = folder) { busy ->
+            compose.awaitThat(busy, "40 rows written and both works ran", 60_000L) {
+                busy.mediaStoreWrites >= 40 && busy.ran(BusyLibrary.PEOPLE_SCAN) &&
+                    busy.ran(BusyLibrary.THUMBNAIL_WARM)
+            }
+            val written = busy.mediaStoreWrites
+            compose.awaitThat(busy, "the library keeps changing after the inserts", 10_000L) {
+                busy.mediaStoreWrites > written
+            }
+            Log.i(TEST_KIT_LOG_TAG, busy.report())
+        }
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val left = context.contentResolver.query(
+            android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(android.provider.MediaStore.MediaColumns._ID),
+            "${android.provider.MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf("Pictures/$folder/"), null
+        )?.use { it.count } ?: -1
+        assertEquals("busy-library rows left after the block", 0, left)
+    }
 }
