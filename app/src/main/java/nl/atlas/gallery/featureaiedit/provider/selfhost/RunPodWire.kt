@@ -69,6 +69,14 @@ object RunPodWire {
         } catch (_: IllegalArgumentException) { null }
     }
 
+    /** Terminal status mapping stays independent of the worker's error payload. */
+    fun terminalOutcome(status: String?): String? = when (status) {
+        "CANCELLED" -> "cancelled"
+        "TIMED_OUT" -> "timeout"
+        "FAILED" -> "server"
+        else -> null
+    }
+
     fun jobId(response: Map<String, Any?>): String? = SelfHostedWire.safeId(response["id"])
     fun status(response: Map<String, Any?>): String? =
         (response["status"] as? String)?.takeIf {
