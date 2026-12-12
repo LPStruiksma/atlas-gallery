@@ -2252,7 +2252,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // The viewer list and photo "Find this person" started from; Back returns there.
     var faceOrigin by navFlags.faceOrigin
     val faceHostVersion by discoveryHost.changes.collectAsState()
-    val latestFaceMedia = rememberUpdatedState(media)
     // The port and session belong to the retained ViewModel, not a departed Activity.
     // Always read the current Android grant and published source, never its old Compose frame.
     val facePort = remember(vm, discoveryHost) {
@@ -2288,7 +2287,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var similarStep by navFlags.similarStep
     var similarOrigin by navFlags.similarOrigin
     val similarPort = remember(facePort) {
-        AppFindSimilarPort(context, facePort) { faceEpoch -> visualSearchSource(discoveryHost, faceEpoch) }
+        AppFindSimilarPort(context.applicationContext, facePort) { faceEpoch -> visualSearchSource(discoveryHost, faceEpoch) }
     }
     val similarSession = remember(vm, similarPort) {
         vm.rotation.similarSession ?: FindSimilarSession(similarPort, records = { uris ->
@@ -5168,7 +5167,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     if (pendingSimilarReturn != null && similarStep == null) {
         LaunchedEffect(pendingSimilarReturn) {
             similarReturn = null
-            if (pendingSimilarReturn.first === visible)
+            if (galleryAccessCurrent() && readGalleryMediaGrant(context) == grants &&
+                pendingSimilarReturn.first.all { source -> media.any { it.uri == source.uri } } &&
+                pendingSimilarReturn.first.any { it.uri == pendingSimilarReturn.second })
                 openViewer(pendingSimilarReturn.first, pendingSimilarReturn.second)
         }
     }
@@ -5252,7 +5253,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 onClose = {
                     val origin = faceOrigin
                     closeFaceSearch()
-                    if (origin != null && origin.first === visible) openViewer(origin.first, origin.second)
+                    if (origin != null && galleryAccessCurrent() &&
+                readGalleryMediaGrant(context) == grants &&
+                origin.first.all { source -> media.any { it.uri == source.uri } } &&
+                origin.first.any { it.uri == origin.second })
+                openViewer(origin.first, origin.second)
                 },
                 facetPeople = people,
                 onSearchWholeLibrary = { leaveFaceResults(); tab = 3 }
