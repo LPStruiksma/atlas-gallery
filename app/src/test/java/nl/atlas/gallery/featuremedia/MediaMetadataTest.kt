@@ -211,7 +211,7 @@ class MediaMetadataTest {
         ).displayAspectRatioOrNull()!!, 0.0001f)
     }
 
-    @Test fun keyChangesForSameSecondEditsProviderResetAndGrantEpoch() {
+    @Test fun keyChangesForSameSecondEditsAndProviderResetButNotPublication() {
         val photo = synthetic()
         val base = photo.presentationCacheKeyOrNull(400, 18L)!!
         for (changed in listOf(
@@ -225,12 +225,26 @@ class MediaMetadataTest {
             photo.copy(volumeName = "0123-ABCD"),
             photo.copy(isVideo = true)
         )) assertNotEquals(base, changed.presentationCacheKeyOrNull(400, 18L))
-        assertNotEquals(base, photo.presentationCacheKeyOrNull(400, 19L))
+        assertEquals(base, photo.presentationCacheKeyOrNull(400, 19L))
         assertNotEquals(base, photo.presentationCacheKeyOrNull(400, 18L, 1L))
         assertNotEquals(base, photo.presentationCacheKeyOrNull(800, 18L))
         assertNull(photo.copy(providerVersion = null).presentationCacheKeyOrNull(400, 18L))
         assertNull(photo.copy(generationModified = 0L).presentationCacheKeyOrNull(400, 18L))
         assertNull(photo.presentationCacheKeyOrNull(0, 18L))
+    }
+
+    @Test fun unchangedLibraryKeepsThumbnailKeysAcrossPublicationsAndOneItemDelta() {
+        val library = (1L..2_000L).map { id ->
+            synthetic().copy(id = id, uri = "content://media/external_primary/images/media/$id")
+        }
+        val before = library.map { it.presentationCacheKeyOrNull(400, 18L) }
+        assertEquals(before, library.map { it.presentationCacheKeyOrNull(400, 19L) })
+
+        val withOneEdit = library.toMutableList().apply {
+            this[999] = this[999].copy(generationModified = 501L)
+        }
+        val after = withOneEdit.map { it.presentationCacheKeyOrNull(400, 20L) }
+        assertEquals(1, before.indices.count { before[it] != after[it] })
     }
 
     @Test fun keyPrefixIsTheKeyWithoutItsSize() {
@@ -240,7 +254,7 @@ class MediaMetadataTest {
             assertEquals(photo.presentationCacheKeyOrNull(pixels, 18L), prefix + pixels)
         assertEquals(photo.presentationCacheKeyOrNull(400, 18L, 2L),
             photo.presentationCacheKeyPrefixOrNull(18L, 2L) + 400)
-        assertTrue(prefix.endsWith("|18|0|"))
+        assertTrue(prefix.endsWith("|0|"))
         assertNull(photo.copy(providerVersion = null).presentationCacheKeyPrefixOrNull(18L))
         assertNull(photo.copy(generationModified = 0L).presentationCacheKeyPrefixOrNull(18L))
         assertNull(photo.presentationCacheKeyPrefixOrNull(-1L))

@@ -143,7 +143,7 @@ fun main() {
             "invalid provider orientation never fabricates a quarter turn")
     }
     val key = base.presentationCacheKeyOrNull(400, 9)!!
-    verify(key.startsWith("atlas-media-v2|"), "geometry-aware cache namespace")
+    verify(key.startsWith("atlas-media-v3|"), "publication-stable cache namespace")
     verify(key != base.copy(generationModified = 78).presentationCacheKeyOrNull(400, 9),
         "same-second edit revision")
     verify(key != base.copy(widthPixels = 4001).presentationCacheKeyOrNull(400, 9),
@@ -152,7 +152,7 @@ fun main() {
         "same-generation pixel height change invalidates decoded cache")
     verify(key != base.copy(orientationDegrees = 180).presentationCacheKeyOrNull(400, 9),
         "same-generation orientation change invalidates decoded cache")
-    verify(key != base.presentationCacheKeyOrNull(400, 10), "access epoch")
+    verify(key == base.presentationCacheKeyOrNull(400, 10), "publication-stable key")
     verify(base.copy(providerVersion = null).presentationCacheKeyOrNull(400, 9) == null,
         "unknown provider version fails closed")
     verify(canReuseMediaGeneration("ver1", "ver1", 77, 77, true),
