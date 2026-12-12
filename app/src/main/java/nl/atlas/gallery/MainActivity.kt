@@ -4792,8 +4792,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     fun openDetailsLayer(layer: DetailsLayer) {
         if (detailsLayerAllowed()) {
-            nestedDetailsOpen = nestedDetailsOpen.filterKeys { it < detailsLayers.size }
-            detailsLayers = detailsLayers.pushDetailsLayer(layer)
+            val next = detailsLayers.pushDetailsLayer(layer)
+            if (next.size <= detailsLayers.size) nestedDetailsOpen = nestedDetailsOpen.filterKeys { it < next.size }
+            detailsLayers = next
         }
     }
     fun openDetailsFolder(photo: MediaRecord) {
@@ -4855,14 +4856,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     topLabel = if (!layer.sameSpot) null else { photo ->
                         "Same spot" to sameSpotMonthLabel(photo.takenAtMillis)
                     },
-                    restoredDetailsOpen = nestedDetailsOpen[detailsLayers.indexOf(layer)] == true,
+                    restoredDetailsOpen = nestedDetailsOpen[detailsLayers.indexOfFirst { it === layer }] == true,
                     onDetailsOpenChanged = { open ->
-                        val position = detailsLayers.indexOf(layer)
+                        val position = detailsLayers.indexOfFirst { it === layer }
                         if (position >= 0) nestedDetailsOpen = if (open)
                             nestedDetailsOpen + (position to true)
                         else nestedDetailsOpen - position
                     },
-                    onBack = { detailsLayers = detailsLayers.popDetailsLayer() })
+                    onBack = {
+                        val last = detailsLayers.lastIndex
+                        nestedDetailsOpen = nestedDetailsOpen - last
+                        detailsLayers = detailsLayers.popDetailsLayer()
+                    })
             }
             is DetailsLayer.Person -> AtlasPhoneThemeLayer(phoneDark, darkBars = barsDark) {
                 Box(Modifier.fillMaxSize().background(DeepBg)
