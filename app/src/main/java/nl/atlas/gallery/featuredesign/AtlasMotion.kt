@@ -85,6 +85,18 @@ object AtlasMotion {
     /** Rigid large: a sheet or a list re-placing its rows (Atlas choice, below the 350 ms layout settle). */
     const val RIGID_LARGE_MS = 250
 
+    /**
+     * FLOW-6 (#715): a sharper photo layer (the 2400 px base) fading in once
+     * over the opaque preview underneath, with [SineInOut70] (brief: ≤120 ms).
+     */
+    const val IMAGE_ARRIVAL_MS = 120
+
+    /**
+     * FLOW-6 (#715): a video's poster dissolving over its first live frame
+     * (VIEW:V17; Samsung's 200 ms viewer length, brief cap 350 ms), [SineInOut70].
+     */
+    const val VIDEO_FIRST_FRAME_MS = 200
+
     /** Quick fade in (brief: ≤150 ms). */
     const val QUICK_IN_MS = 150
 
@@ -177,6 +189,22 @@ object AtlasMotion {
             else -> zoom
         }
     }
+
+    /**
+     * FLOW-7A (#1592): page push and pop. A deeper page slides in from the
+     * right (10 % of the width) and fades in while the page left drifts back
+     * 3 % and dims to 60 %; Back is the exact reverse and a predictive Back
+     * gesture scrubs it. Within the parity spec's 200–350 ms; the offsets
+     * and dim are Atlas design values (storyboard on #1592), not Samsung
+     * measurements.
+     */
+    const val PAGE_PUSH_MS = 300
+    const val PAGE_POP_MS = 250
+    const val PAGE_OVER_SHIFT = 0.10f
+    const val PAGE_UNDER_SHIFT = 0.03f
+    const val PAGE_UNDER_ALPHA = 0.6f
+    /** Material 3 emphasized curve: a quick start that settles softly. */
+    val PageEase: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
     /**
      * True when the system "Remove animations" setting (animator duration

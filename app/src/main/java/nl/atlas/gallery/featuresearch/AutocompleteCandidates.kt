@@ -8,7 +8,9 @@ sealed interface AutocompleteIdentity {
     data class History(
         val scope: SearchHistoryScope,
         val textKey: String,
-        val personKeys: List<String>
+        val personKeys: List<String>,
+        /** #1931: Together and Either runs of the same words are different searches. */
+        val peopleMode: SearchPeopleMode = SearchPeopleMode.TOGETHER
     ) : AutocompleteIdentity
     data class Person(val key: String) : AutocompleteIdentity
     data class Album(val volume: String, val relativePath: String) : AutocompleteIdentity
@@ -81,13 +83,13 @@ class AutocompleteCandidateIndex(
                 if (!entry.admissible || entry.personKeys.any { it !in visible }) null
                 else {
                     val keys = Collections.unmodifiableList(entry.personKeys.toList())
-                    val copy = SearchHistoryEntry(entry.text, keys)
-                    val display = (keys.map { visible.getValue(it) } + entry.text.trim())
-                        .filter { it.isNotBlank() }.joinToString(" ")
+                    val mode = entry.effectivePeopleMode
+                    val copy = SearchHistoryEntry(entry.text, keys, mode)
+                    val display = searchHistoryDisplay(keys.map { visible.getValue(it) }, entry.text, mode)
                     AutocompleteRanked(AutocompleteCandidate(
                         AutocompleteIdentity.History(historyScope,
                             entry.text.trim().lowercase(Locale.ROOT),
-                            Collections.unmodifiableList(keys.sorted())),
+                            Collections.unmodifiableList(keys.sorted()), mode),
                         display, copy), rank)
                 }
             }

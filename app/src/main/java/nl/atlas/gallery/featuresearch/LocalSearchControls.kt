@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -124,7 +126,11 @@ fun LocalSearchControls(
     val submitted: (LocalSearchFacets) -> Unit = { next ->
         onSubmittedQuery(personSearchLabel(namedPeople, next))
         onSubmittedSearch?.invoke(
-            SearchHistoryEntry(next.text.trim(), next.nativePersonKeys.toList()))
+            SearchHistoryEntry(next.text.trim(), next.nativePersonKeys.toList(),
+                // #1931: Either is kept only when the native chips are the whole
+                // people selection, so the replay means exactly what was run.
+                if (next.nativePersonKeys.size >= 2 && next.confirmedPersonIds.isEmpty())
+                    next.peopleMode else SearchPeopleMode.TOGETHER))
     }
     // This private, transient picker input must not survive either a photo
     // regrant OR a reviewed People-catalog replacement. The identity wrapper
@@ -200,31 +206,21 @@ fun LocalSearchControls(
             filters.nativePersonKeys.mapNotNull { key -> namedPeople.firstOrNull { it.key == key } }
         }
         if (pickedPeople.isNotEmpty() || filters.dateWindow != null) {
+            val chipRow = rememberLazyListState()
+            // #1931: a newly picked date is brought into view even if the row
+            // was scrolled along the people before it was picked.
+            LaunchedEffect(filters.dateWindow) {
+                if (filters.dateWindow != null) chipRow.scrollToItem(0)
+            }
             LazyRow(
+                state = chipRow,
+                modifier = Modifier.testTag("atlas-search-chip-row"),
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(pickedPeople.size) { index ->
-                    val person = pickedPeople[index]
-                    InputChip(
-                        selected = true,
-                        onClick = { onFiltersChange(filters.copy(
-                            nativePersonKeys = filters.nativePersonKeys - person.key)) },
-                        label = { Text(person.name, maxLines = 1) },
-                        avatar = {
-                            Box(Modifier.size(InputChipDefaults.AvatarSize).clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                contentAlignment = Alignment.Center) { personAvatar(person) }
-                        },
-                        trailingIcon = {
-                            Icon(Icons.Filled.Close, "Remove ${person.name}",
-                                Modifier.size(InputChipDefaults.IconSize))
-                        },
-                        shape = SearchChipShape,
-                        modifier = Modifier.testTag("atlas-search-person-chip")
-                    )
-                }
                 // #1919: the picked date sits with the people, one removable chip.
+                // #1931: FIRST in the row, so a newly picked date is on screen
+                // without scrolling, however long the person chips are.
                 filters.dateWindow?.let { window ->
                     item {
                         val label = describeSearchDateWindow(window)
@@ -244,6 +240,26 @@ fun LocalSearchControls(
                             modifier = Modifier.testTag("atlas-search-date-chip")
                         )
                     }
+                }
+                items(pickedPeople.size) { index ->
+                    val person = pickedPeople[index]
+                    InputChip(
+                        selected = true,
+                        onClick = { onFiltersChange(filters.copy(
+                            nativePersonKeys = filters.nativePersonKeys - person.key)) },
+                        label = { Text(person.name, maxLines = 1) },
+                        avatar = {
+                            Box(Modifier.size(InputChipDefaults.AvatarSize).clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                contentAlignment = Alignment.Center) { personAvatar(person) }
+                        },
+                        trailingIcon = {
+                            Icon(Icons.Filled.Close, "Remove ${person.name}",
+                                Modifier.size(InputChipDefaults.IconSize))
+                        },
+                        shape = SearchChipShape,
+                        modifier = Modifier.testTag("atlas-search-person-chip")
+                    )
                 }
             }
         }
@@ -287,13 +303,9 @@ fun LocalSearchControls(
         if (recentSearches != null) {
             if (filters.text.isBlank() && pickedPeople.isEmpty()) RecentSearchPills(
                 entries = recentSearches,
-                labelOf = { entry ->
-                    personSearchLabel(namedPeople, LocalSearchFacets(text = entry.text,
-                        nativePersonKeys = entry.personKeys.toSet()))
-                },
+                labelOf = { entry -> recentPillLabel(namedPeople, entry) },
                 onPick = { entry ->
-                    val next = filters.copy(text = entry.text,
-                        nativePersonKeys = entry.personKeys.toSet())
+                    val next = replayRecentSearch(filters, entry)
                     onFiltersChange(next)
                     submitted(next)
                 },
@@ -741,8 +753,37 @@ fun LocalSearchControls(
  * "Susanne 2019": picked names in pick order of [people], then the words.
  */
 internal fun personSearchLabel(people: List<SearchPerson>, filters: LocalSearchFacets): String =
-    (people.filter { it.key in filters.nativePersonKeys }.map { it.name } +
-        listOf(filters.text.trim())).filter { it.isNotEmpty() }.joinToString(" ")
+    searchHistoryDisplay(people.filter { it.key in filters.nativePersonKeys }.map { it.name },
+        filters.text, if (filters.nativePersonKeys.size >= 2) filters.peopleMode else SearchPeopleMode.TOGETHER)
+
+/**
+ * #1931: "Mila Daan 2019" for Together, "Mila or Daan 2019" for Either, so a
+ * recent pill says which of the two it replays.
+ */
+internal fun searchHistoryDisplay(names: List<String>, text: String, mode: SearchPeopleMode): String {
+    val people = names.filter { it.isNotBlank() }
+        .joinToString(if (mode == SearchPeopleMode.EITHER && names.size >= 2) " or " else " ")
+    return listOf(people, text.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+}
+
+/**
+ * #1931: a one-line recent pill for two or more people names each by their
+ * first name ("Mila or Daan beach"), so the Together/Either word stays in view
+ * even when full names are long. One person keeps the full name.
+ */
+internal fun recentPillLabel(people: List<SearchPerson>, entry: SearchHistoryEntry): String {
+    val names = people.filter { it.key in entry.personKeys }.map { it.name }
+    val shown = if (names.size >= 2) names.map { it.trim().substringBefore(' ') } else names
+    return searchHistoryDisplay(shown, entry.text, entry.effectivePeopleMode)
+}
+
+/**
+ * #1931: a recent search comes back exactly as it ran: its words, its people
+ * and their Together/Either. Every other facet keeps the caller's state, as before.
+ */
+internal fun replayRecentSearch(filters: LocalSearchFacets, entry: SearchHistoryEntry): LocalSearchFacets =
+    filters.copy(text = entry.text, nativePersonKeys = entry.personKeys.toSet(),
+        peopleMode = entry.effectivePeopleMode).normalizedPeopleMode()
 
 /** #134: Samsung-style pill. Chips stay M3's 32 dp; M3 adds the 48 dp touch area. */
 internal val SearchChipShape: Shape = CircleShape
