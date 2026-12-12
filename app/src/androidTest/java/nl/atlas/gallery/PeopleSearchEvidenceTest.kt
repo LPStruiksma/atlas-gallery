@@ -63,6 +63,8 @@ import nl.atlas.gallery.featurepeopleui.PeopleHomePerson
 import nl.atlas.gallery.featurepeopleui.PeopleHomeScreen
 import nl.atlas.gallery.featurepeopleui.PeopleHomeSummary
 import nl.atlas.gallery.featurepeople.cluster.PersonKey
+import nl.atlas.gallery.featurepeople.cluster.FaceClusterId
+import nl.atlas.gallery.featureface.NativeFaceObservationId
 import nl.atlas.gallery.featurepeopleui.PeopleHomeUiState
 import nl.atlas.gallery.featurepeopleui.PeopleProfileUi
 import nl.atlas.gallery.featuresearch.EphemeralSearchHistory
@@ -343,6 +345,7 @@ class PeopleSearchStateEvidenceTest {
                 PersonKey("p-ben") to PeopleHomePerson("Ben", 45, face(2))),
             List(7) { PeopleHomeGroup(face(10 + it), 300 - it * 40) })
         var reviews = 0
+        var opened: FaceClusterId? = null
         compose.setContent {
             Shell(AtlasDestination.PEOPLE) { modifier ->
                 PeopleHomeScreen(
@@ -352,6 +355,7 @@ class PeopleSearchStateEvidenceTest {
                     onOpenProfile = {},
                     currentPermissionEpoch = "synthetic-grant",
                     onOpenReview = { reviews++ },
+                    onOpenUnnamedGroup = { opened = it },
                     nativePeopleReview = summary,
                     nativePeopleSourceGeneration = "synthetic-generation",
                     onOpenNativePersonAlbum = {},
@@ -382,7 +386,10 @@ class PeopleSearchStateEvidenceTest {
         compose.onNodeWithTag("atlas-people-home").performScrollToIndex(2)
         compose.waitForIdle()
         compose.onAllNodes(hasTestTag("atlas-people-unnamed"))[0].performClick()
-        compose.runOnIdle { assertEquals(1, reviews) }
+        compose.runOnIdle {
+            assertEquals(0, reviews)
+            assertEquals(FaceClusterId(NativeFaceObservationId(face(10))), opened)
+        }
     }
 
     @Test fun copyJ1DetectedFaceFilterAvailableAndUnavailable() {

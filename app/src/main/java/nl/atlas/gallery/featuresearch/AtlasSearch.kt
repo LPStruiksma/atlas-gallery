@@ -210,7 +210,10 @@ fun AtlasSearch(
 ) {
     val history = LocalSearchHistory.current.takeIf { historyScope != null }
     val keyboard = LocalSoftwareKeyboardController.current
-    var expanded by remember { mutableStateOf(initialExpanded) }
+    // #1646: a screen that keeps its query across a route (People, Hidden) comes back with the bar open.
+    var expanded by remember { mutableStateOf(initialExpanded || query.isNotBlank()) }
+    // The bar came back open only because a query was kept: show it, but do not grab focus or the keyboard.
+    var restoredOpen by remember { mutableStateOf(!initialExpanded && query.isNotBlank()) }
     var localScope by remember { mutableStateOf(initialScope) }
     val scope = selectedScope ?: localScope
     val selectScope: (AtlasSearchScope) -> Unit = {
@@ -355,11 +358,12 @@ fun AtlasSearch(
         HeaderSearch(
             slot = headerSlot,
             expanded = expanded,
-            onExpand = { expanded = true },
-            onClose = close,
+            onExpand = { restoredOpen = false; expanded = true },
+            onClose = { restoredOpen = false; close() },
             modifier = modifier,
             bar = {
                 AtlasHeaderSearchBar(
+                    autoFocus = !restoredOpen,
                     query = query,
                     onQueryChange = { onQueryChange(boundSearchQueryInput(it)) },
                     onSubmit = submit,
@@ -482,11 +486,13 @@ internal fun AtlasHeaderSearchBar(
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onClose: () -> Unit,
-    trailingChips: (@Composable () -> Unit)? = null
+    trailingChips: (@Composable () -> Unit)? = null,
+    autoFocus: Boolean = true
 ) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) {
+        if (!autoFocus) return@LaunchedEffect
         focus.requestFocus()
         keyboard?.show()
     }
