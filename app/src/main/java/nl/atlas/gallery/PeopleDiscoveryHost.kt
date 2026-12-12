@@ -3454,7 +3454,8 @@ internal fun PeopleReviewRoute(
         page = fresh
         loadedVersion = version
     }
-    val scope = rememberCoroutineScope()
+    val userEdits = LocalUserEdits.current
+    val editFeedback = (LocalContext.current.applicationContext as? AtlasApplication)?.editFeedback
     val current = page?.takeIf {
         loadedVersion == version && it.queue.permissionEpoch == liveEpoch
     }
@@ -3487,10 +3488,10 @@ internal fun PeopleReviewRoute(
         },
         reviewBackendReady = current != null,
         onDecide = { command ->
-            scope.launch {
-                withContext(Dispatchers.IO) { host.decide(command) }
-                reload++
-            }
+            userEdits.submit("People decision", { host.decide(command) }, completed = { ok ->
+                if (ok) reload++
+                else editFeedback?.show("People decision wasn't saved: stale or rejected review state")
+            })
         },
         onClose = onClose,
         onNextPage = current?.nextCursor?.let { next -> { after = next } },
@@ -3499,10 +3500,10 @@ internal fun PeopleReviewRoute(
         coverByPerson = coverHints,
         liveClusterReviewAtAction = { host.liveReview(liveEpoch) },
         onClusterReviewCommand = { command ->
-            scope.launch {
-                withContext(Dispatchers.IO) { host.review(command) }
-                reload++
-            }
+            userEdits.submit("People cluster review", { host.review(command) }, completed = { ok ->
+                if (ok) reload++
+                else editFeedback?.show("People cluster review wasn't saved: stale or rejected review state")
+            })
         },
         clusterFacePreview = { face ->
             FaceCropPreview(host, liveEpoch, face.localHex, "Face preview unavailable")
