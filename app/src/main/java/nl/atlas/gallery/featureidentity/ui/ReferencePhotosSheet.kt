@@ -40,6 +40,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -401,8 +406,22 @@ private fun androidx.compose.foundation.layout.ColumnScope.NamingStep(pick: Swap
     }
     Spacer(Modifier.height(16.dp))
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(pick.name, machine::nameChanged, Modifier.weight(1f).testTag("swap-name-field"),
-            placeholder = { Text("Name this person") }, singleLine = true)
+        var field by remember(pick.forProfile, pick.naming) { mutableStateOf(TextFieldValue(pick.name,
+            selection = TextRange(0, pick.name.length))) }
+        // The machine may reset the name when changing the selected profile.
+        // Parent echoes of local typing must not restore selection or move the caret.
+        var lastEmitted by remember(pick.forProfile, pick.naming) { mutableStateOf<String?>(null) }
+        if (field.text != pick.name && pick.name != lastEmitted) {
+            field = TextFieldValue(pick.name, selection = TextRange(0, pick.name.length))
+        }
+        OutlinedTextField(value = field, onValueChange = { next ->
+            field = next
+            lastEmitted = next.text
+            machine.nameChanged(next.text)
+        }, modifier = Modifier.weight(1f).testTag("swap-name-field"),
+            placeholder = { Text("Name this person") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { machine.pickDone() }))
         Spacer(Modifier.width(8.dp))
         Button(machine::pickDone, Modifier.heightIn(min = 48.dp).testTag("swap-name-done")) { Text("Done") }
     }
