@@ -3484,6 +3484,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         vm.rotation.playback.clear()
         vm.rotation.clearDetailsLayers()
         detailsLayers = emptyList()
+        nestedDetailsOpen = emptyMap()
         viewerDetailsOpen = false
         viewerRoute = Any()
         viewerFocusedUri = uri
