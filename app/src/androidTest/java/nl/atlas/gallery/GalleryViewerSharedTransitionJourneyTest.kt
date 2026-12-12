@@ -643,11 +643,11 @@ abstract class SharedPhotoJourneyTest(private val dark: Boolean) {
                 ?: return listOf("no-memory-cache")
             val keys = cache.keys.map { it.key }
             val id = uri.substringAfterLast('/')
-            val mine = keys.filter { it.startsWith("atlas-media-v2|") &&
+            val mine = keys.filter { it.startsWith("atlas-media-v3|") &&
                 it.contains("|${id.length}:$id|") }.map { it.substringAfterLast('|') }.sorted()
             // Empty: say what the cache holds, so a wrong match is visible.
             return mine.ifEmpty { listOf("none-of-${keys.size}:$uri") +
-                keys.filter { it.startsWith("atlas-media-v2|") }.take(2).map { it.take(140) } }
+                keys.filter { it.startsWith("atlas-media-v3|") }.take(2).map { it.take(140) } }
         }
         try {
             instrumentation.runOnMainSync {

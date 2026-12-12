@@ -149,12 +149,12 @@ class MicroThumbnailTest {
         others.forEach { assertTrue(store.contains(microThumbnailDiskKey(it)!!)) }
     }
 
-    @Test fun diskKeySurvivesRestartsButNotEditsMemoryKeyIsPerPublication() {
+    @Test fun diskAndMemoryKeysSurvivePublicationsButNotEdits() {
         val p = photo()
         val disk = microThumbnailDiskKey(p)!!
         assertEquals(disk, microThumbnailDiskKey(p.copy()))
-        // Epoch changes on every catalogue re-read: memory key changes, disk key does not.
-        assertNotEquals(microThumbnailMemoryKey(p, 1L), microThumbnailMemoryKey(p, 2L))
+        // Catalogue publications do not invalidate unchanged memory or disk entries.
+        assertEquals(microThumbnailMemoryKey(p, 1L), microThumbnailMemoryKey(p, 2L))
         assertTrue(microThumbnailMemoryKey(p, 1L)!!.startsWith("atlas-micro|"))
         assertTrue(disk.startsWith("atlas-micro-v1|"))
         // An edit (new generation), rotation or resize is a new file.
