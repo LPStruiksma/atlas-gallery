@@ -326,6 +326,16 @@ class CarryForwardTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "previous failure"):
                 previous_baseline(results, evidence)
 
+    def test_status_query_rejects_duplicate_status_paths(self):
+        # The second Git status stream must not contain duplicate paths,
+        # even when its set equals the name-only inventory.
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="docs/x.md\\0"),
+                result(stdout="M\\0docs/x.md\\0M\\0docs/x.md\\0")]):
+            eligible, _, reason = classify("old", "new")
+        self.assertFalse(eligible)
+        self.assertIn("duplicate changed status paths", reason)
+
     def test_select_rejects_duplicate_previous_test_identity(self):
         xml = '<testsuite><testcase classname="n.X" name="same"/><testcase classname="n.X" name="same"/></testsuite>'
         with tempfile.TemporaryDirectory() as tmp:
