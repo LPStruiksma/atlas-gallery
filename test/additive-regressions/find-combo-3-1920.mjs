@@ -49,3 +49,14 @@ assert.match(store, /route\.scopedSearchKey/);
 assert.match(store, /fun onGrant\(grant: String\?\)/);
 assert.match(navigation, /fun encode\(\): List<String> = listOf\(/);
 assert.doesNotMatch(navigation, /overviewQuery|scopedChips|searchText/);
+
+
+// A fresh navigation entry must not inherit the parent's transient search
+// identity. In-place edits retain it and Back returns the earlier entry.
+assert.match(navigation, /fun GalleryNavigation\.pushCopy\(\): GalleryNavigation =[\s\S]*?state\.copy\(scopedSearchKey = Any\(\)\)/);
+assert.match(navigation, /if \(draft\.page\(true\) == top\.page\(true\)\) return editCurrent \{ draft \}/);
+assert.match(navigation, /GalleryNavigation\(pages \+ navRoute\(draft\.copy\(scopedSearchKey = Any\(\)\), nested = true\)\)/);
+assert.match(navigation, /if \(below >= 0\) return GalleryNavigation\(pages\.take\(below \+ 1\)\)/);
+assert.match(navigation, /internal fun GalleryNavigation\.popped\(\): GalleryNavigation\?/);
+assert.match(store, /if \(grant != grantKey\) \{\s*entries\.clear\(\)/);
+assert.match(store, /if \(epoch != grant\) \{\s*state\.query\.value = ""\s*state\.facets\.value = LocalSearchFacets\(\)/);
