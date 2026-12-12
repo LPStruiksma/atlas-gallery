@@ -1,6 +1,5 @@
 package nl.atlas.gallery.featureaiedit.provider.selfhost
 
-import nl.atlas.gallery.featureaiedit.provider.hosted.HostedJson
 import java.net.URI
 import java.util.Base64
 
