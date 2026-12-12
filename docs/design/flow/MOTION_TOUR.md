@@ -22,6 +22,8 @@ Observed at head `0cfe0cc` (FEEL-1 PR #1817, motion tokens in place), run [48468
 
 ### Evidence contract
 
+PINCH-FLOW-1's mixed-shape checkpoint requires light and dark frame sequences at 25/50/75 percent in both directions, including an edge-column start and a full round trip. The shared geometry assertions are not visual or performance proof: Review still requires exact-head emulator frames, FEEL-1/JankStats and FrameMetrics comparison with #1836.
+
 - Inspect the six frames in each actual PNG; a file declaration or green compile is not a visual verdict. Put the reviewed head, run URL, and observed movement in the table.
 - Static contact sheets are a partial motion witness, not a video and not a frame-pacing measurement. A screen transition can complete between sampled instants, especially on the emulator.
 - These files are **observations only**. Motion appearance must never make this test fail; a missing/blank screenshot, fixture failure, inaccessible capture device or PNG write failure should retain the raw failure.

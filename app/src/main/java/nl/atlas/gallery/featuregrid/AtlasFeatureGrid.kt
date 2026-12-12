@@ -221,7 +221,7 @@ fun AtlasFeatureGrid(
         } else emptyList()
         originalCurrent?.invoke(GalleryZoomRequest(
             focalGridAnchor(cells, focus.x, focus.y), focus.y, catalogueEpoch,
-            destination = GalleryZoomStop.ORIGINAL
+            destination = GalleryZoomStop.ORIGINAL, focusXPx = focus.x
         ))
     }
 
