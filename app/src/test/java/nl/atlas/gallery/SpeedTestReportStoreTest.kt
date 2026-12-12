@@ -2,6 +2,7 @@ package nl.atlas.gallery
 
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -38,6 +39,26 @@ class SpeedTestReportStoreTest {
             } finally {
                 pending.delete()
             }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun occupiedPendingDirectoryAndItsContentsAreNotDeleted() {
+        val directory = Files.createTempDirectory("atlas-speed-report-pending-directory").toFile()
+        try {
+            val store = SpeedTestReportStore.inDirectory(directory)
+            store.write("Last successful run", 1790000000000L)
+            val pending = directory.resolve("last-speed-test.pending")
+            check(pending.mkdir())
+            val sentinel = pending.resolve("retain.txt")
+            sentinel.writeText("Unrelated diagnostic contents")
+            assertThrows(java.io.FileNotFoundException::class.java) {
+                store.write("New run that cannot be saved", 1790000001000L)
+            }
+            assertTrue(sentinel.isFile)
+            assertEquals("Unrelated diagnostic contents", sentinel.readText())
+            assertEquals("Last successful run", requireNotNull(store.read()).report)
         } finally {
             directory.deleteRecursively()
         }
