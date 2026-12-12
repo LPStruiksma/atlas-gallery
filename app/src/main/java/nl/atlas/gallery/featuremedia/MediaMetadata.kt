@@ -150,7 +150,9 @@ fun MediaRecord.displayAspectRatioOrNull(): Float? {
 
 /**
  * Version-aware image key. Compute only for visible items. The catalogue
- * epoch changes whenever media permissions/scope or inventory is re-read.
+ * The catalogue epoch gates the live request, but is deliberately not part of
+ * the cache identity: unchanged media keeps its decoded thumbnail when a new
+ * catalogue snapshot is published.
  * A key is not permission: callers must still check the live grant.
  * Unknown provider version/generation => no durable cache reuse.
  */
@@ -175,7 +177,7 @@ internal fun MediaRecord.presentationCacheKeyPrefixOrNull(
     val version = providerVersion?.takeIf { it.isNotBlank() } ?: return null
     if (generationModified <= 0L) return null
     return buildString(160) {
-        append("atlas-media-v2|")
+        append("atlas-media-v3|")
         for (part in listOf(uri, volumeName, isVideo.toString(), id.toString(), version)) {
             append(part.length).append(':').append(part).append('|')
         }
@@ -185,8 +187,7 @@ internal fun MediaRecord.presentationCacheKeyPrefixOrNull(
         // width, height or EXIF-equivalent orientation interpretation.
         append(widthPixels).append('|').append(heightPixels).append('|')
         append(orientationDegrees).append('|')
-        append(modifiedAtSeconds).append('|').append(catalogueEpoch).append('|')
-        append(editorRevision).append('|')
+        append(modifiedAtSeconds).append('|').append(editorRevision).append('|')
     }
 }
 
