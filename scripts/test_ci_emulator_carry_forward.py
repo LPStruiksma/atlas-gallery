@@ -20,6 +20,17 @@ class CarryForwardTest(unittest.TestCase):
         self.assertTrue(eligible, reason)
         self.assertEqual(paths, ["app/src/androidTest/X.kt", "docs/x.md"])
 
+    def test_type_changed_android_test_forces_full_suite(self):
+        # A Git type change can replace the prior source with a symlink.
+        # It is not a trusted normal test-source modification.
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="app/src/androidTest/X.kt\\0".replace("\\0", "\0")),
+                result(stdout="T\\0app/src/androidTest/X.kt\\0".replace("\\0", "\0"))]):
+            eligible, paths, reason = classify("old", "new")
+        self.assertFalse(eligible)
+        self.assertEqual(paths, ["app/src/androidTest/X.kt"])
+        self.assertIn("type changed Android test", reason)
+
     def test_identical_heads_refuse_carry_without_changed_tests(self):
         # A no-op diff has no changed class to execute. The carrying workflow
         # must not turn a zero-selector retry into a green test run.
