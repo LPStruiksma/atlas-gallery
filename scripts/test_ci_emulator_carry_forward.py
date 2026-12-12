@@ -270,6 +270,12 @@ class CarryForwardTest(unittest.TestCase):
                     path.write_text(f'<testsuite><testcase classname="n.Z{index}" name="passes"/></testsuite>')
             self.assertEqual(failed_methods(root), {"n.X#fails", "n.Y#errors"})
 
+    def test_changed_source_recognizes_real_java_class_declaration(self):
+        # Java instrumented test declarations must produce a runnable selector.
+        source = "package nl.atlas.gallery;\npublic class RealJavaTest {}\n"
+        self.assertEqual(classes_in_source(source, "RealJavaTest.java"),
+                         {"nl.atlas.gallery.RealJavaTest"})
+
     def test_changed_android_test_classes_are_fully_qualified(self):
         text = "package nl.atlas.gallery\nclass NewTest\ninternal object Fixture\n"
         self.assertEqual(classes_in_source(text, "NewTest.kt"),
