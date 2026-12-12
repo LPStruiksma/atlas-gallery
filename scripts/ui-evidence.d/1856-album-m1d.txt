@@ -1,0 +1,11 @@
+# ALBUM-M1d (#1856): real synthetic S24+ Details rename UI, consent and state captures.
+album-m1d-name-row-light
+album-m1d-edit-light
+album-m1d-invalid-light
+album-m1d-collision-light
+album-m1d-consent-light
+album-m1d-consent-allowed-light
+album-m1d-success-light
+album-m1d-name-row-dark200
+album-m1d-edit-dark200
+album-m1d-invalid-dark200
