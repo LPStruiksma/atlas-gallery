@@ -172,7 +172,7 @@ import androidx.compose.ui.util.fastForEach
  */
 @androidx.compose.runtime.NonSkippableComposable
 @Composable
-fun GalleryViewer(
+internal fun GalleryViewer(
     items: List<MediaRecord>, startUri: String,
     timingProbe: ViewerTimingProbe? = null,
     onEdit: ((MediaRecord) -> Boolean)? = null,
@@ -217,6 +217,8 @@ fun GalleryViewer(
     sameSpot: ViewerSameSpot? = null,
     /** SAME-SPOT (#1774): a quiet two-line label beside Back ("Same spot", "August 2019"). */
     topLabel: ((MediaRecord) -> Pair<String, String>?)? = null,
+    // ROT-1 (#1192): video positions and play intent kept across a rotation.
+    rotationPlayback: ViewerRotationPlayback? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -229,7 +231,8 @@ fun GalleryViewer(
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
-            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, sameSpot, topLabel, onBack)
+            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, sameSpot, topLabel,
+            rotationPlayback, onBack)
     }
 }
 
@@ -263,6 +266,7 @@ private fun GalleryViewerSnapshot(
     onOpenDetailsDay: ((MediaRecord) -> Unit)?,
     sameSpot: ViewerSameSpot?,
     topLabel: ((MediaRecord) -> Pair<String, String>?)?,
+    rotationPlayback: ViewerRotationPlayback?,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -325,7 +329,9 @@ private fun GalleryViewerSnapshot(
     // BRAND-L4: a uniform 48 dp item stride keeps the pager->strip fraction
     // maths exact; the current item is marked by its 2 dp ring.
     val stripStridePx = with(LocalDensity.current) { STRIP_ITEM_WIDTH.roundToPx() }
-    val videoPositions = remember(CatalogSourceKey(items)) { ViewerPlaybackPositions() }
+    val videoPositions = remember(CatalogSourceKey(items)) {
+        rotationPlayback?.positions ?: ViewerPlaybackPositions()
+    }
     // The playing video's live position, read on main when "Find similar" is tapped.
     val livePlayback = remember(CatalogSourceKey(items)) { HashMap<String, () -> Long>() }
     val videoTimingProbe = LocalViewerVideoTimingProbe.current
@@ -364,6 +370,13 @@ private fun GalleryViewerSnapshot(
     }
     DisposableEffect(videoPlayerHost, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE && rotationPlayback != null) {
+                // ROT-1: remember whether the focused video was playing before the pause.
+                val focused = latestItemsState.value
+                    .getOrNull(latestPagerState.currentPage)?.takeIf { it.isVideo }
+                rotationPlayback.pausedPlayingUri =
+                    if (focused != null && videoPlayerHost.isPlayRequested()) focused.uri else null
+            }
             if (viewerVideoMustPause(event)) {
                 videoPlayerHost.pauseIfActive()
             }
@@ -1091,7 +1104,9 @@ private fun GalleryViewerSnapshot(
                     },
                     playerHost = videoPlayerHost,
                     scrubBridge = videoScrubBridge,
-                    onSaveFrame = { positionMs -> saveVideoFrame(media, positionMs) }
+                    onSaveFrame = { positionMs -> saveVideoFrame(media, positionMs) },
+                    autoPlayOnLoad = rotationPlayback?.autoPlayUri == media.uri,
+                    onAutoPlayConsumed = { rotationPlayback?.consumeAutoPlay(media.uri) }
                 )
             } else {
                 PhotoPage(media, page, items.size, focused, focused && !rapidlyChanging,
@@ -2079,7 +2094,9 @@ private fun ViewerVideoPage(
     playerHost: ViewerVideoPlayerHost<ExoPlayer>? = null,
     scrubBridge: ViewerVideoScrubBridge? = null,
     onSaveFrame: ((Long) -> Unit)? = null,
-    onSurfaceTap: () -> Unit = onToggleChrome
+    onSurfaceTap: () -> Unit = onToggleChrome,
+    autoPlayOnLoad: Boolean = false,
+    onAutoPlayConsumed: () -> Unit = {}
 ) {
     var videoSettled by remember(media.uri, focused, rapidlyChanging) {
         mutableStateOf(false)
@@ -2119,7 +2136,9 @@ private fun ViewerVideoPage(
                     },
                     playerHost = playerHost,
                     scrubBridge = scrubBridge,
-                    onSaveFrame = onSaveFrame)
+                    onSaveFrame = onSaveFrame,
+                    autoPlayOnLoad = autoPlayOnLoad,
+                    onAutoPlayConsumed = onAutoPlayConsumed)
             }
         } else {
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-poster"),
@@ -3006,7 +3025,8 @@ internal class ViewerVideoPlayerHost<P>(
     private val pausePlayer: (P) -> Unit,
     private val stopAndClearPlayer: (P) -> Unit,
     private val releasePlayer: (P) -> Unit,
-    private val checkMainThread: () -> Unit = {}
+    private val checkMainThread: () -> Unit = {},
+    private val isPlayRequested: (P) -> Boolean = { false }
 ) {
     data class AcquireResult<P>(
         val player: P,
@@ -3075,6 +3095,12 @@ internal class ViewerVideoPlayerHost<P>(
         stopAndClearPlayer(current)
     }
 
+    /** True while the bound player is set to play (before any lifecycle pause). */
+    fun isPlayRequested(): Boolean {
+        checkMainThread()
+        return player?.let(isPlayRequested) ?: false
+    }
+
     fun pauseIfActive() {
         checkMainThread()
         player?.let(pausePlayer)
@@ -3140,6 +3166,7 @@ private fun createAndroidViewerVideoPlayerHost(
         }
     },
     pausePlayer = { player -> player.pause() },
+    isPlayRequested = { player -> player.playWhenReady },
     stopAndClearPlayer = { player ->
         player.playWhenReady = false
         player.stop()
@@ -3474,7 +3501,10 @@ internal fun VideoPage(
      */
     scrubBridge: ViewerVideoScrubBridge? = null,
     /** VIDEO-V3 (#961): save the frame at this position as a new photo. */
-    onSaveFrame: ((Long) -> Unit)? = null
+    onSaveFrame: ((Long) -> Unit)? = null,
+    /** ROT-1 (#1192): a video that was playing when the phone turned plays again on its first load. */
+    autoPlayOnLoad: Boolean = false,
+    onAutoPlayConsumed: () -> Unit = {}
 ) {
     val timingProbe = LocalViewerVideoTimingProbe.current
     val composeStartNanos = if (timingProbe != null) System.nanoTime() else 0L
@@ -3683,6 +3713,10 @@ internal fun VideoPage(
         activeOwnerToken = result.token
         boundPlayer = result.player
         actuallyPlaying = result.player.isPlaying
+        if (autoPlayOnLoad && activeHost.isOwner(result.token)) {
+            onAutoPlayConsumed()
+            result.player.play()
+        }
     }
 
     DisposableEffect(uri, activeHost) {

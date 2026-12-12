@@ -565,7 +565,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         if (navHost === host) return
         if (navHost != null) {
             settleNav()
-            navBase.value = navBase.value.mapEntries { it.withoutComposeOnly() }
+            // ROT-1 (#1192): the Declutter deck rides along; the new Activity checks its grant and
+            // publication (RotationRoutes.declutterGate) before showing it.
+            navBase.value = navBase.value.mapEntries { it.withoutComposeOnly(keepDeclutter = true) }
         }
         navHost = host
         navRestoreChecked = true
@@ -574,6 +576,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     internal val pendingSelectionRotationState = mutableStateOf<SelectionRotationState?>(null)
     // Person selections share that configuration-only lifetime, never Android saved state.
     internal val pendingPersonSelectionRotationState = mutableStateOf<PersonSelectionRotationSnapshot?>(null)
+    // ROT-1 (#1192): open viewer, search, person page and Declutter review; same lifetime.
+    internal val rotation = RotationRoutes()
     private val repo = GalleryRepository(application)
     private val peopleRepo = PeopleRepository(application)
     // #435: opened and read on IO only; the first Photos grid never waits on its load.
