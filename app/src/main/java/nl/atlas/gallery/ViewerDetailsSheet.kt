@@ -145,6 +145,7 @@ internal fun ViewerDetailsContent(
     fullScreen: Boolean = false,
     /** #1653 rev 2: the date headline opens that day; null keeps it plain text. */
     onOpenDay: ((MediaRecord) -> Unit)? = null,
+    onRename: ((MediaRecord) -> Unit)? = null,
     /** SAME-SPOT (#1774): earlier visits known when Details opened; null shows nothing. */
     sameSpot: nl.atlas.gallery.featureplaces.SameSpotResult? = null,
     onOpenSameSpotVisit: ((nl.atlas.gallery.featureplaces.SameSpotResult, MediaRecord) -> Unit)? = null
@@ -251,7 +252,9 @@ internal fun ViewerDetailsContent(
                 SameSpotDetailsSection(sameSpot, { visit -> onOpenSameSpotVisit(sameSpot, visit) },
                     enabled = actionsEnabled)
             }
-            ViewerDetailRow("Name", facts.filename, actionsEnabled, ::copyValue)
+            ViewerDetailRow("Name", facts.filename, actionsEnabled, ::copyValue,
+                onOpen = if (actionsEnabled && onRename != null) { { onRename(media) } } else null,
+                openLabel = "Rename file", openTag = "atlas-details-rename-file")
             if (aiEdit?.editedWithAi == true) ViewerAiEditedRow()
             aiEdit?.group?.let { group ->
                 if (group.originalUri == media.uri) {
@@ -341,6 +344,7 @@ internal fun ViewerDetailsSurface(
     onOpenFolder: ((MediaRecord) -> Unit)? = null,
     fullScreen: Boolean = false,
     onOpenDay: ((MediaRecord) -> Unit)? = null,
+    onRename: ((MediaRecord) -> Unit)? = null,
     sameSpot: nl.atlas.gallery.featureplaces.SameSpotResult? = null,
     onOpenSameSpotVisit: ((nl.atlas.gallery.featureplaces.SameSpotResult, MediaRecord) -> Unit)? = null
 ) {
@@ -353,7 +357,7 @@ internal fun ViewerDetailsSurface(
                     modifier = Modifier.graphicsLayer { alpha = contentAlpha() }
                         .testTag("atlas-details-content"),
                     actionsEnabled = actionsEnabled, onOpenFolder = onOpenFolder,
-                    fullScreen = fullScreen, onOpenDay = onOpenDay,
+                    fullScreen = fullScreen, onOpenDay = onOpenDay, onRename = onRename,
                     sameSpot = sameSpot, onOpenSameSpotVisit = onOpenSameSpotVisit)
             }
         }

@@ -40,7 +40,9 @@ test('XMP carries the IPTC term and nothing private', () => {
 test('marker comes from this URI\'s own lineage row and sits after Name', () => {
   assert.match(provenance, /val edited = own != null && own\.editedUri == uri && own\.originalUri != uri/);
   assert.match(provenance, /if \(!visible\(uri\)\) return null/);
-  const name = details.search(/ViewerDetailRow\("Name", facts\.filename(?:, actionsEnabled, ::copyValue)?\)\n            if \(aiEdit\?\.editedWithAi == true\) ViewerAiEditedRow\(\)/);
+  // ALBUM-M1d: the Name row may carry its Details rename affordance. Require
+  // the AI marker as the very next Compose statement after that row's call.
+  const name = details.search(/ViewerDetailRow\("Name", facts\.filename, actionsEnabled, ::copyValue(?:,\s*onOpen = [\s\S]*?openTag = "atlas-details-rename-file")?\s*\)\s*if \(aiEdit\?\.editedWithAi == true\) ViewerAiEditedRow\(\)/);
   assert.ok(name > 0, 'marker row directly after Name');
   assert.ok(details.indexOf('ViewerAiEditedRow()') < details.indexOf('"Edited from…"'));
   assert.match(details, /internal const val AI_EDITED_LABEL = "Edited with AI"/);
