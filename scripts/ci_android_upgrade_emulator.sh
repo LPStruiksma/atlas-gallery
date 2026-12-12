@@ -508,7 +508,12 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
     for ((stress_run = 1; stress_run <= stress_count; stress_run++)); do
       adb logcat -c || true
       # </dev/null: adb shell would otherwise read the rest of the list.
-      adb shell am instrument -w -r -e class "$stress_target" "$RUNNER" \
+      # #440: the listener self-test needs its opt-in flag and the listener itself.
+      stress_extra=()
+      if [[ "$stress_target" == nl.atlas.gallery.testkit.AtlasRunListenerSelfTest* ]]; then
+        stress_extra=(-e atlas_listener_selftest true -e listener nl.atlas.gallery.testkit.AtlasRunListener)
+      fi
+      adb shell am instrument -w -r ${stress_extra[@]+"${stress_extra[@]}"} -e class "$stress_target" "$RUNNER" \
         > "$stress_out" 2>&1 < /dev/null || true
       if grep -Eq '^OK \([0-9]+ tests?\)' "$stress_out"; then
         echo "STRESS $stress_target run $stress_run/$stress_count: PASS"
@@ -527,6 +532,29 @@ if [[ -f scripts/ci-opt-in/stress-classes && "${ATLAS_SYNTHETIC_MISMATCH:-0}" !=
   echo "NOTICE: opt-in stress head; full emulator suite skipped on purpose"
   exit "$stress_fail"
 fi
+
+# #440: normal suite shards check the emulator keyboard and record baseline drift
+# without changing U4 discovery, isolated tests, or the screenshot evidence.
+LISTENER=nl.atlas.gallery.testkit.AtlasRunListener
+keyboard_health_440() {
+  local health_out="ui-evidence/keyboard-health-shard${SHARD_INDEX}.txt"
+  local health_log="ui-evidence/keyboard-health-log-shard${SHARD_INDEX}.txt"
+  local status=0
+  mkdir -p ui-evidence
+  adb install -r "$NEW"
+  adb install -r "$TEST"
+  adb shell am instrument -w -r -e atlas_keyboard_health true -e listener "$LISTENER" \
+    -e class nl.atlas.gallery.testkit.KeyboardHealthTest "$RUNNER" > "$health_out" 2>&1 < /dev/null || status=$?
+  timeout 30 adb logcat -d -v brief -s ATLAS_KEYBOARD_HEALTH:V ATLAS_DIAG:V > "$health_log" 2>&1 || true
+  if [[ "$status" == "0" ]] && grep -Fq 'OK (1 test)' "$health_out" && grep -Fq 'PASS keyboard opened' "$health_log"; then
+    echo "PASS: keyboard health check: $(grep -F 'PASS keyboard opened' "$health_log" | head -1)"
+  else
+    cat "$health_out"
+    cat "$health_log"
+    echo "::error::IME unavailable on this emulator; status=$status; full device report in $health_log and instrumentation in $health_out"
+    return 1
+  fi
+}
 
 # Preserve normal viewer/filmstrip checks and their real PNG screenshots.
 # If the mismatch lane replaced the fixture with signer B, Gradle must
@@ -646,7 +674,7 @@ display_boundary_file="ui-evidence/diag-1354-display-shard${SHARD_INDEX}.txt"
 display_boundary_1354_start() {
   if [[ "$SHARD_INDEX" == "1" || "$SHARD_COUNT" == "1" ]]; then
     mkdir -p ui-evidence
-    shard_args+=(-Pandroid.testInstrumentationRunnerArguments.listener=nl.atlas.gallery.ShardDisplayBoundaryListener)
+    shard_args[${#shard_args[@]}-1]=-Pandroid.testInstrumentationRunnerArguments.listener="$LISTENER,nl.atlas.gallery.ShardDisplayBoundaryListener"
     adb logcat -v threadtime -s ATLAS_DISPLAY_BOUNDARY:V '*:S' > "$display_boundary_file" 2>&1 &
     display_boundary_pid=$!
   fi
@@ -834,6 +862,10 @@ emulator_profile_1635() {
     sleep 2
   done
 }
+# Run only after U4 unfiltered discovery, before any normal selected tests.
+keyboard_health_440 || exit 1
+# Register baseline on every shard, retaining the #1354 observer on shard 1.
+shard_args+=(-Pandroid.testInstrumentationRunnerArguments.listener="$LISTENER")
 emulator_profile_1635
 display_boundary_1354_start
 display_startup_1354 before-set
@@ -876,6 +908,9 @@ fresh_process_1040() {
   return "$status"
 }
 fresh_process_1040 || isolated_1040_status=$?
+echo "::group::ATLAS_BASELINE drift and ATLAS_DIAG failure state (#440)"
+timeout 30 adb logcat -d -v brief -s ATLAS_BASELINE:V ATLAS_DIAG:V || echo "ATLAS_BASELINE logcat unavailable (device gone or timed out)"
+echo "::endgroup::"
 echo "::group::ATLAS_PERF10 synthetic MediaStore observer acceptance"
 # Synthetic-only metrics/flag categories from GalleryMediaStoreObserverJourneyTest.
 # Keep the bounded query even on a failed test so review can read the p50.

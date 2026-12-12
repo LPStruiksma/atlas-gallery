@@ -1,7 +1,6 @@
 package nl.atlas.gallery.featuredesign
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -623,7 +622,10 @@ fun AtlasScrollAwayHeader(
     Box(modifier.clipToBounds()) {
         content(with(LocalDensity.current) { headerPx.toDp() })
         Box(Modifier.fillMaxWidth()
-            .onSizeChanged { headerPx = it.height }
+            // #1797: the order line folds away with the count line. Keep the
+            // padding at the open height while folded, so the grid does not
+            // jump; rows scroll under the slimmer bar instead.
+            .onSizeChanged { if (!(collapsed && !pinned) || it.height > headerPx) headerPx = it.height }
             .testTag("atlas-scrolling-header")) {
             CompositionLocalProvider(LocalAtlasHeaderCollapsed provides (collapsed && !pinned)) {
                 header()
@@ -682,6 +684,12 @@ fun AtlasGalleryHeader(
     onOpenLibraryStatus: (() -> Unit)? = null,
     menuItems: List<AtlasHeaderMenuItem> = emptyList(),
     wrapTitle: Boolean = false,
+    /**
+     * SORT-UI #1797: the page's [AtlasOrderLine], drawn as one quiet line
+     * under the title row. It scrolls with the header and folds away with
+     * the count line while the grid is scrolled.
+     */
+    orderLine: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val overflow = buildList {
@@ -733,8 +741,8 @@ fun AtlasGalleryHeader(
             // the row keeps its 56 dp, so nothing below it moves.
             AnimatedVisibility(
                 visible = !subtitle.isNullOrBlank() && !LocalAtlasHeaderCollapsed.current,
-                enter = fadeIn(tween(200)) + expandVertically(tween(200)),
-                exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
+                enter = fadeIn(AtlasMotion.quickIn()) + expandVertically(AtlasMotion.rigid()),
+                exit = fadeOut(AtlasMotion.quickOut()) + shrinkVertically(AtlasMotion.rigid())
             ) {
                 Text(
                     subtitle.orEmpty(),
@@ -749,6 +757,11 @@ fun AtlasGalleryHeader(
         actions()
         if (overflow.isNotEmpty()) AtlasHeaderOverflow(overflow)
     }
+    if (orderLine != null && searchBar == null) AnimatedVisibility(
+        visible = !LocalAtlasHeaderCollapsed.current,
+        enter = fadeIn(AtlasMotion.rigid(200)) + expandVertically(AtlasMotion.rigid(200)),
+        exit = fadeOut(AtlasMotion.rigid(200)) + shrinkVertically(AtlasMotion.rigid(200))
+    ) { orderLine() }
     }
     searchBar?.invoke()
     }

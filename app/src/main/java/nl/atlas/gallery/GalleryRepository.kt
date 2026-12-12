@@ -103,6 +103,9 @@ class GalleryRepository(private val context: Context) {
         allowTrailingChanges: Boolean,
         checkActive: () -> Unit
     ): GalleryMediaScan {
+        val startedNanos = android.os.SystemClock.elapsedRealtimeNanos()
+        var queryNanos = 0L
+        var cursorNanos = 0L
         val result = ArrayList<MediaRecord>(maxOf(4096, previous.size))
         val reuse = GalleryScanRecordReuse(previous)
         // Snapshot versions once per mounted *specific* volume, never once per row.
@@ -118,7 +121,8 @@ class GalleryRepository(private val context: Context) {
         checkActive()
         appendMediaTypeOrRollbackOnDenial(result) {
             readMedia(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, false, result,
-                cancellationSignal, checkActive, versionsAtStart, scanZone, reuse)
+                cancellationSignal, checkActive, versionsAtStart, scanZone, reuse,
+                onTiming = { query, cursor -> queryNanos += query; cursorNanos += cursor })
         }
         checkActive()
         appendMediaTypeOrRollbackOnDenial(result) {
@@ -141,6 +145,11 @@ class GalleryRepository(private val context: Context) {
         // Counts only: how much of the previous inventory this scan shared.
         android.util.Log.i("ATLAS_SCAN", "event=scan_rows rows=${result.size} " +
             "reused=${reuse.reused} trailing=$trailing ${heapUseLogFields()}")
+        val totalNanos = android.os.SystemClock.elapsedRealtimeNanos() - startedNanos
+        android.util.Log.i("ATLAS_SCAN", "event=scan_profile rows=${result.size} " +
+            "query_ms=${queryNanos / 1_000_000} cursor_processing_ms=${cursorNanos / 1_000_000} " +
+            "other_ms=${(totalNanos - queryNanos - cursorNanos).coerceAtLeast(0) / 1_000_000} " +
+            "total_ms=${totalNanos / 1_000_000}")
         return if (trailing) GalleryMediaScan(result,
             GalleryMediaCheckpoint(versionsAtStart, generationsAtStart), trailingChanges = true)
         else GalleryMediaScan(result, GalleryMediaCheckpoint(versionsAtEnd, generationsAtEnd))
@@ -381,7 +390,8 @@ class GalleryRepository(private val context: Context) {
         reuse: GalleryScanRecordReuse,
         selection: String? = null,
         selectionArgs: Array<String>? = null,
-        maxRows: Int = Int.MAX_VALUE
+        maxRows: Int = Int.MAX_VALUE,
+        onTiming: ((Long, Long) -> Unit)? = null
     ) {
         val projection = mutableListOf(
             MediaStore.MediaColumns._ID,
@@ -409,9 +419,12 @@ class GalleryRepository(private val context: Context) {
             if (video) MediaStore.Video.Media.getContentUri(volume)
             else MediaStore.Images.Media.getContentUri(volume)
         }
+        val queryStarted = android.os.SystemClock.elapsedRealtimeNanos()
         val cursor = requireMediaCatalogueCursor(
             context.contentResolver.query(uri, projection.toTypedArray(), selection, selectionArgs,
                 "${MediaStore.MediaColumns.DATE_ADDED} DESC", cancellationSignal))
+        val queryElapsed = android.os.SystemClock.elapsedRealtimeNanos() - queryStarted
+        val cursorReadStarted = android.os.SystemClock.elapsedRealtimeNanos()
         cursor.use { cursor ->
             val idxId = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val idxName = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
@@ -473,6 +486,8 @@ class GalleryRepository(private val context: Context) {
                 )))
             }
         }
+        onTiming?.invoke(queryElapsed,
+            android.os.SystemClock.elapsedRealtimeNanos() - cursorReadStarted)
     }
 
     private fun Cursor.longOr(index: Int): Long =
@@ -498,16 +513,29 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         navDraft.value?.let { navBase.value.commit(it, navHow.value) } ?: navBase.value
     }
     internal var navRestoreChecked = false
+    /** FLOW-7A (#1592): told just before a write changes the shown page, while it is still drawn. */
+    internal var onNavWillMove: (() -> Unit)? = null
+    private var navMoveNoted = false
+    /** Slab taps so far: a reset cuts instead of animating a pop. */
+    internal var navResets = 0
+    private fun noteNavMove() {
+        if (navMoveNoted) return
+        navMoveNoted = true
+        onNavWillMove?.invoke()
+    }
     private var navHost: Any? = null
     internal fun <T> navField(get: (NavPageState) -> T, set: (NavPageState, T) -> NavPageState) =
         NavField(this, get, set)
     internal fun editNav(change: (NavPageState) -> NavPageState) {
         val from = navDraft.value ?: navBase.value.state
         val to = change(from)
-        if (to != from) navDraft.value = to
+        if (to == from) return
+        if (to.page(true) != from.page(true) || to.level != from.level) noteNavMove()
+        navDraft.value = to
     }
     /** Ends one event's batch of writes: the stack takes what it shows. */
     internal fun settleNav() {
+        navMoveNoted = false
         if (navDraft.value == null && navHow.value == NavCommit.FOLLOW) return
         val shown = navView.value
         Snapshot.withMutableSnapshot {
@@ -520,13 +548,14 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     internal fun popNav(): Boolean {
         settleNav()
         val popped = navBase.value.popped() ?: return false
+        noteNavMove()
         navBase.value = popped
         return true
     }
     /** The writes that follow go to another place: Back comes back here. */
-    internal fun jumpNav() { settleNav(); navHow.value = NavCommit.JUMP; navDraft.value = navBase.value.state }
+    internal fun jumpNav() { settleNav(); noteNavMove(); navHow.value = NavCommit.JUMP; navDraft.value = navBase.value.state }
     /** The writes that follow start over at a slab root. */
-    internal fun resetNav() { settleNav(); navHow.value = NavCommit.RESET; navDraft.value = navBase.value.state }
+    internal fun resetNav() { settleNav(); navResets++; navHow.value = NavCommit.RESET; navDraft.value = navBase.value.state }
     /**
      * A new Activity took over (rotation). What used to live in its
      * `remember` (person filter, face and similar results, a Declutter deck)
@@ -536,7 +565,9 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
         if (navHost === host) return
         if (navHost != null) {
             settleNav()
-            navBase.value = navBase.value.mapEntries { it.withoutComposeOnly() }
+            // ROT-1 (#1192): the Declutter deck rides along; the new Activity checks its grant and
+            // publication (RotationRoutes.declutterGate) before showing it.
+            navBase.value = navBase.value.mapEntries { it.withoutComposeOnly(keepDeclutter = true) }
         }
         navHost = host
         navRestoreChecked = true
@@ -545,6 +576,8 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     internal val pendingSelectionRotationState = mutableStateOf<SelectionRotationState?>(null)
     // Person selections share that configuration-only lifetime, never Android saved state.
     internal val pendingPersonSelectionRotationState = mutableStateOf<PersonSelectionRotationSnapshot?>(null)
+    // ROT-1 (#1192): open viewer, search, person page and Declutter review; same lifetime.
+    internal val rotation = RotationRoutes()
     private val repo = GalleryRepository(application)
     private val peopleRepo = PeopleRepository(application)
     // #435: opened and read on IO only; the first Photos grid never waits on its load.

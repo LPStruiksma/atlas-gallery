@@ -12,7 +12,9 @@ assert.match(screen, /fun decide\(discard: Boolean\)[\s\S]*?if \(!discard\) onKe
   'only a Keep may be persisted, never a staged Trash choice');
 assert.match(screen, /fun undoLast\(\)[\s\S]*?onUnkeep\?\.invoke\(last\.media\)/,
   'undo removes the saved Keep because the item returns to review');
-assert.match(screen, /ModalBottomSheet[\s\S]*?"Resume"[\s\S]*?"Start again"[\s\S]*?"Not now"/, 'resume bottom sheet choices');
+// ONE-14C (#1900): the three choices live on the review's own landing page, not a sheet.
+assert.doesNotMatch(screen, /ModalBottomSheet/, 'no resume sheet over the deck');
+assert.match(screen, /fun DeclutterResumeLanding[\s\S]*?"Resume"[\s\S]*?"Start again"[\s\S]*?"Not now"/, 'resume landing choices');
 assert.match(screen, /Start this review again\?[\s\S]*?Nothing is deleted\./, 'reset needs a confirmation that says nothing is deleted');
 assert.match(screen, /Reviewed \$\{reviewedBefore \+ session\.position\} of \$sourceTotal/, 'source-local progress line');
 assert.doesNotMatch(progress, /ContentResolver|createTrashRequest|\.delete\(/, 'the store never touches MediaStore');

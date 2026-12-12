@@ -376,6 +376,11 @@ class PeopleSearchStateEvidenceTest {
         }
         compose.waitForIdle()
         saveUiEvidence("people-unnamed.png")
+        // SORT-UI #1797: the taller header (with its order line) covers the
+        // first composed row at the end of the list; bring the first group
+        // to the top of the content before tapping it.
+        compose.onNodeWithTag("atlas-people-home").performScrollToIndex(2)
+        compose.waitForIdle()
         compose.onAllNodes(hasTestTag("atlas-people-unnamed"))[0].performClick()
         compose.runOnIdle { assertEquals(1, reviews) }
     }

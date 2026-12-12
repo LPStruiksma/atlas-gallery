@@ -6,6 +6,8 @@ on:
         description: Full 40-hex commit SHA of the same-repository benchmark candidate
         required: true
         type: string
+  issue_comment:
+    types: [created]
 
 permissions:
   contents: read
@@ -14,7 +16,12 @@ jobs:
   scan:
     # Trusted-main workflow only. Candidate code has no write token, signing
     # credentials or authority to change this workflow.
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'LPStruiksma/atlas-gallery' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'LPStruiksma/atlas-gallery' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'issue_comment' &&
+        github.event.comment.user.login == 'LPStruiksma' &&
+        startsWith(github.event.comment.body, '/run perf-scan-1b.yml')))
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -23,8 +30,12 @@ jobs:
         shell: bash
         env:
           REQUESTED_SHA: ${{ inputs.candidate_sha }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           set -euo pipefail
+          if [[ -z "$REQUESTED_SHA" && -n "${COMMENT_BODY:-}" ]]; then
+            REQUESTED_SHA="$(printf '%s\n' "$COMMENT_BODY" | head -n1 | grep -oE '(^| )candidate_sha=[0-9a-fA-F]{40}( |$)' | head -n1 | sed -E 's/.*=//; s/ //g' || true)"
+          fi
           mkdir -p "$RUNNER_TEMP/perf-scan-1b"
           printf 'requested_sha=%s\nworkflow_sha=%s\nrun=%s/%s/actions/runs/%s\nattempt=%s\n' \
             "$REQUESTED_SHA" "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" \

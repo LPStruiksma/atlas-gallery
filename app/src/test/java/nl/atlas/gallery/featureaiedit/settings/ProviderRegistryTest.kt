@@ -40,6 +40,24 @@ class ProviderRegistryTest {
             ProviderRegistry.FAL_RUNTIME.create(fal.copy(modelId = "fal-ai/flux-pro/kontext"), inputs).id)
     }
 
+    @Test fun savedFalModelThatCannotBeResolvedIsNeverSwappedForAnotherBillableOne() {
+        val dir = java.nio.file.Files.createTempDirectory("reg-fal").toFile()
+        val offline = nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalExchange { _, _, _ ->
+            nl.atlas.gallery.featureaiedit.network.EditHttpResult.Failed(
+                nl.atlas.gallery.featureaiedit.network.FailureCode.NETWORK, true)
+        }
+        val inputs = HostedInputs({ null }, { _, _ -> null }, dir,
+            falCatalog = nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalCatalog(dir.resolve("c"), offline))
+        val fal = ProviderProfile("f", "fal.ai", ProviderRegistry.FAL_PRESET.baseUrl!!,
+            ProviderAuthType.KEY_SCHEME, "Authorization", ProviderKind.FAL, modelId = "acme/not-cached")
+        val provider = ProviderRegistry.FAL_RUNTIME.create(fal, inputs)
+        assertEquals("fal:acme/not-cached", provider.id)
+        assertTrue(provider.displayName.contains("unavailable"))
+        // The editor must be able to plan a request, so submit() reports the specific reason.
+        org.junit.Assert.assertNotNull(nl.atlas.gallery.featureaiedit.engine.OutputPlanner.plan(4000, 3000, provider.capabilities()))
+        dir.deleteRecursively()
+    }
+
     @Test fun presetOrderIsGeminiFalThenCustomUnderAdvanced() {
         assertEquals(listOf("Google Gemini", "fal.ai", "Custom server"),
             everything.offeredPresets().map { it.title })

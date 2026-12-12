@@ -286,7 +286,7 @@ private class V01Viewer(
 }
 
 /** Synthetic MediaStore rows, newest first: four PNG photos, then a short clip. */
-private class V01Fixtures : TestRule {
+internal class V01Fixtures : TestRule {
     lateinit var photos: List<Uri>
     lateinit var video: Uri
     val count get() = photos.size + 1
