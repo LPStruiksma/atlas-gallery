@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nl.atlas.gallery.testkit.BackStop
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.awaitSteady
 import nl.atlas.gallery.testkit.backChain
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
@@ -54,7 +55,9 @@ class NavBackHistoryJourneyTest {
     private fun runJourney(recreate: Recreate) {
         compose.waitForNode(hasTestTag("atlas-nav-albums"))
         compose.tap(hasTestTag("atlas-nav-albums"))
-        compose.waitForNode(hasTestTag("atlas-collections-category-albums"))
+        // The Collections header settles after the first frame (the node moved
+        // 269 px under the finger in run 48900139073): tap once it holds still.
+        compose.awaitSteady(hasTestTag("atlas-collections-category-albums"))
         compose.tap(hasTestTag("atlas-collections-category-albums"))
         compose.waitForNode(albumCard)
         compose.tap(albumCard)
