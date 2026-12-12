@@ -20,7 +20,8 @@ class ThumbnailPrefetchPlanTest {
     }
 
     @Test fun visibleMicroSlotsClampToLibraryAndRejectInvalidRange() {
-        assertArrayEquals(intArrayOf(4998, 4999), ThumbnailPrefetchPlan.microSlots(
+        // Valid speculative neighbour 4997 remains eligible after the clipped visible range.
+        assertArrayEquals(intArrayOf(4998, 4999, 4997), ThumbnailPrefetchPlan.microSlots(
             4998, 5050, 5000, intArrayOf(4997, 4999, -1, 5000)))
         assertArrayEquals(intArrayOf(), ThumbnailPrefetchPlan.microSlots(
             5, 2, 5000, intArrayOf(10)))
