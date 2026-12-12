@@ -70,6 +70,13 @@ internal object SpeedTestSession {
                 val report = runTest({ step, steps, label ->
                     if (!stop.get()) _state.value = _state.value.copy(progress = "Running step $step of $steps: $label")
                 }, { stop.get() })
+                // The runner returns measured partial results after cooperative Stop.
+                // Keep those results available for diagnostics without presenting them
+                // as a completed, restart-persisted benchmark.
+                if (stop.get()) {
+                    _state.value = State(report = report, progress = "Speed test stopped")
+                    return@launch
+                }
                 val completed = System.currentTimeMillis()
                 // Persistence is part of completion; failures remain visible in full.
                 try {
