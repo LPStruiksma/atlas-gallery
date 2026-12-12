@@ -15,6 +15,10 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertExists
+import nl.atlas.gallery.testkit.awaitWindowSettled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -94,6 +98,97 @@ class MainActivityRotationJourneyTest {
         compose.awaitThat("Back leaves the viewer for the grid", timeoutMs = 30_000L) {
             !compose.exists(hasTestTag("atlas-viewer")) &&
                 compose.exists(hasTestTag("atlas-nav-photos"))
+        }
+    }
+
+
+    /** ROT-1c: the real MainActivity holds a nested Details route over its original photo. */
+    @Test fun detailsFolderPhotoKeepsItsStackThroughBothRotations() {
+        awaitTimeline()
+        val originalId = fixtures.photoIds[0]
+        val siblingId = fixtures.photoIds[1]
+        compose.tap(hasTestTag("atlas-timeline-media-$"+"{originalId}"))
+        awaitViewerPhoto()
+        val original = settledPhotoName()
+
+        compose.tap(hasTestTag("atlas-viewer-details-open"))
+        compose.awaitThat("Details sheet is open", timeoutMs = 30_000L) {
+            compose.exists(hasTestTag("atlas-viewer-details"))
+        }
+        compose.onNodeWithTag("atlas-details-open-folder").performScrollTo().performClick()
+        compose.awaitThat("folder from Details", timeoutMs = 30_000L) {
+            compose.exists(hasTestTag("atlas-details-folder-album"))
+        }
+        val inFolder = hasAnyAncestor(hasTestTag("atlas-details-folder-album"))
+        compose.awaitThat("sibling in folder", timeoutMs = 60_000L) {
+            compose.exists(hasTestTag("atlas-grid-media-$"+"{siblingId}-photo") and inFolder)
+        }
+        compose.tap(hasTestTag("atlas-grid-media-$"+"{siblingId}-photo") and inFolder)
+        compose.awaitThat("nested photo above folder", timeoutMs = 30_000L) {
+            compose.exists(hasTestTag("atlas-details-layer-photo"))
+        }
+
+        rotateTo(landscape = true)
+        compose.awaitThat("landscape retains nested photo and folder", timeoutMs = 60_000L) {
+            compose.exists(hasTestTag("atlas-details-layer-photo")) &&
+                compose.exists(hasTestTag("atlas-details-folder-album"))
+        }
+        rotateTo(landscape = false)
+        compose.awaitThat("portrait retains nested photo and folder", timeoutMs = 60_000L) {
+            compose.exists(hasTestTag("atlas-details-layer-photo")) &&
+                compose.exists(hasTestTag("atlas-details-folder-album"))
+        }
+
+        fun back() {
+            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+        }
+        back()
+        compose.awaitThat("Back reveals folder", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-details-layer-photo")) &&
+                compose.exists(hasTestTag("atlas-details-folder-album"))
+        }
+        back()
+        compose.awaitThat("Back reveals original Details", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-details-folder-album")) &&
+                compose.exists(hasTestTag("atlas-viewer-details"))
+        }
+        assertEquals("Details is on original photo", original, settledPhotoName())
+        back()
+        compose.awaitThat("Back closes Details only", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-viewer-details")) &&
+                compose.exists(hasTestTag("atlas-viewer"))
+        }
+        assertEquals("original viewer item remains", original, settledPhotoName())
+        back()
+        compose.awaitThat("Back reaches grid", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-viewer")) &&
+                compose.exists(hasTestTag("atlas-nav-photos"))
+        }
+    }
+
+    /** A dismissed Details stack cannot spring back on another ordinary rotation. */
+    @Test fun dismissedDetailsDoNotReappearAfterRotation() {
+        awaitTimeline()
+        compose.tap(hasTestTag("atlas-timeline-media-$"+"{fixtures.photoIds[0]}"))
+        awaitViewerPhoto()
+        compose.tap(hasTestTag("atlas-viewer-details-open"))
+        compose.awaitThat("Details", timeoutMs = 30_000L) {
+            compose.exists(hasTestTag("atlas-viewer-details"))
+        }
+        compose.onNodeWithTag("atlas-details-open-day").performScrollTo().performClick()
+        compose.awaitThat("day layer", timeoutMs = 30_000L) {
+            compose.exists(hasTestTag("atlas-details-layer-day"))
+        }
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.awaitThat("day dismissed", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-details-layer-day"))
+        }
+        rotateTo(landscape = true)
+        rotateTo(landscape = false)
+        compose.awaitThat("day stays dismissed and Details stays open", timeoutMs = 30_000L) {
+            !compose.exists(hasTestTag("atlas-details-layer-day")) &&
+                compose.exists(hasTestTag("atlas-viewer-details"))
         }
     }
 
@@ -283,6 +378,7 @@ class MainActivityRotationJourneyTest {
                 .maxByOrNull { it.boundsInRoot.width * it.boundsInRoot.height }?.boundsInRoot
             root != null && (root.width > root.height) == landscape
         }
+        compose.awaitWindowSettled()
         compose.waitForIdle()
     }
 
