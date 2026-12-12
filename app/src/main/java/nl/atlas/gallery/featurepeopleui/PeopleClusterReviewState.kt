@@ -335,8 +335,10 @@ fun reviewPeopleCluster(
                     is PersonPageTarget.Unnamed ->
                         state.unknown(source.cluster)?.members?.toSet() ?: return null
                 }
-                if (faces.isEmpty() || !sourceFaces.addAll(faces) ||
-                    sourceFaces.size > ClusterReviewFacts.MAX_FACTS) return null
+                if (faces.isEmpty() || faces.any { it in sourceFaces } ||
+                    sourceFaces.size.toLong() + faces.size > ClusterReviewFacts.MAX_FACTS)
+                    return null
+                sourceFaces.addAll(faces)
             }
             if (sourceFaces.any { it in survivingFaces }) return null
             val allFaces = survivingFaces + sourceFaces
