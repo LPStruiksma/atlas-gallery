@@ -275,6 +275,16 @@ class CarryForwardTest(unittest.TestCase):
         self.assertEqual(classes_in_source(text, "NewTest.kt"),
                          {"nl.atlas.gallery.NewTest", "nl.atlas.gallery.Fixture"})
 
+    def test_changed_source_does_not_count_declaration_in_string_literal(self):
+        # A quoted Kotlin sample is not a runnable class. Replaying only
+        # its invented name would hide real coverage changes.
+        source = ('package nl.atlas.gallery\\n'
+                  'val sample = """\\n'
+                  'class PhantomTest {}\\n'
+                  '"""\\n')
+        with self.assertRaisesRegex(ValueError, "declares no class"):
+            classes_in_source(source, "StringOnly.kt")
+
     def test_changed_source_recognizes_line_and_block_comments(self):
         # The comment skipper must distinguish real declarations from commented
         # ones; a literal backslash in the regex would miss both forms.
