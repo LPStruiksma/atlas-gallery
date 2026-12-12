@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.graphics.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -161,18 +162,16 @@ class PerfA2GridFlingFramesBenchmarkTest {
         assertTrue("Display refresh rate unknown", hz > 0f)
         val budgetNs = 1_000_000_000.0 / hz
 
-        val bounds = compose.onNodeWithTag(GRID_TAG).fetchSemanticsNode().boundsInWindow
-        val origin = IntArray(2)
-        compose.activity.window.decorView.getLocationOnScreen(origin)
-        val x = origin[0] + bounds.center.x
-        val top = origin[1] + bounds.top + bounds.height * .30f
-        val bottom = origin[1] + bounds.top + bounds.height * .76f
+        // Each throw requires a live, stable input target; compose idleness alone
+        // does not establish that the real window has focus or can receive DOWN.
+        // Refresh coordinates after readiness rather than reusing a stale window.
         val rounds = JSONArray()
-                val intervals = ArrayList<Long>()
+        val intervals = ArrayList<Long>()
 
         // Five fixed-speed, real-uptime touchscreen throws: two down, two up,
         // one down. Compose synchronization happens only BETWEEN captures.
         for ((index, down) in listOf(true, true, false, false, true).withIndex()) {
+            val (x, top, bottom) = awaitInputReadyGrid()
             val sampler = ChoreographerFrames(instrumentation)
             var postGestureFrames = false
             val captured = try {
@@ -240,6 +239,53 @@ class PerfA2GridFlingFramesBenchmarkTest {
         println("ATLAS_SCALE PERF-A2A " + json)
         assertEquals(5, rounds.length())
         assertTrue("Missing real frame-interval evidence", intervals.isNotEmpty())
+    }
+
+    /**
+     * Real UiAutomation touches need a focused window and a visible target.
+     * Compose waitForIdle() is not an Android input-dispatch readiness barrier.
+     * Verify two consecutive Choreographer frames with the same non-empty grid
+     * rectangle, then sample screen coordinates from that current rectangle.
+     * This never retries or skips a measured fling.
+     */
+    private fun awaitInputReadyGrid(): Triple<Float, Float, Float> {
+        data class Snapshot(val focus: Boolean, val visible: Boolean,
+            val rect: Rect, val originX: Int, val originY: Int)
+        fun snapshot(): Snapshot {
+            val bounds = compose.onNodeWithTag(GRID_TAG).fetchSemanticsNode().boundsInWindow
+            val origin = IntArray(2)
+            val decor = compose.activity.window.decorView
+            decor.getLocationOnScreen(origin)
+            val rect = Rect(bounds.left.toInt(), bounds.top.toInt(),
+                bounds.right.toInt(), bounds.bottom.toInt())
+            return Snapshot(decor.hasWindowFocus(), decor.isShown,
+                rect, origin[0], origin[1])
+        }
+        val observations = ArrayList<Snapshot>()
+        val end = SystemClock.uptimeMillis() + 10_000L
+        while (SystemClock.uptimeMillis() < end) {
+            val latch = CountDownLatch(1)
+            instrumentation.runOnMainSync {
+                Choreographer.getInstance().postFrameCallback { latch.countDown() }
+            }
+            check(latch.await(2, TimeUnit.SECONDS)) {
+                "Input readiness frame timed out; observations=" + observations
+            }
+            val next = snapshot()
+            observations.add(next)
+            if (observations.size >= 2) {
+                val previous = observations[observations.lastIndex - 1]
+                if (next.focus && next.visible && !next.rect.isEmpty &&
+                    next.rect == previous.rect && next.originX == previous.originX &&
+                    next.originY == previous.originY) {
+                    val x = next.originX + next.rect.exactCenterX()
+                    val top = next.originY + next.rect.top + next.rect.height() * .30f
+                    val bottom = next.originY + next.rect.top + next.rect.height() * .76f
+                    return Triple(x, top, bottom)
+                }
+            }
+        }
+        error("Grid input target not ready: observations=" + observations)
     }
 
     private fun injectFling(x: Float, startY: Float, endY: Float) {
