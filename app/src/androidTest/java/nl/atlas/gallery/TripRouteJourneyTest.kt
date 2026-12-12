@@ -159,6 +159,7 @@ class TripRouteJourneyTest {
 
 /** N5: landscape puts the map beside the header and the day strip. */
 @RunWith(AndroidJUnit4::class)
+@org.junit.Ignore("THROWAWAY PROBE branch for #1918: Trip1918ProbeTest runs the parts instead")
 class TripRouteLandscapeTest {
     private val compose = createComposeRule()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(S24DisplayRule(landscape = true)).around(compose)
