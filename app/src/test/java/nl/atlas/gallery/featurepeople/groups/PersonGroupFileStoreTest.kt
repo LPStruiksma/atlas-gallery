@@ -135,6 +135,18 @@ class PersonGroupFileStoreTest {
         }
     }
 
+    @Test fun duplicateNormalizedGroupsFromIndependentMembersRoundTripAfterMerge() {
+        val first = PersonGroupState(mapOf(
+            "source" to PersonGroups(groups = setOf("Université de Paris")),
+            "destination" to PersonGroups(groups = setOf("universite de paris", "Alumni"))
+        ))
+        val merged = first.merge("source", "destination")
+        val expected = PersonGroups(groups = setOf("universite de paris", "Alumni"))
+        assertEquals(expected, merged.members["destination"])
+        assertFalse("source" in merged.members)
+        assertEquals(merged, PersonGroupCodec.decode(PersonGroupCodec.encode(merged)))
+    }
+
     @Test fun equivalentGroupSpellingsCannotBePersistedAsUnreadableSnapshot() {
         val directory = Files.createTempDirectory("atlas-groups").toFile()
         try {
