@@ -48,6 +48,14 @@ class RunPodWireTest {
         assertNull(RunPodWire.outputImage(response("base64", encoded), maxBytes = 2))
     }
 
+    @Test fun terminalStatusesStayDistinct() {
+        assertEquals("cancelled", RunPodWire.terminalOutcome("CANCELLED"))
+        assertEquals("timeout", RunPodWire.terminalOutcome("TIMED_OUT"))
+        assertEquals("server", RunPodWire.terminalOutcome("FAILED"))
+        assertNull(RunPodWire.terminalOutcome("IN_PROGRESS"))
+        assertNull(RunPodWire.terminalOutcome(null))
+    }
+
     @Test fun statusAndIdsAreStrict() {
         assertEquals("request-42", RunPodWire.jobId(mapOf("id" to "request-42")))
         assertNull(RunPodWire.jobId(mapOf("id" to "../request")))
