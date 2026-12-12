@@ -81,6 +81,21 @@ class SpeedTestReportStoreTest {
         }
     }
 
+    @Test fun missingReportDirectoryRetainsOriginalFilesystemFailure() {
+        val root = Files.createTempDirectory("atlas-speed-report-missing-root").toFile()
+        try {
+            val missing = root.resolve("not-yet-created")
+            val store = SpeedTestReportStore.inDirectory(missing)
+            val failure = assertThrows(java.io.FileNotFoundException::class.java) {
+                store.write("Completed benchmark", 1790000000000L)
+            }
+            assertTrue(failure.message.orEmpty().contains("last-speed-test.pending"))
+            assertTrue(!missing.exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun invalidTimestampIsNotPresentedAsCompletedReport() {
         val directory = Files.createTempDirectory("atlas-speed-report-corrupt").toFile()
         try {
