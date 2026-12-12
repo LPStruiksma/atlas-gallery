@@ -16,7 +16,9 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -65,7 +67,11 @@ abstract class NavFaceResultsBackJourney {
                     .forEach { instrumentation.uiAutomation.grantRuntimePermission(target.packageName, it) }
                 clearGalleryInventoryCacheForTest(target)
                 delete()
-                try { insert(); base.evaluate() } finally { delete() }
+                try { insert(); base.evaluate() } catch (original: Throwable) {
+                    try { delete() } catch (cleanup: Throwable) { original.addSuppressed(cleanup) }
+                    throw original
+                }
+                delete()
             }
         }
     }
@@ -148,7 +154,11 @@ abstract class NavFaceResultsBackJourney {
         shown("face results grid", hasTestTag("atlas-face-results-grid"))
         shown("person album entry", hasTestTag("atlas-face-results-album"))
 
-        shown("ranked result before opening person", hasTestTag("atlas-face-result-0"))
+        // Force a nonzero scroll position before navigating away.
+        compose.onNodeWithTag("atlas-face-results-grid").performScrollToIndex(5)
+        compose.waitForIdle()
+        val beforePerson = gridScrollAnchor()
+        check(beforePerson > 0) { "Face-results grid did not scroll: anchor=$beforePerson" }
         saveUiEvidence("nav-1884-face-results-before-person.png")
         compose.tap(hasTestTag("atlas-face-results-album"))
         shown("confirmed person page", hasText(PERSON_NAME))
@@ -156,16 +166,30 @@ abstract class NavFaceResultsBackJourney {
 
         systemBack()
         shown("results restored after person Back", hasTestTag("atlas-face-results-grid"))
-        shown("ranked result restored", hasTestTag("atlas-face-result-0"))
+        val afterPerson = gridScrollAnchor()
+        check(afterPerson == beforePerson) {
+            "Face-results scroll changed after person Back: before=$beforePerson after=$afterPerson"
+        }
         saveUiEvidence("nav-1884-face-results-after-person-back.png")
 
-        compose.tap(hasTestTag("atlas-face-result-0"))
+        compose.onNodeWithTag("atlas-face-results-grid").performScrollToNode(hasTestTag("atlas-face-result-3"))
+        val beforePhoto = gridScrollAnchor()
+        check(beforePhoto > 0) { "Photo navigation began at zero face-results scroll" }
+        compose.tap(hasTestTag("atlas-face-result-3"))
         shown("photo from restored results", hasTestTag("atlas-viewer"))
         saveUiEvidence("nav-1884-face-results-photo.png")
         systemBack()
         shown("same results after photo Back", hasTestTag("atlas-face-results-grid"))
-        shown("same ranked result after photo Back", hasTestTag("atlas-face-result-0"))
+        val afterPhoto = gridScrollAnchor()
+        check(afterPhoto == beforePhoto) {
+            "Face-results scroll changed after photo Back: before=$beforePhoto after=$afterPhoto"
+        }
     }
+
+    private fun gridScrollAnchor(): Float =
+        compose.onNodeWithTag("atlas-face-results-grid").fetchSemanticsNode()
+            .config[SemanticsProperties.ScrollAxisRange].vertical?.value?.invoke()
+            ?: error("Face-results grid lacks vertical scroll semantics")
 
     private fun systemBack() {
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -237,10 +261,8 @@ abstract class NavFaceResultsBackJourney {
     }
 
     private fun delete() {
-        runCatching {
-            target.contentResolver.delete(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(FOLDER))
-        }
+        target.contentResolver.delete(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(FOLDER))
     }
 
     private fun shown(what: String, matcher: SemanticsMatcher) {
