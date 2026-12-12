@@ -2613,6 +2613,19 @@ internal class PeopleDiscoveryHost(
     }
 
     /**
+     * MERGE-2 storage entry: one host lock and one fenced SQLite review writer.
+     * This never issues sequential persisted review actions.
+     */
+    fun mergeGroups(
+        expectedState: PeopleClusterReviewState,
+        survivor: PersonKey,
+        sources: Set<nl.atlas.gallery.featurepeopleui.PersonPageTarget>,
+        name: String
+    ): PeopleReviewOutcome = reviewWithResult(PeopleClusterReviewCommand(
+        expectedState, PeopleReviewAction.MergeGroups(survivor, sources, name)
+    ))
+
+    /**
      * Cold-cache reconstruction can still retrieve the exact inverse from the
      * private store. No token is exposed after a later write or permission
      * change; the message host owns the one displayed token, not a closure.
