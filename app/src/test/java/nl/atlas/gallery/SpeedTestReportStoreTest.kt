@@ -95,6 +95,22 @@ class SpeedTestReportStoreTest {
         }
     }
 
+    @Test fun orphanedPendingReportIsNeverShownAsCompleted() {
+        val directory = Files.createTempDirectory("atlas-speed-report-orphan").toFile()
+        try {
+            val store = SpeedTestReportStore.inDirectory(directory)
+            store.write("Last complete report", 1790000000000L)
+            val pending = directory.resolve("last-speed-test.pending")
+            pending.writeText("1790000001000\\nIncomplete replacement")
+            val restored = requireNotNull(SpeedTestReportStore.inDirectory(directory).read())
+            assertEquals("Last complete report", restored.report)
+            assertEquals(1790000000000L, restored.completedAtMs)
+            assertEquals("1790000001000\\nIncomplete replacement", pending.readText())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun invalidTimestampIsNotPresentedAsCompletedReport() {
         val directory = Files.createTempDirectory("atlas-speed-report-corrupt").toFile()
         try {
