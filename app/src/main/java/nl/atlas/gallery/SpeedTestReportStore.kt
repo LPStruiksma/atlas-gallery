@@ -1,0 +1,44 @@
+package nl.atlas.gallery
+
+import android.content.Context
+import java.io.File
+import java.io.IOException
+import java.nio.charset.StandardCharsets
+
+/**
+ * One app-private completed speed-test report. No MediaStore writes, and no
+ * report file is considered a request to resume a test after process death.
+ * Atomic rename avoids displaying an incomplete report after a crash.
+ */
+internal class SpeedTestReportStore(context: Context) {
+    private val directory = context.applicationContext.filesDir
+    private val target = File(directory, "last-speed-test.txt")
+
+    data class Saved(val completedAtMs: Long, val report: String)
+
+    @Synchronized fun write(report: String, completedAtMs: Long) {
+        val temp = File(directory, "last-speed-test.pending")
+        try {
+            temp.outputStream().buffered().use { out ->
+                out.write("$completedAtMs\n".toByteArray(StandardCharsets.UTF_8))
+                out.write(report.toByteArray(StandardCharsets.UTF_8))
+                out.flush()
+            }
+            if (!temp.renameTo(target)) {
+                throw IOException("Could not replace the completed speed-test report at ${target.absolutePath}")
+            }
+        } finally {
+            if (temp.exists()) temp.delete()
+        }
+    }
+
+    @Synchronized fun read(): Saved? {
+        if (!target.exists()) return null
+        val content = target.readText(StandardCharsets.UTF_8)
+        val separator = content.indexOf('\n')
+        if (separator <= 0) throw IOException("Completed speed-test report has no timestamp")
+        val timestamp = content.substring(0, separator).toLongOrNull()
+            ?: throw IOException("Completed speed-test report has invalid timestamp")
+        return Saved(timestamp, content.substring(separator + 1))
+    }
+}
