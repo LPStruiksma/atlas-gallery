@@ -43,6 +43,26 @@ class PersonGroupsTest {
         assertFalse("source" in edit.undo(merged).members)
     }
 
+    @Test fun undoOfNewMembershipDoesNotEraseLaterIndependentEdit() {
+        val added = PersonGroupState().edit("person", PersonGroups("Friend"))
+        val later = added.after.edit("person", PersonGroups("Friend", setOf("Alumni")))
+        assertEquals(later.after, added.undo(later.after))
+    }
+
+    @Test fun undoOfGroupEditDoesNotRecreateSourceAfterMergeIntoAnotherPerson() {
+        val original = PersonGroupState(mapOf(
+            "source" to PersonGroups(groups = setOf("University")),
+            "destination" to PersonGroups("Partner")
+        ))
+        val edit = original.edit("source", PersonGroups("Friend", setOf("University")))
+        val merged = edit.after.afterCommittedLifecycle(
+            PersonGroupLifecycle.Merge("source", "destination"))
+        assertEquals(merged, edit.undo(merged))
+        assertFalse("source" in edit.undo(merged).members)
+        assertEquals(setOf("University", "Friend"),
+            merged.members["destination"]?.groups)
+    }
+
     @Test fun deleteAbsentMemberDoesNotCreateAnUndoEntry() {
         val original = PersonGroupState(mapOf("b" to PersonGroups("Family")))
         val changed = original.edit("a", PersonGroups("Friend"))
