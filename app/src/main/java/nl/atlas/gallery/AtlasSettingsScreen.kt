@@ -136,6 +136,11 @@ internal fun AtlasSettingsScreen(
     }
     // The run lives in SpeedTestSession (app scope), so leaving Settings does not cancel it.
     val speed by SpeedTestSession.state.collectAsState()
+    val lastTestTime = speed.completedAtMs?.let { time ->
+        val format = java.text.DateFormat.getDateTimeInstance(
+            java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+        "Last speed test, ${format.format(java.util.Date(time))}"
+    }
     val settingsView = LocalView.current
     // Keep the screen on while Settings shows a running test; the run itself does not need Settings.
     androidx.compose.runtime.DisposableEffect(speed.running) {
@@ -197,7 +202,7 @@ internal fun AtlasSettingsScreen(
                 val running = speed.running
                 SettingsActionRow("Run speed test", "atlas-settings-speed-test",
                     onClick = if (running) null else ({ SpeedTestSession.start(onRunSpeedTest) }),
-                    value = speed.progress ?: if (speed.report != null) "Done · tap to run again"
+                    value = speed.progress ?: if (speed.report != null) lastTestTime ?: "Speed test complete"
                         else "About 2–4 minutes · ends by scrolling Pictures and photos on its own")
                 if (running) {
                     androidx.compose.material3.LinearProgressIndicator(
