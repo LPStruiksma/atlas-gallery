@@ -10,8 +10,14 @@ import java.nio.charset.StandardCharsets
  * report file is considered a request to resume a test after process death.
  * Atomic rename avoids displaying an incomplete report after a crash.
  */
-internal class SpeedTestReportStore(context: Context) {
-    private val directory = context.applicationContext.filesDir
+internal class SpeedTestReportStore private constructor(private val directory: File) {
+    constructor(context: Context) : this(context.applicationContext.filesDir)
+
+    // JVM tests use a temporary directory, without requiring an Android runtime.
+    internal companion object {
+        fun inDirectory(directory: File): SpeedTestReportStore = SpeedTestReportStore(directory)
+    }
+
     private val target = File(directory, "last-speed-test.txt")
 
     data class Saved(val completedAtMs: Long, val report: String)
