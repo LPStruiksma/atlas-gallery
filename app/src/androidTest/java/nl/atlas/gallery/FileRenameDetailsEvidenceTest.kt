@@ -30,6 +30,7 @@ import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
+import nl.atlas.gallery.testkit.tap
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -96,6 +97,23 @@ abstract class FileRenameDetailsJourney(
         }
         saveUiEvidence("album-m1d-collision-light.png")
         assertEquals(fixtures.originalName, fixtures.snapshot().name)
+        assertArrayEquals(fixtures.originalBytes, fixtures.bytes())
+
+        // A provider change after opening Details is reported as an error; no
+        // stale write is attempted and the original selection remains visible.
+        fixtures.setDisplayName(fixtures.externalName)
+        typeName(fixtures.targetStem)
+        compose.onNodeWithTag("atlas-file-rename-save").performClick()
+        compose.awaitThat("stale provider row is reported") {
+            compose.exists(hasTestTag("atlas-file-rename-error") and
+                hasText("The selected file changed; reopen Details"))
+        }
+        saveUiEvidence("album-m1d-error-light.png")
+        compose.tap(hasText("Cancel"))
+        compose.awaitThat("stale-source dialog closes") {
+            !compose.exists(hasTestTag("atlas-file-rename-dialog"))
+        }
+        fixtures.setDisplayName(fixtures.originalName)
         assertArrayEquals(fixtures.originalBytes, fixtures.bytes())
 
         // Denying Android's one-URI write request leaves the original unchanged.
@@ -237,6 +255,7 @@ private class FileRenameDetailsFixtures : TestRule {
     private val token = UUID.randomUUID().toString().replace("-", "").take(12)
     val relativePath = "Pictures/ATLAS-ALBUM-M1D-$token/"
     val originalName = "before-$token.png"
+    val externalName = "changed-$token.png"
     val collisionName = "occupied-$token.png"
     val collisionStem = "occupied-$token"
     val deniedStem = "denied-$token"
@@ -310,6 +329,13 @@ private class FileRenameDetailsFixtures : TestRule {
 
     fun bytes(): ByteArray = requireNotNull(appContext.contentResolver.openInputStream(uri))
         .use { it.readBytes() }
+
+    fun setDisplayName(name: String) {
+        val updated = ownerContext.contentResolver.update(uri, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+        }, null, null)
+        check(updated == 1) { "Expected to update one synthetic row, got $updated" }
+    }
 
     private fun queryOwner(row: Uri): String? =
         runCatching {
