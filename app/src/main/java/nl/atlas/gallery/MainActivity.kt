@@ -2327,9 +2327,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val activeSearch = vm.navView.value.pages.any {
             it.pageState.faceStep != null || it.pageState.similarStep != null
         }
+        val retained = vm.rotation.resultGate
         if (!activeSearch) {
             vm.rotation.resultGate = null
-        } else if (vm.rotation.resultGate == null) {
+        } else if (retained == null && grants.hasAny && publishedGallery.showable(grants) &&
+            publishedGallery.epoch >= 0L) {
             vm.rotation.resultGate = RotationRoutes.DeclutterGate(grants, publishedGallery.epoch)
         }
     }
