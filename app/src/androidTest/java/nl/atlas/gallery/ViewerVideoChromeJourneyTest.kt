@@ -427,7 +427,7 @@ class ViewerVideoChromeJourneyTest {
     }
 
     /** Same bounded local H.264 fixture strategy as VideoKeyframeSamplerTest. */
-    private fun encodeSolidColourVideo(file: File) {
+    internal fun encodeSolidColourVideo(file: File) {
         val width = 128
         val height = 96
         val fps = 12

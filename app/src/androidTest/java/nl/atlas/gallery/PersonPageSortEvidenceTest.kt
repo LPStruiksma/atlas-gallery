@@ -74,7 +74,7 @@ class PersonPageSortEvidenceTest {
             compose.onNodeWithTag("atlas-photos-sort").assertExists()
             saveUiEvidence("sort-1p-person-closed-$theme.png")
             compose.onNodeWithTag("atlas-photos-sort").performClick()
-            compose.onNodeWithTag("atlas-photos-sort-sheet").assertExists()
+            compose.onNodeWithTag("atlas-photos-sort-menu").assertExists()
             compose.waitForIdle()
             saveUiEvidence("sort-1p-person-open-$theme.png")
             compose.onNodeWithTag("atlas-media-sort-size").performClick()
@@ -82,7 +82,7 @@ class PersonPageSortEvidenceTest {
             compose.runOnIdle {
                 assertEquals(MediaSort(MediaSortKey.SIZE, SortDirection.DESCENDING), sort)
             }
-            compose.onNodeWithTag("atlas-photos-sort-sheet").assertDoesNotExist()
+            compose.onNodeWithTag("atlas-photos-sort-menu").assertDoesNotExist()
             saveUiEvidence("sort-1p-person-size-largest-$theme.png")
         }
         compose.runOnIdle {

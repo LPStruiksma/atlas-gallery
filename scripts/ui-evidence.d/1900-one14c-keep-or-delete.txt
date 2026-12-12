@@ -1,0 +1,23 @@
+# ONE-14C (#1900) Keep or delete resume landing, Start again on AtlasConfirm, completed page, fresh, catalogue changed, 10k source; light/dark, 100%/200%. Pending-choice Discard confirm: declutter-1195-A-* (1195 manifest).
+one14c-1900-resumable-light-1x
+one14c-1900-resumable-dark-1x
+one14c-1900-resumable-dark-2x
+one14c-1900-resumable-dark-2x-actions
+one14c-1900-resumable-light-2x-actions
+one14c-1900-start-again-confirm-light-1x
+one14c-1900-start-again-confirm-dark-1x
+one14c-1900-start-again-confirm-dark-2x
+one14c-1900-completed-active-light-1x
+one14c-1900-completed-light-1x
+one14c-1900-completed-dark-1x
+one14c-1900-completed-dark-2x
+one14c-1900-completed-light-2x
+one14c-1900-large-10k-light-1x
+one14c-1900-fresh-light-1x
+one14c-1900-fresh-light-2x
+one14c-1900-fresh-dark-1x
+one14c-1900-fresh-dark-2x
+one14c-1900-catalogue-changed-light-1x
+one14c-1900-catalogue-changed-light-2x
+one14c-1900-catalogue-changed-dark-1x
+one14c-1900-catalogue-changed-dark-2x

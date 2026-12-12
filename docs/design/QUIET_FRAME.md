@@ -96,3 +96,9 @@ The wordmark alone uses Funnel Display 800 as specified under Brand.
 7. **BRAND-L8:** justified real-shape rows and picture zoom.
 
 Each implementation unit supplies exact-head light/dark rendered evidence for the surfaces it changes. This BRAND-L1 unit defines documentation only.
+
+## Landscape
+
+On a wide phone window, keep the full photo or video fit-centred on the black viewer surface. The existing top pills respect the actual cutout/status safe insets. At the safe bottom edge, the filmstrip (or video transport) and lapis action slab share one horizontal control band, with at least 48 dp touch targets and a gap above gesture navigation. Narrow safe widths hide the filmstrip rather than clipping its selected white-ring/held-sphere marker. A single tap still removes all viewer chrome. At 200% font, do not overlap controls or place transport over the centre of the image.
+
+Pictures day rows keep the portrait target height and original photo proportions while taking more items across the measured width. Square Pictures, album-detail, search and person grids keep portrait-equivalent tile size by increasing column count across the measured safe viewport; Albums and People collections likewise use width rather than stretching cards. The viewer must be inspected in landscape in both themes, photo and video playback states, chrome hidden, gesture navigation and display cutouts.

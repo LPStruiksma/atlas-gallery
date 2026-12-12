@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import nl.atlas.gallery.featuredesign.AtlasTokens
+import nl.atlas.gallery.featuredesign.AtlasSpace
 import nl.atlas.gallery.featuredesign.AtlasTabPillHeight
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -167,6 +168,8 @@ import nl.atlas.gallery.featuredesign.CollectionAccess
 import nl.atlas.gallery.featuredesign.CollectionLoad
 import nl.atlas.gallery.featuredesign.recentCollectionMembers
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
+import nl.atlas.gallery.featuredesign.LocalAtlasScaffoldBottomPadding
+import nl.atlas.gallery.featuredesign.atlasImePadding
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -181,6 +184,7 @@ import nl.atlas.gallery.featuredesign.AtlasSystemBarIcons
 import nl.atlas.gallery.featuredesign.LocalAtlasDark
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.ReadOnlyComposable
+import nl.atlas.gallery.featuregrid.HoldLeavingScreen
 import nl.atlas.gallery.featuregrid.AtlasFeatureGrid
 import nl.atlas.gallery.featuregrid.awaitReadyUnlessUserDrags
 import nl.atlas.gallery.featuregrid.AtlasTimelineGallery
@@ -390,23 +394,26 @@ internal fun PeopleCsvApprovalDialog(
                 onCancel()
             }
         },
+        shape = LapisDialogShape,
         title = { Text("Replace ATLAS People assignments?") },
         text = {
-            Text(
-                "This replaces every locally saved confirmed face assignment " +
-                    "in ATLAS (currently ${existingProfiles} named People profiles) with " +
-                    "the selected V4 CSV. Previously imported assignments are not " +
-                    "automatically recoverable. Verify your People/settings backup first. " +
-                    "The original V4 database and photos will not be changed.\n\n" +
-                    if (linking)
-                        "Live link: future app resumes may replace ATLAS assignments " +
-                            "again when the linked CSV changes."
-                    else
-                        "One-time import: the existing automatic V4 link will be disabled."
-            )
+            LapisDialogBody("atlas-people-csv-body") {
+                Text(
+                    "This replaces every locally saved confirmed face assignment " +
+                        "in ATLAS (currently ${existingProfiles} named People profiles) with " +
+                        "the selected V4 CSV. Previously imported assignments are not " +
+                        "automatically recoverable. Verify your People/settings backup first. " +
+                        "The original V4 database and photos will not be changed.\n\n" +
+                        if (linking)
+                            "Live link: future app resumes may replace ATLAS assignments " +
+                                "again when the linked CSV changes."
+                        else
+                            "One-time import: the existing automatic V4 link will be disabled."
+                )
+            }
         },
         confirmButton = {
-            TextButton(
+            LapisDialogAction(
                 enabled = !consumed,
                 onClick = {
                     if (!consumed) {
@@ -426,9 +433,54 @@ internal fun PeopleCsvApprovalDialog(
                         onCancel()
                     }
                 },
-                modifier = Modifier.testTag("atlas-people-csv-cancel")
-            ) { Text("Cancel · keep People") }
+                modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)
+                    .testTag("atlas-people-csv-cancel")
+            ) { Text("Cancel, keep People") }
         }
+    )
+}
+
+/**
+ * BRAND-V16 (#802, Quiet Frame v3): app-level dialogs sit on the 22 dp mist
+ * secondary surface (the theme's surfaceContainerHigh is mist in both modes),
+ * not Material's 28 dp default.
+ */
+internal val LapisDialogShape = RoundedCornerShape(22.dp)
+
+/**
+ * CSV-200 (#1889): a dialog body that scrolls when it does not fit (200% font,
+ * landscape) so the text is never cut off and the action slab stays visible.
+ */
+@Composable
+internal fun LapisDialogBody(tag: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()).testTag(tag),
+        content = content
+    )
+}
+
+/**
+ * BRAND-V16 (#802): a dialog's one next step on the lapis action slab (brand
+ * fill, white label, 24 dp radius, 48 dp tall), like the shared quiet-state
+ * action; Cancel stays a quiet text button beside it.
+ */
+@Composable
+internal fun LapisDialogAction(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = AtlasSpace.MinimumTarget),
+        shape = RoundedCornerShape(AtlasTokens.Radii.Slab),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        content = content
     )
 }
 
@@ -1898,6 +1950,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var ratioLayout by remember { mutableStateOf<RatioLayout?>(null, referentialEqualityPolicy()) }
     var ratioEpoch by remember { mutableLongStateOf(-1L) }
+    // #1836: the mounted original-ratio rows have a layout to draw (reset when they leave).
+    var ratioArrived by remember { mutableStateOf(false) }
+    LaunchedEffect(originalProportions) { if (!originalProportions) ratioArrived = false }
     var pendingRatioAnchor by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var pendingRatioReturn by remember {
         mutableStateOf<PendingViewerReturn?>(null, referentialEqualityPolicy())
@@ -2564,31 +2619,36 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     if (confirmNamesExport) {
         AlertDialog(
             onDismissRequest = { confirmNamesExport = false },
+            shape = LapisDialogShape,
             title = { Text("Export People names?") },
-            text = { Text(PeopleSafBackupIO.NAMES_EXPORT_WARNING) },
+            text = { LapisDialogBody("atlas-names-export-body") { Text(PeopleSafBackupIO.NAMES_EXPORT_WARNING) } },
             confirmButton = {
-                TextButton(onClick = {
+                LapisDialogAction(onClick = {
                     confirmNamesExport = false
                     exportNamesLauncher.launch(PeopleSafBackupIO.NAMES_SUGGESTED_NAME)
                 }) { Text("Choose file") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmNamesExport = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmNamesExport = false },
+                    modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)) { Text("Cancel") }
             }
         )
     }
     pendingNamesImport?.let { selected ->
         AlertDialog(
             onDismissRequest = { pendingNamesImport = null },
+            shape = LapisDialogShape,
             title = { Text("Import People names?") },
             text = {
-                Text("${selected.second.names} names and " +
-                    "${selected.second.reviewDecisions} review decisions. " +
-                    "SHA-256: ${selected.second.checksum}\n\n" +
-                    PeopleSafBackupIO.NAMES_IMPORT_WARNING)
+                LapisDialogBody("atlas-names-import-body") {
+                    Text("${selected.second.names} names and " +
+                        "${selected.second.reviewDecisions} review decisions. " +
+                        "SHA-256: ${selected.second.checksum}\n\n" +
+                        PeopleSafBackupIO.NAMES_IMPORT_WARNING)
+                }
             },
             confirmButton = {
-                TextButton(onClick = {
+                LapisDialogAction(onClick = {
                     // Consume the selection before launching IO: no replay.
                     pendingNamesImport = null
                     atlasScope.launch {
@@ -2612,7 +2672,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 }) { Text("Import") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingNamesImport = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingNamesImport = null },
+                    modifier = Modifier.heightIn(min = AtlasSpace.MinimumTarget)) { Text("Cancel") }
             }
         )
     }
@@ -5391,15 +5452,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         val drawUnderBar = access && !statusOpen && !settingsOpen && personFilter == null &&
             (tab == 0 || (tab == 1 && !storiesOpen && !photoDnaOpen))
         val layoutDirection = LocalLayoutDirection.current
+        // #448: consume the exact scaffold bottom padding before the IME inset.
+        val appliedBottom = if (drawUnderBar) 0.dp else insets.calculateBottomPadding()
         CompositionLocalProvider(LocalAtlasBottomChrome provides
-            (if (drawUnderBar) insets.calculateBottomPadding() else 0.dp)) {
+            (if (drawUnderBar) insets.calculateBottomPadding() else 0.dp),
+            LocalAtlasScaffoldBottomPadding provides appliedBottom) {
         // BRAND-L4: the lapis slab is opaque, so no backdrop is captured or blurred.
         val contentModifier = Modifier.fillMaxSize().pageLayer(pageMotion)
         Column(contentModifier.padding(
             start = insets.calculateStartPadding(layoutDirection),
             top = insets.calculateTopPadding(),
             end = insets.calculateEndPadding(layoutDirection),
-            bottom = if (drawUnderBar) 0.dp else insets.calculateBottomPadding())) {
+            bottom = appliedBottom)) {
             // #492: one slim Samsung-style bar. Photos' sort, view toggles and
             // Declutter moved from two extra rows into its icon + overflow menu;
             // the toggles keep their exact former handlers and test tags.
@@ -5466,6 +5530,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 !sortPending && !albumSelectionPending
             // Albums supplies its own photographic heading; other routes share one shell.
             val albumDetailOpen = photosControls && album != null && albumReturnToAlbums
+            // BRAND-V16 (#802): one pass over the album per published list, not two
+            // full scans of a 150k folder on every header recomposition.
+            val albumCountSource = visible.takeIf { album != null || openListUid != null }
+            val albumDetailCount = remember(albumCountSource?.let { CatalogSourceKey(it) }) {
+                albumCountSource?.let { items ->
+                    val videos = items.count { it.isVideo }
+                    albumCountWords(items.size - videos, videos)
+                }
+            }
+
             // #1853: a physical folder page (not a list album or an Insights scope).
             val renameFolderKey = albumRoute?.takeIf {
                 photosControls && openListAlbum == null && folderRename != null &&
@@ -5493,11 +5567,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     subtitle = if (photosControls && !settingsOpen && !statusOpen) {
                         if (openListAlbum != null && !sortPending && !albumSelectionPending)
                             // C1/C5: count in words, then one quiet note for members not on this phone.
-                            listOfNotNull(albumCountWords(visible.count { !it.isVideo }, visible.count { it.isVideo }),
+                            listOfNotNull(albumDetailCount,
                                 albumNotHereLine(openListAlbum.notHere)).joinToString(". ")
                         else if (albumDetailOpen && !sortPending && !albumSelectionPending)
-                            NumberFormat.getIntegerInstance().format(visible.size) +
-                                (if (visible.size == 1) " item" else " items")
+                            // BRAND-V16 (#802, Quiet Frame v3 Type): folder albums say the
+                            // same plain count as list albums, "12,305 photos and 45 videos".
+                            albumDetailCount
                         else photosHeaderStatus(sortPending, albumSelectionPending, visible.size)
                     } else null,
                     onBack = when {
@@ -5576,9 +5651,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 }
                             }
                         )
-                        if (photosControls && !settingsOpen) PhotosSortAction(
+                    },
+                    // SORT-UI #1797: sort is the order line under the title, not a sheet.
+                    orderLine = if (photosControls && !settingsOpen) ({
+                        PhotosOrderLine(
                             sort = sort, onSort = { updatePicturesSort(it) }, onShuffle = { randomSeed++ })
-                    }
+                    }) else null
                 )
             }
             // #514/#506: on the Photos grid the header is drawn over the grid and
@@ -5841,7 +5919,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val perfA1PhotosContent: @Composable () -> Unit = {
                         val photosSelecting = batchSelection != null && !originalProportions &&
                             timelineEnabled
-                        if (originalProportions) {
+                        // #1836: the leaving layout stays drawn until the arriving one can draw.
+                        HoldLeavingScreen(
+                            screen = if (originalProportions) 0 else if (timelineEnabled) 1 else 2,
+                            arrived = if (originalProportions) ratioArrived
+                                else if (timelineEnabled) timelineDisplayed != null else true
+                        ) { shownScreen, leaving ->
+                        if (shownScreen == 0) {
                             // Source-reference key avoids Compose's 150k List.equals
                             // inside G's remember(items)/LaunchedEffect(items).
                             key(CatalogSourceKey(visible)) {
@@ -5926,10 +6010,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                         ratioLayout = ready
                                         ratioCatalog = visible
                                         ratioEpoch = publishedGallery.epoch
+                                        ratioArrived = true
                                     }
                                 )
                             }
-                        } else if (timelineEnabled) {
+                        } else if (shownScreen == 1) {
+                            // #1836: a held timeline keeps the header it was drawn with.
+                            val hostHeaderScrolls = headerScrollsWithGrid
+                            @Suppress("NAME_SHADOWING")
+                            val headerScrollsWithGrid = hostHeaderScrolls || leaving
                             // The timeline's own publication key fences stale
                             // plans. Keep this composable mounted across deltas
                             // so it can preserve the visible media scroll anchor.
@@ -6100,6 +6189,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 )
                             }
                         }
+                        } // HoldLeavingScreen
                         } // Photos subtree
                         if (perfA1Probe != null) {
                             Box(Modifier.fillMaxSize().drawWithContent {
@@ -6459,7 +6549,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 LocalSearchControls(
                             // #654: no title bar above Search (#644), so the field
                             // keeps a little air under the status bar.
-                            modifier = Modifier.padding(top = 12.dp).imePadding(),
+                            modifier = Modifier.padding(top = 12.dp).atlasImePadding(),
                             filters = searchFacets,
                             people = people,
                             history = ephemeralSearchHistory,
@@ -7138,6 +7228,8 @@ private fun GridTilePreview(
     Box(modifier) {
         val shown = fallback ?: micro
         if (shown != null) {
+            // Once per tile instance when its picture first exists (not per recomposition).
+            LaunchedEffect(shown) { nl.atlas.gallery.featuregrid.PhotoDrawSignal.drawn() }
             val image = remember(shown) { shown.asImageBitmap() }
             Image(image, contentDescription = null, contentScale = scale,
                 modifier = Modifier.matchParentSize())
@@ -7148,6 +7240,7 @@ private fun GridTilePreview(
                 onState = { state ->
                     probe?.record(media.uri, isMicroLayer = false, hasImage = state.painter != null)
                     if (state is AsyncImagePainter.State.Success) {
+                        nl.atlas.gallery.featuregrid.PhotoDrawSignal.drawn()
                         val image = state.result.image
                         if (image.width > 0 && image.height > 0) currentOnImageSize?.invoke(image.width, image.height)
                     }

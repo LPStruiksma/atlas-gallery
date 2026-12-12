@@ -369,6 +369,7 @@ class FaceIndexStore(
         createSameUnknownTable(db)
         createMixedGroupTable(db)
         createReviewTallyTable(db)
+        createPeopleUndoTable(db)
         createPeopleMatchedTable(db)
         createPersonMediaIndexes(db)
         createModelCarryTable(db)
@@ -674,6 +675,7 @@ class FaceIndexStore(
             revision INTEGER NOT NULL DEFAULT 0)""")
         db.execSQL("INSERT OR IGNORE INTO people_review_generation(singleton) VALUES(1)")
         createPeopleHomeTables(db)
+        createPeopleUndoTable(db)
     }
 
 
@@ -1087,6 +1089,62 @@ class FaceIndexStore(
             kind TEXT PRIMARY KEY NOT NULL CHECK(length(kind) BETWEEN 1 AND 32),
             taps INTEGER NOT NULL DEFAULT 0 CHECK(taps >= 0),
             faces INTEGER NOT NULL DEFAULT 0 CHECK(faces >= 0))""")
+    }
+
+    /** Single-operation journal, metadata only, additive on legacy databases. */
+    private fun createPeopleUndoTable(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS people_undo_journal(
+            singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+            epoch TEXT NOT NULL, generation TEXT NOT NULL,
+            operation_id TEXT NOT NULL, operation TEXT NOT NULL,
+            delta BLOB NOT NULL, tally_kind TEXT, tally_faces INTEGER)""")
+    }
+
+    /**
+     * Read a resumable inverse under the active permission and current
+     * revision, including after the host snapshot cache was reconstructed.
+     * A stale row is not exposed and is replaced on the next accepted write.
+     */
+    fun peopleUndo(epoch: String): StoredPeopleUndo? =
+        authorizedEmbeddingRead(epoch, null) { db, _ ->
+            if (!servable(db)) return@authorizedEmbeddingRead null
+            val generation = PeopleReviewRecords.generation(reviewRevision(db))
+            db.rawQuery("""SELECT epoch,generation,operation_id,operation,delta,
+                tally_kind,tally_faces FROM people_undo_journal WHERE singleton=1""", null)
+                .use { cursor ->
+                    if (!cursor.moveToFirst() || cursor.getString(0) != epoch ||
+                        cursor.getString(1) != generation) return@authorizedEmbeddingRead null
+                    val kind = if (cursor.isNull(5)) null
+                        else ReviewTap.ofKey(cursor.getString(5))
+                            ?: throw IllegalStateException("Unknown People Undo tally kind: " + cursor.getString(5))
+                    val tally = kind?.let { ReviewTally(it, cursor.getInt(6)) }
+                    StoredPeopleUndo(PeopleUndoToken(epoch, generation, cursor.getString(2)),
+                        cursor.getString(3), PeopleUndoJournal.decode(cursor.getBlob(4)), tally)
+                }
+        }
+
+    /** The next commit replaces the only journal row, atomically with the write. */
+    private fun persistPeopleUndo(db: SQLiteDatabase, epoch: String, generation: String,
+                                  pending: PendingPeopleUndo?) {
+        db.delete("people_undo_journal", null, null)
+        if (pending == null) return
+        val row = ContentValues().apply {
+            put("singleton", 1)
+            put("epoch", epoch)
+            put("generation", generation)
+            put("operation_id", pending.id)
+            put("operation", pending.operation)
+            put("delta", PeopleUndoJournal.encode(pending.delta))
+            if (pending.tally == null) {
+                putNull("tally_kind"); putNull("tally_faces")
+            } else {
+                put("tally_kind", pending.tally.tap.key)
+                put("tally_faces", pending.tally.faces)
+            }
+        }
+        check(db.insertOrThrow("people_undo_journal", null, row) != -1L) {
+            "People Undo journal was not saved"
+        }
     }
 
     /**
@@ -2667,8 +2725,13 @@ class FaceIndexStore(
         epoch: String, expectedGeneration: String,
         clusters: FaceClusterState, names: Map<PersonKey, String>,
         hidden: Set<PersonKey> = emptySet(),
-        tally: ReviewTally? = null
+        tally: ReviewTally? = null,
+        pendingUndo: PendingPeopleUndo? = null,
+        requiredUndoId: String? = null
     ): String? {
+        require(requiredUndoId == null || pendingUndo == null) {
+            "Undo cannot create another Undo token"
+        }
         validEpoch(epoch)
         PeopleReviewRecords.requireConsistent(clusters, names, hidden)
         val hiddenRows = hidden.mapTo(HashSet()) { it.value }
@@ -2683,6 +2746,12 @@ class FaceIndexStore(
                 !servable(db)) return@write null
             val revision = reviewRevision(db)
             if (PeopleReviewRecords.generation(revision) != expectedGeneration) return@write null
+            if (requiredUndoId != null) {
+                val stillCurrent = db.rawQuery("""SELECT 1 FROM people_undo_journal
+                    WHERE singleton=1 AND epoch=? AND generation=? AND operation_id=?""",
+                    arrayOf(epoch, expectedGeneration, requiredUndoId)).use { it.moveToFirst() }
+                if (!stillCurrent) return@write null
+            }
             val old = reviewRows(db)
             fun pairDelta(table: String, a: String, b: String,
                           delta: PeopleReviewRecords.SetDelta<Pair<String, String>>) {
@@ -2742,8 +2811,10 @@ class FaceIndexStore(
                         arrayOf<Any>(undone.faces, undone.tap.key))
                 }
             }
+            val committedGeneration = PeopleReviewRecords.generation(revision + 1)
+            persistPeopleUndo(db, epoch, committedGeneration, pendingUndo)
             invalidatePublicationSeed()
-            PeopleReviewRecords.generation(revision + 1)
+            committedGeneration
         }
     }
 

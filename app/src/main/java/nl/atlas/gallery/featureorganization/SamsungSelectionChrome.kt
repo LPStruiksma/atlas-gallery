@@ -178,15 +178,50 @@ fun SamsungSelectionBottomBar(
         // Tablet layouts stay compact; narrow phones divide available width
         // equally among the actual actions rather than overflowing the edge.
         val pillWidth = minOf(maxWidth, 360.dp)
-        // ORG-2 (#1568): Add to album (or Remove inside an album) takes the
-        // direct place and stays out of More. Without it, the common Copy path.
-        val listAction = moreActions.firstOrNull { it.testTag in DIRECT_ONLY_TAGS }
+        // QUICK-1: the shared policy decides foreground and More for this host's
+        // actual callbacks. No action is shown without a bound operation.
+        val supplied = buildMap<MediaAction, SelectionMoreAction> {
+            moreActions.forEach { action ->
+                when (action.testTag) {
+                    SELECTION_ADD_TO_ALBUM_TAG -> put(MediaAction.ADD_TO_ALBUM, action)
+                    SELECTION_REMOVE_FROM_ALBUM_TAG -> put(MediaAction.REMOVE_FROM_ALBUM, action)
+                    "atlas-selection-copy-to-album" -> put(MediaAction.COPY_TO_FOLDER, action)
+                    "atlas-selection-move-to-album" -> put(MediaAction.MOVE_TO_FOLDER, action)
+                    SELECTION_REMOVE_FROM_PERSON_TAG -> put(MediaAction.NOT_THIS_PERSON, action)
+                }
+            }
+        }
+        val context = MediaActionContext(
+            place = when {
+                supplied.containsKey(MediaAction.NOT_THIS_PERSON) -> MediaActionPlace.PERSON
+                supplied.containsKey(MediaAction.REMOVE_FROM_ALBUM) -> MediaActionPlace.ALBUM
+                else -> MediaActionPlace.PICTURES
+            }, kind = MediaActionKind.MIXED, selectedCount = maxOf(count, 1), // empty selection keeps the disabled layout
+            ownAlbum = supplied.containsKey(MediaAction.REMOVE_FROM_ALBUM)
+        )
+        val available = buildSet {
+            if (onShare != null) add(MediaAction.SHARE)
+            if (onTrash != null) add(MediaAction.DELETE)
+            if (onFavourite != null) add(MediaAction.FAVOURITE)
+            addAll(supplied.keys)
+        }
+        val actionSet = mediaActionSet(context, available, visibleLimit = 4)
+        // Share and Delete keep their direct slots; the list action takes the next; More holds the rest;
+        // transfer is the most useful bound album operation when one exists.
+        val foreground = actionSet.visible
+        // ORG-2 (#1568): a list action (Add/Remove) the policy puts first takes the
+        // direct place and leaves More; without one, Copy/Move stay in More and the
+        // common Copy path is also offered directly.
+        val listAction = foreground.mapNotNull { supplied[it] }
+            .firstOrNull { it.testTag in DIRECT_ONLY_TAGS }
         val directTransfer = listAction
             ?: moreActions.firstOrNull { it.testTag == "atlas-selection-copy-to-album" }
             ?: moreActions.firstOrNull { it.testTag == "atlas-selection-move-to-album" }
-        // Keep both Copy and Move available from More for existing navigation
-        // and accessibility, while the direct action offers the common path.
+        val showShareDirect = MediaAction.SHARE in foreground
+        val showTrashDirect = MediaAction.DELETE in foreground
+        val showFavouriteDirect = onFavourite != null && directTransfer == null
         val overflowActions = moreActions.filter { it !== listAction }
+        val overflowFavourite = onFavourite != null && !showFavouriteDirect
         Surface(
             modifier = Modifier.width(pillWidth).height(AtlasTabPillHeight)
                 .testTag("atlas-selection-pill"),
@@ -199,10 +234,10 @@ fun SamsungSelectionBottomBar(
                 Modifier.fillMaxSize().padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (onShare != null) SelectionPillAction(
+                if (showShareDirect && onShare != null) SelectionPillAction(
                     "Share", Icons.Outlined.Share, active, "atlas-selection-share",
                     onShare, Modifier.weight(1f))
-                if (onTrash != null) SelectionPillAction(
+                if (showTrashDirect && onTrash != null) SelectionPillAction(
                     "Delete", Icons.Outlined.Delete, active, "atlas-selection-trash",
                     onTrash, Modifier.weight(1f))
                 if (directTransfer != null) SelectionPillAction(
@@ -219,9 +254,9 @@ fun SamsungSelectionBottomBar(
                     },
                     active, "atlas-selection-transfer",
                     directTransfer.onClick, Modifier.weight(1f))
-                if (onFavourite != null && directTransfer == null) SelectionPillFavourite(
+                if (showFavouriteDirect && onFavourite != null) SelectionPillFavourite(
                     allFavourite, active, onFavourite, Modifier.weight(1f))
-                if (overflowActions.isNotEmpty() || onFavourite != null && directTransfer != null) {
+                if (overflowActions.isNotEmpty() || overflowFavourite) {
                     Box(Modifier.weight(1f)) {
                         SelectionPillAction(
                             "More", Icons.Filled.MoreVert, active, "atlas-selection-more",
@@ -231,7 +266,7 @@ fun SamsungSelectionBottomBar(
                             onDismissRequest = { moreOpen = false },
                             modifier = Modifier.testTag("atlas-selection-more-menu")
                         ) {
-                            if (onFavourite != null && directTransfer != null) {
+                            if (overflowFavourite) {
                                 DropdownMenuItem(
                                     text = { Text(if (allFavourite) "Unfavourite" else "Favourite") },
                                     onClick = { moreOpen = false; onFavourite() },
