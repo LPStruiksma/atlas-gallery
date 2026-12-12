@@ -34,7 +34,9 @@ internal class SpeedTestReportStore private constructor(private val directory: F
                 throw IOException("Could not replace the completed speed-test report at ${target.absolutePath}")
             }
         } finally {
-            if (temp.exists()) temp.delete()
+            // The pending path may have been occupied by a directory before this
+            // write. Never delete an unrelated directory or its contents.
+            if (temp.isFile) temp.delete()
         }
     }
 
