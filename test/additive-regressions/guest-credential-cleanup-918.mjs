@@ -73,3 +73,21 @@ test('viewer exit shares the selection credential IME readiness and single-submi
   assert.match(helper, /credentialOnTop\(\) && credentialFocused\(\) && credentialImeShown\(\) && credentialFocused\(\)/);
   assert.equal((helper.match(/shell\("input keyevent 66"\)/g) || []).length, 1);
 });
+
+
+test('direct in-app framework BiometricPrompt requires secure lock and never starts Settings confirmation (#1507)', () => {
+  const main = read('app/src/main/java/nl/atlas/gallery/MainActivity.kt');
+  const guest = read('app/src/main/java/nl/atlas/gallery/featureguest/GuestAndroid.kt');
+  const manifest = read('app/src/main/AndroidManifest.xml');
+  assert.match(main, /android\.hardware\.biometrics\.BiometricPrompt/);
+  assert.match(main, /setAllowedAuthenticators\([\s\S]*BiometricManager\.Authenticators\.BIOMETRIC_STRONG or[\s\S]*BiometricManager\.Authenticators\.DEVICE_CREDENTIAL/);
+  assert.match(main, /setDeviceCredentialAllowed\(true\)/);
+  assert.match(main, /GuestAndroid\.deviceSecure\(this\)/);
+  assert.match(main, /guestStore\.exit\(authenticated, launched\)/);
+  assert.match(main, /onAuthenticationError\(errorCode: Int, errString: CharSequence\)/);
+  assert.match(main, /Exit not confirmed.*errorCode=.*errorMessage=/);
+  assert.doesNotMatch(main, /guestAuthLauncher\.launch\(/);
+  assert.doesNotMatch(guest, /createConfirmDeviceCredentialIntent/);
+  assert.match(manifest, /android\.permission\.USE_BIOMETRIC/);
+  assert.match(journey, /BiometricPrompt/);
+});

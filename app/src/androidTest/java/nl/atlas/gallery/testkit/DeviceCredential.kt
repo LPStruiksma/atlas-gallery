@@ -58,7 +58,7 @@ class DeviceCredentialRule(val pin: String) : TestRule {
                     awaitDevice("unpinned") { activityManager.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_NONE }
                 }
                 cleanup {
-                    if (credentialOnTop()) checkedShell("close synthetic credential prompt", "am force-stop com.android.settings")
+                    if (credentialOnTop()) checkedShell("close synthetic credential prompt", "input keyevent 4")
                     awaitDevice("credential prompt closed") { !credentialOnTop() }
                 }
                 cleanup {
@@ -90,9 +90,8 @@ class DeviceCredentialRule(val pin: String) : TestRule {
     }
 
     private fun credentialOnTop(): Boolean =
-        checkedShell("read resumed activity", "dumpsys activity activities").lineSequence()
-            .filter { it.contains("mResumedActivity") || it.contains("topResumedActivity") }
-            .any { it.contains("ConfirmLock") || it.contains("ConfirmDeviceCredential") }
+        checkedShell("read credential window", "dumpsys window").lineSequence()
+            .any { it.trim().startsWith("mCurrentFocus=") && it.contains("BiometricPrompt") }
 
     private fun awaitDevice(label: String, condition: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + 10_000L

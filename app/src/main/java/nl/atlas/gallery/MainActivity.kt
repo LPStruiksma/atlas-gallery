@@ -642,13 +642,9 @@ class MainActivity : ComponentActivity() {
     /** After a confirmed exit from a viewer entry: the photo to reopen once for the owner. */
     private var guestReturnViewerUri by mutableStateOf<String?>(null)
 
-    // The system's own device-credential confirmation. Registered as a field so
-    // a result after recreation reaches this Activity; it is accepted only when
-    // it matches the request THIS process launched (GuestGuard.acceptsExit).
-    private val guestAuthLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            onGuestAuthResult(result.resultCode)
-        }
+    // Direct system BiometricPrompt belongs to this resumed ATLAS activity.
+    // The process-held nonce and activity owner are rechecked on every callback.
+    private var guestPrompt: android.hardware.biometrics.BiometricPrompt? = null
 
     internal val guestActive: Boolean get() = guestBoot !is GuestBoot.Owner
 
@@ -671,6 +667,7 @@ class MainActivity : ComponentActivity() {
             clearGuestAuth()
             guestRepinAfterAuth = false
         }
+        guestPrompt = null
         perfA1Probe?.close()
         perfA1Probe = null
         super.onDestroy()
@@ -916,16 +913,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** "Exit guest view": persist a fresh nonce, then open the system confirmation. */
+    /** In-app framework prompt: never launch Settings or retry a cancelled credential. */
     private fun requestGuestExit(expectedSessionId: String?) {
         if (!reconcileGuestGuard() || isFinishing ||
             !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
             currentGuestSessionId() != expectedSessionId ||
             (guestAuthPending != null && guestAuthOwnerId == guestActivityId)) return
-        val intent = GuestAndroid.confirmIntent(this)
-        if (intent == null) {
-            // The lock was removed while guest view was live: stay in guest
-            // (fail closed) and say what would let the owner out.
+        if (!GuestAndroid.deviceSecure(this)) {
             Toast.makeText(this, GuestCopy.NEEDS_LOCK, Toast.LENGTH_SHORT).show()
             return
         }
@@ -936,49 +930,71 @@ class MainActivity : ComponentActivity() {
         val pinned = lockTaskState()
         android.util.Log.i(GUEST_LOG, "Exit requested; lockTaskModeState=$pinned")
         try {
-            guestAuthLauncher.launch(intent)
+            val builder = android.hardware.biometrics.BiometricPrompt.Builder(this)
+                .setTitle("Verify it's you")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                builder.setAllowedAuthenticators(
+                    android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            } else {
+                @Suppress("DEPRECATION")
+                builder.setDeviceCredentialAllowed(true)
+            }
+            val prompt = builder.build()
+            guestPrompt = prompt
+            prompt.authenticate(
+                android.os.CancellationSignal(),
+                mainExecutor,
+                object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(
+                        result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult
+                    ) {
+                        onGuestAuthResult(authenticated = true)
+                    }
+
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        onGuestAuthResult(
+                            authenticated = false, errorCode = errorCode,
+                            errorMessage = errString.toString())
+                    }
+
+                    override fun onAuthenticationFailed() {
+                        // A failed biometric attempt is not a completed exit.
+                        // Leave the system prompt open for device-credential entry.
+                    }
+                })
         } catch (refused: Exception) {
-            // Review note A fallback: if the system confirmation cannot start
-            // while pinned, unpin with the guard and secure window still ACTIVE,
-            // retry, and re-pin after a cancel or error.
-            android.util.Log.i(GUEST_LOG, "Confirmation refused (${refused.javaClass.simpleName}); " +
-                "lockTaskModeState=$pinned")
-            if (pinned == android.app.ActivityManager.LOCK_TASK_MODE_NONE) {
-                clearGuestAuth()
-                return
-            }
-            try {
-                guestRepinAfterAuth = true
-                stopLockTask()
-                guestAuthLauncher.launch(intent)
-            } catch (again: Exception) {
-                clearGuestAuth()
-                repinGuestIfNeeded()
-            }
+            onGuestAuthResult(
+                authenticated = false,
+                errorMessage = "${refused.javaClass.name}: ${refused.message}")
         }
     }
 
     private fun clearGuestAuth() {
         guestAuthPending = null
         guestAuthOwnerId = null
+        guestPrompt = null
     }
 
-    private fun onGuestAuthResult(resultCode: Int) {
-        // A result from another existing instance must never consume the
-        // newest request. The logical Activity id survives rotation only.
+    private fun onGuestAuthResult(
+        authenticated: Boolean, errorCode: Int? = null, errorMessage: String? = null
+    ) {
         if (guestAuthOwnerId != guestActivityId) return
-        val launched = guestAuthPending
+        val launched = guestAuthPending ?: return
         clearGuestAuth()
         val returnUri = guestStore.activeRecord()?.returnViewerUri.orEmpty()
         val pinOffered = guestStore.activeRecord()?.pinOffered == true
-        if (!guestStore.exit(resultCode == RESULT_OK, launched)) {
-            android.util.Log.i(GUEST_LOG, "Exit not confirmed (result=$resultCode); guest stays")
+        if (!guestStore.exit(authenticated, launched)) {
+            android.util.Log.i(GUEST_LOG,
+                "Exit not confirmed (authenticated=$authenticated, errorCode=$errorCode, errorMessage=$errorMessage); guest stays")
             repinGuestIfNeeded()
             return
         }
         guestRepinAfterAuth = false
         if (pinOffered && lockTaskState() != android.app.ActivityManager.LOCK_TASK_MODE_NONE) {
-            try { stopLockTask() } catch (_: Exception) { }
+            try { stopLockTask() } catch (stop: Exception) {
+                android.util.Log.w(GUEST_LOG, "Exit unpin failed", stop)
+            }
         }
         guestReturnViewerUri = returnUri.ifEmpty { null }
         broadcastGuestBoot(GuestBoot.Owner)
@@ -987,7 +1003,9 @@ class MainActivity : ComponentActivity() {
     private fun repinGuestIfNeeded() {
         if (!guestRepinAfterAuth) return
         guestRepinAfterAuth = false
-        try { startLockTask() } catch (_: Exception) { }
+        try { startLockTask() } catch (refused: Exception) {
+            android.util.Log.w(GUEST_LOG, "Guest re-pin failed", refused)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

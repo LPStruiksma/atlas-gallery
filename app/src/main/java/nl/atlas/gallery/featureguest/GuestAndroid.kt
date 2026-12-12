@@ -2,7 +2,6 @@ package nl.atlas.gallery.featureguest
 
 import android.app.KeyguardManager
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.AtomicFile
 import java.io.File
@@ -11,8 +10,8 @@ import java.security.SecureRandom
 
 /**
  * GUEST-1 (#589): the Android side of the guard. Framework facilities only
- * (SharedPreferences.commit, AtomicFile, KeyguardManager); no new dependency
- * and no manifest change.
+ * (SharedPreferences.commit, AtomicFile, KeyguardManager); no new dependency.
+ * Direct system BiometricPrompt requires USE_BIOMETRIC in the manifest.
  */
 object GuestAndroid {
     private const val PREFS = "atlas_guest_guard"
@@ -31,16 +30,6 @@ object GuestAndroid {
         return context.packageManager.hasSystemFeature(PackageManager.FEATURE_SECURE_LOCK_SCREEN) &&
             keyguard.isDeviceSecure
     }
-
-    /**
-     * Brief v2 gap 3: the system's own device-credential confirmation (PIN,
-     * pattern, password, or the biometric the OS offers there). API 29–36,
-     * needs no permission. Null when the device has no secure lock.
-     */
-    @Suppress("DEPRECATION")
-    fun confirmIntent(context: Context): Intent? =
-        context.getSystemService(KeyguardManager::class.java)
-            ?.createConfirmDeviceCredentialIntent(null, null)
 
     private val random = SecureRandom()
 

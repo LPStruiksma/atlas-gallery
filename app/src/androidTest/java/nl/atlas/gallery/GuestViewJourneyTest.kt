@@ -525,15 +525,18 @@ private fun resumedActivities(): String = shell("dumpsys activity activities").l
     .filter { it.startsWith("topResumedActivity") || it.startsWith("ResumedActivity") }
     .joinToString("; ").take(300)
 
-private fun credentialOnTop(): Boolean = resumedActivities().let {
-    it.contains("ConfirmLock") || it.contains("ConfirmDeviceCredential")
-}
+/** The in-app framework prompt leaves ATLAS resumed; look for its own system window. */
+private fun credentialOnTop(): Boolean = shell("dumpsys window windows")
+    .lineSequence().any { it.contains("BiometricPrompt") && it.contains("Window #") } ||
+    shell("dumpsys window").lineSequence().any {
+        it.trim().startsWith("mCurrentFocus=") && it.contains("BiometricPrompt")
+    }
 
 /**
  * The credential screen's PIN entry has focus, so typed keys reach it. Older
  * images focus the Settings ConfirmLock/ConfirmDeviceCredential window itself;
  * API 35 draws the PIN inside SystemUI's BiometricPrompt ("Verify it's you")
- * window while ConfirmDeviceCredentialActivity stays the focused app.
+ * window while ATLAS stays the focused app.
  */
 private fun credentialFocused(): Boolean {
     val lines = shell("dumpsys window").lineSequence().map { it.trim() }.toList()
@@ -541,7 +544,7 @@ private fun credentialFocused(): Boolean {
     if (focus.any { it.contains("ConfirmLock") || it.contains("ConfirmDeviceCredential") }) return true
     val focusedApp = lines.filter { it.startsWith("mFocusedApp=") }
     return focus.any { it.contains("BiometricPrompt") } &&
-        focusedApp.any { it.contains("ConfirmDeviceCredential") || it.contains("ConfirmLock") }
+        focusedApp.any { it.contains("nl.atlas.gallery") }
 }
 
 /** Only handle the unrelated launcher ANR observed on the disposable API-35 test host. */
@@ -707,7 +710,7 @@ private class UnpinRule : TestRule {
                 base.evaluate()
             } finally {
                 if (lockState() != ActivityManager.LOCK_TASK_MODE_NONE) shell("am task lock stop")
-                if (credentialOnTop()) shell("am force-stop com.android.settings")
+                if (credentialOnTop()) shell("input keyevent 4")
             }
         }
     }
