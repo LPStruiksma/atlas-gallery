@@ -279,6 +279,13 @@ class CarryForwardTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "package"):
             classes_in_source("class NewTest", "NewTest.kt")
 
+    def test_changed_source_rejects_class_lookalike_inside_comment(self):
+        # A comment can contain a plausible class declaration. Reusing an
+        # empty selector would skip real new instrumentation test coverage.
+        source = "package nl.atlas.gallery\\n// class PhantomTest\\n"
+        with self.assertRaisesRegex(ValueError, "declares no class"):
+            classes_in_source(source, "NewTest.kt")
+
     def test_baseline_accepts_complete_discovery_partition(self):
         # Positive proof: four complete shards reconcile with unfiltered
         # discovery using the same actual partition algorithm as the CI job.
