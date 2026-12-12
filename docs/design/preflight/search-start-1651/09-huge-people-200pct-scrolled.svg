@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 1080 2340"><title>SEARCH-START 200 percent font keyboard open after vertical scroll</title><rect width="1080" height="2340" fill="#FFFFFF"/>
+<defs><clipPath id="scroll"><rect x="0" y="300" width="1080" height="960"/></clipPath></defs>
+<desc>Proposed synthetic keyboard-open 200 percent font scrolled state, showing shortcut controls fully visible inside y300 to 1260 viewport. Not measured Android screenshot.</desc>
+<text x="48" y="50" font-family="Funnel Sans, Arial, sans-serif" font-size="36" font-weight="700" fill="#0E1030">9:41</text>
+<text x="850" y="50" font-family="Funnel Sans, Arial, sans-serif" font-size="30" font-weight="400" fill="#0E1030">LTE 83%</text>
+<text x="52" y="204" font-family="Funnel Sans, Arial, sans-serif" font-size="114" font-weight="700" fill="#2639C9">Search</text>
+<text x="52" y="259" font-family="Funnel Sans, Arial, sans-serif" font-size="36" font-weight="400" fill="#5A5F7A">Search photos, people and places</text>
+<g clip-path="url(#scroll)">
+<!-- Vertical scroll offset 1260px from frame 06. Complete hit rectangles at y330..478, y500..648, y670..882, y904..1052, all within scroll viewport y300..1260. Keyboard starts y1550, bar y1275..1415, slab y1427..1543. -->
+<text x="52" y="315" font-size="32" fill="#5A5F7A">Vertical scroll offset: 1260px</text>
+<rect x="52" y="330" width="940" height="148" rx="62" fill="#F2F3F8"/><text x="85" y="429" font-size="66" fill="#0E1030">Favourites</text>
+<rect x="52" y="500" width="940" height="148" rx="62" fill="#F2F3F8"/><text x="85" y="599" font-size="66" fill="#0E1030">Screenshots</text>
+<rect x="52" y="670" width="940" height="212" rx="62" fill="#F2F3F8"/><text x="85" y="760" font-size="66" fill="#0E1030">This month in</text><text x="85" y="840" font-size="66" fill="#0E1030">earlier years</text>
+<rect x="52" y="904" width="940" height="148" rx="62" fill="#F2F3F8"/><text x="85" y="1003" font-size="66" fill="#0E1030">Largest files</text>
+</g>
+<rect x="0" y="1550" width="1080" height="790" rx="0" fill="#DDE0E9"/>
+<rect x="38" y="1640" width="93.8" height="140" rx="12" fill="#FFFFFF"/>
+<text x="50" y="1730" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">Q</text>
+<rect x="138.8" y="1640" width="93.8" height="140" rx="12" fill="#FFFFFF"/>
+<text x="150.8" y="1730" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">W</text>
+<rect x="239.6" y="1640" width="93.8" height="140" rx="12" fill="#FFFFFF"/>
+<text x="251.6" y="1730" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">E</text>
+<rect x="340.4" y="1640" width="93.8" height="140" rx="12" fill="#FFFFFF"/>
+<text x="352.4" y="1730" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">R</text>
+<rect x="441.2" y="1640" width="93.8" height="140" rx="12" fill="#FFFFFF"/>
+<text x="453.2" y="1730" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">T</text>
+<rect x="542" y="1640" width="93.8" height="140" rx="12" fill="#FFFFFF"/>
+<text x="554" y="1730" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">Y</text>
+<rect x="642.8" y="1640" width="93.8" height="140" rx="12" fill="#FFFFFF"/>
+<text x="654.8" y="1730" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">U</text>
+<rect x="743.6" y="1640" width="93.8" height="140" rx="12" fill="#FFFFFF"/>
+<text x="755.6" y="1730" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">I</text>
+<rect x="844.4" y="1640" width="93.8" height="140" rx="12" fill="#FFFFFF"/>
+<text x="856.4" y="1730" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">O</text>
+<rect x="945.1999999999999" y="1640" width="93.8" height="140" rx="12" fill="#FFFFFF"/>
+<text x="957.1999999999999" y="1730" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">P</text>
+<rect x="38" y="1802" width="105" height="140" rx="12" fill="#FFFFFF"/>
+<text x="50" y="1892" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">A</text>
+<rect x="150" y="1802" width="105" height="140" rx="12" fill="#FFFFFF"/>
+<text x="162" y="1892" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">S</text>
+<rect x="262" y="1802" width="105" height="140" rx="12" fill="#FFFFFF"/>
+<text x="274" y="1892" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">D</text>
+<rect x="374" y="1802" width="105" height="140" rx="12" fill="#FFFFFF"/>
+<text x="386" y="1892" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">F</text>
+<rect x="486" y="1802" width="105" height="140" rx="12" fill="#FFFFFF"/>
+<text x="498" y="1892" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">G</text>
+<rect x="598" y="1802" width="105" height="140" rx="12" fill="#FFFFFF"/>
+<text x="610" y="1892" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">H</text>
+<rect x="710" y="1802" width="105" height="140" rx="12" fill="#FFFFFF"/>
+<text x="722" y="1892" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">J</text>
+<rect x="822" y="1802" width="105" height="140" rx="12" fill="#FFFFFF"/>
+<text x="834" y="1892" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">K</text>
+<rect x="934" y="1802" width="105" height="140" rx="12" fill="#FFFFFF"/>
+<text x="946" y="1892" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">L</text>
+<rect x="38" y="1964" width="137" height="140" rx="12" fill="#FFFFFF"/>
+<text x="50" y="2054" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">Z</text>
+<rect x="182" y="1964" width="137" height="140" rx="12" fill="#FFFFFF"/>
+<text x="194" y="2054" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">X</text>
+<rect x="326" y="1964" width="137" height="140" rx="12" fill="#FFFFFF"/>
+<text x="338" y="2054" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">C</text>
+<rect x="470" y="1964" width="137" height="140" rx="12" fill="#FFFFFF"/>
+<text x="482" y="2054" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">V</text>
+<rect x="614" y="1964" width="137" height="140" rx="12" fill="#FFFFFF"/>
+<text x="626" y="2054" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">B</text>
+<rect x="758" y="1964" width="137" height="140" rx="12" fill="#FFFFFF"/>
+<text x="770" y="2054" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">N</text>
+<rect x="902" y="1964" width="137" height="140" rx="12" fill="#FFFFFF"/>
+<text x="914" y="2054" font-family="Funnel Sans, Arial, sans-serif" font-size="52" font-weight="400" fill="#0E1030">M</text>
+<rect x="170" y="2150" width="740" height="145" rx="18" fill="#FFFFFF"/>
+<text x="460" y="2244" font-family="Funnel Sans, Arial, sans-serif" font-size="42" font-weight="400" fill="#5A5F7A">space</text>
+<rect x="32" y="1275" width="1016" height="140" rx="65" fill="#F2F3F8"/>
+<text x="92" y="1365" font-family="Funnel Sans, Arial, sans-serif" font-size="47" font-weight="400" fill="#5A5F7A">Search</text>
+<rect x="178" y="1427" width="724" height="116" rx="55" fill="#2639C9"/>
+<rect x="196" y="1440" width="229" height="90" rx="41" fill="#FFFFFF"/>
+<text x="228" y="1505" font-family="Funnel Sans, Arial, sans-serif" font-size="36" font-weight="600" fill="#2639C9">Pictures</text>
+<text x="464" y="1505" font-family="Funnel Sans, Arial, sans-serif" font-size="36" font-weight="600" fill="#FFFFFF">Collections</text>
+<circle cx="825" cy="1485" r="48" fill="#FFFFFF"/>
+<text x="804" y="1502" font-family="Funnel Sans, Arial, sans-serif" font-size="45" font-weight="700" fill="#2639C9">S</text>
+<path d="M1048 1275h24 M1048 1415h24 M1048 1427h24 M1048 1543h24" stroke="#2639C9" stroke-width="4"/>
+</svg>

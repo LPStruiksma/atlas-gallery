@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -30,6 +31,12 @@ import nl.atlas.gallery.featureaiedit.engine.AndroidSourceImageLoader
 import nl.atlas.gallery.featureaiedit.engine.KeyFingerprint
 import nl.atlas.gallery.featureaiedit.engine.OutputPlanner
 import nl.atlas.gallery.featureaiedit.engine.RestoreDecision
+import nl.atlas.gallery.featureaiedit.prompt.GeminiPromptImprover
+import nl.atlas.gallery.featureaiedit.prompt.PromptImproveInput
+import nl.atlas.gallery.featureaiedit.prompt.PromptImproveResult
+import nl.atlas.gallery.featureaiedit.prompt.PromptImprover
+import nl.atlas.gallery.featureaiedit.settings.ProviderKind
+import nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalCatalog
 import nl.atlas.gallery.featureaiedit.provider.Admission
 import nl.atlas.gallery.featureaiedit.provider.CostDisclosure
 import nl.atlas.gallery.featureaiedit.provider.EditJob
@@ -44,7 +51,10 @@ import nl.atlas.gallery.featureaiedit.provider.ResizePlan
 import nl.atlas.gallery.featureaiedit.provider.SubmitJournal
 import nl.atlas.gallery.featureaiedit.save.AiEditCandidate
 import nl.atlas.gallery.featureaiedit.save.AiEditImageFormat
+import nl.atlas.gallery.featureaiedit.save.AiEditSaveResult
 import nl.atlas.gallery.featureaiedit.save.AiEditSaver
+import nl.atlas.gallery.featureaiedit.save.AiEditSaveUncertainException
+import nl.atlas.gallery.featureaiedit.save.AiEditUndoOutcome
 import nl.atlas.gallery.featureaiedit.settings.HostedInputs
 import nl.atlas.gallery.featureaiedit.settings.ProviderCredentialVault
 import nl.atlas.gallery.featureaiedit.settings.ProviderProfile
@@ -52,7 +62,16 @@ import nl.atlas.gallery.featureaiedit.settings.ProviderRegistry
 import nl.atlas.gallery.featureaiedit.settings.ProviderSettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
+
+/** Explicit staging before an image request; missing/error rewrites cannot be used implicitly. */
+internal sealed interface PromptImproveUi {
+    data object Idle : PromptImproveUi
+    data object Working : PromptImproveUi
+    data class Preview(val original: String, val rewritten: String) : PromptImproveUi
+    data class Error(val original: String, val rawReason: String) : PromptImproveUi
+}
 
 /** What the editor needs from the app; built once per screen from the application context. */
 internal class AiEditEnvironment(
@@ -90,6 +109,21 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
         private set
     var costLine by mutableStateOf<String?>(null)
         private set
+    /** The copy published in this screen session; Undo targets exactly this and nothing else. */
+    var lastSave by mutableStateOf<AiEditSaveResult?>(null)
+        private set
+    var undoing by mutableStateOf(false)
+        private set
+    /** In-slab preview; never a paid image request or a silent edit. */
+    var improveState by mutableStateOf<PromptImproveUi>(PromptImproveUi.Idle)
+        private set
+    var improveEnabled by mutableStateOf(false)
+        private set
+    /** Optional test seam. Production constructs the configured Gemini text-only client. */
+    internal var promptImproverOverride: PromptImprover? = null
+    private var rewriteJob: Job? = null
+    private var rewriteVersion = 0L
+    private var improvementApproved = false
 
     private var env: AiEditEnvironment? = null
     private var source: Uri? = null
@@ -125,6 +159,8 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
             ?: environment.settings.defaultProvider()?.takeIf { p -> profiles.any { it.id == p.id } }
             ?: profiles.firstOrNull()
         if (current != null) choose(current)
+        ui = machine.state
+        restoreImproveEnabled()
         val decision = RestoreDecision.of(journal?.read())
         when (decision) {
             RestoreDecision.Normal -> {
@@ -169,12 +205,96 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
             if (next != null && choose(next)) {
                 chargeAgainConfirmed = false
                 publish()
+                restoreImproveEnabled()
             }
         }
         refreshEstimate()
     }
 
     private fun profile(): ProviderProfile? = usableProfiles().firstOrNull { it.id == ui.providerId }
+
+    private fun improvePreferenceKey(): String? = profile()?.let { p ->
+        "improvePrompt:" + p.kind.name + ":" + (p.modelId ?: AiEditServices.modelName(p) ?: "default")
+    }
+
+    private fun restoreImproveEnabled() {
+        improveEnabled = improvePreferenceKey()?.let { env?.preferences?.getBoolean(it, false) } ?: false
+        clearRewrite()
+    }
+
+    fun togglePromptImprovement(enabled: Boolean) {
+        improvePreferenceKey()?.let { env?.preferences?.edit()?.putBoolean(it, enabled)?.apply() }
+        improveEnabled = enabled
+        clearRewrite()
+    }
+
+    private fun clearRewrite() {
+        rewriteVersion++
+        rewriteJob?.cancel()
+        rewriteJob = null
+        improvementApproved = false
+        improveState = PromptImproveUi.Idle
+    }
+
+    /** The text call never gets an image loader, source URI, or provider request. */
+    private fun requestRewrite() {
+        if (improveState !is PromptImproveUi.Idle || ui.prompt.isBlank()) return
+        val e = env ?: return
+        val chosen = profile() ?: return
+        val original = ui.prompt
+        val key = e.settings.profiles().firstOrNull { it.kind == ProviderKind.GEMINI }
+        val version = ++rewriteVersion
+        improveState = PromptImproveUi.Working
+        rewriteJob = viewModelScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    val improver = promptImproverOverride ?: GeminiPromptImprover({ key?.let { e.vault.get(it.id) } })
+                    improver.improve(PromptImproveInput(original, ui.modelName ?: "image edit", chosen.kind.name))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                PromptImproveResult.Failed("GEMINI_TEXT_EXCEPTION: ${failure.javaClass.name}: ${failure.message}")
+            }
+            if (version != rewriteVersion || ui.prompt != original || ui.providerId != chosen.id) return@launch
+            improveState = when (result) {
+                is PromptImproveResult.Rewritten -> PromptImproveUi.Preview(original, result.text)
+                is PromptImproveResult.Failed -> PromptImproveUi.Error(original, result.reason)
+            }
+        }
+    }
+
+    /** The generated edit is still gated separately after an explicit selection. */
+    fun useImprovedPrompt() {
+        val preview = improveState as? PromptImproveUi.Preview ?: return
+        if (!machine.compose(preview.rewritten)) return
+        clearRewrite()
+        improvementApproved = true
+        publish()
+        requestGenerate()
+    }
+
+    fun editImprovedPrompt() {
+        val preview = improveState as? PromptImproveUi.Preview ?: return
+        if (!machine.compose(preview.rewritten)) return
+        clearRewrite()
+        improvementApproved = true
+        publish()
+    }
+
+    fun useOriginalPrompt() {
+        val current = improveState
+        val original = when (current) {
+            is PromptImproveUi.Preview -> current.original
+            is PromptImproveUi.Error -> current.original
+            else -> return
+        }
+        if (!machine.compose(original)) return
+        clearRewrite()
+        improvementApproved = true
+        publish()
+        requestGenerate()
+    }
 
     private fun choose(profile: ProviderProfile): Boolean = machine.chooseProvider(
         profile.id, usableProfiles().mapTo(HashSet()) { it.id },
@@ -187,10 +307,48 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
         handle[CHARGE_RISK] = ArrayList(chargeRisk)
     }
 
-    fun promptChanged(text: String) { if (machine.compose(text)) publish() }
-    fun selectCandidate(id: String) { if (machine.selectCandidate(id)) publish() }
-    fun selectBranch(id: String?) { if (machine.selectBranch(id)) publish() }
-    fun changePrompt() { if (machine.compose()) { journal?.clear(); publish() } }
+    fun promptChanged(text: String) {
+        if (machine.compose(text)) {
+            // An accepted suggestion becomes user-authored text: editing it must not
+            // silently trigger another metered rewrite before Generate.
+            val keepApproved = improvementApproved
+            clearRewrite()
+            improvementApproved = keepApproved
+            publish()
+        }
+    }
+
+    /** Test-only seam for the real choice handlers; no environment or provider request is needed. */
+    internal fun stagePromptImprovementForTest(original: String, result: PromptImproveResult) {
+        check(env == null) { "Synthetic staging must not replace a live request" }
+        check(machine.compose(original))
+        publish()
+        improveEnabled = true
+        improveState = when (result) {
+            is PromptImproveResult.Rewritten -> PromptImproveUi.Preview(original, result.text)
+            is PromptImproveResult.Failed -> PromptImproveUi.Error(original, result.reason)
+        }
+    }
+    fun selectCandidate(id: String) { if (machine.selectCandidate(id)) { publish(); refreshEstimate() } }
+    fun selectBranch(id: String?) { if (machine.selectBranch(id)) { publish(); refreshEstimate() } }
+    fun changePrompt() { if (machine.compose()) { clearRewrite(); journal?.clear(); publish() } }
+
+    /**
+     * "Edit this result": the selected result becomes the next request's actual source photo and
+     * its prompt stays editable. Sends nothing.
+     */
+    fun editThisResult() {
+        val id = machine.state.selectedId ?: return
+        if (!machine.selectBranch(id)) return
+        val prompt = machine.state.selectedCandidate?.prompt ?: machine.state.prompt
+        if (machine.compose(prompt)) { clearRewrite(); journal?.clear(); publish(); refreshEstimate() }
+    }
+
+    /** "Start over": the next request starts from the untouched original. No remote work. */
+    fun startOver() {
+        if (!machine.selectBranch(null)) return
+        if (machine.compose()) { clearRewrite(); journal?.clear(); publish(); refreshEstimate() }
+    }
     fun dismissToast() { toast = null }
 
     /** Provider changes never dispatch work; the user must tap Generate again. */
@@ -199,16 +357,37 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
         if (choose(p)) {
             chargeAgainConfirmed = false
             publish()
+            restoreImproveEnabled()
             refreshEstimate()
         }
     }
 
     private fun providerFor(p: ProviderProfile, e: AiEditEnvironment, loader: AndroidSourceImageLoader): ImageEditProvider? =
         AiEditServices.create(p, e.registry, HostedInputs(
-            apiKey = { e.vault.get(p.id) }, images = loader, outputDirectory = e.store.resultsDirectory()))
+            apiKey = { e.vault.get(p.id) }, images = loader, outputDirectory = e.store.resultsDirectory(),
+            falCatalog = FalCatalog(File(e.store.resultsDirectory().parentFile ?: e.store.resultsDirectory(), "fal-catalog"),
+                key = { e.vault.get(p.id) }, diagnostics = { Log.w("AiEditViewModel", it) })))
 
-    private fun loader(e: AiEditEnvironment): AndroidSourceImageLoader? = source?.let {
-        AndroidSourceImageLoader(e.context.contentResolver, it, e.settings.keepLocationInUploads)
+    /**
+     * The one photo the next request may read: the chosen result's private file when refining
+     * (AIE-21), else the opened photo. Location can only be kept for the opened photo itself.
+     */
+    private fun loader(e: AiEditEnvironment, state: AiEditUiState = machine.state): AndroidSourceImageLoader? {
+        val original = source ?: return null
+        return when (val chosen = AiEditRefineSource.of(state)) {
+            AiEditRefineSource.Original ->
+                AndroidSourceImageLoader(e.context.contentResolver, original, e.settings.keepLocationInUploads)
+            is AiEditRefineSource.Candidate -> {
+                val file = runCatching { e.store.candidateFile(chosen.fileName) }
+                    .onFailure { Log.w("AiEditViewModel", "Candidate file lookup failed", it) }
+                    .getOrNull() ?: return null
+                if (!file.isFile) {
+                    Log.w("AiEditViewModel", "Candidate file is missing or not a regular file")
+                    return null
+                }
+                AndroidSourceImageLoader(e.context.contentResolver, Uri.fromFile(file), keepLocation = false)
+            }
+        }
     }
 
     /** Builds the exact request Generate would send; never sends it. */
@@ -252,7 +431,9 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
     fun requestGenerate() {
         val e = env ?: return
         val p = profile() ?: return
-        if (ui.prompt.isBlank()) return
+        if (ui.prompt.isBlank() || improveState is PromptImproveUi.Working ||
+            improveState is PromptImproveUi.Preview || improveState is PromptImproveUi.Error) return
+        if (improveEnabled && !improvementApproved) { requestRewrite(); return }
         viewModelScope.launch {
             val disclosure = withContext(Dispatchers.IO) { disclosureNow(p, e) }
             val next = AiEditGates.next(
@@ -292,6 +473,7 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
         val retryAfterUncertain = prior.issue?.mayHaveCharged == true || p.id in chargeRisk
         if (retryAfterUncertain && !chargeAgainConfirmed) return
         val token = machine.generate() ?: return
+        improvementApproved = false
         chargeAgainConfirmed = false
         chargeRisk.remove(p.id)
         journal?.clear()
@@ -408,7 +590,22 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
                             }
                         }
                         journal?.clear()
-                        if (machine.onResult(token, created)) publish()
+                        if (machine.onResult(token, created)) {
+                            // Record only after the explicit provider request succeeded and
+                            // the state machine accepted its result. Best-effort local storage
+                            // must never turn a successful edit into a failed paid request.
+                            if (created.isNotEmpty()) withContext(Dispatchers.IO) {
+                                try {
+                                    AiEditPromptHistory(File(env!!.context.noBackupFilesDir,
+                                        AI_EDIT_PROMPT_HISTORY_FILE)).record(prior.prompt)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Exception) {
+                                    Log.w("AiEditViewModel", "Prompt history record failed", failure)
+                                }
+                            }
+                            publish()
+                        }
                     } else {
                         val issue = AiEditIssue.classify(outcome, remoteSaved()) ?: AiEditIssue.FAILED
                         // Final outcomes (including a charged decline) need no lookup; only unknowns keep it.
@@ -446,8 +643,9 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
     }
 
     fun accept(context: Context, originalUri: Uri, store: AiEditWorkingStore,
-               onRefresh: () -> Unit, onSaved: (Uri) -> Unit) {
-        val chosen = machine.beginAccept() ?: return
+               onRefresh: () -> Unit, onSaved: (Uri) -> Unit, confirmed: Boolean = false) {
+        val acknowledgement = if (confirmed) machine.state.saveChallenge ?: return else null
+        val chosen = machine.beginAccept(confirmed) ?: return
         val p = usableProfiles().firstOrNull { it.id == chosen.providerId }
         publish()
         viewModelScope.launch {
@@ -474,14 +672,48 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
                     settingsJson = settingsJson,
                     format = format,
                     candidateParentUri = null
-                ), onRefresh = onRefresh)
+                ), onRefresh = onRefresh, acknowledgement = acknowledgement)
+                lastSave = result
                 if (machine.saved()) publish()
                 onSaved(result.uri)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (uncertain: AiEditSaveUncertainException) {
+                if (machine.saveUncertain(uncertain.challenge)) publish()
+            } catch (failure: Exception) {
+                AiEditSaver.reportAdapterFailure("AI_EDIT_SAVE_ADAPTER_FAILED", failure,
+                    listOf(originalUri.toString(), chosen.fileName, chosen.prompt,
+                        context.cacheDir.path, context.filesDir.path))
                 if (machine.saveFailed()) publish()
             }
+        }
+    }
+
+    fun cancelSaveChallenge() { if (machine.cancelSaveChallenge()) publish() }
+
+    /**
+     * Session Undo of the copy saved in this screen. Says "Copy removed" only after MediaStore
+     * confirmed the deletion; otherwise the copy stays and View/Done remain.
+     */
+    fun undo(context: Context, onRefresh: () -> Unit) {
+        val saved = lastSave ?: return
+        if (ui.phase != AiEditPhase.Saved || undoing) return
+        undoing = true
+        viewModelScope.launch {
+            val outcome = try {
+                AiEditSaver(context).undoPublished(saved, onRefresh)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w("AiEditViewModel", "Undo failed before confirmation", failure)
+                AiEditUndoOutcome.FAILED
+            }
+            undoing = false
+            if (outcome == AiEditUndoOutcome.REMOVED) {
+                lastSave = null
+                if (machine.undone()) publish()
+                toast = AiEditStateCopy.UNDO_REMOVED
+            } else toast = AiEditStateCopy.UNDO_FAILED
         }
     }
 
@@ -500,6 +732,7 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
     fun discard(store: AiEditWorkingStore, onDone: () -> Unit) {
         activeProviderJob?.cancel()
         activeCoroutine?.cancel()
+        rewriteJob?.cancel()
         machine.cancel()
         viewModelScope.launch {
             withContext(Dispatchers.IO) { store.cleanUp() }

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # UI-evidence screenshots for the emulator jobs (#588, #586, #596).
 #
-#   bash scripts/ci_ui_evidence.sh pull      # every screenshot on the device; none fails
-#   bash scripts/ci_ui_evidence.sh pull-some # every screenshot on the device; none is fine
-#   bash scripts/ci_ui_evidence.sh verify    # declared set present + base64 log groups
+#   bash scripts/ci_ui_evidence.sh pull         # every screenshot on the device; none fails
+#   bash scripts/ci_ui_evidence.sh pull-some    # every screenshot on the device; none is fine
+#   bash scripts/ci_ui_evidence.sh pull-on-exit # for EXIT trap; 300 s timeout, warns with exact exit code, exits 0
+#   bash scripts/ci_ui_evidence.sh verify       # declared set present + base64 log groups
 #
 # Pulling discovers the screenshots by listing the device's evidence directory,
 # so no shared name list has to be edited by every UI PR. The expected set is
@@ -76,6 +77,20 @@ pull_discovered() {
       echo "Pulled DESIGN-8M measurement report: $report"
     fi
   done
+  # FEEL-1 (#1803): the frame-budget report and the five journey recordings
+  # (screenrecord MP4s; fixed name pattern, shell-owned scratch folder).
+  if adb shell test -f "$remote_dir/feel1-frame-budget.json"; then
+    adb exec-out cat "$remote_dir/feel1-frame-budget.json" > "ui-evidence/feel1-frame-budget.json"
+    python3 -m json.tool "ui-evidence/feel1-frame-budget.json" >/dev/null
+    echo "Pulled FEEL-1 frame-budget report"
+  fi
+  local clip
+  for clip in grid-fling grid-pinch viewer-swipe details-open-close filmstrip-scrub; do
+    if adb shell test -f "$remote_dir/feel1-$clip.mp4"; then
+      adb exec-out cat "$remote_dir/feel1-$clip.mp4" > "ui-evidence/feel1-$clip.mp4"
+      echo "Pulled FEEL-1 recording feel1-$clip.mp4 ($(wc -c < "ui-evidence/feel1-$clip.mp4") bytes)"
+    fi
+  done
   if [[ "$require_any" == 1 && "$pulled" == "0" ]]; then
     echo "::error::No ATLAS UI screenshot evidence found on the device"
     exit 1
@@ -87,6 +102,18 @@ mkdir -p ui-evidence
 case "$mode" in
   pull) pull_discovered 1 ;;
   pull-some) pull_discovered 0 ;;
+  # #1075: for the emulator script's EXIT trap. A failing test or later phase
+  # must not hide the rendered proof, and the pull must never change the job's
+  # exit status: any failure here is logged and swallowed.
+  pull-on-exit)
+    pull_status=0
+    ( set +e; timeout 300 bash "${BASH_SOURCE[0]}" pull-some ) || pull_status=$?
+    if [ "$pull_status" -ne 0 ]; then
+      # 124 is timeout(1)'s own status: the pull hit the 300 s limit.
+      echo "::warning::UI-evidence pull on exit failed with status ${pull_status} (124 = 300 s timeout); the job's own exit status is unchanged"
+    fi
+    exit 0
+    ;;
   verify)
     UI_EVIDENCE_DECLARED_DIR="$declared_dir" UI_EVIDENCE_NAME_RE="$name_re" python3 -c '
 import os, re, sys
@@ -144,7 +171,7 @@ print(f"PASS: {len(declared)} real PNG screenshots")
     done
     ;;
   *)
-    echo "usage: $0 pull|pull-some|verify" >&2
+    echo "usage: $0 pull|pull-some|pull-on-exit|verify" >&2
     exit 2
     ;;
 esac

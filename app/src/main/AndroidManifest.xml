@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- #183/#191: only user-initiated AI Edit (featureaiedit/**) may use the network.
          Indexing, People and search stay on-device; see test/additive-regressions/network-scope-191.mjs.
          The Swap person model setup (#619) fetches through featureaiedit/network/ after the user's tap. -->
@@ -73,6 +75,16 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/atlas_diagnostics_file_paths" />
+        </provider>
+        <!-- #1124 SHARE-1A-P: isolated expiring read-only share derivatives. Not exported,
+             no blanket grants: only exact temporary read grants of content://<id>.share/v1/<22-char token>.
+             See docs/product/SHARE_DERIVATIVE_PROVIDER.md. -->
+        <provider
+            android:name=".featureshare.ShareDerivativeProvider"
+            android:authorities="${applicationId}.share"
+            android:exported="false"
+            android:grantUriPermissions="false">
+            <grant-uri-permission android:pathPattern="/v1/......................" />
         </provider>
         <!-- #619: WorkManager declares this service without a type; Android 14+ needs one for
              foreground work. dataSync is the model download's type. -->

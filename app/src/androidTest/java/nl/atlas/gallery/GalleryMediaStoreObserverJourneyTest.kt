@@ -17,6 +17,7 @@ import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -102,18 +103,23 @@ class GalleryMediaStoreObserverJourneyTest {
                     publication.observedGrant?.videos == true &&
                     publication.items.count { it.name.startsWith("IMG_HEADER_FIXTURE_") } >= 72
             }
-            // SORT-0 (#176): newest first is Date created + Descending; the
-            // sheet closes after each choice, so pick key and direction apart.
-            for (choice in listOf("atlas-media-sort-date_created",
-                    "atlas-media-sort-direction-descending")) {
-                compose.tap(hasTestTag("atlas-photos-sort"))
-                compose.awaitThat("sort option $choice in the sheet", timeoutMs = 10_000L) {
-                    compose.exists(hasTestTag(choice))
-                }
-                compose.tap(hasTestTag(choice))
-                compose.awaitThat("sort sheet closed after $choice", timeoutMs = 10_000L) {
-                    !compose.exists(hasTestTag("atlas-photos-sort-sheet"))
-                }
+            // SORT-0 (#176): newest first is Date taken + Newest first. SORT-UI
+            // #1797: the key comes from the dropdown, the direction from the line.
+            compose.tap(hasTestTag("atlas-photos-sort"))
+            compose.awaitThat("Date taken in the sort dropdown", timeoutMs = 10_000L) {
+                compose.exists(hasTestTag("atlas-media-sort-date_created"))
+            }
+            compose.tap(hasTestTag("atlas-media-sort-date_created"))
+            compose.awaitThat("sort dropdown closed", timeoutMs = 10_000L) {
+                !compose.exists(hasTestTag("atlas-photos-sort-menu"))
+            }
+            if (compose.exists(hasTestTag("atlas-photos-sort-direction") and
+                    hasContentDescription("Oldest first", substring = true))) {
+                compose.tap(hasTestTag("atlas-photos-sort-direction"))
+            }
+            compose.awaitThat("order line reads Newest first", timeoutMs = 10_000L) {
+                compose.exists(hasTestTag("atlas-photos-sort-direction") and
+                    hasContentDescription("Newest first", substring = true))
             }
             compose.onNodeWithTag("atlas-timeline-grid").performScrollToIndex(0)
             compose.waitForIdle()
@@ -210,6 +216,24 @@ class GalleryMediaStoreObserverJourneyTest {
             compose.awaitThat("deleted image removed from the inventory",
                 timeoutMs = 12_000L) {
                 vm.publishedInventory.value.items.none { it.id == deletedId && !it.isVideo }
+            }
+
+            // The new item and deletion must converge even when the owner
+            // performs the resume check while no scan is active. The provider
+            // may also have delivered a callback; either path is valid.
+            val noObserverUri = insertFictionalImage(resolver, 301).first
+            disposable += noObserverUri
+            val noObserverId = ContentUris.parseId(noObserverUri)
+            compose.awaitThat("new image appears before resumed check",
+                timeoutMs = 12_000L) {
+                vm.publishedInventory.value.items.any { it.id == noObserverId && !it.isVideo }
+            }
+            assertEquals(1, resolver.delete(noObserverUri, null, null))
+            disposable.remove(noObserverUri)
+            instrumentation.runOnMainSync { vm.refreshIfChanged() }
+            compose.awaitThat("deleted image disappears after resumed freshness check",
+                timeoutMs = 30_000L) {
+                vm.publishedInventory.value.items.none { it.id == noObserverId && !it.isVideo }
             }
 
             // A provider callback overlapping a manual full scan must queue

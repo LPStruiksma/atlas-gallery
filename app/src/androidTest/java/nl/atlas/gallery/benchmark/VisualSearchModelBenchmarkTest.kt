@@ -37,6 +37,7 @@ import nl.atlas.gallery.featurevisual.store.VisualVectorCursor
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import nl.atlas.gallery.testkit.MemoryBoundaryObservation
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -75,7 +76,9 @@ class VisualSearchModelBenchmarkTest {
     private class Graph(val load: () -> OrtSession, val shape: LongArray)
 
     @Test
-    fun measureModelsAndBruteForceQueries() {
+    fun measureModelsAndBruteForceQueries() = MemoryBoundaryObservation.observe(
+        "nl.atlas.gallery.benchmark.VisualSearchModelBenchmarkTest#measureModelsAndBruteForceQueries"
+    ) {
         val report = BenchmarkReport(if (full) "full" else "short")
         val benchDir = File(context.cacheDir, "vs-b1-bench").apply { deleteRecursively(); mkdirs() }
         try {

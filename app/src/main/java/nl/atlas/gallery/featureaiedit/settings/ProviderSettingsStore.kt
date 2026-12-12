@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featureaiedit.settings
 
 import android.content.Context
+import android.content.SharedPreferences
 import nl.atlas.gallery.featureaiedit.network.EditHttpAuth
 import nl.atlas.gallery.featureaiedit.network.EditHttpConfig
 import nl.atlas.gallery.featureaiedit.provider.hosted.fal.TransportFalExchange
@@ -72,6 +73,10 @@ data class ProviderProfile(
     override fun toString(): String = "ProviderProfile($id, $kind)"
 }
 
+/** A durable status write of [ProviderSettingsStore.replaceKey] failed at [step]. */
+class KeyStatusWriteFailed(val id: String, val step: String) :
+    IllegalStateException("Key status write failed at $step for service $id")
+
 /** A stored service of a kind this build does not know: kept and shown, never used. */
 data class UnavailableProfile(val id: String, val name: String)
 
@@ -141,6 +146,10 @@ class ProviderSettingsStore(context: Context) {
 
     /** Replaces a profile in place (keeping list order) or appends it. Unknown kinds survive. */
     fun save(profile: ProviderProfile) {
+        preferences.edit().putString("profiles", profilesWith(profile)).apply()
+    }
+
+    private fun profilesWith(profile: ProviderProfile): String {
         require(valid(profile)) { "Invalid HTTPS provider configuration" }
         val current = entries()
         var replaced = false
@@ -155,11 +164,73 @@ class ProviderSettingsStore(context: Context) {
         }
         if (!replaced) json.put(encode(profile))
         require(json.length() <= MAX_PROFILES)
-        preferences.edit().putString("profiles", json.toString()).apply()
+        return json.toString()
     }
+
+    /**
+     * Durable write for [replaceKey]: `commit()` (synchronous, reports failure) instead of
+     * `apply()`. SharedPreferences updates its shared in-memory map even when `commit()`
+     * returns false, so a failed write puts the previous list back (memory, and disk when it
+     * can) before throwing: what the app shows then matches the last durable state. A failed
+     * restore is attached to the thrown failure as suppressed. Tests may swap [commitEditor].
+     */
+    private fun saveDurably(profile: ProviderProfile, step: String) {
+        val before = preferences.getString("profiles", "[]") ?: "[]"
+        val editor = preferences.edit().putString("profiles", profilesWith(profile))
+        if (commitEditor(editor)) return
+        val failure = KeyStatusWriteFailed(profile.id, step)
+        try {
+            if (!commitEditor(preferences.edit().putString("profiles", before)))
+                failure.addSuppressed(KeyStatusWriteFailed(profile.id, "$step-recovery"))
+        } catch (recovery: Exception) { failure.addSuppressed(recovery) }
+        throw failure
+    }
+
+    /** Seam for tests; production always commits synchronously. */
+    @androidx.annotation.VisibleForTesting
+    internal var commitEditor: (SharedPreferences.Editor) -> Boolean = { it.commit() }
 
     fun setKeyStatus(id: String, status: KeyStatus) {
         profiles().firstOrNull { it.id == id }?.let { save(it.copy(keyStatus = status)) }
+    }
+
+    /**
+     * Change key (#1472): replaces a saved service's key in place. Id, name, address, auth,
+     * model, list position and default stay as they are; only the key and its status change.
+     *
+     * Order, each metadata step a durable `commit()`:
+     * 1. the status drops to UNCHECKED; if that write fails nothing else happens (old key and
+     *    status stay) and [KeyStatusWriteFailed] is thrown, so a restart can never show the old
+     *    key's result for the new key;
+     * 2. [writeKey] (the vault's fsynced atomic replacement) commits the key; if it fails the old
+     *    key is still stored, the old status is restored, and the original failure is rethrown
+     *    (a failed restore attached as suppressed);
+     * 3. [status] lands on the latest stored copy. If that write fails the new key stays with the
+     *    durable "Not checked yet" and [KeyStatusWriteFailed] is thrown.
+     * If the service was removed meanwhile it is never recreated: its new key is deleted.
+     */
+    fun replaceKey(id: String, status: KeyStatus, writeKey: () -> Unit): ProviderProfile {
+        val current = profiles().firstOrNull { it.id == id }
+            ?: throw IllegalStateException("Service $id is no longer saved")
+        check(current.authType != ProviderAuthType.NONE) { "Service $id takes no key" }
+        saveDurably(current.copy(keyStatus = KeyStatus.UNCHECKED), "reset")
+        try {
+            writeKey()
+        } catch (failure: Exception) {
+            try {
+                profiles().firstOrNull { it.id == id }
+                    ?.let { saveDurably(it.copy(keyStatus = current.keyStatus), "restore") }
+            } catch (restore: Exception) { failure.addSuppressed(restore) }
+            throw failure
+        }
+        val latest = profiles().firstOrNull { it.id == id }
+        if (latest == null) {
+            vault.delete(id)
+            throw IllegalStateException("Service $id was removed during the key change")
+        }
+        val updated = latest.copy(keyStatus = status)
+        saveDurably(updated, "final")
+        return updated
     }
 
     fun setDefault(id: String) {

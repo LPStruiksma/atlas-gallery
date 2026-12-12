@@ -2,8 +2,6 @@ package nl.atlas.gallery.featuregrid
 
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -15,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
+import nl.atlas.gallery.featuredesign.AtlasMotion
 
 /**
  * #507: the visual handoff of a pinch between the square timeline and the
@@ -91,8 +90,7 @@ internal fun rememberZoomEntry(toOriginal: Boolean, catalogueEpoch: Long, ready:
         val entry = ZoomEntryHandoff.take(toOriginal, catalogueEpoch) ?: return@LaunchedEffect
         state.entry = entry
         state.progress.snapTo(0f)
-        state.progress.animateTo(1f, spring(
-            dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow))
+        state.progress.animateTo(1f, AtlasMotion.elastic())
         state.entry = null
     }
     return state

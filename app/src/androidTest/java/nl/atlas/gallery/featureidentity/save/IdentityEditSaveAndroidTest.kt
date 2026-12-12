@@ -14,6 +14,8 @@ import kotlinx.coroutines.runBlocking
 import nl.atlas.gallery.featureaiedit.provider.EditImage
 import nl.atlas.gallery.featureaiedit.provider.ImageFormat
 import nl.atlas.gallery.featureaiedit.save.AiEditLineageStore
+import nl.atlas.gallery.featureaiedit.save.AiEditSaver
+import nl.atlas.gallery.featureaiedit.save.AiEditSaveUncertainException
 import nl.atlas.gallery.featureidentity.engine.EngineLoadResult
 import nl.atlas.gallery.featureidentity.engine.FaceBox
 import nl.atlas.gallery.featureidentity.engine.FacePoint
@@ -38,9 +40,14 @@ class IdentityEditSaveAndroidTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val resolver = context.contentResolver
     private val created = mutableListOf<Uri>()
-    private val folder = "Pictures/ATLAS-Identity-Synthetic/"
+    private val folder = "Pictures/ATLAS-Identity-Synthetic-${java.util.UUID.randomUUID()}/"
+    private val database = File(context.cacheDir, "identity-save-${java.util.UUID.randomUUID()}.sqlite")
+    private val store = AiEditLineageStore(context, database)
 
-    @After fun cleanup() { created.reversed().forEach { resolver.delete(it, null, null) } }
+    @After fun cleanup() {
+        try { created.reversed().forEach { resolver.delete(it, null, null) } }
+        finally { SQLiteDatabase.deleteDatabase(database) }
+    }
 
     private fun image(name: String, color: Int, width: Int, height: Int): Uri {
         val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
@@ -125,10 +132,11 @@ class IdentityEditSaveAndroidTest {
             // The edit region really differs from the source, so a pixel match below is meaningful.
             assertTrue(enginePixels.any { it != Color.RED })
 
-            val saved = IdentityEditSave(context).save(IdentityEditSave.Request(
+            val saveRequest = IdentityEditSave.Request(
                 source, candidateUri, "synthetic-r1", candidate,
                 "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"
-            ))
+            )
+            val saved = IdentityEditSave(context, AiEditSaver(context, store)).save(saveRequest)
             created += saved.uri
             assertArrayEquals(originalBytes, bytes(source))
             assertNotEquals(source, saved.uri)
@@ -142,7 +150,7 @@ class IdentityEditSaveAndroidTest {
             assertEquals(height, savedHeight)
             assertArrayEquals(enginePixels, savedPixels)
 
-            val identity = requireNotNull(AiEditLineageStore(context).get(saved.uri.toString())!!.identity)
+            val identity = requireNotNull(store.get(saved.uri.toString())!!.identity)
             assertEquals("face", identity.kind)
             assertEquals("atlas-fake-identity", identity.engineId)
             assertEquals(42L, identity.seed)
@@ -152,6 +160,55 @@ class IdentityEditSaveAndroidTest {
                 assertEquals("ATLAS AI identity edit", exif.getAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION))
                 assertNull(exif.getAttribute(ExifInterface.TAG_USER_COMMENT))
             }
+            // Exercise the same adapter against a real journal and provider insert.
+            var refreshes = 0
+            val focused = mutableListOf<Uri>()
+            val interruptedAdapter = IdentityEditSave(context, AiEditSaver(context, store, afterInsert = {
+                created += it
+                throw IllegalStateException("synthetic Identity save interruption")
+            }))
+            val initial = try {
+                val unexpected = interruptedAdapter.save(saveRequest, onRefresh = { refreshes++ },
+                    onFocus = { focused += it })
+                created += unexpected.uri
+                throw AssertionError("Expected typed uncertainty through Identity adapter")
+            } catch (expected: AiEditSaveUncertainException) { expected }
+            assertEquals("SAVE_OUTCOME_UNRESOLVED", initial.reason)
+            assertEquals("synthetic Identity save interruption", initial.cause?.message)
+            val retained = store.pending().single()
+            val pendingUri = Uri.parse(requireNotNull(retained.insertedUri))
+            assertEquals(0, refreshes)
+            assertTrue(focused.isEmpty())
+
+            val reopened = AiEditLineageStore(context, database)
+            val adapter = IdentityEditSave(context, AiEditSaver(context, reopened))
+            val challenge = try {
+                val unexpected = adapter.save(saveRequest, onRefresh = { refreshes++ },
+                    onFocus = { focused += it })
+                created += unexpected.uri
+                throw AssertionError("Unconfirmed Identity retry must not succeed")
+            } catch (expected: AiEditSaveUncertainException) { expected }
+            assertEquals("UNRESOLVED_PRIOR_SAVE", challenge.reason)
+            assertEquals(setOf(retained.token), challenge.challenge.journalIds)
+            assertEquals(retained, reopened.pending().single())
+            assertEquals(0, refreshes)
+            assertTrue(focused.isEmpty())
+
+            val confirmed = adapter.save(saveRequest, onRefresh = { refreshes++ },
+                acknowledgement = challenge.challenge, onFocus = { focused += it })
+            created += confirmed.uri
+            assertNotEquals(saved.uri, confirmed.uri)
+            assertNotEquals(pendingUri, confirmed.uri)
+            assertEquals(1, refreshes)
+            assertEquals(listOf(confirmed.uri), focused)
+            assertEquals(identity, reopened.get(confirmed.uri.toString())!!.identity)
+            assertEquals(retained, reopened.pending().single())
+            assertEquals(1, resolver.query(MediaStore.setIncludePending(pendingUri),
+                arrayOf(MediaStore.Images.Media.IS_PENDING), null, null, null)!!.use {
+                assertTrue(it.moveToFirst()); it.getInt(0)
+            })
+            assertArrayEquals(originalBytes, bytes(source))
+
         } finally {
             workspace.deleteRecursively()
         }

@@ -159,6 +159,19 @@ class FaceAuthorizedMediaDirectory<T> private constructor(
     /** Resolvable photos and videos (admitted rows only, each source once). */
     val mediaCount: Int get() = packedIndex.size
 
+    /**
+     * Current provider/grant state only. Unlike [authorizedSource], this does not
+     * require a particular row to exist, allowing callers to distinguish a stale
+     * row (which may be omitted) from a changed permission scope (whole-query stop).
+     */
+    fun isCurrent(): Boolean = try {
+        validScope()
+        true
+    } catch (_: SecurityException) {
+        false
+    }
+
+
     private fun validScope() {
         val active = try {
             activeEpoch() == permissionEpoch && providerSnapshotCurrent()

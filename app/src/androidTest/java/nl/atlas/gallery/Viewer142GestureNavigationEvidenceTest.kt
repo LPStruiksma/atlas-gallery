@@ -229,15 +229,15 @@ class Viewer142GestureNavigationEvidenceTest {
 
             val videoReset = { resetTo(2, "3 of 4"); awaitPlayer(); pauseIfPlaying() }
             recorder.probe("video/left-edge-swipe-on-seek", videoReset) { b ->
-                val y = recorder.centreY("atlas-video-seek") ?: error("seek bar not rendered")
+                val y = recorder.centreY("atlas-video-frame-strip") ?: error("video frame strip not rendered")
                 swipe(EDGE_PX, y, (b.width * 0.45f).toInt(), y)
             }
             recorder.probe("video/right-edge-swipe-on-seek", videoReset) { b ->
-                val y = recorder.centreY("atlas-video-seek") ?: error("seek bar not rendered")
+                val y = recorder.centreY("atlas-video-frame-strip") ?: error("video frame strip not rendered")
                 swipe(b.width - 1 - EDGE_PX, y, (b.width * 0.55f).toInt(), y)
             }
             recorder.probe("video/inner-drag-on-seek", videoReset) { b ->
-                val r = recorder.bounds("atlas-video-seek") ?: error("seek bar not rendered")
+                val r = recorder.bounds("atlas-video-frame-strip") ?: error("video frame strip not rendered")
                 val y = ((r.top + r.bottom) / 2).toInt()
                 val from = maxOf(r.left.toInt() + dp(b, 16f), b.gestureLeft + dp(b, 8f))
                 swipe(from, y, (r.left + r.width() * 0.75f).toInt(), y)
@@ -348,7 +348,7 @@ class Viewer142GestureNavigationEvidenceTest {
             "atlas-thumbnail-1", "atlas-thumbnail-2", "atlas-thumbnail-3",
             "atlas-viewer-favourite", "atlas-edit-photo", "atlas-share-media",
             "atlas-viewer-trash", "atlas-video-controls", "atlas-video-play-pause",
-            "atlas-video-seek", "atlas-photo-surface", "atlas-video-surface"
+            "atlas-video-frame-strip", "atlas-video-save-frame", "atlas-photo-surface", "atlas-video-surface"
         )
 
         private fun decor(): View = requireNotNull(window()) { "No test Activity window" }.decorView
@@ -536,7 +536,7 @@ class Viewer142GestureNavigationEvidenceTest {
             "chrome", "seek_fraction", "video_playing", "thumbnail0_left_px").map { s.opt(it) }
 
         private fun state(): JSONObject {
-            val seek = compose.onAllNodesWithTag("atlas-video-seek", useUnmergedTree = true)
+            val seek = compose.onAllNodesWithTag("atlas-video-frame-strip", useUnmergedTree = true)
                 .fetchSemanticsNodes(atLeastOneRootRequired = false).firstOrNull()
                 ?.config?.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current
             val playing = compose.exists(hasContentDescription("Pause video"))

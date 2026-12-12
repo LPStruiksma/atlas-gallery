@@ -1,0 +1,4 @@
+# #786 BRAND-V02: Resolution row while reading (ViewerDetailsLoading*EvidenceTest).
+details-loading-786-light-100
+details-loading-786-dark-100
+details-loading-786-dark-200

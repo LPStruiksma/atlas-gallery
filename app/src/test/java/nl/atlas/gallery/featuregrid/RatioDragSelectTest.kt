@@ -41,4 +41,15 @@ class RatioDragSelectTest {
         assertNull(ratioHitMedia(layout, visible, 0, 50f, 400f))
         assertNull(ratioHitMedia(layout, emptyList(), 0, 50f, 75f))
     }
+
+    @Test fun blankMarginsBesideACentredPortraitHitNothing() {
+        // One 100 px wide photo centred in a 302 px viewport: margins 0..100 and 200..302.
+        val centred = RatioLayout(listOf(
+            RatioRow(0, 1, 0, 150, listOf(100), false, leadingPx = 101)
+        ), options, mediaCount = 1, contentHeightPx = 150)
+        val rows = listOf(0 to 0)
+        assertNull(ratioHitMedia(centred, rows, 0, 20f, 75f))
+        assertNull(ratioHitMedia(centred, rows, 0, 290f, 75f))
+        assertEquals(0, ratioHitMedia(centred, rows, 0, 150f, 75f))
+    }
 }

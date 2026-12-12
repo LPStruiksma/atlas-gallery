@@ -157,6 +157,15 @@ test('path policy: writable prefixes only, never protected, human-only or the gu
     'AGENTS.md','.github/workflows/build-apk.yml','.autodev/project.json','SECURITY.md','CLAUDE.md',
     'test/additive-regressions/codex-apply.mjs','test/additive-regressions/codex-apply-new.mjs'])
     assert.notEqual(codexPathRefusal(bad,denied),null,bad);
+  // Synthetic post-opt-in lists: the manifest is absent from both legacy lists,
+  // but remains forbidden to untrusted Codex patch application independently.
+  const afterOptIn=denied.filter(entry=>entry!=='app/src/main/AndroidManifest.xml' && entry!=='app/build.gradle.kts');
+  assert.equal(codexPathRefusal('app/src/main/AndroidManifest.xml',afterOptIn),
+    'AndroidManifest.xml is not Codex-writable');
+  assert.equal(codexPathRefusal('app/src/main/AndroidManifest.xml',[]),
+    'AndroidManifest.xml is not Codex-writable');
+  assert.equal(codexPathRefusal('app/src/main/java/nl/atlas/gallery/X.kt',afterOptIn),null);
+  assert.notEqual(codexPathRefusal('app/build.gradle.kts',afterOptIn),null);
   assert.notEqual(codexPathRefusal('docs/x.md',['src/**/x']),null,'unsupported glob refuses everything');
   assert.equal(codexPathRefusal('docs/x.md',['.env.*']),null,'#522: a dot-file glob is covered by the dot-segment rule');
   assert.notEqual(codexPathRefusal('docs/x.md',['docs/*.md']),null,'#522: a non-dot glob still refuses everything');

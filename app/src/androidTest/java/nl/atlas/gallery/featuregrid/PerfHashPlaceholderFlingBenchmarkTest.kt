@@ -139,7 +139,12 @@ class PerfHashPlaceholderFlingBenchmarkTest {
     private enum class Variant { TODAY, AVG, HASH }
 
     @Test fun placeholderThreeWayAtFourAndSevenColumns() {
-        val targeted = args.getString("class").orEmpty().contains(javaClass.simpleName) ||
+        // Targeted only when every `-e class` entry is this class. A U4 suite shard passes
+        // a comma list of whole classes that includes this one (#989, run 48242557025:
+        // 572 s of benchmark inside shard 1), which must not count as opting in.
+        val classArg = args.getString("class").orEmpty()
+        val targeted = (classArg.isNotEmpty() &&
+            classArg.split(',').all { it.substringBefore('#') == javaClass.name }) ||
             args.getString("atlas_perf_hash_opt_in") == "true"
         assumeTrue("PERF-HASH runs only as an explicit target", targeted)
         assumeTrue("Synthetic MediaStore fixtures are emulator-only",

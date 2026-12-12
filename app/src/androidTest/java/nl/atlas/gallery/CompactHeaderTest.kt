@@ -44,9 +44,10 @@ class CompactHeaderTest {
                             onToggleTimeline = { calls += "timeline" },
                             onDeclutter = { calls += "declutter" }
                         ),
-                        actions = {
-                            PhotosSortAction(SortOrder.RANDOM,
-                                onSort = { calls += "sort:" + it.name },
+                        // SORT-UI #1797: the order line sits under the slim row.
+                        orderLine = {
+                            PhotosOrderLine(MediaSort(MediaSortKey.RANDOM, SortDirection.DESCENDING),
+                                onSort = { calls += "sort:" + it.key.name + ":" + it.direction.name },
                                 onShuffle = { calls += "shuffle" })
                         }
                     )
@@ -58,17 +59,16 @@ class CompactHeaderTest {
 
         rule.onNodeWithTag("atlas-header-back").performClick()
         rule.onNodeWithTag("atlas-photos-sort").performClick()
-        rule.onNodeWithTag("atlas-photos-sort-random").assertIsSelected()
-        rule.onNodeWithTag("atlas-photos-sort-largest").performClick()
-        rule.onNodeWithTag("atlas-photos-sort").performClick()
-        rule.onNodeWithTag("atlas-photos-reshuffle").performClick()
+        rule.onNodeWithTag("atlas-media-sort-random").assertIsSelected()
+        rule.onNodeWithTag("atlas-media-sort-size").performClick()
+        rule.onNodeWithTag("atlas-photos-sort-direction").performClick()
         listOf("atlas-timeline-toggle",
             "atlas-open-declutter", "atlas-library-status").forEach { tag ->
             rule.onNodeWithTag("atlas-header-more").performClick()
             rule.onNodeWithTag(tag).performClick()
         }
         rule.runOnIdle {
-            assertEquals(listOf("back", "sort:LARGEST", "shuffle", "timeline",
+            assertEquals(listOf("back", "sort:SIZE:DESCENDING", "shuffle", "timeline",
                 "declutter", "status"), calls)
         }
     }

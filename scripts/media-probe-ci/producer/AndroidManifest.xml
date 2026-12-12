@@ -6,6 +6,8 @@
     </queries>
     <application android:label="Synthetic probe producer" android:debuggable="true">
         <activity android:name=".ProducerActivity" android:exported="false"/>
+        <activity android:name=".Limit1AHostActivity" android:exported="false"/>
     </application>
     <instrumentation android:name=".Probe" android:targetPackage="nl.atlas.mediaprobe.producer"/>
+    <instrumentation android:name=".Limit1AProbe" android:targetPackage="nl.atlas.mediaprobe.producer"/>
 </manifest>
