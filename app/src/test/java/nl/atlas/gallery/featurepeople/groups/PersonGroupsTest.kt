@@ -123,6 +123,16 @@ class PersonGroupsTest {
             "University", setOf("authorized"), resolved, emptySet()).isEmpty())
     }
 
+    @Test fun emptyOrDiacriticOnlyGroupQueryNeverSelectsPeople() {
+        val state = PersonGroupState(mapOf(
+            "a" to PersonGroups(groups = setOf("University")),
+            "b" to PersonGroups("Family")
+        ))
+        assertTrue(state.peopleIn("", setOf("a", "b")).isEmpty())
+        assertTrue(state.peopleIn("\u0301", setOf("a", "b")).isEmpty())
+        assertEquals(setOf("a"), state.peopleIn("UNIVERSITY", setOf("a", "b")))
+    }
+
     @Test fun mergeRemovesSourceEvenWhenItHasNoGroupEntry() {
         val original = PersonGroupState(mapOf(
             "destination" to PersonGroups(groups = setOf("Alumni"))
