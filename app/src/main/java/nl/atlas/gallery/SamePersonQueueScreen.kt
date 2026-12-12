@@ -121,6 +121,9 @@ internal fun SamePersonQueueRoute(
     var mixedBusy by remember { mutableStateOf(false) }
     var undoBusy by remember { mutableStateOf(false) }
     var nameRequest by remember { mutableStateOf<QueueNameRequest?>(null) }
+    // Keep the editor's opening value distinct from local typing. Passing the
+    // evolving draft as `initial` recreates selection state on every keystroke.
+    var openingName by remember { mutableStateOf("") }
     var nameDraft by remember { mutableStateOf("") }
     var nameExpanded by remember { mutableStateOf(false) }
     var nameCandidate by remember { mutableStateOf<NativePersonAlbum?>(null) }
@@ -253,7 +256,8 @@ internal fun SamePersonQueueRoute(
         }
         queueNameError = null
         nameRequest = captured
-        nameDraft = captured.facts.name.orEmpty()
+        openingName = captured.facts.name.orEmpty()
+        nameDraft = openingName
         nameExpanded = false
         nameCandidate = null
         nameError = null
@@ -415,7 +419,7 @@ internal fun SamePersonQueueRoute(
                         sourceFailed = !sourceReady
                     }
                 }
-                PersonNameDialog(initial = nameDraft,
+                PersonNameDialog(initial = openingName,
                     suggestions = { typed ->
                         if (current) request.suggestions(state, skipScope, typed) else emptyList()
                     },
