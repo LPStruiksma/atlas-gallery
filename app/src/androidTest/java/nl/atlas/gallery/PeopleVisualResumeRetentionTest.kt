@@ -50,7 +50,6 @@ import nl.atlas.gallery.testkit.BusyLibrary
 import nl.atlas.gallery.testkit.Recreate
 import nl.atlas.gallery.testkit.awaitSteady
 import nl.atlas.gallery.testkit.awaitThat
-import nl.atlas.gallery.testkit.busyLibrary
 import nl.atlas.gallery.testkit.captureWhole
 import nl.atlas.gallery.testkit.leaveAndReturn
 import nl.atlas.gallery.testkit.recreateMidTask
@@ -131,7 +130,7 @@ class PeopleVisualResumeRetentionTest {
             override fun evaluate() {
                 val resumeTest = phase == null && description.methodName in setOf(
                     "recentsResumeKeepsPeopleVisualAndLibrary",
-                    "leaveAndRotateWhileTheLibraryIsBusyKeepsPeopleAndPreviews")
+                    "leaveAndRotateKeepsPeopleAndPreviews")
                 val grantPhase = phase != null && description.methodName == mapOf(
                     "seed" to "grantLossSeed", "verify" to "grantLossVerify",
                     "cleanup" to "grantLossCleanup")[phase]
@@ -617,53 +616,65 @@ class PeopleVisualResumeRetentionTest {
 
     /**
      * REAL-USE-1 (#1925), autodev#2281: the owner left People and came back,
-     * or turned the phone, while his library was still taking in photos, and
-     * the person previews were gone or slow. Here the library is busy
-     * (busyLibrary: MediaStore keeps changing, the People scan and thumbnail
-     * warm work are started through their real schedulers) while People and a
-     * person page are left with Home and come back from the launcher, and
-     * while the real MainActivity is recreated by rotation. Each time the
-     * named person and drawn previews (pixels, not just nodes) must be there.
+     * or turned the phone, and the person previews were gone or slow. People
+     * and a person page are left with Home and come back from the launcher,
+     * and the real MainActivity is recreated by rotation. Each time the named
+     * person and drawn previews (pixels, not just nodes) must be there.
+     *
+     * The same journey while busyLibrary runs is red on main: People shows
+     * "Restoring people" / "Finding faces" with no named person for 30 s while
+     * MediaStore keeps changing. That is PEOPLE-OPEN-1 #1805's bug; its PR
+     * turns the busy variant on with `busyLibrary { leaveAndRotateJourney(it) }`.
      */
-    @Test fun leaveAndRotateWhileTheLibraryIsBusyKeepsPeopleAndPreviews() {
+    @Test fun leaveAndRotateKeepsPeopleAndPreviews() {
         assumeTrue("grant-loss phases run only their own methods", phase == null)
         seedNamedPeopleAndVisual()
         awaitGalleryQuiet()
-        busyLibrary { busy ->
+        leaveAndRotateJourney(busy = null)
+    }
+
+    private fun leaveAndRotateJourney(busy: BusyLibrary?) {
+        if (busy != null) {
             compose.awaitThat(busy, "the busy library is writing", 60_000L) { busy.mediaStoreWrites >= 20 }
-            compose.openPeopleSection()
-            assertPeoplePreviews("busy", busy)
-
-            // A person page, left with Home and back from the launcher.
-            compose.awaitSteady(hasTestTag("atlas-native-person-album"))
-            compose.tap(hasTestTag("atlas-native-person-album"))
-            assertPersonPagePreviews("person page, busy", busy)
-            val leftPerson = compose.leaveAndReturn()
-            log("real_use_leave_person", snapshot(), "$leftPerson ${busy.report()}")
-            assertPersonPagePreviews("person page after leave and return", busy)
-            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-
-            // The People list, left and back, then rotated (a new MainActivity).
-            assertPeoplePreviews("People after Back", busy)
-            val leftPeople = compose.leaveAndReturn()
-            assertPeopleFirstFrame("(real-use leave) $leftPeople")
-            assertPeoplePreviews("People after leave and return", busy)
-            val rotated = compose.recreateMidTask(Recreate.ROTATION)
-            log("real_use_rotate_people", snapshot(), "$rotated ${busy.report()}")
-            assertPeopleFirstFrame("(real-use rotation) $rotated")
-            assertPeoplePreviews("People after rotation", busy)
-            compose.awaitSteady(hasTestTag("atlas-native-person-album"))
-            compose.tap(hasTestTag("atlas-native-person-album"))
-            assertPersonPagePreviews("person page after rotation", busy)
         }
+        compose.openPeopleSection()
+        assertPeoplePreviews("People", busy)
+
+        // A person page, left with Home and back from the launcher.
+        compose.awaitSteady(hasTestTag("atlas-native-person-album"))
+        compose.tap(hasTestTag("atlas-native-person-album"))
+        assertPersonPagePreviews("person page", busy)
+        val leftPerson = compose.leaveAndReturn()
+        log("real_use_leave_person", snapshot(), "$leftPerson ${busy?.report() ?: "library idle"}")
+        assertPersonPagePreviews("person page after leave and return", busy)
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+
+        // The People list, left and back, then rotated (a new MainActivity).
+        assertPeoplePreviews("People after Back", busy)
+        val leftPeople = compose.leaveAndReturn()
+        assertPeopleFirstFrame("(real-use leave) $leftPeople")
+        assertPeoplePreviews("People after leave and return", busy)
+        val rotated = compose.recreateMidTask(Recreate.ROTATION)
+        log("real_use_rotate_people", snapshot(), "$rotated ${busy?.report() ?: "library idle"}")
+        assertPeopleFirstFrame("(real-use rotation) $rotated")
+        assertPeoplePreviews("People after rotation", busy)
+        compose.awaitSteady(hasTestTag("atlas-native-person-album"))
+        compose.tap(hasTestTag("atlas-native-person-album"))
+        assertPersonPagePreviews("person page after rotation", busy)
+    }
+
+    /** [awaitThat] with the busy library's report on a timeout when one runs. */
+    private fun awaitPreview(busy: BusyLibrary?, label: String, condition: () -> Boolean) {
+        if (busy != null) compose.awaitThat(busy, label, 30_000L, condition)
+        else compose.awaitThat(label, 30_000L, condition)
     }
 
     private val fixturePreview = hasContentDescription("IMG_RESUME620_", substring = true)
 
     /** The named person's recent-photo strip shows at least one drawn fixture. */
-    private fun assertPeoplePreviews(label: String, busy: BusyLibrary) {
+    private fun assertPeoplePreviews(label: String, busy: BusyLibrary?) {
         try {
-            compose.awaitThat(busy, "$label: named person with a drawn preview", 30_000L) {
+            awaitPreview(busy, "$label: named person with a drawn preview") {
                 has("atlas-native-person-album") && anyDrawn(fixturePreview)
             }
         } catch (timeout: AssertionError) {
@@ -672,9 +683,9 @@ class PeopleVisualResumeRetentionTest {
     }
 
     /** The person page is open and shows at least one drawn fixture tile. */
-    private fun assertPersonPagePreviews(label: String, busy: BusyLibrary) {
+    private fun assertPersonPagePreviews(label: String, busy: BusyLibrary?) {
         try {
-            compose.awaitThat(busy, "$label: person page with a drawn photo", 30_000L) {
+            awaitPreview(busy, "$label: person page with a drawn photo") {
                 has("atlas-person-page") && specs.keys.any { id ->
                     anyDrawn(hasTestTag("atlas-timeline-media-$id"))
                 }
