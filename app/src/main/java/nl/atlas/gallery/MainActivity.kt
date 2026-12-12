@@ -799,6 +799,8 @@ class MainActivity : ComponentActivity() {
             File(noBackupFilesDir, "atlas-perf-a1-enabled").isFile
         perfA1Probe = PerfA1FrameProbe(window, debugWitness)
         applyAtlasSystemBars(window, resources.configuration.isNightMode())
+        // FLOW-6 (#1938): before the first frame, so the first video never relayouts the window.
+        prepareViewerVideoWindow(window)
         android.os.Trace.beginSection("atlas_activity_content")
         try {
             setContent {
