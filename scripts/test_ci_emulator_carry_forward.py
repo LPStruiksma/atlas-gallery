@@ -31,6 +31,16 @@ class CarryForwardTest(unittest.TestCase):
         self.assertEqual(paths, ["app/src/androidTest/X.kt"])
         self.assertIn("type changed Android test", reason)
 
+    def test_name_only_query_rejects_empty_nul_record(self):
+        # Dropping an empty record would make an invalid Git stream appear eligible.
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="docs/x.md\\0\\0"),
+                result(stdout="M\\0docs/x.md\\0")]):
+            eligible, paths, reason = classify("old", "new")
+        self.assertFalse(eligible)
+        self.assertEqual(paths, [])
+        self.assertIn("malformed changed paths", reason)
+
     def test_identical_heads_refuse_carry_without_changed_tests(self):
         # A no-op diff has no changed class to execute. The carrying workflow
         # must not turn a zero-selector retry into a green test run.
