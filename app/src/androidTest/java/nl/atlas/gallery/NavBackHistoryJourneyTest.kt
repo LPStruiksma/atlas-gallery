@@ -7,7 +7,10 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import nl.atlas.gallery.testkit.BackStop
 import nl.atlas.gallery.testkit.awaitThat
+import nl.atlas.gallery.testkit.awaitSteady
+import nl.atlas.gallery.testkit.backChain
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
 import org.junit.Rule
@@ -52,7 +55,9 @@ class NavBackHistoryJourneyTest {
     private fun runJourney(recreate: Recreate) {
         compose.waitForNode(hasTestTag("atlas-nav-albums"))
         compose.tap(hasTestTag("atlas-nav-albums"))
-        compose.waitForNode(hasTestTag("atlas-collections-category-albums"))
+        // The Collections header settles after the first frame (the node moved
+        // 269 px under the finger in run 48900139073): tap once it holds still.
+        compose.awaitSteady(hasTestTag("atlas-collections-category-albums"))
         compose.tap(hasTestTag("atlas-collections-category-albums"))
         compose.waitForNode(albumCard)
         compose.tap(albumCard)
@@ -83,15 +88,15 @@ class NavBackHistoryJourneyTest {
         }
         saveUiEvidence("nav-1808-back-to-album$suffix.png")
 
-        systemBack()
-        compose.waitForNode(albumCard)
-        compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
-        systemBack()
-        compose.waitForNode(hasTestTag("atlas-collections-category-albums"))
-        compose.onNodeWithTag("atlas-nav-albums").assertIsSelected()
+        // REAL-USE-1 (#1925): the rest of the way back is real Back keys, one
+        // chain across places (Albums → Collections → Pictures), as on a phone.
         // Done 7: Back on a top-level place goes to Pictures.
-        systemBack()
-        compose.awaitThat("Pictures is the current place") { selected("atlas-nav-photos") }
+        compose.backChain(
+            BackStop("Albums", isSelected("atlas-nav-albums"), albumCard),
+            BackStop("Collections", isSelected("atlas-nav-albums"),
+                hasTestTag("atlas-collections-category-albums")),
+            BackStop("Pictures", isSelected("atlas-nav-photos"))
+        )
     }
 
     private fun awaitAlbumOpen() {
@@ -102,9 +107,10 @@ class NavBackHistoryJourneyTest {
         }
     }
 
-    private fun selected(tag: String): Boolean = compose.onAllNodes(
-        hasTestTag(tag) and SemanticsMatcher.expectValue(
-            androidx.compose.ui.semantics.SemanticsProperties.Selected, true))
+    private fun isSelected(tag: String) = hasTestTag(tag) and SemanticsMatcher.expectValue(
+        androidx.compose.ui.semantics.SemanticsProperties.Selected, true)
+
+    private fun selected(tag: String): Boolean = compose.onAllNodes(isSelected(tag))
         .fetchSemanticsNodes().isNotEmpty()
 
     private fun exists(matcher: SemanticsMatcher) = compose.exists(matcher)
