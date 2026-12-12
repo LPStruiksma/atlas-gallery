@@ -101,7 +101,7 @@ abstract class FileRenameDetailsJourney(
         // Denying Android's one-URI write request leaves the original unchanged.
         typeName(fixtures.deniedStem)
         compose.onNodeWithTag("atlas-file-rename-save").performClick()
-        waitForConsent()
+        assertConsentDialogVisible()
         saveUiEvidence("album-m1d-consent-light.png")
         answerConsent(allow = false)
         compose.awaitThat("denied consent closes the rename dialog") {
@@ -115,7 +115,7 @@ abstract class FileRenameDetailsJourney(
         openRename()
         typeName(fixtures.targetStem)
         compose.onNodeWithTag("atlas-file-rename-save").performClick()
-        waitForConsent()
+        assertConsentDialogVisible()
         saveUiEvidence("album-m1d-consent-allowed-light.png")
         answerConsent(allow = true) {
             fixtures.snapshot().name == fixtures.targetName
@@ -182,7 +182,7 @@ abstract class FileRenameDetailsJourney(
             listOfNotNull(automation.rootInActiveWindow)
     }
 
-    private fun waitForConsent() {
+    private fun assertConsentDialogVisible() {
         compose.awaitThat("Android MediaStore write consent is visible", 60_000L) {
             mediaRoots().any {
                 it.packageName?.toString()?.startsWith("com.android.providers.media") == true
