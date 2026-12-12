@@ -108,6 +108,21 @@ class PersonGroupsTest {
             setOf("uri:shared", "uri:b")).isEmpty())
     }
 
+    @Test fun groupMediaRequiresBothCurrentPersonAndCurrentMediaGrant() {
+        val state = PersonGroupState(mapOf(
+            "authorized" to PersonGroups(groups = setOf("University")),
+            "revoked" to PersonGroups(groups = setOf("University"))
+        ))
+        val resolved = mapOf(
+            "authorized" to setOf("uri:allowed", "uri:revoked-photo"),
+            "revoked" to setOf("uri:someone-else")
+        )
+        assertEquals(setOf("uri:allowed"), state.authorizedGroupMediaUris(
+            "University", setOf("authorized"), resolved, setOf("uri:allowed", "uri:someone-else")))
+        assertTrue(state.authorizedGroupMediaUris(
+            "University", setOf("authorized"), resolved, emptySet()).isEmpty())
+    }
+
     @Test fun mergeRemovesSourceEvenWhenItHasNoGroupEntry() {
         val original = PersonGroupState(mapOf(
             "destination" to PersonGroups(groups = setOf("Alumni"))
