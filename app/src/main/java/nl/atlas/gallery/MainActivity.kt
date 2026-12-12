@@ -2341,6 +2341,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     var detailsLayers by remember { mutableStateOf(restoredDetails?.layers ?: emptyList()) }
     var viewerDetailsOpen by remember { mutableStateOf(restoredDetails?.detailsOpen == true) }
+    // Each nested photo viewer has its own sheet; store its open state beside the
+    // typed layer stack so Activity recreation restores the whole Back journey.
+    var nestedDetailsOpen by remember {
+        mutableStateOf(restoredDetails?.nestedDetailsOpen ?: emptyMap<Int, Boolean>())
+    }
     // AIE-3: persist only an explicit single-photo edit route and its private session token.
     // No gallery URI is submitted to a provider from state restoration or background scanning.
     var aiEditSourceUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2448,7 +2453,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         } else {
             // Viewer focus can settle after the initial restore. Preserve the layer
             // parent as that settled route moves; clear only on explicit close/open.
-            vm.rotation.captureDetailsLayers(parent, detailsLayers, viewerDetailsOpen)
+            vm.rotation.captureDetailsLayers(parent, detailsLayers, viewerDetailsOpen, nestedDetailsOpen)
         }
     }
     // #23 ephemeral, grant-scoped visual handoff only. No thumbnail bitmap or URI
@@ -4786,7 +4791,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             active.epoch == viewerAccessEpoch && active.showable(grants)
     }
     fun openDetailsLayer(layer: DetailsLayer) {
-        if (detailsLayerAllowed()) detailsLayers = detailsLayers.pushDetailsLayer(layer)
+        if (detailsLayerAllowed()) {
+            nestedDetailsOpen = nestedDetailsOpen.filterKeys { it < detailsLayers.size }
+            detailsLayers = detailsLayers.pushDetailsLayer(layer)
+        }
     }
     fun openDetailsFolder(photo: MediaRecord) {
         if (photo.relativePath.isNotBlank() &&
@@ -4846,6 +4854,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     sameSpot = if (layer.sameSpot) null else viewerSameSpot,
                     topLabel = if (!layer.sameSpot) null else { photo ->
                         "Same spot" to sameSpotMonthLabel(photo.takenAtMillis)
+                    },
+                    restoredDetailsOpen = nestedDetailsOpen[detailsLayers.indexOf(layer)] == true,
+                    onDetailsOpenChanged = { open ->
+                        val position = detailsLayers.indexOf(layer)
+                        if (position >= 0) nestedDetailsOpen = if (open)
+                            nestedDetailsOpen + (position to true)
+                        else nestedDetailsOpen - position
                     },
                     onBack = { detailsLayers = detailsLayers.popDetailsLayer() })
             }
