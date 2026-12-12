@@ -144,31 +144,55 @@ class RunPodProvider(
                        resumed: Boolean = false): EditOutcome {
         val deadline = System.nanoTime() + jobTimeoutMs * 1_000_000L
         while (!ctx.isCancelled && System.nanoTime() < deadline) {
+            val scratch = results.newScratchFile(local)
             val reply = transport.execute(config,
                 EditHttpRequest(EditHttpMethod.GET, "status/$remoteId"),
-                EditHttpAuth.Bearer(key), ctx.cancellation)
+                EditHttpAuth.Bearer(key), ctx.cancellation, downloadTo = scratch,
+                maxReplyBytes = 48_000_000)
             val root = when (reply) {
-                EditHttpResult.Cancelled -> return EditOutcome.Cancelled
+                EditHttpResult.Cancelled -> { scratch.delete(); return EditOutcome.Cancelled }
                 is EditHttpResult.Failed -> {
+                    scratch.delete()
                     if (resumed && reply.status in setOf(401, 403, 404))
                         return EditOutcome.Failed(FailureKind.CANNOT_CHECK, false, "LOOKUP_REFUSED")
                     return hostedFailure(reply, afterAccepted = true)
                 }
-                is EditHttpResult.Success -> SelfHostedWire.objectReply(reply.bytes)
-                    ?: return EditOutcome.Failed(FailureKind.SERVER, false, "INVALID_STATUS_REPLY")
+                is EditHttpResult.Success -> HostedJsonFile.parseOrNull(scratch).let { SelfHostedWire.map(it) }
+                    ?: run {
+                        scratch.delete()
+                        return EditOutcome.Failed(FailureKind.SERVER, false, "INVALID_STATUS_REPLY")
+                    }
             }
-            when (RunPodWire.status(root)) {
+            val state = RunPodWire.status(root)
+            if (state != "COMPLETED") scratch.delete()
+            when (state) {
                 "IN_QUEUE" -> ctx.reportProgress(0.0)
                 "IN_PROGRESS" -> ctx.reportProgress(0.5)
                 "COMPLETED" -> {
-                    val bytes = RunPodWire.outputImage(root)
-                        ?: return EditOutcome.Failed(FailureKind.SERVER, false, "INVALID_RESULT_IMAGE")
-                    val probe = ImageProbe.probe(bytes)
+                    val image = SelfHostedWire.list(SelfHostedWire.map(root["output"])?.get("images"))
+                        ?.singleOrNull()?.let { SelfHostedWire.map(it) }
+                    if (image?.get("type") != "base64") {
+                        scratch.delete()
+                        return EditOutcome.Failed(FailureKind.SERVER, false, "INVALID_RESULT_IMAGE")
+                    }
+                    val data = image["data"]
+                    val output = results.newDownloadTarget(local, 0)
+                    val written = when (data) {
+                        is LargeJsonString -> data.decodeBase64To(output, 32_000_000L)
+                        is String -> {
+                            val bytes = RunPodWire.outputImage(root)
+                            if (bytes == null) false
+                            else try { output.writeBytes(bytes); true } catch (_: Exception) { false }
+                        }
+                        else -> false
+                    }
+                    scratch.delete()
+                    if (!written) {
+                        output.delete()
+                        return EditOutcome.Failed(FailureKind.SERVER, false, "INVALID_RESULT_IMAGE")
+                    }
+                    val result = results.finalizeFile(output, capabilities().maxOutputPixels)
                         ?: return EditOutcome.Failed(FailureKind.SERVER, false, "UNREADABLE_IMAGE")
-                    if (probe.width.toLong() * probe.height > capabilities().maxOutputPixels)
-                        return EditOutcome.Failed(FailureKind.SERVER, false, "OUTPUT_TOO_LARGE")
-                    val result = results.store(local, 0, bytes, probe)
-                        ?: return EditOutcome.Failed(FailureKind.SERVER, false, "RESULT_WRITE_FAILED")
                     if (ctx.isCancelled) {
                         File(result.handle).delete()
                         return EditOutcome.Cancelled
