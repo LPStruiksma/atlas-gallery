@@ -135,11 +135,11 @@ data class PersonGroupChange(
         current: PersonGroupState,
         currentAuthorizedPersonKeys: Set<String> = emptySet()
     ): PersonGroupState {
-        // Absence after removing the last label is indistinguishable from a
-        // later committed deletion in the value-only state. If the person was
-        // absent immediately after this edit, restoring previous membership
-        // requires the host to confirm the identity still exists.
-        if (after.members[personKey] == null && personKey !in currentAuthorizedPersonKeys) return current
+        // An Undo token proves the prior value, not that this person still
+        // exists or remains authorized. Require a live roster for every
+        // restoration, including a relationship-only edit that leaves an
+        // entry in the membership map.
+        if (personKey !in currentAuthorizedPersonKeys) return current
         // A later merge or delete may have removed the entry. In that case an
         // earlier edit token must not restore a person that no longer exists.
         // Removing the final label intentionally drops this entry. Its Undo
