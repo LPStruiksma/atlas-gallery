@@ -149,6 +149,7 @@ class OnnxFaceEmbedder private constructor(
             bytes: ByteArray, intraOpThreads: Int = FaceOnnxThreads.intraOp
         ): OnnxFaceEmbedder {
             require(intraOpThreads in 1..8)
+            @Suppress("NAME_SHADOWING") val bytes = bytes.copyOf() // caller-owned array: validate and keep one snapshot
             SFaceModel.requirePinned(bytes)
             val runtime = LazyStoreAdmission {
                 val env = OrtEnvironment.getEnvironment()

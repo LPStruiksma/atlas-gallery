@@ -120,6 +120,7 @@ class OnnxFaceDetector private constructor(
         ): OnnxFaceDetector {
             require(scoreThreshold in 0f..1f)
             require(intraOpThreads in 1..8)
+            @Suppress("NAME_SHADOWING") val bytes = bytes.copyOf() // caller-owned array: validate and keep one snapshot
             YuNetModel.requirePinned(bytes)
             val runtime = LazyStoreAdmission {
                 val env = OrtEnvironment.getEnvironment()
