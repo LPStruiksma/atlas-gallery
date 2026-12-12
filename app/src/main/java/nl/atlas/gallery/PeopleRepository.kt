@@ -110,6 +110,11 @@ class PeopleRepository(private val storageContext: Context) : java.io.Closeable 
         }
     }
 
+    /** Kept on the repository (as before the lazy store) so the downgrade refusal stays testable. */
+    internal fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        throw SQLiteException("People database is newer than ATLAS; downgrade refused, data preserved")
+    }
+
     /** Closes the database only if it was ever opened; never starts a lazy open just to close. */
     override fun close() {
         store.getIfStarted()?.close()
