@@ -26,11 +26,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.testkit.DisplayPrefsRule
+import nl.atlas.gallery.testkit.KeyboardAfter
 import nl.atlas.gallery.testkit.KeyboardRule
 import nl.atlas.gallery.testkit.TestKeyboard
 import nl.atlas.gallery.testkit.awaitThat
 import nl.atlas.gallery.testkit.exists
 import nl.atlas.gallery.testkit.tap
+import nl.atlas.gallery.testkit.typeText
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -90,7 +92,7 @@ abstract class FileRenameDetailsJourney(
 
         // A same-folder collision is checked against MediaStore at Save time.
         typeName(fixtures.collisionStem)
-        compose.onNodeWithTag("atlas-file-rename-save").performClick()
+        compose.tap(hasTestTag("atlas-file-rename-save"))
         compose.awaitThat("same-folder collision is shown", 60_000L) {
             compose.exists(hasTestTag("atlas-file-rename-error") and
                 hasText("A file with that name already exists in this folder"))
@@ -171,14 +173,14 @@ abstract class FileRenameDetailsJourney(
     }
 
     private fun openDetails() {
-        compose.onNodeWithTag("atlas-viewer-details-open").performClick()
+        compose.tap(hasTestTag("atlas-viewer-details-open"))
         compose.awaitThat("Details sheet is open", 30_000L) {
             compose.exists(hasTestTag("atlas-viewer-details"))
         }
     }
 
     private fun openRename() {
-        compose.onNodeWithTag("atlas-details-rename-file").performScrollTo().performClick()
+        compose.tap(hasTestTag("atlas-details-rename-file"))
         compose.awaitThat("file rename dialog is open", 30_000L) {
             compose.exists(hasTestTag("atlas-file-rename-dialog"))
         }
@@ -186,7 +188,7 @@ abstract class FileRenameDetailsJourney(
 
     private fun typeName(name: String) {
         compose.onNodeWithTag("atlas-file-rename-input").performTextClearance()
-        compose.onNodeWithTag("atlas-file-rename-input").performTextInput(name)
+        compose.typeText(hasTestTag("atlas-file-rename-input"), name, KeyboardAfter.Shown)
         compose.waitForIdle()
     }
 
