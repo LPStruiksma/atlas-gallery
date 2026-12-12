@@ -1302,6 +1302,7 @@ class FaceIndexStoreIdentityReviewTest {
             assertNull(store.personCoverOverride(epoch, source))
             assertNull("an old generation cannot write", store.commitPeopleReview(epoch,
                 stored.generation, before.clusters, before.names, before.hidden))
+            assertEquals(token, requireNotNull(store.peopleUndo(epoch)).token)
         }
         // Opening a new SQLite helper must not itself grant photo access.
         FaceIndexStore(contextFor(file)).use { reopened ->
