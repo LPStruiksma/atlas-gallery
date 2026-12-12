@@ -77,6 +77,16 @@ class CarryForwardTest(unittest.TestCase):
         self.assertFalse(eligible)
         self.assertIn("changed status paths mismatch", reason)
 
+    def test_status_query_rejects_duplicate_name_only_paths(self):
+        # A duplicate in the first git stream must not be hidden by set
+        # comparison against the second stream.
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="docs/x.md\\0docs/x.md\\0"),
+                result(stdout="M\\0docs/x.md\\0M\\0docs/x.md\\0")]):
+            eligible, _, reason = classify("old", "new")
+        self.assertFalse(eligible)
+        self.assertIn("duplicate changed paths", reason)
+
     def test_status_query_accepts_added_test(self):
         with patch("ci_emulator_carry_forward.git", side_effect=[
                 result(), result(stdout="app/src/androidTest/New.kt\0"),
