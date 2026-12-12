@@ -172,7 +172,7 @@ import androidx.compose.ui.util.fastForEach
  */
 @androidx.compose.runtime.NonSkippableComposable
 @Composable
-fun GalleryViewer(
+internal fun GalleryViewer(
     items: List<MediaRecord>, startUri: String,
     timingProbe: ViewerTimingProbe? = null,
     onEdit: ((MediaRecord) -> Boolean)? = null,
@@ -218,6 +218,8 @@ fun GalleryViewer(
     sameSpot: ViewerSameSpot? = null,
     /** SAME-SPOT (#1774): a quiet two-line label beside Back ("Same spot", "August 2019"). */
     topLabel: ((MediaRecord) -> Pair<String, String>?)? = null,
+    // ROT-1 (#1192): video positions and play intent kept across a rotation.
+    rotationPlayback: ViewerRotationPlayback? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -230,7 +232,8 @@ fun GalleryViewer(
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
-            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, onFileRenamed, sameSpot, topLabel, onBack)
+            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, onFileRenamed, sameSpot, topLabel,
+            rotationPlayback, onBack)
     }
 }
 
@@ -265,6 +268,7 @@ private fun GalleryViewerSnapshot(
     onFileRenamed: ((MediaRecord, String) -> Unit)?,
     sameSpot: ViewerSameSpot?,
     topLabel: ((MediaRecord) -> Pair<String, String>?)?,
+    rotationPlayback: ViewerRotationPlayback?,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -327,7 +331,9 @@ private fun GalleryViewerSnapshot(
     // BRAND-L4: a uniform 48 dp item stride keeps the pager->strip fraction
     // maths exact; the current item is marked by its 2 dp ring.
     val stripStridePx = with(LocalDensity.current) { STRIP_ITEM_WIDTH.roundToPx() }
-    val videoPositions = remember(CatalogSourceKey(items)) { ViewerPlaybackPositions() }
+    val videoPositions = remember(CatalogSourceKey(items)) {
+        rotationPlayback?.positions ?: ViewerPlaybackPositions()
+    }
     // The playing video's live position, read on main when "Find similar" is tapped.
     val livePlayback = remember(CatalogSourceKey(items)) { HashMap<String, () -> Long>() }
     val videoTimingProbe = LocalViewerVideoTimingProbe.current
@@ -366,6 +372,13 @@ private fun GalleryViewerSnapshot(
     }
     DisposableEffect(videoPlayerHost, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE && rotationPlayback != null) {
+                // ROT-1: remember whether the focused video was playing before the pause.
+                val focused = latestItemsState.value
+                    .getOrNull(latestPagerState.currentPage)?.takeIf { it.isVideo }
+                rotationPlayback.pausedPlayingUri =
+                    if (focused != null && videoPlayerHost.isPlayRequested()) focused.uri else null
+            }
             if (viewerVideoMustPause(event)) {
                 videoPlayerHost.pauseIfActive()
             }
@@ -1205,7 +1218,9 @@ private fun GalleryViewerSnapshot(
                     },
                     playerHost = videoPlayerHost,
                     scrubBridge = videoScrubBridge,
-                    onSaveFrame = { positionMs -> saveVideoFrame(media, positionMs) }
+                    onSaveFrame = { positionMs -> saveVideoFrame(media, positionMs) },
+                    autoPlayOnLoad = rotationPlayback?.autoPlayUri == media.uri,
+                    onAutoPlayConsumed = { rotationPlayback?.consumeAutoPlay(media.uri) }
                 )
             } else {
                 PhotoPage(media, page, items.size, focused, focused && !rapidlyChanging,
@@ -2235,7 +2250,9 @@ private fun ViewerVideoPage(
     playerHost: ViewerVideoPlayerHost<ExoPlayer>? = null,
     scrubBridge: ViewerVideoScrubBridge? = null,
     onSaveFrame: ((Long) -> Unit)? = null,
-    onSurfaceTap: () -> Unit = onToggleChrome
+    onSurfaceTap: () -> Unit = onToggleChrome,
+    autoPlayOnLoad: Boolean = false,
+    onAutoPlayConsumed: () -> Unit = {}
 ) {
     var videoSettled by remember(media.uri, focused, rapidlyChanging) {
         mutableStateOf(false)
@@ -2275,7 +2292,9 @@ private fun ViewerVideoPage(
                     },
                     playerHost = playerHost,
                     scrubBridge = scrubBridge,
-                    onSaveFrame = onSaveFrame)
+                    onSaveFrame = onSaveFrame,
+                    autoPlayOnLoad = autoPlayOnLoad,
+                    onAutoPlayConsumed = onAutoPlayConsumed)
             }
         } else {
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-poster"),
@@ -2313,7 +2332,9 @@ internal fun viewerBaseRequestOrNull(
             if (key != null) memoryCacheKey(key)
             if (forceFresh) diskCachePolicy(CachePolicy.DISABLED)
         }
-        .crossfade(true).build()
+        // FLOW-6 (#715): the page owns the one fade (over an opaque preview);
+        // Coil's own crossfade would fade the layer twice.
+        .crossfade(false).build()
 }
 
 @Composable
@@ -2454,6 +2475,9 @@ private fun PhotoPage(
     // PERF-3 timing, published to semantics for the emulator proof only:
     // when the first image (borrowed or decoded) and the sharp base landed.
     var firstFrameAt by remember(media.uri, imageRevision) { mutableLongStateOf(0L) }
+    // FLOW-6 (#715): how the focused page's base arrived ("dissolve" over the
+    // preview, "cut" onto the black ground of a cold open), for emulator proof.
+    var arrival by remember(media.uri, imageRevision) { mutableStateOf("") }
     var sharpAt by remember(media.uri, imageRevision) { mutableLongStateOf(0L) }
     var previewMemoryHit by remember(media.uri, imageRevision) { mutableStateOf(false) }
     // Zoom transforms are intentionally applied only to the photo. Clip its
@@ -2738,6 +2762,7 @@ private fun PhotoPage(
                         this[ViewerPhotoDecodedKey] = decodedSize != IntSize.Zero
                         this[ViewerPhotoFirstFrameAtKey] = firstFrameAt
                         this[ViewerPhotoSharpAtKey] = sharpAt
+                        this[ViewerPhotoArrivalKey] = arrival
                         this[ViewerPhotoSettledAtKey] = settledAt
                         if (observePreviewLoads) this[ViewerPhotoPreviewMemoryHitKey] = previewMemoryHit
                         if (zoomPoseProbe) this[ViewerZoomPoseKey] = zoomPose
@@ -2779,17 +2804,29 @@ private fun PhotoPage(
                         viewerBaseRequestOrNull(context, media, epoch, forceFresh, imageRevision,
                             requireKey = false)!!
                     }
+                    // FLOW-6 (#715): the base fades in once over the opaque preview
+                    // (or borrowed grid bitmap); nothing underneath is ever faded,
+                    // so the black ground never shows through. Keyed to this
+                    // request: a new photo, revision or focus starts from 0.
+                    var hqArrived by remember(request) { mutableStateOf(false) }
+                    val hqAlpha = rememberViewerArrivalAlpha(key = request, arrived = hqArrived,
+                        lowerPainted = firstFrameAt != 0L, durationMs = AtlasMotion.IMAGE_ARRIVAL_MS)
                     AsyncImage(model = request, contentDescription = media.name,
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize().testTag("atlas-photo-hires")
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = hqAlpha.value }
+                            .testTag("atlas-photo-hires")
                             .clearAndSetSemantics {},
                         onSuccess = { result ->
                             previewFailed = false
+                            if (!hqArrived) arrival = viewerArrival(true, firstFrameAt != 0L,
+                                AtlasMotion.animationsDisabled(context)).name.lowercase()
+                            hqArrived = true
                             decodedSize = IntSize(result.result.image.width, result.result.image.height)
                             if (sharpAt == 0L) sharpAt = System.nanoTime()
                             onGainmapDecoded(imageRevision, viewerImageHasGainmap(result.result.image))
                         },
                         // A failed decode is ordinary SDR, never a kept older fact.
+                        // hqArrived stays false: the preview stays on screen.
                         onError = { onGainmapDecoded(imageRevision, false) })
                     // PERF-32 (#334): full-resolution tiles over this base
                     // once the photo is magnified past what 2400 px can show.
@@ -2916,6 +2953,9 @@ internal val ViewerPhotoSettledAtKey = SemanticsPropertyKey<Long>("AtlasViewerPh
 
 /** System.nanoTime() when the focused page first showed an image, or 0. */
 internal val ViewerPhotoFirstFrameAtKey = SemanticsPropertyKey<Long>("AtlasViewerPhotoFirstFrameAt")
+
+/** FLOW-6 (#715): "dissolve" or "cut" once the focused page's base arrived, else "". */
+internal val ViewerPhotoArrivalKey = SemanticsPropertyKey<String>("AtlasViewerPhotoArrival")
 
 /** System.nanoTime() when the focused page's 2400 px base landed, or 0. */
 internal val ViewerPhotoSharpAtKey = SemanticsPropertyKey<Long>("AtlasViewerPhotoSharpAt")
@@ -3141,7 +3181,8 @@ internal class ViewerVideoPlayerHost<P>(
     private val pausePlayer: (P) -> Unit,
     private val stopAndClearPlayer: (P) -> Unit,
     private val releasePlayer: (P) -> Unit,
-    private val checkMainThread: () -> Unit = {}
+    private val checkMainThread: () -> Unit = {},
+    private val isPlayRequested: (P) -> Boolean = { false }
 ) {
     data class AcquireResult<P>(
         val player: P,
@@ -3210,6 +3251,12 @@ internal class ViewerVideoPlayerHost<P>(
         stopAndClearPlayer(current)
     }
 
+    /** True while the bound player is set to play (before any lifecycle pause). */
+    fun isPlayRequested(): Boolean {
+        checkMainThread()
+        return player?.let(isPlayRequested) ?: false
+    }
+
     fun pauseIfActive() {
         checkMainThread()
         player?.let(pausePlayer)
@@ -3275,6 +3322,7 @@ private fun createAndroidViewerVideoPlayerHost(
         }
     },
     pausePlayer = { player -> player.pause() },
+    isPlayRequested = { player -> player.playWhenReady },
     stopAndClearPlayer = { player ->
         player.playWhenReady = false
         player.stop()
@@ -3609,7 +3657,10 @@ internal fun VideoPage(
      */
     scrubBridge: ViewerVideoScrubBridge? = null,
     /** VIDEO-V3 (#961): save the frame at this position as a new photo. */
-    onSaveFrame: ((Long) -> Unit)? = null
+    onSaveFrame: ((Long) -> Unit)? = null,
+    /** ROT-1 (#1192): a video that was playing when the phone turned plays again on its first load. */
+    autoPlayOnLoad: Boolean = false,
+    onAutoPlayConsumed: () -> Unit = {}
 ) {
     val timingProbe = LocalViewerVideoTimingProbe.current
     val composeStartNanos = if (timingProbe != null) System.nanoTime() else 0L
@@ -3818,6 +3869,10 @@ internal fun VideoPage(
         activeOwnerToken = result.token
         boundPlayer = result.player
         actuallyPlaying = result.player.isPlaying
+        if (autoPlayOnLoad && activeHost.isOwner(result.token)) {
+            onAutoPlayConsumed()
+            result.player.play()
+        }
     }
 
     DisposableEffect(uri, activeHost) {
@@ -4034,9 +4089,18 @@ internal fun VideoPage(
                 )
             }
         }
-        if (poster != null && viewerVideoLayers(focused = true, rapidlyChanging = false,
-                settled = true, firstFrameRendered = firstFrameRendered).poster) {
-            Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-first-frame-poster")) {
+        // FLOW-6 (#715, VIEW:V17): the poster stays opaque until Media3 has
+        // rendered the first frame, then dissolves over it instead of
+        // vanishing in one frame (the surface may present a vsync later).
+        // A retry or new attempt resets firstFrameRendered: it shows at once.
+        val posterAlpha = rememberViewerPosterAlpha(key = uri to activeOwnerToken,
+            firstFrame = firstFrameRendered, durationMs = AtlasMotion.VIDEO_FIRST_FRAME_MS)
+        // Read the alpha only in the layer below; composition sees one flip.
+        val posterFading by remember(posterAlpha) { derivedStateOf { posterAlpha.value > 0f } }
+        if (poster != null && (viewerVideoLayers(focused = true, rapidlyChanging = false,
+                settled = true, firstFrameRendered = firstFrameRendered).poster || posterFading)) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = posterAlpha.value }
+                .testTag("atlas-viewer-video-first-frame-poster")) {
                 poster()
             }
         }
