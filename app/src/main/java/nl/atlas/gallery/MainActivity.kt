@@ -5424,7 +5424,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         },
         bottomBar = {
-            if (!settingsOpen && !statusOpen) {
+            // #1826: Stories is a full-screen place, like the viewer: neither
+            // the navigation slab nor its touch/semantics may cover playback.
+            // Closing Stories restores the Collections slab automatically.
+            if (!settingsOpen && !statusOpen && !(tab == 1 && storiesOpen)) {
             val photosSelection = batchSelection?.takeIf {
                 ((tab == 0 && personFilter == null) ||
                     (personPageOpening != null && selectionPersonOpening == personPageOpening)) &&
