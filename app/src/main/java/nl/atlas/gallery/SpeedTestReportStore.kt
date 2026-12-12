@@ -24,6 +24,9 @@ internal class SpeedTestReportStore private constructor(private val directory: F
 
     @Synchronized fun write(report: String, completedAtMs: Long) {
         val temp = File(directory, "last-speed-test.pending")
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw IOException("Could not create the speed-test report directory at ${directory.absolutePath}")
+        }
         try {
             temp.outputStream().buffered().use { out ->
                 out.write("$completedAtMs\n".toByteArray(StandardCharsets.UTF_8))
