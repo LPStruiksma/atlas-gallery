@@ -37,17 +37,27 @@ internal object SpeedTestSession {
     val state: StateFlow<State> = _state
     @Volatile private var reportStore: SpeedTestReportStore? = null
 
-    /** App startup and Settings both may call this; reloading never starts a test. */
-    fun install(context: Context) {
-        reportStore = SpeedTestReportStore(context.applicationContext)
-        if (job?.isActive != true) {
-            try {
-                reportStore?.read()?.let { saved ->
+    /** Install once per process; an Activity returning must not reset newer state. */
+    @Synchronized fun install(context: Context) {
+        if (reportStore != null) return
+        val store = SpeedTestReportStore(context.applicationContext)
+        reportStore = store
+        restoreFromStore(store)
+    }
+
+    /** Testable restore boundary. A completed or stopped in-memory run wins over disk. */
+    internal fun restoreFromStore(store: SpeedTestReportStore) {
+        if (job?.isActive == true || _state.value != State()) return
+        try {
+            store.read()?.let { saved ->
+                if (_state.value == State() && job?.isActive != true) {
                     _state.value = State(report = saved.report, completedAtMs = saved.completedAtMs)
                 }
-            } catch (failure: Exception) {
-                // A corrupt saved report cannot prevent Atlas startup. Preserve the full reason.
-                android.util.Log.e("ATLAS_SPEED", "Saved speed-test report restore failed", failure)
+            }
+        } catch (failure: Exception) {
+            // A corrupt saved report cannot prevent Atlas startup. Preserve the full reason.
+            android.util.Log.e("ATLAS_SPEED", "Saved speed-test report restore failed", failure)
+            if (_state.value == State()) {
                 _state.value = State(failed = failure.stackTraceToString())
             }
         }
