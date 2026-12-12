@@ -82,10 +82,14 @@ data class PersonGroupState(val members: Map<String, PersonGroups> = emptyMap())
         .toSet()
 
     /** Search is over group labels, not face-recognition scores. */
-    fun peopleIn(label: String, authorizedKeys: Set<String>): Set<String> =
-        members.asSequence().filter { (key, memberships) ->
-            key in authorizedKeys && memberships.labels().any { groupLabelKey(it) == groupLabelKey(label) }
+    fun peopleIn(label: String, authorizedKeys: Set<String>): Set<String> {
+        val requestedLabel = groupLabelKey(label)
+        if (requestedLabel.isEmpty()) return emptySet()
+        return members.asSequence().filter { (key, memberships) ->
+            key in authorizedKeys &&
+                memberships.labels().any { groupLabelKey(it) == requestedLabel }
         }.map { it.key }.toSet()
+    }
 
     fun groupSuggestions(query: String, authorizedKeys: Set<String>): List<String> {
         val normalized = groupLabelKey(query)
