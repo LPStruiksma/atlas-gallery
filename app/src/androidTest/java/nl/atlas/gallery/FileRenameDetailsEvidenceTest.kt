@@ -227,6 +227,7 @@ abstract class FileRenameDetailsJourney(
                 it.packageName?.toString()?.startsWith("com.android.providers.media") == true
             }
         }
+        compose.awaitWindowSettled()
         Log.i("ATLAS_TEST_RENAME", "answered MediaStore consent allow=$allow")
     }
 
