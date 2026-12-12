@@ -301,13 +301,28 @@ fun AlbumNameField(
     placeholder: String = "New album",
     onConfirm: () -> Unit
 ) {
+    // A parent may replace the editor's target while this field stays mounted.
+    // A local edit is echoed back as value: never reselect it on that echo.
+    var field by remember { mutableStateOf(
+        androidx.compose.ui.text.input.TextFieldValue(value,
+            selection = androidx.compose.ui.text.TextRange(0, value.length))
+    ) }
+    var lastEmitted by remember { mutableStateOf<String?>(null) }
+    if (field.text != value && value != lastEmitted) {
+        field = androidx.compose.ui.text.input.TextFieldValue(value,
+            selection = androidx.compose.ui.text.TextRange(0, value.length))
+    }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val ok = check == AlbumNameCheck.Ok
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                value = value, onValueChange = onValueChange, singleLine = true,
+                value = field, onValueChange = { next ->
+                    field = next
+                    lastEmitted = next.text
+                    onValueChange(next.text)
+                }, singleLine = true,
                 placeholder = { Text(placeholder) },
                 isError = check is AlbumNameCheck.Problem,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences,
@@ -358,15 +373,27 @@ fun NameSheet(
     onDismiss: () -> Unit
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var typed by rememberSaveable { mutableStateOf(initial) }
+    var typed by rememberSaveable(initial) { mutableStateOf(initial) }
+    var submitted by remember(initial) { mutableStateOf(false) }
+    fun submit() {
+        if (submitted || check(typed) != AlbumNameCheck.Ok) return
+        submitted = true
+        if (typed.trim() == initial.trim() && title.startsWith("Rename")) onDismiss()
+        else onConfirm(typed.trim())
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state,
         modifier = Modifier.testTag("atlas-album-name-sheet")) {
         Column(Modifier.fillMaxWidth().imePadding().padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() })
-            AlbumNameField(typed, { typed = it }, check(typed), confirmLabel, placeholder) {
-                onConfirm(typed.trim())
+            AlbumNameField(typed, { next ->
+                // A failed destination check leaves this sheet open. A different
+                // name is a new attempt; keep the one-shot guard for the same text.
+                if (next != typed) submitted = false
+                typed = next
+            }, check(typed), confirmLabel, placeholder) {
+                submit()
             }
         }
     }

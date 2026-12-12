@@ -86,6 +86,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
+import nl.atlas.gallery.featuredesign.rememberSelectedNameText
 import nl.atlas.gallery.featuredesign.AtlasHeaderMenuItem
 import nl.atlas.gallery.featureorganization.SamsungSelectionTopBar
 import nl.atlas.gallery.featuregrid.AtlasRatioGallery
@@ -507,7 +508,21 @@ internal fun PersonNameDialog(
     onExpandedChange: (Boolean) -> Unit = {},
     onQueryChange: (String) -> Unit = {}
 ) {
-    var text by remember { mutableStateOf(initial) }
+    val (field, updateField) = rememberSelectedNameText(initial)
+    val text = field.text
+    var submitted by remember(initial) { mutableStateOf(false) }
+    // One submission per unchanged attempt. A failed save can leave the dialog
+    // open with a retry affordance, and a new edit is a new attempt.
+    LaunchedEffect(error) { if (error != null) submitted = false }
+    fun changeField(next: androidx.compose.ui.text.input.TextFieldValue) {
+        if (next.text != field.text) submitted = false
+        updateField(next)
+    }
+    fun save(candidate: String) {
+        if (submitted || candidate.isBlank() || busy || loading || error != null || !valid) return
+        submitted = true
+        if (candidate == initial) onDismiss() else onSave(candidate)
+    }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -530,8 +545,8 @@ internal fun PersonNameDialog(
                             style = MaterialTheme.typography.titleMedium)
                         sourcePreview(compact)
                         if (valid) {
-                            OutlinedTextField(value = text,
-                                onValueChange = { if (it.length <= 80) { text = it; onQueryChange(it) } },
+                            OutlinedTextField(value = field,
+                                onValueChange = { if (it.text.length <= 80) { changeField(it); onQueryChange(it.text) } },
                                 enabled = !busy, singleLine = true,
                                 placeholder = { Text("Name") },
                                 keyboardOptions = KeyboardOptions(
@@ -539,7 +554,7 @@ internal fun PersonNameDialog(
                                 keyboardActions = KeyboardActions(onDone = {
                                     if (!busy && !loading && error == null && text.isNotBlank()) {
                                         keyboard?.hide()
-                                        onSave(text)
+                                        save(text)
                                     }
                                 }),
                                 modifier = Modifier.fillMaxWidth().focusRequester(focus)
@@ -578,7 +593,7 @@ internal fun PersonNameDialog(
                                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                         .clickable {
                                             keyboard?.hide()
-                                            if (onPick == null) onSave(person.name) else onPick(person)
+                                            if (onPick == null) save(person.name) else if (!submitted && !busy && !loading && valid && error == null) { submitted = true; onPick(person) }
                                         }.testTag("atlas-person-name-suggestion"),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -600,8 +615,8 @@ internal fun PersonNameDialog(
                                 modifier = Modifier.heightIn(min = 48.dp)) {
                                 Text(if (valid) "Cancel" else "Return")
                             }
-                            Button(onClick = { keyboard?.hide(); onSave(text) },
-                                enabled = valid && !busy && !loading && error == null && text.isNotBlank(),
+                            Button(onClick = { keyboard?.hide(); save(text) },
+                                enabled = valid && !busy && !loading && error == null && text.isNotBlank() && !submitted,
                                 modifier = Modifier.heightIn(min = 48.dp)
                                     .testTag("atlas-person-name-save")) { Text("Save") }
                         }
@@ -617,14 +632,14 @@ internal fun PersonNameDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = text,
-                    onValueChange = { if (it.length <= 80) text = it },
+                    value = field,
+                    onValueChange = { if (it.text.length <= 80) changeField(it) },
                     singleLine = true,
                     placeholder = { Text("Name") },
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = {
-                        if (text.isNotBlank()) onSave(text)
+                        save(text)
                     }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus)
                         .testTag("atlas-person-name-field")
@@ -632,7 +647,7 @@ internal fun PersonNameDialog(
                 shown.forEach { person ->
                     Row(
                         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-                            .clickable { text = person.name; onSave(person.name) }
+                            .clickable { save(person.name) }
                             .padding(vertical = 6.dp)
                             .testTag("atlas-person-name-suggestion"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -647,7 +662,7 @@ internal fun PersonNameDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(text) }, enabled = text.isNotBlank(),
+            TextButton(onClick = { save(text) }, enabled = text.isNotBlank() && !submitted,
                 modifier = Modifier.testTag("atlas-person-name-save")) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
