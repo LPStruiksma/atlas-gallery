@@ -2,6 +2,8 @@ package nl.atlas.gallery
 
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
+import nl.atlas.gallery.featuresearch.face.FaceSearchSession
+import nl.atlas.gallery.featuresearch.visual.FindSimilarSession
 
 /**
  * ROT-1 (#1192): what a configuration change (rotation) keeps of the open routes.
@@ -50,6 +52,24 @@ internal class RotationRoutes {
     /** The grant and publication an open Declutter deck was first seen on. */
     class DeclutterGate(val grants: GalleryMediaGrant, val epoch: Long)
     var declutterGate: DeclutterGate? = null
+
+    /** ROT-1b: the same grant/publication fence as Declutter, never persisted. */
+    var resultGate: DeclutterGate? = null
+    var faceSession: FaceSearchSession? = null
+    var similarSession: FindSimilarSession? = null
+
+    fun resultGateHolds(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): Boolean =
+        resultGate?.let {
+            grants.hasAny && showable && it.grants == grants && it.epoch == epoch && epoch >= 0L
+        } == true
+
+    fun clearResults() {
+        faceSession?.clear()
+        similarSession?.clear()
+        faceSession = null
+        similarSession = null
+        resultGate = null
+    }
 
     fun declutterGateHolds(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): Boolean =
         declutterGate?.let {
