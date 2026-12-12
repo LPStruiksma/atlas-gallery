@@ -1748,7 +1748,7 @@ private fun GalleryViewerSnapshot(
                 onRename = if (access == ViewerAccess.LIBRARY && onFileRenamed != null &&
                     Build.VERSION.SDK_INT >= 29 &&
                     viewerCanChangeInMediaStore(shown.uri, Build.VERSION.SDK_INT))
-                    renameController::open else null,
+                    renameController.open else null,
                 sameSpot = detailsSameSpot,
                 onOpenSameSpotVisit = sameSpot?.takeIf { access == ViewerAccess.LIBRARY }
                     ?.let { port -> { result, visit -> port.openVisit(result, visit) } }
