@@ -128,4 +128,25 @@ class RotationRoutesTest {
         assertNull(retention.restoredResume(items, "scope", 0))
         assertFalse(retention.restoredResume(items, "other", 0) == true)
     }
+
+    @Test fun resultRoutesRequireTheSameGrantAndPublicationAfterRotation() {
+        val routes = RotationRoutes()
+        routes.resultGate = RotationRoutes.DeclutterGate(full, 7L)
+        assertTrue(routes.resultGateHolds(full, 7L, showable = true))
+        assertFalse(routes.resultGateHolds(full.copy(images = false), 7L, showable = true))
+        assertFalse(routes.resultGateHolds(full, 8L, showable = true))
+        assertFalse(routes.resultGateHolds(full, 7L, showable = false))
+        routes.clearResults()
+        assertFalse(routes.resultGateHolds(full, 7L, showable = true))
+    }
+
+    @Test fun rotationOriginUsesOnlyCurrentAuthorizedMembersAndItsOriginalFocus() {
+        val origin = items to items[2].uri
+        assertTrue(rotationOriginStillAuthorized(origin, items))
+        assertTrue(rotationOriginStillAuthorized(items.take(2) to items.first().uri, items))
+        assertFalse(rotationOriginStillAuthorized(origin, items.dropLast(1)))
+        assertFalse(rotationOriginStillAuthorized(items.take(2) to items[2].uri, items))
+        assertFalse(rotationOriginStillAuthorized(items to "content://media/unknown", items))
+        assertFalse(rotationOriginStillAuthorized(emptyList<MediaRecord>() to items[2].uri, items))
+    }
 }
