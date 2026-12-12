@@ -35,6 +35,14 @@ class ThumbnailPrefetchPlanTest {
             8, 12, 4, intArrayOf(3, 0, 3, 8, -1)))
     }
 
+    @Test fun partiallyStaleVisibleWindowStillKeepsValidNeighboursOnce() {
+        // Layout can report its old tail after a catalogue shrink. Keep the
+        // remaining shown media before any speculative slot, without duplicates.
+        assertArrayEquals(intArrayOf(3, 4, 2, 1),
+            ThumbnailPrefetchPlan.microSlots(3, 20, 5,
+                intArrayOf(4, 2, -1, 5, 2, 1)))
+    }
+
     @Test fun idleWindowWarmsTwoRowsEachSideNearestFirst() {
         val slots = ThumbnailPrefetchPlan.slots(firstVisible = 40, lastVisible = 75,
             slotCount = 1000, columns = cols, direction = 0, rowsPerSecond = 0f)
