@@ -57,7 +57,7 @@ fun planBatchSelection(
     val enabled = if (valid && state.selectedCount > 0) presented.filter { action ->
         when (action) {
             BatchSelectionAction.SHARE -> state.selectedCount <= MAX_BATCH_SHARE_ITEMS
-            BatchSelectionAction.TRASH -> state.selectedCount <= MAX_BATCH_TRASH_ITEMS
+            BatchSelectionAction.TRASH -> true // coordinator splits native consent rounds
             else -> true
         }
     } else emptyList()
