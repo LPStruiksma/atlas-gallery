@@ -24,8 +24,8 @@ class CarryForwardTest(unittest.TestCase):
         # A Git type change can replace the prior source with a symlink.
         # It is not a trusted normal test-source modification.
         with patch("ci_emulator_carry_forward.git", side_effect=[
-                result(), result(stdout="app/src/androidTest/X.kt\\0".replace("\\0", "\0")),
-                result(stdout="T\\0app/src/androidTest/X.kt\\0".replace("\\0", "\0"))]):
+                result(), result(stdout="app/src/androidTest/X.kt\0"),
+                result(stdout="T\0app/src/androidTest/X.kt\0")]):
             eligible, paths, reason = classify("old", "new")
         self.assertFalse(eligible)
         self.assertEqual(paths, ["app/src/androidTest/X.kt"])
