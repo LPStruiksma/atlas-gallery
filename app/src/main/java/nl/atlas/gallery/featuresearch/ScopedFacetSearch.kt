@@ -154,14 +154,21 @@ internal fun ScopedFacetPanel(
     val chips = scopedFacetChips(facets, people)
     Column(Modifier.fillMaxWidth().testTag("atlas-scoped-facets"),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (scopeLabel != null) {
-            Text("Inside $scopeLabel, also matching",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("atlas-scoped-facet-heading"))
-        }
-        if (chips.isNotEmpty()) {
+        if (scopeLabel != null || chips.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Screen identity is not a removable facet: the current screen
+                // remains the immutable boundary for every suggestion and match.
+                if (scopeLabel != null) {
+                    InputChip(
+                        selected = true,
+                        onClick = {},
+                        enabled = false,
+                        label = { Text(scopeLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.semantics {
+                            contentDescription = "Inside $scopeLabel, fixed scope"
+                        }.testTag("atlas-scoped-fixed-chip")
+                    )
+                }
                 chips.forEach { chip ->
                     InputChip(
                         selected = true,
@@ -177,6 +184,12 @@ internal fun ScopedFacetPanel(
                     )
                 }
             }
+        }
+        if (scopeLabel != null) {
+            Text("Inside $scopeLabel, also matching",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("atlas-scoped-facet-heading"))
         }
         suggestions.forEach { suggestion ->
             val source = suggestion.source
