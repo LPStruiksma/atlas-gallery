@@ -105,6 +105,66 @@ class OnnxFaceEmbedderTest {
         }
     }
 
+    /**
+     * PERF-4C (#1461): the opt-in reusable-input candidate and the timed instance give the
+     * production path's raw float bits for every face, in an order that changes crop size,
+     * position and edge padding between consecutive faces and returns to the first face, so
+     * a stale or partly overwritten reused input would show.
+     */
+    @Test
+    fun reusableInputTensorMatchesFreshTensorRawBitsAcrossChangingFaces() {
+        OnnxFaceDetector.fromAssets(assets, scoreThreshold = threshold).use { detector ->
+            val specs = listOf(
+                SyntheticFace.Spec(),
+                SyntheticFace.Spec(800, 600, 0.3f, 0.55f, 0.8f),
+                SyntheticFace.Spec(640, 480, 0.7f, 0.4f, 0.6f),
+                SyntheticFace.Spec(540, 960, 0.5f, 0.5f, 1f)
+            )
+            val inputs = specs.map { detectOne(detector, it) }.toMutableList()
+            val edgeFrame = Bitmap.createBitmap(200, 150, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.LTGRAY) }
+            inputs += edgeFrame to YuNetFace(140f, 40f, 70f, 90f, 0.95f,
+                floatArrayOf(150f, 60f, 190f, 55f, 172f, 85f, 155f, 110f, 188f, 106f))
+            val order = listOf(0, 1, 4, 2, 0, 3, 4, 1, 0)
+            fun bits(embedder: OnnxFaceEmbedder) = order.map { i ->
+                val (frame, face) = inputs[i]
+                val (e, q) = embedder.embedWithQuality(frame, face, 1f)
+                e.vector.map { it.toRawBits() } + q.score.toRawBits()
+            }
+            val stages = HashMap<SFaceStage, Int>()
+            val fresh = OnnxFaceEmbedder.fromAssets(assets, intraOpThreads = 1).use { bits(it) }
+            val reused = OnnxFaceEmbedder.forMeasurement(assets, 1, reuseInputTensor = true, stageTimer = null).use {
+                assertTrue(it.reusesInputTensor)
+                bits(it)
+            }
+            val timed = OnnxFaceEmbedder.forMeasurement(assets, 1, reuseInputTensor = false,
+                stageTimer = { stage, nanos -> assertTrue(nanos >= 0); stages.merge(stage, 1, Int::plus) }).use { bits(it) }
+            for (k in order.indices) {
+                assertEquals("reused input differs at step $k (face ${order[k]})", fresh[k], reused[k])
+                assertEquals("timed path differs at step $k (face ${order[k]})", fresh[k], timed[k])
+            }
+            // Distinct faces must not collapse to one vector (a never-updated input would).
+            assertTrue(fresh[0] != fresh[1] && fresh[1] != fresh[2])
+            assertEquals(SFaceStage.values().associateWith { order.size }, stages)
+            inputs.forEach { it.first.recycle() }
+        }
+    }
+
+    @Test
+    fun closedReusableEmbedderRefusesWork() {
+        val embedder = OnnxFaceEmbedder.forMeasurement(assets, 1, reuseInputTensor = true, stageTimer = null)
+        val frame = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GRAY) }
+        val face = YuNetFace(10f, 10f, 40f, 40f, 1f, floatArrayOf(20f, 25f, 40f, 25f, 30f, 35f, 22f, 45f, 38f, 45f))
+        embedder.embed(frame, face)
+        embedder.close()
+        embedder.close()
+        try {
+            embedder.embed(frame, face)
+            fail("closed reusable embedder must refuse")
+        } catch (_: IllegalStateException) {
+        }
+        frame.recycle()
+    }
+
     @Test
     fun tamperedOrWrongModelBytesAreRefusedBeforeTheRuntime() {
         val bytes = assets.open(SFaceModel.ASSET_PATH).use { it.readBytes() }
