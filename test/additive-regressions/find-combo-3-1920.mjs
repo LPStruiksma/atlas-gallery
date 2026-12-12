@@ -20,6 +20,12 @@ assert.match(people, /is PeopleGridTile\.Imported -> tile\.profile\.personId in 
 assert.match(people, /is PeopleGridTile\.Native -> tile\.tile\.person in albumMembership\.second/);
 assert.match(people, /nameMatches && albumMatches/);
 assert.match(people, /onClosed = \{ scopedChips = LocalSearchFacets\(\) \}/);
+// Retained query/chips must reopen the search bar on rotation, not hide active filters.
+const sharedSearch = readFileSync("app/src/main/java/nl/atlas/gallery/featuresearch/AtlasSearch.kt", "utf8");
+assert.match(sharedSearch, /remember \{ mutableStateOf\(initialExpanded \|\| isSearchActive\) \}/);
+assert.match(sharedSearch, /LaunchedEffect\(isSearchActive\) \{\s*if \(isSearchActive\) expanded = true/);
+assert.match(main, /isSearchActive = overviewQuery\.isNotBlank\(\) \|\| overviewFacets\.hasScopedChips\(\)/);
+assert.match(people, /isSearchActive = searchText\.isNotBlank\(\) \|\| scopedChips\.hasScopedChips\(\)/);
 console.log("FIND-COMBO-3 source-bound chip integration contracts present.");
 
 // Fixed-scope context must be explicit, not an unlabelled generic chip tray.
