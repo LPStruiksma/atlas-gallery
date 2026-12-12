@@ -187,11 +187,24 @@ abstract class PeopleFavouriteKeepsPhotosJourney(private val dark: Boolean, priv
         shown("six photos after favouriting", hasText("6 photos"))
         saveUiEvidence("people-fav-1765-$suffix-after.png")
 
-        // Restart: a new helper against the same database must keep the six
-        // confirmed faces and leave all photos processed.
+        // Reopening a helper intentionally makes the previous permission epoch
+        // dormant: onOpen must not expose face data before Android grants are
+        // checked again. The synthetic grant is still live, so explicitly
+        // revive it before proving that the six confirmed faces persisted.
         store.close()
         store = FaceIndexStore(storeContext)
-        assertEquals(queuedBefore, queuedPhotos())
+        assertEquals("reopened store must initially deny stale permission reads",
+            null, store.peopleReview(epoch))
+        assertEquals("reopened store must have no active epoch", null, store.activeEpoch())
+        for (permission in listOf(
+            Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)) {
+            check(target.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                "Synthetic media permission was revoked before helper reopen: $permission"
+            }
+        }
+        assertEquals("the authorised dormant epoch must survive helper reopen",
+            epoch, store.reviveDormantEpoch())
+        assertEquals("no photos are queued after reauthorisation", queuedBefore, queuedPhotos())
         assertEquals("confirmed faces survive a fresh database helper", 6,
             requireNotNull(store.peopleReview(epoch)).clusters.reviews.confirmed.size)
     }
