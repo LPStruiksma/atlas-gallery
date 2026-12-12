@@ -202,6 +202,23 @@ class NameFieldSelectionTest {
         }
     }
 
+    @Test fun scopedSearchCapsOverlongPasteInBothModelAndVisibleField() {
+        var query by androidx.compose.runtime.mutableStateOf("")
+        compose.setContent {
+            nl.atlas.gallery.featuresearch.AtlasSearch(
+                query = query,
+                onQueryChange = { query = it },
+                persistentInline = true,
+                headerBar = false,
+                showScopeChips = false
+            )
+        }
+        compose.typeText(hasTestTag("atlas-scoped-search-field"), "x".repeat(300))
+        val expected = nl.atlas.gallery.featuresearch.boundSearchQueryInput("x".repeat(300))
+        compose.runOnIdle { assertEquals(expected, query) }
+        compose.onNodeWithTag("atlas-scoped-search-field").assertTextEquals(expected)
+    }
+
     @Test fun headerSearchDoneSubmitsExistingQueryWithoutChangingText() {
         var query by androidx.compose.runtime.mutableStateOf("Ada")
         var submitted = 0
