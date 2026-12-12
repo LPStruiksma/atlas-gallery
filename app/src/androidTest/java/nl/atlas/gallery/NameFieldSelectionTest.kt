@@ -157,7 +157,7 @@ class NameFieldSelectionTest {
         }
         compose.typeText(hasTestTag("atlas-person-name-field"), "Bea")
         compose.onNodeWithTag("atlas-person-name-field").performImeAction()
-        compose.tap(hasTestTag("atlas-person-name-save"))
+        compose.onNodeWithTag("atlas-person-name-field").performImeAction()
         compose.runOnIdle {
             assertEquals(1, saved)
             assertEquals("Bea", name)
