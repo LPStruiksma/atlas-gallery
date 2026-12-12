@@ -104,6 +104,9 @@ test('runner refuses a well-formed manifest patch before git, including after le
     assert.equal(result.status, 1, result.stderr);
     assert.match(result.stderr, /outcome=REFUSED reason=path refused \(AndroidManifest\.xml is not Codex-writable\): app\/src\/main\/AndroidManifest\.xml/);
     assert.doesNotMatch(result.stderr, /git must not run/);
+    // Mock records every invocation: no git (and no gh fallback to a git command)
+    // is reachable after the explicit manifest path refusal.
+    assert.match(result.stderr, /repository=LPStruiksma\/atlas-gallery PR=1220 comment=731/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
