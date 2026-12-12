@@ -41,8 +41,14 @@ internal object SpeedTestSession {
     fun install(context: Context) {
         reportStore = SpeedTestReportStore(context.applicationContext)
         if (job?.isActive != true) {
-            reportStore?.read()?.let { saved ->
-                _state.value = State(report = saved.report, completedAtMs = saved.completedAtMs)
+            try {
+                reportStore?.read()?.let { saved ->
+                    _state.value = State(report = saved.report, completedAtMs = saved.completedAtMs)
+                }
+            } catch (failure: Exception) {
+                // A corrupt saved report cannot prevent Atlas startup. Preserve the full reason.
+                android.util.Log.e("ATLAS_SPEED", "Saved speed-test report restore failed", failure)
+                _state.value = State(failed = failure.stackTraceToString())
             }
         }
     }
@@ -62,12 +68,20 @@ internal object SpeedTestSession {
             try {
                 // Cancel is cooperative, so the steps already measured still come back as a report.
                 val report = runTest({ step, steps, label ->
-                    if (!stop.get()) _state.value = _state.value.copy(progress = "Step $step of $steps · $label")
+                    if (!stop.get()) _state.value = _state.value.copy(progress = "Running step $step of $steps: $label")
                 }, { stop.get() })
                 val completed = System.currentTimeMillis()
                 // Persistence is part of completion; failures remain visible in full.
-                reportStore?.write(report, completed)
-                _state.value = State(report = report, completedAtMs = completed)
+                try {
+                    reportStore?.write(report, completed)
+                    _state.value = State(report = report, completedAtMs = completed)
+                } catch (failure: Exception) {
+                    // Do not lose the completed report because persistence failed.
+                    android.util.Log.e("ATLAS_SPEED", "Completed speed-test report save failed", failure)
+                    _state.value = State(report = report,
+                        failed = "Report not saved for restart: ${failure.stackTraceToString()}",
+                        completedAtMs = completed)
+                }
             } catch (cancelled: CancellationException) {
                 _state.value = State()
                 throw cancelled
