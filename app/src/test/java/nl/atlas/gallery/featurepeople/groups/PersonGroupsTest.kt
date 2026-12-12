@@ -235,4 +235,29 @@ class PersonGroupsTest {
             PersonGroups(relationship = "Partner", groups = setOf("University")))
         assertEquals(later.after, first.undo(later.after))
     }
+
+    @Test fun undoOfLastMembershipRemovalRequiresLiveIdentityAndPreservesOtherEdits() {
+        val prior = PersonGroups(relationship = "Friend")
+        val change = PersonGroupState(mapOf("person" to prior))
+            .edit("person", PersonGroups())
+        val anotherEdit = change.after.edit("other", PersonGroups(groups = setOf("Alumni"))).after
+
+        assertEquals(change.after, change.undo(change.after))
+        val restored = change.undo(anotherEdit, setOf("person", "other"))
+        assertEquals(prior, restored.members["person"])
+        assertEquals(PersonGroups(groups = setOf("Alumni")), restored.members["other"])
+
+        val deleted = anotherEdit.afterCommittedLifecycle(PersonGroupLifecycle.Delete("person"))
+        assertEquals(deleted, change.undo(deleted, setOf("other")))
+    }
+
+    @Test fun undoOfLastMembershipRemovalDoesNotOverwriteNewMembership() {
+        val prior = PersonGroups(relationship = "Friend")
+        val change = PersonGroupState(mapOf("person" to prior))
+            .edit("person", PersonGroups())
+        val newValue = PersonGroups(relationship = "Partner")
+        val newer = change.after.edit("person", newValue).after
+
+        assertEquals(newer, change.undo(newer, setOf("person")))
+    }
 }
