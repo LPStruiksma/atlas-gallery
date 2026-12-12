@@ -66,8 +66,8 @@ internal class RotationRoutes {
     fun clearResults() {
         faceSession?.clear()
         similarSession?.clear()
-        faceSession = null
-        similarSession = null
+        // Compose remembers these same session objects for this ViewModel and port.
+        // Clear their state, not their registration, so a later search is retained.
         resultGate = null
     }
 
@@ -84,6 +84,17 @@ internal class RotationRoutes {
             grants.hasAny && showable && it.grants == grants && it.epoch == epoch && epoch >= 0L &&
                 it.items.isNotEmpty()
         }
+}
+
+/** One indexed pass, not one full catalogue scan per origin item (up to 150k). */
+internal fun rotationOriginStillAuthorized(
+    origin: Pair<List<MediaRecord>, String>, current: List<MediaRecord>
+): Boolean {
+    if (origin.first.isEmpty()) return false
+    val authorizedUris = current.mapTo(HashSet(current.size)) { it.uri }
+    return origin.second in authorizedUris &&
+        origin.first.any { it.uri == origin.second } &&
+        origin.first.all { it.uri in authorizedUris }
 }
 
 /**

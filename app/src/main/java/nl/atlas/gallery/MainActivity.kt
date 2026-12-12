@@ -72,6 +72,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -5088,7 +5089,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     similarOrigin = contextItems to record.uri
                     closeViewer()
                     similarStep = FindSimilarStep.Results
-                    atlasScope.launch { similarSession.search(FindSimilarReference(record, frameMs)) }
+                    vm.viewModelScope.launch { similarSession.search(FindSimilarReference(record, frameMs)) }
                 },
             videoStartPositions = similarResults?.takeIf { contextItems === it.records }
                 ?.startPositions.orEmpty(),
@@ -5174,8 +5175,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         LaunchedEffect(pendingSimilarReturn) {
             similarReturn = null
             if (galleryAccessCurrent() && readGalleryMediaGrant(context) == grants &&
-                pendingSimilarReturn.first.all { source -> media.any { it.uri == source.uri } } &&
-                pendingSimilarReturn.first.any { it.uri == pendingSimilarReturn.second })
+                rotationOriginStillAuthorized(pendingSimilarReturn, media))
                 openViewer(pendingSimilarReturn.first, pendingSimilarReturn.second)
         }
     }
@@ -5185,6 +5185,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             FindSimilarRoute(
                 session = similarSession,
                 portVersion = faceHostVersion,
+                searchScope = vm.viewModelScope,
                 step = similarRoute,
                 photos = sorted,
                 onStep = { similarStep = it },
@@ -5227,6 +5228,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             FaceSearchRoute(
                 port = facePort,
                 portVersion = faceHostVersion,
+                searchScope = vm.viewModelScope,
                 session = faceSession,
                 step = faceRoute,
                 photos = sorted,
@@ -5261,8 +5263,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     closeFaceSearch()
                     if (origin != null && galleryAccessCurrent() &&
                 readGalleryMediaGrant(context) == grants &&
-                origin.first.all { source -> media.any { it.uri == source.uri } } &&
-                origin.first.any { it.uri == origin.second })
+                rotationOriginStillAuthorized(origin, media))
                 openViewer(origin.first, origin.second)
                 },
                 facetPeople = people,
