@@ -50,17 +50,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -391,7 +391,8 @@ internal fun RouteMap(
     onOpenDay: ((Int) -> Unit)?,
     photo: TripPhoto,
     modifier: Modifier,
-    travel: TripTravel? = null
+    travel: TripTravel? = null,
+    backdrop: Color = c.ground
 ) {
     val stops = route.stops
     val density = LocalDensity.current
@@ -415,15 +416,21 @@ internal fun RouteMap(
         val land = remember(coastline, projection, density.density) {
             coastline?.let { tripLandPath(it, projection, density.density) }
         }
-        Canvas(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
+        // No offscreen layer (#1918): a clip rect keeps the land path's 8 dp overhang inside the
+        // map, and the edge fade is drawn in the solid [backdrop] colour over the land, which
+        // gives the same pixels without a full-size buffer per frame.
+        Canvas(Modifier.fillMaxSize().clipToBounds()) {
             val px = density.density
             if (land != null) {
                 drawPath(land, c.land)
                 drawPath(land, c.coast, style = Stroke(width = 0.8f * px, join = StrokeJoin.Round))
                 // Land fades out over 28 dp at the top and bottom edges: no hard cut.
-                val fade = 28f * px / size.height
-                drawRect(Brush.verticalGradient(0f to Color.Transparent, fade to Color.Black,
-                    1f - fade to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+                val fade = 28f * px
+                drawRect(Brush.verticalGradient(0f to backdrop, 1f to backdrop.copy(alpha = 0f),
+                    startY = 0f, endY = fade), size = Size(size.width, fade))
+                drawRect(Brush.verticalGradient(0f to backdrop.copy(alpha = 0f), 1f to backdrop,
+                    startY = size.height - fade, endY = size.height),
+                    topLeft = Offset(0f, size.height - fade), size = Size(size.width, fade))
             }
             val points = placed.map { Offset(it.pointX * px, it.pointY * px) }
             val dots = PathEffect.dashPathEffect(floatArrayOf(0.01f, 5.2f * px))
@@ -670,7 +677,7 @@ internal fun TripBetweenDays(
         if (stopIndex > 0) {
             RouteMap(route, coastline, c, selectedDay = null, onOpenDay = null, photo = photo,
                 modifier = Modifier.fillMaxWidth().height(330.dp),
-                travel = TripTravel(stopIndex - 1, fraction))
+                travel = TripTravel(stopIndex - 1, fraction), backdrop = Color.Black)
             Spacer(Modifier.height(36.dp))
         }
         Row(Modifier.padding(horizontal = 24.dp).semantics(mergeDescendants = true) { },
