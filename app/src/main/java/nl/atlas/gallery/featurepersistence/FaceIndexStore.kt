@@ -2836,13 +2836,6 @@ class FaceIndexStore(
             val inverseCovers = if (requiredUndoId != null)
                 readUndoCoverRows(db, epoch, expectedGeneration, requiredUndoId)
                 else null
-            if (requiredUndoId != null && inverseCovers == null) {
-                val batch = db.rawQuery("""SELECT 1 FROM people_undo_journal
-                    WHERE singleton=1 AND epoch=? AND generation=? AND operation_id=?
-                    AND operation='MergeGroups'""",
-                    arrayOf(epoch, expectedGeneration, requiredUndoId)).use { it.moveToFirst() }
-                if (batch) return@write null
-            }
             fun pairDelta(table: String, a: String, b: String,
                           delta: PeopleReviewRecords.SetDelta<Pair<String, String>>) {
                 for ((x, y) in delta.delete)
