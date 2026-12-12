@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.ExifInterface
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.Log
@@ -252,7 +253,19 @@ private class LivingFixtures : TestRule {
                 val old = Calendar.getInstance().apply {
                     set(get(Calendar.YEAR) - 2, Calendar.JANUARY, 15, 12, 0, 0)
                 }.timeInMillis
-                insert("orglive-old.png", old, 3)
+                // A PNG has no capture date of its own, so the provider's scan
+                // re-derives DATE_TAKEN (CI run 49010863034 showed the old
+                // fixture counted in this year). A JPEG carries EXIF
+                // DateTimeOriginal, which the scan keeps, and the IMG_ name is
+                // the second source Atlas reads when DATE_TAKEN is missing.
+                val stamp = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.ROOT).format(old)
+                val oldId = insert("IMG_${stamp}_120000.jpg", old, 3, exifDate = java.text.SimpleDateFormat(
+                    "yyyy:MM:dd HH:mm:ss", java.util.Locale.ROOT).format(old))
+                val providerTaken = takenOf(oldId)
+                Log.i("AtlasLivingAlbums", "old fixture DATE_TAKEN=$providerTaken expected=$old")
+                check(providerTaken == null || providerTaken <= old + 86_400_000L) {
+                    "fixture: provider kept DATE_TAKEN=$providerTaken for the old photo, expected about $old"
+                }
                 base.evaluate()
             } finally {
                 deleteRows()
@@ -279,10 +292,10 @@ private class LivingFixtures : TestRule {
             ledger.exclusions(album.id).map { it.stored.ref.row.mediaId }
     }
 
-    fun insert(name: String, taken: Long, shade: Int): Long {
+    fun insert(name: String, taken: Long, shade: Int, exifDate: String? = null): Long {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.MIME_TYPE, if (exifDate != null) "image/jpeg" else "image/png")
             put(MediaStore.Images.Media.RELATIVE_PATH, PATH)
             put(MediaStore.Images.Media.DATE_TAKEN, taken)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -293,8 +306,20 @@ private class LivingFixtures : TestRule {
         val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.rgb(40 + 40 * shade, 120, 210 - 35 * shade))
         try {
-            requireNotNull(context.contentResolver.openOutputStream(uri)).use {
-                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            if (exifDate == null) {
+                requireNotNull(context.contentResolver.openOutputStream(uri)).use {
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+            } else {
+                val file = java.io.File(context.cacheDir, "orglive-exif.jpg")
+                file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
+                ExifInterface(file.path).apply {
+                    setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, exifDate)
+                    setAttribute(ExifInterface.TAG_DATETIME, exifDate)
+                    saveAttributes()
+                }
+                requireNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(file.readBytes()) }
+                file.delete()
             }
         } finally { bitmap.recycle() }
         context.contentResolver.update(uri, ContentValues().apply {
@@ -302,6 +327,13 @@ private class LivingFixtures : TestRule {
             put(MediaStore.Images.Media.DATE_TAKEN, taken)
         }, null, null)
         return ContentUris.parseId(uri)
+    }
+
+    /** The provider's DATE_TAKEN for one fixture row, or null when it has none. */
+    fun takenOf(id: Long): Long? = context.contentResolver.query(
+        ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id),
+        arrayOf(MediaStore.Images.Media.DATE_TAKEN), null, null, null)?.use {
+        if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
     }
 
     private fun deleteRows() {
