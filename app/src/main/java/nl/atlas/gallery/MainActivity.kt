@@ -227,6 +227,15 @@ import nl.atlas.gallery.featurecollections.AddToAlbumSheet
 import nl.atlas.gallery.featurecollections.AlbumActions
 import nl.atlas.gallery.featurecollections.AlbumEntry
 import nl.atlas.gallery.featurecollections.AlbumNameSheet
+import nl.atlas.gallery.featurecollections.AtlasCollection
+import nl.atlas.gallery.featurecollections.LivingAlbumRuleBlock
+import nl.atlas.gallery.featurecollections.LivingPersonOption
+import nl.atlas.gallery.featurecollections.LivingRule
+import nl.atlas.gallery.featurecollections.LivingRuleSheet
+import nl.atlas.gallery.featurecollections.NewAlbumSheet
+import nl.atlas.gallery.featurecollections.livingAlbumSubtitle
+import nl.atlas.gallery.featurecollections.rememberLivingAlbumEntries
+import nl.atlas.gallery.featurecollections.rememberLivingRuleCount
 import nl.atlas.gallery.featurecollections.COLLECTION_ROUTE_PREFIX
 import nl.atlas.gallery.featurecollections.COLLECTION_ROUTE_VOLUME
 import nl.atlas.gallery.featurecollections.MediaKey
@@ -1368,6 +1377,98 @@ private fun rememberNativePersonUris(
     return resolved?.takeIf { it.first == keys }?.second
 }
 
+/** ORG-LIVE (#1788): what the screens need to show living albums. Kept out of AtlasApp (JVM method size). */
+private class LivingAlbumsWiring(
+    val albums: List<AlbumEntry>,
+    val people: List<LivingPersonOption>,
+    val catalogue: List<MediaRecord>?,
+    val personUris: Map<String, Set<String>>?,
+    val nameOf: (String) -> String?,
+    val setDraftKeys: (Set<String>) -> Unit,
+    val retry: () -> Unit
+)
+
+/**
+ * ORG-LIVE: evaluates every living album over the publication on screen. A
+ * picked person's photos are read under the current grant only; until People
+ * has loaded a person is not treated as gone (the album says Updating).
+ */
+@Composable
+private fun rememberLivingAlbumsWiring(
+    vm: GalleryViewModel,
+    stored: List<AlbumEntry>,
+    discovery: PeopleDiscoveryBinding,
+    discoveryHost: PeopleDiscoveryHost,
+    searchGrant: String?,
+    published: GalleryPublishedInventory
+): LivingAlbumsWiring {
+    var draftKeys by remember { mutableStateOf(emptySet<String>()) }
+    var retry by remember { mutableStateOf(0) }
+    val summary = discovery.status?.people
+    val epoch = discovery.status?.displayEpoch
+    val people = remember(summary, epoch) {
+        peopleHomeAlbumsForGrant(summary, epoch, summary?.sourceGeneration)
+            .filter { it.name.isNotBlank() }
+            .map { LivingPersonOption(it.person.value, it.name, summary?.people?.get(it.person)?.photoCount ?: 0) }
+    }
+    val keys = remember(stored, draftKeys) {
+        stored.flatMapTo(HashSet()) { it.living?.rule?.personKeys.orEmpty() } + draftKeys
+    }
+    val read = rememberNativePersonUris(discoveryHost, searchGrant, keys, summary)
+    val personUris = if (keys.isNotEmpty() && (summary == null || searchGrant == null)) null else read
+    val grant = published.scanBoundGrant
+    val catalogue = published.items.takeIf { grant?.hasAny == true }
+    val nameOf: (String) -> String? = remember(people) { { key -> people.firstOrNull { it.key == key }?.name } }
+    val albums = rememberLivingAlbumEntries(stored, catalogue, personUris,
+        fullAccess = grant?.let { it.images && it.videos } == true,
+        runtime = vm.collections, nameOf = nameOf, retryToken = retry)
+    return LivingAlbumsWiring(albums, people, catalogue, personUris, nameOf,
+        setDraftKeys = { draftKeys = it }, retry = { retry++ })
+}
+
+/** ORG-LIVE frames 03-07: Choose a rule (new living album) or Edit rules (saved one). */
+@Composable
+private fun LivingRuleSheetHost(
+    sheet: String,
+    living: LivingAlbumsWiring,
+    albumActions: AlbumActions,
+    discoveryHost: PeopleDiscoveryHost,
+    discovery: PeopleDiscoveryBinding,
+    onClose: () -> Unit,
+    onOpenAlbum: (AtlasCollection) -> Unit
+) {
+    val editing = sheet.removePrefix("edit:").takeIf { sheet.startsWith("edit:") }
+        ?.let { uid -> living.albums.firstOrNull { it.uid == uid } }
+    val newName = sheet.removePrefix("new:").takeIf { sheet.startsWith("new:") }
+    // The album went away meanwhile (Undo of its create, deleted elsewhere): close the sheet.
+    if (editing == null && newName == null) { LaunchedEffect(sheet) { onClose() }; return }
+    val summary = discovery.status?.people
+    fun close() { living.setDraftKeys(emptySet()); onClose() }
+    LivingRuleSheet(
+        title = if (editing != null) "Edit rules" else "Choose a rule",
+        saveLabel = if (editing != null) "Save rules" else "Save",
+        initial = editing?.living?.rule ?: LivingRule(),
+        people = living.people,
+        countOf = { draft -> rememberLivingRuleCount(draft, living.catalogue, living.personUris) },
+        onDraftChange = { draft -> living.setDraftKeys(draft.personKeys) },
+        onSave = { rule ->
+            close()
+            if (editing != null) albumActions.saveRule(editing, rule)
+            else if (newName != null) albumActions.createLiving(newName, rule, onOpenAlbum)
+        },
+        onDismiss = { close() },
+        personAvatar = { person, modifier ->
+            val face = summary?.people?.entries?.firstOrNull { it.key.value == person.key }
+                ?.value?.coverFaceUid?.let { uid -> runCatching { NativeFaceObservationId(uid) }.getOrNull() }
+            if (face != null) FaceCropPreview(discoveryHost, discovery.status?.displayEpoch, face.localHex,
+                person.name, imageModifier = modifier, fallback = {
+                    Icon(Icons.Filled.Person, null, modifier.padding(6.dp))
+                })
+            else Icon(Icons.Filled.Person, null, modifier.padding(6.dp))
+        }
+    )
+}
+
 /** Exact, testable route matching; never substitute a filename or folder display name. */
 internal fun matchesAlbumRoute(record: MediaRecord, route: AlbumRoute): Boolean {
     // ORG-2 (#1568): a list album is matched by membership, never by path.
@@ -2498,10 +2599,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // ORG-2 (#1568): albums are lists in the ledger; folders stay files. The
     // snapshot is fenced to the publication on screen before any record is shown.
     val collectionsSnapshot by vm.collections.snapshot.collectAsState()
-    val listAlbums = remember(collectionsSnapshot) { albumEntries(collectionsSnapshot) }
-    val currentListAlbums = remember(collectionsSnapshot, publishedGallery) {
-        albumEntries(collectionsSnapshot?.takeIfFor(publishedGallery))
+    val storedListAlbums = remember(collectionsSnapshot) { albumEntries(collectionsSnapshot) }
+    // ORG-LIVE (#1788): living albums fill themselves from their rule (Search's engine).
+    val living = rememberLivingAlbumsWiring(vm, storedListAlbums, discovery, discoveryHost, searchGrant, publishedGallery)
+    val listAlbums = living.albums
+    val livingNameOf = living.nameOf
+    val currentListAlbums = remember(listAlbums, collectionsSnapshot, publishedGallery) {
+        if (collectionsSnapshot?.takeIfFor(publishedGallery) != null) listAlbums else emptyList()
     }
+    // "new:" + typed name, or "edit:" + album uid. Saved, so rotation keeps the sheet.
+    var livingRuleSheet by rememberSaveable { mutableStateOf<String?>(null) }
     val albumActions = remember(vm, selectionResults) { AlbumActions(vm.collections, atlasScope, selectionResults) }
     var addToAlbumOpen by rememberSaveable { mutableStateOf(false) }
     var newAlbumOpen by rememberSaveable { mutableStateOf(false) }
@@ -5327,15 +5434,30 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     LaunchedEffect(batchSelection == null) { if (batchSelection == null) addToAlbumOpen = false }
     if (newAlbumOpen) {
-        AlbumNameSheet(
-            title = "New album", initial = "", confirmLabel = "Create",
-            existing = listAlbums.map { it.collection }, renaming = null,
-            onConfirm = { name ->
+        // ORG-LIVE (#1788) frame 02: the one New album sheet with the kind choice.
+        NewAlbumSheet(
+            existing = listAlbums.map { it.collection },
+            onCreateAlbum = { name ->
                 newAlbumOpen = false
                 albumActions.create(name, { emptyList() })
             },
+            onChooseRules = { name ->
+                newAlbumOpen = false
+                livingRuleSheet = "new:$name"
+            },
             onDismiss = { newAlbumOpen = false }
         )
+    }
+    livingRuleSheet?.let { sheet ->
+        LivingRuleSheetHost(sheet, living, albumActions, discoveryHost, discovery,
+            onClose = { livingRuleSheet = null },
+            onOpenAlbum = { made ->
+                album = collectionRoutePath(made.uid)
+                albumVolume = COLLECTION_ROUTE_VOLUME
+                albumSelectedFilter = AlbumMediaFilter.ALL
+                albumReturnToAlbums = true
+                tab = 0
+            })
     }
     val renaming = openListAlbum
     if (renameAlbumOpen && renaming != null) {
@@ -5725,7 +5847,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     // Album detail swaps only the final count wording: Settings still
                     // hides the subtitle and pending sort/filter still say so.
                     subtitle = if (photosControls && !settingsOpen && !statusOpen) {
-                        if (openListAlbum != null && !sortPending && !albumSelectionPending)
+                        if (openListAlbum?.living != null && !sortPending)
+                            // ORG-LIVE: "Living album · 38 photos"; the added line sits in the rule block.
+                            livingAlbumSubtitle(openListAlbum)
+                        else if (openListAlbum != null && !sortPending && !albumSelectionPending)
                             // C1/C5: count in words, then one quiet note for members not on this phone.
                             listOfNotNull(albumDetailCount,
                                 albumNotHereLine(openListAlbum.notHere)).joinToString(". ")
@@ -5750,8 +5875,12 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         else -> "All albums"
                     },
                     onOpenLibraryStatus = if (statusOpen || settingsOpen) null else ({ settingsOpen = true }),
-                    menuItems = if (photosControls && !settingsOpen && !statusOpen && openListAlbum != null) listOf(
+                    menuItems = if (photosControls && !settingsOpen && !statusOpen && openListAlbum != null) listOf<AtlasHeaderMenuItem>(
                         // C2: Select, Rename album, Delete album (photos stay on the phone; Undo, no dialog).
+                        // ORG-LIVE: a living album adds Edit rules first.
+                    ) + (if (openListAlbum.living != null) listOf(AtlasHeaderMenuItem("Edit rules",
+                        "atlas-living-edit-rules", onClick = { livingRuleSheet = "edit:" + openListAlbum.uid }))
+                        else emptyList()) + listOf(
                         AtlasHeaderMenuItem("Select", "atlas-list-album-select", onClick = {
                             if (visible.isNotEmpty() && !batchOperating) {
                                 selectionPersonOpening = null
@@ -5822,7 +5951,15 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     },
                     // SORT-UI #1797: sort is the order line under the title, not a sheet.
                     orderLine = if (photosControls && !settingsOpen) ({
-                        PhotosOrderLine(
+                        val livingAlbum = openListAlbum?.takeIf { it.living != null }
+                        if (livingAlbum != null) Column {
+                            // ORG-LIVE frames 06-17: the rule under the title, then the order line.
+                            LivingAlbumRuleBlock(livingAlbum, livingNameOf,
+                                onEditRules = { livingRuleSheet = "edit:" + livingAlbum.uid },
+                                onRetry = living.retry)
+                            PhotosOrderLine(
+                                sort = sort, onSort = { updatePicturesSort(it) }, onShuffle = { randomSeed++ })
+                        } else PhotosOrderLine(
                             sort = sort, onSort = { updatePicturesSort(it) }, onShuffle = { randomSeed++ })
                     }) else null
                 )
