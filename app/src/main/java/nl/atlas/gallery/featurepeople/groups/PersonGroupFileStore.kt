@@ -84,6 +84,9 @@ object PersonGroupCodec {
                 val relation = if (fields[1] == NONE) null else untoken(fields[1])
                 val groups = fields.drop(3).map(::untoken)
                 require(groups.size == groups.toSet().size)
+                require(groups.map(::groupLabelKey).distinct().size == groups.size) {
+                    "Duplicate normalized group label"
+                }
                 require(result.put(key, PersonGroups(relation, groups.toSet())) == null) {
                     "Duplicate person key"
                 }
