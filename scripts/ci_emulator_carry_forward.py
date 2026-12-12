@@ -39,10 +39,20 @@ def classify(parent: str, head: str) -> tuple[bool, list[str], str]:
     if status.returncode:
         detail = status.stderr.strip() or status.stdout.strip() or f"exit {status.returncode}"
         return False, paths, f"full suite: changed statuses unavailable: {detail}"
-    entries = [item for item in status.stdout.split("\0") if item]
-    if len(entries) % 2:
+    # Do not silently drop empty NUL records: that would make malformed
+    # status output appear to be a valid sequence of code/path pairs.
+    if not status.stdout.endswith("\0"):
         return False, paths, f"full suite: malformed changed statuses: {status.stdout!r}"
-    for code, path in zip(entries[::2], entries[1::2]):
+    entries = status.stdout[:-1].split("\0")
+    if len(entries) % 2 or any(not item for item in entries):
+        return False, paths, f"full suite: malformed changed statuses: {status.stdout!r}"
+    status_paths = entries[1::2]
+    if len(status_paths) != len(paths) or set(status_paths) != set(paths):
+        return False, paths, (
+            f"full suite: changed status paths mismatch: "
+            f"name-only={paths!r}, name-status={status_paths!r}"
+        )
+    for code, path in zip(entries[::2], status_paths):
         if not re.fullmatch(r"[ACDMRTUXB][0-9]*", code):
             return False, paths, f"full suite: unknown changed status {code!r} for {path}"
         if code.startswith(("R", "C")):
