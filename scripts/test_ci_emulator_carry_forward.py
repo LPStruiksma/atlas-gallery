@@ -59,6 +59,24 @@ class CarryForwardTest(unittest.TestCase):
         self.assertFalse(eligible)
         self.assertIn("deleted Android test", reason)
 
+    def test_status_query_rejects_embedded_empty_path_record(self):
+        # A malformed NUL stream must not be normalized into valid pairs.
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="docs/x.md\\0"),
+                result(stdout="M\\0\\0docs/x.md\\0")]):
+            eligible, _, reason = classify("old", "new")
+        self.assertFalse(eligible)
+        self.assertIn("malformed changed statuses", reason)
+
+    def test_status_query_rejects_path_mismatch(self):
+        # The second git query must describe exactly the first one's paths.
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="docs/x.md\\0"),
+                result(stdout="M\\0docs/y.md\\0")]):
+            eligible, _, reason = classify("old", "new")
+        self.assertFalse(eligible)
+        self.assertIn("changed status paths mismatch", reason)
+
     def test_status_query_accepts_added_test(self):
         with patch("ci_emulator_carry_forward.git", side_effect=[
                 result(), result(stdout="app/src/androidTest/New.kt\0"),
