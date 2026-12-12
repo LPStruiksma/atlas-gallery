@@ -206,11 +206,18 @@ fun AtlasSearch(
      */
     noMatchText: String? = null,
     /** FIND-COMBO: Close also drops the caller's facet chips, never leaving a hidden filter. */
-    onClosed: () -> Unit = {}
+    onClosed: () -> Unit = {},
+    /** Restore the visible search bar when its caller retains an active filter. */
+    isSearchActive: Boolean = false
 ) {
     val history = LocalSearchHistory.current.takeIf { historyScope != null }
     val keyboard = LocalSoftwareKeyboardController.current
-    var expanded by remember { mutableStateOf(initialExpanded) }
+    var expanded by remember { mutableStateOf(initialExpanded || isSearchActive) }
+    // Query and chips can outlive Activity recreation in the host ViewModel.
+    // Keep their control visible again rather than hiding a live filter.
+    LaunchedEffect(isSearchActive) {
+        if (isSearchActive) expanded = true
+    }
     var localScope by remember { mutableStateOf(initialScope) }
     val scope = selectedScope ?: localScope
     val selectScope: (AtlasSearchScope) -> Unit = {
