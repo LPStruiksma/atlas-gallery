@@ -20,6 +20,16 @@ class CarryForwardTest(unittest.TestCase):
         self.assertTrue(eligible, reason)
         self.assertEqual(paths, ["app/src/androidTest/X.kt", "docs/x.md"])
 
+    def test_identical_heads_refuse_carry_without_changed_tests(self):
+        # A no-op diff has no changed class to execute. The carrying workflow
+        # must not turn a zero-selector retry into a green test run.
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="")]):
+            eligible, paths, reason = classify("same", "same")
+        self.assertFalse(eligible)
+        self.assertEqual(paths, [])
+        self.assertIn("no changed paths", reason)
+
     def test_deleted_android_test_forces_full_suite(self):
         # A removed test identity cannot be inherited from prior JUnit XML.
         with patch("ci_emulator_carry_forward.git", side_effect=[
