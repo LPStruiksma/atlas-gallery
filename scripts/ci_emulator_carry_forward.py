@@ -57,7 +57,7 @@ def classify(parent: str, head: str) -> tuple[bool, list[str], str]:
             f"name-only={paths!r}, name-status={status_paths!r}"
         )
     for code, path in zip(entries[::2], status_paths):
-        if not re.fullmatch(r"[ACDMRTUXB][0-9]*", code):
+        if code not in {"A", "M", "D", "T"}:
             return False, paths, f"full suite: unknown changed status {code!r} for {path}"
         if code.startswith(("R", "C")):
             return False, paths, f"full suite: rename or copy in changed statuses: {code} {path}"
