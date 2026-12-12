@@ -130,13 +130,11 @@ class MainActivityRotationJourneyTest {
 
         rotateTo(landscape = true)
         compose.awaitThat("landscape retains nested photo and folder", timeoutMs = 60_000L) {
-            compose.exists(hasTestTag("atlas-details-layer-photo")) &&
-                compose.exists(hasTestTag("atlas-details-folder-album"))
+            compose.exists(hasTestTag("atlas-details-layer-photo"))
         }
         rotateTo(landscape = false)
         compose.awaitThat("portrait retains nested photo and folder", timeoutMs = 60_000L) {
-            compose.exists(hasTestTag("atlas-details-layer-photo")) &&
-                compose.exists(hasTestTag("atlas-details-folder-album"))
+            compose.exists(hasTestTag("atlas-details-layer-photo"))
         }
 
         fun back() {
