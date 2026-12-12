@@ -124,13 +124,21 @@ internal fun GridThumbnailPrefetch(
                 // A fast-scroll handle drag jumps far each frame, so the rows
                 // next to the current screen are never shown: warming them
                 // would only take the read threads from the visible tiles.
+                // A scrub jump invalidates speculative neighbours, not the
+                // visible range. Continue eligible micro warming after the jump.
                 val slots = if (scrubbingNow) IntArray(0) else ThumbnailPrefetchPlan.slots(
                     window.first, window.last, window.count, columns, direction, rowsPerSecond)
                 val sharpLimit = if (scrub) 0 else ThumbnailPrefetchPlan.IDLE_ROWS_AHEAD * columns
                 val micro = MicroThumbnails.active
-                val next = ArrayList<Long>(slots.size + sharpLimit)
-                // Micro first for the whole window (cheap), then sharp for the nearest rows.
-                if (micro) slots.forEach { next.add(pack(it, sharp = false)) }
+                val microSlots = if (micro) ThumbnailPrefetchPlan.microSlots(
+                    window.first, window.last, window.count, slots
+                ) else IntArray(0)
+                val next = ArrayList<Long>(microSlots.size + sharpLimit)
+                // Cold 12/28-column commits need visible photos first. Loading
+                // speculative rows ahead of a large visible range otherwise
+                // occupies the IO slots while the real grid shows empty cells.
+                // All loads remain cancellable and off the gesture thread.
+                microSlots.forEach { next.add(pack(it, sharp = false)) }
                 for (rank in 0 until minOf(sharpLimit, slots.size)) next.add(pack(slots[rank], sharp = true))
                 wanted = next
                 val keep = next.toHashSet()

@@ -37,6 +37,49 @@ internal fun neighbourWarmOrder(first: Int, last: Int, extra: Int, count: Int): 
     return out
 }
 
+/**
+ * The micro tier is shared by every square density. Visit the union of
+ * neighbour windows once, in near-first order, rather than scheduling an
+ * identical micro load for each level (12/28 alone overlap by hundreds of
+ * media on a tall viewport). The caller must still check its publication
+ * epoch and grant before loading.
+ */
+internal fun neighbourMicroWarmIndices(
+    first: Int, last: Int, viewportHeightPx: Int,
+    levels: List<NeighbourWarmLevel>, count: Int
+): List<Int> {
+    if (count <= 0 || first > last || levels.isEmpty()) return emptyList()
+    val shownCount = last - first + 1
+    val extra = levels.maxOf { level ->
+        neighbourWarmExtra(
+            cellsPerScreen(level.columns, level.cellSidePx, viewportHeightPx),
+            shownCount, level.columns
+        )
+    }
+    return neighbourWarmOrder(first, last, extra, count)
+}
+
+/**
+ * Load the shown media first, then the union of neighbouring micro windows.
+ * The far larger 28-column window must not exhaust the six IO slots before
+ * the photos under the fingers are ready. Each index still appears once.
+ */
+internal fun neighbourMicroWarmPriority(
+    first: Int, last: Int, viewportHeightPx: Int,
+    levels: List<NeighbourWarmLevel>, count: Int
+): List<Int> {
+    val ordered = neighbourMicroWarmIndices(first, last, viewportHeightPx, levels, count)
+    if (ordered.isEmpty()) return ordered
+    val lo = first.coerceIn(0, count - 1)
+    val hi = last.coerceIn(lo, count - 1)
+    val shown = ArrayList<Int>(hi - lo + 1)
+    val neighbours = ArrayList<Int>()
+    for (index in ordered) {
+        if (index in lo..hi) shown.add(index) else neighbours.add(index)
+    }
+    return shown + neighbours
+}
+
 /** Cells of one screen of a level [columns] wide with square [cellSidePx] cells, plus one partial row each side. */
 internal fun cellsPerScreen(columns: Int, cellSidePx: Int, viewportHeightPx: Int): Int =
     columns * (viewportHeightPx / cellSidePx.coerceAtLeast(1) + 2)
@@ -77,7 +120,28 @@ internal suspend fun warmNeighbourLevels(
     val loads = java.util.concurrent.atomic.AtomicInteger()
     val jobs = ArrayList<kotlinx.coroutines.Job>()
     val shownCount = lastShown - firstShown + 1
-    for (level in levels) {
+    // A micro bitmap has one key across densities. Schedule its entire union
+    // window once, rather than repeatedly queueing the same expensive source.
+    if (micro) {
+        val candidates = intArrayOf(shownPixels)
+        for (index in neighbourMicroWarmPriority(
+            firstShown, lastShown, viewportHeightPx, levels, items.size
+        )) {
+            val media = items[index]
+            if (cachedGridTileBitmap(context, media, publicationEpoch, candidates) != null) {
+                cachedSkips.incrementAndGet()
+                continue
+            }
+            jobs += launch {
+                gate.withPermit {
+                    if (MicroThumbnails.load(media, publicationEpoch) != null) {
+                        loads.incrementAndGet()
+                    }
+                }
+            }
+        }
+    }
+    for (level in if (micro) emptyList() else levels) {
         val perScreen = cellsPerScreen(level.columns, level.cellSidePx, viewportHeightPx)
         val extra = neighbourWarmExtra(perScreen, shownCount, level.columns)
         val candidates = intArrayOf(level.pixels, shownPixels)
@@ -88,14 +152,11 @@ internal suspend fun warmNeighbourLevels(
             }
             jobs += launch {
                 gate.withPermit {
-                    if (micro) { MicroThumbnails.load(media, publicationEpoch); loads.incrementAndGet() }
-                    else {
-                        val cache = loader.memoryCache
-                        if (cache != null && warmCacheHasRoom(cache.size, cache.maxSize)) {
-                            loader.execute(mediaPreviewRequest(context, media, level.pixels, publicationEpoch))
-                            loads.incrementAndGet()
-                        } else noRoomSkips.incrementAndGet()
-                    }
+                    val cache = loader.memoryCache
+                    if (cache != null && warmCacheHasRoom(cache.size, cache.maxSize)) {
+                        loader.execute(mediaPreviewRequest(context, media, level.pixels, publicationEpoch))
+                        loads.incrementAndGet()
+                    } else noRoomSkips.incrementAndGet()
                 }
             }
         }

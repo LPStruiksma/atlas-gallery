@@ -30,6 +30,49 @@ class NeighbourTileWarmTest {
         assertEquals(3, neighbourWarmExtra(24, 44, 3))
     }
 
+    @Test fun broadNeighbourLevelsWarmEachMicroKeyOnce() {
+        val levels = listOf(
+            NeighbourWarmLevel(12, 88, 160),
+            NeighbourWarmLevel(28, 38, 96)
+        )
+        val indices = neighbourMicroWarmIndices(
+            20, 33, 1800, levels, count = 5000
+        )
+        // Each candidate belongs to one shared micro tier, not two copies
+        // of the same original decode when the level windows overlap.
+        assertEquals(indices.size, indices.toSet().size)
+        assertTrue(indices.containsAll((20..33).toList()))
+        assertTrue(indices.contains(34))
+        assertTrue(indices.contains(19))
+        assertTrue(indices.all { it in 0 until 5000 })
+        assertTrue(indices.size > cellsPerScreen(28, 38, 1800))
+    }
+
+    @Test fun edgeAndEmptyMicroWindowsStayInBounds() {
+        val level = listOf(NeighbourWarmLevel(28, 38, 96))
+        assertEquals(emptyList<Int>(), neighbourMicroWarmIndices(0, 0, 2000, level, 0))
+        val indices = neighbourMicroWarmIndices(0, 4, 2000, level, 5000)
+        assertEquals(indices.size, indices.toSet().size)
+        assertTrue(indices.all { it in 0 until 5000 })
+    }
+
+    @Test fun visiblePhotosArePrioritizedBeforeWideMicroNeighbours() {
+        val levels = listOf(NeighbourWarmLevel(12, 88, 160), NeighbourWarmLevel(28, 38, 96))
+        val indices = neighbourMicroWarmPriority(20, 33, 1800, levels, 5000)
+        assertEquals((20..33).toList(), indices.take(14))
+        assertEquals(indices.size, indices.toSet().size)
+        assertEquals(neighbourMicroWarmIndices(20, 33, 1800, levels, 5000).toSet(), indices.toSet())
+    }
+
+    @Test fun visibleMicroPriorityIsClampedAtLibraryEdges() {
+        val levels = listOf(NeighbourWarmLevel(28, 38, 96))
+        val indices = neighbourMicroWarmPriority(0, 4, 2000, levels, 5000)
+        assertEquals((0..4).toList(), indices.take(5))
+        assertTrue(indices.all { it in 0 until 5000 })
+        assertEquals(emptyList<Int>(), neighbourMicroWarmPriority(0, 0, 2000, levels, 0))
+        assertEquals(emptyList<Int>(), neighbourMicroWarmPriority(5, 2, 2000, levels, 5000))
+    }
+
     @Test fun warmStopsBeforeTheCacheEvictsShownTiles() {
         assertTrue(warmCacheHasRoom(10, 100))
         assertFalse(warmCacheHasRoom(75, 100))
