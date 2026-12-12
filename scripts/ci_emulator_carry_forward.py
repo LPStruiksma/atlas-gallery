@@ -214,8 +214,8 @@ def classes_in_source(text: str, path: str) -> set[str]:
             masked.append(text[pos])
             pos += 1
         elif state == "line-comment":
-            if text[pos] == "\\n":
-                masked.append("\\n")
+            if text[pos] == "\n":
+                masked.append("\n")
                 state = "code"
             else:
                 masked.append(" ")
@@ -226,7 +226,7 @@ def classes_in_source(text: str, path: str) -> set[str]:
                 pos += 2
                 state = "code"
             else:
-                masked.append("\\n" if text[pos] == "\\n" else " ")
+                masked.append("\n" if text[pos] == "\n" else " ")
                 pos += 1
         elif state == "triple-string":
             if text.startswith('"""', pos):
@@ -234,11 +234,11 @@ def classes_in_source(text: str, path: str) -> set[str]:
                 pos += 3
                 state = "code"
             else:
-                masked.append("\\n" if text[pos] == "\\n" else " ")
+                masked.append("\n" if text[pos] == "\n" else " ")
                 pos += 1
         else:
             quote = '"' if state == "double-string" else "'"
-            if text[pos] == "\\\\":
+            if text[pos] == "\\":
                 masked.extend("  " if pos + 1 < len(text) else " ")
                 pos += 2 if pos + 1 < len(text) else 1
             elif text[pos] == quote:
@@ -246,7 +246,7 @@ def classes_in_source(text: str, path: str) -> set[str]:
                 pos += 1
                 state = "code"
             else:
-                masked.append("\\n" if text[pos] == "\\n" else " ")
+                masked.append("\n" if text[pos] == "\n" else " ")
                 pos += 1
     if state not in {"code", "line-comment"}:
         raise ValueError(f"changed Android test has unterminated {state}: {path}")
