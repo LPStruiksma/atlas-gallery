@@ -181,7 +181,10 @@ abstract class LivingAlbumsJourneyBase(private val theme: String) {
 
         // Albums home: an ordinary card with the quiet Living line (frame 19).
         back()
-        compose.waitForNode(hasTestTag("atlas-living-card-mark"))
+        // The card merges its children into one description (CI run
+        // 49018736473 showed the mark only in that merged node).
+        compose.waitForNode(hasTestTag("atlas-list-album-card") and
+            hasContentDescription("Living", substring = true))
         compose.waitForIdle()
         saveUiEvidence("orglive-1788-albums-home-$theme.png")
 
