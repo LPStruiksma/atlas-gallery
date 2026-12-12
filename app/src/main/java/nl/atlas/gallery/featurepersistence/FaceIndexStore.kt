@@ -371,6 +371,7 @@ class FaceIndexStore(
         createReviewTallyTable(db)
         createPeopleUndoTable(db)
         createPeopleUndoCoverTable(db)
+        ensurePeopleUndoCoverCount(db)
         createPeopleMatchedTable(db)
         createPersonMediaIndexes(db)
         createModelCarryTable(db)
@@ -1099,7 +1100,8 @@ class FaceIndexStore(
             singleton INTEGER PRIMARY KEY CHECK(singleton=1),
             epoch TEXT NOT NULL, generation TEXT NOT NULL,
             operation_id TEXT NOT NULL, operation TEXT NOT NULL,
-            delta BLOB NOT NULL, tally_kind TEXT, tally_faces INTEGER)""")
+            delta BLOB NOT NULL, tally_kind TEXT, tally_faces INTEGER,
+            cover_count INTEGER)""")
     }
 
     /**
@@ -1131,6 +1133,16 @@ class FaceIndexStore(
      * a second independently committed inverse. The source geometry remains
      * private in SQLite and is never exported.
      */
+    private fun ensurePeopleUndoCoverCount(db: SQLiteDatabase) {
+        val exists = db.rawQuery("PRAGMA table_info(people_undo_journal)", null).use { c ->
+            val idx = c.getColumnIndexOrThrow("name")
+            var found = false
+            while (c.moveToNext()) if (c.getString(idx) == "cover_count") found = true
+            found
+        }
+        if (!exists) db.execSQL("ALTER TABLE people_undo_journal ADD COLUMN cover_count INTEGER")
+    }
+
     private fun createPeopleUndoCoverTable(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS people_undo_covers(
             person_key TEXT PRIMARY KEY NOT NULL,
@@ -1199,10 +1211,12 @@ class FaceIndexStore(
 
     /** The next commit replaces the only journal row, atomically with the write. */
     private fun persistPeopleUndo(db: SQLiteDatabase, epoch: String, generation: String,
-                                  pending: PendingPeopleUndo?) {
+                                  pending: PendingPeopleUndo?,
+                                  covers: Map<String, ManualCoverRow> = emptyMap()) {
         db.delete("people_undo_covers", null, null)
         db.delete("people_undo_journal", null, null)
         if (pending == null) return
+        if (pending.operation == "MergeGroups") saveUndoCoverRows(db, covers)
         val row = ContentValues().apply {
             put("singleton", 1)
             put("epoch", epoch)
@@ -1210,6 +1224,8 @@ class FaceIndexStore(
             put("operation_id", pending.id)
             put("operation", pending.operation)
             put("delta", PeopleUndoJournal.encode(pending.delta))
+            if (pending.operation == "MergeGroups") put("cover_count", covers.size)
+            else putNull("cover_count")
             if (pending.tally == null) {
                 putNull("tally_kind"); putNull("tally_faces")
             } else {
@@ -2836,6 +2852,16 @@ class FaceIndexStore(
             val inverseCovers = if (requiredUndoId != null)
                 readUndoCoverRows(db, epoch, expectedGeneration, requiredUndoId)
                 else null
+            if (inverseCovers != null) {
+                val expected = db.rawQuery("""SELECT cover_count FROM people_undo_journal
+                    WHERE singleton=1 AND epoch=? AND generation=? AND operation_id=?""",
+                    arrayOf(epoch, expectedGeneration, requiredUndoId)).use {
+                    check(it.moveToFirst()); if (it.isNull(0)) null else it.getInt(0)
+                }
+                check(expected == inverseCovers.size) {
+                    "People batch Undo cover journal count mismatch"
+                }
+            }
             fun pairDelta(table: String, a: String, b: String,
                           delta: PeopleReviewRecords.SetDelta<Pair<String, String>>) {
                 for ((x, y) in delta.delete)
@@ -2902,9 +2928,7 @@ class FaceIndexStore(
                 }
             }
             val committedGeneration = PeopleReviewRecords.generation(revision + 1)
-            persistPeopleUndo(db, epoch, committedGeneration, pendingUndo)
-            if (pendingUndo?.operation == "MergeGroups")
-                saveUndoCoverRows(db, oldCovers)
+            persistPeopleUndo(db, epoch, committedGeneration, pendingUndo, oldCovers)
             invalidatePublicationSeed()
             committedGeneration
         }
