@@ -94,6 +94,15 @@ class CarryForwardTest(unittest.TestCase):
             eligible, _, reason = classify("old", "new")
         self.assertTrue(eligible, reason)
 
+    def test_unmerged_git_status_forces_full_suite(self):
+        # An unresolved index entry is not a trusted add/modify/delete diff.
+        with patch("ci_emulator_carry_forward.git", side_effect=[
+                result(), result(stdout="docs/x.md\\0"),
+                result(stdout="U\\0docs/x.md\\0")]):
+            eligible, _, reason = classify("old", "new")
+        self.assertFalse(eligible)
+        self.assertIn("unknown changed status", reason)
+
     def test_status_query_rejects_malformed_pairs(self):
         with patch("ci_emulator_carry_forward.git", side_effect=[
                 result(), result(stdout="docs/x.md\0"),
