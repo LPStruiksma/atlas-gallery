@@ -329,7 +329,7 @@ fun PeopleHomeScreen(
                     isSearchActive = searchText.isNotBlank() || scopedChips.hasScopedChips(),
                     onClosed = { scopedChips = LocalSearchFacets() },
                     suggestionsTool = {
-                        if (scopedChips.hasScopedChips() || albumSuggestions.isNotEmpty()) {
+                        if (scopedChips.hasScopedChips() || albumSuggestions.isNotEmpty() || searchText.isNotBlank()) {
                             ScopedFacetPanel(scopedChips, emptyList(), albumSuggestions,
                                 onFacetsChange = { scopedChips = it },
                                 onPick = { source ->
