@@ -130,7 +130,9 @@ class RunPodProvider(
             EditHttpResult.Cancelled -> return EditOutcome.Cancelled
             is EditHttpResult.Failed -> return hostedFailure(response)
             is EditHttpResult.Success -> RunPodWire.jobId(SelfHostedWire.objectReply(response.bytes).orEmpty())
-                ?: return EditOutcome.Failed(FailureKind.UNKNOWN, false, "SUBMIT_ID_MISSING")
+                ?: return EditOutcome.Failed(FailureKind.UNKNOWN, false,
+                    "SUBMIT_ID_MISSING: HTTP ${response.status}, bytes=${response.bytes.size}",
+                    Delivery.UNCERTAIN)
         }
         remote.set(id)
         try { journal.remoteAccepted(RemoteHandle(this.id, endpoint, id)) }
