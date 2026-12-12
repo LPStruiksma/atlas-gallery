@@ -28,13 +28,26 @@
 ### 1.3 One job, several builds
 | Job | Builds on main |
 |---|---|
-| Sort sheet | Three separate builds in three files: `MediaSortSheet` in `PhotosHeader.kt` (two overloads; the older `SortOrder` one is kept for tests and older callers), `AtlasAlbumSortMenu` in `AtlasAlbumsScreen.kt`, `PeopleSortSheet` in `PeopleHomeScreen.kt`, with different containers, titles ("Sort by", "Sort people") and direction models (separate Direction section, none, or baked into the label "Media count · most first") |
+| Sort sheet | Three separate builds in three files: `MediaSortSheet` in `PhotosHeader.kt` (two overloads; the older `SortOrder` one is kept for tests and older callers), `AtlasAlbumSortMenu` in `AtlasAlbumsScreen.kt`, `PeopleSortSheet` in `PeopleHomeScreen.kt`, with different containers, titles ("Sort by", "Sort people") and direction models (separate Direction section, none, or baked into the label "Media count · most first") **Done by SORT-UI #1797:** all three replaced by the shared `AtlasOrderLine`; `test/additive-regressions/sort-order-line-1797.mjs` fails if a screen builds its own sort sheet or menu again. |
 | View controls | "Timeline & dates" checkbox in ⋮, "View as" chips on some grids, pinch-only on others, "Original proportions" only by pinching past the largest size |
 | Selection bar | Two (`SamsungSelectionChrome.kt`, `AtlasBatchSelectionBar.kt`): "Delete" vs "Trash", "Favourite" vs "Favorite" |
 | Feedback | 26 `Toast` call sites, 5 snackbar hosts, and one mint text line at the top of the screen (the #1183 bug) |
 | Confirm | 22 `AlertDialog`s plus 6 custom `Dialog`s; buttons include "Stay", "Start again", "Replace once", "Cancel · keep People", "Continue to Android confirmation" |
 | Empty or error | `AtlasEmptyState` in about ten files; raw `Text` elsewhere ("Album access changed", "The selected photo is not currently accessible." + "Back to gallery") |
 | Back | Arrow, chevron pill, cross, and text buttons "Back to Albums", "Back to People", "Back to gallery", "Back to Gallery", "Close" |
+
+### QUICK-1: the shared context-aware action order
+
+| Context | Quick actions, ordered (only when a real callback exists) | More |
+|---|---|---|
+| Viewer, photo | Share, Edit, Add to album, Delete | Favourite, file operations, details and other supported actions |
+| Viewer, video | Share, Save frame, Add to album, Delete | Favourite, file operations and other supported actions |
+| Pictures, Search, Hidden | Share, Add to album, Delete, Favourite | Copy to folder, Move to folder and other supported actions |
+| Album selection | Share, Add to album, Remove from album, Delete | Other supported actions |
+| Person selection | Share, Add to album, Not this person, Delete | Other supported actions |
+| Trash | Restore, Delete forever | None |
+
+**QUICK-1 (#1799):** `MediaActionSet` is the pure Kotlin ordering policy, not a file-operation engine. UI hosts offer only actions with real callbacks and independently revalidate access and Android consent. The selection chrome and viewer use the same policy; the latter retains existing standalone video-frame controls and Add-to-album requires its host callback from ORG-2 (#1568). The shared order is a target, never a placeholder control that cannot run. At 200% font and in either theme, labels and More must retain accessible targets. ONE-8 (#1224) owns the viewer placement and ONE-9 (#1226) unifies the selection bars.
 
 ### 1.4 One thing, several names
 See the vocabulary table in section 3. Worst cases: five names for the face scan; "Pictures / Photos / Gallery / library / media / items" for the same things; "ATLAS" and "Atlas" both in user text; middle-dot status strings throughout although Quiet Frame bans them; "No photo was changed." and "Nothing was trashed." repeated in more than twenty messages, against `OWNER_INTENT.md` rule 4.
@@ -60,12 +73,13 @@ See the vocabulary table in section 3. Worst cases: five names for the face scan
 
 ### Patterns
 - **Top of a screen:** title, at most two icons, then More. Back arrow on pages; a cross only on tasks you can abandon (select, edit, review).
-- **View:** one shared sheet for sort, order, tile size and filters, opened by one icon, on every grid and list. Direction labels follow the sort ("Newest first", "Largest first", "A to Z").
+- **View:** sort lives on the page itself, as one quiet order line under the headline (`featuredesign/AtlasOrderLine`, SORT-UI #1797, Lukas 2026-12-10): "Date taken, newest first" (a comma, never a middle dot). The key opens a compact anchored dropdown (current key by weight and the lapis dot; a choice applies at once); the direction flips in one tap; Random reads "Shuffled" and reshuffles. Direction labels follow the sort ("Newest first", "Largest first", "A to Z", "Most first"); a key with one fixed order shows no direction. Tile size and filters stay in the shared View sheet, opened by one icon, on every grid and list.
 - **More:** only things you do to what is on screen. On a grid, Select is first. Never a place, never Settings.
 - **Sheet, page, dialog:** a sheet to choose; a page to go somewhere; a dialog is the exception. **This rule adds no confirmation anywhere** (`SAMSUNG_PARITY_SPEC.md` rule 3, `OWNER_INTENT.md` rule 4). Delete moves to Trash with Undo and no Atlas dialog. Where Android asks itself (the system trash or delete confirmation), Atlas asks nothing on top. The shared confirm dialog only gives one shape to the questions Atlas already asks today before something it cannot undo and Android does not cover (for example "Discard changes"); its button names the action and the other button is "Cancel". A dialog that guards something undoable is removed, not restyled.
 - **Messages:** one snackbar above the slab, with Undo when one exists. No toasts, no top-of-screen lines.
 - **Empty, error, loading:** `AtlasEmptyState` and the held-sphere line only.
 - **Gestures:** every hold, pinch or swipe has a visible button or menu twin.
+- **Back:** one back stack for the whole app (NAV-1 #1808, Samsung's one location stack; `NavPageState.kt`). Opening a page pushes; Back returns to the page under it exactly as it was, with what it had open (a person from face results, Whole library from an album, a person page or Declutter). A Details layer nests over its photo (#1813). Back on a top-level place goes to Pictures; Back on Pictures closes Atlas. A slab tap starts that place over at its root, and the slab lights the place the page belongs to (an album opened from Collections lights Collections). Rotation and process death keep the stack; a person, results or a deck live in memory only.
 - **Settings rows:** four kinds only. Go somewhere (chevron). Switch. Choose (shows the choice, opens a sheet). Do it now (lapis label). Status goes in the second line, never as a tappable value.
 
 ### Vocabulary
@@ -125,6 +139,7 @@ Sources: Claude project thread `cmsg_019fpwdUqfs3YPXgjhfPFHReSGBoFas6HA1f1hGnbQC
 
 - **Sort:** sort leaves the View sheet and becomes one quiet order line under the page headline ("Date taken, newest first") with an anchored dropdown, on every grid (SORT-UI #1797). The View sheet keeps filters and tile size.
 - **Loose popups:** a popup, dialog or one-off control folds into the screen or a larger element when that looks better and works the same. ONE-14 #1800 lists them all and plans each fold.
+- **Overlay census:** [`FOLD_INVENTORY.md`](FOLD_INVENTORY.md) records ONE-14's source-wide callsite inventory, function-preserving verdicts and follow-up briefs.
 - **Actions:** what shows in the selection bar and in the viewer comes from one context-aware action set (QUICK-1 #1799), never from a per-screen list.
 - **Filmstrip:** the white outline alone marks the current item; the sphere above it goes (#961 rev 5). Quiet Frame items 6, the signature list and Editorial §5 now say the same.
 - **People and pets page** (ONE-6, first slice ONE-6A #1806): Editorial §6 rows (name, plain count, three real photos). While photos load, a row keeps the photos it last showed, or shows quiet placeholder tiles; the words "No photo previews" never appear for a person who has photos. The scan state is one short line: "Finding faces, 7.140 of 12.305", "Paused until charging", "Up to date", "Grouping is off" with a separate Turn on button. More holds actions only.

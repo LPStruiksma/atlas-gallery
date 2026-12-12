@@ -1,6 +1,9 @@
 package nl.atlas.gallery
 
 import android.content.Context
+import android.app.Activity
+import android.content.ContextWrapper
+import android.view.WindowManager
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.SQLException
@@ -88,6 +91,7 @@ import nl.atlas.gallery.featureface.embed.PersistedFaceEmbeddingIndexPort
 import nl.atlas.gallery.featureface.onnx.OnnxFaceDetector
 import nl.atlas.gallery.featureface.onnx.OnnxFaceEmbedder
 import nl.atlas.gallery.featureface.onnx.YuNetModel
+import nl.atlas.gallery.featureface.FaceMediaSourceKey
 import nl.atlas.gallery.featureface.toDurableFaceKey
 import nl.atlas.gallery.featureface.toFaceVisibleMedia
 import nl.atlas.gallery.featuremedia.video.VideoKeyframeResult
@@ -145,6 +149,11 @@ import nl.atlas.gallery.featurepeopleui.ReviewReferenceKey
 import nl.atlas.gallery.featurepeopleui.applyCurrentPeopleReviewCommand
 import nl.atlas.gallery.featurepeopleui.presentNativeFaceScan
 import nl.atlas.gallery.featurepeopleui.reviewTally
+import nl.atlas.gallery.featurepeople.identity.ReviewTap
+import nl.atlas.gallery.featurepeople.identity.ReviewTally
+import nl.atlas.gallery.featurepersistence.PendingPeopleUndo
+import nl.atlas.gallery.featurepersistence.PeopleUndoJournal
+import nl.atlas.gallery.featurepersistence.PeopleUndoToken
 import nl.atlas.gallery.featurepeople.identity.PeopleNumbers
 import nl.atlas.gallery.featureidentity.profile.FaceIndexStorePeopleReads
 import nl.atlas.gallery.featureidentity.profile.PeopleFaceReads
@@ -158,6 +167,21 @@ import nl.atlas.gallery.featurepeople.social.CoOccurrenceResult
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceStoreAdapter
 import nl.atlas.gallery.featurepeople.social.CoOccurrenceToken
 import nl.atlas.gallery.featurepersistence.CoOccurrenceStoreProjection
+
+/**
+ * The complete operation outcome for a single People message. An inverse is
+ * advertised only when a durable, generation-bound token was committed.
+ * [Refused.error] retains the original throwable and its full stack/cause;
+ * UI callers should show an appropriate explanation without losing the log.
+ */
+sealed interface PeopleReviewOutcome {
+    data class Accepted(
+        val generation: String, val undo: PeopleUndoToken?
+    ) : PeopleReviewOutcome
+    data class Refused(
+        val code: String, val detail: String, val error: Throwable? = null
+    ) : PeopleReviewOutcome
+}
 
 /** Battery and storage facts for [FaceScanConditions]; injectable for tests. */
 internal data class PeoplePowerState(
@@ -201,8 +225,25 @@ internal data class PeopleDiscoveryStatus(
      * yet (a regroup or the #580 refill runs). Not an empty result: People
      * must keep what it showed, or its restoring screen, never "No people".
      */
-    val peoplePending: Boolean = false
+    val peoplePending: Boolean = false,
+    /**
+     * HIDE-1 (#585): the hidden-set generation [people] was computed under. A
+     * consumer shows [people] only while this is the generation it currently
+     * holds (see [gatedForHidden]); anything else is stale or unknown.
+     */
+    val hiddenGeneration: Any? = null
 )
+
+/**
+ * HIDE-1 (#585): fail-closed consumption boundary for People home counts,
+ * covers and Search person suggestions. [people] survives only when it was
+ * computed under exactly [current]; unknown (null) or stale generations read as
+ * "not readable yet" (never an unfiltered home), so a hidden photo's face can
+ * not flash while the host's async hidden-key set catches up.
+ */
+internal fun PeopleDiscoveryStatus.gatedForHidden(current: Any?): PeopleDiscoveryStatus =
+    if (people == null || (current != null && hiddenGeneration === current)) this
+    else copy(people = null, peoplePending = true)
 
 /** The scope-gated, identity-free fields allowed in diagnostic export. */
 internal data class PeopleAggregateDiagnostics(
@@ -239,7 +280,9 @@ internal fun holdPendingPeople(
         return holdPendingPeople(previous, next.copy(peoplePending = true))
     }
     if (!next.peoplePending) return next
+    // Never hold People computed under another hidden-set generation (#585).
     val held = previous?.people?.takeIf { it.permissionEpoch == next.displayEpoch }
+        ?.takeIf { previous.hiddenGeneration === next.hiddenGeneration }
         ?: return next
     return next.copy(people = held, peoplePending = false)
 }
@@ -914,8 +957,31 @@ internal class PeopleDiscoveryHost(
         val state: PeopleClusterReviewState,
         val storeGeneration: String
     )
-    private class LiveHome(val state: PeopleHomeSummary, val storeGeneration: String)
+    private class LiveHome(
+        val state: PeopleHomeSummary, val storeGeneration: String,
+        val hidden: Set<String>?, val hiddenGeneration: Any?
+    )
     @Volatile private var liveHome: LiveHome? = null
+    /**
+     * HIDE-1 (#585): canonical face-index keys of hidden media. People home
+     * counts and covers skip them; the index itself keeps its full inventory.
+     * Null means "not read yet": People home stays unreadable rather than
+     * showing a hidden photo's face.
+     */
+    @Volatile private var hiddenMediaKeys: Set<String>? = emptySet()
+
+    @Volatile private var hiddenGeneration: Any? = null
+
+    /** [generation] identifies what [keys] was computed from; statuses carry it back. */
+    fun setHiddenMedia(keys: Set<String>?, generation: Any? = null) {
+        synchronized(reviewLock) {
+            if (keys == hiddenMediaKeys && generation === hiddenGeneration) return
+            liveHome = null // never relabel an old home as a new catalogue generation
+            hiddenMediaKeys = keys
+            hiddenGeneration = generation
+        }
+        changed()
+    }
     private val reviewLock = Any()
     @Volatile private var liveReview: LiveReview? = null
     private val _changes = MutableStateFlow(0L)
@@ -2199,12 +2265,14 @@ internal class PeopleDiscoveryHost(
         if (!snap.paused && groupingEpoch == scoped.epoch && photoGrantCurrent()) {
             val ui = FaceDiscoveryUiState(FaceDiscoveryPhase.GROUPING,
                 observedPermissionEpoch = display)
+            val heldHome = currentCachedHome(scoped.epoch)
             return PeopleDiscoveryStatus(ui, display, PeopleActionAvailability(),
-                people = liveHomePeople(scoped.epoch),
+                people = heldHome?.state,
                 // #703: store counts of the authorized visual epoch (a separate
                 // database from the cluster writer's), never offering the switch.
                 visual = visualStatus(scoped.epoch, mayEnableHere = false),
-                provenance = scoped.provenance)
+                provenance = scoped.provenance, peoplePending = heldHome == null,
+                hiddenGeneration = heldHome?.hiddenGeneration)
         }
         // If the worker has already held the old scope for a new publication,
         // avoid querying stale epoch counters entirely.
@@ -2268,7 +2336,9 @@ internal class PeopleDiscoveryHost(
             phase.name, scoped.epoch, total, progress.processed + progress.failed,
             counts.awaitingReview, nativeDetectorInstalled = true, realStartActionAvailable = true
         ), scoped.epoch).copy(statusNote = note)
-        val people = currentHome(scoped.epoch)
+        val (homeGeneration, people) = synchronized(reviewLock) {
+            hiddenGeneration to currentHome(scoped.epoch)
+        }
         // #75: null people with published groups is "not readable yet", not empty.
         val peoplePending = people == null && try { store.hasPublishedMembership(scoped.epoch) }
             catch (_: android.database.SQLException) { false }
@@ -2276,7 +2346,8 @@ internal class PeopleDiscoveryHost(
             mayPauseScan = ui.phase == FaceDiscoveryPhase.SCANNING,
             mayResumeScan = ui.phase == FaceDiscoveryPhase.PAUSED,
             mayOpenReview = counts.awaitingReview > 0
-        ), people, visualStatus(scoped.epoch), scoped.provenance, peoplePending = peoplePending)
+        ), people, visualStatus(scoped.epoch), scoped.provenance, peoplePending = peoplePending,
+            hiddenGeneration = homeGeneration)
     }
 
     /**
@@ -2387,10 +2458,12 @@ internal class PeopleDiscoveryHost(
             liveHome = null
             return null
         }
+        val hidden = hiddenMediaKeys ?: return null
         liveHome?.takeIf {
-            it.state.permissionEpoch == epoch && it.storeGeneration == generation
+            it.state.permissionEpoch == epoch && it.storeGeneration == generation &&
+                it.hidden == hidden && it.hiddenGeneration === hiddenGeneration
         }?.let { return it.state }
-        val stored = store.peopleHome(epoch) ?: run {
+        val stored = store.peopleHome(epoch, hidden) ?: run {
             liveHome = null
             return null
         }
@@ -2400,7 +2473,7 @@ internal class PeopleDiscoveryHost(
                     person.mediaCount, person.firstAppearanceMs, person.mostRecentAppearanceMs,
                     person.photoCount, person.videoCount)
             }, stored.unnamed.map { PeopleHomeGroup(it.anchorUid, it.faceCount) })
-            .also { liveHome = LiveHome(it, stored.generation) }
+            .also { liveHome = LiveHome(it, stored.generation, hidden, hiddenGeneration) }
     }
 
     /**
@@ -2471,42 +2544,141 @@ internal class PeopleDiscoveryHost(
             currentHome(roster.permissionEpoch)?.sourceGeneration == roster.sourceGeneration
 
     /** As [liveReview], for the People home snapshot (names with present faces). */
-    fun liveHomePeople(epoch: String?): PeopleHomeSummary? =
-        liveHome?.state?.takeIf { epoch != null && it.permissionEpoch == epoch &&
-            liveEpoch == epoch && photoGrantCurrent() }
+    private fun currentCachedHome(epoch: String?): LiveHome? =
+        liveHome?.takeIf { epoch != null && it.state.permissionEpoch == epoch &&
+            liveEpoch == epoch && photoGrantCurrent() &&
+            it.hiddenGeneration === hiddenGeneration && hiddenMediaKeys != null }
+
+    fun liveHomePeople(epoch: String?): PeopleHomeSummary? = currentCachedHome(epoch)?.state
+
+    /** UI action must still belong to the same catalogue/Hidden generation. */
+    fun liveHomePeopleForHidden(epoch: String?, expected: Any?): PeopleHomeSummary? =
+        currentCachedHome(epoch)?.takeIf { expected != null && it.hiddenGeneration === expected }?.state
+
+    /** Existing Boolean compatibility API; new feedback uses [reviewWithResult]. */
+    fun review(command: PeopleClusterReviewCommand): Boolean =
+        reviewWithResult(command) is PeopleReviewOutcome.Accepted
 
     /**
-     * Apply one identity-review command and persist it atomically. Refused
-     * (false, nothing written) unless the command was computed from the live
-     * snapshot of the live scope and the store generation is unchanged; a
-     * refused commit drops the cache so the screen reloads from the store.
-     * Blocking; IO only.
+     * One typed, durable review result. The host checks object identity; SQLite
+     * independently fences the permission epoch and generation at write time.
+     * The same transaction replaces any earlier inverse (one message/action).
+     * Unsupported operations succeed with undo=null, never an inert button.
      */
-    fun review(command: PeopleClusterReviewCommand): Boolean {
+    fun reviewWithResult(command: PeopleClusterReviewCommand): PeopleReviewOutcome {
         val epoch = command.expectedState.permissionEpoch
-        if (!scopeCurrent(epoch)) return false
-        val committed = synchronized(reviewLock) {
+        if (!scopeCurrent(epoch)) return PeopleReviewOutcome.Refused(
+            "SCOPE_REPLACED", "People permission or repository scope is no longer current")
+        val result = synchronized(reviewLock) {
             val live = liveReview?.takeIf { it.state === command.expectedState }
-                ?: return@synchronized false
-            val next = applyCurrentPeopleReviewCommand(live.state, command)
-                ?: return@synchronized false
+                ?: return@synchronized PeopleReviewOutcome.Refused(
+                    "STALE_SNAPSHOT", "People review snapshot was replaced before the action")
+            val next = try { applyCurrentPeopleReviewCommand(live.state, command) }
+                catch (error: Exception) {
+                    Log.e("PeopleDiscoveryHost", "People review reducer failed", error)
+                    return@synchronized PeopleReviewOutcome.Refused(
+                        "REDUCER_EXCEPTION", error.toString(), error)
+                } ?: return@synchronized PeopleReviewOutcome.Refused(
+                    "INVALID_ACTION", "Review reducer refused " +
+                        command.action.javaClass.name + " at " + live.storeGeneration)
+            val originalTally = reviewTally(live.state, command.action)
+            val delta = PeopleUndoJournal.capture(live.state, next, command.action)
+            val pending = delta?.let {
+                PendingPeopleUndo(UUID.randomUUID().toString(),
+                    command.action.javaClass.simpleName, it, originalTally)
+            }
             val generation = try {
                 store.commitPeopleReview(epoch, live.storeGeneration, next.clusters,
-                    next.names, next.hidden, reviewTally(live.state, command.action))
-            } catch (_: SQLException) { null } catch (_: IllegalArgumentException) { null }
+                    next.names, next.hidden, originalTally, pendingUndo = pending)
+            } catch (error: Exception) {
+                Log.e("PeopleDiscoveryHost", "People review commit failed", error)
+                return@synchronized PeopleReviewOutcome.Refused(
+                    "COMMIT_EXCEPTION", error.toString(), error)
+            }
             if (generation == null) {
                 liveReview = null
                 liveHome = null
-                false
+                PeopleReviewOutcome.Refused("COMMIT_STALE",
+                    "Store rejected changed People epoch, model, publication or review generation")
             } else {
                 liveReview = LiveReview(
-                    next.copy(sourceGeneration = "$epoch|$generation"), generation)
+                    next.copy(sourceGeneration = epoch + "|" + generation), generation)
                 liveHome = null
-                true
+                PeopleReviewOutcome.Accepted(generation,
+                    pending?.let { PeopleUndoToken(epoch, generation, it.id) })
             }
         }
         changed()
-        return committed
+        return result
+    }
+
+    /**
+     * Cold-cache reconstruction can still retrieve the exact inverse from the
+     * private store. No token is exposed after a later write or permission
+     * change; the message host owns the one displayed token, not a closure.
+     */
+    fun availableReviewUndo(epoch: String): PeopleUndoToken? {
+        if (!scopeCurrent(epoch)) return null
+        return try { store.peopleUndo(epoch)?.token }
+        catch (error: Exception) {
+            Log.e("PeopleDiscoveryHost", "People Undo token lookup failed", error)
+            null
+        }
+    }
+
+    /** Undo only the operation identified by [token]; repeated taps refuse. */
+    fun undoReview(token: PeopleUndoToken): PeopleReviewOutcome {
+        if (!scopeCurrent(token.epoch)) return PeopleReviewOutcome.Refused(
+            "SCOPE_REPLACED", "People permission or repository scope changed before Undo")
+        val result = synchronized(reviewLock) {
+            val live = try { currentReview(token.epoch) }
+                catch (error: Exception) {
+                    Log.e("PeopleDiscoveryHost", "People Undo snapshot reload failed", error)
+                    return@synchronized PeopleReviewOutcome.Refused(
+                        "RELOAD_EXCEPTION", error.toString(), error)
+                } ?: return@synchronized PeopleReviewOutcome.Refused(
+                    "REVIEW_UNAVAILABLE", "Current People review is not available")
+            val saved = try { store.peopleUndo(token.epoch) }
+                catch (error: Exception) {
+                    Log.e("PeopleDiscoveryHost", "People Undo journal read failed", error)
+                    return@synchronized PeopleReviewOutcome.Refused(
+                        "JOURNAL_EXCEPTION", error.toString(), error)
+                } ?: return@synchronized PeopleReviewOutcome.Refused(
+                    "UNDO_EXPIRED", "No current committed Undo operation remains")
+            if (saved.token != token || live.storeGeneration != token.generation)
+                return@synchronized PeopleReviewOutcome.Refused(
+                    "UNDO_REPLACED", "Undo token no longer identifies the current write")
+            val restored = try { PeopleUndoJournal.restore(live.state, saved.delta) }
+                catch (error: Exception) {
+                    Log.e("PeopleDiscoveryHost", "People Undo inverse rejected", error)
+                    return@synchronized PeopleReviewOutcome.Refused(
+                        "INVERSE_EXCEPTION", error.toString(), error)
+                } ?: return@synchronized PeopleReviewOutcome.Refused(
+                    "INVERSE_MISMATCH", "Committed People facts differ from Undo journal")
+            val tally = ReviewTally(ReviewTap.UNDONE, 0, undoes = saved.tally)
+            val generation = try {
+                store.commitPeopleReview(token.epoch, live.storeGeneration,
+                    restored.clusters, restored.names, restored.hidden, tally,
+                    requiredUndoId = token.id)
+            } catch (error: Exception) {
+                Log.e("PeopleDiscoveryHost", "People Undo commit failed", error)
+                return@synchronized PeopleReviewOutcome.Refused(
+                    "UNDO_COMMIT_EXCEPTION", error.toString(), error)
+            }
+            if (generation == null) {
+                liveReview = null
+                liveHome = null
+                PeopleReviewOutcome.Refused("UNDO_STALE",
+                    "People revision or operation token changed before Undo committed")
+            } else {
+                liveReview = LiveReview(restored.copy(
+                    sourceGeneration = token.epoch + "|" + generation), generation)
+                liveHome = null
+                PeopleReviewOutcome.Accepted(generation, undo = null)
+            }
+        }
+        changed()
+        return result
     }
 
     /**
@@ -3019,7 +3191,14 @@ internal class PeopleDiscoveryBinding(
     /** The "Visual search index" switch; off can also delete its data. */
     val onVisualIndex: (enabled: Boolean) -> Unit = {},
     val onDeleteVisualIndex: () -> Unit = {}
-)
+) {
+    /** Same actions; People data only while it matches the current hidden set (#585). */
+    fun gatedForHidden(current: Any?): PeopleDiscoveryBinding {
+        val gated = status?.gatedForHidden(current)
+        return if (gated === status) this else PeopleDiscoveryBinding(
+            gated, onStart, onScanNow, onPause, onResume, onVisualIndex, onDeleteVisualIndex)
+    }
+}
 
 /**
  * Status follows [PeopleDiscoveryHost.changes] and [galleryGrant]; a new
@@ -3235,6 +3414,22 @@ internal fun PeopleReviewRoute(
     /** ONE-6A (#1806): the scan's grant-checked state, for the loading line. */
     scanState: FaceDiscoveryUiState? = null
 ) {
+    // #448/#1536: edge-to-edge Compose already handles the IME; Android's
+    // unspecified mode may pan the whole window for an oversized suggestion
+    // bringIntoView request, leaving a physical gap above the keyboard.
+    // Match AI Edit's scoped resize policy and restore on leaving review.
+    val reviewWindow = (LocalContext.current as? Activity)?.window
+    DisposableEffect(reviewWindow) {
+        if (reviewWindow == null) {
+            onDispose { }
+        } else {
+            val previous = reviewWindow.attributes.softInputMode
+            val resize = (previous and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            reviewWindow.setSoftInputMode(resize)
+            onDispose { reviewWindow.setSoftInputMode(previous) }
+        }
+    }
     val version by host.changes.collectAsState()
     val liveEpoch = remember(version, galleryGrant) { host.displayEpoch(galleryGrant) }
     var after by remember(galleryGrant) { mutableStateOf<IndexedFacePageCursor?>(null) }
@@ -3359,3 +3554,26 @@ internal fun sampleVisualVideo(
 private fun stillAuthorized(
     source: (FaceMediaKey) -> FaceVisibleMedia, key: FaceMediaKey, row: FaceVisibleMedia
 ): Boolean = try { source(key).uri == row.uri } catch (_: SecurityException) { false }
+
+/** Compose keys for one People exclusion generation, including catalogue identity. */
+internal data class PeopleHiddenInput(
+    val catalogue: CatalogSourceKey, val hidden: Set<String>?, val grant: String?
+)
+
+/**
+ * Project the persisted volume/row keys directly, including both media kinds.
+ * A cached/partial catalogue may not yet contain a hidden row. The persisted
+ * key must still exclude its old indexed faces, independently of catalogue
+ * publication; this projection is not a permission grant.
+ */
+internal fun hiddenFaceMediaKeys(hidden: Set<String>): Set<String> {
+    val keys = HashSet<String>()
+    for (key in hidden) {
+        val split = key.lastIndexOf('/')
+        if (split <= 0) continue
+        val id = key.substring(split + 1).toLongOrNull() ?: continue
+        try { keys += FaceMediaSourceKey.canonicalKeysForMediaStoreRow(key.substring(0, split), id) }
+        catch (_: IllegalArgumentException) {}
+    }
+    return keys
+}

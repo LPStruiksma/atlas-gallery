@@ -3,7 +3,6 @@ package nl.atlas.gallery.featuregrid
 import nl.atlas.gallery.featuredesign.LocalAtlasBottomChrome
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.splineBasedDecay
@@ -16,7 +15,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -65,6 +63,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import nl.atlas.gallery.featuredesign.AtlasMotion
 
 // BRAND-L4 (#657): the thumb is the 46 dp held sphere inside a 48 dp target.
 // The full-height track that takes every touch stays 28 dp wide, as before,
@@ -120,9 +119,9 @@ internal fun TimelineFastScroller(
         else if (shown) { delay(HIDE_DELAY_MS); shown = false }
     }
     val visible = enabled && (shown || held || alwaysShown)
-    // §0 motion: chrome fades (200 ms in, 300 ms out), never pops.
+    // §0 motion + FEEL-1: floating chrome is Quick (150 ms in, 120 ms out), never pops.
     val alpha by animateFloatAsState(if (visible) 1f else 0f,
-        tween(if (visible) 200 else 300, easing = FastOutSlowInEasing), label = "fast-scroll-alpha")
+        if (visible) AtlasMotion.quickIn() else AtlasMotion.quickOut(), label = "fast-scroll-alpha")
     val dragCurrent by rememberUpdatedState(onDrag)
     val releaseCurrent by rememberUpdatedState(onRelease)
     val tapCurrent by rememberUpdatedState(onThumbTap)
@@ -151,8 +150,8 @@ internal fun TimelineFastScroller(
         val thumbYCurrent by rememberUpdatedState(thumbY)
         AnimatedVisibility(
             visible = held && label != null,
-            enter = fadeIn(tween(200, easing = FastOutSlowInEasing)),
-            exit = fadeOut(tween(300, easing = FastOutSlowInEasing)),
+            enter = fadeIn(AtlasMotion.quickIn()),
+            exit = fadeOut(AtlasMotion.quickOut()),
             modifier = Modifier.align(Alignment.TopEnd)
                 .offset { IntOffset(-(ScrubWidth + 8.dp).roundToPx(),
                     thumbY + ((thumbPx - 40.dp.toPx()) / 2f).roundToInt()) }

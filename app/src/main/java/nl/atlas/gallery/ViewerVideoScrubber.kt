@@ -10,8 +10,6 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -86,6 +84,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featuredesign.AtlasMotion
 import nl.atlas.gallery.featuredesign.AtlasTokens
 import nl.atlas.gallery.featuremedia.video.VideoScrubMath
 
@@ -241,8 +240,8 @@ internal const val VIDEO_SEEKER_PRESS_MS = 180L
  * timing is not in the decompiled set, so this is the strip's own 260 ms
  * ease (SAMSUNG_PARITY_SPEC §1 V14).
  */
-internal const val VIDEO_SEEKER_ANIM_MS = 260
-internal val VideoSeekerEasing = CubicBezierEasing(0.22f, 0.25f, 0f, 1f)
+internal const val VIDEO_SEEKER_ANIM_MS = AtlasMotion.FILMSTRIP_TAP_MS
+internal val VideoSeekerEasing = AtlasMotion.FilmstripTapEase
 private const val SEEKER_LOG = "AtlasVideoSeeker"
 /** One retriever at a time across all viewer videos (open, decode, close never overlap). */
 private val frameStripWorker = Dispatchers.IO.limitedParallelism(1)
@@ -302,7 +301,7 @@ internal fun ViewerVideoFrameStrip(
     // Open on landing and on a press of the slot; fold on a tap outside or Back.
     LaunchedEffect(media.uri, open) {
         expand.animateTo(if (open) 1f else 0f,
-            tween(VIDEO_SEEKER_ANIM_MS, easing = VideoSeekerEasing))
+            AtlasMotion.rigid(VIDEO_SEEKER_ANIM_MS, VideoSeekerEasing))
     }
     androidx.activity.compose.BackHandler(enabled = foldable && open) { bridge.foldSeeker() }
     fun foldThenSelect(index: Int) {
@@ -315,9 +314,9 @@ internal fun ViewerVideoFrameStrip(
         val target = pendingNeighbour ?: return@LaunchedEffect
         // Let the fold run (the neighbours slide back to strip spacing), then
         // move. The pending neighbour keeps this layer composed until then.
-        expand.animateTo(0f, tween(
+        expand.animateTo(0f, AtlasMotion.rigid(
             (VIDEO_SEEKER_ANIM_MS * expand.value).roundToInt().coerceAtLeast(1),
-            easing = VideoSeekerEasing))
+            VideoSeekerEasing))
         latestBridge.pendingNeighbour = null
         latestSelect(target)
     }
@@ -705,11 +704,17 @@ internal fun ViewerVideoCompactRow(
     durationMs: Long,
     enabled: Boolean,
     onTogglePlay: () -> Unit,
-    onSaveFrame: (() -> Unit)?
+    onSaveFrame: (() -> Unit)?,
+    modifier: Modifier = Modifier.fillMaxWidth()
 ) {
-    Box(Modifier.fillMaxWidth().height(VIDEO_ROW_TARGET).testTag("atlas-video-controls")) {
-        if (onSaveFrame != null) androidx.compose.material3.IconButton(
-            onClick = onSaveFrame,
+    // In a narrow landscape band, play/pause stays a full 48 dp target. The
+    // save-frame control and timecode yield space before they can overlap.
+    BoxWithConstraints(modifier.height(VIDEO_ROW_TARGET).testTag("atlas-video-controls")) {
+        val showSaveFrame = onSaveFrame != null && maxWidth >= 96.dp
+        // Full-width rows have room for save frame and timecode together.
+        val showTimecode = maxWidth >= 156.dp && (!showSaveFrame || maxWidth >= 240.dp)
+        if (showSaveFrame) androidx.compose.material3.IconButton(
+            onClick = onSaveFrame!!,
             enabled = enabled,
             modifier = Modifier.align(Alignment.CenterStart)
                 .size(VIDEO_ROW_TARGET)
@@ -721,11 +726,13 @@ internal fun ViewerVideoCompactRow(
                 androidx.compose.material.icons.Icons.Outlined.AddPhotoAlternate,
                 "Save frame as photo", tint = Color.White)
         }
-        Row(Modifier.align(Alignment.Center)
+        Row(Modifier.align(if (showSaveFrame) Alignment.CenterEnd else Alignment.CenterStart)
             .height(VIDEO_ROW_TARGET)
             .clip(RoundedCornerShape(VIDEO_PILL_RADIUS))
             .background(AtlasTokens.Colors.Viewer.Scrim)
-            .padding(end = 16.dp)
+            .then(if (showTimecode) Modifier.padding(end = 16.dp) else Modifier)
+            // The position stays readable (TalkBack, tests) where the band is too narrow for the timecode.
+            .semantics { stateDescription = "${viewerVideoTimecode(positionMs)} of ${viewerVideoTimecode(durationMs)}" }
             .testTag("atlas-video-play-pill"),
             verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.IconButton(
@@ -738,7 +745,7 @@ internal fun ViewerVideoCompactRow(
                     else androidx.compose.material.icons.Icons.Filled.PlayArrow,
                     if (playing) "Pause video" else "Play video", tint = Color.White)
             }
-            androidx.compose.material3.Text(
+            if (showTimecode) androidx.compose.material3.Text(
                 "${viewerVideoTimecode(positionMs)} / ${viewerVideoTimecode(durationMs)}",
                 color = Color.White,
                 fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp),
