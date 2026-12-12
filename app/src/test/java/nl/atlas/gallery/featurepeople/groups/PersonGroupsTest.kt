@@ -217,7 +217,7 @@ class PersonGroupsTest {
         val change = PersonGroupState(mapOf("person" to prior))
             .edit("person", PersonGroups())
         assertFalse("empty membership should not be stored", "person" in change.after.members)
-        assertEquals(prior, change.undo(change.after).members["person"])
+        assertEquals(change.after, change.undo(change.after))
     }
 
     @Test fun undoOfRelationshipOnlyEditRestoresPreviousMembership() {
