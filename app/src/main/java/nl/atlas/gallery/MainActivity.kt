@@ -2335,7 +2335,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // as ONE typed stack of layers above the still-mounted viewer. Back pops
     // one layer, so it always returns to where the user came from, ending on
     // the same photo with Details as it was; it never jumps to a tab.
-    var detailsLayers by remember { mutableStateOf<List<DetailsLayer>>(emptyList()) }
+    val restoredDetails = remember(vm) {
+        vm.rotation.restorableDetailsLayers(
+            grants, publishedGallery.epoch, publishedGallery.showable(grants))
+    }
+    var detailsLayers by remember { mutableStateOf(restoredDetails?.layers ?: emptyList()) }
+    var restoredDetailsOpen by remember { mutableStateOf(restoredDetails?.detailsOpen == true) }
+    var viewerDetailsOpen by remember { mutableStateOf(restoredDetailsOpen) }
     // AIE-3: persist only an explicit single-photo edit route and its private session token.
     // No gallery URI is submitted to a provider from state restoration or background scanning.
     var aiEditSourceUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2432,6 +2438,16 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             kept.hidden != hiddenViewer || kept.grants != grants || kept.epoch != viewerAccessEpoch) {
             vm.rotation.viewer = RotationRoutes.ViewerRoute(
                 items, focused, hiddenViewer, grants, viewerAccessEpoch)
+        }
+        // Mirror the same typed stack after every composition, including the last Back pop.
+        // On a fresh opening the old retained overlay is explicitly cleared below.
+        val parent = vm.rotation.viewer
+        if (parent == null || parent.grants != grants ||
+            parent.epoch != publishedGallery.epoch || !publishedGallery.showable(grants) ||
+            !grants.hasAny) {
+            vm.rotation.clearDetailsLayers()
+        } else {
+            vm.rotation.captureDetailsLayers(parent, detailsLayers, viewerDetailsOpen)
         }
     }
     // #23 ephemeral, grant-scoped visual handoff only. No thumbnail bitmap or URI
@@ -2780,6 +2796,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     viewerUri = null
                     viewerItems = null
                     detailsLayers = emptyList()
+                    vm.rotation.clearDetailsLayers()
+                    viewerDetailsOpen = false
+                    restoredDetailsOpen = false
                     closeDeclutter()
                 }
                 if (!currentGrants.hasAny) {
@@ -3457,6 +3476,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         committedGestureFrame = null
         PerformanceSession.viewerOpened()
         vm.rotation.playback.clear()
+        vm.rotation.clearDetailsLayers()
+        detailsLayers = emptyList()
+        viewerDetailsOpen = false
+        restoredDetailsOpen = false
         viewerRoute = Any()
         viewerFocusedUri = uri
         hiddenViewer = hiddenMode
@@ -3473,6 +3496,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         }
         viewerUri = null
         detailsLayers = emptyList()
+        vm.rotation.clearDetailsLayers()
+        viewerDetailsOpen = false
+        restoredDetailsOpen = false
         viewerItems = null
         viewerRoute = null
         viewerFocusedUri = null
@@ -4988,6 +5014,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             },
             swapPerson = viewerSwapPerson,
             rotationPlayback = vm.rotation.playback,
+            restoredDetailsOpen = restoredDetailsOpen,
+            onDetailsOpenChanged = { viewerDetailsOpen = it; restoredDetailsOpen = it },
             onEdit = { photo ->
                 val launchResult = PhotoEditorHandoff.launch(context, photo)
                 when (launchResult) {
@@ -5098,7 +5126,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 vm.publishedInventory.value.epoch == viewerAccessEpoch &&
                 vm.publishedInventory.value.showable(grants)
             if (!authorized) {
-                LaunchedEffect(layers, grants) { detailsLayers = emptyList() }
+                LaunchedEffect(layers, grants) {
+                    detailsLayers = emptyList()
+                    vm.rotation.clearDetailsLayers()
+                }
             } else {
                 // Registered after the viewer below and BEFORE the layers, so
                 // a layer's own Back (a viewer's Details, a person page's
