@@ -28,6 +28,13 @@ class ThumbnailPrefetchPlanTest {
             0, 4, 0, intArrayOf(6)))
     }
 
+    @Test fun visibleMicroSlotsRecoverWhenLayoutStillReportsStaleIndices() {
+        // A shrinking dataset can leave a lazy-grid layout one pass behind its count.
+        // Valid neighbours still need warming instead of suppressing the entire queue.
+        assertArrayEquals(intArrayOf(3, 0), ThumbnailPrefetchPlan.microSlots(
+            8, 12, 4, intArrayOf(3, 0, 3, 8, -1)))
+    }
+
     @Test fun idleWindowWarmsTwoRowsEachSideNearestFirst() {
         val slots = ThumbnailPrefetchPlan.slots(firstVisible = 40, lastVisible = 75,
             slotCount = 1000, columns = cols, direction = 0, rowsPerSecond = 0f)
