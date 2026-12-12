@@ -579,7 +579,8 @@ internal fun NativePersonAlbumRoute(
                 suggestionsTool = {
                     ScopedFacetPanel(searchFacets, facetPeople, facetSuggestions,
                         onFacetsChange = { searchFacets = it },
-                        onPick = { searchFacets = searchFacets.withSuggestion(it); searchText = "" })
+                        onPick = { searchFacets = searchFacets.withSuggestion(it); searchText = "" },
+                        typed = searchText, onTypedChange = { searchText = it })
                 })
         },
         onRemoveSelected = if (hosted != null) null else run {
