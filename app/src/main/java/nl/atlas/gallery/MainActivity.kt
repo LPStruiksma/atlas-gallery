@@ -2340,8 +2340,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             grants, publishedGallery.epoch, publishedGallery.showable(grants))
     }
     var detailsLayers by remember { mutableStateOf(restoredDetails?.layers ?: emptyList()) }
-    var restoredDetailsOpen by remember { mutableStateOf(restoredDetails?.detailsOpen == true) }
-    var viewerDetailsOpen by remember { mutableStateOf(restoredDetailsOpen) }
+    var viewerDetailsOpen by remember { mutableStateOf(restoredDetails?.detailsOpen == true) }
     // AIE-3: persist only an explicit single-photo edit route and its private session token.
     // No gallery URI is submitted to a provider from state restoration or background scanning.
     var aiEditSourceUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2800,8 +2799,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     detailsLayers = emptyList()
                     vm.rotation.clearDetailsLayers()
                     viewerDetailsOpen = false
-                    restoredDetailsOpen = false
-                    closeDeclutter()
+                                closeDeclutter()
                 }
                 if (!currentGrants.hasAny) {
                     // Also covers retained ViewModels after Activity recreation.
@@ -3481,7 +3479,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         vm.rotation.clearDetailsLayers()
         detailsLayers = emptyList()
         viewerDetailsOpen = false
-        restoredDetailsOpen = false
         viewerRoute = Any()
         viewerFocusedUri = uri
         hiddenViewer = hiddenMode
@@ -3500,7 +3497,6 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         detailsLayers = emptyList()
         vm.rotation.clearDetailsLayers()
         viewerDetailsOpen = false
-        restoredDetailsOpen = false
         viewerItems = null
         viewerRoute = null
         viewerFocusedUri = null
@@ -5016,8 +5012,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             },
             swapPerson = viewerSwapPerson,
             rotationPlayback = vm.rotation.playback,
-            restoredDetailsOpen = restoredDetailsOpen,
-            onDetailsOpenChanged = { viewerDetailsOpen = it; restoredDetailsOpen = it },
+            restoredDetailsOpen = viewerDetailsOpen,
+            onDetailsOpenChanged = { viewerDetailsOpen = it },
             onEdit = { photo ->
                 val launchResult = PhotoEditorHandoff.launch(context, photo)
                 when (launchResult) {
