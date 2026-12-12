@@ -4793,11 +4793,30 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         return viewerUri != null && readGalleryMediaGrant(context) == grants &&
             active.epoch == viewerAccessEpoch && active.showable(grants)
     }
+    // Activity recreation may follow a Back/tap before Compose's next SideEffect.
+    // Mirror route changes immediately; the SideEffect above also handles focus changes.
+    fun retainDetailsNow() {
+        val parent = vm.rotation.viewer
+        if (parent != null && parent.grants == grants &&
+            parent.epoch == publishedGallery.epoch && publishedGallery.showable(grants) &&
+            grants.hasAny) {
+            vm.rotation.captureDetailsLayers(parent, detailsLayers, viewerDetailsOpen, nestedDetailsOpen)
+        } else {
+            vm.rotation.clearDetailsLayers()
+        }
+    }
+    fun popDetailsLayerNow() {
+        val next = detailsLayers.popDetailsLayer()
+        nestedDetailsOpen = nestedDetailsOpen.filterKeys { it < next.size }
+        detailsLayers = next
+        retainDetailsNow()
+    }
     fun openDetailsLayer(layer: DetailsLayer) {
         if (detailsLayerAllowed()) {
             val next = detailsLayers.pushDetailsLayer(layer)
             nestedDetailsOpen = nestedDetailsOpen.filterKeys { it < next.size }
             detailsLayers = next
+            retainDetailsNow()
         }
     }
     fun openDetailsFolder(photo: MediaRecord) {
@@ -4865,12 +4884,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         if (position >= 0) {
                             nestedDetailsOpen = if (open) nestedDetailsOpen + (position to true)
                                 else nestedDetailsOpen - position
+                            retainDetailsNow()
                         }
                     },
                     onBack = {
-                        val last = detailsLayers.lastIndex
-                        nestedDetailsOpen = nestedDetailsOpen - last
-                        detailsLayers = detailsLayers.popDetailsLayer()
+                        popDetailsLayerNow()
                     })
             }
             is DetailsLayer.Person -> AtlasPhoneThemeLayer(phoneDark, darkBars = barsDark) {
@@ -4885,7 +4903,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         sorted = sorted,
                         gridState = rememberLazyGridState(),
                         catalogueEpoch = viewerAccessEpoch,
-                        onBack = { detailsLayers = detailsLayers.popDetailsLayer() },
+                        onBack = { popDetailsLayerNow() },
                         onOpen = { items, record -> openPhoto(items, record) },
                         onRetarget = { detailsLayers = detailsLayers.retargetTopPerson(it) }
                     )
@@ -4912,7 +4930,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         .testTag("atlas-details-layer-day")) {
                         AtlasGalleryHeader(
                             title = parts.month, subtitle = parts.year,
-                            onBack = { detailsLayers = detailsLayers.popDetailsLayer() },
+                            onBack = { popDetailsLayerNow() },
                             backDescription = "Back")
                         AtlasDayLede(parts.number, parts.weekday,
                             if (dayItems == null) "Loading…" else detailsDayCountLine(items),
@@ -4944,7 +4962,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                             subtitle = if (loaded == null) "Loading…" else
                                 NumberFormat.getIntegerInstance().format(items.size) +
                                     (if (items.size == 1) " item" else " items"),
-                            onBack = { detailsLayers = detailsLayers.popDetailsLayer() },
+                            onBack = { popDetailsLayerNow() },
                             backDescription = "Back")
                         AtlasFeatureGrid(
                             items = items, state = gridState, busy = loaded == null,
@@ -5037,7 +5055,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             swapPerson = viewerSwapPerson,
             rotationPlayback = vm.rotation.playback,
             restoredDetailsOpen = viewerDetailsOpen,
-            onDetailsOpenChanged = { viewerDetailsOpen = it },
+            onDetailsOpenChanged = {
+                viewerDetailsOpen = it
+                retainDetailsNow()
+            },
             onEdit = { photo ->
                 val launchResult = PhotoEditorHandoff.launch(context, photo)
                 when (launchResult) {
@@ -5158,8 +5179,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 // a layer's own Back (a viewer's Details, a person page's
                 // selection) still wins while it is active.
                 BackHandler {
-                    nestedDetailsOpen = nestedDetailsOpen - detailsLayers.lastIndex
-                    detailsLayers = detailsLayers.popDetailsLayer()
+                    popDetailsLayerNow()
                 }
                 val barsDark = layers.detailsBarsDark(phoneDark)
                 layers.forEachIndexed { index, layer ->
