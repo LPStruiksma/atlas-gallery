@@ -35,6 +35,12 @@ Source: Samsung Gallery 15.9 static analysis (atlas-native `docs/research/samsun
 | `FILMSTRIP_TAP_MS` | Rigid | 260 ms | Atlas choice length with Samsung's curve (FLOW-5 #714) |
 | `IMAGE_ARRIVAL_MS` | Rigid | 120 ms, `SineInOut70` | FLOW-6 #715 (VIEW:V10): the 2400 px base fades in once over the opaque preview; the brief caps it at 120 ms |
 | `VIDEO_FIRST_FRAME_MS` | Rigid | 200 ms, `SineInOut70` | FLOW-6 #715 (VIEW:V17): the poster dissolves over the first live video frame; Samsung's 200 ms viewer length, brief cap 350 ms |
+| `PageEase` | Rigid | cubic (0.2, 0) (0, 1) | Atlas choice: Material 3 emphasized curve for page push and pop (FLOW-7A #1592) |
+| `PAGE_PUSH_MS` | Rigid | 300 ms, `PageEase` | FLOW-7A #1592 (VIEW:V25): a page opened on the back stack slides in over the one below |
+| `PAGE_POP_MS` | Rigid | 250 ms, `PageEase` | FLOW-7A #1592: Back is a little quicker than open; predictive Back follows the finger, then finishes with this length |
+| `PAGE_OVER_SHIFT` | Rigid | 10 % of width | FLOW-7A #1592: how far the arriving page starts to the side |
+| `PAGE_UNDER_SHIFT` | Rigid | 3 % of width | FLOW-7A #1592: the page underneath moves a little the other way |
+| `PAGE_UNDER_ALPHA` | Rigid | 0.6 | FLOW-7A #1592: the page underneath dims to this while covered |
 | `ELASTIC_DAMPING` | Elastic | 1.0 (critically damped) | Atlas choice: a settle never shows a neighbour or gap |
 | `ELASTIC_STIFFNESS` | Elastic | 500 (≈300 ms from rest) | Atlas choice, the details sheet's tuned value (#details-motion) |
 | `ELASTIC_SNAP_STIFFNESS` | Elastic | 700 | Atlas choice: strip and zoom-entry snap, a little firmer. Samsung flings its strip at velocity ×1.0 with `LinearSnapHelper` |
