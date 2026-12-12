@@ -41,8 +41,13 @@ internal object ThumbnailPrefetchPlan {
      */
     fun microSlots(firstVisible: Int, lastVisible: Int, slotCount: Int,
                    neighbours: IntArray): IntArray {
-        if (slotCount <= 0 || firstVisible < 0 || firstVisible >= slotCount ||
-            lastVisible < firstVisible) return IntArray(0)
+        if (slotCount <= 0) return IntArray(0)
+        // The layout can momentarily report its previous indices after a
+        // catalogue shrink. Keep eligible neighbour work in that frame.
+        if (firstVisible < 0 || firstVisible >= slotCount ||
+            lastVisible < firstVisible) {
+            return neighbours.filter { it in 0 until slotCount }.distinct().toIntArray()
+        }
         val last = min(lastVisible, slotCount - 1)
         val seen = HashSet<Int>()
         val ordered = ArrayList<Int>(last - firstVisible + 1 + neighbours.size)
