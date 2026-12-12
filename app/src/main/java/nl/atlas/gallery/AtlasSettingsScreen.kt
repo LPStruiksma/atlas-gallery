@@ -103,7 +103,8 @@ internal fun AtlasSettingsScreen(
     onRunSpeedTest: (suspend (progress: (Int, Int, String) -> Unit, stop: () -> Boolean) -> String)? = null,
     onCopySpeedTest: (String) -> Unit = {},
     /** #675: release notes bundled by the signed release job; null in debug builds. */
-    changelog: AtlasChangelog? = LocalContext.current.let { c -> remember(c) { AtlasChangelog.load(c) } }
+    changelog: AtlasChangelog? = LocalContext.current.let { c -> remember(c) { AtlasChangelog.load(c) } },
+    onAiEditOpenChanged: (Boolean) -> Unit = {}
 ) {
     var advanced by rememberSaveable { mutableStateOf(false) }
     var crashExpanded by rememberSaveable { mutableStateOf(false) }
@@ -156,6 +157,9 @@ internal fun AtlasSettingsScreen(
         usageScope.launch { usageSnackbar.currentSnackbarData?.dismiss(); usageSnackbar.showSnackbar(text) }
     }
     var aiEditOpen by rememberSaveable { mutableStateOf(false) }
+    // Inform the gallery shell that this secondary route owns its own header and Back.
+    // Replay the saved page state after rotation, rather than exposing Close Settings.
+    LaunchedEffect(aiEditOpen) { onAiEditOpenChanged(aiEditOpen) }
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     if (aiEditOpen) {
         AiEditSettingsDialog(onClose = { aiEditOpen = false })
