@@ -33,6 +33,9 @@ const panel = readFileSync("app/src/main/java/nl/atlas/gallery/featuresearch/Sco
 assert.ok(panel.includes("Inside $scopeLabel, also matching"));
 assert.ok(main.includes("scopeLabel = when {"));
 assert.match(people, /scopeLabel = "People"/);
+// A plain People name query must still show the non-removable People scope chip,
+// even before album suggestions exist or optional album chips are selected.
+assert.match(people, /scopedChips\.hasScopedChips\(\) \|\| albumSuggestions\.isNotEmpty\(\) \|\| searchText\.isNotBlank\(\)/);
 
 // The current screen is a permanent, non-removable scope token, independent
 // of selected optional chips. Removable chips retain their existing action.
