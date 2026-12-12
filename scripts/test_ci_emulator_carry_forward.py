@@ -119,6 +119,25 @@ class CarryForwardTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "declares no class"):
                     select_methods("old", "new", root)
 
+    def test_select_rejects_added_android_test_with_no_class(self):
+        # Added instrumentation source also must resolve a runnable class.
+        # Otherwise the prior JUnit inventory could be reused unchanged.
+        from ci_emulator_carry_forward import select_methods
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for index in range(4):
+                shard = root / f"shard-{index}"
+                shard.mkdir()
+                (shard / "TEST-x.xml").write_text(
+                    f'<testsuite><testcase classname="n.X{index}" name="passes"/></testsuite>')
+            with patch("ci_emulator_carry_forward.git", side_effect=[
+                    result(), result(stdout="app/src/androidTest/New.kt\\0"),
+                    result(stdout="A\\0app/src/androidTest/New.kt\\0"),
+                    result(stdout="app/src/androidTest/New.kt\\0"),
+                    result(stdout="package nl.atlas.gallery\\nfun helper() {}\\n")]):
+                with self.assertRaisesRegex(ValueError, "declares no class"):
+                    select_methods("old", "new", root)
+
     def test_select_rejects_changed_source_without_package(self):
         # A changed test with a class but no package cannot produce a
         # trustworthy fully qualified selector for its methods.
