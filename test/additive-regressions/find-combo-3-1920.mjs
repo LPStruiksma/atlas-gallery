@@ -27,3 +27,10 @@ const panel = readFileSync("app/src/main/java/nl/atlas/gallery/featuresearch/Sco
 assert.ok(panel.includes("Inside $scopeLabel, also matching"));
 assert.ok(main.includes("scopeLabel = when {"));
 assert.match(people, /scopeLabel = "People"/);
+
+// The current screen is a permanent, non-removable scope token, independent
+// of selected optional chips. Removable chips retain their existing action.
+assert.match(panel, /scopeLabel != null \|\| chips\.isNotEmpty\(\)/);
+assert.match(panel, /testTag\("atlas-scoped-fixed-chip"\)/);
+assert.match(panel, /enabled = false/);
+assert.match(panel, /testTag\("atlas-scoped-chip"\)/);
