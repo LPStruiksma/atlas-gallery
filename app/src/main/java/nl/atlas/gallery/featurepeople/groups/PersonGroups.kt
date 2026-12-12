@@ -134,7 +134,8 @@ data class PersonGroupChange(
     fun undo(current: PersonGroupState): PersonGroupState {
         // A later merge or delete may have removed the entry. In that case an
         // earlier edit token must not restore a person that no longer exists.
-        if (personKey !in current.members) return current
+        // Removing the final label intentionally drops this entry. That exact
+        // after-state is still undoable; a later edit or lifecycle change is not.
         if (current.members[personKey] != after.members[personKey]) return current
         return current.copy(members = if (previous == null) current.members - personKey
             else current.members + (personKey to previous))
