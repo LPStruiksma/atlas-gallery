@@ -1,6 +1,6 @@
 package nl.atlas.gallery.featuresearch.visual
 
-import androidx.activity.compose.BackHandler
+import nl.atlas.gallery.PageBack
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -90,7 +90,7 @@ fun FindSimilarRoute(
         .testTag("atlas-find-similar")) {
         when (step) {
             FindSimilarStep.ChooseReference -> {
-                BackHandler { close() }
+                PageBack { close() }
                 FaceReferenceChooser(photos,
                     onChoose = { photo ->
                         onStep(FindSimilarStep.Results)
@@ -101,7 +101,7 @@ fun FindSimilarRoute(
                     description = "Choose a photo to find others like it")
             }
             FindSimilarStep.Results -> {
-                BackHandler { close() }
+                PageBack { close() }
                 val state by session.state.collectAsState()
                 val ui = state.ui()
                 if (ui == null) {
@@ -170,7 +170,8 @@ fun FindSimilarRoute(
                         searchSuggestionsTool = {
                             ScopedFacetPanel(resultFacets, facetPeople, facetSuggestions,
                                 onFacetsChange = { resultFacets = it },
-                                onPick = { resultFacets = resultFacets.withSuggestion(it); resultQuery = "" })
+                                onPick = { resultFacets = resultFacets.withSuggestion(it); resultQuery = "" },
+                        typed = resultQuery, onTypedChange = { resultQuery = it })
                         },
                         thumbnail = { media ->
                             (session.state.value as? FindSimilarState.Results)

@@ -1,6 +1,9 @@
 package nl.atlas.gallery
 
 import android.content.Context
+import android.app.Activity
+import android.content.ContextWrapper
+import android.view.WindowManager
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.SQLException
@@ -3411,6 +3414,22 @@ internal fun PeopleReviewRoute(
     /** ONE-6A (#1806): the scan's grant-checked state, for the loading line. */
     scanState: FaceDiscoveryUiState? = null
 ) {
+    // #448/#1536: edge-to-edge Compose already handles the IME; Android's
+    // unspecified mode may pan the whole window for an oversized suggestion
+    // bringIntoView request, leaving a physical gap above the keyboard.
+    // Match AI Edit's scoped resize policy and restore on leaving review.
+    val reviewWindow = (LocalContext.current as? Activity)?.window
+    DisposableEffect(reviewWindow) {
+        if (reviewWindow == null) {
+            onDispose { }
+        } else {
+            val previous = reviewWindow.attributes.softInputMode
+            val resize = (previous and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            reviewWindow.setSoftInputMode(resize)
+            onDispose { reviewWindow.setSoftInputMode(previous) }
+        }
+    }
     val version by host.changes.collectAsState()
     val liveEpoch = remember(version, galleryGrant) { host.displayEpoch(galleryGrant) }
     var after by remember(galleryGrant) { mutableStateOf<IndexedFacePageCursor?>(null) }
