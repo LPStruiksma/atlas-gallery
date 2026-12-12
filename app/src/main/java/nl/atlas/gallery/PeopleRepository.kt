@@ -110,8 +110,8 @@ class PeopleRepository(private val storageContext: Context) {
         }
     }
 
-    private val writableDatabase: SQLiteDatabase get() = store.get().writableDatabase
-    private val readableDatabase: SQLiteDatabase get() = store.get().readableDatabase
+    internal val writableDatabase: SQLiteDatabase get() = store.get().writableDatabase
+    internal val readableDatabase: SQLiteDatabase get() = store.get().readableDatabase
 
     /** Fully transactional replacement of a previous import, including failed-import rollback. */
     fun replaceFromV4Export(csv: String): Int {
