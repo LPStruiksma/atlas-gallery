@@ -208,8 +208,13 @@ class RunPodProvider(
                 }
                 "FAILED", "CANCELLED", "TIMED_OUT" -> {
                     val raw = SelfHostedWire.json(root["error"] ?: root)
-                    return EditOutcome.Failed(FailureKind.SERVER, false,
-                        "RUNPOD_${RunPodWire.status(root)}: $raw")
+                    return when (RunPodWire.terminalOutcome(state)) {
+                        "cancelled" -> EditOutcome.Cancelled
+                        "timeout" -> EditOutcome.Failed(FailureKind.TIMEOUT, false,
+                            "RUNPOD_TIMED_OUT: $raw")
+                        else -> EditOutcome.Failed(FailureKind.SERVER, false,
+                            "RUNPOD_FAILED: $raw")
+                    }
                 }
                 else -> return EditOutcome.Failed(FailureKind.SERVER, false,
                     "UNKNOWN_RUNPOD_STATUS: " + SelfHostedWire.json(root))
