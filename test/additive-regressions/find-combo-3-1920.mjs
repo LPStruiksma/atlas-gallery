@@ -13,6 +13,8 @@ assert.match(main, /ScopedMediaSearchSnapshot\(overviewBase, sorted, people,[\s\
 assert.match(main, /currentScopedMediaSearchOrNull\(scopedResult,[\s\S]*?overviewFacets\)/);
 assert.match(main, /rememberScopedFacetSuggestions\([\s\S]*?overviewBase\.takeIf/);
 assert.match(main, /ScopedFacetPanel\([\s\S]*?overviewFacets\.withSuggestion\(source\)/);
+// A text-only scoped search with no suggestions must still show its fixed scope chip.
+assert.match(main, /overviewFacets\.hasScopedChips\(\) \|\| scopedSuggestions\.isNotEmpty\(\) \|\| overviewQuery\.isNotBlank\(\)/);
 assert.match(main, /onClosed = \{ overviewFacets = LocalSearchFacets\(\) \}/);
 assert.match(people, /ScopedFacetPanel\(scopedChips, emptyList\(\), albumSuggestions/);
 assert.match(membership, /SearchAlbumLocation\(item\.volumeName, item\.relativePath\) in chosen/);
