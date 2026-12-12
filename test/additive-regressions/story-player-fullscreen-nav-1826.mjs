@@ -9,7 +9,7 @@ const scaffold = source.slice(source.indexOf('    Scaffold(\n'), source.indexOf(
 
 test('the Story route hides only ordinary slab navigation while retaining the selection branch', () => {
   assert.ok(scaffold.startsWith('    Scaffold(\n'), 'read the real host Scaffold');
-  assert.match(scaffold, /bottomBar = \{\s*if \(!settingsOpen && !statusOpen && !\(tab == 1 && storiesOpen\)\) \{/,
+  assert.match(scaffold, /bottomBar = \{(?:\s|\/\/[^\n]*\n)*if \(!settingsOpen && !statusOpen && !\(tab == 1 && storiesOpen\)\) \{/,
     'Stories must hide the Scaffold bottomBar rather than adjust its padding alone');
   assert.match(scaffold, /if \(photosSelection != null\) \{/,
     'the existing selection bar remains available outside Stories');
