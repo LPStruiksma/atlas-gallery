@@ -2447,6 +2447,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             !grants.hasAny) {
             vm.rotation.clearDetailsLayers()
         } else {
+            // Viewer focus can settle after the initial restore. Preserve the layer
+            // parent as that settled route moves; clear only on explicit close/open.
             vm.rotation.captureDetailsLayers(parent, detailsLayers, viewerDetailsOpen)
         }
     }
