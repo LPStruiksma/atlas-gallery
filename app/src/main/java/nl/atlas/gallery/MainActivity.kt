@@ -72,6 +72,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -2272,13 +2273,25 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // The viewer list and photo "Find this person" started from; Back returns there.
     var faceOrigin by navFlags.faceOrigin
     val faceHostVersion by discoveryHost.changes.collectAsState()
-    val latestFaceMedia = rememberUpdatedState(media)
-    val facePort = remember(discoveryHost) { discoveryHost.faceSearchPort { latestSearchGrant.value } }
-    val faceSession = remember(facePort) {
-        FaceSearchSession(facePort, records = { uris ->
-            // On IO: one pass over the permission-gated gallery list.
-            latestFaceMedia.value.filter { it.uri in uris }.associateBy { it.uri }
-        })
+    // The port and session belong to the retained ViewModel, not a departed Activity.
+    // Always read the current Android grant and published source, never its old Compose frame.
+    val facePort = remember(vm, discoveryHost) {
+        discoveryHost.faceSearchPort {
+            val current = readGalleryMediaGrant(context.applicationContext)
+            vm.publishedInventory.value.takeIf { current.hasAny && it.showable(current) &&
+                it.epoch >= 0L }?.epoch?.toString()
+        }
+    }
+    val faceSession = remember(vm, facePort) {
+        vm.rotation.faceSession ?: FaceSearchSession(facePort, records = { uris ->
+            val current = readGalleryMediaGrant(context.applicationContext)
+            val catalogue = vm.publishedInventory.value.displayItems(current)
+            val allowed = vm.hiddenLive.keys.value?.let { hidden ->
+                catalogue.filter { HiddenMedia.isVisibleToAtlas(it, hidden) }
+            }
+                ?: emptyList()
+            allowed.filter { it.uri in uris }.associateBy { it.uri }
+        }).also { vm.rotation.faceSession = it }
     }
     val faceState by faceSession.state.collectAsState()
     val faceResults = (faceState as? FaceSearchState.Results)
@@ -2297,12 +2310,18 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var similarStep by navFlags.similarStep
     var similarOrigin by navFlags.similarOrigin
     val similarPort = remember(facePort) {
-        AppFindSimilarPort(context, facePort) { faceEpoch -> visualSearchSource(discoveryHost, faceEpoch) }
+        AppFindSimilarPort(context.applicationContext, facePort) { faceEpoch -> visualSearchSource(discoveryHost, faceEpoch) }
     }
-    val similarSession = remember(similarPort) {
-        FindSimilarSession(similarPort, records = { uris ->
-            latestFaceMedia.value.filter { it.uri in uris }.associateBy { it.uri }
-        })
+    val similarSession = remember(vm, similarPort) {
+        vm.rotation.similarSession ?: FindSimilarSession(similarPort, records = { uris ->
+            val current = readGalleryMediaGrant(context.applicationContext)
+            val catalogue = vm.publishedInventory.value.displayItems(current)
+            val allowed = vm.hiddenLive.keys.value?.let { hidden ->
+                catalogue.filter { HiddenMedia.isVisibleToAtlas(it, hidden) }
+            }
+                ?: emptyList()
+            allowed.filter { it.uri in uris }.associateBy { it.uri }
+        }).also { vm.rotation.similarSession = it }
     }
     val similarState by similarSession.state.collectAsState()
     val similarResults = (similarState as? FindSimilarState.Results)
@@ -2325,6 +2344,33 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         vm.jumpNav()
         similarStep = null
         similarOrigin = null
+    }
+    // The navigation entries, sessions and reference photo travel together.
+    // A grant/publication change invalidates every search entry, including ones
+    // under another page in the Back stack.
+    SideEffect {
+        val activeSearch = vm.navView.value.pages.any {
+            it.pageState.faceStep != null || it.pageState.similarStep != null
+        }
+        val retained = vm.rotation.resultGate
+        if (!activeSearch) {
+            vm.rotation.resultGate = null
+        } else if (retained == null && grants.hasAny && publishedGallery.showable(grants) &&
+            publishedGallery.epoch >= 0L) {
+            vm.rotation.resultGate = RotationRoutes.DeclutterGate(grants, publishedGallery.epoch)
+        }
+    }
+    LaunchedEffect(grants, publishedGallery.epoch, publishedGallery.fromCache) {
+        if (vm.rotation.resultGate != null &&
+            !vm.rotation.resultGateHolds(readGalleryMediaGrant(context),
+                vm.publishedInventory.value.epoch,
+                vm.publishedInventory.value.showable(readGalleryMediaGrant(context)))) {
+            vm.settleNav()
+            vm.navBase.value = vm.navBase.value.mapEntries {
+                it.copy(faceStep = null, faceOrigin = null, similarStep = null, similarOrigin = null)
+            }
+            vm.rotation.clearResults()
+        }
     }
     NavSessionRelease(navigation, faceSession::clear, similarSession::clear)
     // Back from Find similar returns to the photo it started from, if that
@@ -5108,7 +5154,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     similarOrigin = contextItems to record.uri
                     closeViewer()
                     similarStep = FindSimilarStep.Results
-                    atlasScope.launch { similarSession.search(FindSimilarReference(record, frameMs)) }
+                    vm.viewModelScope.launch { similarSession.search(FindSimilarReference(record, frameMs)) }
                 },
             videoStartPositions = similarResults?.takeIf { contextItems === it.records }
                 ?.startPositions.orEmpty(),
@@ -5193,7 +5239,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     if (pendingSimilarReturn != null && similarStep == null) {
         LaunchedEffect(pendingSimilarReturn) {
             similarReturn = null
-            if (pendingSimilarReturn.first === visible)
+            if (galleryAccessCurrent() && readGalleryMediaGrant(context) == grants &&
+                rotationOriginStillAuthorized(pendingSimilarReturn, media))
                 openViewer(pendingSimilarReturn.first, pendingSimilarReturn.second)
         }
     }
@@ -5203,6 +5250,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             FindSimilarRoute(
                 session = similarSession,
                 portVersion = faceHostVersion,
+                searchScope = vm.viewModelScope,
                 step = similarRoute,
                 photos = sorted,
                 onStep = { similarStep = it },
@@ -5245,6 +5293,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             FaceSearchRoute(
                 port = facePort,
                 portVersion = faceHostVersion,
+                searchScope = vm.viewModelScope,
                 session = faceSession,
                 step = faceRoute,
                 photos = sorted,
@@ -5277,7 +5326,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 onClose = {
                     val origin = faceOrigin
                     closeFaceSearch()
-                    if (origin != null && origin.first === visible) openViewer(origin.first, origin.second)
+                    if (origin != null && galleryAccessCurrent() &&
+                readGalleryMediaGrant(context) == grants &&
+                rotationOriginStillAuthorized(origin, media))
+                openViewer(origin.first, origin.second)
                 },
                 facetPeople = people,
                 onSearchWholeLibrary = { leaveFaceResults(); tab = 3 }

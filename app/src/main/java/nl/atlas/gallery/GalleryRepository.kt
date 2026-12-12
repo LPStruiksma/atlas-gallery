@@ -558,16 +558,25 @@ class GalleryViewModel(application: Application): AndroidViewModel(application) 
     internal fun resetNav() { settleNav(); navResets++; navHow.value = NavCommit.RESET; navDraft.value = navBase.value.state }
     /**
      * A new Activity took over (rotation). What used to live in its
-     * `remember` (person filter, face and similar results, a Declutter deck)
-     * still ends with it; the person page, as before, carries over.
+     * `remember` person filter ends with it. Search and Declutter routes
+     * survive only under the current Android grant and gallery publication.
      */
     internal fun adoptNavHost(host: Any) {
         if (navHost === host) return
         if (navHost != null) {
             settleNav()
-            // ROT-1 (#1192): the Declutter deck rides along; the new Activity checks its grant and
-            // publication (RotationRoutes.declutterGate) before showing it.
-            navBase.value = navBase.value.mapEntries { it.withoutComposeOnly(keepDeclutter = true) }
+            // A new Activity may have a different selective-photo grant or publication.
+            // Prune stale search pages synchronously, before their first frame.
+            val grant = readGalleryMediaGrant(getApplication<Application>())
+            val publication = publishedInventory.value
+            val safe = rotation.resultGateHolds(grant, publication.epoch,
+                publication.showable(grant))
+            navBase.value = navBase.value.mapEntries {
+                val retained = it.withoutComposeOnly(keepDeclutter = true)
+                if (safe) retained else retained.copy(
+                    faceStep = null, faceOrigin = null, similarStep = null, similarOrigin = null)
+            }
+            if (!safe) rotation.clearResults()
         }
         navHost = host
         navRestoreChecked = true
