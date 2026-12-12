@@ -4793,7 +4793,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     fun openDetailsLayer(layer: DetailsLayer) {
         if (detailsLayerAllowed()) {
             val next = detailsLayers.pushDetailsLayer(layer)
-            if (next.size <= detailsLayers.size) nestedDetailsOpen = nestedDetailsOpen.filterKeys { it < next.size }
+            nestedDetailsOpen = nestedDetailsOpen.filterKeys { it < next.size }
             detailsLayers = next
         }
     }
