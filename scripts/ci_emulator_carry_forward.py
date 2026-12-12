@@ -26,7 +26,11 @@ def classify(parent: str, head: str) -> tuple[bool, list[str], str]:
     if diff.returncode:
         detail = diff.stderr.strip() or diff.stdout.strip() or f"exit {diff.returncode}"
         return False, [], f"full suite: changed paths unavailable: {detail}"
-    paths = [path for path in diff.stdout.split("\0") if path]
+    # A Git -z name-only stream must contain nonempty NUL-terminated paths.
+    # Do not silently normalize malformed records into a credible eligible diff.
+    if diff.stdout and (not diff.stdout.endswith("\0") or any(not item for item in diff.stdout[:-1].split("\0"))):
+        return False, [], f"full suite: malformed changed paths: {diff.stdout!r}"
+    paths = diff.stdout[:-1].split("\0") if diff.stdout else []
     if not paths:
         return False, paths, "full suite: no changed paths to rerun"
     if len(paths) != len(set(paths)):
