@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reproducible OCR-0B quantization, prefilter and projection helpers."""
 from __future__ import annotations
-import argparse, hashlib, json, os, platform, resource, statistics, time
+import argparse, hashlib, json, math, os, platform, resource, statistics, time
 from pathlib import Path
 
 MODELS = {"ppocr_det": ("PaddlePaddle__PP-OCRv5_mobile_det_onnx", "inference.onnx"),
@@ -10,8 +10,13 @@ MODELS = {"ppocr_det": ("PaddlePaddle__PP-OCRv5_mobile_det_onnx", "inference.onn
           "doctr_rec": ("Felix92__onnxtr-crnn-mobilenet-v3-small", "model.onnx")}
 
 def percentile(values, q):
-    """Nearest-rank-down percentile (zero-based floor of q * (n - 1))."""
-    return None if not values else sorted(values)[int(q * (len(values) - 1))]
+    """Nearest-rank percentile, using the first value at or above rank q * n."""
+    if not values:
+        return None
+    if not 0 <= q <= 1:
+        raise ValueError("percentile must be between zero and one")
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(q * len(ordered)) - 1)]
 def summary(values): return {"n": len(values), "median_ms": statistics.median(values) if values else None,
                              "p95_ms": percentile(values, .95)}
 def sha256(path):
@@ -101,7 +106,7 @@ def benchmark(candidate, corpus, models, threads=1, warmup=5, runner_builder=Non
                 for key in ("decode_ms", "detector_ms", "recognizer_ms", "total_ms")}
         return {"status": "MEASURED", "candidate": candidate, "threads": threads,
                 "warmup_images_discarded": min(warmup, max(0, len(manifest) - 1)),
-                "percentile_convention": "zero-based nearest-rank-down: floor(q * (n - 1))",
+                "percentile_convention": "nearest-rank: max(0, ceil(q * n) - 1)",
                 "cold": cold, "warm": warm, "rss": {"before_mb": rss_before,
                 "peak_mb": _rss_mb(), "delta_mb": max(0, _rss_mb() - rss_before)}}
     except (ImportError, ModuleNotFoundError, FileNotFoundError) as exc:

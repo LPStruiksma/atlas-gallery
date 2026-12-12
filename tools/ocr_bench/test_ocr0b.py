@@ -24,7 +24,9 @@ class Ocr0BTest(unittest.TestCase):
         result = project_150k(1., .5, 10., 20., 100.)
         self.assertAlmostEqual(result["times"]["1.0"]["hours"], 2400 / 3600)
         self.assertEqual(result["peak_ram_bound_mb"], 104.)
-        self.assertEqual(percentile([4, 1, 3, 2], .95), 3)
+        self.assertEqual(percentile([4, 1, 3, 2], .95), 4)
+        self.assertEqual(percentile([4, 1, 3, 2], .5), 2)
+        with self.assertRaises(ValueError): percentile([1], 1.1)
     def test_benchmark_output_contract(self):
         with tempfile.TemporaryDirectory() as tmp:
             corpus = Path(tmp); (corpus / "manifest.jsonl").write_text(json.dumps({"path": "x.png"}) + "\n")

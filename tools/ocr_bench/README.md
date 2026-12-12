@@ -43,5 +43,5 @@ projection with `python3 -m tools.ocr_bench.ocr0b benchmark ppocr CORPUS MODELS 
 --prefilter-results WORK/prefilter.json` (use `doctr` for the other candidate). The first result
 includes model construction and is cold; warmups are discarded before the warm sample. Output
 reports independently measured decode, detector, recognizer and end-to-end totals, process peak
-RSS, and uses the documented zero-based nearest-rank-down percentile (`floor(q * (n - 1))`). A
+RSS, and uses the nearest-rank percentile (`max(0, ceil(q * n) - 1)`). A
 missing runtime, model, or unexecuted inference stage remains **NOT MEASURED**; it is never zero.
