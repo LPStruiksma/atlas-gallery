@@ -188,8 +188,8 @@ def classes_in_source(text: str, path: str) -> set[str]:
     # Comments are not executable declarations. Strip both Kotlin/Java line
     # and block comments before looking for a class, or a comment-only edit
     # could manufacture a class selector and incorrectly authorize carry.
-    without_comments = re.sub(r"/\\*.*?\\*/|//[^\\n]*", "", text, flags=re.DOTALL)
-    names = re.findall(r"(?m)^\\s*(?:(?:public|internal|private|protected|abstract|open|final)\\s+)*(?:class|object)\\s+([A-Za-z_]\\w*)", without_comments)
+    without_comments = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.DOTALL)
+    names = re.findall(r"(?m)^\s*(?:(?:public|internal|private|protected|abstract|open|final)\s+)*(?:class|object)\s+([A-Za-z_]\w*)", without_comments)
     if not names:
         raise ValueError(f"changed Android test declares no class: {path}")
     return {f"{package.group(1)}.{name}" for name in names}
