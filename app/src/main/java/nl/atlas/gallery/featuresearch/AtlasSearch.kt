@@ -277,8 +277,17 @@ fun AtlasSearch(
         OutlinedTextField(
             value = field,
             onValueChange = { next ->
-                field = next
                 val bounded = boundSearchQueryInput(next.text)
+                // Keep the visible TextFieldValue in sync with the bounded query.
+                // Otherwise an over-limit paste stays visible indefinitely:
+                // the parent's bounded echo equals lastEmitted and cannot reset it.
+                field = if (bounded == next.text) next else TextFieldValue(
+                    bounded,
+                    selection = TextRange(
+                        next.selection.start.coerceAtMost(bounded.length),
+                        next.selection.end.coerceAtMost(bounded.length)
+                    )
+                )
                 lastEmitted = bounded
                 onQueryChange(bounded)
             },
