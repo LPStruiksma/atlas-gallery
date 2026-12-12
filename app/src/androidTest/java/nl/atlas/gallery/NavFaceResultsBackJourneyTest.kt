@@ -181,7 +181,8 @@ abstract class NavFaceResultsBackJourney {
 
         // Navigate to a tile farther down: this Back comparison must preserve
         // a genuinely nonzero position rather than only the top-of-grid state.
-        compose.onNodeWithTag("atlas-face-results-grid").performScrollToIndex(12)
+        compose.onNodeWithTag("atlas-face-results-grid")
+            .performScrollToNode(hasTestTag("atlas-face-result-12"))
         compose.waitForIdle()
         val beforePhoto = gridScrollAnchor()
         check(beforePhoto > 0) { "Photo navigation began at zero face-results scroll" }
