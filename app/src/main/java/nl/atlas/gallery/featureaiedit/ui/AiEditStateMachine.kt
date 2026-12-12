@@ -1,6 +1,7 @@
 package nl.atlas.gallery.featureaiedit.ui
 
 import nl.atlas.gallery.featureaiedit.engine.AiEditIssue
+import nl.atlas.gallery.featureaiedit.save.AiEditSaveChallenge
 
 /**
  * No Android, IO, Compose, provider, or wall-clock dependency. The UI drives this reducer with
@@ -43,7 +44,9 @@ data class AiEditUiState(
     /** Durable flag mirror: the paid request may have been sent for the current attempt. */
     val submitSent: Boolean = false,
     /** Working with a remote progress fraction the service actually reported. */
-    val determinate: Boolean = false
+    val determinate: Boolean = false,
+    /** In-memory only; after process death the durable journal is checked again. */
+    val saveChallenge: AiEditSaveChallenge? = null
 ) {
     val selectedCandidate: AiEditWorkingCandidate?
         get() = candidates.firstOrNull { it.id == selectedId }
@@ -59,7 +62,7 @@ class AiEditStateMachine(initial: AiEditUiState = AiEditUiState()) {
         state = state.copy(
             phase = AiEditPhase.Composing, prompt = prompt.take(16_384),
             progress = null, refusalCode = null, error = null,
-            issue = null, issueDetail = null, sending = false, submitSent = false
+            issue = null, issueDetail = null, sending = false, submitSent = false, saveChallenge = null
         )
         return true
     }
@@ -85,7 +88,7 @@ class AiEditStateMachine(initial: AiEditUiState = AiEditUiState()) {
         if (state.phase in setOf(AiEditPhase.Generating, AiEditPhase.Accepting, AiEditPhase.Saved)) return false
         if (candidateId != null && state.candidates.none { it.id == candidateId }) return false
         state = state.copy(branchParentId = candidateId,
-            selectedId = candidateId ?: state.selectedId)
+            selectedId = candidateId ?: state.selectedId, saveChallenge = null)
         return true
     }
 
@@ -93,7 +96,7 @@ class AiEditStateMachine(initial: AiEditUiState = AiEditUiState()) {
         if (state.phase in setOf(AiEditPhase.Generating, AiEditPhase.Accepting, AiEditPhase.Saved)) return false
         if (state.candidates.none { it.id == id }) return false
         state = state.copy(selectedId = id, branchParentId = id,
-            phase = AiEditPhase.Result, error = null, refusalCode = null)
+            phase = AiEditPhase.Result, error = null, refusalCode = null, saveChallenge = null)
         return true
     }
 
@@ -105,7 +108,7 @@ class AiEditStateMachine(initial: AiEditUiState = AiEditUiState()) {
         val token = state.generation + 1
         state = state.copy(phase = AiEditPhase.Generating, generation = token,
             progress = 0f, refusalCode = null, error = null, issue = null, issueDetail = null,
-            sending = true, submitSent = false, determinate = false)
+            sending = true, submitSent = false, determinate = false, saveChallenge = null)
         return token
     }
 
@@ -196,10 +199,11 @@ class AiEditStateMachine(initial: AiEditUiState = AiEditUiState()) {
         return true
     }
 
-    fun beginAccept(): AiEditWorkingCandidate? {
+    fun beginAccept(confirmed: Boolean = false): AiEditWorkingCandidate? {
         if (state.phase !in setOf(AiEditPhase.Result, AiEditPhase.Failed)) return null
+        if (confirmed != (state.saveChallenge != null)) return null
         val candidate = state.selectedCandidate ?: return null
-        state = state.copy(phase = AiEditPhase.Accepting, error = null)
+        state = state.copy(phase = AiEditPhase.Accepting, error = null, saveChallenge = null)
         return candidate
     }
 
@@ -208,6 +212,18 @@ class AiEditStateMachine(initial: AiEditUiState = AiEditUiState()) {
         // Back to the result, so the preview and Save copy stay: the edit is still here (#431).
         state = state.copy(phase = AiEditPhase.Result,
             error = "Could not save a new copy. The original is unchanged.")
+        return true
+    }
+
+    fun saveUncertain(challenge: AiEditSaveChallenge): Boolean {
+        if (state.phase != AiEditPhase.Accepting) return false
+        state = state.copy(phase = AiEditPhase.Result, error = null, saveChallenge = challenge)
+        return true
+    }
+
+    fun cancelSaveChallenge(): Boolean {
+        if (state.phase != AiEditPhase.Result || state.saveChallenge == null) return false
+        state = state.copy(saveChallenge = null)
         return true
     }
 
@@ -251,7 +267,7 @@ class AiEditStateMachine(initial: AiEditUiState = AiEditUiState()) {
             else snapshot.error
             return AiEditStateMachine(snapshot.copy(
                 phase = phase, candidates = keep, selectedId = selected,
-                branchParentId = branch, progress = null, error = message))
+                branchParentId = branch, progress = null, error = message, saveChallenge = null))
         }
     }
 }

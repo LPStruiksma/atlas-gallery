@@ -54,18 +54,32 @@ test('the honest result copy is kept word for word', () => {
 });
 
 test('one host lives in the Scaffold snackbar slot, above whichever bar is shown', () => {
-  assert.match(main, /snackbarHost = \{ SelectionResultSnackbarHost\(selectionResults\) \}/);
+  // HIDE-1 (#585) adds the one Undo-carrying result beside it, in a Column; the
+  // selection host itself stays Undo-free and unique.
+  assert.match(main, /snackbarHost = \{\s*Column \{\s*SelectionResultSnackbarHost\(selectionResults,\s*onRetryLocation = \{ retryLocationChoice = true \}\)\s*HiddenUndoSnackbarHost\(hiddenResults\)\s*\}\s*\}/);
   assert.equal(main.match(/SelectionResultSnackbarHost\(/g).length, 1);
   assert.equal(main.match(/rememberSaveable\(saver = SelectionResultMessages\.Saver\) \{ SelectionResultMessages\(\) \}/g).length, 1);
 });
 
-test('the host replaces instead of stacking, auto-dismisses and offers no Undo', () => {
+test('the host replaces instead of stacking, auto-dismisses and offers Undo only for album lists', () => {
   assert.match(host, /generation/);
   assert.match(host, /calculateRecommendedTimeoutMillis/);
   assert.match(host, /LiveRegionMode\.Polite/);
-  assert.match(host, /inverseSurface/);
-  assert.doesNotMatch(host, /\bSnackbarHostState\b|\bactionLabel\b|TextButton|onAction/);
-  assert.doesNotMatch(host.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ''), /Undo/i);
+  // BRAND-V10 (#794): Quiet Frame v3 mist message, 22 dp, ink text; no off-palette inverse surface.
+  assert.match(host, /colorScheme\.surfaceContainerHigh/);
+  assert.match(host, /SelectionResultCornerRadius = 22\.dp/);
+  assert.doesNotMatch(host, /inverseSurface|inversePrimary/);
+  assert.doesNotMatch(host, /\bSnackbarHostState\b|\bactionLabel\b|onAction/);
+  // ORG-2 (#1568): a button is drawn only from a message's own action, and the
+  // only actions are the exact Undo of album list changes (no file is touched).
+  // File operations (Trash, Copy, Move, Share, Favourite) still offer none.
+  assert.match(host, /message\.action\?\.let/);
+  assert.doesNotMatch(main, /SelectionResultAction\(/);
+  for (const header of flows) assert.doesNotMatch(block(main, header), /action\s*=/, `${header} offers an action`);
+  const albums = read('app/src/main/java/nl/atlas/gallery/featurecollections/AlbumActions.kt');
+  assert.match(albums, /SelectionResultAction\("Undo", "atlas-album-undo"\)/);
+  // #1460: a location warning offers only the future-copy consent retry.
+  assert.match(host, /if \(messages\.takeLocationRetry\(message\.generation\)\) onRetryLocation\(\)/);
 });
 
 test('Trash stays Android consent only, with its prompt captured before and after', () => {

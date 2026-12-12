@@ -36,6 +36,18 @@ class PerformanceAggregatesTest {
         assertFalse(samples.snapshot("face_photos_min").p95 != null)
     }
 
+    @Test fun coldAndWarmAreIndependentNumericDistributions() {
+        val samples = PerformanceAggregates()
+        listOf(300.0, 400.0, 500.0).forEach { samples.record("cold_start_ms", it) }
+        listOf(12.0, 20.0, 40.0).forEach { assertTrue(samples.record("warm_resume_ms", it)) }
+        assertFalse(samples.record("warm_resume_ms", Double.NaN))
+        assertEquals(3, samples.snapshot("cold_start_ms").count)
+        assertEquals(400.0, samples.snapshot("cold_start_ms").p50!!, 0.0)
+        assertEquals(3, samples.snapshot("warm_resume_ms").count)
+        assertEquals(20.0, samples.snapshot("warm_resume_ms").p50!!, 0.0)
+        assertEquals(40.0, samples.snapshot("warm_resume_ms").p90!!, 0.0)
+    }
+
     @Test fun capacityAndKeysAreBounded() {
         val samples = PerformanceAggregates(capacity = 2)
         assertFalse(samples.record("", 10.0))
@@ -245,4 +257,74 @@ class PerformanceAggregatesTest {
         assertEquals(1920, day.frames[UsageAction.A2.ordinal])
         assertEquals(480, day.framesOver[UsageAction.A2.ordinal])
     }
+
+    @Test fun failedDurableBatchRetainsAllSamplesAndRetriesAfterPeriodicSave() {
+        val persisted = HashMap<String, List<Double>>()
+        var durableAttempts = 0
+        var fail = true
+        val failures = mutableListOf<Exception>()
+        val store = object : PerformanceAggregates.PerformanceStore {
+            override fun load() = persisted.toMap()
+            override fun save(metric: String, values: List<Double>) {
+                // A periodic write is not a durable acknowledgment.
+                persisted[metric] = values
+            }
+            override fun saveDurably(values: Map<String, List<Double>>): Boolean {
+                durableAttempts++
+                if (fail) return false
+                persisted.putAll(values)
+                return true
+            }
+        }
+        val samples = PerformanceAggregates(store = store, onDurabilityFailure = failures::add)
+        samples.restore(emptyMap())
+        repeat(3) { samples.recordGridFrame(20.0 + it, 16.0) }
+        samples.flush()
+        assertEquals(1, durableAttempts)
+        assertFalse(persisted.containsKey("grid_frame_ms"))
+        assertEquals(3, samples.snapshot("grid_frame_ms").count)
+        // Periodic save of a different metric must not clear the retry.
+        repeat(PerformanceAggregates.SAVE_EVERY) { samples.record("viewer_ms", 50.0) }
+        fail = false
+        samples.flush()
+        assertEquals(2, durableAttempts)
+        assertEquals(listOf(20.0, 21.0, 22.0), persisted["grid_frame_ms"])
+        assertEquals(16, persisted["viewer_ms"]!!.size)
+        samples.flush()
+        assertEquals(2, durableAttempts)
+        assertTrue(failures.isEmpty())
+        val recreated = PerformanceAggregates(store = store)
+        recreated.restore(store.load())
+        assertEquals(3, recreated.snapshot("grid_frame_ms").count)
+        assertEquals(22.0, recreated.snapshot("grid_frame_ms").max!!, 0.0)
+    }
+
+    @Test fun throwingDurableSaveDoesNotCrashAndRetriesWithOriginalCause() {
+        val persisted = HashMap<String, List<Double>>()
+        val failure = IllegalStateException("synthetic filesystem full")
+        val failures = mutableListOf<Exception>()
+        var fail = true
+        var attempts = 0
+        val store = object : PerformanceAggregates.PerformanceStore {
+            override fun load() = persisted.toMap()
+            override fun save(metric: String, values: List<Double>) = Unit
+            override fun saveDurably(values: Map<String, List<Double>>): Boolean {
+                attempts++
+                if (fail) throw failure
+                persisted.putAll(values)
+                return true
+            }
+        }
+        val samples = PerformanceAggregates(store = store, onDurabilityFailure = failures::add)
+        samples.restore(emptyMap())
+        samples.record("viewer_ms", 30.0)
+        samples.flush()
+        assertEquals(listOf(failure), failures)
+        assertFalse(persisted.containsKey("viewer_ms"))
+        fail = false
+        samples.flush()
+        assertEquals(2, attempts)
+        assertEquals(listOf(30.0), persisted["viewer_ms"])
+    }
+
 }

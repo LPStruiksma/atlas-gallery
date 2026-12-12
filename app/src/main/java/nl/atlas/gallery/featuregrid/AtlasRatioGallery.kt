@@ -26,12 +26,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import nl.atlas.gallery.SharedPhotoOrigins
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import androidx.compose.runtime.SideEffect
+import kotlin.math.pow
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateMapOf
@@ -57,11 +62,19 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.runtime.derivedStateOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import nl.atlas.gallery.LocalGalleryPublicationEpoch
+import nl.atlas.gallery.featuremedia.ThumbnailPipeline
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import nl.atlas.gallery.MediaPreview
 import nl.atlas.gallery.MediaRecord
+import nl.atlas.gallery.featuremedia.AnimatedImageBadge
+import nl.atlas.gallery.featuremedia.isAnimatedMedia
+import androidx.compose.ui.platform.LocalContext
+import nl.atlas.gallery.measureViewerReturn
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.onLongClick
@@ -69,6 +82,7 @@ import androidx.compose.ui.semantics.selected
 import nl.atlas.gallery.featureorganization.DragSelectRange
 import nl.atlas.gallery.featureorganization.SelectionCheckCircle
 import kotlin.coroutines.coroutineContext
+import nl.atlas.gallery.featuredesign.AtlasMotion
 
 /**
  * Original-proportion preview, deliberately independent of Lane M's unmerged record API.
@@ -139,7 +153,24 @@ fun AtlasRatioGallery(
     var pinching by remember { mutableStateOf(false) }
     val pinchJob = remember { arrayOfNulls<Job>(1) }
     val pinchScope = rememberCoroutineScope()
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    // PINCH-FLOW-1 (#1912): the FLOW-1 two-layer pinch between day stops. While
+    // it runs, the live rows and the neighbouring day stop(s) are drawn as
+    // still layers posed on the pinched photo and crossfaded; nothing re-plans
+    // or cuts until the settle has finished on the new stop's exact scroll.
+    var dayCross by remember { mutableStateOf<DayCrossPinch?>(null) }
+    val dayCrossPos = remember { mutableFloatStateOf(0f) }
+    var dayCommit by remember { mutableStateOf<DayCrossCommit?>(null) }
+    // The plan whose neighbour day stops' tiles are warm (null while busy or warming).
+    var dayNeighboursWarmedFor by remember { mutableStateOf<Any?>(null) }
+    val crossContext = LocalContext.current
+    val reduceMotion = remember(crossContext) {
+        nl.atlas.gallery.featuredesign.AtlasMotion.animationsDisabled(crossContext)
+    }
+    // #1681: one detector above the plan-ready branch and the keyed rows, so a
+    // catalogue republish mid-pinch neither restarts nor removes it.
+    val pinch = rememberGalleryPinchLadder()
+    BoxWithConstraints(modifier.fillMaxSize()
+        .then(if (onCompactGridRequested == null) Modifier else Modifier.galleryPinchLadder(pinch))) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.roundToPx() }
         val heightPx = with(density) { maxHeight.roundToPx() }
@@ -179,15 +210,35 @@ fun AtlasRatioGallery(
         // or grant epoch starts empty, so nothing leaks across revisions.
         val learned = remember(catalogEpoch) { mutableStateMapOf<String, Float>() }
         var learnedGeneration by remember(catalogEpoch) { mutableIntStateOf(0) }
+        // #1912: every day stop's plan for this catalogue, viewport and learned
+        // ratios, so a pinch draws the stop it enters from a real plan and the
+        // commit shows that same plan without re-planning.
+        val dayPlans = remember(catalogEpoch, widthPx, density.density, headerPx, learnedGeneration) {
+            mutableStateMapOf<GalleryZoomStop, RatioLayout>()
+        }
         LaunchedEffect(catalogEpoch) {
             // Batch a screenful of decodes into one re-plan, not one per tile.
-            snapshotFlow { learned.size }.collectLatest { size ->
-                if (size == 0) return@collectLatest
-                delay(RATIO_RELEARN_BATCH_MS)
-                learnedGeneration = size
-            }
+            // #1912 (review on #1914): never re-plan under a day-stop pinch.
+            relearnWhenIdle(snapshotFlow { learned.size },
+                snapshotFlow { dayCross == null && dayCommit == null }) { learnedGeneration = it }
         }
         LaunchedEffect(catalogEpoch, planInputs, learnedGeneration) {
+            // #1912: a day stop a pinch already planned (and committed) is reused as is.
+            val cached = dayOptions?.let { o -> dayPlans[o.stop]?.takeIf { it.options == o.asRatioOptions() } }
+            if (cached != null) {
+                val pinched = stopAnchor[0]
+                stopAnchor[0] = null
+                if (plan !== cached) {
+                    plan = cached
+                    currentLayoutReady(cached)
+                    if (pinched != null && pinched.mediaIndex < cached.mediaCount &&
+                        items.getOrNull(pinched.mediaIndex)?.uri == pinched.mediaKey) {
+                        val target = cached.scrollTarget(pinched.mediaIndex, pinched.fractionY, pinched.focusY)
+                        state.requestScrollToItem(target.firstRowIndex, target.firstRowScrollOffsetPx)
+                    }
+                } else currentLayoutReady(cached)
+                return@LaunchedEffect
+            }
             // Heavy 150k catalogue planning must never block gesture/UI composition.
             val capturedAspect = currentAspect
             val capturedDate = if (dayOptions?.dayHeaderPx?.let { it > 0 } == true) dateOfCurrent else null
@@ -224,6 +275,7 @@ fun AtlasRatioGallery(
                 firstRow?.let { it.firstMediaIndex to state.firstVisibleItemScrollOffset }
             }
             plan = computed
+            if (dayOptions != null) dayPlans[dayOptions.stop] = computed
             currentLayoutReady(computed)
             if (pinched != null && pinched.mediaIndex < computed.mediaCount &&
                 items.getOrNull(pinched.mediaIndex)?.uri == pinched.mediaKey) {
@@ -238,6 +290,35 @@ fun AtlasRatioGallery(
             }
         }
         val ready = plan
+        // #1912: while idle, plan the other day stops a pinch from here can enter
+        // (Default dispatcher, after the shown stop has settled; a pinch that
+        // starts first simply finds no layer yet and shows the live rows alone).
+        // Only once the shown plan is this stop's own (a re-plan may still be pending).
+        if (dayMode && ready != null && dayCross == null && dayOptions != null &&
+            ready.options == dayOptions.asRatioOptions()) {
+            val shownStop = checkNotNull(dayStop)
+            LaunchedEffect(ready, shownStop, dayPlans) {
+                dayPlans[shownStop] = ready
+                val wanted = listOf(shownStop.ordinal - 1, shownStop.ordinal + 1)
+                    .mapNotNull { GalleryZoomStop.entries.getOrNull(it) }
+                    .filter { it.isDayStop() && dayPlans[it] == null }
+                if (wanted.isEmpty()) return@LaunchedEffect
+                delay(DAY_CROSS_IDLE_PLAN_DELAY_MS)
+                val capturedAspect = currentAspect
+                val capturedDate = if (headerPx > 0) dateOfCurrent else null
+                val learnedNow = if (learnedGeneration == 0) emptyMap() else learned.toMap()
+                val parentContext = coroutineContext
+                for (stop in wanted) {
+                    val options = dayLayoutOptions(stop, widthPx, heightPx, density.density, headerPx)
+                    val built = withContext(Dispatchers.Default) {
+                        planDayRows(dayProjection(items, capturedAspect, learnedNow, capturedDate) {
+                            parentContext.ensureActive()
+                        }, options) { parentContext.ensureActive() }
+                    }
+                    dayPlans[stop] = built
+                }
+            }
+        }
         // #507: arriving from the square grid, start at the photo size the
         // fingers left there; while pinching here, the rows follow the fingers.
         val entryZoom = rememberZoomEntry(true, catalogueEpoch, ready != null)
@@ -262,9 +343,7 @@ fun AtlasRatioGallery(
             fun springBack() {
                 pinchJob[0]?.cancel()
                 pinchJob[0] = pinchScope.launch {
-                    animate(pinchZoom, 1f, animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow)) { v, _ -> pinchZoom = v }
+                    animate(pinchZoom, 1f, animationSpec = AtlasMotion.elastic()) { v, _ -> pinchZoom = v }
                     pinching = false
                 }
             }
@@ -284,16 +363,183 @@ fun AtlasRatioGallery(
                 return true
             }
             val currentStop = if (dayMode) checkNotNull(dayStop) else GalleryZoomStop.ORIGINAL
+            // A spread can only land somewhere when a larger day stop exists.
+            val largerStopExists = dayMode &&
+                GalleryZoomStop.entries.getOrNull(currentStop.ordinal - 1)?.isDayStop() == true
+            // ---- #1912 day-stop cross pinch (FLOW-1 method on real-shape rows) ----
+            fun liveScrollTop(): Long =
+                ready.scrollTopFor(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+            fun beginDayCross(focus: Offset): DayCrossPinch? {
+                if (!dayMode) return null
+                val visible = state.layoutInfo.visibleItemsInfo.map { RatioVisibleRow(it.index, it.offset) }
+                val anchor = focalRatioAnchor(ready, visible, focus.x, focus.y) { items.getOrNull(it)?.uri }
+                    ?: return null
+                val baseRect = runCatching { ready.dayCrossAnchorRect(anchor.itemIndex, liveScrollTop()) }
+                    .getOrNull() ?: return null
+                return DayCrossPinch(currentStop.ordinal, ready, anchor.itemIndex, anchor.mediaKey,
+                    anchor.fractionX, anchor.fractionY, focus, baseRect, dayPlans.toMap())
+            }
+            val crossNow = dayCross
+            val crossPair by remember {
+                derivedStateOf {
+                    if (dayCross == null) null else dayCrossFrame(dayCrossPos.floatValue).let { it.lower to it.upper }
+                }
+            }
+            // Built from the plans the pinch started with (review on #1914): a
+            // re-plan elsewhere can never swap a layer's geometry mid-pinch.
+            val dayGhosts: Map<Int, DayCrossGhost> = remember(crossNow, crossPair) {
+                val c = crossNow
+                val pair = crossPair
+                if (c == null || pair == null) emptyMap() else buildMap {
+                    for (level in listOf(pair.first, pair.second).distinct()) {
+                        if (level == c.baseLevel) continue
+                        val stop = GalleryZoomStop.entries[level]
+                        val levelPlan = c.plans[stop] ?: continue
+                        if (items.getOrNull(c.anchorIndex)?.uri != c.anchorKey) continue
+                        levelPlan.dayCrossGhost(c.anchorIndex, c.fractionY, c.focus.y)?.let { put(level, it) }
+                    }
+                }
+            }
+            fun dayRest(c: DayCrossPinch, level: Int): Rect =
+                if (level == c.baseLevel) c.baseAnchor
+                else dayGhosts[level]?.anchor
+                    ?: scaleRectAbout(c.baseAnchor, c.focus, CROSS_STOP_ZOOM.pow((c.baseLevel - level).toFloat()))
+            fun dayDrawable(c: DayCrossPinch, level: Int) = level == c.baseLevel || dayGhosts.containsKey(level)
+            fun dayLook(c: DayCrossPinch, level: Int, v: Float): CrossLayerLook? {
+                val frame = dayCrossFrame(v)
+                val lowerOk = dayDrawable(c, frame.lower)
+                val upperOk = dayDrawable(c, frame.upper)
+                return when {
+                    lowerOk && upperOk -> crossLayerLook(level, frame) {
+                        nl.atlas.gallery.featuredesign.AtlasMotion.SineInOut80.transform(it)
+                    }
+                    lowerOk || upperOk ->
+                        if (level == (if (lowerOk) frame.lower else frame.upper)) CrossLayerLook(1f, false) else null
+                    else -> if (level == c.baseLevel) CrossLayerLook(1f, false) else null
+                }
+            }
+            fun dayAnchorNow(c: DayCrossPinch, v: Float): Rect {
+                val at = crossAnchorAt(dayCrossFrame(v), { dayRest(c, it) }, c.focus)
+                // FEEL-1 (#1803): spreading past the largest level gives with
+                // resistance, then settles back; past MEDIUM the grid follows.
+                val overshoot = dayCrossOvershootScale(v).let {
+                    if (v < DAY_CROSS_FIRST) AtlasMotion.pinchPastEnd(it, canGrow = false, canShrink = true) else it
+                }
+                return if (overshoot == 1f) at else scaleRectAbout(at, c.focus, overshoot)
+            }
+            fun dayPose(c: DayCrossPinch, level: Int, v: Float): LayerPose =
+                poseOnto(dayRest(c, level), dayAnchorNow(c, v))
+            // A heading fades over its half of the step only (brief rev 2 item 5).
+            fun dayHeaderAlpha(c: DayCrossPinch, level: Int, v: Float): Float {
+                val frame = dayCrossFrame(v)
+                if (frame.lower == frame.upper) return 1f
+                val f = frame.fraction
+                return when (level) {
+                    frame.lower -> (1f - 2f * f).coerceIn(0f, 1f)
+                    frame.upper -> (2f * f - 1f).coerceIn(0f, 1f)
+                    else -> 0f
+                } / (dayLook(c, level, v)?.alpha ?: 1f).coerceAtLeast(0.001f)
+            }
+            val liveOnTop by remember(crossNow, dayGhosts) {
+                derivedStateOf {
+                    val c = crossNow
+                    c != null && dayLook(c, c.baseLevel, dayCrossPos.floatValue)?.onTop == true
+                }
+            }
+            fun finishDayCross(c: DayCrossPinch, target: Int) {
+                val stop = GalleryZoomStop.entries[target]
+                val sink = dayStopChangeCurrent
+                val ghost = if (target == c.baseLevel) null else dayGhosts[target]
+                    ?: c.plans[stop]?.dayCrossGhost(c.anchorIndex, c.fractionY, c.focus.y)
+                if (target == c.baseLevel || sink == null) {
+                    dayCross = null
+                    return
+                }
+                if (ghost != null && items.getOrNull(c.anchorIndex)?.uri == c.anchorKey) {
+                    // The new stop opens exactly where its layer was drawn.
+                    dayCommit = DayCrossCommit(ghost.plan, ghost.target)
+                    plan = ghost.plan
+                    sink(stop)
+                } else {
+                    // No plan yet: the old re-plan path, anchored on the pinched photo.
+                    stopAnchor[0] = PendingStopAnchor(c.anchorIndex, c.anchorKey, c.fractionY, c.focus.y)
+                    dayCross = null
+                    sink(stop)
+                }
+            }
+            fun settleDayCross(target: Int) {
+                val c = dayCross ?: return
+                c.settling = true
+                val from = dayCrossPos.floatValue
+                val to = target.toFloat()
+                val ms = if (reduceMotion) 0 else crossSettleMillis(from, to,
+                    nl.atlas.gallery.featuredesign.AtlasMotion.PINCH_SETTLE_MS,
+                    nl.atlas.gallery.featuredesign.AtlasMotion.PINCH_SETTLE_MIN_MS)
+                pinchJob[0]?.cancel()
+                pinchJob[0] = pinchScope.launch {
+                    if (ms > 0) animate(0f, 1f, animationSpec = AtlasMotion.layout(ms)) { t, _ ->
+                        dayCrossPos.floatValue = from + (to - from) * t
+                    }
+                    dayCrossPos.floatValue = to
+                    if (dayCross === c) finishDayCross(c, target)
+                }
+            }
+            // The committed stop is composed with its plan: scroll it before its
+            // first measure, then drop the layers (the list draws the same picture).
+            val commit = dayCommit
+            val liveIsCommitted = commit != null && ready === commit.plan
+            if (liveIsCommitted) SideEffect {
+                if (dayCommit === commit) {
+                    state.requestScrollToItem(commit.target.firstRowIndex, commit.target.firstRowScrollOffsetPx)
+                    dayCommit = null
+                    dayCross = null
+                }
+            }
             // #494: original rows are the most zoomed-in stop of the same ladder;
             // pinching in walks back down it (LARGE, or further on a big pinch).
-            val zoomOutModifier = if (onCompactGridRequested == null) Modifier else
-                Modifier.galleryPinchLadder(ready, state, currentStop, newTracker = { slop ->
+            // #1681: bound here, called by the detector on the BoxWithConstraints
+            // above, which no republish replaces.
+            if (onCompactGridRequested != null && dayMode) pinch.Bind(GalleryPinchCallbacks(newTracker = { slop ->
+                    GalleryPinchTracker(currentStop, slop)
+                }, onProgress = { progress, focus ->
+                    if (dayCross == null && pinchJob[0]?.isActive != true && dayCommit == null) {
+                        dayCross = beginDayCross(focus)?.also { dayCrossPos.floatValue = it.baseLevel.toFloat() }
+                    }
+                    val c = dayCross
+                    if (c != null && !c.settling) {
+                        val before = kotlin.math.floor(dayCrossPos.floatValue)
+                        val v = c.baseLevel + progress
+                        dayCrossPos.floatValue = v
+                        if (kotlin.math.floor(v) != before && v <= DAY_CROSS_LAST + 1)
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
+                }, onCancelled = {
+                    dayCross?.let { settleDayCross(it.baseLevel) }
+                }) { next, focus ->
+                    val c = dayCross
+                    if (next.isDayStop()) {
+                        if (c != null) settleDayCross(next.ordinal) else changeDayStop(next, focus.x, focus.y)
+                    } else {
+                        // Past MEDIUM: the square grid takes over, starting at the
+                        // row height the fingers left here (#507).
+                        val drawn = if (c != null) dayAnchorNow(c, dayCrossPos.floatValue).height
+                            else options.targetRowHeightPx.toFloat()
+                        ZoomEntryHandoff.offer(false, catalogueEpoch, drawn, focus)
+                        requestCompact(next, focus.x, focus.y)
+                        pinchJob[0]?.cancel()
+                        dayCross = null
+                    }
+                })
+            else if (onCompactGridRequested != null) pinch.Bind(GalleryPinchCallbacks(newTracker = { slop ->
                     GalleryPinchTracker(currentStop, slop)
                 }, onZoom = { zoom, focus ->
                     pinchJob[0]?.cancel()
                     pinching = true
                     pinchFocus = focus
-                    pinchZoom = zoom
+                    // FEEL-1 (#1803): past the largest level the rows give a
+                    // little with resistance (Elastic), then spring back.
+                    pinchZoom = AtlasMotion.pinchPastEnd(zoom, canGrow = largerStopExists,
+                        canShrink = true)
                 }, onCancelled = { springBack() }) { next, focus ->
                     if (dayMode && next.isDayStop()) {
                         changeDayStop(next, focus.x, focus.y)
@@ -305,8 +551,43 @@ fun AtlasRatioGallery(
                     }
                     // Back to rest if the host keeps original rows on screen.
                     springBack()
-                }.semantics {
+                })
+            val dayNeighboursPlanned = dayMode && listOf(currentStop.ordinal - 1, currentStop.ordinal + 1)
+                .mapNotNull { GalleryZoomStop.entries.getOrNull(it) }.filter { it.isDayStop() }
+                .all { dayPlans[it] != null }
+            // #1912 (Codex on #1914): once the neighbouring day stops are planned
+            // and the rows are idle, warm the photos a pinch to either would
+            // show from the top, middle or bottom of the screen, so the entering
+            // layer draws cached tiles. A scroll or pinch cancels it at once.
+            val warmEpoch = LocalGalleryPublicationEpoch.current
+            LaunchedEffect(ready, dayNeighboursPlanned, warmEpoch, currentStop) {
+                dayNeighboursWarmedFor = null
+                if (!dayNeighboursPlanned || !ThumbnailPipeline.enabled || warmEpoch < 0L) return@LaunchedEffect
+                snapshotFlow { state.isScrollInProgress || dayCross != null }.collectLatest { busy ->
+                    dayNeighboursWarmedFor = null
+                    if (busy) return@collectLatest
+                    val top = liveScrollTop()
+                    val shown = ready.dayCrossVisibleCells(top, heightPx).filter { !it.header }
+                    if (shown.isEmpty()) return@collectLatest
+                    val anchors = listOf(shown.first(), shown[shown.size / 2], shown.last())
+                        .distinct().map { it.slotIndex to (it.top + it.height / 2f) }
+                    val livePixels = shown.map { gridPreviewRequestPixels(it.width, it.height) }
+                        .distinct().toIntArray()
+                    val targets = LinkedHashMap<Int, Int>()
+                    for (ordinal in listOf(currentStop.ordinal + 1, currentStop.ordinal - 1)) {
+                        val stop = GalleryZoomStop.entries.getOrNull(ordinal)?.takeIf { it.isDayStop() } ?: continue
+                        dayPlans[stop]?.dayCrossWarmTargets(anchors)?.forEach { (i, px) -> targets.putIfAbsent(i, px) }
+                    }
+                    warmMediaTiles(crossContext, items, warmEpoch, targets, livePixels, "#1912 day")
+                    dayNeighboursWarmedFor = ready
+                }
+            }
+            val zoomOutModifier = if (onCompactGridRequested == null) Modifier else
+                Modifier.semantics {
                     if (dayMode) stateDescription = dayStopDescription(currentStop)
+                    // Test hook (#1912 evidence): the day stops a pinch from here enters are planned.
+                    if (dayMode) crossNeighboursPlanned = dayNeighboursPlanned
+                    if (dayMode) crossNeighboursWarmed = dayNeighboursPlanned && dayNeighboursWarmedFor === ready
                     customActions = buildList {
                         // Day stops: the square grid is the 7-column stop after MEDIUM.
                         val square = if (dayMode) GalleryZoomStop.SMALL else GalleryZoomStop.LARGE
@@ -367,6 +648,17 @@ fun AtlasRatioGallery(
                     // Draw-phase reads only; pointer input above stays unscaled.
                     // Clip outside the layer: it bounds the scaled rows, so
                     // they never spill over the header above.
+                    .then(if (crossNow == null || liveIsCommitted) Modifier else Modifier
+                        .zIndex(if (liveOnTop) 1f else 0f).clipToBounds().graphicsLayer {
+                            val v = dayCrossPos.floatValue
+                            val pose = dayPose(crossNow, crossNow.baseLevel, v)
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            scaleX = pose.scale
+                            scaleY = pose.scale
+                            translationX = pose.translationX
+                            translationY = pose.translationY
+                            alpha = dayLook(crossNow, crossNow.baseLevel, v)?.alpha ?: 0f
+                        })
                     .then(if (!pinching) Modifier else Modifier.clipToBounds().graphicsLayer {
                         scaleX = pinchZoom
                         scaleY = pinchZoom
@@ -415,11 +707,14 @@ fun AtlasRatioGallery(
                             val isSelected = selecting && media.uri in selectedMediaUris.orEmpty()
                             val cellWidth = with(density) { row.cellWidthsPx[inRow].toDp() }
                             val cellHeight = with(density) { row.heightPx.toDp() }
+                            val sourceBounds = remember(media.uri) { arrayOf<Rect?>(null) }
                             Box(
                                 // #504: square-cornered, no placeholder box; the
                                 // photo fills its cell edge to edge (Samsung look).
                                 Modifier.width(cellWidth).height(cellHeight)
                                     .clipToBounds()
+                                    .onGloballyPositioned { sourceBounds[0] = it.boundsInWindow() }
+                                    .measureViewerReturn(media, catalogueEpoch)
                                     // The pointer long press belongs to the list's drag
                                     // detector; TalkBack gets the same start as an action.
                                     .then(if (onSelectionChange != null && !selecting) Modifier.semantics {
@@ -434,7 +729,10 @@ fun AtlasRatioGallery(
                                         // Live state at click time: never open mid-selection.
                                         val toggle = toggleCurrent
                                         if (selectionCurrent != null && toggle != null) toggle(media)
-                                        else currentOpen(media)
+                                        else {
+                                            SharedPhotoOrigins.offer(media, catalogueEpoch, sourceBounds[0])
+                                            currentOpen(media)
+                                        }
                                     }
                                     .then(if (selecting) Modifier.semantics { selected = isSelected }
                                         else Modifier)
@@ -456,6 +754,12 @@ fun AtlasRatioGallery(
                                         learnedRatioOrNull(w, h)?.let { learned[media.uri] = it }
                                     }, gridTile = true)
                                 if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd).padding(6.dp))
+                                val context = LocalContext.current
+                                val animated by androidx.compose.runtime.produceState(false, media.uri) {
+                                    value = isAnimatedMedia(context, media)
+                                }
+                                if (animated) AnimatedImageBadge(Modifier.align(Alignment.BottomEnd),
+                                    availableWidthDp = cellWidth.value.toInt())
                                 // Samsung: every tile shows its circle while selecting.
                                 if (selecting) SelectionCheckCircle(isSelected,
                                     Modifier.align(Alignment.TopStart).padding(5.dp))
@@ -466,6 +770,51 @@ fun AtlasRatioGallery(
                 }
             }
             } // Scoped to this authorized ratio layout.
+            // #1912: the day stop(s) the pinch is flowing into, as still layers.
+            if (crossNow != null && !liveIsCommitted) for ((level, ghost) in dayGhosts) key(level) {
+                val onTop by remember(crossNow, dayGhosts) {
+                    derivedStateOf { dayLook(crossNow, level, dayCrossPos.floatValue)?.onTop == true }
+                }
+                val ghostRows = ghost.plan.rows
+                val candidates = remember(ghost, crossNow) {
+                    dayCrossCandidatePixels(ghost.cells, crossNow.basePlan.dayCrossVisibleCells(
+                        crossNow.basePlan.scrollTopFor(state.firstVisibleItemIndex,
+                            state.firstVisibleItemScrollOffset), heightPx))
+                }
+                val mediaAt = remember(items) { { slot: Int -> items.getOrNull(slot) } }
+                val headerAt = remember(ghost, items) { { row: Int ->
+                    ghostRows.getOrNull(row)?.takeIf { it.headerPx > 0 }?.let { r ->
+                        val millis = items.getOrNull(r.firstMediaIndex)?.let { dateOfCurrent?.invoke(it) }
+                        val zone = java.time.ZoneId.systemDefault()
+                        val label = millis?.let { epochDayOrNull(it, zone) }?.let {
+                            dayHeadingLabel(it, java.time.LocalDate.now(zone), java.util.Locale.getDefault())
+                        }.orEmpty()
+                        val range = ghost.plan.dayMediaRange(row)
+                        CrossHeader(label, range.first, range.last - range.first + 1)
+                    }
+                } }
+                val headingStyle = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = DAY_HEADING_TEXT_SP.sp, lineHeight = DAY_HEADING_LINE_SP.sp)
+                Box(Modifier.zIndex(if (onTop) 1f else 0f).fillMaxSize().clipToBounds()) {
+                    PinchCrossLayer(ghost.cells, mediaAt, headerAt, candidates,
+                        selectedMediaUris, selectedMediaUris != null && onMediaToggle != null,
+                        motion = { dayCrossPos.floatValue },
+                        mediaUriAt = { items.getOrNull(it)?.uri },
+                        headerStyleOverride = headingStyle,
+                        headerInsetDp = 16f,
+                        headerAlpha = { dayHeaderAlpha(crossNow, level, dayCrossPos.floatValue) },
+                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                            val v = dayCrossPos.floatValue
+                            val pose = dayPose(crossNow, level, v)
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            scaleX = pose.scale
+                            scaleY = pose.scale
+                            translationX = pose.translationX
+                            translationY = pose.translationY
+                            alpha = dayLook(crossNow, level, v)?.alpha ?: 0f
+                        })
+                }
+            }
             // BRAND-L8: fast scroll and the held sphere work the same as on the squares.
             if (dayMode && ready.rows.size > 1) {
                 DayRowsFastScroll(items, ready, state, dateOfCurrent, fastScrollAlwaysShown)
@@ -476,6 +825,21 @@ fun AtlasRatioGallery(
 
 /** Debounce for re-planning after decoded previews report missing ratios. */
 internal const val RATIO_RELEARN_BATCH_MS = 150L
+
+/**
+ * Hands the learned-ratio count to [apply] one batch at a time, and only while
+ * [idle] says no day-stop pinch is running (#1912, review on #1914): the live
+ * rows and the pinch layers keep the geometry they started with, and the
+ * ratios learned meanwhile apply once the pinch has settled.
+ */
+internal suspend fun relearnWhenIdle(sizes: Flow<Int>, idle: Flow<Boolean>, apply: (Int) -> Unit) {
+    sizes.collectLatest { size ->
+        if (size == 0) return@collectLatest
+        delay(RATIO_RELEARN_BATCH_MS)
+        idle.first { it }
+        apply(size)
+    }
+}
 
 /**
  * A decoded preview's size is already EXIF-oriented by the image loader, so
@@ -588,4 +952,60 @@ private fun DayRowsFastScroll(
             if (requested != null) scope.launch { state.scrollToItem(dayRowsRowAt(requested, rowCount)) }
         }
     )
+}
+
+/** #1912: idle wait before planning the neighbouring day stops (same as FLOW-1's square levels). */
+internal const val DAY_CROSS_IDLE_PLAN_DELAY_MS = 600L
+
+/** #1912: one day-stop pinch, from its first sample until its settle has committed. */
+internal class DayCrossPinch(
+    /** Ordinal of the day stop the live rows show; the pinch is measured from it. */
+    val baseLevel: Int,
+    val basePlan: RatioLayout,
+    val anchorIndex: Int,
+    val anchorKey: String,
+    val fractionX: Float,
+    val fractionY: Float,
+    /** Finger centre when the pinch started; the photo keeps this row (brief rev 2). */
+    val focus: Offset,
+    /** The pinched photo's rectangle in the live rows at the start. */
+    val baseAnchor: Rect,
+    /** The day stops' plans when the pinch started; its layers use only these. */
+    val plans: Map<GalleryZoomStop, RatioLayout>
+) {
+    var settling: Boolean = false
+}
+
+/** #1912: a settled day stop whose list must open at [target] before the layers go. */
+internal class DayCrossCommit(val plan: RatioLayout, val target: RatioScrollTarget)
+
+/**
+ * #1912: memory-cache sizes a day-row pinch layer may find a tile at: the
+ * request sizes of the cells it draws and of the rows on screen now (their
+ * tiles are the ones decoded), largest first, plus the grid maximum.
+ */
+internal fun dayCrossCandidatePixels(layer: List<CrossCell>, live: List<CrossCell>): IntArray {
+    val sizes = java.util.TreeSet<Int>(compareByDescending { it })
+    for (cell in layer) if (!cell.header) sizes.add(gridPreviewRequestPixels(cell.width, cell.height))
+    for (cell in live) if (!cell.header) sizes.add(gridPreviewRequestPixels(cell.width, cell.height))
+    sizes.add(900)
+    return sizes.toIntArray()
+}
+
+/** #1912: the planner input for [items], as the plan effect above builds it. */
+internal fun dayProjection(
+    items: List<MediaRecord>,
+    aspectOf: (MediaRecord) -> Float?,
+    learned: Map<String, Float>,
+    dateOf: ((MediaRecord) -> Long)?,
+    checkpoint: () -> Unit
+): List<DayMedia> {
+    val zone = java.time.ZoneId.systemDefault()
+    val out = ArrayList<DayMedia>(items.size)
+    items.forEachIndexed { index, media ->
+        if ((index and 511) == 0) checkpoint()
+        out.add(DayMedia(media.uri, aspectOf(media) ?: learned[media.uri],
+            dateOf?.let { epochDayOrNull(it(media), zone) }))
+    }
+    return out
 }

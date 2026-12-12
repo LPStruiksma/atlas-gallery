@@ -6,6 +6,9 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Log
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
@@ -74,6 +77,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
      * old installed APK and the new installed APK, in both Android themes at
      * both font scales. The normal test suite skips this opt-in capture.
      */
+    // #1454: investigate the controlled dark-200 People-entry checked tap before changing readiness.
     @Test fun brandL2PairedEvidence() {
         val args = InstrumentationRegistry.getArguments()
         val revision = args.getString("atlasBrandRevision") ?: return
@@ -89,7 +93,13 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         settle()
         saveUiEvidence("brand-l2-$revision-photos-$mode-$scale.png")
 
-        compose.openPeopleSection()
+        logPeopleEntryState("before People entry")
+        try {
+            compose.openPeopleSection()
+        } catch (failure: AssertionError) {
+            logPeopleEntryState("checked People tap failed: ${failure.message}")
+            throw failure
+        }
         waitFor(hasTestTag("atlas-people-home"))
         settle()
         saveUiEvidence("brand-l2-$revision-people-$mode-$scale.png")
@@ -190,6 +200,8 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
             hasText("ATLAS-Theme-Fixture", substring = true))
         settle()
         saveUiEvidence("parity-24-albums-detail-$mode.png")
+        // BRAND-V16 (#802): the detail count is the plain "3 photos", never "3 items".
+        waitFor(hasTestTag("atlas-header-subtitle") and hasText(" photo", substring = true))
         // On entry, the detail title, Back and sort remain visible in both themes.
         compose.onNodeWithTag("atlas-photos-sort").assertIsDisplayed()
         compose.onNodeWithTag("atlas-header-back").assertIsDisplayed()
@@ -331,7 +343,7 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
             compose.onNodeWithTag("atlas-people-import-v4").assertDoesNotExist()
             settle()
             saveUiEvidence("settings-664-$tab-$mode.png")
-            compose.onNodeWithTag("atlas-settings-advanced").performClick()
+            compose.onNodeWithTag("atlas-settings-advanced").performScrollTo().performClick()
             listOf("atlas-people-import-v4", "atlas-people-link-v4",
                 "atlas-settings-diagnostics").forEach {
                 compose.onNodeWithTag(it).assertExists()
@@ -385,6 +397,48 @@ abstract class SystemThemeJourney(private val dark: Boolean) {
         compose.awaitWindowSettled()
     }
 
+    /** #1454: raw state around the controlled BRAND-L2 People pointer boundary. */
+    private fun logPeopleEntryState(reason: String) {
+        val tag = "AtlasBrandL2"
+        runCatching {
+            val nodes = listOf(
+                "atlas-nav-albums",
+                "atlas-nav-people",
+                "atlas-collections-landing",
+                "atlas-collections-people"
+            ).joinToString(" | ") { testTag ->
+                val found = compose.onAllNodes(hasTestTag(testTag), useUnmergedTree = true)
+                    .fetchSemanticsNodes(atLeastOneRootRequired = false)
+                "$testTag=${found.joinToString(prefix = "[", postfix = "]") { node ->
+                    "root=${node.boundsInRoot},window=${node.positionInWindow},size=${node.size}"
+                }}"
+            }
+            Log.e(tag, "$reason; semantics: $nodes")
+            compose.activityRule.scenario.onActivity { activity ->
+                val decor = activity.window.decorView
+                val config = activity.resources.configuration
+                val insets = ViewCompat.getRootWindowInsets(decor)
+                fun inset(type: Int) = insets?.getInsets(type)?.toString() ?: "unavailable"
+                val focus = activity.currentFocus
+                Log.e(tag, "$reason; configuration: fontScale=${config.fontScale}, " +
+                    "uiMode=${config.uiMode}, densityDpi=${config.densityDpi}, " +
+                    "screen=${config.screenWidthDp}x${config.screenHeightDp}dp, " +
+                    "smallestWidthDp=${config.smallestScreenWidthDp}, orientation=${config.orientation}; " +
+                    "insets: systemBars=${inset(WindowInsetsCompat.Type.systemBars())}, " +
+                    "ime=${inset(WindowInsetsCompat.Type.ime())}, " +
+                    "displayCutout=${inset(WindowInsetsCompat.Type.displayCutout())}; " +
+                    "focus: window=${decor.hasWindowFocus()}, decor=${decor.hasFocus()}, " +
+                    "current=${focus?.javaClass?.name}@${focus?.left},${focus?.top}.." +
+                    "${focus?.right},${focus?.bottom}; lifecycle: scenario=${compose.activityRule.scenario.state}, " +
+                    "activity=${activity.lifecycle.currentState}, finishing=${activity.isFinishing}, " +
+                    "destroyed=${activity.isDestroyed}, decorAttached=${decor.isAttachedToWindow}, " +
+                    "decor=${decor.width}x${decor.height}")
+            }
+        }.onFailure { diagnosticFailure ->
+            Log.e(tag, "$reason; diagnostic collection failed", diagnosticFailure)
+        }
+    }
+
     /** Taps [opener], waits for [item] in the window it opens (rule 5), then taps [item]. */
     private fun openMenuItem(opener: String, item: String) {
         compose.tap(hasTestTag(opener))
@@ -422,7 +476,7 @@ private class NightModeRule(private val dark: Boolean) : TestRule {
 }
 
 /** Invented, locally drawn images: two identical copies and one different. */
-private class ThemeFixtures : TestRule {
+internal class ThemeFixtures : TestRule {
     private val inserted = mutableListOf<Uri>()
 
     override fun apply(base: Statement, description: Description): Statement =

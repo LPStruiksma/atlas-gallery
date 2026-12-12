@@ -1,0 +1,802 @@
+[
+ {
+  "child": "v01",
+  "state": "a-chrome-revealed",
+  "theme": "light",
+  "svg": "v01/a-chrome-revealed-light.svg",
+  "landscape": false,
+  "summary": "Photo 4.812 of 12.305, chrome visible."
+ },
+ {
+  "child": "v01",
+  "state": "b-chrome-hidden",
+  "theme": "light",
+  "svg": "v01/b-chrome-hidden-light.svg",
+  "landscape": false,
+  "summary": "A single tap on the photo hides chrome and filmstrip; another tap shows them (existing toggle, GalleryViewer.kt ~L1770-L1780)."
+ },
+ {
+  "child": "v01",
+  "state": "c-more-menu",
+  "theme": "light",
+  "svg": "v01/c-more-menu-light.svg",
+  "landscape": false,
+  "summary": "More photo actions opened. Items are the existing DropdownMenu entries (GalleryViewer.kt ~L1000-L1018). No new item."
+ },
+ {
+  "child": "v01",
+  "state": "d-video-last-item",
+  "theme": "light",
+  "svg": "v01/d-video-last-item-light.svg",
+  "landscape": false,
+  "summary": "Last item of the library is a video. The strip centres the last tile (content padding), so nothing sits to its right. More is absent because AI Edit is photo-only."
+ },
+ {
+  "child": "v01",
+  "state": "e-filmstrip-drag",
+  "theme": "light",
+  "svg": "v01/e-filmstrip-drag-light.svg",
+  "landscape": false,
+  "summary": "Finger dragging the filmstrip left (annotation arrow). The strip is a LazyRow with snap fling; only visible items are composed, so a 12.305-item library scrolls without a position bar."
+ },
+ {
+  "child": "v01",
+  "state": "f-cannot-open",
+  "theme": "light",
+  "svg": "v01/f-cannot-open-light.svg",
+  "landscape": false,
+  "summary": "Decode failed or the grant was revoked. Existing copy \"Can’t open photo\" (GalleryViewer.kt ~L1838) centred on the mist track; no new retry action."
+ },
+ {
+  "child": "v01",
+  "state": "g-loading",
+  "theme": "light",
+  "svg": "v01/g-loading-light.svg",
+  "landscape": false,
+  "summary": "Before the first frame: the media area shows the plain mist track; chrome and filmstrip are already usable."
+ },
+ {
+  "child": "v01",
+  "state": "h-text-200",
+  "theme": "light",
+  "svg": "v01/h-text-200-light.svg",
+  "landscape": false,
+  "summary": "System font size 200% with the More menu open. Rows grow to 80 dp; labels may wrap; the menu becomes wider and scrolls if it would pass the slab."
+ },
+ {
+  "child": "v01",
+  "state": "i-reduced-motion",
+  "theme": "light",
+  "svg": "v01/i-reduced-motion-light.svg",
+  "landscape": false,
+  "summary": "Remove animations is on. After tapping the next tile, the new photo, white ring and sphere appear in the same frame: no Lift, no fade, no slide."
+ },
+ {
+  "child": "v01",
+  "state": "a-chrome-revealed",
+  "theme": "dark",
+  "svg": "v01/a-chrome-revealed-dark.svg",
+  "landscape": false,
+  "summary": "Photo 4.812 of 12.305, chrome visible."
+ },
+ {
+  "child": "v01",
+  "state": "b-chrome-hidden",
+  "theme": "dark",
+  "svg": "v01/b-chrome-hidden-dark.svg",
+  "landscape": false,
+  "summary": "A single tap on the photo hides chrome and filmstrip; another tap shows them (existing toggle, GalleryViewer.kt ~L1770-L1780)."
+ },
+ {
+  "child": "v01",
+  "state": "c-more-menu",
+  "theme": "dark",
+  "svg": "v01/c-more-menu-dark.svg",
+  "landscape": false,
+  "summary": "More photo actions opened. Items are the existing DropdownMenu entries (GalleryViewer.kt ~L1000-L1018). No new item."
+ },
+ {
+  "child": "v01",
+  "state": "d-video-last-item",
+  "theme": "dark",
+  "svg": "v01/d-video-last-item-dark.svg",
+  "landscape": false,
+  "summary": "Last item of the library is a video. The strip centres the last tile (content padding), so nothing sits to its right. More is absent because AI Edit is photo-only."
+ },
+ {
+  "child": "v01",
+  "state": "e-filmstrip-drag",
+  "theme": "dark",
+  "svg": "v01/e-filmstrip-drag-dark.svg",
+  "landscape": false,
+  "summary": "Finger dragging the filmstrip left (annotation arrow). The strip is a LazyRow with snap fling; only visible items are composed, so a 12.305-item library scrolls without a position bar."
+ },
+ {
+  "child": "v01",
+  "state": "f-cannot-open",
+  "theme": "dark",
+  "svg": "v01/f-cannot-open-dark.svg",
+  "landscape": false,
+  "summary": "Decode failed or the grant was revoked. Existing copy \"Can’t open photo\" (GalleryViewer.kt ~L1838) centred on the mist track; no new retry action."
+ },
+ {
+  "child": "v01",
+  "state": "g-loading",
+  "theme": "dark",
+  "svg": "v01/g-loading-dark.svg",
+  "landscape": false,
+  "summary": "Before the first frame: the media area shows the plain mist track; chrome and filmstrip are already usable."
+ },
+ {
+  "child": "v01",
+  "state": "h-text-200",
+  "theme": "dark",
+  "svg": "v01/h-text-200-dark.svg",
+  "landscape": false,
+  "summary": "System font size 200% with the More menu open. Rows grow to 80 dp; labels may wrap; the menu becomes wider and scrolls if it would pass the slab."
+ },
+ {
+  "child": "v01",
+  "state": "i-reduced-motion",
+  "theme": "dark",
+  "svg": "v01/i-reduced-motion-dark.svg",
+  "landscape": false,
+  "summary": "Remove animations is on. After tapping the next tile, the new photo, white ring and sphere appear in the same frame: no Lift, no fade, no slide."
+ },
+ {
+  "child": "v02",
+  "state": "a-settled-full",
+  "theme": "light",
+  "svg": "v02/a-settled-full-light.svg",
+  "landscape": false,
+  "summary": "Details settled after swipe-up on a photo with full EXIF and GPS. Photo slides up and stays visible above the facts."
+ },
+ {
+  "child": "v02",
+  "state": "b-partial-drag",
+  "theme": "light",
+  "svg": "v02/b-partial-drag-light.svg",
+  "landscape": false,
+  "summary": "Mid swipe-up: the photo moves with the finger and the facts follow from below on the same black ground. Releasing below the threshold returns to the photo."
+ },
+ {
+  "child": "v02",
+  "state": "c-absent-exif-loading",
+  "theme": "light",
+  "svg": "v02/c-absent-exif-loading-light.svg",
+  "landscape": false,
+  "summary": "No EXIF and no GPS: there is no capture date line and the Camera details section is omitted entirely (existing behaviour), not shown with empty values."
+ },
+ {
+  "child": "v02",
+  "state": "d-unavailable",
+  "theme": "light",
+  "svg": "v02/d-unavailable-light.svg",
+  "landscape": false,
+  "summary": "The MediaStore grant was revoked or the provider refused width/height: Resolution \"Unavailable\", missing name \"Unnamed item\", negative size \"Unknown\", Path row omitted (existing ViewerDetailsFacts/ViewerDetailsSheet copy)."
+ },
+ {
+  "child": "v02",
+  "state": "e-text-200-long",
+  "theme": "light",
+  "svg": "v02/e-text-200-long-light.svg",
+  "landscape": false,
+  "summary": "200% system font, scrolled to the top of the facts. Long filename and path wrap onto several lines; nothing is ellipsised."
+ },
+ {
+  "child": "v02",
+  "state": "f-video-ai-people",
+  "theme": "light",
+  "svg": "v02/f-video-ai-people-light.svg",
+  "landscape": false,
+  "summary": "A video that is also an AI-edit original: existing \"Edited with AI\" row, \"AI versions (2) Saved AI edits\" lineage row, and the Video details section (Duration, Codec, Frame rate). Camera details never show for video."
+ },
+ {
+  "child": "v02",
+  "state": "g-settings-dialog",
+  "theme": "light",
+  "svg": "v02/g-settings-dialog-light.svg",
+  "landscape": false,
+  "summary": "Settings > Advanced > Photo details count dialog with a huge library (48.213 photos). Separate from the viewer details; uses the mist secondary surface with 22 dp corners."
+ },
+ {
+  "child": "v02",
+  "state": "h-settings-dialog-200",
+  "theme": "light",
+  "svg": "v02/h-settings-dialog-200-light.svg",
+  "landscape": false,
+  "summary": "200% system font. The dialog grows to the safe area; its content scrolls (scroll indicator at right) while Close stays pinned and visible above the nav inset."
+ },
+ {
+  "child": "v02",
+  "state": "a-settled-full",
+  "theme": "dark",
+  "svg": "v02/a-settled-full-dark.svg",
+  "landscape": false,
+  "summary": "Details settled after swipe-up on a photo with full EXIF and GPS. Photo slides up and stays visible above the facts."
+ },
+ {
+  "child": "v02",
+  "state": "b-partial-drag",
+  "theme": "dark",
+  "svg": "v02/b-partial-drag-dark.svg",
+  "landscape": false,
+  "summary": "Mid swipe-up: the photo moves with the finger and the facts follow from below on the same black ground. Releasing below the threshold returns to the photo."
+ },
+ {
+  "child": "v02",
+  "state": "c-absent-exif-loading",
+  "theme": "dark",
+  "svg": "v02/c-absent-exif-loading-dark.svg",
+  "landscape": false,
+  "summary": "No EXIF and no GPS: there is no capture date line and the Camera details section is omitted entirely (existing behaviour), not shown with empty values."
+ },
+ {
+  "child": "v02",
+  "state": "d-unavailable",
+  "theme": "dark",
+  "svg": "v02/d-unavailable-dark.svg",
+  "landscape": false,
+  "summary": "The MediaStore grant was revoked or the provider refused width/height: Resolution \"Unavailable\", missing name \"Unnamed item\", negative size \"Unknown\", Path row omitted (existing ViewerDetailsFacts/ViewerDetailsSheet copy)."
+ },
+ {
+  "child": "v02",
+  "state": "e-text-200-long",
+  "theme": "dark",
+  "svg": "v02/e-text-200-long-dark.svg",
+  "landscape": false,
+  "summary": "200% system font, scrolled to the top of the facts. Long filename and path wrap onto several lines; nothing is ellipsised."
+ },
+ {
+  "child": "v02",
+  "state": "f-video-ai-people",
+  "theme": "dark",
+  "svg": "v02/f-video-ai-people-dark.svg",
+  "landscape": false,
+  "summary": "A video that is also an AI-edit original: existing \"Edited with AI\" row, \"AI versions (2) Saved AI edits\" lineage row, and the Video details section (Duration, Codec, Frame rate). Camera details never show for video."
+ },
+ {
+  "child": "v02",
+  "state": "g-settings-dialog",
+  "theme": "dark",
+  "svg": "v02/g-settings-dialog-dark.svg",
+  "landscape": false,
+  "summary": "Settings > Advanced > Photo details count dialog with a huge library (48.213 photos). Separate from the viewer details; uses the mist secondary surface with 22 dp corners."
+ },
+ {
+  "child": "v02",
+  "state": "h-settings-dialog-200",
+  "theme": "dark",
+  "svg": "v02/h-settings-dialog-200-dark.svg",
+  "landscape": false,
+  "summary": "200% system font. The dialog grows to the safe area; its content scrolls (scroll indicator at right) while Close stays pinned and visible above the nav inset."
+ },
+ {
+  "child": "v03",
+  "state": "a-populated-68",
+  "theme": "light",
+  "svg": "v03/a-populated-68-light.svg",
+  "landscape": false,
+  "summary": "Opened from Collections with 68 people. The list is lazy and scrolls; a thin system scroll indicator appears only while scrolling."
+ },
+ {
+  "child": "v03",
+  "state": "b-sort-sheet",
+  "theme": "light",
+  "svg": "v03/b-sort-sheet-light.svg",
+  "landscape": false,
+  "summary": "Sort people sheet with all ten existing choices: five keys (media count, name, most recent, first appearance, random) in both directions (PeopleSortSheet). Selected choice shows the filled radio and is announced \"selected\"."
+ },
+ {
+  "child": "v03",
+  "state": "c-search-ime",
+  "theme": "light",
+  "svg": "v03/c-search-ime-light.svg",
+  "landscape": false,
+  "summary": "Search opened from the header; keyboard up. Matches filter by name as you type (existing scopedNameMatches); unnamed groups are not matched."
+ },
+ {
+  "child": "v03",
+  "state": "d-no-match-ime",
+  "theme": "light",
+  "svg": "v03/d-no-match-ime-light.svg",
+  "landscape": false,
+  "summary": "No name matches. Existing empty title \"No matching people\" (one line, no extra action). Clear or Whole library are the next steps, both already on screen."
+ },
+ {
+  "child": "v03",
+  "state": "e-empty-ready",
+  "theme": "light",
+  "svg": "v03/e-empty-ready-light.svg",
+  "landscape": false,
+  "summary": "Nothing scanned yet and a scan may start (phase READY and mayStartScan). Existing title \"No people\" with the existing \"Discover faces\" action; status line \"Not started\"."
+ },
+ {
+  "child": "v03",
+  "state": "f-permission-denied",
+  "theme": "light",
+  "svg": "v03/f-permission-denied-light.svg",
+  "landscape": false,
+  "summary": "Photo access was denied or revoked. Status \"Permission required\" (PeopleStatusCopy.kt). No Discover faces button and no Scan now in the menu (both gated off)."
+ },
+ {
+  "child": "v03",
+  "state": "g-scanning",
+  "theme": "light",
+  "svg": "v03/g-scanning-light.svg",
+  "landscape": false,
+  "summary": "Scan running with people already found. The held sphere sits on its arc beside a plain count; no bar or banner (BRAND-L4 PeopleScanProgress)."
+ },
+ {
+  "child": "v03",
+  "state": "h-paused",
+  "theme": "light",
+  "svg": "v03/h-paused-light.svg",
+  "landscape": false,
+  "summary": "Scan paused (by the user, battery or charger rules). Status shows the existing phase word: Paused, Waiting for charger, Battery low or Storage low."
+ },
+ {
+  "child": "v03",
+  "state": "i-needs-attention",
+  "theme": "light",
+  "svg": "v03/i-needs-attention-light.svg",
+  "landscape": false,
+  "summary": "The scan failed. Existing status \"Needs attention\"; the people already found stay listed and nothing changes."
+ },
+ {
+  "child": "v03",
+  "state": "j-text-200-long",
+  "theme": "light",
+  "svg": "v03/j-text-200-long-light.svg",
+  "landscape": false,
+  "summary": "200% system font with long names. Names wrap onto two lines; count and date stay on their own lines; the strip shortens to 200 px but keeps real shapes. Rows grow; nothing is ellipsised."
+ },
+ {
+  "child": "v03",
+  "state": "k-landscape",
+  "theme": "light",
+  "svg": "v03/k-landscape-light.svg",
+  "landscape": true,
+  "summary": "Landscape 2340 x 1080 with an assumed 96 px display-cutout inset on the left (tinted). Content stays inside safe drawing insets; rows flow in two columns; header compacts the title onto the top bar."
+ },
+ {
+  "child": "v03",
+  "state": "a-populated-68",
+  "theme": "dark",
+  "svg": "v03/a-populated-68-dark.svg",
+  "landscape": false,
+  "summary": "Opened from Collections with 68 people. The list is lazy and scrolls; a thin system scroll indicator appears only while scrolling."
+ },
+ {
+  "child": "v03",
+  "state": "b-sort-sheet",
+  "theme": "dark",
+  "svg": "v03/b-sort-sheet-dark.svg",
+  "landscape": false,
+  "summary": "Sort people sheet with all ten existing choices: five keys (media count, name, most recent, first appearance, random) in both directions (PeopleSortSheet). Selected choice shows the filled radio and is announced \"selected\"."
+ },
+ {
+  "child": "v03",
+  "state": "c-search-ime",
+  "theme": "dark",
+  "svg": "v03/c-search-ime-dark.svg",
+  "landscape": false,
+  "summary": "Search opened from the header; keyboard up. Matches filter by name as you type (existing scopedNameMatches); unnamed groups are not matched."
+ },
+ {
+  "child": "v03",
+  "state": "d-no-match-ime",
+  "theme": "dark",
+  "svg": "v03/d-no-match-ime-dark.svg",
+  "landscape": false,
+  "summary": "No name matches. Existing empty title \"No matching people\" (one line, no extra action). Clear or Whole library are the next steps, both already on screen."
+ },
+ {
+  "child": "v03",
+  "state": "e-empty-ready",
+  "theme": "dark",
+  "svg": "v03/e-empty-ready-dark.svg",
+  "landscape": false,
+  "summary": "Nothing scanned yet and a scan may start (phase READY and mayStartScan). Existing title \"No people\" with the existing \"Discover faces\" action; status line \"Not started\"."
+ },
+ {
+  "child": "v03",
+  "state": "f-permission-denied",
+  "theme": "dark",
+  "svg": "v03/f-permission-denied-dark.svg",
+  "landscape": false,
+  "summary": "Photo access was denied or revoked. Status \"Permission required\" (PeopleStatusCopy.kt). No Discover faces button and no Scan now in the menu (both gated off)."
+ },
+ {
+  "child": "v03",
+  "state": "g-scanning",
+  "theme": "dark",
+  "svg": "v03/g-scanning-dark.svg",
+  "landscape": false,
+  "summary": "Scan running with people already found. The held sphere sits on its arc beside a plain count; no bar or banner (BRAND-L4 PeopleScanProgress)."
+ },
+ {
+  "child": "v03",
+  "state": "h-paused",
+  "theme": "dark",
+  "svg": "v03/h-paused-dark.svg",
+  "landscape": false,
+  "summary": "Scan paused (by the user, battery or charger rules). Status shows the existing phase word: Paused, Waiting for charger, Battery low or Storage low."
+ },
+ {
+  "child": "v03",
+  "state": "i-needs-attention",
+  "theme": "dark",
+  "svg": "v03/i-needs-attention-dark.svg",
+  "landscape": false,
+  "summary": "The scan failed. Existing status \"Needs attention\"; the people already found stay listed and nothing changes."
+ },
+ {
+  "child": "v03",
+  "state": "j-text-200-long",
+  "theme": "dark",
+  "svg": "v03/j-text-200-long-dark.svg",
+  "landscape": false,
+  "summary": "200% system font with long names. Names wrap onto two lines; count and date stay on their own lines; the strip shortens to 200 px but keeps real shapes. Rows grow; nothing is ellipsised."
+ },
+ {
+  "child": "v03",
+  "state": "k-landscape",
+  "theme": "dark",
+  "svg": "v03/k-landscape-dark.svg",
+  "landscape": true,
+  "summary": "Landscape 2340 x 1080 with an assumed 96 px display-cutout inset on the left (tinted). Content stays inside safe drawing insets; rows flow in two columns; header compacts the title onto the top bar."
+ },
+ {
+  "child": "v04",
+  "state": "a-person-page",
+  "theme": "light",
+  "svg": "v04/a-person-page-light.svg",
+  "landscape": false,
+  "summary": "Separate person page (not combined with the chooser or dialog). 4.812 photos in a lazy, justified real-shape grid; it scrolls without a new jump control."
+ },
+ {
+  "child": "v04",
+  "state": "b-menu",
+  "theme": "light",
+  "svg": "v04/b-menu-light.svg",
+  "landscape": false,
+  "summary": "Existing menu routes, unchanged and in the existing order: Edit name (Add name when unnamed), Change profile picture, Merge with…, Remove from this person (turns the grid into a selection with Cancel and \"N selected\"), Hide this person (Show this person when hidden)."
+ },
+ {
+  "child": "v04",
+  "state": "c-no-name-same-person",
+  "theme": "light",
+  "svg": "v04/c-no-name-same-person-light.svg",
+  "landscape": false,
+  "summary": "Unnamed person with 3 photos: title reads \"Add name\" and opens naming (existing). The open \"Same person?\" question for this person sits under the header with No / Yes (#580)."
+ },
+ {
+  "child": "v04",
+  "state": "d-chooser-many",
+  "theme": "light",
+  "svg": "v04/d-chooser-many-light.svg",
+  "landscape": false,
+  "summary": "Full-screen face-crop chooser opened from the menu. Host supplies only current permission-gated face crops (photos and video frames). Adaptive 112 dp grid gives two columns on this width; it scrolls for many faces."
+ },
+ {
+  "child": "v04",
+  "state": "e-chooser-one-automatic",
+  "theme": "light",
+  "svg": "v04/e-chooser-one-automatic-light.svg",
+  "landscape": false,
+  "summary": "Only one face crop available and the picture is automatic: no \"Use automatic\" button (it appears only when a custom picture is set and the host allows reset). Nothing is selected yet."
+ },
+ {
+  "child": "v04",
+  "state": "f-chooser-loading",
+  "theme": "light",
+  "svg": "v04/f-chooser-loading-light.svg",
+  "landscape": false,
+  "summary": "Crops still decoding: mist placeholder tiles at final size so nothing jumps. No spinner; tiles fill in as crops arrive."
+ },
+ {
+  "child": "v04",
+  "state": "g-name-dialog-ime",
+  "theme": "light",
+  "svg": "v04/g-name-dialog-ime-light.svg",
+  "landscape": false,
+  "summary": "Edit name dialog (Add name when unnamed) with the keyboard up. Field, Cancel and Save sit above the assumed IME. Field is 56 dp tall; buttons have 48 dp hit rows."
+ },
+ {
+  "child": "v04",
+  "state": "h-name-dialog-200-long",
+  "theme": "light",
+  "svg": "v04/h-name-dialog-200-long-light.svg",
+  "landscape": false,
+  "summary": "200% font with a long name. The single-line field scrolls horizontally to the caret (end of the name visible); TalkBack reads the whole name."
+ },
+ {
+  "child": "v04",
+  "state": "a-person-page",
+  "theme": "dark",
+  "svg": "v04/a-person-page-dark.svg",
+  "landscape": false,
+  "summary": "Separate person page (not combined with the chooser or dialog). 4.812 photos in a lazy, justified real-shape grid; it scrolls without a new jump control."
+ },
+ {
+  "child": "v04",
+  "state": "b-menu",
+  "theme": "dark",
+  "svg": "v04/b-menu-dark.svg",
+  "landscape": false,
+  "summary": "Existing menu routes, unchanged and in the existing order: Edit name (Add name when unnamed), Change profile picture, Merge with…, Remove from this person (turns the grid into a selection with Cancel and \"N selected\"), Hide this person (Show this person when hidden)."
+ },
+ {
+  "child": "v04",
+  "state": "c-no-name-same-person",
+  "theme": "dark",
+  "svg": "v04/c-no-name-same-person-dark.svg",
+  "landscape": false,
+  "summary": "Unnamed person with 3 photos: title reads \"Add name\" and opens naming (existing). The open \"Same person?\" question for this person sits under the header with No / Yes (#580)."
+ },
+ {
+  "child": "v04",
+  "state": "d-chooser-many",
+  "theme": "dark",
+  "svg": "v04/d-chooser-many-dark.svg",
+  "landscape": false,
+  "summary": "Full-screen face-crop chooser opened from the menu. Host supplies only current permission-gated face crops (photos and video frames). Adaptive 112 dp grid gives two columns on this width; it scrolls for many faces."
+ },
+ {
+  "child": "v04",
+  "state": "e-chooser-one-automatic",
+  "theme": "dark",
+  "svg": "v04/e-chooser-one-automatic-dark.svg",
+  "landscape": false,
+  "summary": "Only one face crop available and the picture is automatic: no \"Use automatic\" button (it appears only when a custom picture is set and the host allows reset). Nothing is selected yet."
+ },
+ {
+  "child": "v04",
+  "state": "f-chooser-loading",
+  "theme": "dark",
+  "svg": "v04/f-chooser-loading-dark.svg",
+  "landscape": false,
+  "summary": "Crops still decoding: mist placeholder tiles at final size so nothing jumps. No spinner; tiles fill in as crops arrive."
+ },
+ {
+  "child": "v04",
+  "state": "g-name-dialog-ime",
+  "theme": "dark",
+  "svg": "v04/g-name-dialog-ime-dark.svg",
+  "landscape": false,
+  "summary": "Edit name dialog (Add name when unnamed) with the keyboard up. Field, Cancel and Save sit above the assumed IME. Field is 56 dp tall; buttons have 48 dp hit rows."
+ },
+ {
+  "child": "v04",
+  "state": "h-name-dialog-200-long",
+  "theme": "dark",
+  "svg": "v04/h-name-dialog-200-long-dark.svg",
+  "landscape": false,
+  "summary": "200% font with a long name. The single-line field scrolls horizontally to the caret (end of the name visible); TalkBack reads the whole name."
+ },
+ {
+  "child": "v05",
+  "state": "a-same-person-queue",
+  "theme": "light",
+  "svg": "v05/a-same-person-queue-light.svg",
+  "landscape": false,
+  "summary": "Same-person queue (SamePersonQueueScreen.kt): named side and unnamed group as distinguishable synthetic face crops, each with \"Not one person\"; No, Skip and Yes in the bottom thumb zone, each a 48 dp target (the earlier 140 px buttons are now 144 px)."
+ },
+ {
+  "child": "v05",
+  "state": "b-mixed-mark-undo",
+  "theme": "light",
+  "svg": "v05/b-mixed-mark-undo-light.svg",
+  "landscape": false,
+  "summary": "User marked the named side \"Not one person (selected)\"; the existing \"Mark this group\" action appears (\"Mark both groups\" when both are marked). Undo shows in the header while the mixed mark can be undone (canUndoMixed)."
+ },
+ {
+  "child": "v05",
+  "state": "c-queue-empty",
+  "theme": "light",
+  "svg": "v05/c-queue-empty-light.svg",
+  "landscape": false,
+  "summary": "Queue exhausted but some were skipped: existing \"No unskipped questions.\" with \"Show skipped\". With none skipped: \"No open questions.\" and no button."
+ },
+ {
+  "child": "v05",
+  "state": "d-unknown-face-suggestions",
+  "theme": "light",
+  "svg": "v05/d-unknown-face-suggestions-light.svg",
+  "landscape": false,
+  "summary": "Unknown-face group with evidence-backed suggestions (existing \"Looks like someone you know?\" rows with Add and Not <name>). Each suggestion shows that person’s synthetic face crop; no score or rank is shown or invented."
+ },
+ {
+  "child": "v05",
+  "state": "e-find-person-68",
+  "theme": "light",
+  "svg": "v05/e-find-person-68-light.svg",
+  "landscape": false,
+  "summary": "Find a person opened with 68 named people; typing \"a\" filters. Results show each person’s synthetic face crop and a radio; list scrolls under a pinned \"Add to selected person\" (existing)."
+ },
+ {
+  "child": "v05",
+  "state": "f-no-match-create",
+  "theme": "light",
+  "svg": "v05/f-no-match-create-light.svg",
+  "landscape": false,
+  "summary": "Typed name matches nobody: suggestions disappear and the existing \"Create person\" button appears. Too long shows \"Use a shorter name.\" under the field (existing)."
+ },
+ {
+  "child": "v05",
+  "state": "g-duplicate-name",
+  "theme": "light",
+  "svg": "v05/g-duplicate-name-light.svg",
+  "landscape": false,
+  "summary": "Typed name equals an existing person: existing notice, Add (to that person) and \"Create another Avery\". No silent merge."
+ },
+ {
+  "child": "v05",
+  "state": "h-keyboard-200",
+  "theme": "light",
+  "svg": "v05/h-keyboard-200-light.svg",
+  "landscape": false,
+  "summary": "200% font, keyboard up. The page scrolls so the face crops, question, field and action share one viewport above the assumed IME; the explanation and Back scroll off the top and return on scroll."
+ },
+ {
+  "child": "v05",
+  "state": "i-split-preview-top",
+  "theme": "light",
+  "svg": "v05/i-split-preview-top-light.svg",
+  "landscape": false,
+  "summary": "Split preview, top of the existing scrolling list (SplitPreviewScreen.kt ~L84-L135). Count line and each group card keep their counts. Faces are one row each (crop + \"Face N\"), every row its own focus stop and 48 dp+ target. Face 4 is selected (v3 sphere with 2 dp halo plus \"Selected face 4\" text)."
+ },
+ {
+  "child": "v05",
+  "state": "i2-split-preview-scrolled",
+  "theme": "light",
+  "svg": "v05/i2-split-preview-scrolled-light.svg",
+  "landscape": false,
+  "summary": "Same split preview scrolled down: Group 2 with its count and move button, the Unsure card with both faces and the existing \"Move selected face to Unsure\" (onMoveFace(handle, null)), shown because a face is selected and Unsure is not empty."
+ },
+ {
+  "child": "v05",
+  "state": "j-no-clear-split",
+  "theme": "light",
+  "svg": "v05/j-no-clear-split-light.svg",
+  "landscape": false,
+  "summary": "Model proposes only one group: existing \"No clear split\" copy with \"Split manually\". No forced suggestion."
+ },
+ {
+  "child": "v05",
+  "state": "k-not-ready",
+  "theme": "light",
+  "svg": "v05/k-not-ready-light.svg",
+  "landscape": false,
+  "summary": "Discovery still running or permission missing: existing pending copy. Back to People is the next step; status lives on People (V03 g, f)."
+ },
+ {
+  "child": "v05",
+  "state": "l-view-only",
+  "theme": "light",
+  "svg": "v05/l-view-only-light.svg",
+  "landscape": false,
+  "summary": "Read-only scope (for example a stale permission epoch): faces visible, no name field, no Add or Split. Existing copy and \"View only\" label."
+ },
+ {
+  "child": "v05",
+  "state": "m-after-change-undo",
+  "theme": "light",
+  "svg": "v05/m-after-change-undo-light.svg",
+  "landscape": false,
+  "summary": "Right after Add, Create person, Separate or Accept: the existing \"Undo last People review change\" button sits at the top and the next group follows. Undo reverses only the last change."
+ },
+ {
+  "child": "v05",
+  "state": "a-same-person-queue",
+  "theme": "dark",
+  "svg": "v05/a-same-person-queue-dark.svg",
+  "landscape": false,
+  "summary": "Same-person queue (SamePersonQueueScreen.kt): named side and unnamed group as distinguishable synthetic face crops, each with \"Not one person\"; No, Skip and Yes in the bottom thumb zone, each a 48 dp target (the earlier 140 px buttons are now 144 px)."
+ },
+ {
+  "child": "v05",
+  "state": "b-mixed-mark-undo",
+  "theme": "dark",
+  "svg": "v05/b-mixed-mark-undo-dark.svg",
+  "landscape": false,
+  "summary": "User marked the named side \"Not one person (selected)\"; the existing \"Mark this group\" action appears (\"Mark both groups\" when both are marked). Undo shows in the header while the mixed mark can be undone (canUndoMixed)."
+ },
+ {
+  "child": "v05",
+  "state": "c-queue-empty",
+  "theme": "dark",
+  "svg": "v05/c-queue-empty-dark.svg",
+  "landscape": false,
+  "summary": "Queue exhausted but some were skipped: existing \"No unskipped questions.\" with \"Show skipped\". With none skipped: \"No open questions.\" and no button."
+ },
+ {
+  "child": "v05",
+  "state": "d-unknown-face-suggestions",
+  "theme": "dark",
+  "svg": "v05/d-unknown-face-suggestions-dark.svg",
+  "landscape": false,
+  "summary": "Unknown-face group with evidence-backed suggestions (existing \"Looks like someone you know?\" rows with Add and Not <name>). Each suggestion shows that person’s synthetic face crop; no score or rank is shown or invented."
+ },
+ {
+  "child": "v05",
+  "state": "e-find-person-68",
+  "theme": "dark",
+  "svg": "v05/e-find-person-68-dark.svg",
+  "landscape": false,
+  "summary": "Find a person opened with 68 named people; typing \"a\" filters. Results show each person’s synthetic face crop and a radio; list scrolls under a pinned \"Add to selected person\" (existing)."
+ },
+ {
+  "child": "v05",
+  "state": "f-no-match-create",
+  "theme": "dark",
+  "svg": "v05/f-no-match-create-dark.svg",
+  "landscape": false,
+  "summary": "Typed name matches nobody: suggestions disappear and the existing \"Create person\" button appears. Too long shows \"Use a shorter name.\" under the field (existing)."
+ },
+ {
+  "child": "v05",
+  "state": "g-duplicate-name",
+  "theme": "dark",
+  "svg": "v05/g-duplicate-name-dark.svg",
+  "landscape": false,
+  "summary": "Typed name equals an existing person: existing notice, Add (to that person) and \"Create another Avery\". No silent merge."
+ },
+ {
+  "child": "v05",
+  "state": "h-keyboard-200",
+  "theme": "dark",
+  "svg": "v05/h-keyboard-200-dark.svg",
+  "landscape": false,
+  "summary": "200% font, keyboard up. The page scrolls so the face crops, question, field and action share one viewport above the assumed IME; the explanation and Back scroll off the top and return on scroll."
+ },
+ {
+  "child": "v05",
+  "state": "i-split-preview-top",
+  "theme": "dark",
+  "svg": "v05/i-split-preview-top-dark.svg",
+  "landscape": false,
+  "summary": "Split preview, top of the existing scrolling list (SplitPreviewScreen.kt ~L84-L135). Count line and each group card keep their counts. Faces are one row each (crop + \"Face N\"), every row its own focus stop and 48 dp+ target. Face 4 is selected (v3 sphere with 2 dp halo plus \"Selected face 4\" text)."
+ },
+ {
+  "child": "v05",
+  "state": "i2-split-preview-scrolled",
+  "theme": "dark",
+  "svg": "v05/i2-split-preview-scrolled-dark.svg",
+  "landscape": false,
+  "summary": "Same split preview scrolled down: Group 2 with its count and move button, the Unsure card with both faces and the existing \"Move selected face to Unsure\" (onMoveFace(handle, null)), shown because a face is selected and Unsure is not empty."
+ },
+ {
+  "child": "v05",
+  "state": "j-no-clear-split",
+  "theme": "dark",
+  "svg": "v05/j-no-clear-split-dark.svg",
+  "landscape": false,
+  "summary": "Model proposes only one group: existing \"No clear split\" copy with \"Split manually\". No forced suggestion."
+ },
+ {
+  "child": "v05",
+  "state": "k-not-ready",
+  "theme": "dark",
+  "svg": "v05/k-not-ready-dark.svg",
+  "landscape": false,
+  "summary": "Discovery still running or permission missing: existing pending copy. Back to People is the next step; status lives on People (V03 g, f)."
+ },
+ {
+  "child": "v05",
+  "state": "l-view-only",
+  "theme": "dark",
+  "svg": "v05/l-view-only-dark.svg",
+  "landscape": false,
+  "summary": "Read-only scope (for example a stale permission epoch): faces visible, no name field, no Add or Split. Existing copy and \"View only\" label."
+ },
+ {
+  "child": "v05",
+  "state": "m-after-change-undo",
+  "theme": "dark",
+  "svg": "v05/m-after-change-undo-dark.svg",
+  "landscape": false,
+  "summary": "Right after Add, Create person, Separate or Accept: the existing \"Undo last People review change\" button sits at the top and the next group follows. Undo reverses only the last change."
+ }
+]

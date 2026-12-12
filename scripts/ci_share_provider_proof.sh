@@ -2,6 +2,41 @@
 # #1125 staged proof: capability, terminal owner control, explicit delivery, direct denial and record-integrity controls.
 set -euo pipefail
 mkdir -p share-proof-evidence
+# #1124 rev 5 job budget: one monotonic 24-minute envelope for this script,
+# including every build, install, reboot and phase; the last two minutes are
+# reserved for cleanup, receipt and full failure diagnostics. CLOCK_MONOTONIC
+# is the same clock as Python's time.monotonic() below.
+SHARE_PROOF_START_NS="$(python3 -c 'import time; print(time.clock_gettime_ns(time.CLOCK_MONOTONIC))')"
+export SHARE_PROOF_START_NS
+budget_stop() {
+    # Full original command and timeout evidence; the receipt keeps completeHarness false.
+    python3 - "$1" "$2" <<'PY'
+import json, os, sys, time
+start = int(os.environ["SHARE_PROOF_START_NS"]) / 1e9
+elapsed = time.monotonic() - start
+receipt = {"schemaVersion": 1, "completeHarness": False, "outcome": "failed",
+           "failure": "provider-proof-budget", "head": os.environ.get("EXPECTED_HEAD"),
+           "api": os.environ.get("ATLAS_EMULATOR_API"),
+           "budget": {"envelopeSeconds": 1440, "reservedSeconds": 120, "failedPhase": "host-build",
+                      "command": sys.argv[1], "detail": sys.argv[2],
+                      "totalElapsedSeconds": round(elapsed, 3),
+                      "remainingWorkSeconds": round(1320 - elapsed, 3)}}
+open("share-proof-evidence/probe.json", "w").write(json.dumps(receipt, indent=2) + "\n")
+print("provider-proof-budget: " + sys.argv[1] + ": " + sys.argv[2], file=sys.stderr)
+PY
+    exit 1
+}
+budget_run() {
+    local left rc
+    left="$(python3 -c 'import os, time; print(int(int(os.environ["SHARE_PROOF_START_NS"]) / 1e9 + 1320 - time.monotonic()))')"
+    if (( left <= 0 )); then budget_stop "$*" "no work budget left before start"; fi
+    set +e
+    timeout --kill-after=10 "${left}s" "$@"
+    rc=$?
+    set -e
+    if (( rc == 124 || rc == 137 )); then budget_stop "$*" "timed out after ${left}s (exit $rc)"; fi
+    return "$rc"
+}
 python3 - <<'PY'
 import pathlib, re, sys
 root = pathlib.Path(".")
@@ -30,8 +65,8 @@ SHARE_PROOF_ANDROID_HOME="$(mktemp -d)"
 export SHARE_PROOF_ANDROID_HOME
 trap 'rm -rf -- "$SHARE_PROOF_ANDROID_HOME"' EXIT
 test ! -e "$SHARE_PROOF_ANDROID_HOME/debug.keystore"
-ANDROID_USER_HOME="$SHARE_PROOF_ANDROID_HOME" gradle -p test-fixtures/share-proof --init-script "$PWD/scripts/ci/central-mirror.init.gradle" :publisher:assembleDebug :recipient:assembleDebug --no-daemon --stacktrace
-ANDROID_USER_HOME="$SHARE_PROOF_ANDROID_HOME" gradle --init-script "$PWD/scripts/ci/central-mirror.init.gradle" :app:assembleDebug --no-daemon --stacktrace
+budget_run env ANDROID_USER_HOME="$SHARE_PROOF_ANDROID_HOME" gradle -p test-fixtures/share-proof --init-script "$PWD/scripts/ci/central-mirror.init.gradle" :publisher:assembleDebug :recipient:assembleDebug --no-daemon --stacktrace
+budget_run env ANDROID_USER_HOME="$SHARE_PROOF_ANDROID_HOME" gradle --init-script "$PWD/scripts/ci/central-mirror.init.gradle" :app:assembleDebug --no-daemon --stacktrace
 python3 - <<'PY'
 import base64, hashlib, json, os, pathlib, re, subprocess, sys, time, traceback, uuid, xml.etree.ElementTree as ET
 P = "nl.atlas.shareproof.publisher"
@@ -56,6 +91,25 @@ receipt = {"schemaVersion": 1, "scope": "fixture-capability-terminal-send-denial
            "pr": int(os.environ["PR_NUMBER"]), "observations": []}
 installed = []
 serial = None
+# #1124 rev 5: the same monotonic envelope the bash wrapper started.
+BUDGET_START = int(os.environ["SHARE_PROOF_START_NS"]) / 1e9
+BUDGET_WORK_SECONDS = 24 * 60 - 120
+budget_state = {"cleanup": False, "phase": "python-start"}
+receipt["budget"] = {"envelopeSeconds": 24 * 60, "reservedSeconds": 120, "phases": []}
+def remaining_budget():
+    reserve = 120 if budget_state["cleanup"] else 0
+    return BUDGET_START + BUDGET_WORK_SECONDS + reserve - time.monotonic()
+def budget(seconds, what):
+    left = remaining_budget()
+    if left <= 0:
+        raise Failed("provider-proof-budget: " + what + ": no work budget left (phase "
+                     + budget_state["phase"] + ")")
+    return min(seconds, left)
+def mark(phase):
+    budget_state["phase"] = phase
+    receipt["budget"]["phases"].append({"phase": phase,
+        "elapsedSeconds": round(time.monotonic() - BUDGET_START, 3),
+        "remainingWorkSeconds": round(remaining_budget(), 3)})
 expected = {P: set(), R: set()}
 
 class Failed(Exception):
@@ -106,14 +160,21 @@ def exception_record(error):
 def captured(*args, timeout=30, text=True, runner=None, journal=None,
              code="provider-phase-runner-unsupported", reason="command unavailable or timed out"):
     journal = command_journal if journal is None else journal
+    requested = timeout
     event = {"argv": [diagnostic_text(arg) for arg in args], "timeoutSeconds": timeout}
     journal.append(event)
+    if runner is None:
+        timeout = budget(timeout, "command " + diagnostic_text(" ".join(map(str, args[:4]))))
+        event["timeoutSeconds"] = timeout
+        event["budgetCapped"] = timeout < requested
     try:
         p = (subprocess.run if runner is None else runner)(
             args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=text, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired, UnicodeError) as error:
         event["exception"] = exception_record(error)
+        if isinstance(error, subprocess.TimeoutExpired) and timeout < requested:
+            code, reason = "provider-proof-budget", reason + " (timeout capped by remaining work budget)"
         raise Failed(code + ": " + reason + ": " + diagnostic_text(error)) from error
     event.update(returncode=p.returncode, stdout=diagnostic_text(p.stdout),
                  stderr=diagnostic_text(p.stderr))
@@ -215,12 +276,15 @@ def adb(*args, timeout=30):
 def shell(*args):
     return adb("shell", *args).strip()
 def poll(fn, code, reason, seconds=30):
-    end = time.monotonic() + seconds
+    capped = budget(seconds, "poll " + reason)
+    end = time.monotonic() + capped
     while True:
         result = fn()
         if result is not None and result is not False:
             return result
         if time.monotonic() >= end:
+            if capped < seconds:
+                fail("provider-proof-budget", reason + " (poll capped by remaining work budget)")
             fail(code, reason)
         time.sleep(0.25)
 
@@ -412,6 +476,7 @@ EQUIVALENCE_ERROR = "product-provider-equivalence-invalid"
 
 def source_equivalence(paths, manifest_paths):
     main = pathlib.Path("app/src/main/java/nl/atlas/gallery/featureshare")
+    paths = list(paths)
     for name in ("ShareDerivativeProvider", "ShareDerivativeStore"):
         candidates = {path for path in paths if path.name in (name + ".kt", name + ".java")}
         need(candidates == {main / (name + ".kt")}, EQUIVALENCE_ERROR,
@@ -523,15 +588,39 @@ def product_permission_controls():
 def select_product_variant(normal_manifest, normal_classes, ephemeral_digest, source_product, normal_apk):
     # Only the actual debug APK registration selects product mode; the fixture
     # capability and controls have already run. No product APK is installed yet.
-    args = ["gradle", "--init-script", str(pathlib.Path.cwd() / "scripts/ci/central-mirror.init.gradle"),
-            ":app:assembleShareProof", ":app:assembleRelease", ":app:assembleNonMinifiedRelease",
-            "--no-daemon", "--stacktrace"]
-    try:
-        # Gradle's complete output stays in the hosted CI job log.
-        subprocess.run(args, check=True, timeout=600,
-                       env={**os.environ, "ANDROID_USER_HOME": os.environ["SHARE_PROOF_ANDROID_HOME"]})
-    except (OSError, subprocess.SubprocessError) as error:
-        fail("provider-phases-missing", "shareProof build failed: " + str(error))
+    mark("product-variant-build")
+    init = ["--init-script", str(pathlib.Path.cwd() / "scripts/ci/central-mirror.init.gradle")]
+    gradle_env = {**os.environ, "ANDROID_USER_HOME": os.environ["SHARE_PROOF_ANDROID_HOME"]}
+    # The proof build type exists only with the explicit opt-in; ordinary
+    # variants are built without it, exactly as every other job builds them.
+    for args in (["gradle", *init, "-PatlasShareProof=true", ":app:assembleShareProof", "--no-daemon", "--stacktrace"],
+                 ["gradle", *init, ":app:assembleRelease", ":app:assembleNonMinifiedRelease", "--no-daemon", "--stacktrace"]):
+        limit = budget(600, "variant build")
+        try:
+            # Gradle's complete output stays in the hosted CI job log.
+            subprocess.run(args, check=True, timeout=limit, env=gradle_env)
+        except subprocess.TimeoutExpired as error:
+            fail("provider-proof-budget" if limit < 600 else "provider-phases-missing",
+                 "variant build timed out: " + " ".join(args) + ": " + str(error))
+        except (OSError, subprocess.SubprocessError) as error:
+            fail("provider-phases-missing", "variant build failed: " + " ".join(args) + ": " + str(error))
+    # Stable-owner build configuration, checked without any key: synthetic
+    # non-secret placeholders only make the Gradle script take its stable path.
+    stable_env = {**gradle_env, "ATLAS_STABLE_SIGNING_PATH": "/nonexistent/synthetic-placeholder.jks",
+                  "ATLAS_STABLE_SIGNING_STORE_PASSWORD": "synthetic-placeholder",
+                  "ATLAS_STABLE_SIGNING_KEY_ALIAS": "synthetic-placeholder",
+                  "ATLAS_STABLE_SIGNING_KEY_PASSWORD": "synthetic-placeholder"}
+    refused = captured("gradle", *init, "-PatlasShareProof=true", ":app:help", "--no-daemon", "-q",
+                       timeout=budget(300, "stable configuration check"), runner=lambda a, **k: subprocess.run(a, env=stable_env, **k))
+    need(refused.returncode != 0 and "shareProof refuses the stable development signing identity" in (refused.stdout + refused.stderr),
+         "product-signing-invalid", "stable signing configuration did not refuse shareProof")
+    ordinary = captured("gradle", *init, ":app:tasks", "--all", "--no-daemon", "-q",
+                        timeout=budget(300, "stable configuration check"), runner=lambda a, **k: subprocess.run(a, env=stable_env, **k))
+    need(ordinary.returncode == 0 and "assembleDebug" in ordinary.stdout
+         and "shareproof" not in ordinary.stdout.lower(),
+         "product-artifact-isolation-invalid", "stable-owner configuration exposes a shareProof task")
+    receipt["stableOwnerConfiguration"] = {"proofRefusedWithStableSigning": True,
+                                           "noProofTaskWithoutOptIn": True, "keyAccessed": False}
     apk = variant_apk("shareProof")
     verify_apk_signer(apk, ephemeral_digest)
     receipt["ephemeralSigning"]["shareProofMatches"] = True
@@ -557,7 +646,8 @@ def select_product_variant(normal_manifest, normal_classes, ephemeral_digest, so
     declarations = [node for node in root.findall("permission")
                     if node.get(NS+"name") == permission]
     need(permission == PRODUCT_PERMISSION and len(declarations) == 1
-         and declarations[0].get(NS+"protectionLevel") == "signature",
+         # apkanalyzer prints the compiled level as hex: 0x2 is exactly "signature".
+         and declarations[0].get(NS+"protectionLevel") in ("signature", "0x2"),
          "provider-phases-missing", "product control signature permission missing")
     need(not any(component_name(normal_manifest, node) == PRODUCT_CONTROL
                  for node in normal_manifest.findall(".//activity"))
@@ -672,13 +762,16 @@ def process(pkg, wanted_uid, site, expected_pid=None):
     # Only the post-kill absence poll may observe an old-PID same-UID
     # non-package teardown row as still present, never as absence.
     if ((site in ("post-kill-wait-absent", "cancel-post-kill-wait-absent") and pkg == P
-            or site == "product-post-kill-wait-absent" and pkg == PRODUCT) and expected_pid is not None
+            or site in ("product-post-kill-wait-absent", "product-cold-mime-wait-absent",
+                        "product-cancel-wait-absent") and pkg == PRODUCT) and expected_pid is not None
             and len(rows) == 1 and rows[0][0] == wanted_uid and rows[0][1] == expected_pid
             and rows[0][2] != pkg and not rows[0][2].startswith(pkg + ":")):
         observation["stage"] = "old-pid-teardown-present"
         receipt[{"post-kill-wait-absent": "postKillTeardownSamples",
                  "cancel-post-kill-wait-absent": "cancelPostKillTeardownSamples",
-                 "product-post-kill-wait-absent": "productPostKillTeardownSamples"}[site]] += 1
+                 "product-post-kill-wait-absent": "productPostKillTeardownSamples",
+                 "product-cold-mime-wait-absent": "productColdMimeTeardownSamples",
+                 "product-cancel-wait-absent": "productCancelTeardownSamples"}[site]] += 1
         return rows[0][1]
     need(len(rows) == 1 and rows[0][0] == wanted_uid and rows[0][2] == pkg,
          "provider-phase-runner-unsupported", "not a unique main process")
@@ -1260,6 +1353,7 @@ try:
     need(shell("getprop", "ro.kernel.qemu") == "1" and shell("getprop", "ro.build.version.sdk") == str(API),
          "provider-phase-runner-unsupported", "image/API mismatch")
     receipt["image"] = shell("getprop", "ro.build.fingerprint")
+    mark("fixture-prerequisite")
     receipt["bootId"] = shell("cat", "/proc/sys/kernel/random/boot_id")
     normal_apk = pathlib.Path("app/build/outputs/apk/debug/app-debug.apk")
     signing_controls()
@@ -1842,6 +1936,7 @@ try:
         "sameBoot": True}
     if product is not None:
         product_apk = select_product_variant(app_manifest, normal_classes, ephemeral_digest, source_product, normal_apk)
+        mark("product-preflight")
         # Fixture prerequisite finished. Use a fresh recipient installation so
         # fixture grants, records, owners and package identity cannot carry over.
         # Never uninstall an existing product package: only job-owned installs.
@@ -1878,6 +1973,41 @@ try:
         def witness_files():
             return {f for f in shell("run-as", R, "ls", "-1", "files").splitlines()
                     if f.endswith(".grant-witness")}
+        case_keys = {}
+        def product_expiry_witness(nonce, inv, uri):
+            # Witness (b): genuine elapsedRealtime samples bracketing the normal
+            # production publication and the committed persisted record read back
+            # by the production store. Kept out of the receipt: the case key.
+            name = nonce + "-" + inv + ".expiry"
+            listing = shell("run-as", PRODUCT, "ls", "-1", "files").splitlines()
+            need([f for f in listing if f.endswith(".expiry")] == [name],
+                 "provider-expiry-witness-invalid", "expiry witness missing or extra")
+            try:
+                value = json.loads(shell("run-as", PRODUCT, "cat", "files/" + name), object_pairs_hook=pairs)
+            except (ValueError, TypeError) as error:
+                fail("provider-expiry-witness-invalid", "JSON: " + diagnostic_text(error))
+            shell("run-as", PRODUCT, "rm", "files/" + name)
+            fields = {"elapsedBefore", "elapsedAfter", "published", "deadline", "bootCount", "caseKeySha256"}
+            need(isinstance(value, dict) and set(value) == fields
+                 and all(type(value[k]) is int for k in fields - {"caseKeySha256"}),
+                 "provider-expiry-witness-invalid", "expiry witness schema")
+            device_boot = shell("settings", "get", "global", "boot_count")
+            token = uri.rsplit("/", 1)[1]
+            key = hashlib.sha256(token.encode("ascii")).hexdigest()
+            need(0 <= value["elapsedBefore"] <= value["published"] <= value["elapsedAfter"],
+                 "provider-expiry-witness-invalid", "publication outside the monotonic elapsedRealtime bracket")
+            need(value["deadline"] - value["published"] == 86400000,
+                 "provider-expiry-witness-invalid", "persisted deadline is not publication + 86,400,000 ms")
+            need(device_boot.isdecimal() and int(device_boot) == value["bootCount"],
+                 "provider-expiry-witness-invalid", "persisted boot identity differs from device BOOT_COUNT "
+                 + repr(device_boot) + " vs " + repr(value["bootCount"]))
+            need(value["caseKeySha256"] == key,
+                 "provider-expiry-witness-invalid", "expiry witness belongs to another entry")
+            return {"caseKey": key, "evidence": {
+                "elapsedBracketMs": value["elapsedAfter"] - value["elapsedBefore"],
+                "publicationWithinBracket": True, "deadlineMinusPublicationMs": 86400000,
+                "persistedBootEqualsDeviceBootCount": True, "bootCount": value["bootCount"],
+                "publicationElapsedMs": value["published"]}}
         def start_product_grant(selector, receipt_key):
             inv = uuid.uuid4().hex
             rn, pn = slot(R, inv), slot(PRODUCT, inv)
@@ -1903,11 +2033,14 @@ try:
             del witness
             shell("run-as", R, "rm", "files/" + witness_name)
             need(not witness_files(), "duplicate-extra-result", "product witness cleanup")
+            expiry = product_expiry_witness(NONCE, inv, product_grant_entry(snapshot[0]))
             need(shell("cat", "/proc/sys/kernel/random/boot_id") == receipt["bootId"],
                  "provider-phase-runner-unsupported", "boot changed in product grant")
             receipt[receipt_key] = {"recipient": rr, "publisher": pp,
                 "exactReturnedUriMatchesFramework": True, "soleReadOnlyActivityOwner": True,
-                "privateWitnessRemoved": True, "sameBoot": True}
+                "privateWitnessRemoved": True, "sameBoot": True,
+                "productionExpiryWiring": expiry["evidence"]}
+            case_keys[receipt_key] = expiry["caseKey"]
             return rr, pp, snapshot
         rr, pp, snapshot = start_product_grant("product-grant", "productInitialGrant")
         first_product = rr
@@ -2035,7 +2168,29 @@ try:
         # No grant and the same foreground holder before and after the MIME calls.
         need(product_terminal_ready() == product_holder_record,
              "recipient-cached", "product pre-MIME terminal readiness changed")
+        # Cold provider for the ungranted MIME calls: one external kill of the
+        # background product process, so the first recipient getType reaches a
+        # freshly started provider (API29/33 framework mediation as SYSTEM_UID).
+        mark("product-cold-mime")
+        def product_mime_eligible():
+            need(process(PRODUCT, product_uid, "product-cold-mime-pre-kill", new_product_pid) == new_product_pid,
+                 "provider-phase-runner-unsupported", "product publisher changed before cold MIME kill")
+            state = readiness(new_product_pid, PRODUCT, product_uid, PRODUCT_PROVIDER)
+            return state if state["killEligible"] else None
+        poll(product_mime_eligible, "publisher-not-background", "product publisher not eligible for cold MIME", 20)
+        need(product_mime_eligible() is not None and product_terminal_ready() == product_holder_record,
+             "provider-phase-runner-unsupported", "product cold MIME kill readiness changed")
+        receipt["productColdMimeTeardownSamples"] = 0
+        shell("am", "kill", PRODUCT)  # verified job-owned synthetic proof APK only
+        poll(lambda: process(PRODUCT, product_uid, "product-cold-mime-wait-absent", new_product_pid) is None,
+             "provider-phase-runner-unsupported", "product publisher PID did not disappear before cold MIME", 15)
+        need(product_terminal_ready() == product_holder_record,
+             "recipient-cached", "product holder changed during cold MIME kill")
         mime_result, _ = product_command("ungranted-mime", grant_required=False)
+        cold_product_pid = process(PRODUCT, product_uid, "product-cold-mime-new-publisher")
+        need(cold_product_pid is not None and cold_product_pid != new_product_pid,
+             "provider-phase-runner-unsupported", "ungranted MIME did not start a fresh provider process")
+        new_product_pid = cold_product_pid
         need(product_terminal_ready() == product_holder_record
              and process(PRODUCT, product_uid, "product-mime-publisher", new_product_pid) == new_product_pid
              and shell("cat", "/proc/sys/kernel/random/boot_id") == receipt["bootId"],
@@ -2044,7 +2199,7 @@ try:
             "legacyLiveType": mime_result["mime"] if API <= 33 else None,
             "anonymousLiveNull": API >= 34, "alternativeAndMalformedNull": True,
             "sameHolderAndNoGrant": True, "recipientPid": mime_result["pid"],
-            "publisherPid": new_product_pid, "sameBoot": True,
+            "publisherPid": new_product_pid, "sameBoot": True, "coldProviderProcess": True,
             "providerBinderUidWitness": False}
         product_command("finish-holder")
         poll(lambda: no_grant() and product_holder_record not in shell("dumpsys", "activity", "activities"),
@@ -2096,11 +2251,225 @@ try:
             "grantCount": 1, "publisherPid": revoke_pid, "recipientPid": revoke_denied["pid"],
             "sameBoot": True}
         # Explicit revoke is not expiry or MIME mediation proof.
-        fail("provider-phases-missing", "product explicit revoke joined; other negative phases not implemented")
-    receipt["outcome"] = "record-integrity-probe-pass"
+
+        # Canceled and abandoned product stages: stage A and B (fixed synthetic
+        # bytes, never committed, never granted), cancel A, leave B abandoned in
+        # the process, external kill, then the recreated production store must
+        # have removed both with the committed set unchanged.
+        mark("product-canceled")
+        NONCE = uuid.uuid4().hex
+        def product_cancel_command(phase, selector=None):
+            inv = uuid.uuid4().hex
+            rn, pn = slot(R, inv), slot(PRODUCT, inv)
+            args = ("--es", "caseNonce", NONCE, "--es", "invocationId", inv, "--es", "phase", selector or phase)
+            if selector:
+                need("Error" not in shell("am", "start", "-n", R + "/.RecipientActivity", *args),
+                     "missing-result", "product cancel recipient start failed")
+            else:
+                need("Broadcast completed" in shell("am", "broadcast", "-a", R + ".COMMAND", "-p", R, *args),
+                     "missing-result", "product cancel command delivery failed")
+            rr = record(R, inv, phase, 2, rn)
+            pp = record(PRODUCT, inv, phase, 1, pn) if phase != "finish-canceled" else None
+            recipient_actor(rr, recipient_uid, "product-" + phase + "-recipient")
+            need(rr["released"] is True and rr["ownerFinished"] is False
+                 and all(rr[k] is None for k in ("mime", "length", "sha256"))
+                 and rr["exceptionClass"] == (None if phase == "finish-canceled" else "SecurityException"),
+                 "provider-phase-grant-lost", "product uncommitted query/read did not both deny")
+            if pp is not None:
+                need(pp["publisherUid"] == product_uid
+                     and process(PRODUCT, product_uid, "product-" + phase + "-publisher", pp["publisherPid"]) == pp["publisherPid"]
+                     and pp["verifiedCallerPackage"] == R and pp["grantIssuedCount"] == 0
+                     and pp["outcome"] == {"stage-uncommitted": "staged-uncommitted",
+                                           "cancel-uncommitted": "canceled-uncommitted",
+                                           "canceled-post-kill": "canceled-reconstructed"}[phase],
+                     "actor-mismatch", "product cancel publisher identity, outcome or count")
+            need(files(PRODUCT) == expected[PRODUCT] and files(R) == expected[R] and no_grant(),
+                 "duplicate-extra-result", "unexpected product cancel record or grant")
+            return rr, pp
+        staged, stage_pub = product_cancel_command("stage-uncommitted", "product-stage-uncommitted")
+        canceled, cancel_pub = product_cancel_command("cancel-uncommitted")
+        same_owner(staged, canceled)
+        cancel_pid = cancel_pub["publisherPid"]
+        need(stage_pub["publisherPid"] == cancel_pid, "actor-mismatch", "product cancel changed publisher")
+        def product_cancel_eligible():
+            need(process(PRODUCT, product_uid, "product-cancel-pre-kill", cancel_pid) == cancel_pid
+                 and process(R, recipient_uid, "product-cancel-pre-kill-recipient", staged["pid"]) == staged["pid"],
+                 "provider-phase-runner-unsupported", "product cancel identity changed before kill")
+            state = readiness(cancel_pid, PRODUCT, product_uid, PRODUCT_PROVIDER)
+            return state if state["killEligible"] else None
+        poll(product_cancel_eligible, "publisher-not-background", "product cancel publisher not eligible", 20)
+        cancel_ready = product_cancel_eligible()
+        need(cancel_ready is not None, "provider-phase-runner-unsupported", "product cancel kill readiness changed")
+        receipt["productCancelTeardownSamples"] = 0
+        shell("am", "kill", PRODUCT)  # verified job-owned synthetic proof APK only
+        poll(lambda: process(PRODUCT, product_uid, "product-cancel-wait-absent", cancel_pid) is None,
+             "provider-phase-runner-unsupported", "product cancel publisher PID did not disappear", 15)
+        need(process(R, recipient_uid, "product-cancel-post-kill-recipient", staged["pid"]) == staged["pid"],
+             "recipient-died-with-provider", "product cancel recipient changed")
+        rebuilt, rebuilt_pub = product_cancel_command("canceled-post-kill")
+        same_owner(staged, rebuilt)
+        need(rebuilt_pub["publisherPid"] != cancel_pid
+             and shell("cat", "/proc/sys/kernel/random/boot_id") == receipt["bootId"],
+             "provider-phase-runner-unsupported", "product cancel not reconstructed in a new same-boot process")
+        finished, _ = product_cancel_command("finish-canceled")
+        same_owner(staged, finished)
+        poll(lambda: no_grant() and not re.search(re.escape(R + "/.RecipientActivity") + r"[^\n]*\bt"
+                                                  + str(staged["taskId"]) + r"\b",
+                                                  shell("dumpsys", "activity", "activities")) or None,
+             "recipient-grant-owner-lost", "product canceled owner or grant remained", 15)
+        receipt["productCanceledAndAbandoned"] = {**cancel_ready, "stagesNeverResolvable": True,
+            "canceledStageRemoved": True, "abandonedStageRemovedAfterRecreation": True,
+            "committedSetUnchanged": True, "grantCount": 0, "queryReadDenied": True,
+            "oldPublisherPid": cancel_pid, "newPublisherPid": rebuilt_pub["publisherPid"], "sameBoot": True}
+
+        # Witness (c): real reboot invalidation of a granted entry. The same
+        # installed recipient keeps only this case's received URI privately.
+        mark("product-reboot-grant")
+        NONCE = uuid.uuid4().hex
+        reboot_owner, reboot_pub, snapshot = start_product_grant("product-reboot-grant", "productRebootInitialGrant")
+        case_key = case_keys["productRebootInitialGrant"]
+        committed_dir = "cache/atlas-share-v1/committed"
+        def committed_names():
+            return set(shell("run-as", PRODUCT, "ls", "-1", committed_dir).split())
+        need({case_key + ".rec", case_key + ".bin", case_key + ".tok"} <= committed_names(),
+             "provider-reboot-invalid", "reboot case entry not committed before reboot")
+        need(shell("run-as", R, "ls", "-1", "files").split().count("reboot-" + NONCE + ".retained") == 1,
+             "provider-reboot-invalid", "recipient reboot retention missing")
+        def package_identity(pkg):
+            dump = shell("dumpsys", "package", pkg)
+            # PackageSignatures{<object id> ...} carries a per-boot Java object
+            # identity (observed on API29); compare the signer digests, not it.
+            lines = [re.sub(r"PackageSignatures\{[0-9a-f]+ ", "PackageSignatures{", l.strip())
+                     for l in dump.splitlines()
+                     if re.match(r"\s*(codePath|firstInstallTime|lastUpdateTime|signatures|versionCode|userId|appId)=", l)]
+            need(len(lines) >= 4, "provider-reboot-invalid", "package identity unreadable for " + pkg)
+            return (uid(pkg), shell("pm", "path", pkg), tuple(lines))
+        identities = {pkg: package_identity(pkg) for pkg in (R, PRODUCT)}
+        boot_count = shell("settings", "get", "global", "boot_count")
+        need(boot_count.isdecimal(), "provider-reboot-invalid", "boot_count unreadable: " + repr(boot_count))
+        receipt["productRebootGrantPositive"] = {"grantedQueryReadMime": True, "oneRealGrant": True,
+                                                 "entryCommitted": True, "bootCount": int(boot_count)}
+        mark("product-reboot")
+        adb("reboot", timeout=60)
+        run("adb", "-s", serial, "wait-for-device", timeout=240)
+        poll(lambda: shell("getprop", "sys.boot_completed") == "1" or None,
+             "provider-reboot-invalid", "sys.boot_completed not observed after reboot", 300)
+        poll(lambda: "package:" + R in shell("pm", "list", "packages") or None,
+             "provider-reboot-invalid", "package manager not ready after reboot", 60)
+        # API 35 after a cold reboot accepted `am start` before the credential-
+        # encrypted user storage and the launcher were up, and the probe activity
+        # never ran (run 47475830902). Wait for the unlocked user and a resumed
+        # top activity before starting the probe.
+        poll(lambda: shell("getprop", "sys.user.0.ce_available") == "true" or None,
+             "provider-reboot-invalid", "user 0 credential storage not available after reboot", 120)
+        shell("wm", "dismiss-keyguard")
+        shell("input", "keyevent", "82")
+        poll(lambda: re.search(r"(?m)^\s*(topResumedActivity|mResumedActivity|ResumedActivity):?\s*[=:]?\s*ActivityRecord",
+                               shell("dumpsys", "activity", "activities")) or None,
+             "provider-reboot-invalid", "no resumed activity after reboot", 120)
+        # API 35 run 47494916229: SystemUI applied its theme overlay ~5 s after the
+        # probe started (ThemeOverlayController ready -> global config change
+        # 0x80000000, assets paths), which relaunched every activity, so the
+        # recipient lost its probe state and wrote no record. Wait for that
+        # one-time post-boot overlay before starting the probe (API 31+).
+        # A readiness wait, not a check: if the line never appears (other
+        # images log differently) the probe proceeds and the wait is recorded.
+        if API >= 31:
+            waited_until = time.monotonic() + budget(90, "post-boot theme overlay")
+            theme_ready = False
+            while time.monotonic() < waited_until:
+                if "ready with user 0" in shell("logcat", "-d", "-b", "main,system", "-s", "ThemeOverlayController:D"):
+                    theme_ready = True
+                    break
+                time.sleep(2)
+            receipt["postBootThemeOverlayReady"] = theme_ready
+            if theme_ready:
+                time.sleep(3)
+        devices = [l.split()[0] for l in run("adb", "devices").splitlines()[1:] if l.strip().endswith("device")]
+        need(devices == [serial], "provider-reboot-invalid", "not the same single emulator after reboot: " + repr(devices))
+        new_boot_id = shell("cat", "/proc/sys/kernel/random/boot_id")
+        new_boot_count = shell("settings", "get", "global", "boot_count")
+        need(new_boot_id != receipt["bootId"] and new_boot_count.isdecimal() and int(new_boot_count) > int(boot_count),
+             "provider-reboot-invalid", "boot identity did not change: count " + repr(boot_count) + " -> " + repr(new_boot_count))
+        need({pkg: package_identity(pkg) for pkg in (R, PRODUCT)} == identities,
+             "provider-reboot-invalid", "package installation, signature or UID changed across reboot")
+        # Any process now is necessarily new (boot identity changed). The recipient
+        # has no boot receiver and must be absent; ATLAS may legitimately be
+        # started by its own boot-time components, which runs provider cleanup.
+        need(process(R, recipient_uid, "product-reboot-recipient-absent") is None,
+             "provider-reboot-invalid", "recipient process present before probe")
+        product_started_at_boot = process(PRODUCT, product_uid, "product-reboot-publisher-before-probe") is not None
+        need(no_grant(), "provider-reboot-invalid", "grant present after reboot before probe")
+        entry_before_probe = {case_key + ".rec", case_key + ".bin"} <= committed_names()
+        mark("product-reboot-probe")
+        inv = uuid.uuid4().hex
+        rn, pn = slot(R, inv), slot(PRODUCT, inv)
+        started = shell("am", "start", "-W", "-n", R + "/.RecipientActivity", "--es", "caseNonce", NONCE,
+                        "--es", "invocationId", inv, "--es", "phase", "product-reboot-probe")
+        need("Error" not in started, "missing-result", "reboot probe recipient start failed: " + started)
+        try:
+            probe = record(R, inv, "reboot-probe", 2, rn, seconds=60)
+            probe_pub = record(PRODUCT, inv, "reboot-probe", 1, pn, seconds=60)
+        except Failed:
+            # Raw post-reboot state into the command journal (failure-diagnostics.json).
+            for diag in (("dumpsys", "activity", "activities"), ("dumpsys", "window", "windows"),
+                         ("dumpsys", "window", "policy"), ("ps", "-A", "-o", "USER,PID,NAME"),
+                         ("logcat", "-d", "-v", "threadtime", "-t", "3000")):
+                try:
+                    shell(*diag)
+                except Failed:
+                    pass
+            raise
+        recipient_actor(probe, recipient_uid, "product-reboot-probe-recipient")
+        need(probe["exceptionClass"] == "SecurityException"
+             and all(probe[k] is None for k in ("mime", "length", "sha256")),
+             "provider-reboot-invalid", "post-reboot grant, MIME, query or read not denied: "
+             + repr(probe["exceptionClass"]))
+        need(probe_pub["publisherUid"] == product_uid and probe_pub["verifiedCallerPackage"] == R
+             and probe_pub["outcome"] == "reboot-invalidated" and probe_pub["grantIssuedCount"] == 1,
+             "provider-reboot-invalid", "provider cleanup witness: " + repr(probe_pub["outcome"]))
+        need(no_grant(), "provider-reboot-invalid", "grant present after reboot probe")
+        need(not ({case_key + ".rec", case_key + ".bin", case_key + ".tok"} & committed_names()),
+             "provider-reboot-invalid", "invalidated derivative or record remained")
+        poll(lambda: not any(f.endswith(".retained") for f in shell("run-as", R, "ls", "-1", "files").split()) or None,
+             "provider-reboot-invalid", "recipient reboot retention not deleted", 15)
+        need(files(PRODUCT) == expected[PRODUCT] and files(R) == expected[R],
+             "duplicate-extra-result", "unexpected reboot probe record")
+        receipt["productRebootInvalidation"] = {"realReboot": True, "sameEmulator": True,
+            "bootIdChanged": True, "bootCountBefore": int(boot_count), "bootCountAfter": int(new_boot_count),
+            "samePackagesSignaturesUids": True, "newProcesses": True, "noReinstallRevokeOrRegrant": True,
+            "grantAbsentBeforeAndAfterProbe": True, "queryReadDenied": True, "mimeNull": True,
+            "legacyMediation": API <= 33, "providerCleanupRemovedCaseEntry": True,
+            "recipientRetentionDeleted": True, "recipientPid": probe["pid"],
+            "productProcessStartedAtBoot": product_started_at_boot,
+            "entryPresentAfterBootBeforeProbe": entry_before_probe,
+            "publisherPid": probe_pub["publisherPid"]}
+        receipt["bootIdAfterReboot"] = new_boot_id
+        mark("product-complete")
+        receipt["expiryProofBoundary"] = ("JVM boundary tests of ShareDerivativeStore plus on-device production "
+            "clock/record wiring (deadline = publication + 86,400,000 ms, boot = BOOT_COUNT) plus real reboot "
+            "invalidation. Real on-device passage of 24 hours is not exercised.")
+        receipt["completeHarness"] = True
+        receipt["outcome"] = "product-provider-proof-pass"
+    else:
+        receipt["outcome"] = "record-integrity-probe-pass"
 except Exception as e:
     record_failure(receipt, e)
+    # Raw app-side records into the command journal: proof-control failures and
+    # the provider/store failure log (tag AtlasShare), plus recent logcat.
+    if serial is not None:
+        for diag in (("run-as", PRODUCT, "cat", "files/proof-control-failures.log"),
+                     ("logcat", "-d", "-v", "threadtime", "-s", "AtlasShare:V", "AtlasShareProof:V"),
+                     ("logcat", "-d", "-v", "threadtime", "-t", "3000")):
+            try:
+                shell(*diag)
+            except Exception:
+                pass
 finally:
+    if receipt["outcome"] == "failed":
+        receipt["budget"]["failedPhase"] = budget_state["phase"]
+    mark("cleanup")
+    budget_state["cleanup"] = True
     for pkg in reversed(installed):
         try:
             need("Success" in adb("uninstall", pkg, timeout=60),
@@ -2115,9 +2484,11 @@ finally:
                                                "primaryFailure": receipt.get("primaryFailure"),
                                                "cleanupFailures": receipt.get("cleanupFailures", [])},
                                               indent=2) + "\n")
+    receipt["budget"]["totalElapsedSeconds"] = round(time.monotonic() - BUDGET_START, 3)
+    receipt["budget"]["remainingWorkSeconds"] = round(BUDGET_START + BUDGET_WORK_SECONDS - time.monotonic(), 3)
     EVIDENCE.write_text(json.dumps(receipt, indent=2) + "\n")
 print("share-provider capability probe:", receipt["outcome"])
-if receipt["outcome"] != "record-integrity-probe-pass":
+if receipt["outcome"] not in ("record-integrity-probe-pass", "product-provider-proof-pass"):
     print("share-provider process diagnostics:", json.dumps({
         key: receipt.get(key) for key in ("lastProcessObservation", "lastPostKillProcessObservation",
                                           "postKillTeardownSamples", "postKillAbsenceObserved")

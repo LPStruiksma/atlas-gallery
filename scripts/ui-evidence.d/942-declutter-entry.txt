@@ -1,0 +1,12 @@
+# TIDY-1B (#942) source-ordered Declutter entries (DeclutterSourceEntryEvidenceTest, DeclutterSourceEntryJourneyTest).
+# Resume landing light/dark/200%: one14c-1900-resumable-* (ONE-14C #1900 replaced the bottom sheet).
+declutter-942-month-header-light
+declutter-942-month-header-dark
+declutter-942-month-header-large
+declutter-942-month-entry-light
+declutter-942-month-deck-light
+declutter-942-month-resume-light
+declutter-942-search-entry-light
+declutter-942-search-deck-light
+declutter-942-dna-entry-light
+declutter-942-dna-deck-light
