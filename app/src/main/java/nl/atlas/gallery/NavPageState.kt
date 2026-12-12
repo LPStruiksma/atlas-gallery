@@ -29,6 +29,8 @@ import nl.atlas.gallery.featuresearch.visual.FindSimilarStep
  */
 internal data class NavPageState(
     val tab: Int = 0,
+    /** Ephemeral identity for search restoration, never serialized to Android saved state. */
+    val scopedSearchKey: Any = Any(),
     val collectionsLandingOpen: Boolean = false,
     val settingsOpen: Boolean = false,
     val statusOpen: Boolean = false,

@@ -44,7 +44,8 @@ assert.match(main, /overviewSearch\.entry\(currentOverviewEntry, searchGrant\)/)
 assert.match(main, /LaunchedEffect\(searchGrant\) \{ overviewSearch\.onGrant\(searchGrant\) \}/);
 assert.doesNotMatch(main, /LaunchedEffect\(overviewRoute, searchGrant\)/);
 assert.match(people, /val searchState = rememberPeopleScopedSearch\(currentPermissionEpoch\)/);
-assert.match(store, /IdentityHashMap<GalleryRoute, ScopedSearchEntryState>/);
+assert.match(store, /HashMap<Any, ScopedSearchEntryState>/);
+assert.match(store, /route\.scopedSearchKey/);
 assert.match(store, /fun onGrant\(grant: String\?\)/);
 assert.match(navigation, /fun encode\(\): List<String> = listOf\(/);
 assert.doesNotMatch(navigation, /overviewQuery|scopedChips|searchText/);

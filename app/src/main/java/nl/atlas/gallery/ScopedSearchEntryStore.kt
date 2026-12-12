@@ -2,8 +2,6 @@ package nl.atlas.gallery
 
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
-import java.util.IdentityHashMap
-import nl.atlas.gallery.featuredesign.GalleryRoute
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.LocalSearchFacets
 
@@ -21,7 +19,7 @@ internal class ScopedSearchEntryState(
  * The store is grant-scoped and in-memory only, with no Bundle serialization.
  */
 internal class ScopedSearchEntryStore {
-    private val entries = IdentityHashMap<GalleryRoute, ScopedSearchEntryState>()
+    private val entries = HashMap<Any, ScopedSearchEntryState>()
     private var grantKey: String? = null
 
     fun onGrant(grant: String?) {
@@ -31,10 +29,10 @@ internal class ScopedSearchEntryStore {
         }
     }
 
-    fun entry(route: GalleryRoute, grant: String?): ScopedSearchEntryState {
+    fun entry(route: NavPageState, grant: String?): ScopedSearchEntryState {
         onGrant(grant)
-        return entries.getOrPut(route) {
-            ScopedSearchEntryState(if (route.pageState.tab == 3)
+        return entries.getOrPut(route.scopedSearchKey) {
+            ScopedSearchEntryState(if (route.tab == 3)
                 AtlasSearchScope.LIBRARY else AtlasSearchScope.THIS_SCREEN)
         }
     }

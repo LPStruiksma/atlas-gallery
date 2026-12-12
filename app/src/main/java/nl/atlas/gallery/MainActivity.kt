@@ -2516,7 +2516,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // Route-specific state survives Back and Activity recreation in the
     // retained ViewModel only: private query/chip fields never enter a Bundle.
     val overviewSearch = vm.scopedSearch
-    val currentOverviewEntry = vm.navView.value.current
+    val currentOverviewEntry = vm.navView.value.state
     val overviewRouteSearch = overviewSearch.entry(currentOverviewEntry, searchGrant)
     var overviewQuery by overviewRouteSearch.query
     var overviewScope by overviewRouteSearch.scope
