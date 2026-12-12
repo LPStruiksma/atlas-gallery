@@ -36,6 +36,7 @@ import nl.atlas.gallery.featureaiedit.prompt.PromptImproveInput
 import nl.atlas.gallery.featureaiedit.prompt.PromptImproveResult
 import nl.atlas.gallery.featureaiedit.prompt.PromptImprover
 import nl.atlas.gallery.featureaiedit.settings.ProviderKind
+import nl.atlas.gallery.featureaiedit.provider.hosted.fal.FalCatalog
 import nl.atlas.gallery.featureaiedit.provider.Admission
 import nl.atlas.gallery.featureaiedit.provider.CostDisclosure
 import nl.atlas.gallery.featureaiedit.provider.EditJob
@@ -363,7 +364,9 @@ internal class AiEditViewModel(private val handle: SavedStateHandle) : ViewModel
 
     private fun providerFor(p: ProviderProfile, e: AiEditEnvironment, loader: AndroidSourceImageLoader): ImageEditProvider? =
         AiEditServices.create(p, e.registry, HostedInputs(
-            apiKey = { e.vault.get(p.id) }, images = loader, outputDirectory = e.store.resultsDirectory()))
+            apiKey = { e.vault.get(p.id) }, images = loader, outputDirectory = e.store.resultsDirectory(),
+            falCatalog = FalCatalog(File(e.store.resultsDirectory().parentFile ?: e.store.resultsDirectory(), "fal-catalog"),
+                key = { e.vault.get(p.id) }, diagnostics = { Log.w("AiEditViewModel", it) })))
 
     /**
      * The one photo the next request may read: the chosen result's private file when refining
