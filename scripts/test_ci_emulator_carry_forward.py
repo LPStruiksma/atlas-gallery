@@ -285,6 +285,22 @@ class CarryForwardTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "declares no class"):
             classes_in_source(source, "StringOnly.kt")
 
+    def test_changed_source_line_comment_ends_at_newline(self):
+        # The masker must recognize real line endings, not literal backslash-n.
+        source = "package nl.atlas.gallery\n// example\nclass RealTest {}\n"
+        self.assertEqual(classes_in_source(source, "RealTest.kt"),
+                         {"nl.atlas.gallery.RealTest"})
+
+    def test_changed_source_escaped_quote_does_not_end_string(self):
+        # The escaped quote is still in the string; a class-like line after
+        # it must not be interpreted as executable Kotlin source.
+        source = (
+            'package nl.atlas.gallery\n'
+            'val sample = "escaped \\"\nclass PhantomTest {}"\n'
+        )
+        with self.assertRaisesRegex(ValueError, "declares no class"):
+            classes_in_source(source, "Quoted.kt")
+
     def test_changed_source_recognizes_line_and_block_comments(self):
         # The comment skipper must distinguish real declarations from commented
         # ones; a literal backslash in the regex would miss both forms.
