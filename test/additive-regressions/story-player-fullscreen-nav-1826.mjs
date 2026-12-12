@@ -9,7 +9,7 @@ const scaffold = source.slice(source.indexOf('    Scaffold(\n'), source.indexOf(
 
 test('only active Story playback hides ordinary slab navigation while retaining the selection branch', () => {
   assert.ok(scaffold.startsWith('    Scaffold(\n'), 'read the real host Scaffold');
-  assert.match(scaffold, /bottomBar = \{(?:\s|\/\/[^\n]*\n)*if \(!settingsOpen && !statusOpen && !\(tab == 1 && storiesOpen && storyPlayback\.resolvedOrNull\(storyDeck, storyTokens\?\.grantEpoch, storyTokens\?\.catalogRevision\) != null\)\) \{/,
+  assert.match(scaffold, /bottomBar = \{(?:\s|\/\/[^\n]*\n)*if \(!settingsOpen && !statusOpen &&\s*!\(tab == 1 && storiesOpen &&\s*storyPlayback\.resolvedOrNull\(storyDeck,\s*storyTokens\?\.grantEpoch, storyTokens\?\.catalogRevision\) != null\)\) \{/,
     'Only a live Story player (not its grid or after close) hides the Scaffold bottomBar');
   assert.match(scaffold, /if \(photosSelection != null\) \{/,
     'the existing selection bar remains available outside Stories');
