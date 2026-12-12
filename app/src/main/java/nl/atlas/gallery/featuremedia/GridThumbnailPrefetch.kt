@@ -124,6 +124,8 @@ internal fun GridThumbnailPrefetch(
                 // A fast-scroll handle drag jumps far each frame, so the rows
                 // next to the current screen are never shown: warming them
                 // would only take the read threads from the visible tiles.
+                // A scrub jump invalidates speculative neighbours, not the
+                // visible range. Continue eligible micro warming after the jump.
                 val slots = if (scrubbingNow) IntArray(0) else ThumbnailPrefetchPlan.slots(
                     window.first, window.last, window.count, columns, direction, rowsPerSecond)
                 val sharpLimit = if (scrub) 0 else ThumbnailPrefetchPlan.IDLE_ROWS_AHEAD * columns
