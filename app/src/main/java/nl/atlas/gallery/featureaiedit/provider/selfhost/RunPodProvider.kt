@@ -152,7 +152,7 @@ class RunPodProvider(
             val reply = transport.execute(config,
                 EditHttpRequest(EditHttpMethod.GET, "status/$remoteId"),
                 EditHttpAuth.Bearer(key), ctx.cancellation, downloadTo = scratch,
-                maxReplyBytes = 48_000_000)
+                maxReplyBytes = EditHttpTransport.MAX_REPLY_CEILING)
             val root = when (reply) {
                 EditHttpResult.Cancelled -> { scratch.delete(); return EditOutcome.Cancelled }
                 is EditHttpResult.Failed -> {
