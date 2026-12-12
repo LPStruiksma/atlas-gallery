@@ -131,16 +131,19 @@ data class PersonGroupChange(
      * the newer value is safer than resurrecting an obsolete membership.
      * Other people's independently updated memberships are left untouched.
      */
-    fun undo(current: PersonGroupState): PersonGroupState {
+    fun undo(
+        current: PersonGroupState,
+        currentAuthorizedPersonKeys: Set<String> = emptySet()
+    ): PersonGroupState {
         // Absence after removing the last label is indistinguishable from a
         // later committed deletion in the value-only state. If the person was
         // absent immediately after this edit, restoring previous membership
         // requires the host to confirm the identity still exists.
-        if (after.members[personKey] == null) return current
+        if (after.members[personKey] == null && personKey !in currentAuthorizedPersonKeys) return current
         // A later merge or delete may have removed the entry. In that case an
         // earlier edit token must not restore a person that no longer exists.
-        // Removing the final label intentionally drops this entry. That exact
-        // after-state is still undoable; a later edit or lifecycle change is not.
+        // Removing the final label intentionally drops this entry. Its Undo
+        // requires a current roster check; an old token alone is insufficient.
         if (current.members[personKey] != after.members[personKey]) return current
         return current.copy(members = if (previous == null) current.members - personKey
             else current.members + (personKey to previous))
