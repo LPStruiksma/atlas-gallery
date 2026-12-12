@@ -326,6 +326,7 @@ fun PeopleHomeScreen(
             actions = {
                 AtlasSearch(query = searchText, onQueryChange = { searchText = it },
                     historyScope = SearchHistoryScope.PEOPLE,
+                    isSearchActive = searchText.isNotBlank() || scopedChips.hasScopedChips(),
                     onClosed = { scopedChips = LocalSearchFacets() },
                     suggestionsTool = {
                         if (scopedChips.hasScopedChips() || albumSuggestions.isNotEmpty()) {
