@@ -57,7 +57,12 @@ test('one host lives in the Scaffold snackbar slot, above whichever bar is shown
   // HIDE-1 (#585) adds the one Undo-carrying result beside it, in a Column; the
   // selection host itself stays Undo-free and unique.
   assert.match(main, /snackbarHost = \{\s*Column \{\s*SelectionResultSnackbarHost\(selectionResults,\s*onRetryLocation = \{ retryLocationChoice = true \}\)\s*HiddenUndoSnackbarHost\(hiddenResults\)\s*\}\s*\}/);
-  assert.equal(main.match(/SelectionResultSnackbarHost\(/g).length, 1);
+  // PERSON-FEEDBACK (#1649): the one other host is the Details-layer person
+  // line, drawn over the viewer where this Scaffold slot cannot be seen; it
+  // has its own message state, so no result ever shows in both.
+  assert.equal(main.match(/SelectionResultSnackbarHost\(selectionResults/g).length, 1);
+  assert.equal(main.match(/SelectionResultSnackbarHost\(/g).length, 2);
+  assert.match(main, /SelectionResultSnackbarHost\(detailsPersonResults,/);
   assert.equal(main.match(/rememberSaveable\(saver = SelectionResultMessages\.Saver\) \{ SelectionResultMessages\(\) \}/g).length, 1);
 });
 
