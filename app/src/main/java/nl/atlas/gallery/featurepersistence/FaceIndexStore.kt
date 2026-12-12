@@ -2847,13 +2847,14 @@ class FaceIndexStore(
             // MERGE-2 snapshots only changed source and survivor manual
             // portraits, including source geometry, before reconciliation.
             // Other people's portrait selections must not be replayed by Undo.
-            val previousNames = personNames(db).keys.mapTo(HashSet()) { it.value }
+            val priorNames = personNames(db)
+            val previousNames = priorNames.keys.mapTo(HashSet()) { it.value }
             val changedPeople = (old.confirmed.keys + newRows.confirmed.keys)
                 .filter { old.confirmed[it] != newRows.confirmed[it] }
                 .flatMap { listOfNotNull(old.confirmed[it], newRows.confirmed[it]) }
                 .toSet() + (previousNames - nameRows.keys) + (nameRows.keys - previousNames) +
                 nameRows.keys.filter { previousNames.contains(it) &&
-                    personNames(db)[PersonKey(it)] != nameRows[it] }
+                    priorNames[PersonKey(it)] != nameRows[it] }
             val oldCovers = if (pendingUndo?.operation == "MergeGroups")
                 manualCoverRows(db).filterKeys { it in changedPeople } else emptyMap()
             val inverseCovers = if (requiredUndoId != null)
