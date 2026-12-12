@@ -75,7 +75,7 @@ internal class LazyStoreAdmission<T>(
 }
 
 /** Private read/write copy of V4's EXPORTED CONFIRMED labels; V4 database remains untouched. */
-class PeopleRepository(private val storageContext: Context) {
+class PeopleRepository(private val storageContext: Context) : java.io.Closeable {
     private val store = LazyStoreAdmission {
         PeopleStore(storageContext).also { it.writableDatabase }
     }
@@ -108,6 +108,11 @@ class PeopleRepository(private val storageContext: Context) {
         override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             throw SQLiteException("People database is newer than ATLAS; downgrade refused, data preserved")
         }
+    }
+
+    /** Closes the database only if it was ever opened; never starts a lazy open just to close. */
+    override fun close() {
+        store.getIfStarted()?.close()
     }
 
     internal val writableDatabase: SQLiteDatabase get() = store.get().writableDatabase
