@@ -42,6 +42,9 @@ internal class SpeedTestReportStore private constructor(private val directory: F
 
     @Synchronized fun read(): Saved? {
         if (!target.exists()) return null
+        if (!target.isFile) {
+            throw IOException("Completed speed-test report path is not a regular file: ${target.absolutePath}")
+        }
         val content = target.readText(StandardCharsets.UTF_8)
         val separator = content.indexOf('\n')
         if (separator <= 0) throw IOException("Completed speed-test report has no timestamp")
