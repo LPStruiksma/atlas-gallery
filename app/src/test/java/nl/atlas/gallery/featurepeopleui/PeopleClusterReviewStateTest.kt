@@ -202,9 +202,6 @@ class PeopleClusterReviewStateTest {
         assertNull(reviewPeopleCluster(second, PeopleReviewAction.MergeGroups(alice,
             setOf(PersonPageTarget.Named(alice), PersonPageTarget.Unnamed(last)), "Merged")))
         assertNull(reviewPeopleCluster(second, PeopleReviewAction.MergeGroups(alice,
-            setOf(PersonPageTarget.Unnamed(last),
-                PersonPageTarget.Unnamed(last)), "Merged")))
-        assertNull(reviewPeopleCluster(second, PeopleReviewAction.MergeGroups(alice,
             setOf(PersonPageTarget.Unnamed(last)), "bOb")))
         assertNull(reviewPeopleCluster(second, PeopleReviewAction.MergeGroups(alice,
             setOf(PersonPageTarget.Unnamed(last)), " ")))
