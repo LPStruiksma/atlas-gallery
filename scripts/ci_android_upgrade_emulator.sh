@@ -1252,7 +1252,7 @@ fi
 # The suite failure remains blocking; it must not suppress the independent
 # saved-task and avatar lifecycle acceptance below.
 # The first Gradle result is retained; shard 0 exits after the PRIV-3 lifecycle evidence below, other shards exit now.
-if [[ "$SHARD_INDEX" != "0" && "$connected_status" != "0" ]]; then exit "$connected_status"; fi
+if [[ "$connected_status" != "0" && "$SHARD_INDEX" != "0" ]]; then exit "$connected_status"; fi
 if [[ "$isolated_1040_status" != "0" ]]; then echo "::error::#1040 isolated heavy native tests failed (exit $isolated_1040_status); results in app/build/outputs/androidTest-results/connected-isolated-1040"; exit "$isolated_1040_status"; fi
 if [[ "$probe_status" != "0" ]]; then exit "$probe_status"; fi
 # #1051: positive evidence that the platform frame reporter stalled, from the
