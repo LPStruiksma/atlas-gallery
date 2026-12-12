@@ -26,7 +26,7 @@ class SpeedTestSessionTest {
             gate.await()
             "report"
         })
-        assertEquals("Step 1 of 2 · Library", SpeedTestSession.state.value.progress)
+        assertEquals("Running step 1 of 2: Library", SpeedTestSession.state.value.progress)
         screenScope.cancel() // leave Settings
         gate.complete(Unit)
         assertFalse(SpeedTestSession.state.value.running)
@@ -54,6 +54,8 @@ class SpeedTestSessionTest {
         gate.complete(Unit)
         assertTrue(sawStop)
         assertEquals("partial", SpeedTestSession.state.value.report)
+        assertEquals("Speed test stopped", SpeedTestSession.state.value.progress)
+        assertNull(SpeedTestSession.state.value.completedAtMs)
 
         SpeedTestSession.start(appScope) { _, _ -> throw IllegalStateException("People scope unavailable") }
         assertEquals("IllegalStateException: People scope unavailable", SpeedTestSession.state.value.failed)

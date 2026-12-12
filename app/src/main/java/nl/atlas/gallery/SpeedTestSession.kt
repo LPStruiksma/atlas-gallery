@@ -1,5 +1,6 @@
 package nl.atlas.gallery
 
+import android.content.Context
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -17,15 +18,16 @@ import kotlinx.coroutines.launch
  * `remember` state: leaving Settings cancelled the job and returning showed
  * the idle row again (owner report 2026-12-09).
  *
- * Scope is the app process: a run still ends if Android kills the process.
- * The last report is kept in memory for the same lifetime.
+ * Scope is the app process: Android can still stop a run when the process dies.
+ * A completed report is also stored app-privately for the next launch.
  */
 internal object SpeedTestSession {
     data class State(
         val running: Boolean = false,
         val progress: String? = null,
         val report: String? = null,
-        val failed: String? = null
+        val failed: String? = null,
+        val completedAtMs: Long? = null
     )
 
     private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
@@ -33,6 +35,23 @@ internal object SpeedTestSession {
     private var job: Job? = null
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
+    @Volatile private var reportStore: SpeedTestReportStore? = null
+
+    /** App startup and Settings both may call this; reloading never starts a test. */
+    fun install(context: Context) {
+        reportStore = SpeedTestReportStore(context.applicationContext)
+        if (job?.isActive != true) {
+            try {
+                reportStore?.read()?.let { saved ->
+                    _state.value = State(report = saved.report, completedAtMs = saved.completedAtMs)
+                }
+            } catch (failure: Exception) {
+                // A corrupt saved report cannot prevent Atlas startup. Preserve the full reason.
+                android.util.Log.e("ATLAS_SPEED", "Saved speed-test report restore failed", failure)
+                _state.value = State(failed = failure.stackTraceToString())
+            }
+        }
+    }
 
     /** Starts a run unless one is active. Returns false when a run was already going. */
     fun start(runTest: suspend ((Int, Int, String) -> Unit, () -> Boolean) -> String): Boolean =
@@ -49,9 +68,27 @@ internal object SpeedTestSession {
             try {
                 // Cancel is cooperative, so the steps already measured still come back as a report.
                 val report = runTest({ step, steps, label ->
-                    if (!stop.get()) _state.value = _state.value.copy(progress = "Step $step of $steps · $label")
+                    if (!stop.get()) _state.value = _state.value.copy(progress = "Running step $step of $steps: $label")
                 }, { stop.get() })
-                _state.value = State(report = report)
+                // The runner returns measured partial results after cooperative Stop.
+                // Keep those results available for diagnostics without presenting them
+                // as a completed, restart-persisted benchmark.
+                if (stop.get()) {
+                    _state.value = State(report = report, progress = "Speed test stopped")
+                    return@launch
+                }
+                val completed = System.currentTimeMillis()
+                // Persistence is part of completion; failures remain visible in full.
+                try {
+                    reportStore?.write(report, completed)
+                    _state.value = State(report = report, completedAtMs = completed)
+                } catch (failure: Exception) {
+                    // Do not lose the completed report because persistence failed.
+                    android.util.Log.e("ATLAS_SPEED", "Completed speed-test report save failed", failure)
+                    _state.value = State(report = report,
+                        failed = "Report not saved for restart: ${failure.stackTraceToString()}",
+                        completedAtMs = completed)
+                }
             } catch (cancelled: CancellationException) {
                 _state.value = State()
                 throw cancelled
@@ -75,5 +112,6 @@ internal object SpeedTestSession {
         job = null
         stop.set(false)
         _state.value = State()
+        reportStore = null
     }
 }

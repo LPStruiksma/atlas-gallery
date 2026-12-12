@@ -27,6 +27,8 @@ class AtlasApplication : Application() {
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 runCatching { PerformanceSession.restoreSaved() }
             }
+            // LIFE-2: restore the last completed speed-test report without starting a run.
+            SpeedTestSession.install(this)
             // FEEL-1-PHONE (#1861): the Speed test's smoothness journeys need the Activity on screen.
             nl.atlas.gallery.featureperf.ForegroundActivity.install(this)
             registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
