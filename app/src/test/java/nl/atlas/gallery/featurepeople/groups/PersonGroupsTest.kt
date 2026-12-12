@@ -199,4 +199,20 @@ class PersonGroupsTest {
         assertEquals(setOf("Alumni", "Chess"), merged.members["to"]?.groups)
         assertEquals(setOf("Alumni"), PersonGroups(groups = setOf("Alumni")).withGroup("ALUMNI").groups)
     }
+
+    @Test fun undoOfRelationshipOnlyEditRestoresPreviousMembership() {
+        val prior = PersonGroups(relationship = "Friend")
+        val change = PersonGroupState(mapOf("person" to prior))
+            .edit("person", PersonGroups(relationship = "Partner"))
+        assertEquals(prior, change.undo(change.after).members["person"])
+    }
+
+    @Test fun undoOfRelationshipOnlyEditDoesNotOverwriteLaterGroupAdd() {
+        val prior = PersonGroups(relationship = "Friend")
+        val first = PersonGroupState(mapOf("person" to prior))
+            .edit("person", PersonGroups(relationship = "Partner"))
+        val later = first.after.edit("person",
+            PersonGroups(relationship = "Partner", groups = setOf("University")))
+        assertEquals(later.after, first.undo(later.after))
+    }
 }
