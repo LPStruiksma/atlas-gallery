@@ -34,6 +34,19 @@ class SpeedTestSessionTest {
         appScope.cancel()
     }
 
+    @Test fun externallyCancelledRunKeepsItsActualCancellationReason() {
+        val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val gate = CompletableDeferred<Unit>()
+        SpeedTestSession.start(appScope) { _, _ ->
+            gate.await()
+            "unreachable"
+        }
+        appScope.cancel("Process-owned work was cancelled")
+        assertFalse(SpeedTestSession.state.value.running)
+        assertTrue(SpeedTestSession.state.value.failed.orEmpty().contains("Process-owned work was cancelled"))
+        assertNull(SpeedTestSession.state.value.completedAtMs)
+    }
+
     @Test fun secondStartWhileRunningIsIgnored() {
         val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val gate = CompletableDeferred<Unit>()
