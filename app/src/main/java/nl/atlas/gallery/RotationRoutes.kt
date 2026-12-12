@@ -43,14 +43,19 @@ internal class RotationRoutes {
     class DetailsRoute(
         val parent: ViewerRoute,
         val layers: List<DetailsLayer>,
-        val detailsOpen: Boolean
+        val detailsOpen: Boolean,
+        val nestedDetailsOpen: Map<Int, Boolean> = emptyMap()
     )
 
     private var details: DetailsRoute? = null
 
-    fun captureDetailsLayers(parent: ViewerRoute, layers: List<DetailsLayer>, detailsOpen: Boolean) {
+    fun captureDetailsLayers(
+        parent: ViewerRoute, layers: List<DetailsLayer>, detailsOpen: Boolean,
+        nestedDetailsOpen: Map<Int, Boolean> = emptyMap()
+    ) {
         details = if (layers.isEmpty() && !detailsOpen) null
-            else DetailsRoute(parent, layers, detailsOpen)
+            else DetailsRoute(parent, layers, detailsOpen,
+                nestedDetailsOpen.filter { (index, open) -> index in layers.indices && open && layers[index] is DetailsLayer.Photo })
     }
 
     fun clearDetailsLayers() {
