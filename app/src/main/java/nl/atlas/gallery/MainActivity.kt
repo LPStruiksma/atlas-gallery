@@ -2265,7 +2265,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         vm.rotation.faceSession ?: FaceSearchSession(facePort, records = { uris ->
             val current = readGalleryMediaGrant(context.applicationContext)
             val catalogue = vm.publishedInventory.value.displayItems(current)
-            val allowed = vm.hiddenLive.keys.value?.let { HiddenMedia.visible(catalogue, it) }
+            val allowed = vm.hiddenLive.keys.value?.let { hidden ->
+                catalogue.filter { HiddenMedia.isVisibleToAtlas(it, hidden) }
+            }
                 ?: emptyList()
             allowed.filter { it.uri in uris }.associateBy { it.uri }
         }).also { vm.rotation.faceSession = it }
@@ -2293,7 +2295,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         vm.rotation.similarSession ?: FindSimilarSession(similarPort, records = { uris ->
             val current = readGalleryMediaGrant(context.applicationContext)
             val catalogue = vm.publishedInventory.value.displayItems(current)
-            val allowed = vm.hiddenLive.keys.value?.let { HiddenMedia.visible(catalogue, it) }
+            val allowed = vm.hiddenLive.keys.value?.let { hidden ->
+                catalogue.filter { HiddenMedia.isVisibleToAtlas(it, hidden) }
+            }
                 ?: emptyList()
             allowed.filter { it.uri in uris }.associateBy { it.uri }
         }).also { vm.rotation.similarSession = it }
