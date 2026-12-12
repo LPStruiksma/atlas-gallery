@@ -103,7 +103,8 @@ internal fun AtlasSettingsScreen(
     onRunSpeedTest: (suspend (progress: (Int, Int, String) -> Unit, stop: () -> Boolean) -> String)? = null,
     onCopySpeedTest: (String) -> Unit = {},
     /** #675: release notes bundled by the signed release job; null in debug builds. */
-    changelog: AtlasChangelog? = LocalContext.current.let { c -> remember(c) { AtlasChangelog.load(c) } }
+    changelog: AtlasChangelog? = LocalContext.current.let { c -> remember(c) { AtlasChangelog.load(c) } },
+    onAiEditOpenChanged: (Boolean) -> Unit = {}
 ) {
     var advanced by rememberSaveable { mutableStateOf(false) }
     var crashExpanded by rememberSaveable { mutableStateOf(false) }
@@ -155,8 +156,14 @@ internal fun AtlasSettingsScreen(
     fun usageMessage(text: String) {
         usageScope.launch { usageSnackbar.currentSnackbarData?.dismiss(); usageSnackbar.showSnackbar(text) }
     }
+    var aiEditOpen by rememberSaveable { mutableStateOf(false) }
+    // Inform the gallery shell that this secondary route owns its own header and Back.
+    // Replay the saved page state after rotation, rather than exposing Close Settings.
+    LaunchedEffect(aiEditOpen) { onAiEditOpenChanged(aiEditOpen) }
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-    Column(
+    if (aiEditOpen) {
+        AiEditSettingsDialog(onClose = { aiEditOpen = false })
+    } else Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .testTag("atlas-settings-screen")
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -183,14 +190,12 @@ internal fun AtlasSettingsScreen(
         SettingsGroup("Editing", "atlas-settings-ai-edit") {
             // #430: the row opens the "AI Edit" sub-screen; its label matches that title and
             // its value is the status (the default service), not a description.
-            var aiEditOpen by rememberSaveable { mutableStateOf(false) }
             val context = LocalContext.current
             val defaultService = remember(context, aiEditOpen) {
                 ProviderSettingsStore(context).defaultProvider()?.name
             }
             SettingsActionRow("AI Edit", "atlas-settings-ai-edit-open",
                 onClick = { aiEditOpen = true }, value = defaultService ?: "Not set up")
-            if (aiEditOpen) AiEditSettingsDialog(onClose = { aiEditOpen = false })
         }
         SettingsGroup("Advanced", "atlas-settings-advanced-group") {
             if (onRunSpeedTest != null) {

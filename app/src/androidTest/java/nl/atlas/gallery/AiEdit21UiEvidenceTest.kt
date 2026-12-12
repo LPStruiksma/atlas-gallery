@@ -33,6 +33,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
@@ -281,10 +282,12 @@ class AiEdit21UiEvidenceTest {
 
         for (theme in listOf(false, true)) {
             compose.runOnIdle { dark = theme; fontScale = 1f }
-            // A: composing, five static chips (two shown + More), Recent, Generate disabled.
+            // A: composing, five horizontally scrollable suggestions plus More.
             set(composing)
             compose.onNodeWithTag("atlas-ai-edit-suggestion-0").assertExists()
             compose.onNodeWithTag("atlas-ai-edit-suggestion-1").assertExists()
+            compose.onNodeWithTag("atlas-ai-edit-suggestions").performScrollToNode(
+                hasTestTag("atlas-ai-edit-more-suggestions"))
             assertTarget48("atlas-ai-edit-more-suggestions"); assertTarget48("atlas-ai-edit-recent")
             assertWithinBars("atlas-ai-edit-generate")
             shot("a-compose-empty")
@@ -301,13 +304,17 @@ class AiEdit21UiEvidenceTest {
             compose.onNodeWithTag("atlas-ai-edit-recent").performClick()
             shot("a-recent-empty")
             compose.onNodeWithTag("atlas-ai-edit-history-sheet").assertExists()
+            compose.onNodeWithTag("atlas-ai-edit-prompts-list").assertExists()
+            compose.onNodeWithTag("atlas-ai-edit-prompts-list").performScrollToNode(
+                hasText("No recent prompts"))
             compose.runOnIdle { extras = extras.copy(recentPrompts = listOf("Brighten the sky", "Remove object")) }
             compose.waitForIdle()
             shot("a-recent-list")
-            // Close the dialog so it does not cover every later state.
-            compose.onNode(hasText("Close") and hasClickAction()).performClick()
+            // The new page returns through its header; the underlying editor stays alive.
+            compose.onNodeWithTag("atlas-ai-edit-history-sheet").assertExists()
+            compose.onNodeWithTag("atlas-ai-edit-prompts-back").performClick()
             compose.waitForIdle()
-            compose.onAllNodesWithText("Recent prompts").assertCountEquals(0)
+            compose.onNodeWithTag("atlas-ai-edit-history-sheet").assertDoesNotExist()
             set(composing)
 
             // C: one and four results; filmstrip ring + sphere; trail; Compare toggle.
@@ -333,6 +340,21 @@ class AiEdit21UiEvidenceTest {
             shot("c-trail-deep")
             compose.onNodeWithTag("atlas-ai-edit-history").performClick()
             compose.onNodeWithTag("atlas-ai-edit-lineage-sheet").assertExists()
+            // With a non-empty trail, More must land at Suggestions rather than its divider.
+            compose.onNodeWithTag("atlas-ai-edit-prompts-back").performClick()
+            // Suggestions live in Composing; preserve the selected candidates and lineage.
+            set(resultDeep.copy(phase = AiEditPhase.Composing))
+            compose.onNodeWithTag("atlas-ai-edit-suggestions").performScrollToNode(
+                hasTestTag("atlas-ai-edit-more-suggestions"))
+            compose.onNodeWithTag("atlas-ai-edit-more-suggestions").performClick()
+            compose.onNodeWithTag("atlas-ai-edit-suggestion-sheet").assertExists()
+            compose.onNodeWithTag("atlas-ai-edit-prompts-list").performScrollToNode(
+                hasTestTag("atlas-ai-edit-suggestion-sheet-0"))
+            compose.onNodeWithTag("atlas-ai-edit-suggestion-sheet-0").assertExists()
+            compose.onNodeWithTag("atlas-ai-edit-prompts-back").performClick()
+            // History is a Result action. Return to the same selected deep result.
+            set(resultDeep, AiEditExtras(services = services, showHoldHint = false))
+            compose.onNodeWithTag("atlas-ai-edit-history").performClick()
             shot("c-history-sheet")
             compose.onNodeWithTag("atlas-ai-edit-history-original").performClick()
 

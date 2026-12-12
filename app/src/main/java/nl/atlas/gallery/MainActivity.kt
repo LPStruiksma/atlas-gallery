@@ -1758,6 +1758,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var searchTabStartNs by remember { mutableLongStateOf(0L) }
     var statusOpen by navFlags.statusOpen
     var settingsOpen by navFlags.settingsOpen
+    // ONE-14B: the nested service route replaces the gallery Settings header.
+    var aiEditSettingsOpen by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = statusOpen) { statusOpen = false }
     // INSIGHT-1 (#587): Library insights opens over Settings; Back returns to Settings.
     var insightsOpen by navFlags.insightsOpen
@@ -1766,8 +1768,11 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     var insightsSortBefore by rememberSaveable { mutableStateOf<String?>(null) }
     val insightsListState = rememberLazyListState()
     BackHandler(enabled = insightsOpen && !statusOpen) { insightsOpen = false }
-    BackHandler(enabled = settingsOpen && !statusOpen && !insightsOpen) { settingsOpen = false }
-    LaunchedEffect(settingsOpen) { if (!settingsOpen) insightsOpen = false }
+    BackHandler(enabled = settingsOpen && !statusOpen && !insightsOpen &&
+        !aiEditSettingsOpen) { settingsOpen = false }
+    LaunchedEffect(settingsOpen) {
+        if (!settingsOpen) { insightsOpen = false; aiEditSettingsOpen = false }
+    }
     var albumReturnToAlbums by navFlags.albumReturnToAlbums
     val host = context as? MainActivity
     val requestedShortcut = host?.pendingShortcut
@@ -5271,7 +5276,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             }
         },
         bottomBar = {
-            if (!settingsOpen && !statusOpen) {
+            if (!settingsOpen && !statusOpen && !aiEditSettingsOpen) {
             val photosSelection = batchSelection?.takeIf {
                 ((tab == 0 && personFilter == null) ||
                     (personPageOpening != null && selectionPersonOpening == personPageOpening)) &&
@@ -5666,7 +5671,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             // #644: Search is one field with its own ⋮ (Samsung), no title bar.
             val searchOwnsTop = tab == 3 && personFilter == null && !statusOpen && !settingsOpen
             if (((tab != 1 && tab != 2) || personFilter != null || statusOpen || settingsOpen) &&
-                !headerScrollsWithGrid && !searchOwnsTop) {
+                !headerScrollsWithGrid && !searchOwnsTop && !aiEditSettingsOpen) {
                 val ratioSelection = batchSelection?.takeIf {
                     photosControls && !settingsOpen
                 }
@@ -5731,6 +5736,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val usageHasDataNow = remember(usageVersion, usageLog) { usageLog?.hasData() == true }
                         val provenance = discovery.status?.provenance
                         AtlasSettingsScreen(
+                            onAiEditOpenChanged = { aiEditSettingsOpen = it },
                             onLibraryInsights = { insightsOpen = true },
                             scanPhase = discovery.status?.ui?.phase,
                             scanStatusNote = discovery.status?.ui?.statusNote,

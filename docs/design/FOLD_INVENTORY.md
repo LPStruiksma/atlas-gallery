@@ -30,10 +30,10 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 | `DeclutterScreen.kt:371` | Leave review/search while choices are pending | Confirm discarding pending choices | **Keep/merge** into shared confirm; it prevents accidental state loss. **Done ONE-14C #1900:** the leave/search question now renders `AtlasConfirm`, still only with pending choices. |
 | `featurealbums/AlbumPickerScreen.kt:145` | Add-to-album picker; tap existing membership conflict | Explain/confirm replacement outcome | **Keep** until ORG-2; integrate the conflict inline in the picker if both choices stay visible. |
 | `featureaiedit/ui/AiEditScreen.kt:268` | AI Edit back/close with changes | Confirm discarding edit | **Keep/merge** into shared confirm; canonical irreversible-edit exception. |
-| `featureaiedit/ui/AiEditScreen.kt:569` | AI Edit → History | Show prompt history | **Fold** into an AI Edit secondary page; history is browseable content, not a question. |
-| `featureaiedit/ui/AiEditScreen.kt:593` | AI Edit → Suggestions | Show prompt suggestions | **Fold** into the editing page as a suggestion rail/sheet. |
-| `featureaiedit/ui/AiEditScreen.kt:612` | AI Edit → Recent | Show recent prompts | **Fold** with History into the same secondary page. |
-| `featureaiedit/ui/AiEditScreen.kt:638` | History → Clear | Confirm clearing prompt history | **Keep/merge** into shared confirm because clearing is irreversible. |
+| `featureaiedit/ui/AiEditScreen.kt:569` | AI Edit → History | Show prompt history | **Fold** into an AI Edit secondary page; history is browseable content, not a question. — implemented by ONE-14B (#1899), PR pending. |
+| `featureaiedit/ui/AiEditScreen.kt:593` | AI Edit → Suggestions | Show prompt suggestions | **Fold** into the editing page as a suggestion rail/sheet. — implemented by ONE-14B (#1899), PR pending. |
+| `featureaiedit/ui/AiEditScreen.kt:612` | AI Edit → Recent | Show recent prompts | **Fold** with History into the same secondary page. — implemented by ONE-14B (#1899), PR pending. |
+| `featureaiedit/ui/AiEditScreen.kt:638` | History → Clear | Confirm clearing prompt history | **Keep/merge** into shared confirm because clearing is irreversible. — implemented by ONE-14B (#1899), PR pending. |
 | `featureaiedit/ui/AiEditScreen.kt:877` | AI Edit result/error notice | Explain provider/result state | **Fold** into the result canvas or shared message host, preserving retry/close. |
 | `featureaiedit/settings/AiEditSettingsPanel.kt:300` | AI Edit settings → explanation/info row | Explain a setting | **Fold** into the setting page supporting text or Help and diagnostics. |
 | `featureaiedit/settings/AiEditSettingsPanel.kt:928` | AI Edit service row → delete/reset | Confirm service-data removal | **Keep/merge** into shared confirm; destructive configuration change. |
@@ -52,7 +52,7 @@ Verdicts use **keep** for an overlay whose modality matches the job, **fold** fo
 | `PersonFaceCoverChooser.kt:56` | Person → change cover photo | Full-screen chooser task | **Keep** as a task surface; migrate to page navigation in ONE-10 so Back works normally. |
 | `PersonPageScreen.kt:472` | Person → edit name | Focused rename surface | **Fold** into an anchored/inline edit on the person headline, preserving conflict handling. |
 | `SamePersonQueueScreen.kt:203` | People → Same person? → pair | Full-screen comparison | **Keep** as a focused task; present as a navigated page in ONE-6. |
-| `featureaiedit/settings/AiEditSettingsPanel.kt:148` | AI Edit → Settings | Full-screen settings | **Fold** into an ordinary Settings page, preserving nested service controls. |
+| `featureaiedit/settings/AiEditSettingsPanel.kt:148` | AI Edit → Settings | Full-screen settings | **Fold** into an ordinary Settings page, preserving nested service controls. — implemented by ONE-14B (#1899), PR pending. |
 | `featuredesign/AtlasConfirm.kt:23` | Reusable definition | Shared irreversible-action confirmation | **Keep**; this is the ONE-2 destination for eligible confirmations. |
 | `DeclutterScreen.kt:121` | Re-enter Keep/delete review | Resume, start again, or leave | **Fold** choices into the review landing state; preserve all three routes. **Done ONE-14C #1900:** the `ModalBottomSheet` is replaced by the `atlas-declutter-resume-landing` page (Resume, Start again, Not now). |
 | `PhotosHeader.kt:90` | Pictures header → sort (legacy overload) | Pick sort and direction | **Fold** into anchored headline order control via #1797; retain old overload for callers/tests until migrated. |
