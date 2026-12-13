@@ -287,8 +287,13 @@ class AtlasEditorJourneyTest {
             compose.awaitThat("Android's write-consent dialog to take focus", 15_000L) {
                 !compose.activity.hasWindowFocus()
             }
-            declineSystemDialog()
-            shown("atlas-editor-save-failed")
+            val tried = declineSystemDialog()
+            try {
+                shown("atlas-editor-save-failed")
+            } catch (e: AssertionError) {
+                throw AssertionError("after declining (tried: $tried) exits=$exits on-disk=" +
+                    shell("sha256sum $path").trim() + " payload=" + EditorSaveStore.sha256(payload), e)
+            }
             assertTrue("no exit without consent", exits.isEmpty())
             assertEquals("nothing written without consent",
                 EditorSaveStore.sha256(payload), shell("sha256sum $path").trim().substringBefore(' '))
@@ -332,7 +337,7 @@ class AtlasEditorJourneyTest {
      * Back alone leaves MediaProvider's PermissionActivity open). Clicks the negative button by
      * text or by android:id/button2; falls back to Back. Up to 30 s; reports what it saw.
      */
-    private fun declineSystemDialog() {
+    private fun declineSystemDialog(): List<String> {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         automation.serviceInfo = automation.serviceInfo.apply {
             flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
@@ -348,14 +353,15 @@ class AtlasEditorJourneyTest {
         while (System.currentTimeMillis() < deadline) {
             var focused = false
             compose.runOnIdle { focused = compose.activity.hasWindowFocus() }
-            if (focused) return
+            if (focused) return tried
             val nodes = mutableListOf<android.view.accessibility.AccessibilityNodeInfo>()
             automation.windows.forEach { walk(it.root, nodes) }
             if (nodes.isEmpty()) walk(automation.rootInActiveWindow, nodes)
-            val button = nodes.firstOrNull { n ->
-                n.isClickable && (n.viewIdResourceName == "android:id/button2" ||
-                    negative.matches(n.text?.toString()?.trim().orEmpty()))
-            }
+            tried += "nodes: " + nodes.map { "${it.viewIdResourceName}='${it.text}'${if (it.isClickable) "*" else ""}" }
+                .filter { !it.startsWith("null='null'") }
+            // A text match first: the negative label is what the user would press.
+            val button = nodes.firstOrNull { it.isClickable && negative.matches(it.text?.toString()?.trim().orEmpty()) }
+                ?: nodes.firstOrNull { it.isClickable && it.viewIdResourceName == "android:id/button2" }
             if (button != null) {
                 tried += "click '${button.text}' (${button.viewIdResourceName})"
                 button.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
