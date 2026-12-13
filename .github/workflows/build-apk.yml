@@ -334,10 +334,17 @@ jobs:
           # (exit printed, raw record in observer.log), never a suite failure.
           pre-emulator-launch-script: bash scripts/ci_emulator_startup_observer.sh start "$RUNNER_TEMP/atlas-startup-observer" || echo "::warning::Startup observer start exit=$? (raw record in observer.log); suite continues"
           # Run one shell command; the runner would otherwise execute each line separately.
-          script: env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=4 bash scripts/ci_android_upgrade_emulator.sh
+          # The observer covers STARTUP only: a detached timer stops it 60 s after this script
+          # begins (boot, unlock and its 5 s input-dispatch window are long over; the suite's
+          # first test starts minutes later, after Gradle installs). Left running through the
+          # whole suite on run 49052824256 its 15 s dumpsys snapshots made shard 0's tests
+          # 12-19 % slower than two recent baselines and the job hit its 45 min timeout. The
+          # timer's output and stop exit go to window-stop.log; the suite's exit is unchanged.
+          script: (sleep 60; bash scripts/ci_emulator_startup_observer.sh stop "$RUNNER_TEMP/atlas-startup-observer"; echo "startup window stop exit=$?") >> "$RUNNER_TEMP/atlas-startup-observer/window-stop.log" 2>&1 < /dev/null & env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=4 bash scripts/ci_android_upgrade_emulator.sh
       - name: Stop the launcher startup observer (own status, never the suite's)
         # Always, also after a failed or cancelled suite and when the emulator never launched
-        # (then there is no directory and nothing to stop). The stop status goes to the log, a
+        # (then there is no directory and nothing to stop). Usually the 60 s window timer has
+        # stopped it already ("already stopped" in observer.log); this is the backstop. The stop status goes to the log, a
         # warning and observer-stop.status; the step itself always passes so the job result
         # stays the suite's. Stop is bounded (TERM, 10 s, then KILL of the observer's own group).
         if: always()

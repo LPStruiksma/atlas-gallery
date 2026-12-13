@@ -17,7 +17,7 @@ const exec = promisify(execFile);
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const workflow = await readFile(join(repo, '.github/workflows/build-apk.yml'), 'utf8');
 const OBSERVER_DIR = '"$RUNNER_TEMP/atlas-startup-observer"';
-const SUITE_SCRIPT = 'script: env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=4 bash scripts/ci_android_upgrade_emulator.sh';
+const SUITE_COMMAND = 'env ATLAS_PHASES=suite ATLAS_SHARD_INDEX=${{ matrix.shard }} ATLAS_SHARD_COUNT=4 bash scripts/ci_android_upgrade_emulator.sh';
 
 function job(name) {
   const start = workflow.indexOf(`\n  ${name}:\n`);
@@ -39,9 +39,10 @@ const shard = job('emulator-ui-shard');
 const shardSteps = steps(shard);
 const runnerIndex = shardSteps.findIndex(s => s.includes('uses: reactivecircus/android-emulator-runner@v2'));
 const runner = shardSteps[runnerIndex];
-const stopIndex = shardSteps.findIndex(s => s.includes('ci_emulator_startup_observer.sh stop'));
+const stopIndex = shardSteps.findIndex(s => s.includes('run: |') && s.includes('ci_emulator_startup_observer.sh stop'));
 const uploadIndex = shardSteps.findIndex(s => s.includes('name: ATLAS-emulator-startup-observer-shard-${{ matrix.shard }}'));
 const preLaunch = (runner ?? '').match(/\n          pre-emulator-launch-script: (.+)\n/)?.[1];
+const script = (runner ?? '').match(/\n          script: (.+)(?:\n|$)/)?.[1];
 
 test('every suite shard starts the observer from the runner pre-launch hook, before the emulator and its unlock', () => {
   assert.ok(runnerIndex >= 0, 'suite shard uses the emulator runner');
@@ -50,11 +51,17 @@ test('every suite shard starts the observer from the runner pre-launch hook, bef
   // A failed observer start is an evidence gap, not a suite failure: the runner would otherwise
   // core.setFailed() the step. Its exit and the raw log stay visible.
   assert.match(preLaunch, /\|\| echo "::warning::[^"]*exit=\$\?/);
-  // The suite command and its shard configuration are unchanged.
-  assert.ok(runner.includes(SUITE_SCRIPT), 'suite script unchanged');
+  // The suite command and its shard configuration are unchanged and it is the script's last,
+  // foreground command, so its exit stays the step's exit.
+  assert.ok(script.endsWith(' & ' + SUITE_COMMAND), script);
   assert.ok(shard.includes('shard: [0, 1, 2, 3]'), 'four shards unchanged');
   // The upgrade lane is not an ordinary suite shard and stays as it was.
   assert.doesNotMatch(job('emulator-upgrade'), /startup_observer/);
+});
+
+test('a detached timer ends the capture 60 s into the suite script, before any test runs', () => {
+  const timer = script.slice(0, script.length - SUITE_COMMAND.length - 3);
+  assert.equal(timer, '(sleep 60; bash scripts/ci_emulator_startup_observer.sh stop "$RUNNER_TEMP/atlas-startup-observer"; echo "startup window stop exit=$?") >> "$RUNNER_TEMP/atlas-startup-observer/window-stop.log" 2>&1 < /dev/null');
 });
 
 test('stop runs always, after the runner and before every upload, and never changes the job result', () => {
@@ -124,9 +131,20 @@ test('the wired start line and stop step run as the runner and Actions run them'
     await delay(100);
   }
   await delay(1200);
+  // The runner's `sh -c` script line: the timer is detached (the line returns with the suite's
+  // own exit) and later stops the observer. Same text, with the 60 s shortened and a stand-in suite.
+  const line = script.replace('(sleep 60;', '(sleep 1;').replace(SUITE_COMMAND, 'exit 7');
+  assert.notEqual(line, script);
+  const suite = await exec('sh', ['-c', line], { cwd: repo, env, timeout: 10000 }).then(() => 0, e => e.code);
+  assert.equal(suite, 7, 'suite exit is the step exit');
+  while (!(await readFile(join(out, 'window-stop.log'), 'utf8').catch(() => '')).includes('startup window stop exit=0')) {
+    assert.ok(Date.now() < deadline + 15000, 'window timer stopped the observer');
+    await delay(100);
+  }
+  assert.match(await log(), /worker exit=0/);
   const stopped = await stop();
   assert.match(stopped.stdout, /observer stop exit=0/);
-  assert.match(await log(), /worker exit=0/);
+  assert.match(await log(), /already stopped; worker exit=0/);
   assert.match(await readFile(join(out, 'logcat.raw'), 'utf8'), /BOOT buffered launcher record/);
   assert.match(await readFile(join(out, 'observer-stop.status'), 'utf8'), /stop exit=0/);
   // A second stop (e.g. a re-run step) is harmless.
