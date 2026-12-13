@@ -56,6 +56,6 @@ class MotionPhotoDetectorTest {
     }
 
     private fun xmp(body: String) =
-        "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF><rdf:Description $body/></rdf:RDF></x:xmpmeta>"
+        "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF><rdf:Description xmlns:GCamera=\"http://ns.google.com/photos/1.0/camera/\" xmlns:Container=\"http://ns.google.com/photos/1.0/container/\" xmlns:Item=\"http://ns.google.com/photos/1.0/container/item/\" $body/></rdf:RDF></x:xmpmeta>"
             .toByteArray()
 }
