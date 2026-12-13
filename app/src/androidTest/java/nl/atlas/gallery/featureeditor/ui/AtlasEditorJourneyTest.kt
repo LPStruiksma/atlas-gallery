@@ -281,11 +281,13 @@ class AtlasEditorJourneyTest {
             compose.awaitThat("the editor to open", 30_000L) { edit.value != null }
             compose.runOnIdle { edit.value!!(EditOperation.Rotate90("r1", 1)) }
             compose.tap(hasTestTag("atlas-editor-save"))
-            // Android's write-consent dialog is system UI; decline it with Back.
+            // Android's write-consent dialog is MediaProvider's PermissionActivity (system UI).
+            // CI run 49055207189 showed it and a single Back did not close it: decline by tapping
+            // its negative button (found in a uiautomator dump), else Back, until Atlas has focus.
             compose.awaitThat("Android's write-consent dialog to take focus", 15_000L) {
                 !compose.activity.hasWindowFocus()
             }
-            shell("input keyevent 4")
+            declineSystemDialog()
             shown("atlas-editor-save-failed")
             assertTrue("no exit without consent", exits.isEmpty())
             assertEquals("nothing written without consent",
@@ -322,5 +324,33 @@ class AtlasEditorJourneyTest {
         shown("atlas-editor-discard-dialog")
         assertTrue("recreation did not cancel", exits.isEmpty())
         assertArrayEquals("nothing written", originalBytes, bytes(uri))
+    }
+
+    /** Taps the system dialog's "Don't allow"/"Deny"/"Cancel"; falls back to Back. Up to 30 s. */
+    private fun declineSystemDialog() {
+        val negative = Regex("(?i)^(don.t allow|deny|cancel|niet toestaan|weigeren)$")
+        val node = Regex("<node [^>]*?text=\"([^\"]*)\"[^>]*?bounds=\"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]\"")
+        val deadline = System.currentTimeMillis() + 30_000L
+        val tried = mutableListOf<String>()
+        while (System.currentTimeMillis() < deadline) {
+            var focused = false
+            compose.runOnIdle { focused = compose.activity.hasWindowFocus() }
+            if (focused) return
+            shell("uiautomator dump /sdcard/edit4-consent-ui.xml")
+            val xml = shell("cat /sdcard/edit4-consent-ui.xml")
+            val hit = node.findAll(xml).firstOrNull { negative.matches(it.groupValues[1].trim()) }
+            if (hit != null) {
+                val (x1, y1, x2, y2) = hit.groupValues.drop(2).map { it.toInt() }
+                tried += "tap '${hit.groupValues[1]}'"
+                shell("input tap ${(x1 + x2) / 2} ${(y1 + y2) / 2}")
+            } else {
+                tried += "back (texts: ${node.findAll(xml).map { it.groupValues[1] }.filter { it.isNotBlank() }.toList()})"
+                shell("input keyevent 4")
+            }
+            runCatching {
+                compose.awaitThat("Atlas to regain focus", 3_000L) { compose.activity.hasWindowFocus() }
+            }
+        }
+        throw AssertionError("system consent dialog did not close; tried: $tried")
     }
 }
