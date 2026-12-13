@@ -282,7 +282,9 @@ class AtlasEditorJourneyTest {
             compose.runOnIdle { edit.value!!(EditOperation.Rotate90("r1", 1)) }
             compose.tap(hasTestTag("atlas-editor-save"))
             // Android's write-consent dialog is system UI; decline it with Back.
-            Thread.sleep(3_000L)
+            compose.awaitThat("Android's write-consent dialog to take focus", 15_000L) {
+                !compose.activity.hasWindowFocus()
+            }
             shell("input keyevent 4")
             shown("atlas-editor-save-failed")
             assertTrue("no exit without consent", exits.isEmpty())
