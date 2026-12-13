@@ -1,11 +1,51 @@
 # WHOLE-1 — bounded same-session attire/body evidence
 
-**Decision: NO-GO for a model and CONDITIONAL for private evaluation.** No
-checkpoint has passed the complete licence, provenance, conversion, ONNX
-Runtime 1.23.2 CPU, same-event accuracy and device-budget gates. This work adds
-an evaluator and admission probe, not a model, measured result, identity signal
-or production integration. All real-data quality and real-model timing values
-below are **NOT MEASURED**.
+**Decision (updated 2026-12-13, [#735](https://github.com/LPStruiksma/atlas-gallery/issues/735)): bundled-model on-device aggregate measurement (`AttireEvidenceSource` merged dormant).** The earlier separate person re-ID checkpoint + curated same-event cohort route remains **NO-GO** (kept below and in `WHOLE_PERSON_L1_ADMISSION_OPTIONS.md` as the record of that route). Neither a new checkpoint nor an external cohort is needed:
+
+- **Models are already bundled in the APK (Apache-2.0):** MediaPipe person detector + BlazePose (`app/src/main/assets/models/blazepose/SOURCE.md`) and the SigLIP 2 B/16 224 int8 image embedder (`app/src/main/assets/models/siglip2/SOURCE.md`). Nothing is downloaded.
+- **Ground truth already exists on the owner's phone:** confirmed People names (`people_confirmed`, excluding auto-added `people_matched` faces) supply same-person and different-person same-session pairs locally.
+- **Aggregate-only measurement:** Export diagnostics (`AtlasDiagnosticsCapture.kt`) runs the opt-in measurement locally and appends one `whole1:` aggregate line — never names, People IDs, face UIDs, filenames, paths, crops or vectors.
+
+## Bundled-model attire package and `whole1:` measurement
+
+Package `nl.atlas.gallery.featurepeople.attire` implements:
+
+1. **Session gate (`AttireSessionGate`):** two faces qualify only when both capture times are known (real capture provenance `TAKEN` / `FILENAME_TIMESTAMP`, never filesystem fallback), on the same local calendar day, at most 3 hours apart, and from different photos (same photo/frame is always a veto).
+2. **Torso crops (`TorsoCropGeometry`):**
+   - **Crop (a) (`GEOMETRIC_A`):** geometric box below the face box (width `2.2×` face width, `0.15×` face height below chin, height `2.2×` face height), clamped to the image.
+   - **Crop (b) (`BLAZEPOSE_LANDMARKS_B` / `PERSON_BOX_UPPER_B`):** the MediaPipe person box containing the face, refined to the upper body via BlazePose shoulder/hip landmarks (`11, 12, 23, 24`) when found, falling back to the upper-body slice of that containing person box when landmarks are unavailable.
+3. **Three signals (`AttireSignals`, `AttirePhotoEvaluator`):**
+   - **S1:** model-free HSV colour + CS-LBP/edge texture histogram Bhattacharyya similarity on crop (a).
+   - **S2:** SigLIP 2 embedding cosine on crop (a).
+   - **S3:** SigLIP 2 embedding cosine on crop (b).
+4. **Dormant `AttireEvidenceSource : EvidenceSource`:** returns `EvidenceReading(ATTIRE, support)` (or `veto = true` on same-photo/frame) for face-proposed `GroupPair`s only. Merged **dormant** (not wired into `SamePersonQueueScreen` or `PeopleDiscoveryHost`).
+
+### Reading the `whole1:` line
+
+Export diagnostics samples at most 3,000 same-session pairs of **confirmed** faces (`people_confirmed` only, 5-minute time budget) and appends:
+
+```text
+whole1: v=1 pos=<n> neg=<n> hard_pos=<n> | S1 auc=<0..1|na> S2 auc=<0..1|na> S3 auc=<0..1|na> | at neg-1%: S1 rescued=<k>/<hard_pos> S2 rescued=<k>/<hard_pos> S3 rescued=<k>/<hard_pos> | crop_b_found=<found>/<total> | ms p50/p95 S1 <p50>/<p95> S2 <p50>/<p95> S3 <p50>/<p95> | stop=<exact reason>
+```
+
+- `pos`: same confirmed person, different photos, same session.
+- `neg`: different confirmed people, different photos, same session (co-occurring people — the hard-negative case).
+- `hard_pos`: subset of `pos` whose `FaceMetric.SFACE` crowd-corrected face cosine is below the current question floor (`SamePersonHypothesis.MEAN_PAIR_FLOOR = 0.30`).
+- `auc`: exact ROC AUC (Mann-Whitney U, 0.5 tie credit) over scored `pos` vs `neg` pairs for each signal.
+- `at neg-1%: ... rescued=<k>/<hard_pos>`: count of `hard_pos` pairs whose attire score strictly beats the 99th percentile of negative pairs for that signal (missing `crop_b` on a hard positive counts as not rescued).
+- `crop_b_found=<found>/<total>`: unique faces where crop (b) succeeded out of evaluated faces.
+- `ms p50/p95`: per-crop median and 95th-percentile runtime in milliseconds for S1, S2 and S3.
+- `stop=<exact reason>`: `ok`, `time_budget_300s`, `no_photo_access`, `people_not_opted_in`, `no_face_db`, `no_confirmed_faces`, `no_qualifying_pairs`, `grant_changed`, or the exact model/DB/decode exception reason (never a generic label).
+
+### Go/no-go rule (applied to the owner's `whole1:` line)
+
+Wire the best signal into `SamePersonHypotheses` question ranking (follow-up unit **WHOLE-2**) **only if**, on the owner's real-library `whole1:` line:
+
+- **AUC ≥ 0.80** for that signal,
+- **rescued ≥ 15%** of `hard_pos` at the `neg-1%` point, and
+- **p95 ≤ 150 ms** per crop.
+
+Otherwise record **NO-GO** with the measured numbers and keep `AttireEvidenceSource` dormant.
 
 ## Product boundary
 
@@ -26,7 +66,7 @@ retain provenance rather than silently falling back to file time. No score may
 bypass human confirmation. False confidence is expected for uniforms, family
 wardrobes and repeated clothing.
 
-## Candidate admission audit
+## Earlier separate re-ID checkpoint admission audit (kept NO-GO)
 
 The table separates repository code, released weights and training/evaluation
 data rights. A repository licence does not license a checkpoint or its data.
