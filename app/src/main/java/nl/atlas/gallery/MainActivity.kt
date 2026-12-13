@@ -5095,6 +5095,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             },
             swapPerson = viewerSwapPerson,
             rotationPlayback = vm.rotation.playback,
+            // EDIT-4 (#634): Atlas Editor saved a copy or changed this photo.
+            onLibraryChanged = { vm.refresh() },
+            // The viewer's More > "Open in Samsung editor" (the pencil opens Atlas Editor).
             onEdit = { photo ->
                 val launchResult = PhotoEditorHandoff.launch(context, photo)
                 when (launchResult) {
