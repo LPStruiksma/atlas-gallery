@@ -132,10 +132,18 @@ content_of() {  # domain label nonce
     *) printf '%s' "$v" ;;
   esac
 }
-read_back() {  # domain -> prints file content or nothing
-  local p; p="$(path_of "$1")"
-  if [[ "$1" == external ]]; then adb shell cat "$p" 2>/dev/null | tr -d '\r'
-  else adb shell run-as "$PKG" cat "$p" 2>/dev/null | tr -d '\r'; fi
+# Read one sentinel back. Prints present, missing or unreadable; the read's
+# full output, stderr and exit status always go to the log, so an adb, run-as
+# or permission failure is never reported as an absent sentinel.
+read_back() {  # domain expected-marker
+  local p out status; p="$(path_of "$1")"
+  if [[ "$1" == external ]]; then out="$(timeout 60 adb shell cat "$p" 2>&1)"; status=$?
+  else out="$(timeout 60 adb shell run-as "$PKG" cat "$p" 2>&1)"; status=$?; fi
+  out="$(printf '%s' "$out" | tr -d '\r')"
+  { echo "\$ read $1 $p"; echo "$out"; echo "[exit $status]"; } >> "$LOG"
+  if [[ $status == 0 ]] && printf '%s' "$out" | grep -Fq "$2"; then echo present
+  elif printf '%s' "$out" | grep -q 'No such file or directory'; then echo missing
+  else echo unreadable; fi
 }
 seed() {  # label nonce -> number of sentinels verified present
   local label="$1" nonce="$2" d p c n=0
@@ -148,18 +156,22 @@ seed() {  # label nonce -> number of sentinels verified present
       printf '%s' "$c" | timeout 60 adb shell "run-as $PKG sh -c 'mkdir -p $(dirname "$p") && cat > $p'" >> "$LOG" 2>&1
     fi
     echo "[seed $d exit $?]" >> "$LOG"
-    if read_back "$d" | grep -Fq "ATLAS-D2D-1239-$d-$label-$nonce"; then n=$((n + 1)); log "seeded $d"
+    if [[ "$(read_back "$d" "ATLAS-D2D-1239-$d-$label-$nonce")" == present ]]; then n=$((n + 1)); log "seeded $d"
     else log "SEED MISSING $d ($p)"; fi
   done
   echo "$n"
 }
-count_restored() {  # label nonce
-  local label="$1" nonce="$2" d n=0
+count_restored() {  # label nonce -> "<restored> <unreadable>"
+  local label="$1" nonce="$2" d n=0 u=0 state
   for d in "${DOMAINS[@]}"; do
-    if read_back "$d" | grep -Fq "ATLAS-D2D-1239-$d-$label-$nonce"; then n=$((n + 1)); log "RESTORED $d"
-    else log "absent $d"; fi
+    state="$(read_back "$d" "ATLAS-D2D-1239-$d-$label-$nonce")"
+    case "$state" in
+      present) n=$((n + 1)); log "RESTORED $d" ;;
+      missing) log "absent $d" ;;
+      *) u=$((u + 1)); log "UNREADABLE $d (full read record in $LOG)" ;;
+    esac
   done
-  echo "$n"
+  echo "$n $u"
 }
 fresh_install() {  # apk
   adb uninstall "$PKG" >> "$LOG" 2>&1 || true
@@ -198,32 +210,34 @@ transfer_case() {  # mode label apk transport
   adb logcat -c || true
   run adb install -r -t "$apk" >/dev/null
   sleep 10
-  restored="$(count_restored "$label" "$nonce")"
+  read -r restored unreadable <<< "$(count_restored "$label" "$nonce")"
   if [[ "$restored" == 0 && "$result" == Success ]]; then
     # An install-time restore may not run; try one explicit restore.
     sh_ bmgr list sets >/dev/null
     token="$(adb shell bmgr list sets 2>/dev/null | tr -d '\r' | awk '/^ *[0-9a-f]+ *: /{print $1; exit}')"
     [[ "$mode" == d2d ]] && sh_ bmgr transport "$D2D" >/dev/null
     if [[ -n "$token" ]]; then sh_ bmgr restore "$token" "$PKG" >/dev/null; sleep 5
-      restored="$(count_restored "$label" "$nonce")"; fi
+      read -r restored unreadable <<< "$(count_restored "$label" "$nonce")"; fi
   fi
   timeout 30 adb logcat -d -t 400 2>/dev/null |
     grep -E 'BackupManagerService|PerformUnifiedRestoreTask|FullRestoreEngine|BackupEligibility|BackupXmlParserLogging|D2d|LocalTransport|FullBackup' |
     tail -120 >> "$LOG" || true
-  log "restored $restored of ${#DOMAINS[@]}"
+  log "restored $restored of ${#DOMAINS[@]}, unreadable $unreadable"
   [[ "$mode" == d2d ]] && sh_ bmgr init "$D2D" >/dev/null
   [[ "$mode" == local ]] && sh_ bmgr wipe "$LOCAL" "$PKG" >/dev/null
   adb uninstall "$PKG" >> "$LOG" 2>&1 || true
-  echo "$seeded $result $restored"
+  echo "$seeded $result $restored $unreadable"
 }
 
 classify() {  # mode "baseline-triple" "candidate-triple"
-  local mode="$1" bs br brs cs cr crs
-  read -r bs br brs <<< "$2"; read -r cs cr crs <<< "$3"
-  local line="$mode: baseline seeded=$bs backup=$br restored=$brs; candidate seeded=$cs backup=$cr restored=$crs"
+  local mode="$1" bs br brs bu cs cr crs cu
+  read -r bs br brs bu <<< "$2"; read -r cs cr crs cu <<< "$3"
+  local line="$mode: baseline seeded=$bs backup=$br restored=$brs unreadable=$bu; candidate seeded=$cs backup=$cr restored=$crs unreadable=$cu"
   local verdict
-  if [[ "$cs" != "${#DOMAINS[@]}" ]]; then verdict="seed-incomplete (no proof; candidate seeded $cs of ${#DOMAINS[@]})"
-  elif (( crs > 0 )); then verdict="candidate-transferred"
+  # A restored candidate sentinel is a leak however incomplete the rest was.
+  if (( crs > 0 )); then verdict="candidate-transferred"
+  elif [[ "$cs" != "${#DOMAINS[@]}" ]]; then verdict="seed-incomplete (no proof; candidate seeded $cs of ${#DOMAINS[@]})"
+  elif (( cu > 0 )); then verdict="candidate-unreadable (no proof; $cu candidate domains could not be read back, see $LOG)"
   elif (( brs > 0 )); then verdict="candidate-excluded (baseline reproduced: $brs domains moved)"
   else verdict="baseline-not-reproduced (transport moved no baseline sentinel; no proof either way)"; fi
   echo "$line => $verdict" | tee -a "$SUMMARY" >> "$LOG"
