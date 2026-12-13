@@ -19,7 +19,7 @@ object StrangerSelection {
         faces: List<PhotoFace>,
         minAreaFraction: Float = 0.0004f,
     ): StrangerProposal {
-        val validFaces = faces.filter(PhotoFace::hasValidBox)
+        val validFaces = faces.filter { it.hasValidBox() }
         val reviewed = validFaces.filter { it.reviewedPersonId != null }
 
         val candidates = validFaces.filter { face ->
