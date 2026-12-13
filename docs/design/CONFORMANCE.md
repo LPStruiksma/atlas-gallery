@@ -52,7 +52,7 @@ This map gives each component its owning unit for each part. A component without
 
 ## Choke points (2026-12-13)
 
-1. **ONE-2 #1210 shared parts.** ONE-3, 4, 5, 6, 7, 9, 10, 11 and 12 all wait on it. Phase A is on main. Phase B needs `MainActivity.kt`, and 36 open PRs mention that file. ONE-2 now has priority:max and takes the next MainActivity writer slot.
+1. **ONE-2 #1210 shared parts.** ONE-3, 4, 5, 6, 7, 9, 10, 11 and 12 all wait on it. Phase A is on main. Phase B needs `MainActivity.kt`, and 36 open PRs mention that file. ONE-2 now has priority:max. The coordinator assigns the MainActivity slot (12-13 order: #1872, then #2025 APP-SIZE, then ready-first among #2023, #1877, #2024 and ONE-2, with ONE-2 first once its PR is CLEAN).
 2. **ONE-1 #1208 wording.** ONE-4, 6, 11 and 12 wait on it. Its first draft, #1394, is held behind #1154.
 3. **The MainActivity single-writer rule.** BRAND-L7 #1154 and EDITORIAL-1 (if it needs the host) queue behind ONE-2.
 
