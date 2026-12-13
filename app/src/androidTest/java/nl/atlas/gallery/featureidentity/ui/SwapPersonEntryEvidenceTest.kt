@@ -23,6 +23,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -217,6 +218,21 @@ abstract class SwapPersonEntryJourney(private val dark: Boolean, private val fon
             compose.waitForNode(hasTestTag("atlas-viewer-more"), 30_000L)
             assertAbsent("swap-person-flow")
             assertEquals("same viewer position after closing", before, counter())
+
+            // VIEW-RESUME-1 (#2031, owner report 2026-12-13): swipe to another photo first, then
+            // Swap person and Back. The viewer must stay on that photo, not jump back to the one
+            // it was opened on (the flow replaces the screen, so the pager is rebuilt).
+            compose.onNodeWithTag("atlas-viewer").performTouchInput { swipeLeft() }
+            compose.awaitThat("the viewer to settle on the next photo") { counter() != before }
+            val moved = counter()
+            compose.tap(hasTestTag("atlas-viewer-more"))
+            compose.waitForNode(hasTestTag("atlas-viewer-swap-person"), 20_000L)
+            compose.tap(hasTestTag("atlas-viewer-swap-person"))
+            compose.waitForNode(hasTestTag("swap-person-flow"), 30_000L)
+            back()
+            compose.waitForNode(hasTestTag("atlas-viewer-more"), 30_000L)
+            assertAbsent("swap-person-flow")
+            assertEquals("Back from Swap person keeps the photo the person swiped to", moved, counter())
         }
     }
 }

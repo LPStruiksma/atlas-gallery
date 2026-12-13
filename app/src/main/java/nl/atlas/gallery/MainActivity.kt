@@ -3564,12 +3564,20 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     }
     fun galleryAccessCurrent(): Boolean = grants.hasAny &&
         publishedGallery.showable(grants) && publishedGallery.epoch >= 0L
+    // VIEW-RESUME-1 (#2031): AI Edit and Swap person replace the whole screen, so the viewer
+    // leaves composition and its pager state is gone. It remounts from viewerUri, so move that
+    // to the page the person is on; otherwise Back lands on the photo the viewer first opened.
+    fun resumeViewerOnFocusedPage() {
+        val focused = viewerFocusedUri
+        if (viewerUri != null && focused != null && focused != viewerUri) viewerUri = focused
+    }
     fun openAiEdit(photo: MediaRecord) {
         // The exact media item must still belong to this authorized publication.
         val actual = readGalleryMediaGrant(context)
         if (photo.isVideo || Uri.parse(photo.uri).authority != MediaStore.AUTHORITY ||
             actual != grants || !galleryAccessCurrent() ||
             media.none { it.uri == photo.uri }) return
+        resumeViewerOnFocusedPage()
         aiEditSession = UUID.randomUUID().toString()
         aiEditSourceUri = photo.uri
     }
@@ -3579,6 +3587,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
         if (photo.isVideo || Uri.parse(photo.uri).authority != MediaStore.AUTHORITY ||
             actual != grants || !galleryAccessCurrent() ||
             media.none { it.uri == photo.uri }) return
+        resumeViewerOnFocusedPage()
         swapPersonSession = UUID.randomUUID().toString()
         swapPersonSourceUri = photo.uri
     }
