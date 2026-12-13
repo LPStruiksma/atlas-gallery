@@ -1629,6 +1629,8 @@ private fun NavSessionRelease(
 @Composable
 private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     val context = LocalContext.current
+    // VIDEO-AUTO (#1652): read per activation, so a Settings change applies to the next video.
+    val viewerVideoAutoplay = remember(context) { ViewerVideoAutoplay.fromPrefs(context) }
     val perfA1Probe = (context as? MainActivity)?.perfA1Probe
     // The source list and successful grant epoch MUST be collected together.
     // Collecting two StateFlows separately can expose an obsolete album for
@@ -4941,6 +4943,7 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 // the stack can go on (a person, then one of their photos, ...).
                 GalleryViewer(
                     layer.items, layer.uri,
+                    videoAutoplay = viewerVideoAutoplay,
                     photoPeople = detailsPhotoPeople,
                     albums = viewerAlbums,
                     onOpenDetailsFolder = ::openDetailsFolder,
@@ -5148,6 +5151,8 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             },
             swapPerson = viewerSwapPerson,
             rotationPlayback = vm.rotation.playback,
+            // VIDEO-AUTO (#1652): Settings → "Play videos automatically".
+            videoAutoplay = viewerVideoAutoplay,
             // EDIT-4 (#634): Atlas Editor saved a copy or changed this photo.
             onLibraryChanged = { vm.refresh() },
             // The viewer's More > "Open in Samsung editor" (the pencil opens Atlas Editor).

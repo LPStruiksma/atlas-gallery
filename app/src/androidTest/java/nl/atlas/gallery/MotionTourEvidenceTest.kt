@@ -81,7 +81,7 @@ class MotionTourEvidenceTest {
         override fun after() = removeSyntheticVideoFixture()
     }
     @get:Rule val chain: RuleChain =
-        RuleChain.outerRule(S24DisplayRule()).around(fixtures)
+        RuleChain.outerRule(S24DisplayRule()).around(VideoAutoplayRule(on = false)).around(fixtures)
             .around(syntheticVideoFixture).around(compose)
 
     private fun createSyntheticVideoFixture() {
