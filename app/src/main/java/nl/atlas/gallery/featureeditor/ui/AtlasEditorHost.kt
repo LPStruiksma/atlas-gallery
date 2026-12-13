@@ -129,6 +129,10 @@ internal fun AtlasEditorHost(
     // SourceChanged: the history to carry onto the reopened version, and the Save it stopped.
     var keepHistory by remember { mutableStateOf<EditHistory?>(null) }
     var changedDuring by remember { mutableStateOf<EditorSaveMode?>(null) }
+    // EDIT-15: the open tool and the reference picker survive activity recreation (rotation while
+    // the system photo picker is open), so a chosen reference still reaches the Filters panel.
+    var savedTool by rememberSaveable { mutableStateOf<String?>(null) }
+    val referencePicker = rememberSystemReferencePicker()
     // Unresolved copy request shown to the user: Try again checks it, Stop abandons it.
     var unresolvedCopy by remember { mutableStateOf(false) }
 
@@ -156,6 +160,7 @@ internal fun AtlasEditorHost(
                 photo = result.photo
                 preview = result.photo.proxy.asImageBitmap()
                 state = state.opened(result.photo.history, result.photo.canRevertFile)
+                EditorTool.entries.firstOrNull { it.name == savedTool && state.tool != it }?.let { state = state.selectTool(it) }
                 changedDuring?.let { mode -> state = state.saveFailed(mode, SaveProblem.SOURCE_CHANGED) }
                 if (resumed is CopyResume.Unresolved) { unresolvedCopy = true; state = state.copyUnresolved() }
                 onReady?.invoke { op -> state = state.edit(op) }
@@ -404,7 +409,10 @@ internal fun AtlasEditorHost(
             override fun dismissSave() { abandonCopy(); state = state.saveDismissed() }
             override fun finishInterrupted() = runResolve()
             override fun retryRevert() { state = state.saveDismissed().askRevert() }
-            override fun selectTool(tool: EditorTool) { state = state.selectTool(tool) }
+            override fun selectTool(tool: EditorTool) {
+                state = state.selectTool(tool)
+                savedTool = state.tool?.name
+            }
         }
     }
 
@@ -426,6 +434,7 @@ internal fun AtlasEditorHost(
                         commit = { op -> state = state.edit(op) },
                         preview = { op -> state = state.previewEdit(op) },
                         commitPending = { state = state.commitEdit() },
+                        picker = referencePicker,
                     )
                     else -> Unit
                 }

@@ -144,7 +144,7 @@ internal fun activeFilter(recipe: EditRecipe): EditOperation.Filter? =
 internal sealed interface PasteOutcome {
     data class Apply(val op: EditOperation.Filter) : PasteOutcome
     /** [message] is the user's line; [detail] keeps the original reason for diagnostics. */
-    data class Refused(val message: String, val detail: String) : PasteOutcome
+    data class Refused(val message: String, val detail: String, val cause: Throwable? = null) : PasteOutcome
 }
 
 /**
@@ -197,7 +197,7 @@ internal object FilterEdits {
         val recipe = try {
             RecipeJson.decode(text)
         } catch (e: Exception) {
-            return PasteOutcome.Refused("That isn't an Atlas filter recipe.", e.toString())
+            return PasteOutcome.Refused("That isn't an Atlas filter recipe.", e.toString(), e)
         }
         val op = activeFilter(recipe)?.takeIf { it.lutId != null }
             ?: return PasteOutcome.Refused("That recipe has no filter.", "recipe has no Filter step with a look")
@@ -542,6 +542,12 @@ private fun NameFilterDialog(suggested: String, actions: FiltersPanelActions) {
 /** Opens the scoped system photo picker for one reference photo (no media permission). */
 internal fun interface ReferencePicker {
     fun pick(onResult: (Uri?) -> Unit)
+
+    /**
+     * A photo the picker delivered after the activity was recreated while it was open (rotation),
+     * when the callback of [pick] no longer exists; null when there is none. Taking it clears it.
+     */
+    fun takeDelivered(): Uri? = null
 }
 
 /** Where Copy recipe puts the text and Paste recipe reads it. */
@@ -592,18 +598,28 @@ internal class FiltersEnvironment(
     }
 }
 
+/**
+ * The scoped system photo picker. Call it from a composable that stays composed while the editor
+ * is open (the editor host), so its registration and a result delivered after the activity was
+ * recreated survive; such a result waits in [ReferencePicker.takeDelivered] (saved state).
+ */
 @Composable
 internal fun rememberSystemReferencePicker(): ReferencePicker {
     var callback by remember { mutableStateOf<((Uri?) -> Unit)?>(null) }
+    var delivered by rememberSaveable { mutableStateOf<String?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val cb = callback
         callback = null
-        cb?.invoke(uri)
+        if (cb != null) cb(uri) else if (uri != null) delivered = uri.toString()
     }
     return remember(launcher) {
-        ReferencePicker { onResult ->
-            callback = onResult
-            launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        object : ReferencePicker {
+            override fun pick(onResult: (Uri?) -> Unit) {
+                callback = onResult
+                launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+
+            override fun takeDelivered(): Uri? = delivered?.let(Uri::parse).also { delivered = null }
         }
     }
 }
@@ -762,9 +778,15 @@ internal fun FiltersPanelHost(
             scope.launch {
                 val outcome = withContext(Dispatchers.IO) { FilterEdits.paste(latestHistory, text, environment::knows) }
                 when (outcome) {
-                    is PasteOutcome.Apply -> { pasteProblem = null; commit(outcome.op) }
+                    // The id comes from the history as it is now: the user may have picked a look
+                    // while the recipe was being checked.
+                    is PasteOutcome.Apply -> {
+                        pasteProblem = null
+                        commitPending()
+                        commit(outcome.op.copy(id = latestHistory.nextId("filter")))
+                    }
                     is PasteOutcome.Refused -> {
-                        Log.w(TAG, "paste refused: ${outcome.detail}")
+                        Log.w(TAG, "paste refused: ${outcome.detail}", outcome.cause)
                         pasteProblem = outcome.message
                     }
                 }
@@ -796,6 +818,11 @@ internal fun FiltersPanelHost(
         }
 
         override fun cancelName() { reference = ReferenceStep.Idle }
+    }
+
+    // A reference chosen while the activity was being recreated: make the look now.
+    LaunchedEffect(base) {
+        if (base != null) picker.takeDelivered()?.let(::makeFromReference)
     }
 
     FiltersPanel(ui, actions)

@@ -116,7 +116,19 @@ class FiltersPanelLogicTest {
             outcome as PasteOutcome.Refused
             assertTrue("raw reason kept: ${outcome.detail}", outcome.detail.contains(reason))
             assertFalse(outcome.message.isBlank())
+            if (text == "hello") assertNotNull("decode exception kept with its trace", outcome.cause)
         }
+    }
+
+    @Test fun aPasteCheckedAgainstAnOlderHistoryStillCommitsWithAFreshId() {
+        val copied = requireNotNull(FilterEdits.copy(ready.apply(FilterEdits.pick(ready.history!!, coast)).history!!))
+        val outcome = FilterEdits.paste(ready.history!!, copied, known) as PasteOutcome.Apply
+        // Meanwhile the user picked Linen, which took the same next id.
+        val moved = ready.apply(FilterEdits.pick(ready.history!!, linen))
+        assertEquals(outcome.op.id, moved.history!!.applied.last().id)
+        val pasted = moved.edit(outcome.op.copy(id = moved.history!!.nextId("filter")))
+        assertEquals("atlas-coast", activeFilter(pasted.history!!.committed)!!.lutId)
+        assertEquals(2, pasted.history!!.applied.size)
     }
 
     @Test fun filterNamesFollowTheStoreRule() {

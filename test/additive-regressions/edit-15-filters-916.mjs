@@ -29,3 +29,11 @@ test('the panel never writes the photo and asks no media permission', () => {
   assert.match(panel, /ActivityResultContracts\.PickVisualMedia\(\)/);
   assert.match(host, /commit = \{ op -> state = state\.edit\(op\) \}/);
 });
+
+test('paste ids come from the current history; the picker lives in the host and survives recreation', () => {
+  assert.match(panel, /commit\(outcome\.op\.copy\(id = latestHistory\.nextId\("filter"\)\)\)/);
+  assert.match(panel, /Log\.w\(TAG, "paste refused: \$\{outcome\.detail\}", outcome\.cause\)/);
+  assert.match(panel, /var delivered by rememberSaveable/);
+  assert.match(host, /val referencePicker = rememberSystemReferencePicker\(\)/);
+  assert.match(host, /var savedTool by rememberSaveable/);
+});
