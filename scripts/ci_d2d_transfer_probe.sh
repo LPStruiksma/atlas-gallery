@@ -36,6 +36,8 @@ PKG=nl.atlas.gallery
 D2D=com.google.android.gms/.backup.migrate.service.D2dTransport
 GMS_CLOUD=com.google.android.gms/.backup.BackupTransportService
 LOCAL=com.android.localtransport/.LocalTransport
+# The app's external folder on the disposable emulator; synthetic sentinels only.
+EXT_APP="/sdcard/Android/data/$PKG"  # guard: allow-public
 mkdir -p ui-evidence
 LOG=ui-evidence/d2d-1239-probe.txt
 SUMMARY=ui-evidence/d2d-1239-summary.txt
@@ -91,7 +93,7 @@ put_setting() {  # name value-or-null
 restore_settings() {
   log "== restore prior backup state"
   adb uninstall "$PKG" >> "$LOG" 2>&1 || true
-  adb shell rm -rf "/sdcard/Android/data/$PKG" >> "$LOG" 2>&1 || true
+  adb shell rm -rf "$EXT_APP" >> "$LOG" 2>&1 || true
   for t in "$LOCAL" "$D2D"; do
     if printf '%s\n' "$orig_transports" | grep -Fq "$t"; then sh_ bmgr wipe "$t" "$PKG" >/dev/null; fi
   done
@@ -107,7 +109,7 @@ trap restore_settings EXIT
 
 DATA=/data/user/0/$PKG
 DE=/data/user_de/0/$PKG
-EXT=/sdcard/Android/data/$PKG/files
+EXT="$EXT_APP/files"
 DOMAINS=(root file database sharedpref external device_root device_file device_database device_sharedpref)
 path_of() {
   case "$1" in
@@ -161,7 +163,7 @@ count_restored() {  # label nonce
 }
 fresh_install() {  # apk
   adb uninstall "$PKG" >> "$LOG" 2>&1 || true
-  adb shell rm -rf "/sdcard/Android/data/$PKG" >> "$LOG" 2>&1 || true
+  adb shell rm -rf "$EXT_APP" >> "$LOG" 2>&1 || true
   run adb install -r -t "$1" >/dev/null
 }
 # A never-started package is "stopped" and ineligible for backup: start it
@@ -189,7 +191,7 @@ transfer_case() {  # mode label apk transport
   [[ -n "$result" ]] || result="no-result-line"
   log "backupnow result: $result"
   sh_ pm uninstall --user 0 "$PKG" >/dev/null
-  adb shell rm -rf "/sdcard/Android/data/$PKG" >> "$LOG" 2>&1 || true
+  adb shell rm -rf "$EXT_APP" >> "$LOG" 2>&1 || true
   # The documented D2D script switches back to the GMS cloud transport before
   # reinstalling; the local pass restores from the transport it backed up to.
   [[ "$mode" == d2d ]] && sh_ bmgr transport "$GMS_CLOUD" >/dev/null
