@@ -2,9 +2,12 @@ package nl.atlas.gallery.featureeditor.ui
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
@@ -132,36 +135,60 @@ class FiltersPanelTest {
     private var picks = 0
     private val clipboard = FakeClipboard()
 
-    private fun open(dark: Boolean = false, fontScale: Float = 1f) {
-        val source = photo()
-        val image = source.asImageBitmap()
-        state = EditorShellState().opened(EditHistory.start(recipe), canRevertFile = false)
-        val env = environment()
-        val picker = ReferencePicker { onResult -> picks++; onResult(pickerResults.removeFirstOrNull()) }
-        val actions = object : EditorActions {
-            override fun undo() { state = state.undo() }
-            override fun redo() { state = state.redo() }
-            override fun selectTool(tool: EditorTool) { state = state.selectTool(tool) }
+    // One setContent per test (the rule refuses a second); a new [session] starts a fresh panel.
+    private var dark by mutableStateOf(false)
+    private var fontScale by mutableStateOf(1f)
+    private var session by mutableIntStateOf(0)
+    private var loadingOnly by mutableStateOf(false)
+    private var contentSet = false
+
+    private fun open(dark: Boolean = false, fontScale: Float = 1f, loading: Boolean = false) {
+        val reset = {
+            this.dark = dark
+            this.fontScale = fontScale
+            loadingOnly = loading
+            state = EditorShellState().opened(EditHistory.start(recipe), canRevertFile = false)
+            session++
         }
-        compose.setContent {
-            AtlasGalleryTheme(dark = dark) {
-                val d = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale)) {
-                    AtlasEditorScreen(state, image, actions, toolPanel = { tool ->
-                        val h = state.history
-                        if (tool == EditorTool.FILTERS && h != null) FiltersPanelHost(
-                            history = h, photo = source, enabled = !state.isBusy,
-                            commit = { op -> state = state.edit(op) },
-                            preview = { op -> state = state.previewEdit(op) },
-                            commitPending = { state = state.commitEdit() },
-                            environment = env, picker = picker, clipboard = clipboard,
-                        )
-                    })
+        if (contentSet) compose.runOnIdle { reset() } else reset()
+        if (!contentSet) {
+            contentSet = true
+            val source = photo()
+            val image = source.asImageBitmap()
+            val env = environment()
+            val picker = ReferencePicker { onResult -> picks++; onResult(pickerResults.removeFirstOrNull()) }
+            val actions = object : EditorActions {
+                override fun undo() { state = state.undo() }
+                override fun redo() { state = state.redo() }
+                override fun selectTool(tool: EditorTool) { state = state.selectTool(tool) }
+            }
+            compose.setContent {
+                AtlasGalleryTheme(dark = this.dark) {
+                    val d = LocalDensity.current
+                    CompositionLocalProvider(LocalDensity provides Density(d.density, this.fontScale)) {
+                        key(session) {
+                            AtlasEditorScreen(state, image, actions, toolPanel = { tool ->
+                                val h = state.history
+                                when {
+                                    // Thumbnails loading: the stateless panel before any preview is ready.
+                                    loadingOnly -> FiltersPanel(FiltersPanelUi(looks = FilterLooks.catalogue), object : FiltersPanelActions {})
+                                    tool == EditorTool.FILTERS && h != null -> FiltersPanelHost(
+                                        history = h, photo = source, enabled = !state.isBusy,
+                                        commit = { op -> state = state.edit(op) },
+                                        preview = { op -> state = state.previewEdit(op) },
+                                        commitPending = { state = state.commitEdit() },
+                                        environment = env, picker = picker, clipboard = clipboard,
+                                    )
+                                }
+                            })
+                        }
+                    }
                 }
             }
         }
         compose.onNodeWithTag("atlas-editor-tool-filters").performClick()
         compose.onNodeWithTag("atlas-filters-panel").assertExists()
+        if (loading) return
         // Every shipped look's thumbnail is ready (a real render, not a placeholder).
         compose.waitUntil(20_000L) {
             FilterLooks.catalogue.all { look ->
@@ -169,6 +196,13 @@ class FiltersPanelTest {
                     .config.getOrNull(SemanticsProperties.StateDescription)?.contains("loading") == false
             }
         }
+    }
+
+    /** Back closes the overflow popup (a tap on its anchor would land on the popup's outside-touch). */
+    private fun closeMenu() {
+        compose.waitForIdle()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(5_000L) { compose.onAllNodes(hasTestTag("atlas-filters-copy")).fetchSemanticsNodes().isEmpty() }
     }
 
     private fun tap(tag: String) = compose.onNodeWithTag(tag).performScrollTo().performClick()
@@ -264,7 +298,7 @@ class FiltersPanelTest {
         compose.onNodeWithTag("atlas-filters-more").performClick()
         compose.onNodeWithTag("atlas-filters-paste").assertIsNotEnabled()
         compose.onNodeWithTag("atlas-filters-copy").assertIsNotEnabled()
-        compose.onNodeWithTag("atlas-filters-more").performClick()
+        closeMenu()
 
         clipboard.text = "{\"not\": \"an atlas recipe\"}"
         compose.onNodeWithTag("atlas-filters-more").performClick()
@@ -326,7 +360,7 @@ class FiltersPanelTest {
             compose.onNodeWithTag("atlas-filters-more").performClick()
             compose.onNodeWithTag("atlas-filters-paste").assertIsNotEnabled()
             saveUiEvidence("edit15-$theme-menu-paste-unavailable.png")
-            compose.onNodeWithTag("atlas-filters-more").performClick()
+            closeMenu()
 
             pickerResults.addLast(corruptUri)
             tap("atlas-filters-from-photo")
@@ -364,16 +398,7 @@ class FiltersPanelTest {
 
         // Thumbnails loading: the stateless panel before any preview is ready.
         for (dark in listOf(false, true)) {
-            val shell = EditorShellState().opened(EditHistory.start(recipe), false).selectTool(EditorTool.FILTERS)
-            val image = photo().asImageBitmap()
-            compose.setContent {
-                AtlasGalleryTheme(dark = dark) {
-                    AtlasEditorScreen(shell, image, object : EditorActions {}, toolPanel = {
-                        FiltersPanel(FiltersPanelUi(looks = FilterLooks.catalogue), object : FiltersPanelActions {})
-                    })
-                }
-            }
-            compose.waitForIdle()
+            open(dark = dark, loading = true)
             assertEquals("not selected, preview loading", stateOf("atlas-filters-tile-atlas-coast"))
             saveUiEvidence("edit15-${if (dark) "dark" else "light"}-loading.png")
         }
