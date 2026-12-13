@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
@@ -56,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -72,6 +74,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import nl.atlas.gallery.featuredesign.AtlasTokens
 
 /** Every user action of the shell; the stateful host wires them to [EditorShellState]. */
 internal interface EditorActions {
@@ -92,6 +95,8 @@ internal interface EditorActions {
     fun dismissSave() {}
     fun retryRevert() {}
     fun finishInterrupted() {}
+    /** A tool tab was tapped ([EditorShellState.selectTool]). */
+    fun selectTool(tool: EditorTool) {}
 }
 
 /** Held this long without moving, a touch on the photo shows the original (Samsung's compare). */
@@ -102,6 +107,9 @@ internal const val COMPARE_HOLD_MS = 150L
  * Atlas original exists, Save and a separate Save as copy menu), the photo with pinch zoom and
  * press-and-hold compare, and the tool tabs. Layout and copy follow the passed design preflight
  * (`docs/editor/EDIT4_SHELL.md`); colours, type and shapes come from the Atlas theme only.
+ *
+ * [toolPanel] draws the open tool's panel ([EditorShellState.tool]) between the photo and the
+ * tool tabs: the one panel slot every tool unit (Filters, Adjust, Decorate, ...) fills.
  *
  * [onFirstPixel] runs once, in the draw pass of the first frame that shows the photo: the end
  * marker of the BUDGETS.md open measurement.
@@ -114,6 +122,7 @@ internal fun AtlasEditorScreen(
     actions: EditorActions,
     modifier: Modifier = Modifier,
     onFirstPixel: () -> Unit = {},
+    toolPanel: @Composable (EditorTool) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(modifier.fillMaxSize().testTag("atlas-editor"), color = colors.background, contentColor = colors.onBackground) {
@@ -130,7 +139,11 @@ internal fun AtlasEditorScreen(
                 if (state.showCompare) CompareButton(state.comparing, actions, Modifier.align(Alignment.BottomStart).padding(16.dp))
                 if (state.isBusy) BusyScrim(if (state.save == EditorSave.Reverting) "Reverting…" else "Saving…")
             }
-            ToolTabs()
+            val tool = state.tool
+            if (tool != null && state.open == EditorOpen.Ready) {
+                Box(Modifier.fillMaxWidth().testTag("atlas-editor-panel-${tool.tag}")) { toolPanel(tool) }
+            }
+            ToolTabs(state, actions)
         }
     }
     EditorDialogs(state, actions)
@@ -367,24 +380,36 @@ private fun BusyScrim(label: String) {
     }
 }
 
-/** M2 to M5 tool categories (and AI per EDIT-5): visible, disabled until their panels merge. */
+/**
+ * M2 to M5 tool categories (and AI per EDIT-5): visible, disabled until their panels merge. An
+ * available tool is a tab; the open one carries the lapis slab (Quiet Frame "selected category").
+ */
 @Composable
-private fun ToolTabs() {
+private fun ToolTabs(state: EditorShellState, actions: EditorActions) {
+    val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp).testTag("atlas-editor-tools"),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp)
+            .testTag("atlas-editor-tools"),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         EditorTool.entries.forEach { tool ->
+            val enabled = tool.available && state.open == EditorOpen.Ready && !state.isBusy
+            val selected = state.tool == tool
             Box(
                 Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
-                    .selectable(selected = false, enabled = false, role = Role.Tab, onClick = {})
+                    .background(if (selected) colors.primaryContainer else Color.Transparent, RoundedCornerShape(AtlasTokens.Radii.Slab))
+                    .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = { actions.selectTool(tool) })
                     .padding(horizontal = 16.dp, vertical = 12.dp)
                     .testTag("atlas-editor-tool-${tool.tag}"),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(tool.label, style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f))
+                    color = when {
+                        selected -> colors.onPrimaryContainer
+                        enabled -> colors.onSurface
+                        else -> colors.onSurfaceVariant.copy(alpha = 0.55f)
+                    })
             }
         }
     }

@@ -40,6 +40,12 @@ import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featureeditor.engine.EditHistory
 import nl.atlas.gallery.featureeditor.engine.EditOperation
 import nl.atlas.gallery.featureeditor.engine.RecipeJson
+import nl.atlas.gallery.featureeditor.filter.CustomFilterStore
+import nl.atlas.gallery.featureeditor.render.EditorAssets
+import nl.atlas.gallery.featureeditor.render.FilterEditorAssets
+import nl.atlas.gallery.featureeditor.render.Lut3D
+import nl.atlas.gallery.featureeditor.render.PlacedRaster
+import nl.atlas.gallery.featureeditor.engine.OverlayLayer
 import nl.atlas.gallery.featureeditor.save.EditorSaveResult
 import nl.atlas.gallery.featureeditor.save.EditorSaver
 import nl.atlas.gallery.featureeditor.save.RevertConfirmation
@@ -92,7 +98,13 @@ internal fun AtlasEditorHost(
     val appContext = context.applicationContext
     val scope = rememberCoroutineScope()
     val saver = remember { EditorSaver(appContext) }
-    val loader = remember { EditorPhotoLoader(appContext, saver) }
+    // EDIT-15 (#916): the verified Atlas looks and the user's saved looks render on the stage and
+    // in the export; one lock because PlanRenderer's assets are single-threaded and a preview
+    // render can overlap an export.
+    val filterAssets = remember {
+        LockedEditorAssets(FilterEditorAssets({ appContext.assets.open(it) }, CustomFilterStore(FiltersEnvironment.filtersDirectory(appContext))))
+    }
+    val loader = remember { EditorPhotoLoader(appContext, saver, filterAssets) }
     val copyIntents = remember { EditorCopyIntents(File(appContext.noBackupFilesDir, "editor-copy-intents")) }
     val photoUri = remember(uri) { Uri.parse(uri) }
     val latestExit by rememberUpdatedState(onExit)
@@ -392,6 +404,7 @@ internal fun AtlasEditorHost(
             override fun dismissSave() { abandonCopy(); state = state.saveDismissed() }
             override fun finishInterrupted() = runResolve()
             override fun retryRevert() { state = state.saveDismissed().askRevert() }
+            override fun selectTool(tool: EditorTool) { state = state.selectTool(tool) }
         }
     }
 
@@ -403,6 +416,18 @@ internal fun AtlasEditorHost(
             modifier = modifier.pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) awaitPointerEvent(PointerEventPass.Final).changes.forEach { it.consume() }
+                }
+            },
+            toolPanel = { tool ->
+                val h = state.history
+                when (tool) {
+                    EditorTool.FILTERS -> if (h != null) FiltersPanelHost(
+                        history = h, photo = photo?.proxy, enabled = !state.isBusy,
+                        commit = { op -> state = state.edit(op) },
+                        preview = { op -> state = state.previewEdit(op) },
+                        commitPending = { state = state.commitEdit() },
+                    )
+                    else -> Unit
                 }
             },
             onFirstPixel = {
@@ -417,4 +442,12 @@ internal fun AtlasEditorHost(
             },
         )
     }
+}
+
+/** Serialises an [EditorAssets] that keeps per-instance caches across the preview and export threads. */
+internal class LockedEditorAssets(private val inner: EditorAssets) : EditorAssets {
+    override fun bitmap(contentHash: String): android.graphics.Bitmap? = synchronized(this) { inner.bitmap(contentHash) }
+    override fun lut(lutId: String, lutHash: String?): Lut3D? = synchronized(this) { inner.lut(lutId, lutHash) }
+    override fun overlay(layer: OverlayLayer, sourceWidth: Int, sourceHeight: Int): PlacedRaster? =
+        synchronized(this) { inner.overlay(layer, sourceWidth, sourceHeight) }
 }
