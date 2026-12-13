@@ -80,6 +80,11 @@ class ViewerVideoAutoplayJourneyTest {
             compose.exists(hasTestTag("atlas-viewer-video-player")) && compose.exists(playPause)
     }
 
+    /** The capture shows the live clip: Media3 knows its 4 s duration once it has prepared. */
+    private fun awaitFirstFrameShown() = compose.awaitThat("clip prepared (duration 0:04)", timeoutMs = 10_000L) {
+        compose.exists(androidx.compose.ui.test.hasText("/ 0:04", substring = true))
+    }
+
     /** Stays paused for [ms]: nothing restarts it by itself. */
     private fun staysPaused(why: String, ms: Long = 2_000L) {
         compose.awaitThat("paused: $why") { paused() }
@@ -110,6 +115,7 @@ class ViewerVideoAutoplayJourneyTest {
         // 1. Opening a video starts it once the first frame is shown.
         awaitVideo("Invented clip A")
         compose.awaitThat("A plays without a tap", timeoutMs = 10_000L) { playing() }
+        awaitFirstFrameShown()
         saveUiEvidence("viewer-video-autoplay-1652-open-playing.png")
 
         // Manual Pause holds through a chrome toggle (recomposition).
@@ -137,6 +143,7 @@ class ViewerVideoAutoplayJourneyTest {
         swipe(left = true)
         awaitVideo("Invented clip B")
         compose.awaitThat("B plays after the swipe", timeoutMs = 10_000L) { playing() }
+        awaitFirstFrameShown()
         saveUiEvidence("viewer-video-autoplay-1652-swiped-playing.png")
 
         // 3. Back to A: a new activation, so A starts again.
