@@ -3,11 +3,11 @@ package nl.atlas.gallery
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ContentUris
-import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
@@ -49,9 +49,10 @@ import java.util.UUID
 
 /**
  * ALBUM-M1d (#1856): the real Details Name row and rename dialog on synthetic
- * MediaStore images. The fixture is inserted by the instrumentation package,
- * making it non-owned by the app under test so Android's exact-URI consent is
- * exercised. Only these synthetic rows are read or deleted.
+ * MediaStore images. The fixture is inserted and written by the shell uid
+ * (the instrumentation package shares the app's uid, so its rows would be
+ * app-owned), making it non-owned by the app under test so Android's
+ * exact-URI consent is exercised. Only these synthetic rows are read or deleted.
  */
 @RunWith(AndroidJUnit4::class)
 class FileRenameDetailsLightEvidenceTest : FileRenameDetailsJourney(dark = false, fontScale = 1f)
@@ -120,6 +121,8 @@ abstract class FileRenameDetailsJourney(
         assertArrayEquals(fixtures.originalBytes, fixtures.bytes())
 
         // Denying Android's one-URI write request leaves the original unchanged.
+        // Cancel closed the dialog above, so reopen it from the Name row first.
+        openRename()
         typeName(fixtures.deniedStem)
         compose.onNodeWithTag("atlas-file-rename-save").performClick()
         assertConsentDialogVisible()
@@ -251,9 +254,13 @@ abstract class FileRenameDetailsJourney(
     }
 }
 
-/** Instrumentation-owned PNG rows; the app under test must request write consent. */
+/**
+ * Shell-owned PNG rows; the app under test must request write consent.
+ * The instrumentation runs in the app's process and uid, so a row inserted
+ * through its own resolver is owned by the app and never triggers consent.
+ */
 private class FileRenameDetailsFixtures : TestRule {
-    private lateinit var ownerContext: Context
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private lateinit var appContext: Context
     private val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
     private val token = UUID.randomUUID().toString().replace("-", "").take(12)
@@ -265,6 +272,7 @@ private class FileRenameDetailsFixtures : TestRule {
     val deniedStem = "denied-$token"
     val targetStem = "after-$token"
     val targetName = "$targetStem.png"
+    private val inserted = mutableListOf<Uri>()
     lateinit var uri: Uri
         private set
     lateinit var record: MediaRecord
@@ -284,16 +292,17 @@ private class FileRenameDetailsFixtures : TestRule {
     override fun apply(base: Statement, description: Description): Statement =
         object : Statement() {
             override fun evaluate() {
-                val instrumentation = InstrumentationRegistry.getInstrumentation()
-                ownerContext = instrumentation.context
                 appContext = instrumentation.targetContext
                 instrumentation.uiAutomation.grantRuntimePermission(
                     appContext.packageName, Manifest.permission.READ_MEDIA_IMAGES)
                 clearGalleryInventoryCacheForTest(appContext)
+                var failure: Throwable? = null
                 try {
                     originalBytes = pixels()
-                    uri = insert(originalName)
-                    insert(collisionName)
+                    uri = publishAsShell(originalName)
+                    publishAsShell(collisionName)
+                    // OWNER_PACKAGE_NAME is hidden from other apps (null) on API 33+;
+                    // the premise rests on the shell uid doing the insert and write.
                     val owner = queryOwner(uri)
                     check(owner != appContext.packageName) {
                         "Fixture must be non-app-owned for Android consent; owner=$owner"
@@ -310,9 +319,19 @@ private class FileRenameDetailsFixtures : TestRule {
                         volumeName = MediaStore.VOLUME_EXTERNAL_PRIMARY
                     )
                     base.evaluate()
+                } catch (thrown: Throwable) {
+                    failure = thrown
+                    throw thrown
                 } finally {
-                    deleteFixtures()
+                    // Never leave rows behind: a leftover before-/occupied- file breaks
+                    // every later suite test that asserts an exact fixture library.
+                    val cleanup = runCatching { deleteFixtures() }
                     clearGalleryInventoryCacheForTest(appContext)
+                    cleanup.exceptionOrNull()?.let { cleanupFailure ->
+                        val original = failure
+                        if (original != null) original.addSuppressed(cleanupFailure)
+                        else throw cleanupFailure
+                    }
                 }
             }
         }
@@ -334,11 +353,13 @@ private class FileRenameDetailsFixtures : TestRule {
     fun bytes(): ByteArray = requireNotNull(appContext.contentResolver.openInputStream(uri))
         .use { it.readBytes() }
 
+    /** An outside app renames the row: done as its shell owner, not through ATLAS. */
     fun setDisplayName(name: String) {
-        val updated = ownerContext.contentResolver.update(uri, ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-        }, null, null)
-        check(updated == 1) { "Expected to update one synthetic row, got $updated" }
+        val output = shell("content update --uri $uri --bind _display_name:s:$name")
+        check(snapshot().name == name) {
+            "Expected the shell to rename the synthetic row to $name; " +
+                "row=${snapshot()} output:\n$output"
+        }
     }
 
     private fun queryOwner(row: Uri): String? =
@@ -348,33 +369,68 @@ private class FileRenameDetailsFixtures : TestRule {
                 ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
         }.getOrNull()
 
-    private fun insert(name: String): Uri {
-        val row = requireNotNull(ownerContext.contentResolver.insert(collection, ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-            put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        })) { "Could not create synthetic file $name" }
-        try {
-            requireNotNull(ownerContext.contentResolver.openOutputStream(row)).use {
-                it.write(originalBytes)
-            }
-            ownerContext.contentResolver.update(row, ContentValues().apply {
-                put(MediaStore.MediaColumns.IS_PENDING, 0)
-            }, null, null)
-            return row
-        } catch (failure: Exception) {
-            ownerContext.contentResolver.delete(row, null, null)
-            throw failure
+    /** Insert the row and write its bytes as the shell uid, so the owner is not ATLAS. */
+    private fun publishAsShell(name: String): Uri {
+        val insertOutput = shell("content insert --uri $collection " +
+            "--bind _display_name:s:$name --bind mime_type:s:image/png " +
+            "--bind relative_path:s:$relativePath --bind is_pending:i:0")
+        val id = queryId(name) ?: error(
+            "shell insert did not create $name in $relativePath; output:\n$insertOutput")
+        val row = ContentUris.withAppendedId(collection, id)
+        // Record the row before writing bytes so cleanup still finds it if the write fails.
+        inserted += row
+        val fds = instrumentation.uiAutomation.executeShellCommandRw("content write --uri $row")
+        // executeShellCommandRw returns [stdout (stderr merged), stdin].
+        val write = runCatching {
+            ParcelFileDescriptor.AutoCloseOutputStream(fds[1]).use { it.write(originalBytes) }
+        }
+        val output = runCatching {
+            ParcelFileDescriptor.AutoCloseInputStream(fds[0]).bufferedReader().use { it.readText() }
+        }
+        output.onSuccess { Log.i("ATLAS_TEST_RENAME", "content write --uri $row: $it") }
+        write.exceptionOrNull()?.let { writeFailure ->
+            output.exceptionOrNull()?.let { writeFailure.addSuppressed(it) }
+            throw writeFailure
+        }
+        output.getOrThrow()
+        val written = requireNotNull(appContext.contentResolver.openInputStream(row))
+            .use { it.readBytes() }
+        check(written.contentEquals(originalBytes)) {
+            "shell write of $name stored ${written.size} bytes, expected ${originalBytes.size}; " +
+                "output:\n${output.getOrNull()}"
+        }
+        return row
+    }
+
+    private fun queryId(name: String): Long? = appContext.contentResolver.query(
+        collection, arrayOf(MediaStore.MediaColumns._ID),
+        "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+        arrayOf(name, relativePath), null
+    )?.use { if (it.moveToFirst()) it.getLong(0) else null }
+
+    private fun remainingRows(): List<String> = appContext.contentResolver.query(
+        collection, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
+        "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(relativePath), null
+    )?.use { cursor ->
+        buildList { while (cursor.moveToNext()) add("${cursor.getLong(0)}:${cursor.getString(1)}") }
+    }.orEmpty()
+
+    /** Delete each exact shell-owned row (same uri after rename) and prove none remain. */
+    private fun deleteFixtures() {
+        val outputs = inserted.map { row -> "content delete --uri $row: " +
+            shell("content delete --uri $row") }
+        val left = remainingRows()
+        check(left.isEmpty()) {
+            "Synthetic rename fixtures were not deleted from $relativePath: $left\n" +
+                outputs.joinToString("\n")
         }
     }
 
-    private fun deleteFixtures() {
-        runCatching {
-            ownerContext.contentResolver.delete(collection,
-                "\${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
-                arrayOf(relativePath))
-        }
+    private fun shell(command: String): String {
+        val pfd = instrumentation.uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { it.readText() }
+            .also { Log.i("ATLAS_TEST_RENAME", "$command: $it") }
     }
 
     private fun pixels(): ByteArray {
