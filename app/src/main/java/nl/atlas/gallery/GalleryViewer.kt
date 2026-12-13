@@ -6,6 +6,9 @@ import android.net.Uri
 import android.view.View
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import nl.atlas.gallery.featureeditor.ui.AtlasEditorHost
+import nl.atlas.gallery.featureeditor.ui.EditorExit
+import nl.atlas.gallery.featureeditor.ui.editorOpenStart
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.spring
@@ -172,7 +175,7 @@ import androidx.compose.ui.util.fastForEach
  */
 @androidx.compose.runtime.NonSkippableComposable
 @Composable
-fun GalleryViewer(
+internal fun GalleryViewer(
     items: List<MediaRecord>, startUri: String,
     timingProbe: ViewerTimingProbe? = null,
     onEdit: ((MediaRecord) -> Boolean)? = null,
@@ -217,6 +220,10 @@ fun GalleryViewer(
     sameSpot: ViewerSameSpot? = null,
     /** SAME-SPOT (#1774): a quiet two-line label beside Back ("Same spot", "August 2019"). */
     topLabel: ((MediaRecord) -> Pair<String, String>?)? = null,
+    // ROT-1 (#1192): video positions and play intent kept across a rotation.
+    rotationPlayback: ViewerRotationPlayback? = null,
+    // EDIT-4 (#634): Atlas Editor saved a copy or changed a photo; the host rescans.
+    onLibraryChanged: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -229,7 +236,8 @@ fun GalleryViewer(
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
-            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, sameSpot, topLabel, onBack)
+            onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, sameSpot, topLabel,
+            rotationPlayback, onLibraryChanged, onBack)
     }
 }
 
@@ -263,6 +271,8 @@ private fun GalleryViewerSnapshot(
     onOpenDetailsDay: ((MediaRecord) -> Unit)?,
     sameSpot: ViewerSameSpot?,
     topLabel: ((MediaRecord) -> Pair<String, String>?)?,
+    rotationPlayback: ViewerRotationPlayback?,
+    onLibraryChanged: (() -> Unit)?,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -325,7 +335,9 @@ private fun GalleryViewerSnapshot(
     // BRAND-L4: a uniform 48 dp item stride keeps the pager->strip fraction
     // maths exact; the current item is marked by its 2 dp ring.
     val stripStridePx = with(LocalDensity.current) { STRIP_ITEM_WIDTH.roundToPx() }
-    val videoPositions = remember(CatalogSourceKey(items)) { ViewerPlaybackPositions() }
+    val videoPositions = remember(CatalogSourceKey(items)) {
+        rotationPlayback?.positions ?: ViewerPlaybackPositions()
+    }
     // The playing video's live position, read on main when "Find similar" is tapped.
     val livePlayback = remember(CatalogSourceKey(items)) { HashMap<String, () -> Long>() }
     val videoTimingProbe = LocalViewerVideoTimingProbe.current
@@ -364,6 +376,13 @@ private fun GalleryViewerSnapshot(
     }
     DisposableEffect(videoPlayerHost, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE && rotationPlayback != null) {
+                // ROT-1: remember whether the focused video was playing before the pause.
+                val focused = latestItemsState.value
+                    .getOrNull(latestPagerState.currentPage)?.takeIf { it.isVideo }
+                rotationPlayback.pausedPlayingUri =
+                    if (focused != null && videoPlayerHost.isPlayRequested()) focused.uri else null
+            }
             if (viewerVideoMustPause(event)) {
                 videoPlayerHost.pauseIfActive()
             }
@@ -451,6 +470,10 @@ private fun GalleryViewerSnapshot(
     imageActionError?.let { error ->
         ViewerImageActionErrorDialog(error) { imageActionError = null }
     }
+    // EDIT-4 (#634): the photo open in Atlas Editor (drawn over the viewer) and its tap time.
+    // Saveable: a rotation or other activity recreation keeps the editor open (#2000 review).
+    var atlasEditorUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var atlasEditorTapNs by rememberSaveable { mutableLongStateOf(0L) }
     // Pending consent requests survive activity recreation while Android's dialog is open.
     var pendingFavouriteUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingFavouriteValue by rememberSaveable { mutableStateOf(false) }
@@ -696,6 +719,9 @@ private fun GalleryViewerSnapshot(
     }
     // Samsung hides the status and navigation bars together with its chrome.
     ViewerSystemBars(visible = chromeVisible)
+    // FLOW-6 (#1938): the window already has the format a video surface
+    // needs, so mounting the player never relayouts it into a black frame.
+    ViewerVideoWindowFormat()
     // BENCH-1 (#572): window HDR only while the focused photo's current
     // revision proved a gain map and no filmstrip scrub preview covers it.
     // Read inside the HDR effect's own scope (a lambda), never here, so a
@@ -1091,7 +1117,9 @@ private fun GalleryViewerSnapshot(
                     },
                     playerHost = videoPlayerHost,
                     scrubBridge = videoScrubBridge,
-                    onSaveFrame = { positionMs -> saveVideoFrame(media, positionMs) }
+                    onSaveFrame = { positionMs -> saveVideoFrame(media, positionMs) },
+                    autoPlayOnLoad = rotationPlayback?.autoPlayUri == media.uri,
+                    onAutoPlayConsumed = { rotationPlayback?.consumeAutoPlay(media.uri) }
                 )
             } else {
                 PhotoPage(media, page, items.size, focused, focused && !rapidlyChanging,
@@ -1257,7 +1285,9 @@ private fun GalleryViewerSnapshot(
                 val imageActions by rememberViewerImageActions(current, access, moreOpens)
                 // An item or access change closes the menu with no action.
                 LaunchedEffect(current.uri, access) { aiEditMenuOpen = false }
-                if (aiEditOk || printOk || hideOk || imageActions.any) Box {
+                // EDIT-4 (#634): Samsung's editor lives here now that the pencil opens Atlas Editor.
+                val samsungEditOk = onEdit != null && !current.isVideo && PhotoEditorHandoff.eligible(current)
+                if (aiEditOk || samsungEditOk || printOk || hideOk || imageActions.any) Box {
                     IconButton(onClick = { moreOpens++; aiEditMenuOpen = true },
                         modifier = Modifier.size(VIEWER_TARGET).focusRequester(moreFocus)
                             .testTag("atlas-viewer-more")) {
@@ -1282,6 +1312,12 @@ private fun GalleryViewerSnapshot(
                             if (aiEditOk && swapPort != null && swapOk)
                                 add(ViewerMoreRow("atlas-viewer-swap-person", "Swap person") {
                                     aiEditMenuOpen = false; swapPort.open(current) })
+                            // Today's public ACTION_EDIT handoff, unchanged (SAMSUNG_EDITOR_HANDOFF.md).
+                            if (samsungEditOk && onEdit != null) add(ViewerMoreRow("atlas-viewer-samsung-editor", "Open in Samsung editor") {
+                                aiEditMenuOpen = false
+                                val launched = onEdit(latestCurrent)
+                                editorReturn = editorReturn.launched(latestCurrent.uri, launched)
+                            })
                             if (printOk && onPrint != null) add(ViewerMoreRow("atlas-viewer-print", "Print") {
                                 aiEditMenuOpen = false; onPrint(current) })
                             if (hideOk && onHideToggle != null) add(ViewerMoreRow(
@@ -1597,14 +1633,15 @@ private fun GalleryViewerSnapshot(
                             tint = AtlasTokens.Colors.Viewer.FilmstripRing)
                     }
                 }
+                // EDIT-4 (#634): the pencil opens Atlas Editor on the focused photo.
                 if (showEdit && !overflowOnly && (!compactActions || !showFavourite)) IconButton(
                     onClick = {
-                        val launched = onEdit!!(current)
-                        editorReturn = editorReturn.launched(current.uri, launched)
+                        atlasEditorTapNs = editorOpenStart()
+                        atlasEditorUri = current.uri
                     },
                     modifier = Modifier.padding(horizontal = VIEWER_TARGET_GAP / 2).size(VIEWER_TARGET).testTag("atlas-edit-photo")
                 ) {
-                    Icon(Icons.Outlined.Edit, "Edit in Samsung Gallery", tint = Color.White)
+                    Icon(Icons.Outlined.Edit, "Edit", tint = Color.White)
                 }
                 // A selected MediaStore photo or video can be shared without copying
                 // files or granting album-wide access. The OS owns target selection.
@@ -1680,8 +1717,9 @@ private fun GalleryViewerSnapshot(
                 })
                 if (showFallbackEdit) add(ViewerMoreRow("atlas-viewer-landscape-menu-edit", "Edit") {
                     landscapeActionMenuOpen = false
-                    val launched = onEdit!!(current)
-                    editorReturn = editorReturn.launched(current.uri, launched)
+                    // EDIT-4 (#634): same as the pencil: Atlas Editor on this photo.
+                    atlasEditorTapNs = editorOpenStart()
+                    atlasEditorUri = current.uri
                 })
                 if (showFallbackShare) add(ViewerMoreRow("atlas-viewer-landscape-menu-share", "Share") {
                     landscapeActionMenuOpen = false
@@ -1733,6 +1771,25 @@ private fun GalleryViewerSnapshot(
         }
         // Registered after the viewer's own Back, so it wins while shown.
         BackHandler(enabled = detailsShown) { settleDetails(false) }
+        // EDIT-4 (#634): Atlas Editor over the viewer, so closing it lands on the same photo and
+        // filmstrip position. Composed last: it is on top and its Back wins.
+        atlasEditorUri?.let { editing ->
+            AtlasEditorHost(
+                uri = editing,
+                tapNanos = atlasEditorTapNs,
+                onPhotoChanged = { changed -> editorReturn = editorReturn.savedInPlace(changed) },
+                onLibraryChanged = { onLibraryChanged?.invoke() },
+                onExit = { exit ->
+                    atlasEditorUri = null
+                    when (exit) {
+                        is EditorExit.SavedInPlace -> editorReturn = editorReturn.savedInPlace(exit.uri)
+                        is EditorExit.SavedCopy ->
+                            Toast.makeText(context, "Saved as copy", Toast.LENGTH_SHORT).show()
+                        EditorExit.Cancelled -> Unit
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -2079,7 +2136,9 @@ private fun ViewerVideoPage(
     playerHost: ViewerVideoPlayerHost<ExoPlayer>? = null,
     scrubBridge: ViewerVideoScrubBridge? = null,
     onSaveFrame: ((Long) -> Unit)? = null,
-    onSurfaceTap: () -> Unit = onToggleChrome
+    onSurfaceTap: () -> Unit = onToggleChrome,
+    autoPlayOnLoad: Boolean = false,
+    onAutoPlayConsumed: () -> Unit = {}
 ) {
     var videoSettled by remember(media.uri, focused, rapidlyChanging) {
         mutableStateOf(false)
@@ -2119,7 +2178,9 @@ private fun ViewerVideoPage(
                     },
                     playerHost = playerHost,
                     scrubBridge = scrubBridge,
-                    onSaveFrame = onSaveFrame)
+                    onSaveFrame = onSaveFrame,
+                    autoPlayOnLoad = autoPlayOnLoad,
+                    onAutoPlayConsumed = onAutoPlayConsumed)
             }
         } else {
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-poster"),
@@ -3006,7 +3067,8 @@ internal class ViewerVideoPlayerHost<P>(
     private val pausePlayer: (P) -> Unit,
     private val stopAndClearPlayer: (P) -> Unit,
     private val releasePlayer: (P) -> Unit,
-    private val checkMainThread: () -> Unit = {}
+    private val checkMainThread: () -> Unit = {},
+    private val isPlayRequested: (P) -> Boolean = { false }
 ) {
     data class AcquireResult<P>(
         val player: P,
@@ -3075,6 +3137,12 @@ internal class ViewerVideoPlayerHost<P>(
         stopAndClearPlayer(current)
     }
 
+    /** True while the bound player is set to play (before any lifecycle pause). */
+    fun isPlayRequested(): Boolean {
+        checkMainThread()
+        return player?.let(isPlayRequested) ?: false
+    }
+
     fun pauseIfActive() {
         checkMainThread()
         player?.let(pausePlayer)
@@ -3140,6 +3208,7 @@ private fun createAndroidViewerVideoPlayerHost(
         }
     },
     pausePlayer = { player -> player.pause() },
+    isPlayRequested = { player -> player.playWhenReady },
     stopAndClearPlayer = { player ->
         player.playWhenReady = false
         player.stop()
@@ -3474,7 +3543,10 @@ internal fun VideoPage(
      */
     scrubBridge: ViewerVideoScrubBridge? = null,
     /** VIDEO-V3 (#961): save the frame at this position as a new photo. */
-    onSaveFrame: ((Long) -> Unit)? = null
+    onSaveFrame: ((Long) -> Unit)? = null,
+    /** ROT-1 (#1192): a video that was playing when the phone turned plays again on its first load. */
+    autoPlayOnLoad: Boolean = false,
+    onAutoPlayConsumed: () -> Unit = {}
 ) {
     val timingProbe = LocalViewerVideoTimingProbe.current
     val composeStartNanos = if (timingProbe != null) System.nanoTime() else 0L
@@ -3683,6 +3755,10 @@ internal fun VideoPage(
         activeOwnerToken = result.token
         boundPlayer = result.player
         actuallyPlaying = result.player.isPlaying
+        if (autoPlayOnLoad && activeHost.isOwner(result.token)) {
+            onAutoPlayConsumed()
+            result.player.play()
+        }
     }
 
     DisposableEffect(uri, activeHost) {

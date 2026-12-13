@@ -731,6 +731,8 @@ internal fun ViewerVideoCompactRow(
             .clip(RoundedCornerShape(VIDEO_PILL_RADIUS))
             .background(AtlasTokens.Colors.Viewer.Scrim)
             .then(if (showTimecode) Modifier.padding(end = 16.dp) else Modifier)
+            // The position stays readable (TalkBack, tests) where the band is too narrow for the timecode.
+            .semantics { stateDescription = "${viewerVideoTimecode(positionMs)} of ${viewerVideoTimecode(durationMs)}" }
             .testTag("atlas-video-play-pill"),
             verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.IconButton(

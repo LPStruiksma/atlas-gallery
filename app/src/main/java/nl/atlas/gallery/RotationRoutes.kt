@@ -1,0 +1,164 @@
+package nl.atlas.gallery
+
+import nl.atlas.gallery.featuresearch.AtlasSearchScope
+import nl.atlas.gallery.featuresearch.GrantScopedSearchSession
+
+/**
+ * ROT-1 (#1192): what a configuration change (rotation) keeps of the open routes.
+ *
+ * Lives in the Activity-retained [GalleryViewModel], so it survives a recreation
+ * and nothing else: it is never written to a Bundle, to disk or to a log, and
+ * process death restores nothing beyond what it restored before. MainActivity
+ * mirrors its route state in here after each composition and reads it back once,
+ * when a recreated Activity builds its first composition. Every restore is gated
+ * on the same media grant and publication epoch that opened the route, so a
+ * changed grant or a refreshed library still closes it.
+ */
+internal class RotationRoutes {
+    /** The open photo/video route: its list, the focused item, and what admitted it. */
+    class ViewerRoute(
+        val items: List<MediaRecord>,
+        val focusedUri: String,
+        val hidden: Boolean,
+        val grants: GalleryMediaGrant,
+        val epoch: Long
+    )
+
+    /** Overview search text and scope, valid only for the route string it was typed on. */
+    class SearchRoute(
+        val route: String,
+        val query: String,
+        val scope: AtlasSearchScope,
+        val grants: GalleryMediaGrant
+    )
+
+    var viewer: ViewerRoute? = null
+    var search: SearchRoute? = null
+
+    /** The Search tab's own state (text, facets, recents), scoped to a grant and a People generation. */
+    var searchSession: GrantScopedSearchSession? = null
+    private var generationFor: Any? = null
+    private var generation: String? = null
+
+    /** Same People list object (by identity) keeps the same generation token across a recreation. */
+    fun peopleGeneration(people: Any): String {
+        val kept = generation
+        if (kept != null && generationFor === people) return kept
+        return java.util.UUID.randomUUID().toString().also { generationFor = people; generation = it }
+    }
+
+    /** The grant and publication an open Declutter deck was first seen on. */
+    class DeclutterGate(val grants: GalleryMediaGrant, val epoch: Long)
+    var declutterGate: DeclutterGate? = null
+
+    fun declutterGateHolds(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): Boolean =
+        declutterGate?.let {
+            grants.hasAny && showable && it.grants == grants && it.epoch == epoch && epoch >= 0L
+        } == true
+    val playback = ViewerRotationPlayback()
+    val declutterReview = DeclutterReviewRetention()
+
+    /** The viewer to reopen, or null when its grant or publication is no longer the one it was opened on. */
+    fun restorableViewer(grants: GalleryMediaGrant, epoch: Long, showable: Boolean): ViewerRoute? =
+        viewer?.takeIf {
+            grants.hasAny && showable && it.grants == grants && it.epoch == epoch && epoch >= 0L &&
+                it.items.isNotEmpty()
+        }
+}
+
+/**
+ * Video position and play intent across a recreation. Positions are the viewer's
+ * own ephemeral resume points; the viewer clears them whenever it opens or closes.
+ */
+internal class ViewerRotationPlayback {
+    val positions = ViewerPlaybackPositions()
+
+    /** Written at every ON_PAUSE: the focused video that was playing at that moment. */
+    @Volatile var pausedPlayingUri: String? = null
+
+    /** Set once by a restore; the matching video starts playing on its first load. */
+    @Volatile var autoPlayUri: String? = null
+
+    /** A recreated Activity restores the viewer: carry the play intent of the pause that preceded it. */
+    fun armAutoPlay() {
+        autoPlayUri = pausedPlayingUri
+        pausedPlayingUri = null
+    }
+
+    fun consumeAutoPlay(uri: String) {
+        if (autoPlayUri == uri) autoPlayUri = null
+    }
+
+    fun clear() {
+        positions.clear()
+        pausedPlayingUri = null
+        autoPlayUri = null
+    }
+}
+
+/**
+ * Declutter review progress across a recreation: the immutable [DeclutterSession]
+ * (position and staged choices), whether the review list is open, the panel text
+ * and scope, and the "resume or start again" choice. Each part is valid only for
+ * the very same source deck object (and, for the review, the same resume choice
+ * and restart generation), so a replaced deck or another source starts fresh.
+ */
+internal class DeclutterReviewRetention {
+    /** Identity of one review: the frozen source deck, its scope, the resume choice and restart generation. */
+    class Key(
+        val deck: List<MediaRecord>,
+        val scopeKey: String?,
+        val chosen: Boolean,
+        val generation: Int
+    ) {
+        override fun equals(other: Any?): Boolean = other is Key && other.deck === deck &&
+            other.scopeKey == scopeKey && other.chosen == chosen && other.generation == generation
+        override fun hashCode(): Int =
+            (System.identityHashCode(deck) * 31 + (scopeKey?.hashCode() ?: 0)) * 31 +
+                generation * 2 + if (chosen) 1 else 0
+    }
+
+    class Review(
+        val key: Key,
+        /** The exact frozen review deck: DeclutterSession insists on reference identity. */
+        val reviewDeck: List<MediaRecord>,
+        val session: DeclutterSession,
+        val reviewing: Boolean,
+        val searchText: String,
+        val searchScope: AtlasSearchScope
+    )
+
+    private var resumeDeck: List<MediaRecord>? = null
+    private var resumeScope: String? = null
+    private var resumeGeneration = 0
+    private var resumeChoice: Boolean? = null
+    private var review: Review? = null
+
+    /** The "resume or start again" answer, when it was given for this very source. */
+    fun restoredResume(deck: List<MediaRecord>, scopeKey: String?, generation: Int): Boolean? =
+        resumeChoice.takeIf { resumeDeck === deck && resumeScope == scopeKey && resumeGeneration == generation }
+
+    fun saveResume(deck: List<MediaRecord>, scopeKey: String?, generation: Int, choice: Boolean?) {
+        resumeDeck = deck
+        resumeScope = scopeKey
+        resumeGeneration = generation
+        resumeChoice = choice
+    }
+
+    fun restoredReview(key: Key): Review? = review?.takeIf { it.key == key }
+
+    fun saveReview(
+        key: Key, reviewDeck: List<MediaRecord>, session: DeclutterSession, reviewing: Boolean,
+        searchText: String, searchScope: AtlasSearchScope
+    ) {
+        review = Review(key, reviewDeck, session, reviewing, searchText, searchScope)
+    }
+
+    fun clear() {
+        resumeDeck = null
+        resumeScope = null
+        resumeGeneration = 0
+        resumeChoice = null
+        review = null
+    }
+}
