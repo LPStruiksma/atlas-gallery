@@ -37,9 +37,12 @@ object YearRidgeModel {
             if (date.year != year) continue
 
             val isoWeek = date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
-            // Early-January dates can belong to week 53 of the preceding ISO week-year.
-            // Keep them in this calendar year's first bucket when this year has no week 53.
-            val week = if (isoWeek == WEEK_COUNT && !yearHasWeek53) 1 else isoWeek
+            // Keep ISO week-year rollovers at the corresponding end of the calendar year.
+            val week = when {
+                isoWeek == WEEK_COUNT && !yearHasWeek53 -> 1
+                isoWeek == 1 && date.monthValue == 12 -> if (yearHasWeek53) WEEK_COUNT else 52
+                else -> isoWeek
+            }
             weeks[week - 1]++
             if (monthByWeek[week - 1] == -1) monthByWeek[week - 1] = date.monthValue - 1
         }
