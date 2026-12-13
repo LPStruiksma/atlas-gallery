@@ -295,4 +295,32 @@ class AtlasEditorJourneyTest {
             MediaScannerConnection.scanFile(context, arrayOf(path), null, null)
         }
     }
+
+    /**
+     * #2000 review: activity recreation (rotation) keeps the editor and its unsaved edit, not a
+     * silent Cancel. StateRestorationTester runs the same save/restore path as a recreation.
+     */
+    @Test fun recreationKeepsTheEditorAndItsUnsavedEdit() {
+        val (uri, originalBytes) = insertRotatedPhoto()
+        val restorer = androidx.compose.ui.test.junit4.StateRestorationTester(compose)
+        val edit = mutableStateOf<((EditOperation) -> Unit)?>(null)
+        val exits = mutableListOf<EditorExit>()
+        restorer.setContent {
+            MaterialTheme {
+                AtlasEditorHost(uri = uri.toString(), tapNanos = editorOpenStart(),
+                    onExit = { exits += it }, onReady = { edit.value = it })
+            }
+        }
+        compose.awaitThat("the editor to open", 30_000L) { edit.value != null }
+        compose.runOnIdle { edit.value!!(EditOperation.Rotate90("r1", 1)) }
+        shown("atlas-editor-compare")
+        compose.runOnIdle { edit.value = null }
+        restorer.emulateSavedInstanceStateRestore()
+        compose.awaitThat("the editor to reopen", 30_000L) { edit.value != null }
+        shown("atlas-editor-compare") // still dirty: the rotate survived
+        pressBack()
+        shown("atlas-editor-discard-dialog")
+        assertTrue("recreation did not cancel", exits.isEmpty())
+        assertArrayEquals("nothing written", originalBytes, bytes(uri))
+    }
 }

@@ -471,8 +471,9 @@ private fun GalleryViewerSnapshot(
         ViewerImageActionErrorDialog(error) { imageActionError = null }
     }
     // EDIT-4 (#634): the photo open in Atlas Editor (drawn over the viewer) and its tap time.
-    var atlasEditorUri by remember { mutableStateOf<String?>(null) }
-    var atlasEditorTapNs by remember { mutableLongStateOf(0L) }
+    // Saveable: a rotation or other activity recreation keeps the editor open (#2000 review).
+    var atlasEditorUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var atlasEditorTapNs by rememberSaveable { mutableLongStateOf(0L) }
     // Pending consent requests survive activity recreation while Android's dialog is open.
     var pendingFavouriteUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingFavouriteValue by rememberSaveable { mutableStateOf(false) }

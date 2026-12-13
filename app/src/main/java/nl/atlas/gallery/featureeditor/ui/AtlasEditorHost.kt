@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -38,6 +39,7 @@ import nl.atlas.gallery.featuredesign.AtlasBarIconsWhile
 import nl.atlas.gallery.featuredesign.AtlasGalleryTheme
 import nl.atlas.gallery.featureeditor.engine.EditHistory
 import nl.atlas.gallery.featureeditor.engine.EditOperation
+import nl.atlas.gallery.featureeditor.engine.RecipeJson
 import nl.atlas.gallery.featureeditor.save.EditorSaveResult
 import nl.atlas.gallery.featureeditor.save.EditorSaver
 import nl.atlas.gallery.featureeditor.save.RevertConfirmation
@@ -101,9 +103,15 @@ internal fun AtlasEditorHost(
     var photo by remember { mutableStateOf<OpenedPhoto?>(null) }
     var preview by remember { mutableStateOf<ImageBitmap?>(null) }
     var openEpoch by remember { mutableIntStateOf(0) }
-    var firstOpen by remember { mutableStateOf(true) }
-    var pendingSave by remember { mutableStateOf<EditorSaveMode?>(null) }
-    var pendingRevert by remember { mutableStateOf(false) }
+    // Saveable so a rotation (activity recreation) keeps the edit and any consent round trip:
+    // the history as RecipeJson, the pending consent, and whether the open was already timed.
+    var firstOpen by rememberSaveable { mutableStateOf(true) }
+    var pendingSave by rememberSaveable { mutableStateOf<EditorSaveMode?>(null) }
+    var pendingRevert by rememberSaveable { mutableStateOf(false) }
+    var pendingResolve by rememberSaveable { mutableStateOf(false) }
+    var savedHistory by rememberSaveable(uri) { mutableStateOf<String?>(null) }
+    // Consent granted before the recreated editor reopened its snapshot: Save once it is open.
+    var saveAfterOpen by rememberSaveable { mutableStateOf<EditorSaveMode?>(null) }
     // Revert of a photo changed outside Atlas: the token the user confirmed (SAVE.md "Revert").
     var revertToken by remember { mutableStateOf<RevertConfirmation?>(null) }
     // SourceChanged: the history to carry onto the reopened version, and the Save it stopped.
@@ -111,7 +119,6 @@ internal fun AtlasEditorHost(
     var changedDuring by remember { mutableStateOf<EditorSaveMode?>(null) }
     // Unresolved copy request shown to the user: Try again checks it, Stop abandons it.
     var unresolvedCopy by remember { mutableStateOf(false) }
-    var pendingResolve by remember { mutableStateOf(false) }
 
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current.density
@@ -127,7 +134,10 @@ internal fun AtlasEditorHost(
             latestLibrary()
             Toast.makeText(context, "Saved as copy", Toast.LENGTH_SHORT).show()
         }
-        val keep = keepHistory
+        val keep = keepHistory ?: savedHistory?.let { text ->
+            runCatching { RecipeJson.decodeHistory(text) }
+                .onFailure { Log.w("AtlasEditor", "saved history unreadable; starting fresh", it) }.getOrNull()
+        }
         keepHistory = null
         when (val result = loader.open(photoUri, proxyLongEdge, keep)) {
             is OpenResult.Opened -> {
@@ -157,8 +167,12 @@ internal fun AtlasEditorHost(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("AtlasEditor", "preview render failed: ${e.javaClass.simpleName}")
+            Log.w("AtlasEditor", "preview render failed", e)
         }
+    }
+
+    LaunchedEffect(state.history) {
+        state.history?.let { savedHistory = RecipeJson.encodeHistory(it.setComparing(false)) }
     }
 
     lateinit var runSave: (EditorSaveMode, Boolean) -> Unit
@@ -177,6 +191,7 @@ internal fun AtlasEditorHost(
         when {
             resolve && granted -> runResolve()
             resolve -> (state.open as? EditorOpen.Interrupted)?.let { state = state.copy(open = it.copy(resolving = false)) }
+            saveMode != null && granted && photo == null -> saveAfterOpen = saveMode
             saveMode != null && granted -> { state = state.saveDismissed(); runSave(saveMode, true) }
             saveMode != null -> state = state.saveFailed(saveMode, SaveProblem.CONSENT_DECLINED)
             revert && granted -> { state = state.saveDismissed(); runRevert(revertToken) }
@@ -241,6 +256,14 @@ internal fun AtlasEditorHost(
                 state = state.saveFailed(mode)
             }
         }
+    }
+
+    LaunchedEffect(state.open, saveAfterOpen) {
+        val mode = saveAfterOpen ?: return@LaunchedEffect
+        if (state.open != EditorOpen.Ready) return@LaunchedEffect
+        saveAfterOpen = null
+        state = state.saveDismissed()
+        runSave(mode, true)
     }
 
     runRevert = { token ->
