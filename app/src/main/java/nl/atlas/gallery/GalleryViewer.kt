@@ -223,6 +223,8 @@ internal fun GalleryViewer(
     topLabel: ((MediaRecord) -> Pair<String, String>?)? = null,
     // ROT-1 (#1192): video positions and play intent kept across a rotation.
     rotationPlayback: ViewerRotationPlayback? = null,
+    /** ORG-2 (#1568): More → Add to album and Details "In albums"; null hides both. */
+    albums: ViewerAlbums? = null,
     // EDIT-4 (#634): Atlas Editor saved a copy or changed a photo; the host rescans.
     onLibraryChanged: (() -> Unit)? = null,
     onBack: () -> Unit
@@ -238,7 +240,7 @@ internal fun GalleryViewer(
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
             onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, onFileRenamed, sameSpot, topLabel,
-            rotationPlayback, onLibraryChanged, onBack)
+            rotationPlayback, albums, onLibraryChanged, onBack)
     }
 }
 
@@ -274,6 +276,7 @@ private fun GalleryViewerSnapshot(
     sameSpot: ViewerSameSpot?,
     topLabel: ((MediaRecord) -> Pair<String, String>?)?,
     rotationPlayback: ViewerRotationPlayback?,
+    albums: ViewerAlbums?,
     onLibraryChanged: (() -> Unit)?,
     onBack: () -> Unit
 ) {
@@ -1287,11 +1290,22 @@ private fun GalleryViewerSnapshot(
                 // HIDE-1 (#585): Hide/Unhide for a LIBRARY still; a video shows no Hide.
                 val hideOk = onHideToggle != null && access == ViewerAccess.LIBRARY && !current.isVideo
                 val imageActions by rememberViewerImageActions(current, access, moreOpens)
+                // ORG-2 (#1568) on QUICK-1 (#1799): the shared policy decides whether
+                // Add to album is offered for this item; the ORG-2 brief places it
+                // first in More (More, Add to album, album: three taps). A list
+                // album never copies or moves the file, so photos and videos both qualify.
+                val albumPort = albums
+                val addToAlbumOk = albumPort != null && access == ViewerAccess.LIBRARY &&
+                    mediaActionSet(MediaActionContext(MediaActionPlace.VIEWER,
+                        if (current.isVideo) MediaActionKind.VIDEO else MediaActionKind.PHOTO),
+                        setOf(MediaAction.ADD_TO_ALBUM)).let { set ->
+                        MediaAction.ADD_TO_ALBUM in set.visible + set.more
+                    }
                 // An item or access change closes the menu with no action.
                 LaunchedEffect(current.uri, access) { aiEditMenuOpen = false }
                 // EDIT-4 (#634): Samsung's editor lives here now that the pencil opens Atlas Editor.
                 val samsungEditOk = onEdit != null && !current.isVideo && PhotoEditorHandoff.eligible(current)
-                if (aiEditOk || samsungEditOk || printOk || hideOk || imageActions.any) Box {
+                if (addToAlbumOk || aiEditOk || samsungEditOk || printOk || hideOk || imageActions.any) Box {
                     IconButton(onClick = { moreOpens++; aiEditMenuOpen = true },
                         modifier = Modifier.size(VIEWER_TARGET).focusRequester(moreFocus)
                             .testTag("atlas-viewer-more")) {
@@ -1311,6 +1325,9 @@ private fun GalleryViewerSnapshot(
                     if (aiEditMenuOpen) {
                         val latestCurrent by rememberUpdatedState(current)
                         val rows = buildList {
+                            if (addToAlbumOk && albumPort != null)
+                                add(ViewerMoreRow("atlas-viewer-add-to-album", "Add to album") {
+                                    aiEditMenuOpen = false; albumPort.onAddToAlbum(latestCurrent) })
                             if (aiEditOk) add(ViewerMoreRow("atlas-viewer-ai-edit", "AI Edit") {
                                 aiEditMenuOpen = false; onAiEdit(current) })
                             if (aiEditOk && swapPort != null && swapOk)
@@ -1753,6 +1770,10 @@ private fun GalleryViewerSnapshot(
         // the user committed (provider reads run) or is still dragging.
         detailsShownMedia?.let { shown ->
             val panelDp = with(density) { detailsPanelPx().toDp() }
+            // ORG-2 (#1568): re-read whenever the albums change (an Add or its Undo).
+            val shownAlbums = remember(shown, albums) {
+                if (access == ViewerAccess.LIBRARY) albums?.inAlbums?.invoke(shown).orEmpty() else emptyList()
+            }
             ViewerDetailsSurface(
                 shown.let { file -> renameController.names[file.uri]?.let { file.copy(name = it) } ?: file },
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(panelDp)
@@ -1774,7 +1795,9 @@ private fun GalleryViewerSnapshot(
                     renameController.open else null,
                 sameSpot = detailsSameSpot,
                 onOpenSameSpotVisit = sameSpot?.takeIf { access == ViewerAccess.LIBRARY }
-                    ?.let { port -> { result, visit -> port.openVisit(result, visit) } }
+                    ?.let { port -> { result, visit -> port.openVisit(result, visit) } },
+                inAlbums = shownAlbums,
+                onOpenAlbum = albums?.takeIf { access == ViewerAccess.LIBRARY }?.onOpenAlbum
             )
         }
         renameController.dialog()
