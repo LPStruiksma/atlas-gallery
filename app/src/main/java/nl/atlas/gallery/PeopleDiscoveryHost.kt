@@ -1245,7 +1245,12 @@ internal class PeopleDiscoveryHost(
         if (liveEpoch != scoped.epoch) {
             return ManualScanNotificationState(preparing = !stopping, stopping = stopping)
         }
-        val progress = try { store.progress(scoped.epoch) } catch (_: SQLException) { null }
+        val progress = try {
+            store.progress(scoped.epoch)
+        } catch (error: SQLException) {
+            Log.w(PEOPLE_DETAILS_TAG, "Manual scan progress query failed", error)
+            null
+        }
             ?: return ManualScanNotificationState(preparing = !stopping, stopping = stopping)
         val total = progress.pending + progress.running + progress.processed + progress.failed
         val done = progress.processed + progress.failed

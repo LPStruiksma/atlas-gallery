@@ -148,6 +148,10 @@ internal object ForegroundWorkSupport {
     }
 
     fun clearNotification(context: Context, notificationId: Int) {
-        runCatching { notificationManager(context).cancel(notificationId) }
+        try {
+            notificationManager(context).cancel(notificationId)
+        } catch (error: RuntimeException) {
+            Log.w("ForegroundWork", "Notification cleanup failed for id=$notificationId", error)
+        }
     }
 }
