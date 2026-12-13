@@ -65,4 +65,16 @@ class RunPodWireTest {
         assertEquals("FAILED", RunPodWire.status(mapOf("status" to "FAILED")))
         assertNull(RunPodWire.status(mapOf("status" to "surprise")))
     }
+
+    @Test fun workflowValidatorExplainsMissingOrUnknownPlaceholders() {
+        assertNotNull(RunPodWire.validateWorkflowTemplate(""))
+        assertNotNull(RunPodWire.validateWorkflowTemplate("[]"))
+        assertTrue(RunPodWire.validateWorkflowTemplate("""{"1":{"prompt":"{{prompt}}"}}""")!!.contains("{{image}}"))
+        assertTrue(RunPodWire.validateWorkflowTemplate("""{"1":{"image":"{{image}}"}}""")!!.contains("{{prompt}}"))
+        assertTrue(RunPodWire.validateWorkflowTemplate("""{"1":{"image":"{{image}}","text":"{{prompt}}","bad":"{{unknown}}"}}""")!!.contains("{{unknown}}"))
+        assertNull(RunPodWire.validateWorkflowTemplate(
+            """{"1":{"image":"{{image}}","text":"{{prompt}}","steps":"{{steps}}"}}""",
+            allowedExtraPlaceholders = setOf("{{steps}}")
+        ))
+    }
 }

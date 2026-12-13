@@ -10,7 +10,10 @@ import java.util.Base64
  */
 object RunPodWire {
     const val HOST = "api.runpod.ai"
+    /** RunPod serverless /run documented request payload ceiling (docs.runpod.io, 2026-12-13). */
+    const val MAX_RUN_PAYLOAD_BYTES = 10_000_000
     private val ENDPOINT = Regex("[A-Za-z0-9_-]{1,80}")
+    private val CORE_PLACEHOLDERS = setOf("{{image}}", "{{prompt}}", "{{mask}}", "{{seed}}")
 
     fun endpointId(value: String): String? =
         value.takeIf { ENDPOINT.matches(it) }
@@ -28,12 +31,58 @@ object RunPodWire {
         else id
     } catch (_: Exception) { null }
 
+    /**
+     * Validates a ComfyUI API-format workflow JSON template. Returns null when valid, or an exact
+     * diagnostic message describing why the template cannot be bound safely.
+     */
+    fun validateWorkflowTemplate(
+        json: String,
+        allowedExtraPlaceholders: Set<String> = emptySet()
+    ): String? {
+        val bytes = json.toByteArray(Charsets.UTF_8)
+        if (bytes.isEmpty()) return "Workflow JSON is empty."
+        if (bytes.size > 1_000_000) return "Workflow JSON exceeds 1 MB (${bytes.size} bytes)."
+        val parsed = SelfHostedWire.objectReply(bytes)
+            ?: return "Workflow must be a valid ComfyUI API JSON object."
+        val tokens = collectPlaceholders(parsed)
+        if ("{{image}}" !in tokens) return "Workflow must contain the \"{{image}}\" placeholder."
+        if ("{{prompt}}" !in tokens) return "Workflow must contain the \"{{prompt}}\" placeholder."
+        val allowed = CORE_PLACEHOLDERS + allowedExtraPlaceholders
+        val unknown = tokens.filterNot { it in allowed }.sorted()
+        if (unknown.isNotEmpty()) {
+            return "Workflow contains unsupported placeholder(s): ${unknown.joinToString(", ")}."
+        }
+        return null
+    }
+
     /** Substitute complete JSON values only. No replacement inside a string, and no shell syntax. */
-    fun workflow(json: String, imageName: String, prompt: String, maskName: String?,
-                 seed: Long): Map<String, Any?>? {
-        val parsed = SelfHostedWire.objectReply(json.toByteArray(Charsets.UTF_8)) ?: return null
-        if (json.toByteArray(Charsets.UTF_8).size !in 1..1_000_000) return null
-        val tokens = mutableSetOf<String>()
+    fun workflow(
+        json: String,
+        imageName: String,
+        prompt: String,
+        maskName: String?,
+        seed: Long,
+        extraValues: Map<String, Any?> = emptyMap()
+    ): Map<String, Any?>? {
+        val bytes = json.toByteArray(Charsets.UTF_8)
+        if (bytes.size !in 1..1_000_000) return null
+        val parsed = SelfHostedWire.objectReply(bytes) ?: return null
+        val tokens = collectPlaceholders(parsed)
+        val allowed = CORE_PLACEHOLDERS + extraValues.keys
+        if (!tokens.containsAll(setOf("{{image}}", "{{prompt}}")) ||
+            tokens.any { it !in allowed } ||
+            ("{{mask}}" in tokens && maskName == null)) return null
+        val values = LinkedHashMap<String, Any?>(extraValues.size + 4)
+        values.putAll(extraValues)
+        values["{{image}}"] = imageName
+        values["{{prompt}}"] = prompt
+        values["{{mask}}"] = maskName ?: ""
+        values["{{seed}}"] = seed
+        return ComfyUiProvider.bindWorkflow(json, values)
+    }
+
+    private fun collectPlaceholders(parsed: Map<String, Any?>): Set<String> {
+        val tokens = LinkedHashSet<String>()
         fun inspect(value: Any?) {
             when (value) {
                 is String -> if (value.startsWith("{{") && value.endsWith("}}")) tokens.add(value)
@@ -42,15 +91,7 @@ object RunPodWire {
             }
         }
         inspect(parsed)
-        if (!tokens.containsAll(setOf("{{image}}", "{{prompt}}")) ||
-            tokens.any { it !in setOf("{{image}}", "{{prompt}}", "{{mask}}", "{{seed}}") } ||
-            ("{{mask}}" in tokens && maskName == null)) return null
-        return ComfyUiProvider.bindWorkflow(json, mapOf(
-            "{{image}}" to imageName,
-            "{{prompt}}" to prompt,
-            "{{mask}}" to (maskName ?: ""),
-            "{{seed}}" to seed
-        ))
+        return tokens
     }
 
     /** The official v5+ output is output.images[].type=base64, never output.message. */

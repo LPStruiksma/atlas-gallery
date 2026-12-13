@@ -4,6 +4,7 @@ import nl.atlas.gallery.featureaiedit.network.*
 import nl.atlas.gallery.featureaiedit.provider.*
 import nl.atlas.gallery.featureaiedit.provider.hosted.*
 import java.io.File
+import java.io.FileInputStream
 import java.util.Base64
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicLong
@@ -26,7 +27,8 @@ class RunPodProvider(
     private val pollIntervalMs: Long = 1_500L,
     private val jobTimeoutMs: Long = 600_000L,
     private val executor: Executor? = null,
-    private val modelId: String = "custom-workflow"
+    private val modelId: String = "custom-workflow",
+    private val sidecar: RunPodWorkflowSchema? = null
 ) : ImageEditProvider {
     private val endpoint = requireNotNull(RunPodWire.endpointId(endpointId)) { "Invalid endpoint ID" }
     private val config = EditHttpConfig(
@@ -57,6 +59,7 @@ class RunPodProvider(
         inputFormats = setOf(ImageFormat.PNG, ImageFormat.JPEG),
         outputFormats = setOf(ImageFormat.PNG, ImageFormat.JPEG),
         supportsAsync = true, supportsStreaming = false,
+        advancedParameters = sidecar?.advancedParameters() ?: emptyMap(),
         remoteRecovery = RemoteRecovery.QUERY_BY_PERSISTED_ID
     )
 
@@ -108,15 +111,25 @@ class RunPodProvider(
             SelfHostedWire.selected(images, request.mask, ResizePlan.Keep)
                 ?: return EditOutcome.Failed(FailureKind.INVALID_REQUEST, false, "MASK_UNREADABLE", Delivery.NOT_SENT)
         } else null
+        val extraValues = sidecar?.bindValues(request.options) ?: emptyMap()
         val workflow = RunPodWire.workflow(workflowJson, "source.png", request.instruction,
             if (mask == null) null else "mask.png",
-            (request.options[CapabilityKey("seed")] as? OptionValue.IntegerValue)?.value ?: 0L)
+            (request.options[CapabilityKey("seed")] as? OptionValue.IntegerValue)?.value ?: 0L,
+            extraValues)
             ?: return EditOutcome.Failed(FailureKind.INVALID_REQUEST, false, "WORKFLOW_INVALID", Delivery.NOT_SENT)
         fun imagePayload(name: String, image: EncodedImage) =
             mapOf("name" to name, "image" to Base64.getEncoder().encodeToString(image.bytes))
         val imageList = mutableListOf(imagePayload("source.png", source))
         if (mask != null) imageList.add(imagePayload("mask.png", mask))
         val json = SelfHostedWire.json(mapOf("input" to mapOf("workflow" to workflow, "images" to imageList)))
+        val payloadBytes = json.toByteArray(Charsets.UTF_8)
+        if (payloadBytes.size > RunPodWire.MAX_RUN_PAYLOAD_BYTES) {
+            return EditOutcome.Failed(
+                FailureKind.INVALID_REQUEST, false,
+                "RUNPOD_PAYLOAD_TOO_LARGE: ${payloadBytes.size} bytes exceeds ${RunPodWire.MAX_RUN_PAYLOAD_BYTES} byte /run limit",
+                Delivery.NOT_SENT
+            )
+        }
         if (ctx.isCancelled) return EditOutcome.Cancelled
         val permitted = try { journal.beforeSend() } catch (failure: Exception) {
             return EditOutcome.Failed(FailureKind.UNKNOWN, false,
@@ -124,7 +137,7 @@ class RunPodProvider(
         }
         if (!permitted || ctx.isCancelled) return EditOutcome.Cancelled
         val response = transport.execute(config, EditHttpRequest(
-            EditHttpMethod.POST, "run", EditHttpBody.Json(json.toByteArray(Charsets.UTF_8))
+            EditHttpMethod.POST, "run", EditHttpBody.Json(payloadBytes)
         ), EditHttpAuth.Bearer(key), ctx.cancellation)
         val id = when (response) {
             EditHttpResult.Cancelled -> return EditOutcome.Cancelled
@@ -173,19 +186,28 @@ class RunPodProvider(
             val state = RunPodWire.status(root)
             if (state != "COMPLETED") scratch.delete()
             when (state) {
-                "IN_QUEUE" -> ctx.reportProgress(0.0)
-                "IN_PROGRESS" -> ctx.reportProgress(0.5)
+                "IN_QUEUE" -> {
+                    ctx.reportStartingGpu(true)
+                    ctx.reportProgress(0.0)
+                }
+                "IN_PROGRESS" -> {
+                    ctx.reportStartingGpu(false)
+                    ctx.reportProgress(0.5)
+                }
                 "COMPLETED" -> {
-                    val image = SelfHostedWire.list(SelfHostedWire.map(root["output"])?.get("images"))
-                        ?.singleOrNull()?.let { SelfHostedWire.map(it) }
+                    ctx.reportStartingGpu(false)
+                    val imagesList = SelfHostedWire.list(SelfHostedWire.map(root["output"])?.get("images"))
+                    val image = imagesList?.singleOrNull()?.let { SelfHostedWire.map(it) }
                     if (image?.get("type") != "base64") {
                         scratch.delete()
-                        return EditOutcome.Failed(FailureKind.SERVER, false, "INVALID_RESULT_IMAGE")
+                        return EditOutcome.Failed(FailureKind.SERVER, false,
+                            "INVALID_RESULT_IMAGE: expected single v5 output.images[] entry with type=base64",
+                            Delivery.ANSWERED)
                     }
                     val data = image["data"]
                     val output = results.newDownloadTarget(local, 0)
                     val written = when (data) {
-                        is LargeJsonString -> data.decodeBase64To(output, 32_000_000L)
+                        is LargeJsonString -> decodeLargeBase64(data, output, 32_000_000L)
                         is String -> {
                             val bytes = RunPodWire.outputImage(root)
                             if (bytes == null) false
@@ -196,12 +218,16 @@ class RunPodProvider(
                     scratch.delete()
                     if (!written) {
                         output.delete()
-                        return EditOutcome.Failed(FailureKind.SERVER, false, "INVALID_RESULT_IMAGE")
+                        return EditOutcome.Failed(FailureKind.SERVER, false,
+                            "INVALID_RESULT_IMAGE: malformed or oversized base64 payload",
+                            Delivery.ANSWERED)
                     }
                     val result = results.finalizeFile(output, capabilities().maxOutputPixels)
                         ?: run {
                             output.delete()
-                            return EditOutcome.Failed(FailureKind.SERVER, false, "UNREADABLE_IMAGE")
+                            return EditOutcome.Failed(FailureKind.SERVER, false,
+                                "UNREADABLE_IMAGE: output bytes did not validate as a supported image",
+                                Delivery.ANSWERED)
                         }
                     if (ctx.isCancelled) {
                         File(result.handle).delete()
@@ -210,13 +236,14 @@ class RunPodProvider(
                     return EditOutcome.Success(listOf(result), modelId, "worker-comfyui-v5")
                 }
                 "FAILED", "CANCELLED", "TIMED_OUT" -> {
-                    val raw = SelfHostedWire.json(root["error"] ?: root)
+                    ctx.reportStartingGpu(false)
+                    val raw = rawRunPodError(root)
                     return when (RunPodWire.terminalOutcome(state)) {
                         "cancelled" -> EditOutcome.Cancelled
                         "timeout" -> EditOutcome.Failed(FailureKind.TIMEOUT, false,
-                            "RUNPOD_TIMED_OUT: $raw")
+                            "RUNPOD_TIMED_OUT: $raw", Delivery.ANSWERED)
                         else -> EditOutcome.Failed(FailureKind.SERVER, false,
-                            "RUNPOD_FAILED: $raw")
+                            "RUNPOD_FAILED: $raw", Delivery.ANSWERED)
                     }
                 }
                 else -> return EditOutcome.Failed(FailureKind.SERVER, false,
@@ -226,6 +253,39 @@ class RunPodProvider(
         }
         return if (ctx.isCancelled) EditOutcome.Cancelled
         else EditOutcome.Failed(FailureKind.TIMEOUT, true, "RUNPOD_TIMEOUT")
+    }
+
+    /** Retains RunPod's exact raw error text (plain string verbatim, or structured JSON). */
+    private fun rawRunPodError(root: Map<String, Any?>): String = when (val err = root["error"]) {
+        is String -> err
+        null -> SelfHostedWire.json(root)
+        else -> SelfHostedWire.json(err)
+    }
+
+    /** Strips an optional PNG/JPEG data-URI prefix before streaming base64 into [target]. */
+    private fun decodeLargeBase64(data: LargeJsonString, target: File, maxBytes: Long): Boolean {
+        val header = ByteArray(32)
+        val read = try {
+            FileInputStream(data.file).use { stream ->
+                var skipped = 0L
+                while (skipped < data.offset) {
+                    val n = stream.skip(data.offset - skipped)
+                    if (n <= 0) return false
+                    skipped += n
+                }
+                stream.read(header, 0, minOf(header.size.toLong(), data.length).toInt())
+            }
+        } catch (_: Exception) { return false }
+        if (read <= 0) return false
+        val startText = String(header, 0, read, Charsets.US_ASCII)
+        val prefixLen = when {
+            startText.startsWith("data:image/png;base64,") -> "data:image/png;base64,".length
+            startText.startsWith("data:image/jpeg;base64,") -> "data:image/jpeg;base64,".length
+            else -> 0
+        }
+        val slice = if (prefixLen == 0) data
+        else LargeJsonString(data.file, data.offset + prefixLen, data.length - prefixLen)
+        return slice.decodeBase64To(target, maxBytes)
     }
 
     private fun cancelRemote(remoteId: String, key: String) {
