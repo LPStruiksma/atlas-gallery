@@ -799,6 +799,8 @@ class MainActivity : ComponentActivity() {
             File(noBackupFilesDir, "atlas-perf-a1-enabled").isFile
         perfA1Probe = PerfA1FrameProbe(window, debugWitness)
         applyAtlasSystemBars(window, resources.configuration.isNightMode())
+        // FLOW-6 (#1938): before the first frame, so the first video never relayouts the window.
+        prepareViewerVideoWindow(window)
         android.os.Trace.beginSection("atlas_activity_content")
         try {
             setContent {
@@ -5138,6 +5140,9 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             },
             swapPerson = viewerSwapPerson,
             rotationPlayback = vm.rotation.playback,
+            // EDIT-4 (#634): Atlas Editor saved a copy or changed this photo.
+            onLibraryChanged = { vm.refresh() },
+            // The viewer's More > "Open in Samsung editor" (the pencil opens Atlas Editor).
             onEdit = { photo ->
                 val launchResult = PhotoEditorHandoff.launch(context, photo)
                 when (launchResult) {
