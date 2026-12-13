@@ -5,3 +5,5 @@ Source head: 69736a3fdaf5306f54c9d9e602078037d7c829c5 (PR branch claude/project-
 from `VideoAutoplaySettingsJvmScreenshotTest` (100 % text, 200 % text, switch OFF).
 Emulator journey renders (viewer-video-autoplay-1652-*.png) come from the PR's exact-head CI artifacts.
 Never merge this branch.
+
+Still exact for head d7a151fb78f8dc05dd70219a413a320eef71e9a6: that commit changes only GalleryViewer.kt and tests, not AtlasSettingsScreen.kt or ViewerVideoAutoplay.kt (git diff 69736a3..d7a151f -- those files is empty).
