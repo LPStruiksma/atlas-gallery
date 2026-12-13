@@ -80,7 +80,6 @@ import coil3.SingletonImageLoader
 import coil3.compose.AsyncImagePainter
 import coil3.memory.MemoryCache
 import nl.atlas.gallery.featuremedia.MicroThumbnails
-import nl.atlas.gallery.featuremedia.microThumbnailMemoryKey
 import androidx.compose.ui.graphics.asImageBitmap
 import nl.atlas.gallery.featuremedia.MicroThumbnailWarmer
 import nl.atlas.gallery.featuremedia.MicroThumbnailWarmScheduler
@@ -110,6 +109,7 @@ import androidx.compose.ui.window.Dialog
 import java.time.ZoneId
 import java.util.UUID
 import nl.atlas.gallery.featureaiedit.ui.AiEditScreen
+import nl.atlas.gallery.featureaiedit.ui.AiEditWorkingStore
 import nl.atlas.gallery.featureidentity.ui.SwapPersonEntry
 import nl.atlas.gallery.featureidentity.ui.SwapPersonEntryPorts
 import nl.atlas.gallery.featureidentity.ui.SwapPersonMediaCheck
@@ -818,7 +818,7 @@ class MainActivity : ComponentActivity() {
                     // Root background + readable content colour for EVERY route,
                     // including full-screen ones drawn outside the Scaffold
                     // (viewer, cover chooser, Declutter, loading text).
-                    Surface(Modifier.fillMaxSize(), color = DeepBg,
+                    Surface(Modifier.fillMaxSize().testTagsAsResourceIdWhenDebuggable(this@MainActivity), color = DeepBg,
                         contentColor = MaterialTheme.colorScheme.onBackground) {
                         if (entry is ExternalEntry.Pick) {
                             // GET_CONTENT / PICK: the grid in pick mode, nothing else
@@ -2364,6 +2364,33 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
     // IDS-11 (#478): the same explicit single-photo route for "Swap person".
     var swapPersonSourceUri by rememberSaveable { mutableStateOf<String?>(null) }
     var swapPersonSession by rememberSaveable { mutableStateOf<String?>(null) }
+    // PRIV-3 (#1238): once the first frame is out and restored routes have supplied their saved
+    // session ids, remove abandoned private working files. Re-runs when the People epoch changes
+    // (turned off, permission lost, new publication). While an opted-in People catalogue is still
+    // restoring under an active photo grant, keep avatars untouched until the published epoch lands.
+    val peopleOptedInForSweep = remember(faceHostVersion) { discoveryHost.hasSavedScanOptIn() }
+    val publishedAvatarEpoch = remember(faceHostVersion, searchGrant, discovery.status?.displayEpoch) {
+        discoveryHost.publishedAvatarEpoch(searchGrant)
+    }
+    val sweepAvatarsNow = !access || !peopleOptedInForSweep || publishedAvatarEpoch != null
+    val sweepPeopleEpoch = if (access && peopleOptedInForSweep) publishedAvatarEpoch else null
+    LaunchedEffect(sweepAvatarsNow, sweepPeopleEpoch) {
+        val live = aiEditSession
+        val swap = swapPersonSession
+        withFrameNanos { }
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val report = PrivateWorkFileSweep.run(
+                context.cacheDir,
+                PrivateWorkFileSweep.Keep(
+                    setOfNotNull(live),
+                    setOfNotNull(swap),
+                    sweepPeopleEpoch,
+                    sweepAvatars = sweepAvatarsNow
+                )
+            )
+            android.util.Log.i("ATLAS_PRIV3", "sweep deleted=${report.deleted} retained=${report.retained} failures=${report.failures}")
+        }
+    }
     // CREATE-1 (#1596): Create sheet over the live selection, then one Collage or GIF page.
     // The page keeps only the chosen kind and the picked photo keys (in pick order).
     var createSheetUris by remember { mutableStateOf<List<String>?>(null) }
@@ -4663,7 +4690,14 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(24.dp), verticalArrangement = Arrangement.Center) {
                 Text("The selected photo is not currently accessible.")
-                TextButton(onClick = { aiEditSourceUri = null; aiEditSession = null }) {
+                TextButton(onClick = {
+                    // PRIV-3: nulling the id alone would orphan the working folder.
+                    aiEditSession?.let { id ->
+                        try { AiEditWorkingStore(context, id).cleanUp() }
+                        catch (e: Exception) { android.util.Log.w("ATLAS_PRIV3", "AI Edit cleanup failed for $id", e) }
+                    }
+                    aiEditSourceUri = null; aiEditSession = null
+                }) {
                     Text("Back to gallery")
                 }
             }
@@ -7312,16 +7346,31 @@ fun MediaPreview(
      * thumbnail is requested, like Samsung's scrub thumbnails.
      */
     gridTile: Boolean = false,
-    sharp: Boolean = true
+    sharp: Boolean = true,
+    /**
+     * #1216: pre-read URI from the enclosing tile so a single tile composition
+     * does not reconstruct [MediaRecord.uri] multiple times.
+     */
+    mediaUri: String? = null
 ) {
     val context = LocalContext.current
     val publicationEpoch = LocalGalleryPublicationEpoch.current
     val imageRevision = if (forceFresh) refreshRevision else 0L
-    val request = remember(media, pixels, publicationEpoch, forceFresh, imageRevision) {
-        mediaPreviewRequest(context, media, pixels, publicationEpoch, forceFresh, imageRevision)
+    val resolvedUri = mediaUri ?: remember(media) { media.uri }
+    val cacheKeyPrefix = remember(media, resolvedUri, publicationEpoch, imageRevision) {
+        media.presentationCacheKeyPrefixOrNull(publicationEpoch, imageRevision, resolvedUri)
+    }
+    val request = remember(media, resolvedUri, pixels, publicationEpoch, forceFresh, imageRevision) {
+        mediaPreviewRequest(
+            context, media, pixels, publicationEpoch, forceFresh, imageRevision,
+            mediaUri = resolvedUri, cacheKeyPrefix = cacheKeyPrefix
+        )
     }
     if (gridTile && !observeLoaded && !forceFresh) {
-        GridTilePreview(media, request, modifier, scale, pixels, publicationEpoch, onImageSize, sharp)
+        GridTilePreview(
+            media, resolvedUri, cacheKeyPrefix, request, modifier, scale, pixels,
+            publicationEpoch, onImageSize, sharp
+        )
     } else if (onImageSize != null && !observeLoaded) {
         val currentOnImageSize by rememberUpdatedState(onImageSize)
         AsyncImage(model = request, contentDescription = media.name,
@@ -7352,6 +7401,39 @@ fun MediaPreview(
 }
 
 /**
+ * Test-only recomposition counter for PERF-GRID-3 (#1216) paired before/after
+ * measurements. Null in production; [staticCompositionLocalOf] adds no per-frame
+ * snapshot observation when unset.
+ */
+internal class GridTileRecompositionProbe(
+    val legacyFastScrollRead: Boolean = false,
+    val onGridTilePreviewComposed: (mediaId: Long) -> Unit
+)
+
+internal val LocalGridTileRecompositionProbe =
+    androidx.compose.runtime.staticCompositionLocalOf<GridTileRecompositionProbe?> { null }
+
+/**
+ * Isolated observer of [ThumbnailPipeline.fastScroll] mounted only for tiles
+ * that have not yet requested their sharp layer (#1216). Once fast scroll ends,
+ * the tile requests its sharp layer and unmounts this waiter, so subsequent
+ * fast-scroll starts and ends cause zero tile recompositions.
+ */
+@Composable
+private fun FastScrollSharpWaiter(onFastScrollEnded: () -> Unit) {
+    if (!ThumbnailPipeline.fastScroll.value) {
+        SideEffect { onFastScrollEnded() }
+    }
+}
+
+/**
+ * Derives the micro key from the same canonical prefix as the sharp request
+ * and pinch fallback, including when the requested sharp size is invalid (#1216).
+ */
+internal fun gridTileMicroMemoryKey(cacheKeyPrefix: String?): String? =
+    cacheKeyPrefix?.let { "atlas-micro|$it${ThumbnailPipeline.MICRO_PIXELS}" }
+
+/**
  * #555 grid tile: micro thumbnail underneath, sharp tile on top. The micro
  * layer comes from ATLAS's own cache, checked synchronously here, so a tile
  * the prefetcher warmed shows its photo on its first frame. It is skipped
@@ -7363,10 +7445,16 @@ fun MediaPreview(
  */
 @Composable
 private fun GridTilePreview(
-    media: MediaRecord, request: ImageRequest, modifier: Modifier, scale: ContentScale,
+    media: MediaRecord, mediaUri: String, cacheKeyPrefix: String?, request: ImageRequest, modifier: Modifier, scale: ContentScale,
     pixels: Int, publicationEpoch: Long,
     onImageSize: ((width: Int, height: Int) -> Unit)?, sharp: Boolean
 ) {
+    val recomposeProbe = LocalGridTileRecompositionProbe.current
+    recomposeProbe?.onGridTilePreviewComposed?.invoke(media.id)
+    if (recomposeProbe?.legacyFastScrollRead == true) {
+        // Test-only baseline arm reproducing the pre-#1216 unconditional fastScroll read.
+        ThumbnailPipeline.fastScroll.value
+    }
     val context = LocalContext.current
     val probe = ThumbnailPipeline.probe
     val sharpCached = remember(request) {
@@ -7377,22 +7465,34 @@ private fun GridTilePreview(
     // FLOW-1 (#711): while this level's own size decodes, show a copy the
     // other pinch level already decoded, so a level change never blinks grey.
     val fallbackPixels = nl.atlas.gallery.featuregrid.LocalGridTileFallbackPixels.current
-    val fallback = remember(media, publicationEpoch, sharpCached, fallbackPixels) {
+    val fallback = remember(cacheKeyPrefix, pixels, sharpCached, fallbackPixels) {
         if (sharpCached || fallbackPixels == null) null
-        else nl.atlas.gallery.featuregrid.cachedGridTileBitmap(context, media, publicationEpoch,
+        else nl.atlas.gallery.featuregrid.cachedGridTileBitmap(context, cacheKeyPrefix,
             fallbackPixels.filter { it != pixels }.toIntArray())
     }
-    val microKey = remember(media, publicationEpoch, sharpCached, fallback) {
+    val microKey = remember(request, media, publicationEpoch, sharpCached, fallback) {
         if (sharpCached || fallback != null || !MicroThumbnails.active) null
-        else microThumbnailMemoryKey(media, publicationEpoch)
+        else gridTileMicroMemoryKey(cacheKeyPrefix)
     }
     var micro by remember(microKey) { mutableStateOf(microKey?.let { MicroThumbnails.cached(it) }) }
-    val fastScroll = ThumbnailPipeline.fastScroll.value
     // Once asked for, a tile keeps its sharp layer: a fling starting again
-    // must never swap a sharp photo back to its micro thumbnail.
+    // must never swap a sharp photo back to its micro thumbnail. Reading the
+    // initial fastScroll state outside snapshot observation prevents already-
+    // sharp tiles from recomposing when a fling starts or ends (#1216).
+    var sharpUnlocked by remember(request) { mutableStateOf(false) }
     val sharpRequested = remember(request) { BooleanArray(1) }
-    if (sharpCached || microKey == null || (sharp && !fastScroll)) sharpRequested[0] = true
+    if (!sharpRequested[0] && (sharpCached || microKey == null ||
+            (sharp && (sharpUnlocked || !androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+                ThumbnailPipeline.fastScroll.value
+            })))) {
+        sharpRequested[0] = true
+    }
     val showSharp = sharpRequested[0]
+    if (!showSharp && sharp) {
+        FastScrollSharpWaiter {
+            sharpUnlocked = true
+        }
+    }
     if (microKey != null && micro == null) {
         // A stored micro copy is a cheap first frame. Making a new one is only
         // worth it while the sharp tile waits (fast fling, scrub); otherwise
@@ -7404,7 +7504,7 @@ private fun GridTilePreview(
     }
     val currentOnImageSize by rememberUpdatedState(onImageSize)
     if (probe != null) {
-        SideEffect { probe.record(media.uri, isMicroLayer = true, hasImage = micro != null) }
+        SideEffect { probe.record(mediaUri, isMicroLayer = true, hasImage = micro != null) }
     }
     Box(modifier) {
         val shown = fallback ?: micro
@@ -7419,7 +7519,7 @@ private fun GridTilePreview(
             AsyncImage(model = request, contentDescription = media.name,
                 contentScale = scale, modifier = Modifier.matchParentSize(),
                 onState = { state ->
-                    probe?.record(media.uri, isMicroLayer = false, hasImage = state.painter != null)
+                    probe?.record(mediaUri, isMicroLayer = false, hasImage = state.painter != null)
                     if (state is AsyncImagePainter.State.Success) {
                         nl.atlas.gallery.featuregrid.PhotoDrawSignal.drawn()
                         val image = state.result.image
@@ -7427,7 +7527,7 @@ private fun GridTilePreview(
                     }
                 })
         } else if (probe != null) {
-            SideEffect { probe.record(media.uri, isMicroLayer = false, hasImage = false) }
+            SideEffect { probe.record(mediaUri, isMicroLayer = false, hasImage = false) }
         }
     }
 }
@@ -7438,17 +7538,15 @@ private fun GridTilePreview(
  */
 internal fun mediaPreviewRequest(
     context: android.content.Context, media: MediaRecord, pixels: Int,
-    publicationEpoch: Long, forceFresh: Boolean = false, imageRevision: Long = 0L
+    publicationEpoch: Long, forceFresh: Boolean = false, imageRevision: Long = 0L,
+    mediaUri: String = media.uri,
+    cacheKeyPrefix: String? = media.presentationCacheKeyPrefixOrNull(publicationEpoch, imageRevision, mediaUri)
 ): ImageRequest {
     // An unknown provider revision cannot justify reusing a URI-only decoded
     // bitmap. Never use thumbnail keys as authorization; the caller's published
     // inventory and permission barrier remain the source of truth.
-    val cacheKey = media.presentationCacheKeyOrNull(
-        requestedPixels = pixels,
-        catalogueEpoch = publicationEpoch,
-        editorRevision = imageRevision
-    )
-    return ImageRequest.Builder(context).data(media.uri).size(pixels, pixels)
+    val cacheKey = if (pixels in 1..8192) cacheKeyPrefix?.let { it + pixels } else null
+    return ImageRequest.Builder(context).data(mediaUri).size(pixels, pixels)
         .apply {
             if (cacheKey != null) {
                 memoryCacheKey(cacheKey)
