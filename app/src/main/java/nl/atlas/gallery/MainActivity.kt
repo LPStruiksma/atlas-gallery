@@ -5783,7 +5783,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                 when (move) {
                     is PicturesViewMove.RatioRows -> {
                         pendingRatioReturn = null
-                        if (!originalProportions) pendingRatioAnchor = focusUri?.let { uri ->
+                        // Also between two day-row sizes: the rows hold different photos, so
+                        // wait for the new plan (layout cleared) and keep the same photo in view.
+                        if (originalProportions && move.fromTimeline && ratioDayStop != move.stop) ratioLayout = null
+                        pendingRatioAnchor = focusUri?.let { uri ->
                             visible.indexOfFirst { it.uri == uri }.takeIf { it >= 0 }?.let { it to uri }
                         }
                         ratioReturnToTimeline = move.fromTimeline
@@ -5813,7 +5816,13 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                     squareDensity = picturesViewSquare ?: picturesSquareDensity(context),
                     dateSort = sort.key == MediaSortKey.DATE_CREATED || sort.key == MediaSortKey.DATE_MODIFIED),
                 onMove = applyPicturesView,
-                onToggleTimeline = toggleTimeline,
+                onToggleTimeline = {
+                    // The plain grid has no month or year overview and stores Small instead,
+                    // so either way the square grid that shows next is at most Small.
+                    picturesViewSquare = minOf(picturesViewSquare ?: picturesSquareDensity(context),
+                        GridDensity.SMALL)
+                    toggleTimeline()
+                },
                 onDismiss = { picturesViewOpen = false })
             val canDeclutter = albumRoute != null && openEmptyFolder == null &&
                 albumRoute.relativePath.isNotBlank() &&
