@@ -6011,11 +6011,22 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                         val usageEnabledNow = remember(usageVersion, usageLog) { usageLog?.isEnabled() == true }
                         val usageHasDataNow = remember(usageVersion, usageLog) { usageLog?.hasData() == true }
                         val provenance = discovery.status?.provenance
+                        val manualUi = discovery.status?.ui
+                        val manualLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
                         AtlasSettingsScreen(
                             onLibraryInsights = { insightsOpen = true },
-                            scanPhase = discovery.status?.ui?.phase,
-                            scanStatusNote = discovery.status?.ui?.statusNote,
+                            scanPhase = manualUi?.phase,
+                            scanStatusNote = manualUi?.statusNote,
                             onScanNow = discovery.onScanNow.takeIf { access },
+                            manualScanActive = discovery.status?.manualScanActive == true,
+                            manualScanStopping = discovery.status?.manualScanStopping == true,
+                            manualScanProgress = manualUi?.let {
+                                nl.atlas.gallery.featureface.work.manualScanProgressLine(
+                                    it.processed, it.eligible, manualLocale
+                                )
+                            },
+                            manualNotificationDenied = discovery.status?.manualNotificationDenied == true,
+                            onStopManualScan = discovery.onStopManualScan,
                             scanLoading = access && discovery.status == null,
                             scanHasSavedOptIn = discoveryHost.hasSavedScanOptIn(),
                             scanPhotoAccess = access,
@@ -7182,6 +7193,10 @@ private fun AtlasApp(vm: GalleryViewModel = viewModel()) {
                                 currentPermissionEpoch = discovery.status?.displayEpoch,
                                 onStartDiscovery = discovery.onStart,
                                 onScanNow = discovery.onScanNow.takeIf { access },
+                                manualScanActive = discovery.status?.manualScanActive == true,
+                                manualScanStopping = discovery.status?.manualScanStopping == true,
+                                manualNotificationDenied = discovery.status?.manualNotificationDenied == true,
+                                onStopManualScan = discovery.onStopManualScan,
                                 onPauseDiscovery = discovery.onPause,
                                 onResumeDiscovery = discovery.onResume,
                                 onOpenReview = { peopleReviewOpen = true },

@@ -86,7 +86,8 @@ class SpeedTestSessionTest {
         val gate = CompletableDeferred<Unit>()
         SpeedTestSession.start(appScope) { _, stop -> gate.await(); sawStop = stop(); "partial" }
         SpeedTestSession.requestStop()
-        assertEquals("Stopping after this round…", SpeedTestSession.state.value.progress)
+        assertEquals("Stopping speed test", SpeedTestSession.state.value.progress)
+        assertTrue(SpeedTestSession.state.value.stopping)
         gate.complete(Unit)
         assertTrue(sawStop)
         assertEquals("partial", SpeedTestSession.state.value.report)
@@ -97,5 +98,41 @@ class SpeedTestSessionTest {
         assertEquals("IllegalStateException: People scope unavailable", SpeedTestSession.state.value.failed)
         assertNull(SpeedTestSession.state.value.report)
         appScope.cancel()
+    }
+
+    @Test fun waitingForForegroundAndNotificationStopUpdateStateTruthfully() {
+        val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val gate = CompletableDeferred<Unit>()
+        SpeedTestSession.start(appScope) { progress, _ ->
+            progress(13, 17, "${SpeedTestSession.WAITING_FOR_FOREGROUND_PREFIX} for on-screen steps")
+            gate.await()
+            "done"
+        }
+        assertEquals(
+            "${SpeedTestSession.WAITING_FOR_FOREGROUND_PREFIX} for on-screen steps",
+            SpeedTestSession.state.value.progress
+        )
+        assertTrue(SpeedTestSession.currentNotificationState().waitingForForeground)
+        assertEquals(
+            "Return to Atlas for on-screen steps",
+            speedTestNotificationText(SpeedTestSession.currentNotificationState())
+        )
+        gate.complete(Unit)
+        assertEquals("done", SpeedTestSession.state.value.report)
+        appScope.cancel()
+    }
+
+    @Test fun workerRunAbsentInFreshProcessDoesNotOverwriteRestoredReport() {
+        val directory = Files.createTempDirectory("atlas-speed-session-process-death").toFile()
+        try {
+            val store = SpeedTestReportStore.inDirectory(directory)
+            store.write("Earlier completed report", 1790000000000L)
+            SpeedTestSession.restoreFromStore(store)
+            assertNull(SpeedTestSession.claimWorkerRun())
+            assertEquals("Earlier completed report", SpeedTestSession.state.value.report)
+            assertEquals(1790000000000L, SpeedTestSession.state.value.completedAtMs)
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 }
