@@ -20,7 +20,9 @@ internal fun planFileNameRename(
     original: String, typedStem: String, siblings: Set<String>
 ): FileNameRenameDecision {
     val stem = typedStem.trim()
-    if (stem.isEmpty() || stem.startsWith('.') || stem.endsWith('.') ||
+    // Same wording as the folder rename check (AlbumNameProblem.DOT_NAME).
+    if (stem.startsWith('.')) return FileNameRenameDecision.Refused("Names can't start with a dot")
+    if (stem.isEmpty() || stem.endsWith('.') ||
         stem.any { it.isISOControl() || it in "/\\:*?\"<>|" }) {
         return FileNameRenameDecision.Refused("Enter a file name without path characters")
     }

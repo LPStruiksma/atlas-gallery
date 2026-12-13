@@ -77,8 +77,11 @@ internal object MediaStoreFileRename {
             context.contentResolver.query(Uri.parse(source.uri),
                 arrayOf(MediaStore.MediaColumns.OWNER_PACKAGE_NAME), null, null, null)
                 ?.use { cursor -> cursor.moveToFirst() && cursor.getString(0) == context.packageName } == true
-        } catch (_: RuntimeException) {
-            false // Without proof of ownership require Android consent.
+        } catch (failure: RuntimeException) {
+            // Without proof of ownership require Android consent; keep the provider's reason.
+            android.util.Log.w("AtlasFileRename",
+                "Ownership query failed for ${source.uri}; requesting Android consent", failure)
+            false
         }
         return !own
     }

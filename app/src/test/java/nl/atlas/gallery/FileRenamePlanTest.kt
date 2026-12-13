@@ -25,6 +25,12 @@ class FileRenamePlanTest {
                     is FileNameRenameDecision.Refused)
             }
     }
+    @Test fun leadingDotNamesTheSameProblemAsFolderRename() {
+        assertEquals(FileNameRenameDecision.Refused("Names can't start with a dot"),
+            planFileNameRename("old.jpg", ".hidden", emptySet()))
+        assertEquals(FileNameRenameDecision.Refused("Enter a file name without path characters"),
+            planFileNameRename("old.jpg", "a/b", emptySet()))
+    }
     @Test fun extensionlessFilesRemainExtensionless() {
         assertEquals("", fileRenameExtension("README"))
         assertEquals(FileNameRenameDecision.Ready("notes"),

@@ -4261,6 +4261,15 @@ private fun rememberViewerFileRename(
     var pendingRenameUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingRenameOriginal by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingRenameTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    // A restored busy flag with no pending Android consent means the prepare/apply job
+    // died with the old composition (recreation): free the dialog instead of locking it.
+    LaunchedEffect(Unit) {
+        if (renameBusy && pendingRenameUri == null) {
+            renameBusy = false
+            renameError = "Rename was interrupted; check the name in Details and try again"
+            android.util.Log.w("AtlasFileRename", "Rename job interrupted by recreation; busy flag reset")
+        }
+    }
 
     fun completeRename(result: FileRenameOutcome) {
         renameBusy = false
