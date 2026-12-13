@@ -19,8 +19,6 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset
@@ -79,6 +77,7 @@ import nl.atlas.gallery.featuresearch.SearchHistoryScope
 import nl.atlas.gallery.featuresearch.AtlasSearchScope
 import nl.atlas.gallery.featuresearch.scopedNamedMatches
 import java.text.NumberFormat
+import nl.atlas.gallery.featuredesign.AtlasMotion
 
 /**
  * The populated Collections list has an independent saveable numeric anchor.
@@ -167,7 +166,8 @@ private fun mediaSummary(album: AlbumSummary): String {
             if (album.videoCount == 1) "1 video" else
                 NumberFormat.getIntegerInstance().format(album.videoCount) + " videos")
     }
-    return parts.joinToString(" · ")
+    // #1855: an empty folder says so rather than an empty count ("Trips, ").
+    return parts.joinToString(" · ").ifEmpty { "empty" }
 }
 
 /**
@@ -392,6 +392,8 @@ fun AtlasAlbumsScreen(
     leadingItems: (LazyGridScope.() -> Unit)? = null,
     /** ORG-2: "New album" as an action in the header More (ONE-3: actions only). */
     onNewAlbum: (() -> Unit)? = null,
+    /** #1855: "New folder" (a physical folder, kept while empty) right after New album. */
+    onNewFolder: (() -> Unit)? = null,
     columnsMinSize: Dp = 96.dp
 ) {
     var searchText by remember { mutableStateOf("") }
@@ -407,6 +409,8 @@ fun AtlasAlbumsScreen(
             menuItems = buildList {
                 if (onNewAlbum != null) add(AtlasHeaderMenuItem(
                     "New album", "atlas-albums-menu-new-album", onClick = onNewAlbum))
+                if (onNewFolder != null) add(AtlasHeaderMenuItem(
+                    "New folder", "atlas-albums-menu-new-folder", onClick = onNewFolder))
                 if (onOpenStories != null) add(AtlasHeaderMenuItem(
                     "Stories", "atlas-albums-menu-stories", onClick = onOpenStories))
                 if (onOpenPhotoDna != null) add(AtlasHeaderMenuItem(
@@ -670,7 +674,7 @@ private fun AlbumGrid(
                 modifier = Modifier
                     .then(if (lifted) Modifier.zIndex(1f) else
                         Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null,
-                            placementSpec = tween(250, easing = FastOutSlowInEasing)))
+                            placementSpec = AtlasMotion.rigid(AtlasMotion.RIGID_LARGE_MS)))
                     .graphicsLayer {
                         if (lifted) {
                             // Read per frame only here (draw phase), never in composition.

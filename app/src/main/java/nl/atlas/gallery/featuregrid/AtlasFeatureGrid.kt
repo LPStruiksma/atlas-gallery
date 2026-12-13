@@ -6,7 +6,6 @@ import android.content.Context
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -75,8 +74,10 @@ import nl.atlas.gallery.featuremedia.isAnimatedMedia
 import nl.atlas.gallery.SharedPhotoOrigins
 import nl.atlas.gallery.measureViewerReturn
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import nl.atlas.gallery.featureorganization.DragSelectRange
@@ -181,6 +182,10 @@ fun AtlasFeatureGrid(
     // In Compose effects and pointerInput keys, reference identity is O(1) and
     // distinguishes equal-looking catalogs published under different grants.
     val sourceEpoch = GridCatalogIdentity(items, catalogueEpoch)
+    // The logical density survives rotation; only the measured physical grid changes.
+    fun columnsFor(level: GridDensity, widthPx: Int, heightPx: Int): Int = landscapeGridColumns(
+        widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(1), level.columns, gapPx)
+
     var pendingAnchor by remember { mutableStateOf<GridAnchorCommit?>(null) }
     val currentOpen by rememberUpdatedState(onOpen)
     val originalCurrent by rememberUpdatedState(onOriginalProportionsRequested)
@@ -251,7 +256,7 @@ fun AtlasFeatureGrid(
                     mediaKey = focal.mediaKey,
                     mediaIndex = resolvedIndex,
                     destination = resolveGridAnchor(
-                        focal, resolvedIndex, next.columns, geometry, focus.y)
+                        focal, resolvedIndex, columnsFor(next, geometry.widthPx, geometry.heightPx), geometry, focus.y)
                 )
             } else pendingAnchor = null
         } else pendingAnchor = null
@@ -304,9 +309,11 @@ fun AtlasFeatureGrid(
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val viewportWidthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
+            val actualColumns = columnsFor(density, viewportWidthPx,
+                with(LocalDensity.current) { maxHeight.roundToPx() })
             val cellPx = GridViewportGeometry(
                 viewportWidthPx.coerceAtLeast(1), 1, gapPx, gapPx, 0
-            ).cellSidePx(density.columns)
+            ).cellSidePx(actualColumns)
             val previewPixels = gridPreviewRequestPixels(cellPx, cellPx)
             val localDensity = LocalDensity.current
             val heightPx = with(localDensity) { maxHeight.roundToPx() }
@@ -316,12 +323,12 @@ fun AtlasFeatureGrid(
             val contentWidthPx = (viewportWidthPx - 2 * startPadPx).coerceAtLeast(0)
             fun levelPixels(level: Int): Int {
                 val side = GridViewportGeometry(viewportWidthPx.coerceAtLeast(1), 1, gapPx, gapPx, 0)
-                    .cellSidePx(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)].columns)
+                    .cellSidePx(columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx))
                 return gridPreviewRequestPixels(side, side)
             }
             fun levelGeometry(level: Int) = UniformGridLevel(items.size,
                 composeGridColumnSlots(contentWidthPx, tileGapPx,
-                    GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)].columns),
+                    columnsFor(GridDensity.entries[level.coerceIn(0, PLAIN_CROSS_MAX_LEVEL)], viewportWidthPx, heightPx)),
                 tileGapPx, startPadPx, heightPx, bottomPadPx)
             // A tile whose own size is still decoding shows the copy a
             // neighbouring level already decoded: no grey blink at a commit.
@@ -437,7 +444,7 @@ fun AtlasFeatureGrid(
                     .let { if (it == 0 && shiftFrom != shiftTo) AtlasMotion.PINCH_SETTLE_MIN_MS else it }
                 crossJob[0]?.cancel()
                 crossJob[0] = frameScope.launch {
-                    if (ms > 0) animate(0f, 1f, animationSpec = tween(ms, easing = AtlasMotion.SineInOut80)) { t, _ ->
+                    if (ms > 0) animate(0f, 1f, animationSpec = AtlasMotion.layout(ms)) { t, _ ->
                         crossPosition.floatValue = from + (to - from) * t
                         crossShift.value = androidx.compose.ui.geometry.lerp(shiftFrom, shiftTo, t)
                     }
@@ -516,9 +523,9 @@ fun AtlasFeatureGrid(
                     if (cross != null) settleCross(it.ordinal) else chooseDensity(it, focus)
                 }
             })
-            key(sourceEpoch, density, viewKey) {
+            key(sourceEpoch, density, actualColumns, viewKey) {
             LazyVerticalGrid(
-            columns = GridCells.Fixed(density.columns),
+            columns = GridCells.Fixed(actualColumns),
             state = state,
             contentPadding = PaddingValues(start = 3.dp, end = 3.dp,
                 bottom = LocalAtlasBottomChrome.current),
@@ -569,7 +576,7 @@ fun AtlasFeatureGrid(
                     }
                 }
                 if (actions.isNotEmpty()) customActions = actions
-                stateDescription = "${density.columns} columns"
+                stateDescription = "${actualColumns} columns"
             }.testTag("atlas-feature-grid")
             // FLOW-1: only while a pinch runs or settles. Draw-phase reads only.
             .then(if (crossNow == null) Modifier else Modifier.graphicsLayer { PinchCrossTiming.measure("pose") {
@@ -584,43 +591,53 @@ fun AtlasFeatureGrid(
             } })
         ) {
             itemsIndexed(items, key = { index, _ -> gridLazySaveablePositionKey(index) }) { _, media ->
-                // Keep coordinates outside Compose state: scroll frames must not
-                // recompose every visible tile merely to track its rectangle.
-                val sourceBounds = remember(media.uri) { arrayOf<Rect?>(null) }
+                // Keep LayoutCoordinates outside Compose state and compute window
+                // bounds only on tap, not on every scroll frame (#1216).
+                val mediaUri = remember(media) { media.uri }
+                val tileCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
                 val selecting = selectedMediaUris != null && onMediaToggle != null
-                val isSelected = selecting && media.uri in selectedMediaUris.orEmpty()
+                val isSelected = selecting && mediaUri in selectedMediaUris.orEmpty()
+                val handleClick = {
+                    // Live state at click time: never open mid-selection.
+                    val toggle = toggleCurrent
+                    if (selectionCurrent != null && toggle != null) toggle(media)
+                    else {
+                        val bounds = tileCoordinates[0]?.takeIf { it.isAttached }?.boundsInWindow()
+                        SharedPhotoOrigins.offer(media, catalogueEpoch, bounds)
+                        currentOpen(media)
+                    }
+                }
                 Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(AtlasTokens.Radii.GridTile))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .onGloballyPositioned { sourceBounds[0] = it.boundsInWindow() }
+                    .onPlaced { tileCoordinates[0] = it }
                     .measureViewerReturn(media, catalogueEpoch)
                     // The pointer long press belongs to the grid's drag
                     // detector; TalkBack gets the same start as an action.
-                    .then(if (onSelectionChange != null && !selecting) Modifier.semantics {
-                        onLongClick("Select ${media.name}") {
-                            selectionChangeCurrent?.invoke(selectionCurrent.orEmpty() + media.uri)
+                    // Labels stay inside semantics so flings do not build them per frame (#1216).
+                    .semantics {
+                        onClick(label = if (selecting) "Select ${media.name}"
+                            else "Open ${media.name}") {
+                            handleClick()
                             true
                         }
-                    } else Modifier)
-                    .clickable(onClickLabel = if (selecting) "Select ${media.name}"
-                        else "Open ${media.name}") {
-                        // Live state at click time: never open mid-selection.
-                        val toggle = toggleCurrent
-                        if (selectionCurrent != null && toggle != null) toggle(media)
-                        else {
-                            SharedPhotoOrigins.offer(media, catalogueEpoch, sourceBounds[0])
-                            currentOpen(media)
+                        if (onSelectionChange != null && !selecting) {
+                            onLongClick("Select ${media.name}") {
+                                selectionChangeCurrent?.invoke(selectionCurrent.orEmpty() + mediaUri)
+                                true
+                            }
                         }
+                        if (selecting) selected = isSelected
                     }
-                    .then(if (selecting) Modifier.semantics { selected = isSelected }
-                        else Modifier)
+                    .clickable(onClick = handleClick)
                     .testTag("atlas-grid-media-${media.id}-${if (media.isVideo) "video" else "photo"}")) {
                     // Existing Coil media request and cache remain owned by the host.
                     // A fixed request size across 3/4/7 does not force extra decodes
                     // while the user is changing density.
-                    MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels, gridTile = true)
+                    MediaPreview(media, Modifier.fillMaxSize(), ContentScale.Crop, previewPixels,
+                        gridTile = true, mediaUri = mediaUri)
                     if (media.isVideo) Text("▶", Modifier.align(Alignment.BottomEnd)
                         .padding(6.dp), style = MaterialTheme.typography.titleMedium)
-                    val animated by androidx.compose.runtime.produceState(false, media.uri) {
+                    val animated by androidx.compose.runtime.produceState(false, mediaUri) {
                         value = isAnimatedMedia(context, media)
                     }
                     // Layout-stable cell width (no layoutInfo read: scroll frames
