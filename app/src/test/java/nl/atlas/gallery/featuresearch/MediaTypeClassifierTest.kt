@@ -69,11 +69,41 @@ class MediaTypeClassifierTest {
         assertFalse(UtilityType.SLOW_MOTION in types)
     }
 
-    @Test fun `record dated 31 days ago is not recently added`() {
-        val types = MediaTypeClassifier.classify(record(
-            taken = now - 31L * 24L * 60L * 60L * 1000L,
-            source = MediaDateSource.ADDED
-        ), now)
+    @Test fun `front camera EXIF classifies a selfie`() {
+        val types = MediaTypeClassifier.classify(
+            record(), now, frontCameraExif = true)
+        assertTrue(UtilityType.SELFIE in types)
+    }
+
+    @Test fun `high capture frame rate classifies a slow motion video`() {
+        val types = MediaTypeClassifier.classify(
+            record(video = true), now, captureFps = 120.0)
+        assertTrue(UtilityType.SLOW_MOTION in types)
+    }
+
+    @Test fun `slow motion requires a video at or above 120 fps`() {
+        assertFalse(UtilityType.SLOW_MOTION in MediaTypeClassifier.classify(
+            record(video = true), now, captureFps = 119.99))
+        assertFalse(UtilityType.SLOW_MOTION in MediaTypeClassifier.classify(
+            record(video = false), now, captureFps = 240.0))
+    }
+
+    @Test fun `recent taken record uses its independent added timestamp`() {
+        val types = MediaTypeClassifier.classify(
+            record(taken = now - 365L * 24L * 60L * 60L * 1000L,
+                source = MediaDateSource.TAKEN),
+            now,
+            addedAtMillis = now - 1L * 24L * 60L * 60L * 1000L
+        )
+        assertTrue(UtilityType.RECENTLY_ADDED in types)
+    }
+
+    @Test fun `record added 31 days ago is not recently added`() {
+        val types = MediaTypeClassifier.classify(
+            record(source = MediaDateSource.TAKEN),
+            now,
+            addedAtMillis = now - 31L * 24L * 60L * 60L * 1000L
+        )
         assertFalse(UtilityType.RECENTLY_ADDED in types)
     }
 

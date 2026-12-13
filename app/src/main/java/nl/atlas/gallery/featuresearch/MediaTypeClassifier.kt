@@ -23,18 +23,29 @@ object MediaTypeClassifier {
     private const val LARGE_FILE_BYTES = 100L * 1024L * 1024L
     private val panoramaName = Regex("^(?:PANO|PANORAMA)[_-]", RegexOption.IGNORE_CASE)
 
-    fun classify(record: MediaRecord, nowMillis: Long): Set<UtilityType> = buildSet {
+    fun classify(
+        record: MediaRecord,
+        nowMillis: Long,
+        addedAtMillis: Long = if (record.dateSource == nl.atlas.gallery.MediaDateSource.ADDED) {
+            record.takenAtMillis
+        } else {
+            0L
+        },
+        frontCameraExif: Boolean = false,
+        captureFps: Double? = null
+    ): Set<UtilityType> = buildSet {
         if (isScreenshot(record)) add(UtilityType.SCREENSHOT)
         if (record.isVideo) add(UtilityType.VIDEO)
+        if (frontCameraExif) add(UtilityType.SELFIE)
         if (!record.isVideo && isPanorama(record)) add(UtilityType.PANORAMA)
-        if (record.dateSource == nl.atlas.gallery.MediaDateSource.ADDED &&
-            nowMillis >= record.takenAtMillis &&
-            nowMillis - record.takenAtMillis <= RECENT_WINDOW_MILLIS
+        if (record.isVideo && captureFps != null && captureFps >= 120.0) {
+            add(UtilityType.SLOW_MOTION)
+        }
+        if (addedAtMillis > 0L &&
+            nowMillis >= addedAtMillis &&
+            nowMillis - addedAtMillis <= RECENT_WINDOW_MILLIS
         ) add(UtilityType.RECENTLY_ADDED)
         if (record.sizeBytes >= LARGE_FILE_BYTES) add(UtilityType.LARGE_FILE)
-
-        // MediaRecord does not currently publish camera-facing EXIF or capture FPS.
-        // Fail closed rather than infer SELFIE or SLOW_MOTION from a filename.
     }
 
     fun largeFiles(records: List<MediaRecord>, limit: Int = 200): List<MediaRecord> {
