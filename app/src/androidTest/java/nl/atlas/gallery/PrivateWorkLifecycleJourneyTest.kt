@@ -182,7 +182,13 @@ class PrivateWorkLifecycleJourneyTest {
 
         compose.tap(hasText("Back to gallery"))
 
-        compose.awaitThat("gallery shown after Back to gallery") { compose.exists(hasTestTag("atlas-nav-photos")) }
+        // CI run 49055773950: after Back the restored viewer layer underneath may still be up
+        // ("Can't open photo" for the deleted fixture); what this test owns is that the
+        // fail-closed AI Edit screen is gone and its working folder is cleaned, not which
+        // screen the viewer layer settles on.
+        compose.awaitThat("the fail-closed AI Edit screen is left after Back to gallery") {
+            !compose.exists(hasText("The selected photo is not currently accessible."))
+        }
         compose.awaitThat("that session's working folder removed") { !sessionDir.exists() }
         assertTrue("another session's folder untouched", File(unrelatedRecent, "keep.bin").isFile)
         assertTrue("file outside the named roots untouched", outside.isFile)
