@@ -19,6 +19,10 @@ test('RunPod is registered under Advanced with /health check and pinned host', (
   assert.match(wire, /const val HOST = "api\.runpod\.ai"/);
   assert.match(provider, /reportStartingGpu\(true\)/);
   assert.match(provider, /RUNPOD_FAILED:/);
+  assert.match(provider, /failure\.errorBody/);
+  assert.match(provider, /applyInputSize\(/);
+  const catalog = read('app/src/main/java/nl/atlas/gallery/featureaiedit/provider/selfhost/RunPodWorkflowCatalog.kt');
+  assert.match(catalog, /fun applyInputSize\(/);
 });
 
 test('bundled Qwen Image Edit 2511 and FLUX Kontext dev workflows and sidecars are valid JSON with required slots', () => {

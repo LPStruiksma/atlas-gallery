@@ -1,8 +1,11 @@
 package nl.atlas.gallery.featureaiedit.provider.selfhost
 
 import nl.atlas.gallery.featureaiedit.provider.CapabilityKey
+import nl.atlas.gallery.featureaiedit.provider.EditImage
+import nl.atlas.gallery.featureaiedit.provider.ImageFormat
 import nl.atlas.gallery.featureaiedit.provider.OptionSchema
 import nl.atlas.gallery.featureaiedit.provider.OptionValue
+import nl.atlas.gallery.featureaiedit.provider.ResizePlan
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -78,5 +81,56 @@ class RunPodWorkflowCatalogTest {
         )
         assertTrue(valid is RunPodWorkflowResolution.Found)
         assertNull((valid as RunPodWorkflowResolution.Found).schema)
+    }
+
+    @Test fun applyInputSizeCapsLongestEdgeAndRejectsUnconsumedPlaceholderlessOptions() {
+        val qwen = (RunPodWorkflowCatalog.resolve(RunPodWorkflowCatalog.QWEN_IMAGE_EDIT_2511.id, reader)
+            as RunPodWorkflowResolution.Found).schema!!
+
+        val landscape = EditImage("synthetic://land", 2048, 1024, ImageFormat.PNG)
+        assertEquals(
+            ResizePlan.Keep,
+            qwen.applyInputSize(landscape, ResizePlan.Keep, emptyMap())
+        )
+        assertEquals(
+            ResizePlan.Downscale(1024, 512),
+            qwen.applyInputSize(landscape, ResizePlan.Keep, mapOf(CapabilityKey("size") to OptionValue.TextValue("1024")))
+        )
+
+        val portrait = EditImage("synthetic://port", 1500, 3000, ImageFormat.PNG)
+        assertEquals(
+            ResizePlan.Downscale(664, 1328),
+            qwen.applyInputSize(portrait, ResizePlan.Keep, mapOf(CapabilityKey("size") to OptionValue.TextValue("1328")))
+        )
+
+        val small = EditImage("synthetic://small", 800, 600, ImageFormat.PNG)
+        assertEquals(
+            ResizePlan.Keep,
+            qwen.applyInputSize(small, ResizePlan.Keep, mapOf(CapabilityKey("size") to OptionValue.TextValue("1024")))
+        )
+
+        // Chains cleanly onto an existing validator downscale plan.
+        val huge = EditImage("synthetic://huge", 6000, 4500, ImageFormat.PNG)
+        assertEquals(
+            ResizePlan.Downscale(1024, 768),
+            qwen.applyInputSize(huge, ResizePlan.Downscale(4000, 3000), mapOf(CapabilityKey("size") to OptionValue.TextValue("1024")))
+        )
+
+        // Unknown placeholder-less options and non-numeric size choices must be rejected at parse time.
+        val orphanOption = """{
+          "schema_version": 1, "id": "bad", "display_name": "Bad", "workflow_asset": "bad.json",
+          "license": "Apache-2.0", "source": "https://example.invalid", "verified_on": "2026-12-13",
+          "required_models": ["m.safetensors"],
+          "options": { "unused": {"type": "integer", "label": "Unused", "min": 1, "max": 5, "default": 2} }
+        }"""
+        assertNull(RunPodWorkflowCatalog.parseSchema(orphanOption))
+
+        val badSizeChoice = """{
+          "schema_version": 1, "id": "bad", "display_name": "Bad", "workflow_asset": "bad.json",
+          "license": "Apache-2.0", "source": "https://example.invalid", "verified_on": "2026-12-13",
+          "required_models": ["m.safetensors"],
+          "options": { "size": {"type": "choices", "label": "Max input size", "values": ["original", "huge"], "default": "original"} }
+        }"""
+        assertNull(RunPodWorkflowCatalog.parseSchema(badSizeChoice))
     }
 }

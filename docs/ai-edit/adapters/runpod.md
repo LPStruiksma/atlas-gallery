@@ -27,8 +27,8 @@ Sources verified on 2026-12-13:
 | Operation | Method & Path | Purpose & boundary |
 |---|---|---|
 | Key & endpoint check | `GET /v2/{endpoint_id}/health` | Free, authenticated, upload-free check. HTTP 200 → **Connected**; 401/403/400/404 → rejected. |
-| Submit edit | `POST /v2/{endpoint_id}/run` | Async submit with `input.workflow` + base64 `input.images[]`. RunPod limit: 10 MB payload; never auto-retried. |
-| Poll status & result | `GET /v2/{endpoint_id}/status/{job_id}` | `IN_QUEUE` shows **Starting your GPU…** + elapsed seconds; `IN_PROGRESS` shows editing; `COMPLETED` decodes v5 `output.images[0]` (`type: "base64"` only; `s3_url` and legacy `output.message` are rejected). `FAILED` and `TIMED_OUT` preserve RunPod's raw error text verbatim. |
+| Submit edit | `POST /v2/{endpoint_id}/run` | Async submit with `input.workflow` + base64 `input.images[]`. RunPod limit: 10 MB payload; never auto-retried. Non-2xx failures preserve HTTP status, code, phase, and raw error body. |
+| Poll status & result | `GET /v2/{endpoint_id}/status/{job_id}` | `IN_QUEUE` shows **Starting your GPU…** + elapsed seconds; `IN_PROGRESS` shows editing; `COMPLETED` decodes v5 `output.images[0]` (`type: "base64"` only; `s3_url` and legacy `output.message` are rejected). `FAILED`, `TIMED_OUT`, and non-2xx HTTP errors preserve RunPod's raw error text verbatim. |
 | Cancel | `POST /v2/{endpoint_id}/cancel/{job_id}` | Removes queued jobs before start or stops running jobs. |
 
 ## Bundled workflow assets and sidecar schemas
@@ -36,12 +36,12 @@ Sources verified on 2026-12-13:
 Bundled under `app/src/main/assets/ai_edit/workflows/`:
 - `qwen-image-edit-2511.json` + `qwen-image-edit-2511.schema.json`
   - Uses ComfyUI core nodes (`LoadImage`, `UNETLoader`, `CLIPLoader`, `VAELoader`, `TextEncodeQwenImageEditPlus`, `VAEEncode`, `ModelSamplingAuraFlow`, `CFGNorm`, `KSampler`, `VAEDecode`, `SaveImage`).
-  - Typed sidecar parameters: `steps` (1–50, default 20), `guidance` (0.5–20.0, default 2.5), `seed` (integer), `size` (`original`, `1024`, `1328`).
+  - Typed sidecar parameters: `steps` (1–50, default 20), `guidance` (0.5–20.0, default 2.5), `seed` (integer), `size` (`original`, `1024`, `1328` — caps the uploaded source longest edge before encoding).
 - `flux-kontext-dev.json` + `flux-kontext-dev.schema.json`
   - Uses ComfyUI core nodes (`LoadImage`, `UNETLoader`, `DualCLIPLoader`, `VAELoader`, `FluxKontextImageScale`, `VAEEncode`, `CLIPTextEncode`, `ReferenceLatent`, `FluxGuidance`, `ConditioningZeroOut`, `KSampler`, `VAEDecode`, `SaveImage`).
-  - Typed sidecar parameters: `steps` (1–50, default 20), `guidance` (0.5–20.0, default 2.5), `seed` (integer), `size` (`original`, `1024`).
+  - Typed sidecar parameters: `steps` (1–50, default 20), `guidance` (0.5–20.0, default 2.5), `seed` (integer), `size` (`original`, `1024` — caps the uploaded source longest edge before encoding).
 
-All placeholder substitutions (`{{image}}`, `{{prompt}}`, `{{mask}}`, `{{seed}}`, `{{steps}}`, `{{guidance}}`) replace complete JSON values only, never raw substrings.
+All placeholder substitutions (`{{image}}`, `{{prompt}}`, `{{mask}}`, `{{seed}}`, `{{steps}}`, `{{guidance}}`) replace complete JSON values only, never raw substrings. The `size` option is applied to the source `ResizePlan` before image load and base64 encoding (without upscaling smaller photos, and failing closed before send if paired with a mask).
 
 ---
 

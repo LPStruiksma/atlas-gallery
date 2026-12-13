@@ -409,4 +409,213 @@ class RunPodProviderTest {
         assertEquals(KeyCheckOutcome.REJECTED, checkStatus(404).first)
         assertEquals(KeyCheckOutcome.NOT_RESPONDING, checkStatus(500).first)
     }
+
+    @Test fun non2xxRunAndStatusFailuresPreserveStatusCodePhaseAndRawErrorBody() {
+        val run404Body = """{"error":"Endpoint ep_missing not found"}"""
+        val run404Server = FakeProviderServer {
+            FakeResponse.json(run404Body, status = 404)
+        }.also { servers += it }
+        val run404Provider = RunPodProvider(
+            endpointId = "ep_missing",
+            apiKey = { syntheticKey },
+            workflowJson = simpleWorkflow,
+            images = SyntheticImageLoader(SyntheticPng.encode(8, 8)),
+            outputDirectory = tempDir(),
+            transport = run404Server.transport(),
+            pollWaitMs = 20,
+            pollIntervalMs = 5
+        )
+        val run404 = run404Provider.submit(editRequest()).await(100) as EditOutcome.Failed
+        assertEquals(FailureKind.INVALID_REQUEST, run404.kind)
+        assertFalse(run404.retryable)
+        assertEquals(Delivery.ANSWERED, run404.delivery)
+        assertTrue("expected status=404 in ${run404.message}", run404.message.contains("status=404"))
+        assertTrue("expected code=INVALID_REQUEST in ${run404.message}", run404.message.contains("code=INVALID_REQUEST"))
+        assertTrue("expected phase= in ${run404.message}", run404.message.contains("phase="))
+        assertTrue("expected raw body in ${run404.message}", run404.message.contains("Endpoint ep_missing not found"))
+        assertFalse(run404.message.contains(syntheticKey))
+
+        val run500Body = """{"error":"Worker failed to initialize ComfyUI: missing checkpoint"}"""
+        val run500Server = FakeProviderServer {
+            FakeResponse.json(run500Body, status = 500)
+        }.also { servers += it }
+        val run500Provider = RunPodProvider(
+            endpointId = "ep_err500",
+            apiKey = { syntheticKey },
+            workflowJson = simpleWorkflow,
+            images = SyntheticImageLoader(SyntheticPng.encode(8, 8)),
+            outputDirectory = tempDir(),
+            transport = run500Server.transport(),
+            pollWaitMs = 20,
+            pollIntervalMs = 5
+        )
+        val run500 = run500Provider.submit(editRequest()).await(100) as EditOutcome.Failed
+        assertEquals(FailureKind.SERVER, run500.kind)
+        assertTrue(run500.retryable)
+        assertEquals(Delivery.UNCERTAIN, run500.delivery)
+        assertTrue("expected status=500 in ${run500.message}", run500.message.contains("status=500"))
+        assertTrue("expected raw body in ${run500.message}", run500.message.contains("missing checkpoint"))
+
+        val status502Body = """{"error":"Upstream queue gateway timeout"}"""
+        val status502Server = FakeProviderServer { req ->
+            when {
+                req.method == "POST" -> FakeResponse.json("""{"id":"job-s502","status":"IN_QUEUE"}""")
+                req.method == "GET" -> FakeResponse.json(status502Body, status = 502)
+                else -> FakeResponse.json("{}", 404)
+            }
+        }.also { servers += it }
+        val status502Provider = RunPodProvider(
+            endpointId = "ep_s502",
+            apiKey = { syntheticKey },
+            workflowJson = simpleWorkflow,
+            images = SyntheticImageLoader(SyntheticPng.encode(8, 8)),
+            outputDirectory = tempDir(),
+            transport = status502Server.transport(),
+            pollWaitMs = 20,
+            pollIntervalMs = 5
+        )
+        val status502 = status502Provider.submit(editRequest()).await(100) as EditOutcome.Failed
+        assertEquals(FailureKind.SERVER, status502.kind)
+        assertTrue(status502.retryable)
+        assertEquals(Delivery.UNCERTAIN, status502.delivery)
+        assertTrue("expected status=502 in ${status502.message}", status502.message.contains("status=502"))
+        assertTrue("expected raw body in ${status502.message}", status502.message.contains("Upstream queue gateway timeout"))
+
+        val resume404Body = """{"error":"Job expired after 30 minutes"}"""
+        val resume404Server = FakeProviderServer {
+            FakeResponse.json(resume404Body, status = 404)
+        }.also { servers += it }
+        val resume404Provider = RunPodProvider(
+            endpointId = "ep_r404",
+            apiKey = { syntheticKey },
+            workflowJson = simpleWorkflow,
+            images = SyntheticImageLoader(SyntheticPng.encode(8, 8)),
+            outputDirectory = tempDir(),
+            transport = resume404Server.transport(),
+            pollWaitMs = 20,
+            pollIntervalMs = 5
+        )
+        val resume404 = requireNotNull(
+            resume404Provider.resume(RemoteHandle("runpod:ep_r404", "ep_r404", "job-expired"))
+        ).await(100) as EditOutcome.Failed
+        assertEquals(FailureKind.CANNOT_CHECK, resume404.kind)
+        assertTrue("expected LOOKUP_REFUSED in ${resume404.message}", resume404.message.contains("LOOKUP_REFUSED"))
+        assertTrue("expected status=404 in ${resume404.message}", resume404.message.contains("status=404"))
+        assertTrue("expected raw body in ${resume404.message}", resume404.message.contains("Job expired after 30 minutes"))
+    }
+
+    @Test fun sizeOptionDownscalesSourceBeforeUploadAndGuardsMaskResize() {
+        val outPng = SyntheticPng.encode(8, 8)
+        val outB64 = Base64.getEncoder().encodeToString(outPng)
+        val server = FakeProviderServer { req ->
+            when {
+                req.method == "POST" -> FakeResponse.json("""{"id":"job-sz","status":"IN_QUEUE"}""")
+                req.method == "GET" -> FakeResponse.json(
+                    """{"id":"job-sz","status":"COMPLETED","output":{"images":[{"filename":"o.png","type":"base64","data":"$outB64"}]}}"""
+                )
+                else -> FakeResponse.json("{}", 404)
+            }
+        }.also { servers += it }
+
+        val schema = requireNotNull(RunPodWorkflowCatalog.parseSchema("""{
+          "schema_version": 1,
+          "id": "size-wf",
+          "display_name": "Size WF",
+          "workflow_asset": "size.json",
+          "license": "Apache-2.0",
+          "source": "https://docs.comfy.org/test",
+          "verified_on": "2026-12-13",
+          "required_models": ["m.safetensors"],
+          "options": {
+            "steps": {"type": "integer", "label": "Steps", "placeholder": "{{steps}}", "min": 1, "max": 50, "default": 20},
+            "guidance": {"type": "decimal", "label": "Guidance", "placeholder": "{{guidance}}", "min": 0.5, "max": 20.0, "default": 2.5},
+            "size": {"type": "choices", "label": "Max input size", "values": ["original", "1024", "1328"], "default": "original"}
+          }
+        }"""))
+
+        val observedPlans = mutableListOf<ResizePlan>()
+        val dynamicLoader = SourceImageLoader { image, plan ->
+            observedPlans += plan
+            val (w, h) = when (plan) {
+                ResizePlan.Keep -> image.width to image.height
+                is ResizePlan.Downscale -> plan.width to plan.height
+            }
+            EncodedImage(SyntheticPng.encode(w, h), ImageFormat.PNG)
+        }
+
+        val provider = RunPodProvider(
+            endpointId = "ep_size",
+            apiKey = { syntheticKey },
+            workflowJson = basicWorkflow,
+            images = dynamicLoader,
+            outputDirectory = tempDir(),
+            transport = server.transport(),
+            pollWaitMs = 20,
+            pollIntervalMs = 5,
+            modelId = "size-wf",
+            sidecar = schema
+        )
+
+        // 2048x1024 with size="1024" must downscale to 1024x512 before encoding and upload.
+        val downscaleReq = ImageEditRequest(
+            source = EditImage("synthetic://large", 2048, 1024, ImageFormat.PNG),
+            instruction = "Warm light",
+            output = OutputSpec(1024, 512, ImageFormat.PNG, candidates = 1),
+            options = mapOf(CapabilityKey("size") to OptionValue.TextValue("1024"))
+        )
+        val downscaleOutcome = provider.submit(downscaleReq).await(200)
+        assertTrue("expected Success, got $downscaleOutcome", downscaleOutcome is EditOutcome.Success)
+        assertEquals(ResizePlan.Downscale(1024, 512), observedPlans.last())
+
+        val postJson = SelfHostedWire.objectReply(server.requests.last { it.method == "POST" }.body)!!
+        val uploadedImages = SelfHostedWire.list(SelfHostedWire.map(postJson["input"])?.get("images"))!!
+        val uploadedB64 = SelfHostedWire.map(uploadedImages.single())?.get("image") as String
+        val uploadedProbe = requireNotNull(ImageProbe.probe(Base64.getDecoder().decode(uploadedB64)))
+        assertEquals(1024, uploadedProbe.width)
+        assertEquals(512, uploadedProbe.height)
+
+        // Already smaller than 1024 (640x480) must keep original dimensions (no upscaling).
+        val smallReq = ImageEditRequest(
+            source = EditImage("synthetic://small", 640, 480, ImageFormat.PNG),
+            instruction = "Warm light",
+            output = OutputSpec(640, 480, ImageFormat.PNG, candidates = 1),
+            options = mapOf(CapabilityKey("size") to OptionValue.TextValue("1024"))
+        )
+        val smallOutcome = provider.submit(smallReq).await(200)
+        assertTrue("expected Success, got $smallOutcome", smallOutcome is EditOutcome.Success)
+        assertEquals(ResizePlan.Keep, observedPlans.last())
+
+        // Mask + downscale from size option must fail closed before sending (mask cannot be misaligned).
+        val maskWorkflow = """{
+          "1": {"class_type": "LoadImage", "inputs": {"image": "{{image}}"}},
+          "2": {"class_type": "LoadImage", "inputs": {"image": "{{mask}}"}},
+          "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "{{prompt}}"}},
+          "4": {"class_type": "KSampler", "inputs": {"seed": "{{seed}}", "steps": "{{steps}}", "cfg": "{{guidance}}"}}
+        }"""
+        val maskServer = FakeProviderServer { FakeResponse.json("{}", 500) }.also { servers += it }
+        val maskProvider = RunPodProvider(
+            endpointId = "ep_mask_sz",
+            apiKey = { syntheticKey },
+            workflowJson = maskWorkflow,
+            images = dynamicLoader,
+            outputDirectory = tempDir(),
+            transport = maskServer.transport(),
+            pollWaitMs = 20,
+            pollIntervalMs = 5,
+            modelId = "size-wf",
+            sidecar = schema
+        )
+        val maskReq = ImageEditRequest(
+            source = EditImage("synthetic://masked", 2048, 1024, ImageFormat.PNG),
+            mask = EditImage("synthetic://mask", 2048, 1024, ImageFormat.PNG),
+            instruction = "Fill masked area",
+            output = OutputSpec(2048, 1024, ImageFormat.PNG, candidates = 1),
+            options = mapOf(CapabilityKey("size") to OptionValue.TextValue("1024"))
+        )
+        val maskOutcome = maskProvider.submit(maskReq).await(100) as EditOutcome.Failed
+        assertEquals(FailureKind.INVALID_REQUEST, maskOutcome.kind)
+        assertEquals(Delivery.NOT_SENT, maskOutcome.delivery)
+        assertEquals(RejectionReason.UNSAFE_MASK_RESIZE.name, maskOutcome.message)
+        assertEquals(0, maskServer.requests.size)
+    }
 }

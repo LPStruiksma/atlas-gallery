@@ -2,6 +2,7 @@ package nl.atlas.gallery.featureaiedit.provider.selfhost
 
 import nl.atlas.gallery.featureaiedit.provider.CapabilityKey
 import nl.atlas.gallery.featureaiedit.provider.Delivery
+import nl.atlas.gallery.featureaiedit.provider.EditImage
 import nl.atlas.gallery.featureaiedit.provider.EditJob
 import nl.atlas.gallery.featureaiedit.provider.EditOutcome
 import nl.atlas.gallery.featureaiedit.provider.FailureKind
@@ -13,6 +14,8 @@ import nl.atlas.gallery.featureaiedit.provider.OptionSchema
 import nl.atlas.gallery.featureaiedit.provider.OptionValue
 import nl.atlas.gallery.featureaiedit.provider.ProviderCapabilities
 import nl.atlas.gallery.featureaiedit.provider.RemoteRecovery
+import nl.atlas.gallery.featureaiedit.provider.ResizePlan
+import kotlin.math.roundToInt
 
 /** One selectable model workflow offered under the RunPod own-GPU service. */
 data class RunPodModelSpec(
@@ -63,6 +66,45 @@ data class RunPodWorkflowSchema(
             val slot = def.placeholder ?: continue
             put(slot, def.wireValue(requested[key]))
         }
+    }
+
+    /**
+     * Resolves the schema's optional `size` ("Max input size") option into a positive max edge in
+     * pixels, or null when unset or `"original"`.
+     */
+    fun maxInputEdge(requested: Map<CapabilityKey, OptionValue>): Int? {
+        val def = options[CapabilityKey("size")] ?: return null
+        val chosen = (requested[CapabilityKey("size")] ?: def.defaultValue) as? OptionValue.TextValue
+            ?: return null
+        if (chosen.value == "original") return null
+        return chosen.value.toIntOrNull()?.takeIf { it > 0 }
+    }
+
+    /**
+     * Applies the sidecar `size` cap (longest edge in pixels) onto the admission [basePlan] before
+     * source image loading and encoding. Never upscales an image already within the chosen limit.
+     */
+    fun applyInputSize(
+        source: EditImage,
+        basePlan: ResizePlan,
+        requested: Map<CapabilityKey, OptionValue>
+    ): ResizePlan {
+        val limit = maxInputEdge(requested) ?: return basePlan
+        val (w, h) = when (basePlan) {
+            ResizePlan.Keep -> source.width to source.height
+            is ResizePlan.Downscale -> basePlan.width to basePlan.height
+        }
+        if (maxOf(w, h) <= limit) return basePlan
+        val targetW: Int
+        val targetH: Int
+        if (w >= h) {
+            targetW = limit
+            targetH = (h.toDouble() * limit / w.toDouble()).roundToInt().coerceIn(1, limit)
+        } else {
+            targetH = limit
+            targetW = (w.toDouble() * limit / h.toDouble()).roundToInt().coerceIn(1, limit)
+        }
+        return ResizePlan.Downscale(targetW, targetH)
     }
 }
 
@@ -235,6 +277,12 @@ object RunPodWorkflowCatalog {
                 else -> return null
             }
             if (!schema.accepts(defaultVal)) return null
+            if (placeholder == null) {
+                if (name != "size" || schema !is OptionSchema.Choices) return null
+                if (schema.values.any { it != "original" && (it.toIntOrNull()?.let { n -> n > 0 } != true) }) {
+                    return null
+                }
+            }
             val key = CapabilityKey(name)
             parsed[key] = RunPodOptionDef(key, label, placeholder, schema, defaultVal)
         }

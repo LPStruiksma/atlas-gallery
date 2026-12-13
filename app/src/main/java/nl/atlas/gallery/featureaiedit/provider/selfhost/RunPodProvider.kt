@@ -105,7 +105,14 @@ class RunPodProvider(
             ?: return EditOutcome.Failed(FailureKind.AUTH, false, "NO_API_KEY", Delivery.NOT_SENT)
         if (!results.isUsable)
             return EditOutcome.Failed(FailureKind.SERVER, false, "NO_RESULT_DIRECTORY", Delivery.NOT_SENT)
-        val source = SelfHostedWire.selected(images, request.source, plan.source)
+        val sourcePlan = sidecar?.applyInputSize(request.source, plan.source, request.options) ?: plan.source
+        if (request.mask != null && sourcePlan !is ResizePlan.Keep) {
+            return EditOutcome.Failed(
+                FailureKind.INVALID_REQUEST, false,
+                RejectionReason.UNSAFE_MASK_RESIZE.name, Delivery.NOT_SENT
+            )
+        }
+        val source = SelfHostedWire.selected(images, request.source, sourcePlan)
             ?: return EditOutcome.Failed(FailureKind.INVALID_REQUEST, false, "SOURCE_UNREADABLE", Delivery.NOT_SENT)
         val mask = if (request.mask != null) {
             SelfHostedWire.selected(images, request.mask, ResizePlan.Keep)
@@ -141,7 +148,7 @@ class RunPodProvider(
         ), EditHttpAuth.Bearer(key), ctx.cancellation)
         val id = when (response) {
             EditHttpResult.Cancelled -> return EditOutcome.Cancelled
-            is EditHttpResult.Failed -> return hostedFailure(response)
+            is EditHttpResult.Failed -> return httpFailure("RUN", response, key)
             is EditHttpResult.Success -> RunPodWire.jobId(SelfHostedWire.objectReply(response.bytes).orEmpty())
                 ?: return EditOutcome.Failed(FailureKind.UNKNOWN, false,
                     "SUBMIT_ID_MISSING: HTTP ${response.status}, bytes=${response.bytes.size}",
@@ -172,8 +179,8 @@ class RunPodProvider(
                     scratch.delete()
                     if (resumed && reply.status in setOf(401, 403, 404))
                         return EditOutcome.Failed(FailureKind.CANNOT_CHECK, false,
-                            "LOOKUP_REFUSED: status=${reply.status}, code=${reply.code}, phase=${reply.phase}")
-                    return hostedFailure(reply, afterAccepted = true)
+                            formatHttpFailure("LOOKUP_REFUSED", reply, key))
+                    return httpFailure("STATUS", reply, key, afterAccepted = true)
                 }
                 is EditHttpResult.Success -> HostedJsonFile.parseOrNull(scratch).let { SelfHostedWire.map(it) }
                     ?: run {
@@ -260,6 +267,37 @@ class RunPodProvider(
         is String -> err
         null -> SelfHostedWire.json(root)
         else -> SelfHostedWire.json(err)
+    }
+
+    /**
+     * Maps transport kind/retryable/delivery via [hostedFailure] while retaining RunPod's full
+     * non-secret HTTP failure context (status, code, phase, decoded error body).
+     */
+    private fun httpFailure(
+        operation: String,
+        failure: EditHttpResult.Failed,
+        apiKey: String,
+        afterAccepted: Boolean = false
+    ): EditOutcome.Failed = hostedFailure(failure, afterAccepted = afterAccepted)
+        .copy(message = formatHttpFailure("RUNPOD_${operation}_HTTP", failure, apiKey))
+
+    private fun formatHttpFailure(
+        prefix: String,
+        failure: EditHttpResult.Failed,
+        apiKey: String
+    ): String {
+        val rawBody = if (failure.errorBody.isNotEmpty()) {
+            val decoded = String(failure.errorBody, Charsets.UTF_8)
+            val safe = if (apiKey.isNotEmpty() && decoded.contains(apiKey)) {
+                decoded.replace(apiKey, "[CREDENTIAL_OMITTED]")
+            } else {
+                decoded
+            }
+            ", body=$safe"
+        } else {
+            ""
+        }
+        return "$prefix: status=${failure.status}, code=${failure.code}, phase=${failure.phase}$rawBody"
     }
 
     /** Strips an optional PNG/JPEG data-URI prefix before streaming base64 into [target]. */
