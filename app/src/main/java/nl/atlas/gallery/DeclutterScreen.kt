@@ -30,6 +30,12 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import androidx.compose.ui.unit.dp
 import nl.atlas.gallery.featurecuration.cleanupSize
+import nl.atlas.gallery.featurecuration.compare.COMPARE_MAX_ITEMS
+import nl.atlas.gallery.featurecuration.compare.CompareQualityAdvisor
+import nl.atlas.gallery.featurecuration.compare.CompareState
+import nl.atlas.gallery.featurecuration.compare.UncalibratedQualityAdvisor
+import nl.atlas.gallery.featurecuration.compare.compareDecisions
+import nl.atlas.gallery.featureorganization.AlbumTransferTarget
 import nl.atlas.gallery.featuredesign.AtlasConfirm
 import nl.atlas.gallery.featuredesign.AtlasGalleryHeader
 import nl.atlas.gallery.featuredesign.AtlasPageColor
@@ -63,13 +69,19 @@ internal fun DeclutterScreen(
     completedBatch: List<MediaRecord>? = null,
     onBatchConsumed: (Boolean) -> Unit = {},
     /** ROT-1 (#1192): keeps the review across a rotation; null keeps nothing. */
-    retention: DeclutterReviewRetention? = null
+    retention: DeclutterReviewRetention? = null,
+    /** TIDY-1C (#944): a similar-photo source (Photo DNA) offers Compare. */
+    compareSimilar: Boolean = false,
+    compareAdvisor: CompareQualityAdvisor = UncalibratedQualityAdvisor,
+    /** TIDY-1C (#944): filing the current card into a folder; null hides File. */
+    filing: DeclutterFilingHost? = null
 ) {
     if (scopeKey == null || keepStore == null) {
         DeclutterReviewScreen(folder, deck, onExit, onSearchWholeLibrary,
             onTrashRequest, verifying, validationError, 0, deck.size, null, null, null,
             completedBatch, onBatchConsumed, retention,
-            DeclutterReviewRetention.Key(deck, scopeKey, false, 0))
+            DeclutterReviewRetention.Key(deck, scopeKey, false, 0),
+            compareSimilar, compareAdvisor, filing)
         return
     }
     val sourceKey = CatalogSourceKey(deck)
@@ -158,7 +170,10 @@ internal fun DeclutterScreen(
         completedBatch = completedBatch,
         onBatchConsumed = onBatchConsumed,
         retention = retention,
-        retentionKey = retentionKey
+        retentionKey = retentionKey,
+        compareSimilar = compareSimilar,
+        compareAdvisor = compareAdvisor,
+        filing = filing
     )
 }
 
@@ -341,7 +356,10 @@ private fun DeclutterReviewScreen(
     completedBatch: List<MediaRecord>?,
     onBatchConsumed: (Boolean) -> Unit,
     retention: DeclutterReviewRetention? = null,
-    retentionKey: DeclutterReviewRetention.Key? = null
+    retentionKey: DeclutterReviewRetention.Key? = null,
+    compareSimilar: Boolean = false,
+    compareAdvisor: CompareQualityAdvisor = UncalibratedQualityAdvisor,
+    filing: DeclutterFilingHost? = null
 ) {
     // ROT-1: the review kept across a rotation, for this very deck/choice only.
     val restored = remember(CatalogSourceKey(deck)) {
@@ -384,6 +402,41 @@ private fun DeclutterReviewScreen(
         val media = deck.getOrNull(session.position) ?: return
         session = session.decide(deck, discard)
         if (!discard) onKeep?.invoke(media)
+    }
+    // TIDY-1C (#944): compare the current card with the next ones, in deck order.
+    var compare by remember(CatalogSourceKey(deck), session.position) { mutableStateOf<CompareState?>(null) }
+    val upcoming = if (compareSimilar && !reviewing)
+        session.upcomingPositions(deck.size, COMPARE_MAX_ITEMS) else emptyList()
+    fun openCompare() {
+        if (verifying || upcoming.size < 2) return
+        compare = CompareState(upcoming.take(2).map { deck[it].uri })
+    }
+    // A compare choice is ordinary Keep / Set aside decisions, one per compared
+    // card, made through the same path as a swipe (Keeps saved, Undo per card).
+    fun applyCompare(keepAll: Boolean) {
+        val state = compare ?: return
+        if (verifying) return
+        val positions = session.upcomingPositions(deck.size, state.uris.size)
+        if (positions.map { deck[it].uri } != state.uris) {
+            android.util.Log.w("ATLAS_DECLUTTER", "Compare items are no longer next in the deck")
+            compare = null
+            return
+        }
+        compareDecisions(state, keepAll).forEach { discard -> decide(discard) }
+        compare = null
+    }
+    // TIDY-1C: the filing panel belongs to the card it was opened on.
+    var filingOpen by remember(CatalogSourceKey(deck), current?.uri) { mutableStateOf(false) }
+    var filingChoice by remember(CatalogSourceKey(deck), current?.uri) {
+        mutableStateOf<AlbumTransferTarget?>(null)
+    }
+    val pickedFolder = filing?.picked
+    LaunchedEffect(pickedFolder) {
+        if (pickedFolder != null) {
+            filingChoice = pickedFolder
+            filingOpen = true
+            filing?.onPickedShown()
+        }
     }
     fun undoLast() {
         if (verifying) return
@@ -711,13 +764,34 @@ private fun DeclutterReviewScreen(
             }
             TextButton(onClick = { undoLast() },
                 enabled = !verifying && session.lastDecision != null) { Text("Undo last decision") }
+        } else if (compare != null) {
+            val state = compare!!
+            val compareItems = remember(state.uris, CatalogSourceKey(deck)) {
+                upcoming.map { deck[it] }
+            }
+            val hint = remember(state.uris) { compareAdvisor.advise(state.uris) }
+            DeclutterCompareBody(
+                items = compareItems,
+                state = state,
+                hint = hint,
+                canAddNext = upcoming.size > state.uris.size,
+                enabled = !verifying,
+                onState = { compare = it },
+                onAddNext = {
+                    upcoming.getOrNull(state.uris.size)?.let { compare = state.including(deck[it].uri) }
+                },
+                onKeepAll = { applyCompare(keepAll = true) },
+                onKeepSelected = { applyCompare(keepAll = false) },
+                onCancel = { compare = null },
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            )
         } else {
             Text(
                 "${current.name}, ${readableBytes(current.sizeBytes)}" +
                 (if (current.isVideo) ", video" else ""),
                 maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().weight(1f).heightIn(min = 120.dp), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier.fillMaxSize()
                         .clip(RoundedCornerShape(22.dp))
@@ -778,6 +852,16 @@ private fun DeclutterReviewScreen(
                     }
                 }
             }
+            if (filing != null && filingOpen) {
+                DeclutterFilingPanel(
+                    media = current,
+                    host = filing,
+                    chosen = filingChoice,
+                    onChoose = { filingChoice = it },
+                    onClose = { filingOpen = false },
+                    enabled = !verifying
+                )
+            } else {
             Row(Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
@@ -806,6 +890,27 @@ private fun DeclutterReviewScreen(
                     modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-declutter-review")) {
                     Text("Review staged (${pendingCount})")
                 }
+            }
+            // TIDY-1C (#944): Compare and File sit under the original row, by the thumb.
+            val canCompare = compareSimilar && upcoming.size >= 2
+            if (canCompare || filing != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    if (canCompare) {
+                        TextButton(onClick = { openCompare() },
+                            enabled = !verifying,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-declutter-compare-open")) {
+                            Text("Compare similar")
+                        }
+                    }
+                    if (filing != null) {
+                        TextButton(onClick = { filingOpen = true },
+                            enabled = !verifying,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("atlas-declutter-file-open")) {
+                            Text("File to folder")
+                        }
+                    }
+                }
+            }
             }
         }
         }

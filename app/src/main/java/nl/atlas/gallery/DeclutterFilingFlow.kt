@@ -1,0 +1,339 @@
+package nl.atlas.gallery
+
+import android.app.Activity
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import nl.atlas.gallery.featurealbums.AlbumBucketKey
+import nl.atlas.gallery.featurealbums.AlbumPickerScreen
+import nl.atlas.gallery.featurealbums.AlbumSummary
+import nl.atlas.gallery.featureorganization.AlbumTransferMode
+import nl.atlas.gallery.featureorganization.AlbumTransferPlan
+import nl.atlas.gallery.featureorganization.AlbumTransferResult
+import nl.atlas.gallery.featureorganization.AlbumTransferTarget
+import nl.atlas.gallery.featureorganization.MediaStoreAlbumTransfer
+import nl.atlas.gallery.featureorganization.RecentFolderStore
+import nl.atlas.gallery.featureorganization.SharedPreferencesRecentFolderStore
+import nl.atlas.gallery.featureorganization.albumNameProblem
+import nl.atlas.gallery.featureorganization.albumNameProblemText
+import nl.atlas.gallery.featureorganization.albumTransferMessage
+import nl.atlas.gallery.featureorganization.newAlbumRelativePath
+import nl.atlas.gallery.featureorganization.planAlbumTransfer
+import nl.atlas.gallery.featureorganization.recentFilingFolders
+
+/**
+ * #568 Copy/Move to folder. Each step is tried on its own; one failure never
+ * stops the rest, and the result says how many did not make it. Shared by the
+ * selection's Move/Copy and the Declutter deck's filing (TIDY-1C, #944).
+ */
+internal suspend fun runAlbumTransferSteps(context: Context, plan: AlbumTransferPlan): AlbumTransferResult =
+    withContext(Dispatchers.IO) {
+        var done = 0
+        var locationUnavailable = 0
+        var failed = plan.otherVolume.size
+        for (step in plan.steps) {
+            currentCoroutineContext().ensureActive()
+            val ok = try {
+                if (plan.mode == AlbumTransferMode.COPY) {
+                    val copied = MediaStoreAlbumTransfer.copy(context, step, plan.target)
+                    if (copied.published && copied.locationUnavailable) locationUnavailable++
+                    copied.published
+                } else MediaStoreAlbumTransfer.move(context.contentResolver, step, plan.target)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (failure: Exception) {
+                // Keep the exception and stack in the local device diagnostic log.
+                Log.w(TRANSFER_LOG, "step failed ${plan.mode.name}", failure)
+                false
+            }
+            if (!ok) Log.i(TRANSFER_LOG, "step not done ${plan.mode.name}")
+            if (ok) done++ else failed++
+        }
+        AlbumTransferResult(done, failed, plan.alreadyThere.size, locationUnavailable)
+    }
+
+/**
+ * TIDY-1C (#944): the host side of filing one deck card into a folder. The
+ * deck stays frozen; a Move is remembered in [filedMoves] so the counted
+ * Delete's MediaStore check looks for the file where it is now.
+ */
+@Stable
+internal class DeclutterFilingFlow(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val recentStore: RecentFolderStore
+) {
+    var busy by mutableStateOf(false)
+        private set
+    var message by mutableStateOf<String?>(null)
+        private set
+    /** The card [message] is about; another card shows no stale result. */
+    private var messageUri by mutableStateOf<String?>(null)
+    var pickerOpen by mutableStateOf(false)
+    var picked by mutableStateOf<AlbumTransferTarget?>(null)
+    var filedMoves by mutableStateOf<Map<String, DeclutterFiledLocation>>(emptyMap())
+        private set
+    var recentKeys by mutableStateOf(recentStore.load())
+        private set
+    internal var pendingMove by mutableStateOf<AlbumTransferPlan?>(null, referentialEqualityPolicy())
+    internal var launchMove: ((IntentSenderRequest) -> Unit)? = null
+    internal var refresh: () -> Unit = {}
+
+    /** A closed deck forgets its filing state; recent folders stay. */
+    fun reset() {
+        message = null
+        messageUri = null
+        pickerOpen = false
+        picked = null
+        filedMoves = emptyMap()
+    }
+
+    /** Any successful Copy or Move, from the deck or a selection, makes its folder recent. */
+    fun rememberFolder(plan: AlbumTransferPlan, result: AlbumTransferResult) {
+        if (result.done <= 0) return
+        recentStore.record(plan.target.bucket)
+        recentKeys = recentStore.load()
+    }
+
+    fun recentFor(item: MediaRecord, folders: List<AlbumSummary>?): List<AlbumSummary>? = folders?.let {
+        val here = item.atFiledLocation(filedMoves)
+        recentFilingFolders(recentKeys, it, AlbumBucketKey(here.volumeName, here.relativePath))
+    }
+
+    internal fun finish(plan: AlbumTransferPlan, result: AlbumTransferResult) {
+        Log.i(TRANSFER_LOG, "deck done ${plan.mode.name} ok=${result.done} failed=${result.failed} " +
+            "skipped=${result.skipped} otherVolume=${plan.otherVolume.size}")
+        message = albumTransferMessage(plan.mode, plan.target.title, result)
+        if (result.done <= 0) return
+        rememberFolder(plan, result)
+        if (plan.mode == AlbumTransferMode.MOVE) {
+            filedMoves = filedMoves + plan.steps.associate {
+                it.source.uri to DeclutterFiledLocation(plan.target.relativePath, it.targetName)
+            }
+        }
+        refresh()
+    }
+
+    internal fun onMoveConsent(resultCode: Int, deckOpen: Boolean) {
+        val plan = pendingMove
+        pendingMove = null
+        Log.i(TRANSFER_LOG, "deck consent result=$resultCode plan=${plan != null}")
+        if (plan == null || resultCode != Activity.RESULT_OK || !deckOpen) {
+            busy = false
+            message = "Move canceled · your photo is unchanged"
+            return
+        }
+        scope.launch {
+            try {
+                finish(plan, runAlbumTransferSteps(context, plan))
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (failure: Exception) {
+                Log.w(TRANSFER_LOG, "deck move failed", failure)
+                message = "Couldn't move this photo"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    /** Files [record] only after the user picked [target] and tapped Move or Copy. */
+    fun file(record: MediaRecord, mode: AlbumTransferMode, target: AlbumTransferTarget, accessCurrent: Boolean) {
+        if (busy) return
+        messageUri = record.uri
+        if (!accessCurrent) {
+            message = "Photo access changed · nothing was filed"
+            return
+        }
+        if (!viewerCanChangeInMediaStore(record.uri, Build.VERSION.SDK_INT)) {
+            message = "Filing needs Android 11 or newer · nothing was filed"
+            return
+        }
+        val where = record.atFiledLocation(filedMoves)
+        busy = true
+        message = null
+        Log.i(TRANSFER_LOG, "deck start ${mode.name}")
+        scope.launch {
+            var handedOff = false
+            try {
+                val plan = withContext(Dispatchers.IO) {
+                    planAlbumTransfer(mode, target, listOf(where),
+                        MediaStoreAlbumTransfer.takenNames(context.contentResolver, target))
+                }
+                if (plan.steps.isEmpty()) {
+                    finish(plan, AlbumTransferResult(0, plan.otherVolume.size, plan.alreadyThere.size))
+                } else if (mode == AlbumTransferMode.COPY) {
+                    finish(plan, runAlbumTransferSteps(context, plan))
+                } else {
+                    // Android's own permission dialog is the confirmation for a Move.
+                    val request = MediaStore.createWriteRequest(context.contentResolver,
+                        plan.steps.map { Uri.parse(it.source.uri) })
+                    val launch = launchMove ?: error("Move launcher not attached")
+                    pendingMove = plan
+                    launch(IntentSenderRequest.Builder(request.intentSender).build())
+                    handedOff = true
+                }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (failure: Exception) {
+                pendingMove = null
+                Log.w(TRANSFER_LOG, "deck ${mode.name} failed", failure)
+                message = if (mode == AlbumTransferMode.COPY) "Couldn't copy this photo"
+                    else "Couldn't move this photo"
+            } finally {
+                if (!handedOff) busy = false
+            }
+        }
+    }
+
+    fun host(folders: List<AlbumSummary>?, onFile: (MediaRecord, AlbumTransferMode, AlbumTransferTarget) -> Unit) =
+        DeclutterFilingHost(
+            recentFor = { recentFor(it, folders) },
+            picked = picked,
+            busy = busy,
+            messageFor = { item -> message?.takeIf { item.uri == messageUri } },
+            onMoreFolders = { if (!busy) pickerOpen = true },
+            onPickedShown = { picked = null },
+            onFile = onFile
+        )
+}
+
+@Composable
+internal fun rememberDeclutterFilingFlow(
+    scope: CoroutineScope,
+    refresh: () -> Unit,
+    deckOpen: () -> Boolean
+): DeclutterFilingFlow {
+    val context = LocalContext.current
+    val flow = remember(context, scope) {
+        DeclutterFilingFlow(context, scope, SharedPreferencesRecentFolderStore(
+            context.getSharedPreferences("atlas_recent_folders", Context.MODE_PRIVATE)))
+    }
+    val currentDeckOpen by rememberUpdatedState(deckOpen)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        flow.onMoveConsent(it.resultCode, currentDeckOpen())
+    }
+    flow.launchMove = { launcher.launch(it) }
+    flow.refresh = refresh
+    return flow
+}
+
+/**
+ * More folders: the existing folder chooser, drawn over the still-composed
+ * deck so the review keeps its place. Picking only chooses a folder; Move or
+ * Copy in the deck's panel does the filing.
+ */
+@Composable
+internal fun DeclutterFilingPicker(
+    flow: DeclutterFilingFlow,
+    folders: List<AlbumSummary>?,
+    existingKeys: () -> List<AlbumBucketKey>
+) {
+    if (!flow.pickerOpen) return
+    AlbumPickerScreen(
+        title = "File to folder",
+        albums = folders,
+        onPick = { chosen ->
+            flow.pickerOpen = false
+            flow.picked = AlbumTransferTarget(chosen.volumeName, chosen.relativePath, chosen.title)
+        },
+        onCreate = { name ->
+            flow.pickerOpen = false
+            flow.picked = AlbumTransferTarget(MediaStore.VOLUME_EXTERNAL_PRIMARY, newAlbumRelativePath(name), name)
+        },
+        nameProblem = { typed ->
+            albumNameProblem(typed, existingKeys(), MediaStore.VOLUME_EXTERNAL_PRIMARY)?.let(::albumNameProblemText)
+        },
+        onClose = { flow.pickerOpen = false },
+        modifier = Modifier.testTag("atlas-declutter-filing-picker"),
+        coverRenderer = { record, modifier -> MediaPreview(record, modifier, ContentScale.Crop, 512) }
+    )
+}
+
+/**
+ * The Declutter route's body, kept out of AtlasApp (which sits at the JVM
+ * method-size limit): the preparing line, the review deck with compare and
+ * filing (TIDY-1C, #944), and the More folders chooser drawn over the deck.
+ */
+@Composable
+internal fun DeclutterRouteBody(
+    folder: String,
+    items: List<MediaRecord>?,
+    scopeKey: String?,
+    validationError: String?,
+    verifying: Boolean,
+    completedBatch: List<MediaRecord>?,
+    onBatchConsumed: (Boolean) -> Unit,
+    retention: DeclutterReviewRetention,
+    compareSimilar: Boolean,
+    filing: DeclutterFilingFlow,
+    albums: List<AlbumSummary>?,
+    emptyFolders: List<nl.atlas.gallery.featureorganization.EmptyFolder>,
+    onFile: (MediaRecord, AlbumTransferMode, AlbumTransferTarget) -> Unit,
+    onExit: () -> Unit,
+    onSearchWholeLibrary: () -> Unit,
+    onTrashRequest: (List<MediaRecord>) -> Unit
+) {
+    val context = LocalContext.current
+    val folders = remember(albums, emptyFolders) {
+        albums?.let { nl.atlas.gallery.featureorganization.withEmptyFolders(it, emptyFolders) }
+    }
+    if (items == null || scopeKey == null) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+            contentAlignment = androidx.compose.ui.Alignment.Center
+        ) {
+            androidx.compose.material3.Text("Preparing this source-ordered review…")
+        }
+    } else {
+        DeclutterScreen(
+            folder = folder,
+            deck = items,
+            validationError = validationError,
+            verifying = verifying,
+            completedBatch = completedBatch,
+            onBatchConsumed = onBatchConsumed,
+            retention = retention,
+            scopeKey = scopeKey,
+            keepStore = remember {
+                SharedPreferencesDeclutterKeepStore(
+                    context.getSharedPreferences("atlas_declutter_keeps", Context.MODE_PRIVATE))
+            },
+            onExit = onExit,
+            onSearchWholeLibrary = onSearchWholeLibrary,
+            onTrashRequest = onTrashRequest,
+            compareSimilar = compareSimilar,
+            filing = filing.host(folders, onFile)
+        )
+        DeclutterFilingPicker(filing, folders) {
+            folders.orEmpty().map { AlbumBucketKey(it.volumeName, it.relativePath) }
+        }
+    }
+}
