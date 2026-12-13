@@ -187,10 +187,23 @@ pw_route() {
   pid_before="$(pw_pid)"; task_before="$(pw_task)"
   [[ -n "$pid_before" && -n "$task_before" ]] || { pw_fail "$kind: no pid/task before the kill (pid='$pid_before' task='$task_before')"; return 1; }
   adb shell input keyevent KEYCODE_HOME
-  for _ in $(seq 1 20); do adb shell dumpsys activity activities | tr -d '\r' | grep -q "mResumedActivity.*$pw_pkg" || break; sleep 0.5; done
+  for _ in $(seq 1 20); do adb shell dumpsys activity activities | tr -d '\r' | grep -q "ResumedActivity.*$pw_pkg" || break; sleep 0.5; done
+  # `mResumedActivity` is not printed on API 35 (only `ResumedActivity:`), so the old wait ended
+  # at once; give onStop and onSaveInstanceState time to deliver the saved state before the kill.
+  sleep 3
   echo "PRIV-3 $kind: before kill pid=$pid_before task=$task_before session=$session"
-  pw_ra kill -9 "$pid_before" || true
-  for _ in $(seq 1 20); do [[ -z "$(pw_pid)" ]] && break; sleep 0.5; done
+  # `am kill` is the documented way to simulate the low-memory-killer on a cached background
+  # app and keeps the task record with its saved state. CI run 49046624040 showed a plain
+  # run-as `kill -9` leaving no task behind (#58 gone, resume created #59 with empty state),
+  # so SIGKILL is only the fallback.
+  adb shell am kill "$pw_pkg" 2>&1 | sed "s/^/PRIV-3 $kind: am kill: /" || true
+  for _ in $(seq 1 10); do [[ -z "$(pw_pid)" ]] && break; sleep 0.5; done
+  if [[ -n "$(pw_pid)" ]]; then
+    echo "PRIV-3 $kind: am kill left pid $(pw_pid) alive; falling back to kill -9"
+    pw_ra kill -9 "$pid_before" || true
+    for _ in $(seq 1 20); do [[ -z "$(pw_pid)" ]] && break; sleep 0.5; done
+  fi
+  echo "PRIV-3 $kind: app tasks right after the kill: $(adb shell dumpsys activity activities | tr -d '\r' | grep -E "Task\{.*A=[0-9]*:$pw_pkg" | tr -s ' ' | tr '\n' ';')"
   [[ -z "$(pw_pid)" ]] || { pw_fail "$kind: app process $pid_before survived SIGKILL"; return 1; }
   # Resume the saved Android task, rather than asking monkey to start a new launcher
   # task (which loses MainActivity saved state and makes the sweep delete live work).
