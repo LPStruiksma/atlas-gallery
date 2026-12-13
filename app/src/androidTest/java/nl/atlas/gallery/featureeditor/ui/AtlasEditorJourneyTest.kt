@@ -326,25 +326,41 @@ class AtlasEditorJourneyTest {
         assertArrayEquals("nothing written", originalBytes, bytes(uri))
     }
 
-    /** Taps the system dialog's "Don't allow"/"Deny"/"Cancel"; falls back to Back. Up to 30 s. */
+    /**
+     * Declines the system consent dialog through the test's own UiAutomation accessibility view
+     * (a `uiautomator dump` from the shell can't run beside it: run 49059210963 got no nodes, and
+     * Back alone leaves MediaProvider's PermissionActivity open). Clicks the negative button by
+     * text or by android:id/button2; falls back to Back. Up to 30 s; reports what it saw.
+     */
     private fun declineSystemDialog() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
         val negative = Regex("(?i)^(don.t allow|deny|cancel|niet toestaan|weigeren)$")
-        val node = Regex("<node [^>]*?text=\"([^\"]*)\"[^>]*?bounds=\"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]\"")
         val deadline = System.currentTimeMillis() + 30_000L
         val tried = mutableListOf<String>()
+        fun walk(n: android.view.accessibility.AccessibilityNodeInfo?, out: MutableList<android.view.accessibility.AccessibilityNodeInfo>) {
+            if (n == null) return
+            out += n
+            for (i in 0 until n.childCount) walk(n.getChild(i), out)
+        }
         while (System.currentTimeMillis() < deadline) {
             var focused = false
             compose.runOnIdle { focused = compose.activity.hasWindowFocus() }
             if (focused) return
-            shell("uiautomator dump /sdcard/edit4-consent-ui.xml")
-            val xml = shell("cat /sdcard/edit4-consent-ui.xml")
-            val hit = node.findAll(xml).firstOrNull { negative.matches(it.groupValues[1].trim()) }
-            if (hit != null) {
-                val (x1, y1, x2, y2) = hit.groupValues.drop(2).map { it.toInt() }
-                tried += "tap '${hit.groupValues[1]}'"
-                shell("input tap ${(x1 + x2) / 2} ${(y1 + y2) / 2}")
+            val nodes = mutableListOf<android.view.accessibility.AccessibilityNodeInfo>()
+            automation.windows.forEach { walk(it.root, nodes) }
+            if (nodes.isEmpty()) walk(automation.rootInActiveWindow, nodes)
+            val button = nodes.firstOrNull { n ->
+                n.isClickable && (n.viewIdResourceName == "android:id/button2" ||
+                    negative.matches(n.text?.toString()?.trim().orEmpty()))
+            }
+            if (button != null) {
+                tried += "click '${button.text}' (${button.viewIdResourceName})"
+                button.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
             } else {
-                tried += "back (texts: ${node.findAll(xml).map { it.groupValues[1] }.filter { it.isNotBlank() }.toList()})"
+                tried += "back (nodes: ${nodes.mapNotNull { it.text?.toString() }.filter { it.isNotBlank() }})"
                 shell("input keyevent 4")
             }
             runCatching {
