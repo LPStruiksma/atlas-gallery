@@ -76,7 +76,8 @@ class BrandV01ViewerReducedMotionEvidenceTest {
     private val fixtures = V01Fixtures()
     private val compose = createAndroidComposeRule<MainActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(HangWatchdogRule()).around(S24DisplayRule())
-        .around(DisplayPrefsRule(dark = true)).around(fixtures).around(compose)
+        .around(DisplayPrefsRule(dark = true)).around(VideoAutoplayRule(on = false))
+        .around(fixtures).around(compose)
 
     /** With remove-animations on, a strip tap lands ring, sphere and photo at once. */
     @Test fun filmstripTapCutsWithoutLift() = withAnimatorScale("0") {
@@ -98,7 +99,8 @@ abstract class BrandV01ViewerJourney(private val dark: Boolean, private val font
     private val fixtures = V01Fixtures()
     private val compose = createAndroidComposeRule<MainActivity>()
     @get:Rule val chain: RuleChain = RuleChain.outerRule(HangWatchdogRule()).around(S24DisplayRule())
-        .around(DisplayPrefsRule(dark, fontScale)).around(fixtures).around(compose)
+        .around(DisplayPrefsRule(dark, fontScale)).around(VideoAutoplayRule(on = false))
+        .around(fixtures).around(compose)
 
     private val suffix get() = "${if (dark) "dark" else "light"}-${(fontScale * 100).toInt()}"
 

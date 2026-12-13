@@ -79,11 +79,21 @@ internal class ViewerRotationPlayback {
     /** Set once by a restore; the matching video starts playing on its first load. */
     @Volatile var autoPlayUri: String? = null
 
+    /**
+     * VIDEO-AUTO (#1652): set by a restore. The restored viewer's entry page is
+     * not a new activation, so "Play videos automatically" leaves it to [autoPlayUri].
+     */
+    @Volatile private var restoredEntry = false
+
     /** A recreated Activity restores the viewer: carry the play intent of the pause that preceded it. */
     fun armAutoPlay() {
         autoPlayUri = pausedPlayingUri
         pausedPlayingUri = null
+        restoredEntry = true
     }
+
+    /** True once after a restore; the viewer reads it when it first composes. */
+    fun takeRestoredEntry(): Boolean = restoredEntry.also { restoredEntry = false }
 
     fun consumeAutoPlay(uri: String) {
         if (autoPlayUri == uri) autoPlayUri = null
@@ -93,6 +103,7 @@ internal class ViewerRotationPlayback {
         positions.clear()
         pausedPlayingUri = null
         autoPlayUri = null
+        restoredEntry = false
     }
 }
 

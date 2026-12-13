@@ -227,6 +227,8 @@ internal fun GalleryViewer(
     albums: ViewerAlbums? = null,
     // EDIT-4 (#634): Atlas Editor saved a copy or changed a photo; the host rescans.
     onLibraryChanged: (() -> Unit)? = null,
+    // VIDEO-AUTO (#1652): Settings → "Play videos automatically"; null keeps tap-to-play.
+    videoAutoplay: ViewerVideoAutoplay? = null,
     onBack: () -> Unit
 ) {
     // A new immutable album OR an explicit different requested entry URI
@@ -234,13 +236,18 @@ internal fun GalleryViewer(
     // Favourite results outlive a remount (a Trash rebuilds the list), keyed by URI,
     // until the next library refresh brings fresh isFavorite values.
     val favouriteOverrides = remember { mutableStateMapOf<String, Boolean>() }
+    // VIDEO-AUTO (#1652): the last settled page, kept across an Activity
+    // recreation by every host (main, Details-layer and external viewers), so a
+    // restored viewer never treats its entry page as a new autoplay activation.
+    // An index, never a content URI, enters saved state.
+    val autoplayActivatedPage = rememberSaveable { mutableIntStateOf(VIEWER_NO_AUTOPLAY_PAGE) }
     key(CatalogSourceKey(items), startUri) {
         GalleryViewerSnapshot(items, startUri, timingProbe, onEdit, onAiEdit, onPrint, onExitSettledUri,
             faceSearch, faceHighlights, findSimilar, videoStartPositions, onTrashed,
             favouriteOverrides, photoPeople, swapPerson, access, onHideToggle, hiddenMode, motionProbe,
             onPrepareSettledUri, returnRevealUri, onCommitGestureFrame, onViewerTimingUpdated,
             onFocusedUriChanged, onOpenDetailsFolder, onOpenDetailsDay, onFileRenamed, sameSpot, topLabel,
-            rotationPlayback, albums, onLibraryChanged, onBack)
+            rotationPlayback, albums, onLibraryChanged, videoAutoplay, autoplayActivatedPage, onBack)
     }
 }
 
@@ -278,6 +285,8 @@ private fun GalleryViewerSnapshot(
     rotationPlayback: ViewerRotationPlayback?,
     albums: ViewerAlbums?,
     onLibraryChanged: (() -> Unit)?,
+    videoAutoplay: ViewerVideoAutoplay?,
+    autoplayActivatedPage: MutableIntState,
     onBack: () -> Unit
 ) {
     if (items.isEmpty()) {
@@ -413,6 +422,28 @@ private fun GalleryViewerSnapshot(
     // Gesture callbacks read the holder directly; composition observes only
     // whether the pager is allowed to scroll, not every pinch-frame scale.
     val currentZoom = remember { mutableFloatStateOf(1f) }
+    // VIDEO-AUTO (#1652): each new settled page is one activation; an armed
+    // video page starts once its player has loaded, then is disarmed. Closing
+    // Details or returning from the background is not a new activation.
+    var videoAutoplayPage by remember(CatalogSourceKey(items)) {
+        mutableIntStateOf(VIEWER_NO_AUTOPLAY_PAGE)
+    }
+    val latestVideoAutoplay by rememberUpdatedState(videoAutoplay)
+    LaunchedEffect(pagerState) {
+        val rotationRestored = rotationPlayback?.takeRestoredEntry() == true
+        val restoredEntry = rotationRestored ||
+            autoplayActivatedPage.intValue != VIEWER_NO_AUTOPLAY_PAGE
+        var previousSettled = VIEWER_NO_AUTOPLAY_PAGE
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            val newActivation = page != previousSettled
+            videoAutoplayPage = viewerVideoAutoplayArm(previousSettled, page, videoAutoplayPage,
+                enabled = newActivation && latestVideoAutoplay?.enabled() == true &&
+                    latestItemsState.value.getOrNull(page)?.isVideo == true,
+                access = access, restoredEntry = restoredEntry)
+            previousSettled = page
+            autoplayActivatedPage.intValue = page
+        }
+    }
     val zoomAllowsPaging by remember { derivedStateOf { currentZoom.floatValue <= 1.01f } }
     val bodyProbe = LocalViewerBodyRecompositionProbe.current
     // Test-only legacy arm restores the old composition subscription on the same head.
@@ -1125,8 +1156,18 @@ private fun GalleryViewerSnapshot(
                     playerHost = videoPlayerHost,
                     scrubBridge = videoScrubBridge,
                     onSaveFrame = { positionMs -> saveVideoFrame(media, positionMs) },
-                    autoPlayOnLoad = rotationPlayback?.autoPlayUri == media.uri,
-                    onAutoPlayConsumed = { rotationPlayback?.consumeAutoPlay(media.uri) }
+                    autoPlayOnLoad = rotationPlayback?.autoPlayUri == media.uri ||
+                        videoAutoplayPage == page,
+                    onAutoPlayConsumed = {
+                        rotationPlayback?.consumeAutoPlay(media.uri)
+                        if (videoAutoplayPage == page) videoAutoplayPage = VIEWER_NO_AUTOPLAY_PAGE
+                    },
+                    autoPlayMayStart = {
+                        viewerVideoAutoplayMayStart(
+                            scrubbing = videoScrubBridge.scrubbing,
+                            zoomed = currentZoom.floatValue > 1.01f,
+                            detailsOpen = detailsMedia != null)
+                    }
                 )
             } else {
                 PhotoPage(media, page, items.size, focused, focused && !rapidlyChanging,
@@ -2170,7 +2211,8 @@ private fun ViewerVideoPage(
     onSaveFrame: ((Long) -> Unit)? = null,
     onSurfaceTap: () -> Unit = onToggleChrome,
     autoPlayOnLoad: Boolean = false,
-    onAutoPlayConsumed: () -> Unit = {}
+    onAutoPlayConsumed: () -> Unit = {},
+    autoPlayMayStart: () -> Boolean = { true }
 ) {
     var videoSettled by remember(media.uri, focused, rapidlyChanging) {
         mutableStateOf(false)
@@ -2212,7 +2254,8 @@ private fun ViewerVideoPage(
                     scrubBridge = scrubBridge,
                     onSaveFrame = onSaveFrame,
                     autoPlayOnLoad = autoPlayOnLoad,
-                    onAutoPlayConsumed = onAutoPlayConsumed)
+                    onAutoPlayConsumed = onAutoPlayConsumed,
+                    autoPlayMayStart = autoPlayMayStart)
             }
         } else {
             Box(Modifier.fillMaxSize().testTag("atlas-viewer-video-poster"),
@@ -3578,7 +3621,9 @@ internal fun VideoPage(
     onSaveFrame: ((Long) -> Unit)? = null,
     /** ROT-1 (#1192): a video that was playing when the phone turned plays again on its first load. */
     autoPlayOnLoad: Boolean = false,
-    onAutoPlayConsumed: () -> Unit = {}
+    onAutoPlayConsumed: () -> Unit = {},
+    /** VIDEO-AUTO (#1652): read at load; false consumes the start without playing. */
+    autoPlayMayStart: () -> Boolean = { true }
 ) {
     val timingProbe = LocalViewerVideoTimingProbe.current
     val composeStartNanos = if (timingProbe != null) System.nanoTime() else 0L
@@ -3789,7 +3834,7 @@ internal fun VideoPage(
         actuallyPlaying = result.player.isPlaying
         if (autoPlayOnLoad && activeHost.isOwner(result.token)) {
             onAutoPlayConsumed()
-            result.player.play()
+            if (autoPlayMayStart()) result.player.play()
         }
     }
 
