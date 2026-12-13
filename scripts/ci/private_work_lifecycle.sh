@@ -196,7 +196,19 @@ pw_route() {
   # task (which loses MainActivity saved state and makes the sweep delete live work).
   # The task is still recorded after a background SIGKILL; moving it to front
   # recreates its top Activity with the retained saved-instance-state Bundle.
-  adb shell am task move-to-front "$task_before" || { pw_fail "$kind: could not resume saved task $task_before"; return 1; }
+  # `am task move-to-front` does not exist on the API 35 emulator (CI run 49041804607:
+  # "Error: unknown command 'move-to-front'"). `am task focus` is the shell's own
+  # focus-this-task command; it restarts the dead process and recreates the task's top
+  # Activity from its saved state. If that is refused, the launcher intent is the
+  # fallback: the same-task and pid-changed checks below still decide the result.
+  local resume_out resume_ok=0
+  resume_out="$(adb shell am task focus "$task_before" 2>&1)" && resume_ok=1
+  echo "PRIV-3 $kind: am task focus $task_before -> ok=$resume_ok: $resume_out"
+  if [[ "$resume_ok" != 1 ]] || grep -qi "unknown command\|^error" <<<"$resume_out"; then
+    resume_out="$(adb shell monkey -p "$pw_pkg" -c android.intent.category.LAUNCHER 1 2>&1)" ||
+      { pw_fail "$kind: could not resume saved task $task_before (am task focus refused, monkey fallback failed: $resume_out)"; return 1; }
+    echo "PRIV-3 $kind: launcher fallback: $resume_out"
+  fi
   pw_wait_tag "$flow_tag" 90 >/dev/null || { pw_fail "$kind: saved route not restored after process death"; return 1; }
   pid_after="$(pw_pid)"; task_after="$(pw_task)"
   echo "PRIV-3 $kind: after resume pid=$pid_after task=$task_after"
